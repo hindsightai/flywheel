@@ -1,7 +1,7 @@
 ---
 name: learning-from-results
 description: "Open this when your team reviews the results of the deliverables it sent out, or before it changes how it works. Read here how to read the result of each deliverable, how to find what explains a number far from the median, and how to change the skills, routines or plan from what you find, with the hypothesis, goal or test behind each change."
-version: 18
+version: 19
 tags: [doctrine, numbers, memory]
 builtIn: true
 requires: [starting-and-ending-a-task, memory-protocol, metrics-and-ledger]
@@ -28,6 +28,12 @@ When the server gives you a task that starts with "Read the result of", do this.
 Record one reading for each measure, with the `workProductId`. Read each number of the function that applies to this work product. Record each one with `record_reading`. Give the `workProductId` of the task and `readAt`, the time the number was true.
 
 When the function declares no number yet, record the numbers its plan names.
+
+The task says how many hours after the work product went out you read it. A type can ask for a reading before its result wait ends. That reading is an early reading. Record it in the same way.
+
+The server marks an early reading on the work product, with the hours after the work product went out. An early reading counts for no goal and no north star.
+
+Compare an early reading only with an early reading of another deliverable at the same age. Judge the result of a deliverable from its reading that is not early.
 
 ## 2. Pick the deliverables far from the median
 

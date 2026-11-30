@@ -691,7 +691,8 @@ describe("the result check", () => {
     const checks = (await resultChecksOf(workProduct.id)).sort((a, b) => a.startsAt!.getTime() - b.startsAt!.getTime());
     expect(checks.map((check) => check.resultOffsetHours)).toEqual([24, 72, 168]);
     expect(checks.map((check) => check.startsAt!.getTime() - out.sentOutAt!.getTime())).toEqual([24 * HOUR_MS, 72 * HOUR_MS, 168 * HOUR_MS]);
-    expect(checks[1]!.description).toContain("72 hours");
+    expect(checks[1]!.description).toContain("- Offset: 72 hours after it went out (day 3). This reading is early. The result wait of this kind of work ends 168 hours after it went out");
+    expect(checks[2]!.description).toContain("- Offset: 168 hours after it went out (day 7)\n");
   });
 
   it("a second send-out of a type with 3 offsets puts no duplicate check on the schedule", async () => {

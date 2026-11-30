@@ -1,5 +1,5 @@
 import { and, eq } from "drizzle-orm";
-import { agentWakeupRequests, businessFunctions, facts, goalPaces, goals, hypotheses, measures, newId, northStarDays, northStars, routineRuns, routines as routinesTable, routineTriggers, rules, runs, taskComments, taskInteractions, tasks } from "@hindsight-os/db";
+import { agentWakeupRequests, businessFunctions, deliverableTypes, facts, goalPaces, goals, hypotheses, measures, newId, northStarDays, northStars, routineRuns, routines as routinesTable, routineTriggers, rules, runs, taskComments, taskInteractions, tasks, workProducts } from "@hindsight-os/db";
 import { MeasureDefine, PACING_DEFAULTS, RoutineCreate, type RoutineSchedule, type TaskStatus } from "@hindsight-os/shared";
 import { boundAgent, createBusinessFunction, createCompany, createTeam, hireAgent, startRun, firstTaskOf } from "../support/fixtures";
 import { expectFactLines } from "../support/fact-lines";
@@ -493,6 +493,19 @@ describe("the outcome loop on the database", () => {
       await newDay();
       await ctx.services.outcomeLoop.daily(new Date());
       expect(await reviewTasks()).toHaveLength(1);
+    });
+
+    it("the goal review marks an early reading of a work product with the hours after it went out", async () => {
+      await readings([100, 110, 120]);
+      const goalId = await aGoal({ endOn: today() });
+      const workProductId = await aWorkProduct();
+      const [sentOut] = await ctx.db.update(workProducts).set({ sentOutAt: new Date(Date.now() - 6 * DAY_MS) }).where(eq(workProducts.id, workProductId)).returning();
+      await ctx.db.update(deliverableTypes).set({ resultAfterHours: 168 }).where(eq(deliverableTypes.id, sentOut!.typeId));
+      await scheduled(goalId, -1, { status: "done", workProductId, title: "Write the long page" });
+      await readings([42], workProductId, 5);
+      await ctx.services.outcomeLoop.daily(new Date());
+      const [review] = await reviewTasks();
+      expect(review!.description).toMatch(/readers 42 on \d{4}-\d{2}-\d{2}, an early reading 24 hours after it went out/);
     });
 
     it("a goal whose endOn moved past its last review opens a second 'Review the goal' on the new endOn", async () => {

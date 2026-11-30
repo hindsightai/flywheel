@@ -11,6 +11,7 @@ import { renderBlockedSentence } from "@/lib/blocked-reason";
 import { formatMeasureValue } from "@/lib/format";
 import { useWorkProducts } from "@/lib/api/work-products";
 import { useTeamWork } from "@/lib/team-work";
+import { ReadingMark } from "@/components/work-products/reading-mark";
 import { PageContainer, PageHeader } from "@/components/app-shell";
 import { useCompany } from "@/components/company-context";
 import { EmptyState } from "@/components/empty-state";
@@ -235,6 +236,7 @@ function WorkProductCard({ item, slug, terminal, declared }: { item: WorkProduct
               <span key={fact.id} className="flex flex-col text-[11px] text-muted-foreground">
                 {fact.measureName}
                 <b className="text-[12.5px] font-semibold tabular-nums text-foreground">{formatMeasureValue(fact.value, fact.unit)}</b>
+                {fact.early ? <ReadingMark fact={fact} /> : null}
               </span>
             ))}
           </span>

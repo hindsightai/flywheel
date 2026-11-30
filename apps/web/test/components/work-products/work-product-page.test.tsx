@@ -93,12 +93,21 @@ describe("WorkProductPage", () => {
   });
 
   it("shows the type's fields and the newest facts in the panel", async () => {
-    render(workProductDetail({ fields: { car: "Ford Model T" }, facts: [{ id: ids.task2, measureId: ids.task3, measureKey: "views", measureName: "Views", unit: "count", value: 900, readAt: "2026-10-30T09:00:00.000Z", taskId: null }] }));
+    render(workProductDetail({ fields: { car: "Ford Model T" }, facts: [{ id: ids.task2, measureId: ids.task3, measureKey: "views", measureName: "Views", unit: "count", value: 900, readAt: "2026-10-30T09:00:00.000Z", taskId: null, hoursAfterSentOut: null, early: false }] }));
     const panel = await screen.findByTestId("work-properties");
     expect(within(panel).getByText("Car")).toBeInTheDocument();
     expect(within(panel).getByText("Ford Model T")).toBeInTheDocument();
     expect(within(panel).getByText("900")).toBeInTheDocument();
     expect(within(panel).getByText("MEDA-400")).toHaveAttribute("href", "/c/acme/tasks/MEDA-400");
+  });
+
+  it("marks each reading with how long after the work went out it was taken, and says which ones are early", async () => {
+    const reading = (id: string, value: number, hoursAfterSentOut: number, early: boolean) => ({ id, measureId: ids.task3, measureKey: "views", measureName: "Views", unit: "count" as const, value, readAt: new Date(Date.parse("2026-10-30T09:00:00.000Z") + hoursAfterSentOut * 3_600_000).toISOString(), taskId: null, hoursAfterSentOut, early });
+    render(workProductDetail({ facts: [reading(ids.task2, 1500, 168, false), reading(ids.task1, 900, 72, true), reading(ids.task3, 300, 24, true)] }));
+    const panel = await screen.findByTestId("work-properties");
+    expect(within(panel).getAllByTestId("reading-mark").map((mark) => mark.textContent)).toEqual(["7 days after it went out", "Early reading, 3 days after it went out", "Early reading, 24 hours after it went out"]);
+    expect(within(panel).getByText("1,500")).toBeInTheDocument();
+    expect(within(panel).getByText("300")).toBeInTheDocument();
   });
 
   it("moves it to a later stage at once", async () => {

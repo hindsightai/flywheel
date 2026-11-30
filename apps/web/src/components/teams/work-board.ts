@@ -133,6 +133,12 @@ export function newestFacts(facts: readonly WorkProductFact[]): WorkProductFact[
   return out;
 }
 
+/** The readings the work product page shows: the newest reading of each measure, then each early reading of that measure, newest first. */
+export function shownFacts(facts: readonly WorkProductFact[]): WorkProductFact[] {
+  const byTime = [...facts].sort((a, b) => Date.parse(b.readAt) - Date.parse(a.readAt));
+  return newestFacts(facts).flatMap((newest) => [newest, ...byTime.filter((fact) => fact.measureId === newest.measureId && fact.id !== newest.id && fact.early)]);
+}
+
 /** Where a stage of the stage bar stands: before the current stage, the current stage, or after it. */
 export type StageStep = "done" | "current" | "later";
 

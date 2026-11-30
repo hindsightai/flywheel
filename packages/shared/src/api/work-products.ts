@@ -42,9 +42,13 @@ export const WorkProductWorkingNow = z
   .meta({ id: "WorkProductWorkingNow" });
 export type WorkProductWorkingNow = z.infer<typeof WorkProductWorkingNow>;
 
-/** One reading about the work product. */
+/**
+ * One reading about the work product. `hoursAfterSentOut` is the whole hours from the time the work product went out
+ * to the reading. It is null when the work product did not go out, or the reading is older. `early` is true for a
+ * reading from before the result wait of its kind of work ended. An early reading counts for no value of a measure.
+ */
 export const WorkProductFact = z
-  .object({ id: Id, measureId: Id, measureKey: z.string(), measureName: z.string(), unit: MeasureUnit, value: z.number(), readAt: z.iso.datetime(), taskId: Id.nullable() })
+  .object({ id: Id, measureId: Id, measureKey: z.string(), measureName: z.string(), unit: MeasureUnit, value: z.number(), readAt: z.iso.datetime(), taskId: Id.nullable(), hoursAfterSentOut: z.number().int().nonnegative().nullable(), early: z.boolean() })
   .meta({ id: "WorkProductFact" });
 export type WorkProductFact = z.infer<typeof WorkProductFact>;
 

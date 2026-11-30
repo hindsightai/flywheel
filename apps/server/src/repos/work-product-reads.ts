@@ -39,7 +39,7 @@ export async function listWorkProductRows(db: Executor, companyId: string, filte
     .select({
       workProduct: workProducts,
       fn: { id: businessFunctions.id, name: businessFunctions.name, slug: businessFunctions.slug },
-      type: { id: deliverableTypes.id, key: deliverableTypes.key, label: deliverableTypes.label, isDeliverable: deliverableTypes.isDeliverable, deliverableMedia: deliverableTypes.deliverableMedia, pipelineId: deliverableTypes.pipelineId },
+      type: { id: deliverableTypes.id, key: deliverableTypes.key, label: deliverableTypes.label, isDeliverable: deliverableTypes.isDeliverable, deliverableMedia: deliverableTypes.deliverableMedia, pipelineId: deliverableTypes.pipelineId, resultAfterHours: deliverableTypes.resultAfterHours },
       stage: { id: pipelineStages.id, key: pipelineStages.key, name: pipelineStages.name, position: pipelineStages.position, isTerminal: pipelineStages.isTerminal },
     })
     .from(workProducts)

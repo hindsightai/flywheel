@@ -1,5 +1,5 @@
 import { and, asc, count, desc, eq, gt, inArray, isNotNull, isNull, lt, lte, max, notInArray, or } from "drizzle-orm";
-import { businessFunctions, facts, goalPaces, goals, measures, northStarDays, routineRuns, routines, runs, tasks, workProducts, type Database, type Executor } from "@hindsight-os/db";
+import { businessFunctions, deliverableTypes, facts, goalPaces, goals, measures, northStarDays, routineRuns, routines, runs, tasks, workProducts, type Database, type Executor } from "@hindsight-os/db";
 import { betterOf, findSolution, pacingOf, type Goal, type GoalPace, type GoalStatus, type PacingSettings, type PlanNeeds, type TaskStatus } from "@hindsight-os/shared";
 import { ConflictError, ForbiddenError, NotFoundError } from "../errors";
 import type { Logger } from "../log";
@@ -8,6 +8,7 @@ import { findCompanyById } from "../repos/companies";
 import { leadOfFunction } from "../repos/function-of-task";
 import { dayIn } from "./business-functions";
 import { findGoal, paceToday, toGoal, type GoalRow } from "./goals";
+import { hoursAfterSentOut, isEarly } from "./measure-value";
 import { activeNorthStarOf, northStarValuesWithin } from "./north-stars";
 import { numberWords, paceWords } from "./pace";
 import { endOfDay, zoneOf } from "./schedule";
@@ -101,8 +102,10 @@ export function reasonWords(reason: PlanReason): string {
   }
 }
 
+/** The newest reading of one measure of a work product. `early` is the hours after the work product went out, for an early reading. */
+type GoalWorkReading = { measureKey: string; value: number; readAt: Date; early: number | null };
 /** What the goal review lists for one work product of the goal: its title and its newest reading of each measure. */
-type GoalWorkResult = { workProductId: string; title: string; readings: ReadonlyArray<{ measureKey: string; value: number; readAt: Date }> };
+type GoalWorkResult = { workProductId: string; title: string; readings: readonly GoalWorkReading[] };
 
 /** Why the strategy review opens. */
 export type StrategyTrigger =
@@ -225,15 +228,16 @@ export function createOutcomeLoop(deps: OutcomeLoopDeps) {
       const [last] = await tx.select({ createdAt: tasks.createdAt }).from(tasks).where(and(eq(tasks.companyId, companyId), eq(tasks.goalId, goal.id), eq(tasks.openedWith, "goal_ended"))).orderBy(desc(tasks.createdAt)).limit(1);
       if (last && dayIn(zone, last.createdAt) >= goal.endOn) continue;
       const products = await tx
-        .selectDistinct({ id: workProducts.id, title: workProducts.title })
+        .selectDistinct({ id: workProducts.id, title: workProducts.title, sentOutAt: workProducts.sentOutAt, resultAfterHours: deliverableTypes.resultAfterHours })
         .from(tasks)
         .innerJoin(workProducts, eq(workProducts.id, tasks.workProductId))
+        .innerJoin(deliverableTypes, eq(deliverableTypes.id, workProducts.typeId))
         .where(and(eq(tasks.companyId, companyId), eq(tasks.goalId, goal.id)));
       const ids = products.map((wp) => wp.id);
       const read = ids.length > 0 ? await tx.select({ workProductId: facts.workProductId, measureKey: measures.key, value: facts.value, readAt: facts.readAt }).from(facts).innerJoin(measures, eq(measures.id, facts.measureId)).where(inArray(facts.workProductId, ids)).orderBy(desc(facts.readAt)) : [];
       const results: GoalWorkResult[] = products.map((wp) => {
-        const newest = new Map<string, { measureKey: string; value: number; readAt: Date }>();
-        for (const r of read) if (r.workProductId === wp.id && !newest.has(r.measureKey)) newest.set(r.measureKey, { measureKey: r.measureKey, value: Number(r.value), readAt: r.readAt });
+        const newest = new Map<string, GoalWorkReading>();
+        for (const r of read) if (r.workProductId === wp.id && !newest.has(r.measureKey)) newest.set(r.measureKey, { measureKey: r.measureKey, value: Number(r.value), readAt: r.readAt, early: isEarly(wp, r.readAt) ? hoursAfterSentOut(wp.sentOutAt, r.readAt) : null });
         return { workProductId: wp.id, title: wp.title, readings: [...newest.values()] };
       });
       const notStarted = await tx.select({ id: tasks.id, title: tasks.title, startsAt: tasks.startsAt }).from(tasks).where(and(eq(tasks.companyId, companyId), eq(tasks.goalId, goal.id), eq(tasks.status, "scheduled"))).orderBy(asc(tasks.startsAt), asc(tasks.id));
@@ -258,7 +262,7 @@ export function createOutcomeLoop(deps: OutcomeLoopDeps) {
           [
             "Work products of the goal",
             results.length > 0
-              ? results.map((wp) => `${JSON.stringify(wp.title)} (workProductId ${wp.workProductId}): ${wp.readings.length > 0 ? wp.readings.map((r) => `${r.measureKey} ${numberWords(r.value)} on ${r.readAt.toISOString().slice(0, 10)}`).join("; ") : "no reading yet"}`)
+              ? results.map((wp) => `${JSON.stringify(wp.title)} (workProductId ${wp.workProductId}): ${wp.readings.length > 0 ? wp.readings.map((r) => `${r.measureKey} ${numberWords(r.value)} on ${r.readAt.toISOString().slice(0, 10)}${r.early === null ? "" : `, an early reading ${r.early} hours after it went out`}`).join("; ") : "no reading yet"}`)
               : "none",
           ],
           ["Scheduled work that has not started", notStarted.length > 0 ? notStarted.map((task) => `${task.startsAt ? dayIn(zone, task.startsAt) : "no day"}: ${JSON.stringify(task.title)} (taskId ${task.id})`) : "none"],

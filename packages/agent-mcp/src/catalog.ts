@@ -172,14 +172,14 @@ export const CATALOG: readonly ToolDescriptor[] = Object.freeze([
     const { workProductId, reason } = setOnly(a);
     return api("POST", `/api/v1/agents/me/work-products/${workProductId}/stop`, { reason });
   } }),
-  define({ name: "list_work_products", title: "List work products", description: "The work products of your team, newest first. Each one names its type, its stage, its task counts, who works on it now and its newest readings. Give businessFunctionId, typeId or typeKey to narrow the list. Give open true for only the work products that are not out yet.", input: { businessFunctionId: Id.nullish(), typeId: Id.nullish(), typeKey: z.string().min(1).max(64).nullish(), open: z.boolean().nullish(), limit: z.number().int().min(1).max(200).nullish() }, claims: [], sideEffect: "read", call: (a, api) => {
+  define({ name: "list_work_products", title: "List work products", description: "The work products of your team, newest first. Each one names its type, its stage, its task counts, who works on it now and its newest readings. A reading with early true is an early reading, as get_work_product gives it. Give businessFunctionId, typeId or typeKey to narrow the list. Give open true for only the work products that are not out yet.", input: { businessFunctionId: Id.nullish(), typeId: Id.nullish(), typeKey: z.string().min(1).max(64).nullish(), open: z.boolean().nullish(), limit: z.number().int().min(1).max(200).nullish() }, claims: [], sideEffect: "read", call: (a, api) => {
     const { businessFunctionId, ...rest } = setOnly(a);
     const p = new URLSearchParams();
     if (businessFunctionId) p.set("functionId", businessFunctionId);
     for (const [k, v] of Object.entries(rest)) if (v !== undefined) p.set(k, String(v));
     return api("GET", `/api/v1/agents/me/work-products${p.size ? `?${p}` : ""}`);
   } }),
-  define({ name: "get_work_product", title: "Get work product", description: "One work product: its type's stages with their owners, its stage now, every task with the stage it served, what happened, its artifacts and its readings.", input: { workProductId: Id }, claims: [], sideEffect: "read", call: (a, api) => api("GET", `/api/v1/agents/me/work-products/${a.workProductId}`) }),
+  define({ name: "get_work_product", title: "Get work product", description: "One work product: its type's stages with their owners, its stage now, every task with the stage it served, what happened, its artifacts and its readings. Each reading gives hoursAfterSentOut: the whole hours from the time the work product went out to the reading. A reading with early true is from before the result wait of its type ended. An early reading counts for no goal and no north star. The result is the reading with early false.", input: { workProductId: Id }, claims: [], sideEffect: "read", call: (a, api) => api("GET", `/api/v1/agents/me/work-products/${a.workProductId}`) }),
   define({ name: "update_work_product", title: "Update a work product", description: "Change the title or the field values of a work product of your team, such as when its task reaches your stage or the boss asks for a change. Send only the fields you change. The other values stay. The identity field does not change. A work product that is out does not change.", input: { workProductId: Id, title: z.string().min(1).max(200).nullish(), fields: z.record(z.string(), z.unknown()).nullish() }, claims: [], sideEffect: "write", call: (a, api) => {
     const { workProductId, ...patch } = setOnly(a);
     return api("PATCH", `/api/v1/agents/me/work-products/${workProductId}`, patch);
@@ -606,7 +606,7 @@ export const CATALOG: readonly ToolDescriptor[] = Object.freeze([
     name: "record_reading",
     title: "Record a reading",
     description:
-      "Record one number you read. Give measureKey: the key of a number your function reports. Give workProductId: the work product the number is about. Or give taskId, and the reading takes the task's work product. Leave workProductId and taskId out only for a number about the whole function. Give readAt: the time the number was true. For a number with the unit yes_no, give value 1 for yes or 0 for no. The server refuses any other value. The server refuses a second reading of 1 work product and 1 number at the same read time. The server copies the work product's choices onto the reading. When your browser is on the page of the number, the server records that the browser read it.",
+      "Record one number you read. Give measureKey: the key of a number your function reports. Give workProductId: the work product the number is about. Or give taskId, and the reading takes the task's work product. Leave workProductId and taskId out only for a number about the whole function. You can read a work product before the result wait of its type ends. The server keeps that reading as an early reading of the work product. It counts for no goal and no north star. Give readAt: the time the number was true. For a number with the unit yes_no, give value 1 for yes or 0 for no. The server refuses any other value. The server refuses a second reading of 1 work product and 1 number at the same read time. The server copies the work product's choices onto the reading. When your browser is on the page of the number, the server records that the browser read it.",
     input: { measureKey: z.string().min(1).max(64), value: z.number(), taskId: Id.optional(), workProductId: Id.optional(), readAt: z.iso.datetime(), sampleSize: z.number().int().min(0).optional() },
     claims: [],
     sideEffect: "write",
@@ -656,7 +656,7 @@ export const CATALOG: readonly ToolDescriptor[] = Object.freeze([
     name: "declare_deliverable_type",
     title: "Declare a deliverable type",
     description:
-      "Declare a kind of work your team makes. Only the team lead may do this. Give businessFunctionId for your team's function. Give key and label. Give fields: each field that the work needs. Set identity on the field that says which thing a work product is about. Set choice on a field when the team compares its values. Give completedBy when an act finishes one. Give resultAfterHours: the hours after one goes out before its result can be read. The server then puts a result check on the schedule each time one goes out. Give the reason: what the boss asked or what the work needs. Your prompt then names the type, its id and its fields.",
+      "Declare a kind of work your team makes. Only the team lead may do this. Give businessFunctionId for your team's function. Give key and label. Give fields: each field that the work needs. Set identity on the field that says which thing a work product is about. Set choice on a field when the team compares its values. Give completedBy when an act finishes one. Give resultAfterHours: the hours after one goes out before its result can be read. The server then puts a result check on the schedule each time one goes out. Give resultReadsAtHours to read the result at earlier points too: the hours after one goes out of each read, with resultAfterHours as the last. The server then puts one result check on the schedule for each. A reading from before resultAfterHours is an early reading. Give the reason: what the boss asked or what the work needs. Your prompt then names the type, its id and its fields.",
     input: {
       businessFunctionId: Id,
       key: z.string().min(1).max(64),
@@ -664,6 +664,7 @@ export const CATALOG: readonly ToolDescriptor[] = Object.freeze([
       fields: z.array(z.object({ name: z.string().min(1).max(64), kind: z.enum(FIELD_KINDS).default("text"), required: z.boolean().default(false), identity: z.boolean().optional(), choice: z.boolean().optional() })).max(60).default([]),
       completedBy: z.string().min(1).max(60).optional(),
       resultAfterHours: z.number().int().min(0).max(RESULT_AFTER_HOURS_MAX).optional(),
+      resultReadsAtHours: z.array(z.number().int().positive().max(RESULT_AFTER_HOURS_MAX)).min(1).max(6).optional(),
       reason: z.string().min(1).max(1000),
     },
     claims: [],
@@ -675,6 +676,7 @@ export const CATALOG: readonly ToolDescriptor[] = Object.freeze([
         fields: a.fields.map((field) => ({ name: field.name, kind: field.kind, required: field.required, identity: field.identity ?? false, choice: field.choice ?? false })),
         completedBy: a.completedBy ?? null,
         ...(a.resultAfterHours !== undefined ? { resultAfterHours: a.resultAfterHours } : {}),
+        ...(a.resultReadsAtHours !== undefined ? { resultReadsAtHours: a.resultReadsAtHours } : {}),
         reason: a.reason,
       }),
   }),

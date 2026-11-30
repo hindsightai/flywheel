@@ -10,6 +10,7 @@ import { findDocumentByOwnerKey, findRevisionById, listRevisions } from "../repo
 import * as reads from "../repos/work-product-reads";
 import * as repo from "../repos/work-products";
 import { identityFieldOf, validateTaskFields } from "./deliverable-fields";
+import { hoursAfterSentOut, isEarly, type ReadingWorkProduct } from "./measure-value";
 import { graphOf, typeOf } from "./stage-graph";
 import { actorOf, type ScheduledStart, type StageMoves, type WorkProductOutcome, type WrittenStageTask } from "./stage-moves";
 
@@ -50,7 +51,22 @@ interface WorkProductCreateInput {
 const iso = (at: Date | null) => (at ? at.toISOString() : null);
 
 type FactRow = Awaited<ReturnType<typeof reads.factsOfWorkProducts>>[number];
-const toFact = (row: FactRow): WorkProductFact => ({ id: row.id, measureId: row.measureId, measureKey: row.measureKey, measureName: row.measureName, unit: row.unit, value: row.value, readAt: row.readAt.toISOString(), taskId: row.taskId });
+/** When the work product went out, and the result wait of its type. */
+const sentOutOf = (row: reads.WorkProductListRow): ReadingWorkProduct => ({ sentOutAt: row.workProduct.sentOutAt, resultAfterHours: row.type.resultAfterHours });
+
+/** One reading as a page shows it, marked with how long after the work product went out it was read. */
+const toFact = (row: FactRow, workProduct: ReadingWorkProduct): WorkProductFact => ({
+  id: row.id,
+  measureId: row.measureId,
+  measureKey: row.measureKey,
+  measureName: row.measureName,
+  unit: row.unit,
+  value: row.value,
+  readAt: row.readAt.toISOString(),
+  taskId: row.taskId,
+  hoursAfterSentOut: hoursAfterSentOut(workProduct.sentOutAt, row.readAt),
+  early: isEarly(workProduct, row.readAt),
+});
 
 /** How many facts a list item carries. */
 const LATEST_FACTS = 3;
@@ -109,7 +125,7 @@ export function createWorkProductService(deps: WorkProductServiceDeps) {
           blocked: open.some((task) => task.status === "blocked"),
           blockedReason: open.map(reasonOf).find((reason) => reason !== null) ?? null,
         },
-        latestFacts: factRows.filter((fact) => fact.workProductId === wp.id).slice(0, LATEST_FACTS).map(toFact),
+        latestFacts: factRows.filter((fact) => fact.workProductId === wp.id).slice(0, LATEST_FACTS).map((fact) => toFact(fact, sentOutOf(row))),
         preview: previews.get(wp.id) ?? null,
       };
     });
@@ -177,7 +193,7 @@ export function createWorkProductService(deps: WorkProductServiceDeps) {
         };
       }),
       artifacts: artifactRows.map((artifact) => ({ id: artifact.id, kind: artifact.kind, title: artifact.title, createdAt: artifact.createdAt.toISOString(), taskId: artifact.taskId, sha256: artifact.sha256 ?? null })),
-      facts: factRows.map(toFact),
+      facts: factRows.map((fact) => toFact(fact, sentOutOf(row))),
       deliverable:
         deliverableDoc && deliverableCurrent
           ? {

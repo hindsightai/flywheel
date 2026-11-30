@@ -11,6 +11,7 @@ import { useCompany } from "@/components/company-context";
 import { summaryOf } from "@/components/teams/deliverable-card";
 import { DeliverableMedia } from "@/components/teams/deliverable-media";
 import { newestFacts } from "@/components/teams/work-board";
+import { ReadingMark } from "@/components/work-products/reading-mark";
 import { workProductPath } from "@/components/work-products/part-of-chip";
 import { AgentAvatar } from "@/components/agent-character/agent-avatar";
 import { useAgents } from "@/lib/api/agents";
@@ -88,6 +89,11 @@ export function SentOutCard({ slug, item, fn, index = 0 }: { slug: string; item:
               <div key={fact.id} className="flex flex-col">
                 <dt className="text-[11px] text-muted-foreground">{fact.measureName}</dt>
                 <dd className="text-[14px] font-semibold tabular-nums text-foreground">{formatMeasureValue(fact.value, fact.unit)}</dd>
+                {fact.early ? (
+                  <dd className="text-[11px] text-muted-foreground">
+                    <ReadingMark fact={fact} />
+                  </dd>
+                ) : null}
               </div>
             ))}
           </dl>

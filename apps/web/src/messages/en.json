@@ -4941,6 +4941,13 @@
     "unknown": "Not known",
     "yes": "Yes",
     "no": "No",
+    "reading": {
+      "early": "Early reading",
+      "earlyAfterHours": "Early reading, {count, plural, one {# hour} other {# hours}} after it went out",
+      "earlyAfterDays": "Early reading, {count, plural, one {# day} other {# days}} after it went out",
+      "afterHours": "{count, plural, one {# hour} other {# hours}} after it went out",
+      "afterDays": "{count, plural, one {# day} other {# days}} after it went out"
+    },
     "props": {
       "workProduct": "Work product",
       "stage": "Stage",

@@ -401,7 +401,7 @@ export async function putResultCheckWithin(
         facts: [
           ["Work product", JSON.stringify(workProduct.title)],
           ["workProductId", workProduct.id],
-          ["Offset", `${offset} hours after it went out (${offsetWords(offset)})`],
+          ["Offset", `${offset} hours after it went out (${offsetWords(offset)})${type.resultAfterHours !== null && offset < type.resultAfterHours ? `. This reading is early. The result wait of this kind of work ends ${type.resultAfterHours} hours after it went out` : ""}`],
         ],
         skill: "learning-from-results",
         links: { goalId, resultOfWorkProductId: workProduct.id, resultOffsetHours: offset },

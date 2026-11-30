@@ -37,8 +37,9 @@ import { ErrorState } from "@/components/error-state";
 import { CardSkeleton } from "@/components/page-skeleton";
 import { functionHref, teamHref } from "@/components/nav-items";
 import { PulseDot } from "@/components/teams/work-board-page";
+import { ReadingMark } from "@/components/work-products/reading-mark";
 import { Deliverable, DecisionBar } from "@/components/work-products/work-product-deliverable";
-import { fieldRows, isOpenTask, newestFacts, nextStep, stageSteps, tasksByStage, type NextStep } from "@/components/teams/work-board";
+import { fieldRows, isOpenTask, nextStep, shownFacts, stageSteps, tasksByStage, type NextStep } from "@/components/teams/work-board";
 import { AgentAvatar } from "@/components/agent-character/agent-avatar";
 
 const taskHref = (slug: string, identifier: string): string => `/c/${slug}/tasks/${identifier}`;
@@ -392,7 +393,7 @@ function createdBy(item: WorkProductDetail, words: { outside: string; routine: s
 function Properties({ item, slug, declared }: { item: WorkProductDetail; slug: string; declared: Parameters<typeof fieldRows>[1] }) {
   const t = useTranslations("workProduct");
   const fields = fieldRows(item.fields, declared, t("yes"), t("no"));
-  const facts = newestFacts(item.facts.length > 0 ? item.facts : item.latestFacts);
+  const facts = shownFacts(item.facts.length > 0 ? item.facts : item.latestFacts);
   const origin = createdBy(item, { outside: t("fromOutside"), routine: t("aRoutine"), unknown: t("unknown") });
   return (
     <aside data-testid="work-properties" className="flex h-fit flex-col gap-3 rounded-lg border border-border bg-card p-4 text-[13px]">
@@ -425,7 +426,12 @@ function Properties({ item, slug, declared }: { item: WorkProductDetail; slug: s
         ) : (
           facts.map((fact) => (
             <Row key={fact.id} label={fact.measureName}>
-              <span className="tabular-nums">{formatMeasureValue(fact.value, fact.unit)}</span>
+              <span className="flex flex-col">
+                <span className="tabular-nums">{formatMeasureValue(fact.value, fact.unit)}</span>
+                <span className="text-[11.5px] text-muted-foreground">
+                  <ReadingMark fact={fact} />
+                </span>
+              </span>
             </Row>
           ))
         )}

@@ -1202,6 +1202,10 @@ describe("the tools a team's lead shapes its work with", () => {
     expect(z.object(tool("declare_measure").input).safeParse({ businessFunctionId: "f1", key: "k", name: "K", unit: "yes_no", source: "agent", reason: "r" }).success).toBe(true);
     expect(tool("record_reading").description).toContain("1 for yes or 0 for no");
     expect(tool("declare_deliverable_type").description).toContain("resultAfterHours");
+    const [early] = await callOf("declare_deliverable_type", { businessFunctionId: "f1", key: "summary", label: "Summary", resultAfterHours: 168, resultReadsAtHours: [24, 72, 168], reason: "The boss wants the first numbers after one day." });
+    expect(early?.body).toMatchObject({ resultAfterHours: 168, resultReadsAtHours: [24, 72, 168] });
+    expect(type?.body).not.toHaveProperty("resultReadsAtHours");
+    for (const name of ["get_work_product", "list_work_products", "record_reading"]) expect(tool(name).description, name).toContain("early");
   });
 });
 

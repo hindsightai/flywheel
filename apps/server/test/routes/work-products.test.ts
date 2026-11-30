@@ -1,5 +1,5 @@
 import { eq } from "drizzle-orm";
-import { artifacts, facts, measures, newId, taskInteractions, tasks as tasksTable } from "@hindsight-os/db";
+import { artifacts, deliverableTypes, facts, measures, newId, taskInteractions, tasks as tasksTable, workProducts } from "@hindsight-os/db";
 import type { TaskDetail, TaskList, WorkProductDetail, WorkProductList } from "@hindsight-os/shared";
 import { FIRST_TASK, aWorkProduct, aWrittenTask, createBusinessFunction, createCompany, createTask, createTeam, hireAgent, stagesForType, startRun, UNKNOWN_ID } from "../support/fixtures";
 import { createTestContext, type TestContext } from "../support/harness";
@@ -196,7 +196,20 @@ describe("GET /work-products/{id}", () => {
     ]);
     expect(detail.activity[0]!.actor).toEqual({ kind: "user", id: ctx.operator.id, name: expect.any(String) });
     expect(detail.artifacts).toEqual([expect.objectContaining({ kind: "text", title: "The draft", taskId: draft!.id })]);
-    expect(detail.facts).toEqual([expect.objectContaining({ measureName: "Views", value: 7 })]);
+    expect(detail.facts).toEqual([expect.objectContaining({ measureName: "Views", value: 7, hoursAfterSentOut: null, early: false })]);
+  });
+
+  it("marks each reading with the hours after the work product went out, and the readings before the end of the result wait as early", async () => {
+    const { workProduct } = await anArticle();
+    const sentOutAt = new Date("2026-11-01T08:00:00Z");
+    await ctx.db.update(deliverableTypes).set({ resultAfterHours: 168 }).where(eq(deliverableTypes.id, articleTypeId));
+    await ctx.db.update(workProducts).set({ sentOutAt }).where(eq(workProducts.id, workProduct.id));
+    for (const [hours, value] of [[24, 300], [72, 900], [168, 1500]] as const) await aReading({ workProductId: workProduct.id, value, readAt: new Date(sentOutAt.getTime() + hours * 3_600_000) });
+
+    const detail = await read<WorkProductDetail>(`/work-products/${workProduct.id}`);
+    expect(detail.facts.map((fact) => [fact.value, fact.hoursAfterSentOut, fact.early])).toEqual([[1500, 168, false], [900, 72, true], [300, 24, true]]);
+    const [listed] = (await read<WorkProductList>(`/work-products?typeId=${articleTypeId}`)).items;
+    expect(listed!.latestFacts.map((fact) => [fact.hoursAfterSentOut, fact.early])).toEqual([[168, false], [72, true], [24, true]]);
   });
 
   it("says why a blocked task waits, on the task and on the list item", async () => {

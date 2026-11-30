@@ -68,8 +68,8 @@
     "sha256": "5797671213c905ff4a1eedbffb7f74eaf85bd6d335a48d8a611e65e0d0252be8"
   },
   "learning-from-results": {
-    "version": "18",
-    "sha256": "2266f640cb954e9e1757287401448d1078653559bf19335dc57eb55f671b93a5"
+    "version": "19",
+    "sha256": "860cdf2e298cfb1e99fbbb0086fe5a7a34126d654e7f210115da867d48211205"
   },
   "memory-protocol": {
     "version": "15",

@@ -1,7 +1,7 @@
 import { eq } from "drizzle-orm";
 import { businessFunctions, deliverableTypes, facts, kpis, measures, newId, workProducts } from "@hindsight-os/db";
 import { MeasureDefine, PACING_DEFAULTS } from "@hindsight-os/shared";
-import { isSettled, measureValues, seriesOf, valueOn } from "../../src/services/measure-value";
+import { hoursAfterSentOut, isEarly, isSettled, measureValues, seriesOf, valueOn } from "../../src/services/measure-value";
 import { createBusinessFunction, createCompany, createTeam } from "../support/fixtures";
 import { createTestContext, type TestContext } from "../support/harness";
 
@@ -36,6 +36,19 @@ describe("the value of a measure", () => {
     const end = new Date(day("2026-11-04").getTime());
     expect(isSettled({ readAt: end, workProduct: wp }, 0, day("2026-11-10"))).toBe(true);
     expect(isSettled({ readAt: new Date(end.getTime() - 1), workProduct: wp }, 0, day("2026-11-10"))).toBe(false);
+  });
+  it("a reading from before the end of the result wait is early, with the whole hours after the work product went out", () => {
+    const wp = { sentOutAt: day("2026-11-01"), resultAfterHours: 168 };
+    const at = (hours: number) => new Date(wp.sentOutAt.getTime() + hours * 3_600_000);
+    expect([24, 72.5, 167.9].map((hours) => [isEarly(wp, at(hours)), hoursAfterSentOut(wp.sentOutAt, at(hours))])).toEqual([[true, 24], [true, 72], [true, 167]]);
+    expect([isEarly(wp, at(168)), hoursAfterSentOut(wp.sentOutAt, at(168))]).toEqual([false, 168]);
+  });
+  it("no reading is early on a work product that did not go out, on a kind of work with no result wait, or on no work product", () => {
+    expect(isEarly({ sentOutAt: null, resultAfterHours: 168 }, day("2026-11-02"))).toBe(false);
+    expect(isEarly({ sentOutAt: day("2026-11-01"), resultAfterHours: null }, day("2026-11-02"))).toBe(false);
+    expect(isEarly(null, day("2026-11-02"))).toBe(false);
+    expect(hoursAfterSentOut(null, day("2026-11-02"))).toBeNull();
+    expect(hoursAfterSentOut(day("2026-11-03"), day("2026-11-02"))).toBeNull();
   });
   it("a reading on a kind of work with no result wait uses the measure's settle days", () => {
     const wp = { sentOutAt: day("2026-11-01"), resultAfterHours: null };

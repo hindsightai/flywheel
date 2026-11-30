@@ -45,13 +45,26 @@ export interface MeasureCombine {
 export type SettledCheck = (reading: Reading, settleDays: number) => boolean;
 
 /**
- * A reading on a work product that went out is settled when it was read after the result wait of its kind of work.
- * Any other reading is settled when it is `settleDays` old. A kind of work with no result wait uses `settleDays`.
+ * True for an early reading: a reading on a work product that went out, read before the result wait of its kind of
+ * work ended. An early reading shows on the work product. It counts for no value of a measure.
+ */
+export function isEarly(workProduct: ReadingWorkProduct | null, readAt: Date): boolean {
+  if (!workProduct?.sentOutAt || workProduct.resultAfterHours === null) return false;
+  return readAt.getTime() < workProduct.sentOutAt.getTime() + workProduct.resultAfterHours * HOUR_MS;
+}
+
+/** The whole hours from the time a work product went out to a reading of it. Null when it did not go out, or the reading is older. */
+export function hoursAfterSentOut(sentOutAt: Date | null, readAt: Date): number | null {
+  if (!sentOutAt || readAt.getTime() < sentOutAt.getTime()) return null;
+  return Math.floor((readAt.getTime() - sentOutAt.getTime()) / HOUR_MS);
+}
+
+/**
+ * A reading on a work product that went out is settled when it is not early. Any other reading is settled when it is
+ * `settleDays` old. A kind of work with no result wait uses `settleDays`.
  */
 export function isSettled(reading: Pick<Reading, "readAt" | "workProduct">, settleDays: number, now: Date): boolean {
-  const sentOutAt = reading.workProduct?.sentOutAt ?? null;
-  const resultAfterHours = reading.workProduct?.resultAfterHours ?? null;
-  if (sentOutAt && resultAfterHours !== null) return reading.readAt.getTime() >= sentOutAt.getTime() + resultAfterHours * HOUR_MS;
+  if (reading.workProduct?.sentOutAt && reading.workProduct.resultAfterHours !== null) return !isEarly(reading.workProduct, reading.readAt);
   return reading.readAt.getTime() <= now.getTime() - settleDays * DAY_MS;
 }
 
