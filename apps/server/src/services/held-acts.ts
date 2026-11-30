@@ -58,7 +58,7 @@ import { hasCompoundLine, valueWords } from "./pace";
 import { applyGoalWithin, declineGoalWithin, endGoalWithin, findGoal, goalWarningsOf, mergeFields, requireActive, requireEndAfterStart, requireOpenHypothesis, requireRoomForGoal, sameFields, startValueOf, toGoal, type GoalEnd, type GoalFields, type GoalRow } from "./goals";
 import type { TeamBanks } from "./team-banks";
 import { backlogWorkOfClosedGoalsWithin, checkItems, checkWorkProductsOfItems, goalScheduleInWords, OFF_THE_SCHEDULE, requireFuture, requireNoHeldIdentity, requireScheduled, scheduleWithin, startWords, zoneOf } from "./schedule";
-import { activeNorthStarOf, requireDeclaredMeasure, sameNorthStar, setNorthStarWithin, type NorthStarFields } from "./north-stars";
+import { activeNorthStarOf, requireDeclaredMeasure, requireDeclaredMeasures, sameNorthStar, setNorthStarWithin, type NorthStarFields } from "./north-stars";
 import { holdsHire, NEW_ACT, newActForEveryTry, placeOfRequest, RULE_SAYS, sampledHold, strictestOf, type SampledRule, type SamplePlace } from "./rule-holds";
 import type { TaskService } from "./tasks";
 import type { StageMoves } from "./stage-moves";
@@ -231,15 +231,22 @@ async function measureInWords(tx: Executor, businessFunctionId: string, measureK
 const NORTH_STAR_CHANGED = "The north star is changed. No rule holds the change.";
 const NORTH_STAR_SAME = "The north star has these values already. Nothing changed.";
 
-/** The north star in words: the statement, the name of the measure, and the done value with the unit of the measure. */
-const northStarWords = (fields: NorthStarFields, measure: MeasureInWords) =>
-  `"${fields.statement}". ${measure ? `The measure is "${measure.name}".` : "The measure no longer exists."} ${fields.doneValue === null ? "The north star has no value at which it is done." : `The north star is done at ${valueWords(fields.doneValue, measure?.unit ?? "count")}.`}`;
+/** The north star in words: the statement, the name of each measure, and the done value with the unit of the first measure. */
+const northStarWords = (fields: NorthStarFields, measures: readonly MeasureInWords[]) => {
+  const names = measures.map((measure, index) => (measure ? `"${measure.name}"` : `${fields.measureKeys[index]}, which no longer exists`));
+  const done = fields.doneValue === null ? "The north star has no value at which it is done." : `The north star is done at ${valueWords(fields.doneValue, measures[0]?.unit ?? "count")}.`;
+  return `"${fields.statement}". ${names.length === 1 ? `The measure is ${names[0]}.` : `The measures are ${names.join(", ")}.`} ${done}`;
+};
 
 /** The detail of a held change of the north star: each ask that waits, with the agent's name, the north star and the reason. The card says what each answer does. */
 async function northStarAsksInWords(tx: Executor, companyId: string, fn: Pick<BusinessFunctionRow, "id" | "name">, asks: ReadonlyArray<{ agentId: string; change: NorthStarFields; reason: string }>): Promise<string> {
   const names = await askerNames(tx, companyId, asks);
   const lines: string[] = [];
-  for (const ask of asks) lines.push(`- ${names.get(ask.agentId)} asks to set the north star to ${northStarWords(ask.change, await measureInWords(tx, fn.id, ask.change.measureKey))} The reason: ${ask.reason}`);
+  for (const ask of asks) {
+    const measures: MeasureInWords[] = [];
+    for (const measureKey of ask.change.measureKeys) measures.push(await measureInWords(tx, fn.id, measureKey));
+    lines.push(`- ${names.get(ask.agentId)} asks to set the north star to ${northStarWords(ask.change, measures)} The reason: ${ask.reason}`);
+  }
   return `Agents of the team ask to change the north star of ${fn.name}.\n\n${lines.join("\n")}`.slice(0, REQUEST_DETAIL_MAX);
 }
 
@@ -790,11 +797,11 @@ export function createHeldActService(deps: HeldActServiceDeps) {
     async changeNorthStar(agent: ActingAgent, input: NorthStarChange): Promise<HeldActResult> {
       const { companyId, agentId } = agent;
       const reason = input.reason.trim();
-      const change: NorthStarFields = { statement: input.statement.trim(), measureKey: input.measureKey, doneValue: input.doneValue ?? null };
+      const change: NorthStarFields = { statement: input.statement.trim(), body: input.body, measureKeys: input.measureKeys, doneValue: input.doneValue ?? null };
       const found = await findFunction(db, companyId, input.businessFunctionId);
       if (!found) throw new NotFoundError("Business function not found", { businessFunctionId: input.businessFunctionId });
       await requireOnTeam(db, companyId, found.id, agentId, () => new ForbiddenError(NOT_YOUR_TEAM, { businessFunctionId: found.id, agentId }));
-      await requireDeclaredMeasure(db, companyId, found.id, change.measureKey);
+      await requireDeclaredMeasures(db, companyId, found.id, change.measureKeys);
       const outcome = await withOpenRequestAndFunction(db, companyId, found.id, "change_north_star", async (tx, fn, open) => {
         if (!open && sameNorthStar(await activeNorthStarOf(tx, companyId, fn.id), change)) return { kind: "same" as const };
         const rule = await actHold(tx, companyId, fn.id, "change_north_star", placeOf(open));
@@ -809,7 +816,7 @@ export function createHeldActService(deps: HeldActServiceDeps) {
       });
       if (outcome.kind === "same") return { held: false, request: null, message: NORTH_STAR_SAME };
       if (outcome.kind === "done") {
-        log.info("an agent changed the north star", { companyId, businessFunctionId: found.id, agentId, measureKey: change.measureKey, reason });
+        log.info("an agent changed the north star", { companyId, businessFunctionId: found.id, agentId, measureKeys: change.measureKeys, reason });
         return { held: false, request: null, message: NORTH_STAR_CHANGED };
       }
       log.info("a rule held a change of the north star", { companyId, businessFunctionId: found.id, agentId, ruleId: outcome.rule.id, requestId: outcome.made.id });

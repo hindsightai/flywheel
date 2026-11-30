@@ -2,6 +2,7 @@ import { z } from "zod";
 import { ActKind, RuleTool } from "../domain/guardrails";
 import { TaskPriority } from "../domain/priority";
 import { CalendarDate } from "../domain/dates";
+import { NorthStarBody, NorthStarMeasureKeys, NorthStarStatement } from "../domain/north-star";
 import { Id, Slug } from "../domain/slug";
 import { PERMISSION_SOURCES, TOOL_PERMISSIONS } from "../domain/tool-permission";
 import { Actor } from "./actors";
@@ -113,8 +114,15 @@ export const SuggestedTasksPayload = z.object({ prompt: Prompt.default("Create t
 /** The one payload the server reads back field by field: an accepted suggestion becomes a real task. */
 export type SuggestedTasksPayload = z.infer<typeof SuggestedTasksPayload>;
 
-/** The north star an agent asks for. The rules of each field are those of `NorthStarSet` in `outcome.ts`. */
-export const NorthStarAsked = z.object({ statement: z.string().trim().min(1).max(500), measureKey: Slug, doneValue: z.number().nullable() });
+/**
+ * The north star an agent asks for. A request made before a north star had a body and several measures holds one
+ * `measureKey`, and it reads as that one measure.
+ */
+export const NorthStarAsked = z.preprocess(
+  (stored) => (stored && typeof stored === "object" && "measureKey" in stored && !("measureKeys" in stored) ? { ...stored, measureKeys: [stored.measureKey] } : stored),
+  z.object({ statement: NorthStarStatement, body: NorthStarBody.nullable().default(null), measureKeys: NorthStarMeasureKeys, doneValue: z.number().nullable() }),
+);
+export type NorthStarAsked = z.infer<typeof NorthStarAsked>;
 
 /**
  * The decision on a hypothesis that an agent asks for. The rules of each field are those of `HypothesisDecide` and
@@ -443,7 +451,7 @@ export function requestOfAsk(ask: InteractionAsk): InteractionCreate {
 
 export const Answer = z.object({ questionId: Key, optionIds: z.array(Key).default([]), otherText: z.string().trim().max(4000).optional() });
 /** The answer to the setup question that sets the north star. */
-export const NorthStarAnswer = NorthStarAsked.extend({ doneValue: z.number().nullable().default(null) }).meta({ id: "NorthStarAnswer" });
+export const NorthStarAnswer = z.object({ statement: NorthStarStatement, measureKey: Slug, doneValue: z.number().nullable().default(null) }).meta({ id: "NorthStarAnswer" });
 export type NorthStarAnswer = z.infer<typeof NorthStarAnswer>;
 
 /** The answers to a questions request. The north star question takes `northStar` and no answers. */

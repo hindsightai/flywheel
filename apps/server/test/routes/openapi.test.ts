@@ -900,6 +900,7 @@ describe("OpenAPI document", () => {
       "NorthStar",
       "NorthStarSet",
       "NorthStarChange",
+      "NorthStarMeasureValues",
       "NorthStarRead",
       "NorthStarValues",
       "Hypothesis",

@@ -1,6 +1,6 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import type { NorthStar } from "@hindsight-os/shared";
+import type { NorthStar, NorthStarSet } from "@hindsight-os/shared";
 import { api, company, ids, webTools } from "@test/fixtures";
 import { mockFetch } from "@test/mock-fetch";
 import { renderWithProviders } from "@test/render";
@@ -15,7 +15,7 @@ function renderWith(northStar: ReturnType<typeof aNorthStar> | null) {
   const calls = mockFetch([
     { path: `${fnPath}/progress`, body: progress(northStar) },
     { path: `${fnPath}/measures`, body: { items: youtubeMeasures() } },
-    { method: "PUT", path: `${fnPath}/north-star`, body: (sent: { statement: string; measureKey: string; doneValue: number | null }): NorthStar => ({ ...aNorthStar(), ...sent }) },
+    { method: "PUT", path: `${fnPath}/north-star`, body: (sent: NorthStarSet): NorthStar => ({ ...aNorthStar(), ...sent }) },
   ]);
   renderWithProviders(<FunctionNorthStar fn={businessFunction()} />, { company: company() });
   return calls;
@@ -31,19 +31,32 @@ describe("FunctionNorthStar (PRD 5.1, Task L3)", () => {
     expect(within(section).getByRole("button", { name: "Change" })).toBeInTheDocument();
   });
 
-  it("Change opens the form. Save sends the statement, the measure of the function and the done value", async () => {
+  it("shows the body and each measure of the north star", async () => {
+    renderWith(aNorthStar({ body: "For people who buy what the business sells.", measureKeys: ["video-views", "engaged-views"] }));
+    const section = await screen.findByTestId(`north-star-settings-${functionIds.shorts}`);
+    expect(await within(section).findByText("For people who buy what the business sells.")).toBeInTheDocument();
+    await waitFor(() => expect(section).toHaveTextContent("Video views · Engaged views"));
+  });
+
+  it("Change opens the form. Save sends the statement, the body, the measures in order and the done value", async () => {
     const user = userEvent.setup();
     const calls = renderWith(aNorthStar());
     await user.click(await screen.findByRole("button", { name: "Change" }));
     const statement = screen.getByRole("textbox", { name: "Statement" });
     await user.clear(statement);
     await user.type(statement, "The channel has 100,000 views a day.");
-    await user.click(screen.getByRole("combobox", { name: "Measure" }));
+    await user.type(screen.getByRole("textbox", { name: "The full picture" }), "For people who buy what the business sells.");
+    await user.click(screen.getByRole("combobox", { name: "Main measure" }));
     await user.click(await screen.findByRole("option", { name: "Engaged views" }));
+    // The main measure is not offered again as another measure.
+    expect(screen.queryByRole("checkbox", { name: "Engaged views" })).not.toBeInTheDocument();
+    await user.click(screen.getByRole("checkbox", { name: "Video views" }));
     const done = screen.getByRole("spinbutton", { name: "Done value (optional)" });
     await user.clear(done);
     await user.click(screen.getByRole("button", { name: "Save" }));
-    await waitFor(() => expect(calls.find((call) => call.method === "PUT")?.body).toEqual({ statement: "The channel has 100,000 views a day.", measureKey: "engaged-views", doneValue: null }));
+    await waitFor(() =>
+      expect(calls.find((call) => call.method === "PUT")?.body).toEqual({ statement: "The channel has 100,000 views a day.", body: "For people who buy what the business sells.", measureKeys: ["engaged-views", "video-views"], doneValue: null }),
+    );
   });
 
   it("with no north star, says so, and Set opens the form", async () => {

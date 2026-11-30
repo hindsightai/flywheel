@@ -14,6 +14,7 @@ import {
   ScheduleCreate,
   TeamTestDecide,
 } from "../../src/api/outcome";
+import { NORTH_STAR_BODY_MAX } from "../../src/domain/north-star";
 
 /** The paths of the issues of a failed parse. */
 function pathsOf(result: z.ZodSafeParseResult<unknown>): PropertyKey[][] {
@@ -146,9 +147,19 @@ describe("TeamTestDecide", () => {
 
 describe("NorthStar writes", () => {
   it("a person sets a statement of 1 to 500 characters, and an agent change needs a reason", () => {
-    expect(NorthStarSet.safeParse({ statement: "a".repeat(501), measureKey: "views" }).success).toBe(false);
-    expect(NorthStarSet.parse({ statement: "More views", measureKey: "views" }).doneValue).toBeNull();
-    expect(NorthStarChange.safeParse({ businessFunctionId: fn, statement: "More views", measureKey: "views" }).success).toBe(false);
+    expect(NorthStarSet.safeParse({ statement: "a".repeat(501), measureKeys: ["views"] }).success).toBe(false);
+    expect(NorthStarSet.parse({ statement: "More views", measureKeys: ["views"] }).doneValue).toBeNull();
+    expect(NorthStarChange.safeParse({ businessFunctionId: fn, statement: "More views", measureKeys: ["views"] }).success).toBe(false);
+  });
+
+  it("a north star has a body of at most 4,000 characters, and 1 to 5 measures, each one once", () => {
+    expect(NorthStarSet.parse({ statement: "More views", measureKeys: ["views"] }).body).toBeNull();
+    expect(NorthStarSet.safeParse({ statement: "More views", body: "a".repeat(NORTH_STAR_BODY_MAX), measureKeys: ["views"] }).success).toBe(true);
+    expect(NorthStarSet.safeParse({ statement: "More views", body: "a".repeat(NORTH_STAR_BODY_MAX + 1), measureKeys: ["views"] }).success).toBe(false);
+    expect(NorthStarSet.safeParse({ statement: "More views", measureKeys: [] }).success).toBe(false);
+    expect(NorthStarSet.safeParse({ statement: "More views", measureKeys: ["views", "clicks", "replies", "sign-ups", "sales"] }).success).toBe(true);
+    expect(NorthStarSet.safeParse({ statement: "More views", measureKeys: ["views", "clicks", "replies", "sign-ups", "sales", "visits"] }).success).toBe(false);
+    expect(NorthStarSet.safeParse({ statement: "More views", measureKeys: ["views", "views"] }).success).toBe(false);
   });
 });
 

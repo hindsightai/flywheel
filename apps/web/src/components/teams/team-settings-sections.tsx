@@ -3,8 +3,8 @@
 import { useRef, useState } from "react";
 import { useTranslations } from "next-intl";
 import { toast } from "sonner";
-import type { Agent, BusinessFunction, Routine, Team } from "@hindsight-os/shared";
-import { Button, Input, SectionLabel, Select, SelectContent, SelectItem, SelectTrigger, SelectValue, Switch } from "@hindsight-os/ui";
+import { NORTH_STAR_BODY_MAX, NORTH_STAR_MEASURES_MAX, type Agent, type BusinessFunction, type Routine, type Team } from "@hindsight-os/shared";
+import { Button, Checkbox, Input, Label, SectionLabel, Select, SelectContent, SelectItem, SelectTrigger, SelectValue, Switch, Textarea } from "@hindsight-os/ui";
 import { Link } from "@/i18n/navigation";
 import { useCostBreakdown } from "@/lib/api/costs";
 import { useTeamSkills } from "@/lib/api/skills";
@@ -19,6 +19,7 @@ import { agentsHref, functionHref, teamHref } from "@/components/nav-items";
 import { AskOnce } from "@/components/teams/ask-once";
 import { FunctionPacing } from "@/components/teams/function-pacing";
 import { Field, fieldControlProps } from "@/components/field";
+import { Markdown } from "@/components/markdown";
 import { PermissionTable } from "@/components/tools/permission-table";
 
 const CARD = "divide-y divide-border rounded-lg border border-border bg-card";
@@ -76,8 +77,8 @@ export function TeamLead({ team, members }: { team: Team; members: readonly Agen
 }
 
 /**
- * PRD 5.1: the north star of one function, with its measure and its done value. "Change" opens a form with the
- * statement, one of the function's measures and an optional done value. Save replaces the north star.
+ * PRD 5.1: the north star of one function. "Change" opens a form with the statement, the fuller text, the main measure,
+ * up to 4 other measures of the function, and an optional done value of the main measure. Save replaces the north star.
  */
 export function FunctionNorthStar({ fn }: { fn: BusinessFunction }) {
   const company = useCompany();
@@ -88,17 +89,22 @@ export function FunctionNorthStar({ fn }: { fn: BusinessFunction }) {
   const current = progress.data?.northStar ?? null;
   const [editing, setEditing] = useState(false);
   const [statement, setStatement] = useState("");
+  const [body, setBody] = useState("");
   const [measureKey, setMeasureKey] = useState("");
+  const [others, setOthers] = useState<string[]>([]);
   const [doneValue, setDoneValue] = useState("");
   const headingId = `north-star-${fn.id}`;
-  const measure = current ? measures.find((item) => item.key === current.measureKey) : undefined;
+  const nameOf = (key: string) => measures.find((item) => item.key === key)?.name ?? key;
   const open = () => {
     setStatement(current?.statement ?? "");
-    setMeasureKey(current?.measureKey ?? "");
+    setBody(current?.body ?? "");
+    setMeasureKey(current?.measureKeys[0] ?? "");
+    setOthers(current?.measureKeys.slice(1) ?? []);
     setDoneValue(current?.doneValue === null || current?.doneValue === undefined ? "" : String(current.doneValue));
     setEditing(true);
   };
   const done = doneValue.trim() === "" ? null : Number(doneValue);
+  const measureKeys = [measureKey, ...others.filter((key) => key !== measureKey)];
   const ready = statement.trim() !== "" && measureKey !== "" && (done === null || Number.isFinite(done));
   if (!progress.data) return null;
   return (
@@ -109,6 +115,9 @@ export function FunctionNorthStar({ fn }: { fn: BusinessFunction }) {
           <>
             <Field id={`${headingId}-statement`} label={t("statement")} hint={t("statementHint")}>
               <Input id={`${headingId}-statement`} value={statement} maxLength={500} onChange={(e) => setStatement(e.target.value)} {...fieldControlProps(`${headingId}-statement`, { hint: t("statementHint") })} />
+            </Field>
+            <Field id={`${headingId}-body`} label={t("body")} hint={t("bodyHint")}>
+              <Textarea id={`${headingId}-body`} value={body} rows={8} maxLength={NORTH_STAR_BODY_MAX} onChange={(e) => setBody(e.target.value)} {...fieldControlProps(`${headingId}-body`, { hint: t("bodyHint") })} />
             </Field>
             <div className="flex max-w-[480px] flex-col gap-1.5">
               <span className="text-[13px] font-medium text-foreground">{t("measure")}</span>
@@ -124,7 +133,31 @@ export function FunctionNorthStar({ fn }: { fn: BusinessFunction }) {
                   ))}
                 </SelectContent>
               </Select>
+              <p className="text-[12px] leading-[17px] text-muted-foreground">{t("measureHint")}</p>
             </div>
+            {measures.length > 1 ? (
+              <fieldset className="flex flex-col gap-1.5">
+                <legend className="text-[13px] font-medium text-foreground">{t("otherMeasures")}</legend>
+                <p className="text-[12px] leading-[17px] text-muted-foreground">{t("otherMeasuresHint", { count: NORTH_STAR_MEASURES_MAX - 1 })}</p>
+                {measures
+                  .filter((item) => item.key !== measureKey)
+                  .map((item) => {
+                    const id = `${headingId}-other-${item.key}`;
+                    const checked = others.includes(item.key);
+                    return (
+                      <div key={item.key} className="flex items-center gap-2 text-[13px]">
+                        <Checkbox
+                          id={id}
+                          checked={checked}
+                          disabled={!checked && measureKeys.length >= NORTH_STAR_MEASURES_MAX}
+                          onCheckedChange={(next) => setOthers((prev) => (next === true ? [...prev, item.key] : prev.filter((key) => key !== item.key)))}
+                        />
+                        <Label htmlFor={id}>{item.name}</Label>
+                      </div>
+                    );
+                  })}
+              </fieldset>
+            ) : null}
             <Field id={`${headingId}-done`} label={t("doneValue")} hint={t("doneValueHint")}>
               <Input id={`${headingId}-done`} type="number" inputMode="decimal" step="any" value={doneValue} onChange={(e) => setDoneValue(e.target.value)} {...fieldControlProps(`${headingId}-done`, { hint: t("doneValueHint") })} />
             </Field>
@@ -136,7 +169,7 @@ export function FunctionNorthStar({ fn }: { fn: BusinessFunction }) {
                 disabled={!ready || save.isPending}
                 onClick={() =>
                   save.mutate(
-                    { functionId: fn.id, northStar: { statement: statement.trim(), measureKey, doneValue: done } },
+                    { functionId: fn.id, northStar: { statement: statement.trim(), body: body.trim() || null, measureKeys, doneValue: done } },
                     { onSuccess: () => { toast.success(t("saved", { name: fn.name })); setEditing(false); } },
                   )
                 }
@@ -148,12 +181,13 @@ export function FunctionNorthStar({ fn }: { fn: BusinessFunction }) {
         ) : (
           <div className="flex flex-wrap items-start justify-between gap-3">
             {current ? (
-              <div className="min-w-0 flex-1">
+              <div className="flex min-w-0 flex-1 flex-col gap-2">
                 <p className="text-[13px] font-medium text-foreground">{current.statement}</p>
+                {current.body ? <Markdown className="text-[13px] leading-[19px]">{current.body}</Markdown> : null}
                 <p className="text-[12px] text-muted-foreground">
-                  {measure?.name ?? current.measureKey}
+                  {current.measureKeys.map(nameOf).join(" · ")}
                   {" · "}
-                  {current.doneValue === null ? t("noDoneValue") : t("doneIs", { value: formatMeasureValue(current.doneValue, measure?.unit ?? "count") })}
+                  {current.doneValue === null ? t("noDoneValue") : t("doneIs", { value: formatMeasureValue(current.doneValue, measures.find((item) => item.key === current.measureKeys[0])?.unit ?? "count") })}
                 </p>
               </div>
             ) : (

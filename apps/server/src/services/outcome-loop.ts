@@ -224,11 +224,12 @@ export function createOutcomeLoop(deps: OutcomeLoopDeps) {
     }
     const northStar = await activeNorthStarOf(tx, companyId, fn.id);
     if (!northStar) return { paces, northStar: null, values: null, before: null, first: null };
-    const values = await northStarValuesWithin(tx, companyId, fn, northStar, now);
+    // The daily row holds the first measure of the north star.
+    const read = await northStarValuesWithin(tx, companyId, fn, northStar, now);
+    const values = { current: read.measures[0]!.current, trend: read.measures[0]!.trend, projectedDoneOn: read.projectedDoneOn };
     const [before] = await tx.select().from(northStarDays).where(and(eq(northStarDays.northStarId, northStar.id), lt(northStarDays.day, today), isNotNull(northStarDays.current))).orderBy(desc(northStarDays.day)).limit(1);
     const [first] = await tx.select().from(northStarDays).where(and(eq(northStarDays.northStarId, northStar.id), lt(northStarDays.day, today), isNotNull(northStarDays.current))).orderBy(asc(northStarDays.day)).limit(1);
-    const row = { current: values.current, trend: values.trend, projectedDoneOn: values.projectedDoneOn };
-    await tx.insert(northStarDays).values({ northStarId: northStar.id, day: today, ...row }).onConflictDoUpdate({ target: [northStarDays.northStarId, northStarDays.day], set: row });
+    await tx.insert(northStarDays).values({ northStarId: northStar.id, day: today, ...values }).onConflictDoUpdate({ target: [northStarDays.northStarId, northStarDays.day], set: values });
     return { paces, northStar, values, before: before ?? null, first: first ?? null };
   }
 

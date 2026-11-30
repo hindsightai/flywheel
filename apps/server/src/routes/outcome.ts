@@ -39,7 +39,7 @@ const r = {
     request: { params: CompanyScopedIdParam, ...body(NorthStarSet) },
     responses: {
       200: json("The active north star", NorthStar),
-      400: errorResponse("Validation failed, or the function does not declare the measure"),
+      400: errorResponse("Validation failed, or the function does not declare one of the measures"),
       404: errorResponse("Company or business function not found"),
     },
   }),
@@ -47,7 +47,7 @@ const r = {
     method: "get",
     path: "/api/v1/agents/me/north-star",
     tags: ["Agent (plan)"],
-    summary: "read_north_star: the north star of a function, with current, trend and projectedDoneOn from settled readings",
+    summary: "read_north_star: the north star of a function, with the value and the trend of each measure from settled readings, and projectedDoneOn",
     request: { query: FunctionQuery },
     responses: {
       200: json("The north star and its values. Both are null for a function with no north star", NorthStarRead),
@@ -94,7 +94,7 @@ const r = {
     request: body(HypothesisCreate),
     responses: {
       201: json("The hypothesis", Hypothesis),
-      400: errorResponse("Validation failed, or the function does not declare the measure"),
+      400: errorResponse("Validation failed, or the function does not declare one of the measures"),
       401: errorResponse("No agent key"),
       403: errorResponse("The function is not the work of the agent's team"),
       404: errorResponse("Business function not found"),

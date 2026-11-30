@@ -34,17 +34,17 @@ export async function outcomeOfRun(
   if (!fn) return null;
   const settings = pacingOf(fn.pacing, (await findCompanyById(db, companyId))?.pacing);
   const values = await northStarValuesWithin(db, companyId, fn, northStar, now);
-  const [measure] = await db.select().from(measures).where(and(eq(measures.businessFunctionId, fn.id), eq(measures.key, northStar.measureKey))).limit(1);
+  const declared = await db.select().from(measures).where(and(eq(measures.businessFunctionId, fn.id), inArray(measures.key, northStar.measureKeys)));
   const byLead = (await leadOfFunction(db, companyId, fn.id)) === agentId;
   const base = {
     byLead,
     northStar: {
       statement: northStar.statement,
-      measureKey: northStar.measureKey,
-      measureName: measure?.name ?? null,
-      measureDefinition: measure ? `${measure.unit}${measure.fromName ? `, read from ${measure.fromName}` : ""}` : null,
-      current: values.current,
-      trend: values.trend,
+      body: northStar.body,
+      measures: values.measures.map((value) => {
+        const measure = declared.find((row) => row.key === value.measureKey);
+        return { key: value.measureKey, name: measure?.name ?? null, definition: measure ? `${measure.unit}${measure.fromName ? `, read from ${measure.fromName}` : ""}` : null, current: value.current, trend: value.trend };
+      }),
       doneValue: northStar.doneValue,
       projectedDoneOn: values.projectedDoneOn,
     },

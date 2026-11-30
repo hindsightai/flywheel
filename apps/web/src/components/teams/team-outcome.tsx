@@ -30,7 +30,7 @@ export function TeamOutcome({ functions, settingsHref }: { functions: readonly B
         return (
           <div key={fn.id} className="flex min-w-0 flex-col gap-3">
             {several ? <h3 className="text-[13px] font-medium text-foreground">{fn.name}</h3> : null}
-            <NorthStarTile northStar={northStar} measure={northStar ? (measures.get(northStar.measureKey) ?? null) : null} setHref={settingsHref} />
+            <NorthStarTile northStar={northStar} measures={measures} setHref={settingsHref} />
             {northStar || goals.length > 0 ? (
               <div className="flex flex-col gap-2">
                 <SectionLabel>{t("goals.title")}</SectionLabel>

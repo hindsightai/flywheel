@@ -185,11 +185,10 @@ export const FACTS: RegExp[] = [
   line(`- The stages: ${V}(?: \\(${V}\\))?(?: → ${V}(?: \\(${V}\\))?)*`),
   fixed(STAGES_IN_FULL),
   // outcome.ts
-  line(`North star: ${M} \\(${V}: (?:no settled reading yet|${N})(?:, done at ${N})?\\)\\.`),
+  line(`North star: ${M} \\(${V}: (?:no settled reading yet|${N})(?:; ${V}: (?:no settled reading yet|${N}))*(?:, done at ${N})?\\)\\.`),
   line(`Your task serves goal ${V}: ${V} from ${N} to ${N} by ${V}\\. Approach: ${V}`),
   line(`North star: ${V}`),
-  line(`- Measure: ${V}(?: \\(${V}(?:: ${V})?\\))?`),
-  line(`- Current: (?:no settled reading yet|${N})\\. Trend: (?:not known|${N} a day)\\.`),
+  line(`- Measure: ${V}(?: \\(${V}(?:: ${V})?\\))?\\. Current: (?:no settled reading yet|${N})\\. Trend: (?:not known|${N} a day)\\.`),
   fixed("- No done value is set."),
   line(`- Done value: ${N}, (?:projected done on ${V}|with no projected day: the trend does not move toward it)\\.`),
   line("### (?:Active goals|Result checks due|Open hypotheses|The schedule for the next \\d+ days)"),

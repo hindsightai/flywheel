@@ -1,30 +1,38 @@
 import { GOAL_WARNING_WORDS } from "@hindsight-os/shared";
 import { numberWords, paceWords } from "../../services/pace";
+import { hasText, oneLine, safeBody } from "./safe-text";
 import type { OutcomeGoal, OutcomeOfRun, PromptInput } from "./types";
 
 const shown = numberWords;
 
 const goalLine = (goal: OutcomeGoal): string => `Goal ${goal.id}: ${goal.measureKey} from ${shown(goal.startValue)} to ${shown(goal.target)} by ${goal.endOn}.`;
 
-/** "## The north star and the goals", after the Plan. A run with no task shows it too. The lead gets every value. Another agent gets one line. */
+/**
+ * "## The north star and the goals", after the Plan. A run with no task shows it too. Each agent gets the statement,
+ * the body and the value of each measure. The lead also gets each trend, the goals, the schedule and the hypotheses.
+ * The lead wrote the body and the boss confirmed it, or the boss wrote it, so it is not quoted.
+ */
 export const outcomeSection = (input: PromptInput): string[] => (input.outcome ? outcomeLines(input.outcome) : []);
+
+const currentWords = (current: number | null): string => (current === null ? "no settled reading yet" : shown(current));
 
 function outcomeLines(o: OutcomeOfRun): string[] {
   const ns = o.northStar;
   const lines = ["", "## The north star and the goals"];
+  const body = ns.body && hasText(ns.body) ? ["", safeBody(ns.body, { keepTitle: true })] : [];
   if (!o.byLead) {
-    const current = ns.current === null ? "no settled reading yet" : shown(ns.current);
     const done = ns.doneValue === null ? "" : `, done at ${shown(ns.doneValue)}`;
-    lines.push(`North star: ${ns.statement.replace(/\s+/g, " ").trim()} (${ns.measureKey}: ${current}${done}).`);
+    lines.push(`North star: ${oneLine(ns.statement)} (${ns.measures.map((measure) => `${measure.key}: ${currentWords(measure.current)}`).join("; ")}${done}).`, ...body);
     const goal = o.goals[0];
-    if (goal) lines.push(`Your task serves goal ${goal.id}: ${goal.measureKey} from ${shown(goal.startValue)} to ${shown(goal.target)} by ${goal.endOn}. Approach: ${JSON.stringify(goal.approach)}`);
+    if (goal) lines.push(...(body.length > 0 ? [""] : []), `Your task serves goal ${goal.id}: ${goal.measureKey} from ${shown(goal.startValue)} to ${shown(goal.target)} by ${goal.endOn}. Approach: ${JSON.stringify(goal.approach)}`);
     return lines;
   }
   lines.push("The boss gave the team this outcome. The values come from settled readings.", "");
-  lines.push(`North star: ${JSON.stringify(ns.statement)}`);
-  const definition = ns.measureName ? ` (${ns.measureName}${ns.measureDefinition ? `: ${ns.measureDefinition}` : ""})` : "";
-  lines.push(`- Measure: ${ns.measureKey}${definition}`);
-  lines.push(`- Current: ${ns.current === null ? "no settled reading yet" : shown(ns.current)}. Trend: ${ns.trend === null ? "not known" : `${shown(ns.trend)} a day`}.`);
+  lines.push(`North star: ${JSON.stringify(ns.statement)}`, ...body, ...(body.length > 0 ? [""] : []));
+  for (const measure of ns.measures) {
+    const definition = measure.name ? ` (${measure.name}${measure.definition ? `: ${measure.definition}` : ""})` : "";
+    lines.push(`- Measure: ${measure.key}${definition}. Current: ${currentWords(measure.current)}. Trend: ${measure.trend === null ? "not known" : `${shown(measure.trend)} a day`}.`);
+  }
   if (ns.doneValue === null) lines.push("- No done value is set.");
   else lines.push(`- Done value: ${shown(ns.doneValue)}, ${ns.projectedDoneOn ? `projected done on ${ns.projectedDoneOn}` : "with no projected day: the trend does not move toward it"}.`);
   // Each list is cut when the section passes `maxChars`. The cut list ends with the count of items it does not show.

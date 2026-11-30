@@ -17,7 +17,7 @@ export const EXPECTED_TABLES = [
  "document_annotation_comments", "document_annotations",
  "document_revisions", "documents", "environment_leases", "environments", "experiments", "facts", "folder_items", "folders", "function_milestones", "goal_paces", "goals",
  "hypotheses", "instance_database_backups", "instance_settings",
- "kpis", "labels", "measures", "north_star_days", "north_stars",
+ "kpis", "labels", "measures", "north_star_days", "north_star_measures", "north_stars",
  "pending_connects", "pipeline_stages", "pipeline_transitions", "pipelines",
  "plugin_company_settings", "plugin_config", "plugin_job_runs", "plugin_job_schedules", "plugin_lifecycle_acknowledgments",
  "plugin_logs", "plugin_managed_resources", "plugin_migrations", "plugin_state", "plugin_webhook_deliveries", "plugins",

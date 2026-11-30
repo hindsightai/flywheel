@@ -310,19 +310,24 @@ export interface OutcomeGoal {
 /**
  * The north star and the goals of the run's function. Null when the function has no active north star.
  *
- * `byLead` says whether the agent leads the function. The lead gets every value. Another agent gets the north star in
- * one line, and `goals` holds only the goal its task serves.
+ * `byLead` says whether the agent leads the function. The lead gets every value. Another agent gets the north star
+ * with the value of each measure in one line, and `goals` holds only the goal its task serves.
  */
 export interface OutcomeOfRun {
   byLead: boolean;
   northStar: {
     statement: string;
-    measureKey: string;
-    measureName: string | null;
-    /** What counts: the unit and where the number is read. */
-    measureDefinition: string | null;
-    current: number | null;
-    trend: number | null;
+    /** The fuller text. The lead wrote it and the boss confirmed it, or the boss wrote it. */
+    body: string | null;
+    /** The measures in order. The done value is a value of the first one. */
+    measures: ReadonlyArray<{
+      key: string;
+      name: string | null;
+      /** What counts: the unit and where the number is read. */
+      definition: string | null;
+      current: number | null;
+      trend: number | null;
+    }>;
     doneValue: number | null;
     projectedDoneOn: string | null;
   };

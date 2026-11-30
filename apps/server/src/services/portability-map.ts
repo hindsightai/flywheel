@@ -96,6 +96,8 @@ export const TABLE_PORTABILITY: Readonly<Record<string, Portability>> = {
   measures: "exported",
   /** A north star's daily values. Classed as the north star is. */
   north_star_days: "exported",
+  /** The measures of a north star. Classed as the north star is. */
+  north_star_measures: "exported",
   /** The outcome the function works toward. Part of its definition, so it travels. */
   north_stars: "exported",
   /** A connect that waits for its aggregator. An hour of state; it does not travel. */

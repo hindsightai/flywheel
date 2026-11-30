@@ -1,7 +1,7 @@
 import { buildRunPrompt } from "../../../src/runtime/prompt";
 import { base, sectionNamed } from "./base";
 
-/** PRD 4.7 and AC 18: the north star and the goals. The lead sees every value. Another agent sees one line. */
+/** PRD 4.7 and AC 18: the north star and the goals. The lead sees every value. Another agent sees the north star and the goal of its task. */
 describe("the north star and the goals in the prompt", () => {
   const plan = { body: "# Plan\n\n## The team\n\nTwo agents.", businessFunctionId: "01a1-fn", functionName: "Site", byLead: true, acceptedAt: "2026-11-20" };
   const goal = {
@@ -17,7 +17,16 @@ describe("the north star and the goals in the prompt", () => {
   };
   const outcome = {
     byLead: true,
-    northStar: { statement: "More people read the site each day.", measureKey: "readers", measureName: "Readers", measureDefinition: "count, read from An agent of the team", current: 120, trend: 0.5, doneValue: 1000, projectedDoneOn: "2031-09-01" },
+    northStar: {
+      statement: "More people read the site each day.",
+      body: "## Who it is for\nPeople who compare tools before they buy.\n\nNo page that reads like an advert.",
+      measures: [
+        { key: "readers", name: "Readers", definition: "count, read from An agent of the team", current: 120, trend: 0.5 },
+        { key: "replies", name: null, definition: null, current: null, trend: null },
+      ],
+      doneValue: 1000,
+      projectedDoneOn: "2031-09-01",
+    },
     goals: [goal],
     planAheadDays: 14,
     schedule: [
@@ -37,9 +46,9 @@ describe("the north star and the goals in the prompt", () => {
     const section = sectionNamed(prompt, heading);
     for (const needle of [
       '"More people read the site each day."',
-      "readers (Readers: count, read from An agent of the team)",
-      "Current: 120",
-      "Trend: 0.5 a day",
+      "#### Who it is for\nPeople who compare tools before they buy.\n\nNo page that reads like an advert.",
+      "- Measure: readers (Readers: count, read from An agent of the team). Current: 120. Trend: 0.5 a day.",
+      "- Measure: replies. Current: no settled reading yet. Trend: not known.",
       "Done value: 1000",
       "projected done on 2031-09-01",
       "Goal goal-1",
@@ -61,19 +70,20 @@ describe("the north star and the goals in the prompt", () => {
   });
 
   it("says so when there is no done value, no goal, no schedule and no hypothesis", () => {
-    const bare = { ...outcome, northStar: { ...outcome.northStar, doneValue: null, projectedDoneOn: null, current: null, trend: null }, goals: [], schedule: [], resultChecks: [], hypotheses: [] };
+    const bare = { ...outcome, northStar: { ...outcome.northStar, body: null, measures: [{ ...outcome.northStar.measures[0]!, current: null, trend: null }], doneValue: null, projectedDoneOn: null }, goals: [], schedule: [], resultChecks: [], hypotheses: [] };
     const section = sectionNamed(buildRunPrompt({ ...base, plan, outcome: bare }).prompt, heading);
     expect(section).toContain("No done value is set.");
+    expect(section).toContain('North star: "More people read the site each day."\n- Measure: readers');
     expect(section).toContain("Current: no settled reading yet");
     expect(section).toContain("No active goal.");
     expect(section).toContain("No work is on the schedule");
     expect(section).toContain("No open hypothesis.");
   });
 
-  it("a run of another agent has one line, and the goal its task serves", () => {
+  it("a run of another agent has the north star with the value of each measure, the body, and the goal its task serves", () => {
     const { prompt } = buildRunPrompt({ ...base, outcome: { ...outcome, byLead: false } });
     const section = sectionNamed(prompt, heading);
-    expect(section).toContain("North star: More people read the site each day. (readers: 120, done at 1000).");
+    expect(section).toContain("North star: More people read the site each day. (readers: 120; replies: no settled reading yet, done at 1000).\n\n#### Who it is for\nPeople who compare tools before they buy.");
     expect(section).toContain("Your task serves goal goal-1: readers from 100 to 200 by 2026-12-31.");
     expect(section).not.toContain("Trend:");
     expect(section).not.toContain("Write a long page");

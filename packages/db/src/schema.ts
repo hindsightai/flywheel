@@ -5100,8 +5100,14 @@ export const northStars = hos.table(
     id: uuid("id").primaryKey(),
     companyId: companyId(),
     businessFunctionId: uuid("business_function_id").notNull().references(() => businessFunctions.id, { onDelete: "cascade" }),
+    /** The north star in one line. */
     statement: text("statement").notNull(),
-    /** The key of the function's measure. A key, so the row survives a measure that is declared again. */
+    /** The fuller text, in markdown. Null for a north star that has only its one line. */
+    body: text("body"),
+    /**
+     * The key of the first measure in `north_star_measures`. A key, so the row survives a measure that is declared
+     * again. The pace, the triggers and the daily rows read this measure.
+     */
     measureKey: text("measure_key").notNull(),
     /** The value at which the north star is reached. Null for a north star with no end. */
     doneValue: doublePrecision("done_value"),
@@ -5112,7 +5118,21 @@ export const northStars = hos.table(
   (t) => [uniqueIndex("north_stars_function_active_uq").on(t.businessFunctionId).where(sql`${t.status} = 'active'`)],
 );
 
-/** The values of a north star on one day. The daily job writes one row each day. */
+/**
+ * The measures of a north star, in the order the boss or the lead gave them. The first one equals
+ * `north_stars.measure_key`.
+ */
+export const northStarMeasures = hos.table(
+  "north_star_measures",
+  {
+    northStarId: uuid("north_star_id").notNull().references(() => northStars.id, { onDelete: "cascade" }),
+    position: integer("position").notNull(),
+    measureKey: text("measure_key").notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.northStarId, t.position] }), uniqueIndex("north_star_measures_key_uq").on(t.northStarId, t.measureKey)],
+);
+
+/** The values of the first measure of a north star on one day. The daily job writes one row each day. */
 export const northStarDays = hos.table(
   "north_star_days",
   {

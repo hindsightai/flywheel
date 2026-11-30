@@ -977,7 +977,7 @@ describe("the north star and the goals in the run prompt", () => {
     functionId = (await createBusinessFunctionWithNoGuardrails(ctx, companyId, { teamId, name: "Site", slug: "site" })).id;
     await ctx.db.update(businessFunctions).set({ leadAgentId: leadId, status: "running" }).where(eq(businessFunctions.id, functionId));
     await ctx.services.facts.define(companyId, functionId, MeasureDefine.parse({ key: "readers", name: "Readers", source: "agent", from: "An agent of the team" }));
-    await ctx.services.northStars.set(companyId, functionId, { statement: "More people read the site each day.", measureKey: "readers", doneValue: 1000 });
+    await ctx.services.northStars.set(companyId, functionId, { statement: "More people read the site each day.", body: null, measureKeys: ["readers"], doneValue: 1000 });
     hypothesisId = newId();
     await ctx.db.insert(hypotheses).values({ id: hypothesisId, companyId, teamId, businessFunctionId: functionId, slug: "long-pages", title: "Long pages keep readers", statement: "Long pages keep readers.", measureKey: "readers", expected: {}, scope: "piece", status: "testing" });
     goalId = newId();

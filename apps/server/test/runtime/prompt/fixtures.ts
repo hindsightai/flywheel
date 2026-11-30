@@ -183,7 +183,16 @@ export const kinds: Record<string, PromptInput> = {
     businessFunction: { ...stageTaskRun.businessFunction!, wipCap: 4, waitingToGoOut: 2, measures: [{ key: "clicks", name: "Clicks from search", origin: "https://search.google.com" }, { key: "replies", name: "Replies", origin: null }] },
     outcome: {
       byLead: true,
-      northStar: { statement: "More readers from search.", measureKey: "clicks", measureName: "Clicks from search", measureDefinition: "a count, read in Search Console", current: 415, trend: 3, doneValue: 550, projectedDoneOn: "2027-02-08" },
+      northStar: {
+        statement: "More readers from search.",
+        body: "For people who compare vector databases before they buy.\nGood work answers the question in the first paragraph.\nNo page that reads like an advert.",
+        measures: [
+          { key: "clicks", name: "Clicks from search", definition: "a count, read in Search Console", current: 415, trend: 3 },
+          { key: "sign-ups", name: "Sign-ups from search", definition: "a count, read in the product", current: null, trend: null },
+        ],
+        doneValue: 550,
+        projectedDoneOn: "2027-02-08",
+      },
       goals: [{ id: "goal-1", measureKey: "clicks", startValue: 415, target: 480, endOn: "2026-12-20", approach: "Comparison pages.", hypothesis: "Comparison pages win clicks", pace: null, warnings: [] }],
       planAheadDays: 14,
       schedule: [{ day: "2026-11-27", title: "Vector database pricing", assignee: "Researcher", goalId: "goal-1" }],
@@ -192,7 +201,7 @@ export const kinds: Record<string, PromptInput> = {
       maxChars: 4000,
     },
   }),
-  "member-with-outcome": with_({ outcome: { byLead: false, northStar: { statement: "More readers from search.", measureKey: "clicks", measureName: null, measureDefinition: null, current: null, trend: null, doneValue: null, projectedDoneOn: null }, goals: [], planAheadDays: 14, schedule: [], resultChecks: [], hypotheses: [], maxChars: 4000 } }),
+  "member-with-outcome": with_({ outcome: { byLead: false, northStar: { statement: "More readers from search.", body: null, measures: [{ key: "clicks", name: null, definition: null, current: null, trend: null }], doneValue: null, projectedDoneOn: null }, goals: [], planAheadDays: 14, schedule: [], resultChecks: [], hypotheses: [], maxChars: 4000 } }),
   tools: with_({
     connections: [{ connectionId: "conn-1", name: "Composio", through: "composio", tools: [{ identity: "github", name: "GitHub", kinds: ["code"] }] }],
   }),

@@ -1,5 +1,5 @@
-import { and, eq } from "drizzle-orm";
-import { newId, northStars, type Database, type Executor } from "@hindsight-os/db";
+import { and, asc, eq } from "drizzle-orm";
+import { newId, northStarMeasures, northStars, type Database, type Executor } from "@hindsight-os/db";
 import { pacingOf, type NorthStar, type NorthStarRead, type NorthStarSet, type NorthStarValues } from "@hindsight-os/shared";
 import { ForbiddenError, NotFoundError, ValidationError } from "../errors";
 import type { Logger } from "../log";
@@ -10,15 +10,20 @@ import { dayIn } from "./business-functions";
 import { isSettled, measureValues, seriesOf, valueOn } from "./measure-value";
 import { requireOnTeam } from "./team-lead";
 
-/** The north star of a function (PRD 4.1). A function has at most one active north star. A change ends it and writes a new one. */
+/**
+ * The north star of a function (PRD 4.1). A function has at most one active north star. A change ends it and writes a
+ * new one. It has a line, a fuller text and 1 to 5 measures in order. The pace, the triggers and the daily rows read
+ * the first measure, which the row keeps as `measureKey`.
+ */
 
-type NorthStarRow = typeof northStars.$inferSelect;
+/** A north star row with its measures in order. */
+export type NorthStarRow = typeof northStars.$inferSelect & { measureKeys: string[] };
 /** The fields of a north star that a person or an agent sets. */
-export type NorthStarFields = Pick<NorthStarSet, "statement" | "measureKey" | "doneValue">;
+export type NorthStarFields = Pick<NorthStarSet, "statement" | "body" | "measureKeys" | "doneValue">;
 
 const DAY_MS = 86_400_000;
 const NOT_YOUR_TEAM = "This function is not the work of your team.";
-const NOT_DECLARED = "The function does not declare this measure. Declare it first, or give a measure the function has.";
+const notDeclared = (measureKey: string) => `The function does not declare the measure ${measureKey}. Declare it first with declare_measure, or give a measure the function has.`;
 
 export function toNorthStar(row: NorthStarRow): NorthStar {
   return {
@@ -26,7 +31,8 @@ export function toNorthStar(row: NorthStarRow): NorthStar {
     companyId: row.companyId,
     businessFunctionId: row.businessFunctionId,
     statement: row.statement,
-    measureKey: row.measureKey,
+    body: row.body,
+    measureKeys: row.measureKeys,
     doneValue: row.doneValue,
     status: row.status,
     createdAt: row.createdAt.toISOString(),
@@ -40,18 +46,34 @@ export async function activeNorthStarOf(db: Executor, companyId: string, busines
     .from(northStars)
     .where(and(eq(northStars.companyId, companyId), eq(northStars.businessFunctionId, businessFunctionId), eq(northStars.status, "active")))
     .limit(1);
-  return row ?? null;
+  if (!row) return null;
+  const measures = await db.select({ measureKey: northStarMeasures.measureKey }).from(northStarMeasures).where(eq(northStarMeasures.northStarId, row.id)).orderBy(asc(northStarMeasures.position));
+  // The version before this one writes a north star with no measure rows. Such a row has the one measure it names.
+  return { ...row, measureKeys: measures.length > 0 ? measures.map((measure) => measure.measureKey) : [row.measureKey] };
 }
 
 /** A 400 that names the field when the function does not declare the measure. */
 export async function requireDeclaredMeasure(db: Executor, companyId: string, businessFunctionId: string, measureKey: string): Promise<void> {
   const [measure] = await measuresByKeys(db, businessFunctionId, [measureKey]);
-  if (!measure || measure.companyId !== companyId) throw new ValidationError(NOT_DECLARED, { field: "measureKey", measureKey });
+  if (!measure || measure.companyId !== companyId) throw new ValidationError(notDeclared(measureKey), { field: "measureKey", measureKey });
 }
+
+/** Each measure of a north star is one the function declares. */
+export async function requireDeclaredMeasures(db: Executor, companyId: string, businessFunctionId: string, measureKeys: readonly string[]): Promise<void> {
+  for (const measureKey of measureKeys) await requireDeclaredMeasure(db, companyId, businessFunctionId, measureKey);
+}
+
+/** The body as the row keeps it: trimmed, and null when it has no text. */
+const bodyOf = (body: string | null): string | null => body?.trim() || null;
 
 /** True when the active north star has these fields already. */
 export const sameNorthStar = (row: NorthStarRow | null, fields: NorthStarFields): boolean =>
-  !!row && row.statement === fields.statement.trim() && row.measureKey === fields.measureKey && row.doneValue === (fields.doneValue ?? null);
+  !!row &&
+  row.statement === fields.statement.trim() &&
+  row.body === bodyOf(fields.body) &&
+  row.measureKeys.length === fields.measureKeys.length &&
+  row.measureKeys.every((key, index) => key === fields.measureKeys[index]) &&
+  row.doneValue === (fields.doneValue ?? null);
 
 /**
  * The write of a north star, for the person, for an agent with no rule that holds it, and for the yes to a held change.
@@ -62,49 +84,62 @@ export const sameNorthStar = (row: NorthStarRow | null, fields: NorthStarFields)
 export async function setNorthStarWithin(tx: Executor, companyId: string, businessFunctionId: string, fields: NorthStarFields, lock: FunctionLock = "update"): Promise<NorthStar | null> {
   const fn = await findFunctionForUpdate(tx, companyId, businessFunctionId, lock);
   if (!fn) return null;
-  await requireDeclaredMeasure(tx, companyId, fn.id, fields.measureKey);
+  await requireDeclaredMeasures(tx, companyId, fn.id, fields.measureKeys);
   const active = await activeNorthStarOf(tx, companyId, fn.id);
   if (active && sameNorthStar(active, fields)) return toNorthStar(active);
   const now = new Date();
   if (active) await tx.update(northStars).set({ status: "ended", updatedAt: now }).where(eq(northStars.id, active.id));
   const [row] = await tx
     .insert(northStars)
-    .values({ id: newId(), companyId, businessFunctionId: fn.id, statement: fields.statement.trim(), measureKey: fields.measureKey, doneValue: fields.doneValue ?? null, status: "active", createdAt: now, updatedAt: now })
+    .values({ id: newId(), companyId, businessFunctionId: fn.id, statement: fields.statement.trim(), body: bodyOf(fields.body), measureKey: fields.measureKeys[0]!, doneValue: fields.doneValue ?? null, status: "active", createdAt: now, updatedAt: now })
     .returning();
-  return toNorthStar(row!);
+  await tx.insert(northStarMeasures).values(fields.measureKeys.map((measureKey, position) => ({ northStarId: row!.id, position, measureKey })));
+  return toNorthStar({ ...row!, measureKeys: [...fields.measureKeys] });
 }
 
 const daysBetween = (from: string, to: string) => Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / DAY_MS);
 const addDays = (day: string, days: number) => new Date(Date.parse(`${day}T00:00:00Z`) + days * DAY_MS).toISOString().slice(0, 10);
 
-/**
- * The values of a north star from the series of its measure over `trendDays`. `trend` is the slope from the first to
- * the last point, per day. `projectedDoneOn` is today plus the days `current` needs to reach `doneValue` at `trend`.
- * It is null when the trend does not move toward the done value.
- */
-export function northStarValuesOf(series: ReadonlyArray<{ day: string; value: number }>, current: number | null, doneValue: number | null, today: string): NorthStarValues {
+/** The trend of a measure from its series over `trendDays`: the slope from the first to the last point, per day. Null with fewer than 2 days. */
+export function trendOf(series: ReadonlyArray<{ day: string; value: number }>): number | null {
   const first = series[0];
   const last = series[series.length - 1];
   const span = first && last ? daysBetween(first.day, last.day) : 0;
-  const trend = first && last && span > 0 ? (last.value - first.value) / span : null;
-  let projectedDoneOn: string | null = null;
-  if (doneValue !== null && current !== null) {
-    const gap = doneValue - current;
-    if (gap === 0) projectedDoneOn = today;
-    // Past the done value and moving away, the gap and the trend have opposite signs. No day is projected then.
-    else if (trend !== null && trend !== 0 && Math.sign(gap) === Math.sign(trend)) projectedDoneOn = addDays(today, Math.ceil(gap / trend));
-  }
-  return { day: today, current, trend, projectedDoneOn };
+  return first && last && span > 0 ? (last.value - first.value) / span : null;
 }
 
-/** The values of one north star at `now`, from settled readings over the function's `trendDays` (PRD 4.1). */
-export async function northStarValuesWithin(db: Executor, companyId: string, fn: Pick<BusinessFunctionRow, "id" | "pacing">, northStar: Pick<NorthStar, "measureKey" | "doneValue">, now: Date): Promise<NorthStarValues> {
+/**
+ * The day `current` reaches `doneValue` at `trend`: today plus the days it needs. Null with no done value, no reading,
+ * or a trend that does not move toward the done value.
+ */
+export function projectedDoneOnOf(current: number | null, trend: number | null, doneValue: number | null, today: string): string | null {
+  if (doneValue === null || current === null) return null;
+  const gap = doneValue - current;
+  if (gap === 0) return today;
+  // Past the done value and moving away, the gap and the trend have opposite signs. No day is projected then.
+  return trend !== null && trend !== 0 && Math.sign(gap) === Math.sign(trend) ? addDays(today, Math.ceil(gap / trend)) : null;
+}
+
+/**
+ * The values of one north star at `now`, from settled readings over the function's `trendDays` (PRD 4.1). One entry
+ * for each measure, in order. The day and the projected day come from the first measure.
+ */
+export async function northStarValuesWithin(db: Executor, companyId: string, fn: Pick<BusinessFunctionRow, "id" | "pacing">, northStar: Pick<NorthStar, "measureKeys" | "doneValue">, now: Date): Promise<NorthStarValues> {
   const { trendDays } = pacingOf(fn.pacing, (await findCompanyById(db, companyId))?.pacing);
-  const loaded = await measureValues(db, companyId, fn.id, northStar.measureKey);
-  if (!loaded) return northStarValuesOf([], null, northStar.doneValue, dayIn("UTC", now));
-  const series = seriesOf(loaded.readings, loaded.combine, new Date(now.getTime() - trendDays * DAY_MS), now, now, loaded.timezone);
-  const current = valueOn(loaded.readings, loaded.combine, now, (reading, settleDays) => isSettled(reading, settleDays, now));
-  return northStarValuesOf(series, current, northStar.doneValue, dayIn(loaded.timezone, now));
+  let day = dayIn("UTC", now);
+  const measures: NorthStarValues["measures"] = [];
+  for (const [index, measureKey] of northStar.measureKeys.entries()) {
+    const loaded = await measureValues(db, companyId, fn.id, measureKey);
+    if (!loaded) {
+      measures.push({ measureKey, current: null, trend: null });
+      continue;
+    }
+    if (index === 0) day = dayIn(loaded.timezone, now);
+    const series = seriesOf(loaded.readings, loaded.combine, new Date(now.getTime() - trendDays * DAY_MS), now, now, loaded.timezone);
+    measures.push({ measureKey, current: valueOn(loaded.readings, loaded.combine, now, (reading, settleDays) => isSettled(reading, settleDays, now)), trend: trendOf(series) });
+  }
+  const first = measures[0]!;
+  return { day, measures, projectedDoneOn: projectedDoneOnOf(first.current, first.trend, northStar.doneValue, day) };
 }
 
 export interface NorthStarServiceDeps {
@@ -124,7 +159,7 @@ export function createNorthStarService(deps: NorthStarServiceDeps) {
   }
 
   /** The values of one north star today, from settled readings over the function's `trendDays`. */
-  async function valuesOf(companyId: string, businessFunctionId: string, northStar: Pick<NorthStar, "measureKey" | "doneValue">, now: Date = clock()): Promise<NorthStarValues> {
+  async function valuesOf(companyId: string, businessFunctionId: string, northStar: Pick<NorthStar, "measureKeys" | "doneValue">, now: Date = clock()): Promise<NorthStarValues> {
     const fn = await requireFunction(companyId, businessFunctionId);
     return northStarValuesWithin(db, companyId, fn, northStar, now);
   }
@@ -144,7 +179,7 @@ export function createNorthStarService(deps: NorthStarServiceDeps) {
       await requireFunction(companyId, businessFunctionId);
       const set = await db.transaction((tx) => setNorthStarWithin(tx, companyId, businessFunctionId, input));
       if (!set) throw new NotFoundError("Business function not found", { companyId, businessFunctionId });
-      log.info("the person set the north star", { companyId, businessFunctionId, northStarId: set.id, measureKey: set.measureKey });
+      log.info("the person set the north star", { companyId, businessFunctionId, northStarId: set.id, measureKeys: set.measureKeys });
       return set;
     },
 

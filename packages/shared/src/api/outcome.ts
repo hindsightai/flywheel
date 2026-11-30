@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { CalendarDate } from "../domain/dates";
+import { NorthStarBody, NorthStarMeasureKeys, NorthStarStatement } from "../domain/north-star";
 import { Id, Slug } from "../domain/slug";
 import { Actor } from "./actors";
 import { HeldActResult } from "./held-acts";
@@ -14,7 +15,6 @@ import { WorkProductFields } from "./work-products";
 
 /** Why an act happened, in the actor's words. */
 const Reason = z.string().trim().min(1).max(1000);
-const Statement = z.string().trim().min(1).max(500);
 const Approach = z.string().trim().min(1).max(1000);
 const Amount = z.number();
 
@@ -29,8 +29,11 @@ export const NorthStar = z
     id: Id,
     companyId: Id,
     businessFunctionId: Id,
+    /** The north star in one line. */
     statement: z.string(),
-    measureKey: Slug,
+    /** The fuller text, in markdown. Null for a north star that has only its one line. */
+    body: z.string().nullable(),
+    measureKeys: z.array(Slug).min(1),
     /** The value at which the outcome is delivered. Null for a north star with no end. */
     doneValue: z.number().nullable(),
     status: NorthStarStatus,
@@ -40,15 +43,24 @@ export const NorthStar = z
   .meta({ id: "NorthStar" });
 export type NorthStar = z.infer<typeof NorthStar>;
 
-/** The values of a north star on one day. The server computes them from settled readings. */
-export const NorthStarValues = z
+/** One measure of a north star on one day. */
+export const NorthStarMeasureValues = z
   .object({
-    day: CalendarDate,
+    measureKey: Slug,
     /** Null when the measure has no settled reading. */
     current: z.number().nullable(),
     /** The rate of change over the last `trendDays`. Null with too few readings. */
     trend: z.number().nullable(),
-    /** The day `current` reaches the done value at `trend`. Null with no done value, or a trend that does not move toward it. */
+  })
+  .meta({ id: "NorthStarMeasureValues" });
+export type NorthStarMeasureValues = z.infer<typeof NorthStarMeasureValues>;
+
+/** The values of a north star on one day, one entry for each measure in order. The server computes them from settled readings. */
+export const NorthStarValues = z
+  .object({
+    day: CalendarDate,
+    measures: z.array(NorthStarMeasureValues).min(1),
+    /** The day the first measure reaches the done value at its trend. Null with no done value, or a trend that does not move toward it. */
     projectedDoneOn: CalendarDate.nullable(),
   })
   .meta({ id: "NorthStarValues" });
@@ -57,8 +69,9 @@ export type NorthStarValues = z.infer<typeof NorthStarValues>;
 /** What a person sends to set the north star. */
 export const NorthStarSet = z
   .object({
-    statement: Statement,
-    measureKey: Slug,
+    statement: NorthStarStatement,
+    body: NorthStarBody.nullable().default(null),
+    measureKeys: NorthStarMeasureKeys,
     doneValue: Amount.nullable().default(null),
   })
   .meta({ id: "NorthStarSet" });
@@ -69,8 +82,9 @@ export type NorthStarSetInput = z.input<typeof NorthStarSet>;
 export const NorthStarChange = z
   .object({
     businessFunctionId: Id,
-    statement: Statement,
-    measureKey: Slug,
+    statement: NorthStarStatement,
+    body: NorthStarBody.nullable().default(null),
+    measureKeys: NorthStarMeasureKeys,
     doneValue: Amount.nullable().default(null),
     reason: Reason,
   })

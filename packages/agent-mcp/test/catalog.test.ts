@@ -322,7 +322,7 @@ describe("tool catalog", () => {
     expect(describeToolCall("propose_north_star_change").known).toBe(true);
     const env = { apiUrl: "http://hos.test", apiKey: "hos_ak_x", companyId: "c1", agentId: "a1", runId: "r1", taskId: "t1" } as Parameters<typeof read.call>[2];
     await read.call({ businessFunctionId: "f1" }, api, env);
-    const body = { businessFunctionId: "f1", statement: "More readers each week", measureKey: "readers", doneValue: 5000, reason: "Readers say more than views." };
+    const body = { businessFunctionId: "f1", statement: "More readers each week", body: "For people who buy.", measureKeys: ["readers", "replies"], doneValue: 5000, reason: "Readers say more than views." };
     await propose.call(body, api, env);
     expect(calls).toEqual([
       { method: "GET", path: "/api/v1/agents/me/north-star?businessFunctionId=f1", body: undefined },

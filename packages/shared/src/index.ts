@@ -57,6 +57,7 @@ export * from "./api/public-mcp";
 export * from "./api/environments";
 export * from "./errors/describe";
 export * from "./domain/slug";
+export * from "./domain/north-star";
 export * from "./domain/versions";
 export * from "./domain/dates";
 export * from "./domain/roles";

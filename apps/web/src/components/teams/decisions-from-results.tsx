@@ -64,11 +64,11 @@ export function DecisionsFromResults({ functions }: { functions: readonly Busine
         const list = decisions[index]?.data;
         if (!list) return null;
         const data = progress[index]?.data;
-        const measure = data?.northStar ? data.measures.find((item) => item.key === data.northStar!.measureKey) : undefined;
+        const measure = data?.northStar ? data.measures.find((item) => item.key === data.northStar!.measureKeys[0]) : undefined;
         return (
           <div key={fn.id} className="flex flex-col gap-2">
             {functions.length > 1 ? <h3 className="text-[13px] font-medium text-foreground">{fn.name}</h3> : null}
-            <DecisionsList list={list} northStarName={data?.northStar ? (measure?.name ?? data.northStar.measureKey) : null} unit={measure?.unit ?? "count"} />
+            <DecisionsList list={list} northStarName={data?.northStar ? (measure?.name ?? data.northStar.measureKeys[0]!) : null} unit={measure?.unit ?? "count"} />
           </div>
         );
       })}

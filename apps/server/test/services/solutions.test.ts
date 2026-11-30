@@ -147,7 +147,7 @@ describe("the fields of the Start form", () => {
     expect(body).toContain("The Researcher picks subjects that the buyers of the offer search for.");
     expect(body).toContain("The boss set it on the Start form.");
     const sell = RUN_A_YOUTUBE_CHANNEL.goals.find((goal) => goal.key === "sell")!;
-    expect(await ctx.services.northStars.get(companyId, made.businessFunctionId)).toMatchObject({ statement: sell.northStar!.statement, measureKey: "watch-time", doneValue: 40 });
+    expect(await ctx.services.northStars.get(companyId, made.businessFunctionId)).toMatchObject({ statement: sell.northStar!.statement, body: null, measureKeys: ["watch-time"], doneValue: 40 });
     // No answer makes a task.
     expect((await setupRequestsOf(ctx, companyId, made.businessFunctionId)).map(({ task }) => task.title)).toEqual(["Connect video hosting"]);
   });
@@ -325,7 +325,8 @@ describe("picking a solution", () => {
 
   it("sets the north star of the first goal, and asks nobody for it", async () => {
     const star = await ctx.services.northStars.get(companyId, made.businessFunctionId);
-    expect(star).toMatchObject(RUN_A_YOUTUBE_CHANNEL.goals[0]!.northStar!);
+    const { statement, measureKey, doneValue } = RUN_A_YOUTUBE_CHANNEL.goals[0]!.northStar!;
+    expect(star).toMatchObject({ statement, body: null, measureKeys: [measureKey], doneValue });
   });
 
   it("writes the goal, the north star and each default in the answers document, marked as defaults", async () => {
@@ -1432,7 +1433,7 @@ describe("the north star an install sets", () => {
     const made = await install({ goal: withNorthStar.goals[1]!.key, answers: { "which-site": "https://example.com" } });
     const declared = await ctx.services.facts.listMeasures(companyId, made.businessFunctionId);
     expect(declared.map((measure) => measure.key)).toContain("battlecards-published");
-    expect(await ctx.services.northStars.get(companyId, made.businessFunctionId)).toMatchObject({ statement: "Sellers win more deals, goal 2.", measureKey: "battlecards-published", doneValue: null });
+    expect(await ctx.services.northStars.get(companyId, made.businessFunctionId)).toMatchObject({ statement: "Sellers win more deals, goal 2.", measureKeys: ["battlecards-published"], doneValue: null });
     expect(await setupRequestsOf(ctx, companyId, made.businessFunctionId)).toEqual([]);
   }));
 

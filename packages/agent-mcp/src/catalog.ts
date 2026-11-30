@@ -1,4 +1,4 @@
-import { ACT_KINDS, AGENT_ROLES, ASK_AT_MOST_TWO, ASK_WITH_OPTIONS, CLAIMS, ClockTime, COMMITMENT_KINDS, CONNECTOR_KIND_KEYS, EVIDENCE_KINDS, FIELD_KINDS, GOAL_SHAPES, GOAL_STATUSES, HYPOTHESIS_SCOPES, HYPOTHESIS_STATUSES, MEASURE_UNITS, PacingChange, RULE_EFFECTS, RuleTool, DAYS_MAX, Days, RESULT_AFTER_HOURS_MAX, SCHEDULE_ITEMS_MAX, Slug, type Claim } from "@hindsight-os/shared";
+import { ACT_KINDS, AGENT_ROLES, ASK_AT_MOST_TWO, ASK_WITH_OPTIONS, CLAIMS, ClockTime, COMMITMENT_KINDS, CONNECTOR_KIND_KEYS, EVIDENCE_KINDS, FIELD_KINDS, GOAL_SHAPES, GOAL_STATUSES, HYPOTHESIS_SCOPES, HYPOTHESIS_STATUSES, MEASURE_UNITS, NORTH_STAR_BODY_MAX, NORTH_STAR_MEASURES_MAX, PacingChange, RULE_EFFECTS, RuleTool, DAYS_MAX, Days, RESULT_AFTER_HOURS_MAX, SCHEDULE_ITEMS_MAX, Slug, type Claim } from "@hindsight-os/shared";
 import { z } from "zod";
 import { ApiCallError, type ApiCall } from "./client";
 import type { AgentMcpEnv } from "./env";
@@ -363,7 +363,7 @@ export const CATALOG: readonly ToolDescriptor[] = Object.freeze([
     name: "read_north_star",
     title: "Read the north star",
     description:
-      "Read the north star of your business function. It is the outcome the boss gave the team, with its measure and its done value. The answer also gives current: the value of the measure today, from settled readings. It gives trend: the change of the value per day. It gives projectedDoneOn: the day current reaches the done value at that trend. A null north star means the function has none yet.",
+      "Read the north star of your business function. It is what the boss wants from the team. It has the statement in one line, the body with the fuller text, and measureKeys: the measures that show whether the team gets closer, in order. It has the done value of the first measure, or null. The answer gives values.measures: for each measure, current is its value today from settled readings, and trend is the change of the value per day. It gives projectedDoneOn: the day the first measure reaches the done value at its trend. A null north star means the function has none yet.",
     input: { businessFunctionId: Id },
     claims: [],
     sideEffect: "read",
@@ -374,11 +374,12 @@ export const CATALOG: readonly ToolDescriptor[] = Object.freeze([
     name: "propose_north_star_change",
     title: "Change the north star",
     description:
-      "Change the north star of your business function. Any agent of the function's team may do this. Give businessFunctionId, the statement, the measureKey of a measure the function declares, the doneValue or null, and the reason in 3 sentences at most. The change ends the north star of today and sets the new one. The rules decide whether the boss approves first. When the boss must approve, the answer says so. You are woken when the boss decides." + personReads("the statement and the reason"),
+      "Change the north star of your business function. Any agent of the function's team may do this. Give businessFunctionId, the statement in one line, the body with the fuller text or null, measureKeys with 1 to 5 measures the function declares, the doneValue of the first measure or null, and the reason in 3 sentences at most. The pace and the trend of the team read the first measure. A measure the function does not declare is refused: declare it first with declare_measure. The change ends the north star of today and sets the new one. The rules decide whether the boss approves first. When the boss must approve, the answer says so. You are woken when the boss decides." + personReads("the statement, the body and the reason"),
     input: {
       businessFunctionId: Id,
       statement: z.string().min(1).max(500),
-      measureKey: Slug,
+      body: z.string().max(NORTH_STAR_BODY_MAX).nullable().optional(),
+      measureKeys: z.array(Slug).min(1).max(NORTH_STAR_MEASURES_MAX),
       doneValue: z.number().nullable().optional(),
       reason: z.string().min(1).max(1000),
     },
