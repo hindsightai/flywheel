@@ -116,6 +116,20 @@ test("update names the ~/.npmrc line and the token when npm cannot find the scop
   assert.doesNotMatch(text, /online/);
 });
 
+test("update with no flag and no saved channel follows the next channel when the installed version came from it", async (t) => {
+  // The manifest belongs to the home, so this test has a home of its own.
+  const own = tempHome();
+  t.after(own.cleanup);
+  const paths = instancePaths(own.home, "installed-next");
+  writeConfig(paths, defaultConfig("installed-next"));
+  mkdirSync(join(paths.home, "lib"), { recursive: true });
+  writeFileSync(join(paths.home, "lib", "manifest.json"), JSON.stringify({ version: "0.1.1-next.138" }));
+  const exec = fakeExec({ [VIEW_NEXT]: { stdout: "0.1.1-next.139\n" } });
+  const result = await runUpdate({ instance: "installed-next", check: true }, { paths, exec, say: () => {} });
+  assert.equal(result.latest, "0.1.1-next.139");
+  assert.deepEqual(exec.calls, [VIEW_NEXT], "the latest channel is not asked");
+});
+
 test("update --channel next reads the next dist-tag and records the channel in config.json", async () => {
   const paths = instancePaths(home, "channel");
   writeConfig(paths, defaultConfig("channel"));

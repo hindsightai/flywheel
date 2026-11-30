@@ -282,7 +282,9 @@ export async function runUpdate(options: UpdateOptions, given: UpdateDeps = {}):
   // config.json that this update writes later starts from `config`, so `config` holds the channel too.
   const config = options.channel && onDisk && onDisk.release?.channel !== options.channel ? { ...onDisk, release: { channel: options.channel } } : onDisk;
   if (config && config !== onDisk) writeConfig(paths, config);
-  const channel: Channel = options.channel ?? config?.release?.channel ?? "latest";
+  // With no flag and no saved channel, the installed version says which channel it came from. A version such as
+  // 0.1.1-next.138 was published on the next channel.
+  const channel: Channel = options.channel ?? config?.release?.channel ?? (current.includes("-next.") ? "next" : "latest");
   const tarball = options.fromTarball === undefined ? null : resolve(options.fromTarball);
   const local = tarball === null ? null : await readTarball(exec, tarball);
   let latest: string;
