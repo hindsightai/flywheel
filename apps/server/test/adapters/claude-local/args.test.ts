@@ -144,6 +144,18 @@ describe("buildClaudeEnv", () => {
   });
 });
 
+/**
+ * 2026-11-30: three agents of one run wrote `memory/*.md` files under `~/.claude/projects/`, the auto memory of Claude
+ * Code. The product has its own memory. https://code.claude.com/docs/en/memory gives the variable.
+ */
+describe("the auto memory of Claude Code", () => {
+  it("is off for every process the adapter starts, whatever the server, the role or the run sets", () => {
+    expect(buildClaudeEnv({}, {}, {}).CLAUDE_CODE_DISABLE_AUTO_MEMORY).toBe("1");
+    expect(buildClaudeEnv({ HOME: "/Users/me", CLAUDE_CODE_DISABLE_AUTO_MEMORY: "0" }, { HOS_RUN_ID: "r" }, { subAgents: { model: "sonnet" }, compactWindow: 400_000, useApiKeyFromEnvironment: true }).CLAUDE_CODE_DISABLE_AUTO_MEMORY).toBe("1");
+    expect(buildClaudeEnv({}, { CLAUDE_CODE_DISABLE_AUTO_MEMORY: "0" }, {}).CLAUDE_CODE_DISABLE_AUTO_MEMORY).toBe("1");
+  });
+});
+
 describe("a key the company chose", () => {
   it("arrives through the run environment and survives, while the server's own key is still dropped", () => {
     const env = buildClaudeEnv({ HOME: "/Users/me", PATH: "/bin", ANTHROPIC_API_KEY: "sk-server" }, { ANTHROPIC_API_KEY: "sk-company", CLAUDE_CODE_OAUTH_TOKEN: "sk-ant-oat01-company" }, {});

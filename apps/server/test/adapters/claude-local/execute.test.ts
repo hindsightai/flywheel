@@ -27,6 +27,8 @@ describe("claude_local execute", () => {
     expect(seen.argv[seen.argv.indexOf("--append-system-prompt") + 1]).toBe("You are Wren.");
     expect(seen.env.HOS_RUN_ID).toBe(ctx.runId);
     expect(seen.env.ANTHROPIC_API_KEY).toBeUndefined();
+    // 2026-11-30: three agents of one run wrote files to the auto memory of Claude Code. The process starts with it off.
+    expect(seen.env.CLAUDE_CODE_DISABLE_AUTO_MEMORY).toBe("1");
     expect(ctx.sessions).toEqual([{ sessionId: SESSION, model: "claude-fable-5-1" }]);
     expect(ctx.events.map((e) => e.kind)).toEqual(["system", "assistant", "tool_use", "tool_result", "assistant", "usage"]);
   });

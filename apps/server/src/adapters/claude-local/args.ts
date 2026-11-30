@@ -132,6 +132,11 @@ export function buildClaudeArgs(input: { config: ClaudeConfig; webTools: WebTool
  * The allowlisted part of the user's shell environment (login, keychain, PATH; never the server's own variables, so a
  * parent HOS_API_KEY or CLAUDECODE cannot leak in) minus ANTHROPIC_API_KEY unless the config opts into key auth, plus
  * the run's identity.
+ *
+ * `CLAUDE_CODE_DISABLE_AUTO_MEMORY=1` turns off the auto memory of Claude Code (https://code.claude.com/docs/en/memory,
+ * "Enable or disable auto memory"). An agent of the product keeps what it learns in the memory of the product. With
+ * auto memory on, three agents of one run wrote `memory/*.md` files under `~/.claude/projects/`, where no other agent
+ * and no screen reads them. The variable goes last, so no secret of an organization turns auto memory back on.
  */
 export function buildClaudeEnv(parent: NodeJS.ProcessEnv, runEnv: Record<string, string>, config: ClaudeConfig): Record<string, string> {
   const env = childEnvironment({}, parent);
@@ -141,5 +146,5 @@ export function buildClaudeEnv(parent: NodeJS.ProcessEnv, runEnv: Record<string,
     ...(config.subAgents?.model ? { CLAUDE_CODE_SUBAGENT_MODEL: config.subAgents.model } : {}),
     ...(config.compactWindow && config.compactWindow > 0 ? { CLAUDE_CODE_AUTO_COMPACT_WINDOW: String(config.compactWindow) } : {}),
   };
-  return { ...env, ...role, ...runEnv };
+  return { ...env, ...role, ...runEnv, CLAUDE_CODE_DISABLE_AUTO_MEMORY: "1" };
 }
