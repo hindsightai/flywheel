@@ -58,13 +58,13 @@ describe("ProjectsPage", () => {
 
   it("shows the server's duplicate-key conflict on the key field and clears it when the key changes", async () => {
     const user = userEvent.setup();
-    mockFetch([...routes([]), { method: "POST", path: `${base}/projects`, status: 409, body: apiError("conflict", 'Project key "OPS" is already in use in this company', { field: "key" }) }]);
+    mockFetch([...routes([]), { method: "POST", path: `${base}/projects`, status: 409, body: apiError("conflict", 'Project key "OPS" is already in use in this organization', { field: "key" }) }]);
     renderWithProviders(<ProjectsPage />, { company: company() });
     await user.click(await screen.findByRole("button", { name: "Create project" }));
     const dialog = await screen.findByRole("dialog", { name: "Create project" });
     await user.type(within(dialog).getByLabelText("Name"), "Ops");
     await user.click(within(dialog).getByRole("button", { name: "Create project" }));
-    expect(await within(dialog).findByRole("alert")).toHaveTextContent('Project key "OPS" is already in use in this company');
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent('Project key "OPS" is already in use in this organization');
     expect(within(dialog).getByLabelText("Key")).toHaveAttribute("aria-invalid", "true");
     await user.type(within(dialog).getByLabelText("Key"), "X");
     expect(within(dialog).queryByRole("alert")).toBeNull();

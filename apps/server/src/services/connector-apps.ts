@@ -243,7 +243,7 @@ export function createConnectorAppsService(deps: ConnectorAppsDeps) {
      * hundred services.
      */
     async sync(companyId: string, provider: AggregatorProvider, userId: string, force = false): Promise<ConnectorAppSyncState> {
-      if (!(await findCompanyById(deps.db, companyId))) throw new NotFoundError("Company not found", { companyId });
+      if (!(await findCompanyById(deps.db, companyId))) throw new NotFoundError("Organization not found", { companyId });
       const where = await availability(companyId, provider);
       if (where.availability !== "available" || !where.connectionId) return state(companyId, provider, userId);
 

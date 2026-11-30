@@ -25,8 +25,8 @@ const createProjectRoute = createRoute({
     400: errorResponse("Validation failed, the target date is before the start date, the target date is set on a schedule that is not by_date, or the parent already has a parent"),
     401: errorResponse("No agent key"),
     403: errorResponse("Missing claim"),
-    404: errorResponse("The parent project or the lead is not this company's"),
-    409: errorResponse("The chosen key is in use or is the company's task key"),
+    404: errorResponse("The parent project or the lead is not this organization's"),
+    409: errorResponse("The chosen key is in use or is the organization's task key"),
   },
 });
 

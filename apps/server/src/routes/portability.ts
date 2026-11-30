@@ -19,7 +19,7 @@ const ExportParam = z.object({ companyId: z.uuid(), exportId: z.uuid() });
 const JobParam = z.object({ companyId: z.uuid(), jobId: z.uuid() });
 
 const r = {
-  fidelity: createRoute({ method: "get", path: "/api/v1/companies/{companyId}/export/fidelity", tags, summary: "What an export of this company leaves behind, by count", request: { params: CompanyIdParam }, responses: { 200: json("Fidelity", FidelityReport), 404: notFound } }),
+  fidelity: createRoute({ method: "get", path: "/api/v1/companies/{companyId}/export/fidelity", tags, summary: "What an export of this organization leaves behind, by count", request: { params: CompanyIdParam }, responses: { 200: json("Fidelity", FidelityReport), 404: notFound } }),
   previewExport: createRoute({ method: "post", path: "/api/v1/companies/{companyId}/exports/preview", tags, summary: "What a bundle would hold, and what it would not", request: { params: CompanyIdParam, ...body(ExportRequest) }, responses: { 200: json("Preview", ExportPreview), 404: notFound } }),
   export: createRoute({ method: "post", path: "/api/v1/companies/{companyId}/exports", tags, summary: "Build the bundle and keep it", request: { params: CompanyIdParam, ...body(ExportRequest) }, responses: { 201: json("Export", CompanyExport), 404: notFound } }),
   listExports: createRoute({ method: "get", path: "/api/v1/companies/{companyId}/exports", tags, summary: "Exports taken, newest first", request: { params: CompanyIdParam }, responses: { 200: json("Exports", CompanyExportList), 404: notFound } }),

@@ -212,7 +212,7 @@ export function createChatEmailService(deps: ChatEmailServiceDeps) {
   const webhookUrl = (publicId: string): string => new URL(`/api/v1/chat/email/events/${publicId}`, deps.publicUrl).toString();
 
   async function requireCompany(companyId: string): Promise<void> {
-    if (!(await findCompanyById(db, companyId))) throw new NotFoundError("Company not found", { companyId });
+    if (!(await findCompanyById(db, companyId))) throw new NotFoundError("Organization not found", { companyId });
   }
 
   /**

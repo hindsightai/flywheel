@@ -555,7 +555,7 @@ export function createSolutionService(deps: SolutionServiceDeps) {
     // Taken before anything is minted under it: `hireWithin` takes it too, and the agent slugs and the task
     // identifiers are all read and bumped under this one lock.
     const organization = await lockCompany(tx, companyId);
-    if (!organization) throw new NotFoundError("Company not found", { companyId });
+    if (!organization) throw new NotFoundError("Organization not found", { companyId });
 
     /*
      * A solution is a template, so an organization may build it more than once.

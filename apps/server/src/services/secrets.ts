@@ -93,7 +93,7 @@ export function createSecretsService(deps: SecretsServiceDeps) {
     return deps.box;
   }
   async function requireCompany(companyId: string): Promise<void> {
-    if (!(await findCompanyById(db, companyId))) throw new NotFoundError("Company not found", { companyId });
+    if (!(await findCompanyById(db, companyId))) throw new NotFoundError("Organization not found", { companyId });
   }
   /** The company-scoped row for a key. A `user`-scoped row shares the key and is reached through `userValueOf`. */
   async function findSecret(tx: Executor, companyId: string, key: string) {
@@ -552,7 +552,7 @@ export function createSecretsService(deps: SecretsServiceDeps) {
     },
     async declareUserSecret(companyId: string, input: { key: string; name: string; description: string; usageGuidance: string }, userId: string): Promise<UserSecretDefinition> {
       await requireCompany(companyId);
-      if (await findDefinitionByKey(db, companyId, input.key)) throw new ConflictError("This company already asks for that key", { key: input.key });
+      if (await findDefinitionByKey(db, companyId, input.key)) throw new ConflictError("This organization already asks for that key", { key: input.key });
       const row = await insertDefinition(db, { id: newId(), companyId, key: input.key, name: input.name, description: input.description, usageGuidance: input.usageGuidance });
       const [definition] = await service.userSecrets(companyId, userId).then((items) => items.filter((d) => d.key === row.key));
       if (!definition) throw new Error("the declaration that was just inserted is not in the list");

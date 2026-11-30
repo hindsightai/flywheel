@@ -29,9 +29,9 @@ const listRoute = createRoute({
   method: "get",
   path: "/api/v1/companies/{companyId}/connectors",
   tags,
-  summary: "Browse every service this company could connect, with counts per source and category",
+  summary: "Browse every service this organization could connect, with counts per source and category",
   request: { params: CompanyIdParam, query: ConnectorQueryParams },
-  responses: { 200: { description: "A page of the catalogue", content: { "application/json": { schema: ConnectorPage } } }, 404: errorResponse("Company not found") },
+  responses: { 200: { description: "A page of the catalogue", content: { "application/json": { schema: ConnectorPage } } }, 404: errorResponse("Organization not found") },
 });
 
 /**
@@ -48,7 +48,7 @@ const connectRoute = createRoute({
   responses: {
     200: { description: "What the aggregator answered", content: { "application/json": { schema: ConnectorConnectResult } } },
     400: errorResponse("That aggregator does not offer this service"),
-    404: errorResponse("Company or connector not found"),
+    404: errorResponse("Organization or connector not found"),
     409: errorResponse("No aggregator account is connected, or it is waiting on a credential"),
   },
 });
@@ -60,9 +60,9 @@ const statusRoute = createRoute({
   summary: "What the aggregator already holds for this service, so a card can show which account is authorized",
   request: { params: IdentityParam, query: z.object({ provider: ConnectorRoute }) },
   responses: {
-    200: { description: "What the aggregator answered, or the state of the company's own connection on the direct route", content: { "application/json": { schema: ConnectorConnectResult } } },
+    200: { description: "What the aggregator answered, or the state of the organization's own connection on the direct route", content: { "application/json": { schema: ConnectorConnectResult } } },
     400: errorResponse("That aggregator does not offer this service"),
-    404: errorResponse("Company or connector not found"),
+    404: errorResponse("Organization or connector not found"),
     409: errorResponse("No aggregator account is connected, or it is waiting on a credential"),
   },
 });
@@ -78,9 +78,9 @@ const appsStateRoute = createRoute({
   method: "get",
   path: "/api/v1/companies/{companyId}/connectors/apps/sync",
   tags,
-  summary: "How recently this company's aggregator accounts were checked, and how many services are authorized",
+  summary: "How recently this organization's aggregator accounts were checked, and how many services are authorized",
   request: { params: CompanyIdParam, query: z.object({ provider: AggregatorProvider }) },
-  responses: { 200: { description: "The state of the last check", content: { "application/json": { schema: ConnectorAppSyncState } } }, 404: errorResponse("Company not found") },
+  responses: { 200: { description: "The state of the last check", content: { "application/json": { schema: ConnectorAppSyncState } } }, 404: errorResponse("Organization not found") },
 });
 
 const appsSyncRoute = createRoute({
@@ -101,7 +101,7 @@ const appsSyncRoute = createRoute({
       },
     },
   },
-  responses: { 202: { description: "The check has started, or one was already current", content: { "application/json": { schema: ConnectorAppSyncState } } }, 404: errorResponse("Company not found") },
+  responses: { 202: { description: "The check has started, or one was already current", content: { "application/json": { schema: ConnectorAppSyncState } } }, 404: errorResponse("Organization not found") },
 });
 
 export function connectorRoutes(deps: { db: Executor; connectTasks: Pick<ConnectTasksService, "connectedWithin">; connectors: ConnectorsService; connectorConnect: ConnectorConnectService; connectorDirect: ConnectorDirectService; connectorApps: ConnectorAppsService; currentUser: CurrentUserResolver }) {

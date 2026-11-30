@@ -27,11 +27,11 @@ const listRoute = createRoute({
   method: "get",
   path: "/api/v1/companies/{companyId}/agents",
   tags,
-  summary: "List a company's agents",
+  summary: "List an organization's agents",
   request: { params: CompanyIdParam },
   responses: {
     200: { description: "Agent list", content: { "application/json": { schema: AgentList } } },
-    404: errorResponse("Company not found"),
+    404: errorResponse("Organization not found"),
   },
 });
 
@@ -44,7 +44,7 @@ const hireRoute = createRoute({
   responses: {
     201: { description: "Hired; the only response that carries the key's plaintext", content: { "application/json": { schema: AgentHired } } },
     400: errorResponse("Validation failed"),
-    404: errorResponse("Company or manager not found"),
+    404: errorResponse("Organization or manager not found"),
     409: errorResponse("Explicit slug in use or retired manager"),
   },
 });
@@ -109,7 +109,7 @@ const orgChartRoute = createRoute({
   request: { params: CompanyIdParam },
   responses: {
     200: { description: "Org chart", content: { "application/json": { schema: OrgChart } } },
-    404: errorResponse("Company not found"),
+    404: errorResponse("Organization not found"),
   },
 });
 

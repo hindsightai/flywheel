@@ -18,7 +18,7 @@ const scopesRoute = createRoute({
   tags,
   summary: "Who can use each tool of a connection",
   request: { params: CompanyScopedIdParam },
-  responses: { 200: { description: "One scope per tool", content: { "application/json": { schema: ToolScopeList } } }, 404: errorResponse("Company or connection not found") },
+  responses: { 200: { description: "One scope per tool", content: { "application/json": { schema: ToolScopeList } } }, 404: errorResponse("Organization or connection not found") },
 });
 
 const composioToolkitsRoute = createRoute({
@@ -27,7 +27,7 @@ const composioToolkitsRoute = createRoute({
   tags,
   summary: "The Composio toolkits a rule can name on a connection, each with its slug prefix. Empty for a connection that is not Composio",
   request: { params: CompanyScopedIdParam },
-  responses: { 200: { description: "One item per toolkit", content: { "application/json": { schema: ComposioToolkitList } } }, 404: errorResponse("Company or connection not found") },
+  responses: { 200: { description: "One item per toolkit", content: { "application/json": { schema: ComposioToolkitList } } }, 404: errorResponse("Organization or connection not found") },
 });
 
 const scopePutRoute = createRoute({
@@ -39,7 +39,7 @@ const scopePutRoute = createRoute({
   responses: {
     200: { description: "The tool's scope", content: { "application/json": { schema: ToolScope } } },
     400: errorResponse("No team was picked, or a team is not of this organization"),
-    404: errorResponse("Company, connection or tool not found"),
+    404: errorResponse("Organization, connection or tool not found"),
   },
 });
 
@@ -49,7 +49,7 @@ const switchesRoute = createRoute({
   tags,
   summary: "The tools the agent's scope reaches, each with the switch that turns the agent off for it",
   request: { params: CompanyScopedIdParam },
-  responses: { 200: { description: "The agent's tools", content: { "application/json": { schema: AgentToolSwitchList } } }, 404: errorResponse("Company or agent not found") },
+  responses: { 200: { description: "The agent's tools", content: { "application/json": { schema: AgentToolSwitchList } } }, 404: errorResponse("Organization or agent not found") },
 });
 
 const switchPutRoute = createRoute({
@@ -58,7 +58,7 @@ const switchPutRoute = createRoute({
   tags,
   summary: "Turn one agent off or on for one tool. The tool's scope does not change",
   request: { params: SwitchParam, body: { required: true, content: { "application/json": { schema: AgentToolSwitchPut } } } },
-  responses: { 200: { description: "The switch", content: { "application/json": { schema: AgentToolSwitch } } }, 404: errorResponse("Company, agent, connection or tool not found") },
+  responses: { 200: { description: "The switch", content: { "application/json": { schema: AgentToolSwitch } } }, 404: errorResponse("Organization, agent, connection or tool not found") },
 });
 
 export function connectionReachRoutes(deps: { connectionReach: ConnectionReachService }) {

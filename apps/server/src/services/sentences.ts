@@ -24,7 +24,7 @@ export const sentences = {
   /** A reviewed agent reached for a credential its boundary does not list. The reader is an agent, so name the key. */
   secretNotBound: (agent: string, key: string) => `${agent} is not allowed to use ${key}.`,
   /** One plain sentence, no sandbox mentioned: the operator is told what is refused, not what does not exist yet. */
-  lowTrustWriteTool: (connection: string) => `An agent under review cannot be given a tool that writes: ${connection} can change things outside this company.`,
+  lowTrustWriteTool: (connection: string) => `An agent under review cannot be given a tool that writes: ${connection} can change things outside this organization.`,
   /** The one 400: a reviewed agent with no boundary would be a free agent, so the patch is refused rather than guessed at. */
   boundaryRequired: () => "An agent under review needs a boundary: the projects or tasks it may work on.",
   /** The agent is the reader: it needs to know it was refused and that asking the operator is the next move. */
@@ -52,7 +52,7 @@ export const sentences = {
 export const CLAIM_VERBS: Readonly<Record<string, string>> = Object.freeze({
   "api:call": "call the API",
   "api:discover": "browse the API",
-  "company:admin": "administer the company",
+  "company:admin": "administer the organization",
   "delegation:agents:create": "hire agents",
   "delegation:tasks:assign": "hand tasks to other agents",
   "delegation:tasks:create": "create tasks",
@@ -61,12 +61,12 @@ export const CLAIM_VERBS: Readonly<Record<string, string>> = Object.freeze({
   "discovery:goals:read": "see the goals",
   "discovery:projects:read": "see the projects",
   "discovery:tasks:read": "see the tasks",
-  "evidence:write": "record what the company has found out",
+  "evidence:write": "record what the organization has found out",
   "governance:approvals:decide": "decide approvals",
   "governance:approvals:request": "ask for approval",
   "objectives:write": "set objectives and key results",
   "org:propose": "propose a team",
-  "portability:export": "export the company",
+  "portability:export": "export the organization",
   "routines:read": "see the routines",
   "routines:write": "change the routines",
   "secrets:metadata:read": "see which secrets exist",

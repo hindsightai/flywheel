@@ -22,7 +22,7 @@ const listRoute = createRoute({
   request: { params: CompanyIdParam, query: z.object({ view: InboxView.default("all") }) },
   responses: {
     200: { description: "Inbox", content: { "application/json": { schema: Inbox } } },
-    404: errorResponse("Company not found"),
+    404: errorResponse("Organization not found"),
   },
 });
 
@@ -32,7 +32,7 @@ const archivedRoute = createRoute({
   tags: ["Inbox"],
   summary: "What the current user has put away for good",
   request: { params: CompanyIdParam },
-  responses: { 200: { description: "Archived", content: { "application/json": { schema: Inbox } } }, 404: errorResponse("Company not found") },
+  responses: { 200: { description: "Archived", content: { "application/json": { schema: Inbox } } }, 404: errorResponse("Organization not found") },
 });
 
 const archiveRoute = createRoute({
@@ -41,7 +41,7 @@ const archiveRoute = createRoute({
   tags: ["Inbox"],
   summary: "Put a task out of the current user's inbox for good",
   request: { params: CompanyScopedIdParam },
-  responses: { 204: { description: "Archived" }, 400: errorResponse("Malformed id"), 404: errorResponse("Company or task not found") },
+  responses: { 204: { description: "Archived" }, 400: errorResponse("Malformed id"), 404: errorResponse("Organization or task not found") },
 });
 
 const unarchiveRoute = createRoute({
@@ -50,7 +50,7 @@ const unarchiveRoute = createRoute({
   tags: ["Inbox"],
   summary: "Bring an archived task back",
   request: { params: CompanyScopedIdParam },
-  responses: { 204: { description: "Back" }, 400: errorResponse("Malformed id"), 404: errorResponse("Company or task not found") },
+  responses: { 204: { description: "Back" }, 400: errorResponse("Malformed id"), 404: errorResponse("Organization or task not found") },
 });
 
 const undismissRoute = createRoute({
@@ -59,7 +59,7 @@ const undismissRoute = createRoute({
   tags: ["Inbox"],
   summary: "Bring a dismissed task back now rather than waiting for it to change",
   request: { params: CompanyScopedIdParam },
-  responses: { 204: { description: "Back" }, 400: errorResponse("Malformed id"), 404: errorResponse("Company or task not found") },
+  responses: { 204: { description: "Back" }, 400: errorResponse("Malformed id"), 404: errorResponse("Organization or task not found") },
 });
 
 const readRoute = createRoute({
@@ -68,7 +68,7 @@ const readRoute = createRoute({
   tags: ["Inbox"],
   summary: "Mark a task read for the current user; idempotent",
   request: { params: CompanyScopedIdParam },
-  responses: { 204: { description: "Read" }, 400: errorResponse("Malformed id"), 404: errorResponse("Company or task not found") },
+  responses: { 204: { description: "Read" }, 400: errorResponse("Malformed id"), 404: errorResponse("Organization or task not found") },
 });
 
 const dismissRoute = createRoute({
@@ -77,7 +77,7 @@ const dismissRoute = createRoute({
   tags: ["Inbox"],
   summary: "Dismiss a task from the current user's inbox until it changes again",
   request: { params: CompanyScopedIdParam },
-  responses: { 204: { description: "Dismissed" }, 400: errorResponse("Malformed id"), 404: errorResponse("Company or task not found") },
+  responses: { 204: { description: "Dismissed" }, 400: errorResponse("Malformed id"), 404: errorResponse("Organization or task not found") },
 });
 
 export function inboxRoutes(deps: InboxRouteDeps) {

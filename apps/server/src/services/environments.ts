@@ -179,7 +179,7 @@ export function createEnvironmentService(deps: EnvironmentServiceDeps) {
   const { db, log } = deps;
 
   async function requireCompany(companyId: string): Promise<void> {
-    if (!(await findCompanyById(db, companyId))) throw new NotFoundError("Company not found", { companyId });
+    if (!(await findCompanyById(db, companyId))) throw new NotFoundError("Organization not found", { companyId });
   }
 
   const invalid = (label: string, problems: string[]): DomainError =>
@@ -248,7 +248,7 @@ export function createEnvironmentService(deps: EnvironmentServiceDeps) {
             break;
           }
           if (!(await vaultHas(value.secretKey))) {
-            problems.push(`${field.label} names ${value.secretKey}, which this company has no secret for.`);
+            problems.push(`${field.label} names ${value.secretKey}, which this organization has no secret for.`);
             break;
           }
           normalized[field.key] = { secretKey: value.secretKey };
@@ -313,7 +313,7 @@ export function createEnvironmentService(deps: EnvironmentServiceDeps) {
     return row;
   }
 
-  const nameTaken = (name: string) => new ConflictError(`An environment called "${name}" already exists in this company`, { field: "name" });
+  const nameTaken = (name: string) => new ConflictError(`An environment called "${name}" already exists in this organization`, { field: "name" });
 
   /**
    * Every `{ secretKey }` in a stored config, turned into a value. The map lives for the length of one call and
@@ -326,7 +326,7 @@ export function createEnvironmentService(deps: EnvironmentServiceDeps) {
     for (const value of Object.values(config)) {
       if (!isSecretRef(value)) continue;
       const secret = await deps.secrets.readValue(companyId, value.secretKey);
-      if (secret === null) throw invalid(name, [`${value.secretKey} is no longer in this company's vault.`]);
+      if (secret === null) throw invalid(name, [`${value.secretKey} is no longer in this organization's vault.`]);
       credentials[value.secretKey] = secret;
     }
     return credentials;
@@ -1100,7 +1100,7 @@ export function createEnvironmentService(deps: EnvironmentServiceDeps) {
       const config = await normalizeConfig(companyId, fieldsFor(input.driver, input.provider), input.config);
       assertProviderAccepts(input.driver, input.provider, config);
       if (input.driver === "local" && (await repo.findLocalEnvironment(db, companyId))) {
-        throw new ConflictError("This company already has its own machine; there is nothing a second one would mean", { field: "driver" });
+        throw new ConflictError("This organization already has its own machine; there is nothing a second one would mean", { field: "driver" });
       }
       let row: repo.EnvironmentRow;
       try {
@@ -1147,7 +1147,7 @@ export function createEnvironmentService(deps: EnvironmentServiceDeps) {
             await repo.clearDefaultExcept(tx, companyId, id);
             changes.isDefault = true;
           } else if (current.isDefault) {
-            throw new ConflictError("Make another environment the default instead; a company always has one", { field: "isDefault" });
+            throw new ConflictError("Make another environment the default instead; an organization always has one", { field: "isDefault" });
           }
         }
         const updated = await repo.updateEnvironment(tx, companyId, id, changes);

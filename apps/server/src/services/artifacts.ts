@@ -12,7 +12,7 @@ export function createArtifactService(deps: ArtifactServiceDeps) {
   const { db } = deps;
 
   async function requireCompany(companyId: string): Promise<void> {
-    if (!(await findCompanyById(db, companyId))) throw new NotFoundError("Company not found", { companyId });
+    if (!(await findCompanyById(db, companyId))) throw new NotFoundError("Organization not found", { companyId });
   }
 
   /**

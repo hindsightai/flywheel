@@ -21,7 +21,7 @@ const listRoute = createRoute({
   method: "get",
   path: "/api/v1/companies/{companyId}/chats",
   tags,
-  summary: "Your conversations with this company's agents",
+  summary: "Your conversations with this organization's agents",
   request: { params: CompanyIdParam },
   responses: { 200: json("Chats", ChatList), 404: offOrMissing },
 });
@@ -48,7 +48,7 @@ const boardRoute = createRoute({
   method: "post",
   path: "/api/v1/companies/{companyId}/board-chat",
   tags,
-  summary: "Open the board-room conversation: the same thing, with the company's CEO",
+  summary: "Open the board-room conversation: the same thing, with the organization's CEO",
   request: { params: CompanyIdParam },
   responses: { 200: json("Chat", Task), 404: errorResponse("No CEO, or chat is off") },
 });

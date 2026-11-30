@@ -126,7 +126,7 @@ const consentRoute = createRoute({
   responses: {
     302: { description: "Back to the client, with a code or with access_denied" },
     400: errorResponse("That sign-in is not in progress any more"),
-    403: errorResponse("That consent did not come from the page it should have, or names a company you are not in"),
+    403: errorResponse("That consent did not come from the page it should have, or names an organization you are not in"),
     404: errorResponse("No such sign-in"),
   },
 });
@@ -202,7 +202,7 @@ const deviceDecideRoute = createRoute({
   tags,
   summary: "Record the decision taken on the device page",
   request: { body: Form(PublicMcpDeviceConsent) },
-  responses: { 200: Html, 400: errorResponse("That code is not in progress any more"), 403: errorResponse("That consent did not come from the page it should have, or names a company you are not in"), 404: errorResponse("No such code") },
+  responses: { 200: Html, 400: errorResponse("That code is not in progress any more"), 403: errorResponse("That consent did not come from the page it should have, or names an organization you are not in"), 404: errorResponse("No such code") },
 });
 const TicketQuery = z.object({ ticket: z.string().min(1).max(200) });
 const uploadRoute = createRoute({
@@ -225,9 +225,9 @@ const listSubscriptionsRoute = createRoute({
   method: "get",
   path: "/api/v1/companies/{companyId}/public-mcp/subscriptions",
   tags,
-  summary: "Every event subscription an assistant holds in this company, and whether it is still served",
+  summary: "Every event subscription an assistant holds in this organization, and whether it is still served",
   request: { params: CompanyIdParam },
-  responses: { 200: { description: "Subscriptions", content: { "application/json": { schema: PublicMcpSubscriptionList } } }, 404: errorResponse("Company not found") },
+  responses: { 200: { description: "Subscriptions", content: { "application/json": { schema: PublicMcpSubscriptionList } } }, 404: errorResponse("Organization not found") },
 });
 const stopSubscriptionRoute = createRoute({
   method: "delete",
@@ -281,7 +281,7 @@ const listConnectionsRoute = createRoute({
   method: "get",
   path: "/api/v1/companies/{companyId}/public-mcp/connections",
   tags: operatorTags,
-  summary: "Every outside assistant somebody in this company has connected, and what each was granted",
+  summary: "Every outside assistant somebody in this organization has connected, and what each was granted",
   request: { params: CompanyIdParam },
   responses: { 200: { description: "Connections", content: { "application/json": { schema: PublicMcpGrantList } } } },
 });
@@ -370,7 +370,7 @@ ${Object.entries(hidden)
   .map(([name, value]) => `    <input type="hidden" name="${escape(name)}" value="${escape(value)}" />`)
   .join("\n")}
     <fieldset>
-      <legend>In which company</legend>
+      <legend>In which organization</legend>
       <ul>${view.companies.map(company).join("")}</ul>
     </fieldset>
     <fieldset>

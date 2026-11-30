@@ -20,7 +20,7 @@ export interface AttentionRouteDeps {
 
 const tags = ["Attention"];
 const json = <T extends z.ZodType>(description: string, schema: T) => ({ description, content: { "application/json": { schema } } });
-const notFound = errorResponse("Company not found");
+const notFound = errorResponse("Organization not found");
 
 const AnnouncementParam = z.object({ id: z.uuid() });
 

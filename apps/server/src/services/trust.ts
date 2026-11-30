@@ -236,7 +236,7 @@ export function createTrustService(deps: TrustServiceDeps) {
 
     /** The one question per quarantined artifact: Publish, or Keep hidden. Oldest first, so the inbox can order by age. */
     async promotions(companyId: string): Promise<Promotion[]> {
-      if (!(await findCompanyById(db, companyId))) throw new NotFoundError("Company not found", { companyId });
+      if (!(await findCompanyById(db, companyId))) throw new NotFoundError("Organization not found", { companyId });
       const quarantined = (column: typeof taskComments.sourceTrust | typeof documents.sourceTrust) =>
         and(isNotNull(column), sql`${column} ->> 'state' = 'quarantined'`, sql`${column} -> 'keptHidden' is null`);
       const commentRows = await db

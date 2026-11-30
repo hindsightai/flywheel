@@ -70,7 +70,7 @@ describe("applications and connections", () => {
     const res = await ctx.request("POST", `/api/v1/companies/${company.id}/tool-connections/${connection.id}/grants`, { kind: "agent", agentId: agent.id });
     expect(res.status).toBe(403);
     expect(await res.json()).toMatchObject({
-      error: { code: "low_trust_write_tool", message: "An agent under review cannot be given a tool that writes: Notion (team) can change things outside this company." },
+      error: { code: "low_trust_write_tool", message: "An agent under review cannot be given a tool that writes: Notion (team) can change things outside this organization." },
     });
   });
 

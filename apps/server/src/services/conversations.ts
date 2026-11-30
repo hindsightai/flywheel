@@ -66,7 +66,7 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
     /** Every conversation this person has, newest first. Theirs only: a chat is not a company document. */
     async list(companyId: string, user: Pick<User, "id">): Promise<Task[]> {
       await requireEnabled();
-      if (!(await findCompanyById(db, companyId))) throw new NotFoundError("Company not found", { companyId });
+      if (!(await findCompanyById(db, companyId))) throw new NotFoundError("Organization not found", { companyId });
       const rows = await db
         .select()
         .from(tasks)
@@ -140,7 +140,7 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
         .where(and(eq(agents.companyId, companyId), eq(agents.role, "ceo"), eq(agents.status, "active")))
         .orderBy(agents.id);
       const head = candidates[0];
-      if (!head) throw new NotFoundError("This company has no CEO to talk to");
+      if (!head) throw new NotFoundError("This organization has no CEO to talk to");
       return this.open(companyId, head.slug, user);
     },
 

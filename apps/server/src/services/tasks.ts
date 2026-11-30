@@ -221,7 +221,7 @@ export function createTaskService(deps: TaskServiceDeps) {
   const { db, log } = deps;
 
   async function requireCompany(companyId: string): Promise<void> {
-    if (!(await findCompanyById(db, companyId))) throw new NotFoundError("Company not found", { companyId });
+    if (!(await findCompanyById(db, companyId))) throw new NotFoundError("Organization not found", { companyId });
   }
 
   async function load(executor: Executor, companyId: string, id: string): Promise<repo.TaskRow> {
@@ -242,10 +242,10 @@ export function createTaskService(deps: TaskServiceDeps) {
    */
   async function allocateIdentifier(tx: Executor, companyId: string, projectId: string | null): Promise<string> {
     const company = await lockCompany(tx, companyId);
-    if (!company) throw new NotFoundError("Company not found", { companyId });
+    if (!company) throw new NotFoundError("Organization not found", { companyId });
     if (projectId) {
       const project = await lockProject(tx, companyId, projectId);
-      if (!project) throw new NotFoundError("Project not found in this company", { field: "projectId", projectId });
+      if (!project) throw new NotFoundError("Project not found in this organization", { field: "projectId", projectId });
       await setProjectNextTaskNumber(tx, project.id, project.nextTaskNumber + 1);
       return `${project.key}-${project.nextTaskNumber}`;
     }
@@ -254,14 +254,14 @@ export function createTaskService(deps: TaskServiceDeps) {
   }
 
   async function requireProject(tx: Executor, companyId: string, projectId: string): Promise<void> {
-    if (!(await findProject(tx, companyId, projectId))) throw new NotFoundError("Project not found in this company", { field: "projectId", projectId });
+    if (!(await findProject(tx, companyId, projectId))) throw new NotFoundError("Project not found in this organization", { field: "projectId", projectId });
   }
 
   /** Spec §5: parent and child share a company; a task cannot be its own parent or descendant. Call under the company lock when `taskId` is set. */
   async function validateParent(tx: Executor, companyId: string, taskId: string | null, parentId: string): Promise<void> {
     if (parentId === taskId) throw new ConflictError("A task cannot be its own parent", { field: "parentTaskId" });
     if (!(await repo.findTask(tx, companyId, parentId))) {
-      throw new NotFoundError("Parent task not found in this company", { field: "parentTaskId", parentTaskId: parentId });
+      throw new NotFoundError("Parent task not found in this organization", { field: "parentTaskId", parentTaskId: parentId });
     }
     if (taskId) {
       const rows = (await repo.listTaskParents(tx, companyId)).map((row) => ({ id: row.id, parentId: row.parentTaskId }));
@@ -984,7 +984,7 @@ export function createTaskService(deps: TaskServiceDeps) {
       let askedOwner: string | null = null;
       const row = await db.transaction(async (tx) => {
         // Re-parenting is serialized per company so two concurrent moves cannot close a cycle; other edits need no lock.
-        if (patch.parentTaskId !== undefined && !(await lockCompany(tx, companyId))) throw new NotFoundError("Company not found", { companyId });
+        if (patch.parentTaskId !== undefined && !(await lockCompany(tx, companyId))) throw new NotFoundError("Organization not found", { companyId });
         const asked = await load(tx, companyId, id);
         if (actor.kind === "agent" && patch.fields !== undefined) patch = { ...patch, fields: await agentFieldsOf(tx, companyId, asked, patch.fields, actor.id) };
         // The agent's resolution is part of what goes out, so the hold reads the task with it.
@@ -1217,7 +1217,7 @@ export function createTaskService(deps: TaskServiceDeps) {
       const row = await retryOnLockConflict(() => db.transaction(async (tx) => {
         await load(tx, companyId, taskId);
         if (!(await repo.findTask(tx, companyId, input.relatedTaskId))) {
-          throw new NotFoundError("Related task not found in this company", { field: "relatedTaskId", relatedTaskId: input.relatedTaskId });
+          throw new NotFoundError("Related task not found in this organization", { field: "relatedTaskId", relatedTaskId: input.relatedTaskId });
         }
         const ends = normalizeRelation(taskId, input.relatedTaskId, input.kind);
         let inserted: relations.TaskRelationRow;

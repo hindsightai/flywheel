@@ -218,7 +218,7 @@ export function createSkillService(deps: SkillServiceDeps) {
   }
 
   async function requireCompany(companyId: string): Promise<void> {
-    if (!(await findCompanyById(db, companyId))) throw new NotFoundError("Company not found", { companyId });
+    if (!(await findCompanyById(db, companyId))) throw new NotFoundError("Organization not found", { companyId });
   }
 
   async function assemble(companyId: string, rows: SkillRow[], userId: string | null): Promise<Skill[]> {
@@ -348,8 +348,8 @@ export function createSkillService(deps: SkillServiceDeps) {
 
   /** The policy, asked about one skill. The sentence is for the person who hit it. */
   function evaluate(policy: SkillPolicy, skill: { slug: string; origin: SkillOrigin }): SkillPolicyEvaluation {
-    if (!policy.allowedOrigins.includes(skill.origin)) return { allowed: false, reason: `This company does not give agents ${skill.origin} skills` };
-    if (policy.allowedSlugs !== null && !policy.allowedSlugs.includes(skill.slug)) return { allowed: false, reason: `${skill.slug} is not on this company's allowed list` };
+    if (!policy.allowedOrigins.includes(skill.origin)) return { allowed: false, reason: `This organization does not give agents ${skill.origin} skills` };
+    if (policy.allowedSlugs !== null && !policy.allowedSlugs.includes(skill.slug)) return { allowed: false, reason: `${skill.slug} is not on this organization's allowed list` };
     return { allowed: true, reason: null };
   }
 
@@ -1014,7 +1014,7 @@ export function createSkillService(deps: SkillServiceDeps) {
       const unique = [...new Set(agentIds)];
       if (unique.length > 0) {
         const known = await db.select({ id: agents.id }).from(agents).where(and(eq(agents.companyId, companyId), inArray(agents.id, unique)));
-        if (known.length !== unique.length) throw new NotFoundError("One of those agents is not in this company", { field: "agentIds" });
+        if (known.length !== unique.length) throw new NotFoundError("One of those agents is not in this organization", { field: "agentIds" });
       }
       await requireTeamAgents(companyId, row, unique);
       await db.transaction(async (tx) => {

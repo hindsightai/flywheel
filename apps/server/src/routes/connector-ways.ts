@@ -20,7 +20,7 @@ const waysRoute = createRoute({
   tags,
   summary: "Every way to connect one tool, best first",
   request: { params: IdentityParam },
-  responses: { 200: { description: "The tool and its ways", content: { "application/json": { schema: ToolWays } } }, 404: errorResponse("Company or tool not found") },
+  responses: { 200: { description: "The tool and its ways", content: { "application/json": { schema: ToolWays } } }, 404: errorResponse("Organization or tool not found") },
 });
 
 const kindToolsRoute = createRoute({
@@ -29,7 +29,7 @@ const kindToolsRoute = createRoute({
   tags,
   summary: "The tools of one kind, each with its ways: connected first, then the suggested one, then the rest by name",
   request: { params: KindParam, query: z.object({ suggested: z.string().min(1).max(120).optional() }) },
-  responses: { 200: { description: "The tools of the kind", content: { "application/json": { schema: KindTools } } }, 404: errorResponse("Company or kind not found") },
+  responses: { 200: { description: "The tools of the kind", content: { "application/json": { schema: KindTools } } }, 404: errorResponse("Organization or kind not found") },
 });
 
 /** `{id}`, as every other task path names it. */
@@ -41,7 +41,7 @@ const connectTaskRoute = createRoute({
   tags,
   summary: "A connect task: its slot, the tool the boss picked, and the tools of the slot's kind",
   request: { params: TaskParam },
-  responses: { 200: { description: "The connect task", content: { "application/json": { schema: ConnectTaskView } } }, 404: errorResponse("Company or connect task not found") },
+  responses: { 200: { description: "The connect task", content: { "application/json": { schema: ConnectTaskView } } }, 404: errorResponse("Organization or connect task not found") },
 });
 
 const connectTaskPickRoute = createRoute({
@@ -53,7 +53,7 @@ const connectTaskPickRoute = createRoute({
   responses: {
     200: { description: "The connect task, with the pick", content: { "application/json": { schema: ConnectTaskView } } },
     400: errorResponse("That tool does not do the job of this slot"),
-    404: errorResponse("Company or connect task not found"),
+    404: errorResponse("Organization or connect task not found"),
   },
 });
 
@@ -66,7 +66,7 @@ const connectTaskConnectionRoute = createRoute({
   responses: {
     200: { description: "The connect task, with the connection", content: { "application/json": { schema: ConnectTaskView } } },
     400: errorResponse("That tool does not do the job of this slot"),
-    404: errorResponse("Company or connect task not found"),
+    404: errorResponse("Organization or connect task not found"),
     409: errorResponse("The organization holds no such connection, or the aggregator is not set up"),
   },
 });
@@ -80,7 +80,7 @@ const connectTaskSignInRoute = createRoute({
   responses: {
     200: { description: "The sign-in request", content: { "application/json": { schema: AccessRequest } } },
     400: errorResponse("That tool does not do the job of this slot, or it has no sign-in page"),
-    404: errorResponse("Company or connect task not found"),
+    404: errorResponse("Organization or connect task not found"),
     409: errorResponse("Another sign-in for the same account waits on the boss"),
   },
 });
@@ -94,7 +94,7 @@ const pendingCreateRoute = createRoute({
   responses: {
     201: { description: "The pending connect", content: { "application/json": { schema: PendingConnect } } },
     400: errorResponse("That tool is not offered through this aggregator, or the return path leaves the app"),
-    404: errorResponse("Company not found"),
+    404: errorResponse("Organization not found"),
   },
 });
 

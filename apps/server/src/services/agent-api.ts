@@ -367,7 +367,7 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
     if (!workProduct) throw new NotFoundError("Work product not found", { field: "workProductId", workProductId });
     await assertMay(p, workProduct, "hands over the file of its deliverable");
     const full = resolveHandoverPath({ instanceDir: deps.config.instanceDir, companyId: p.companyId, taskId: p.taskId, path: input.path });
-    if (!full) throw new ValidationError("A file you hand over must be in your own working directory or the company's shared directory", { fields: [{ path: "path", message: "outside the directories this run may read" }] });
+    if (!full) throw new ValidationError("A file you hand over must be in your own working directory or the organization's shared directory", { fields: [{ path: "path", message: "outside the directories this run may read" }] });
     const bytes = await readFile(full).catch(() => null);
     if (!bytes) throw new NotFoundError("There is no file at that path", { path: input.path });
     const filename = basename(full);
@@ -680,7 +680,7 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
 
       const full = resolveHandoverPath({ instanceDir: deps.config.instanceDir, companyId: p.companyId, taskId: p.taskId, path: input.path ?? "" });
       // Its own words, never a server path: the agent learns the rule and not the filesystem.
-      if (!full) throw new ValidationError("A file you hand over must be in your own working directory or the company's shared directory", { fields: [{ path: "path", message: "outside the directories this run may read" }] });
+      if (!full) throw new ValidationError("A file you hand over must be in your own working directory or the organization's shared directory", { fields: [{ path: "path", message: "outside the directories this run may read" }] });
       const bytes = await readFile(full).catch(() => null);
       if (!bytes) throw new NotFoundError("There is no file at that path", { path: input.path ?? "" });
       const filename = basename(full);
@@ -700,7 +700,7 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
     async attachFile(p: BoundAgent, taskId: string, input: { path: string; comment?: string | undefined }): Promise<TaskAttachment> {
       await deps.trust.assertInsideBoundary(p, { taskId });
       const full = resolveHandoverPath({ instanceDir: deps.config.instanceDir, companyId: p.companyId, taskId: p.taskId, path: input.path });
-      if (!full) throw new ValidationError("A file you attach must be in your own working directory or the company's shared directory", { fields: [{ path: "path", message: "outside the directories this run may read" }] });
+      if (!full) throw new ValidationError("A file you attach must be in your own working directory or the organization's shared directory", { fields: [{ path: "path", message: "outside the directories this run may read" }] });
       const bytes = await readFile(full).catch(() => null);
       if (!bytes) throw new NotFoundError("There is no file at that path", { path: input.path });
       const filename = basename(full);

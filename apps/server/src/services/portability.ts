@@ -93,7 +93,7 @@ const CREDENTIAL_KEY = /(token|secret|password|passwd|api[-_]?key|credential|pri
 
 const FIDELITY_SENTENCES: Record<FidelityReport["counts"] extends Record<infer K, number> ? K : never, { singular: string; plural: string; severity: "info" | "warning"; tail: string }> = {
   runs: { singular: "run", plural: "runs", severity: "warning", tail: "stay here: history is not a definition." },
-  costEvents: { singular: "cost event", plural: "cost events", severity: "warning", tail: "stay here; the new company starts at zero." },
+  costEvents: { singular: "cost event", plural: "cost events", severity: "warning", tail: "stay here; the new organization starts at zero." },
   activity: { singular: "activity line", plural: "activity lines", severity: "info", tail: "stay here." },
   approvals: { singular: "request to approve", plural: "requests to approve", severity: "warning", tail: "stay here; an open one is not answered on the other side." },
   secrets: { singular: "secret", plural: "secrets", severity: "warning", tail: "are named in the bundle and never valued; set each again after import." },
@@ -219,7 +219,7 @@ export function createPortabilityService(deps: PortabilityDeps) {
         skillSlugs: skillSlugsByAgent.get(agent.id) ?? [],
       });
     }
-    for (const key of await deps.secrets.keys(companyId)) needs(key, "the company's vault");
+    for (const key of await deps.secrets.keys(companyId)) needs(key, "the organization's vault");
     for (const binding of await deps.secrets.bindings(companyId)) needs(binding.key, `${binding.targetType} ${binding.targetId}`);
 
     const projectsList = include.projects ? await deps.projects.list(companyId) : [];
@@ -434,7 +434,7 @@ export function createPortabilityService(deps: PortabilityDeps) {
     const targetSlug = request.target.mode === "new_company" ? (request.target.slug ?? slugify(targetName)) : existing!.slug;
     if (request.target.mode === "new_company") {
       try {
-        if (await deps.companies.get(targetSlug).catch(() => null)) warnings.push(`A company called ${targetSlug} may already exist.`);
+        if (await deps.companies.get(targetSlug).catch(() => null)) warnings.push(`An organization called ${targetSlug} may already exist.`);
       } catch {
         // `get` is by id; a slug collision surfaces at apply as a 409, and the warning above is best effort.
       }

@@ -31,7 +31,7 @@ const mineRoute = createRoute({
   method: "get",
   path: "/api/v1/agents/me/access-requests",
   tags: agentTags,
-  summary: "The accounts this company has asked for and where each stands, so you can see what is still outstanding",
+  summary: "The accounts this organization has asked for and where each stands, so you can see what is still outstanding",
   responses: { 200: { description: "Access requests", content: { "application/json": { schema: AccessRequestList } } }, 401: errorResponse("No agent key"), 403: errorResponse("Missing claim") },
 });
 
@@ -39,9 +39,9 @@ const listRoute = createRoute({
   method: "get",
   path: "/api/v1/companies/{companyId}/access-requests",
   tags: operatorTags,
-  summary: "Accounts the agents have asked for, oldest first, with the company's browser connection beside them",
+  summary: "Accounts the agents have asked for, oldest first, with the organization's browser connection beside them",
   request: { params: CompanyIdParam },
-  responses: { 200: { description: "Access requests and the browser door", content: { "application/json": { schema: AccessRequestView } } }, 404: errorResponse("Company not found") },
+  responses: { 200: { description: "Access requests and the browser door", content: { "application/json": { schema: AccessRequestView } } }, 404: errorResponse("Organization not found") },
 });
 
 const decideRoute = createRoute({

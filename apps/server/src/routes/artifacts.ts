@@ -24,7 +24,7 @@ const galleryRoute = createRoute({
     // Repeatable, so `?kind=image&kind=video` is "either", which is what the filter row offers.
     query: z.object({ kind: z.union([ArtifactKind, z.array(ArtifactKind)]).optional(), q: z.string().optional(), taskId: Id.optional(), agentId: Id.optional() }),
   },
-  responses: { 200: json("Gallery", ArtifactGallery), 404: errorResponse("Company not found") },
+  responses: { 200: json("Gallery", ArtifactGallery), 404: errorResponse("Organization not found") },
 });
 
 const createRouteDef = createRoute({
@@ -33,7 +33,7 @@ const createRouteDef = createRoute({
   tags,
   summary: "Record something produced",
   request: { params: CompanyIdParam, body: { content: { "application/json": { schema: ArtifactCreate } } } },
-  responses: { 201: json("Artifact", Artifact), 400: errorResponse("Not exactly one source, or the wrong one for the kind"), 404: errorResponse("Company, file or document not found") },
+  responses: { 201: json("Artifact", Artifact), 400: errorResponse("Not exactly one source, or the wrong one for the kind"), 404: errorResponse("Organization, file or document not found") },
 });
 
 const getRoute = createRoute({

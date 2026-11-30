@@ -37,7 +37,7 @@ export function createAttentionService(deps: AttentionServiceDeps) {
   const now = deps.now ?? (() => new Date());
 
   async function requireCompany(companyId: string): Promise<void> {
-    if (!(await findCompanyById(db, companyId))) throw new NotFoundError("Company not found", { companyId });
+    if (!(await findCompanyById(db, companyId))) throw new NotFoundError("Organization not found", { companyId });
   }
 
   /** Runs that ended badly and nothing has been done about: the only run state that wants a person. */

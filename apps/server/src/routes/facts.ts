@@ -37,7 +37,7 @@ const recordRoute = createRoute({
     201: json("Fact", Fact),
     400: errorResponse("Validation failed"),
     401: errorResponse("This route is for agents; no web form writes a fact"),
-    404: errorResponse("Company or measure not found"),
+    404: errorResponse("Organization or measure not found"),
   },
 });
 

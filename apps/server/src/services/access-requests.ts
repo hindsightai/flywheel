@@ -113,7 +113,7 @@ export function createAccessRequestService(deps: AccessRequestDeps) {
 
   async function requireCompany(companyId: string): Promise<void> {
     if (!(await findCompanyById(db, companyId)))
-      throw new NotFoundError("Company not found", { companyId });
+      throw new NotFoundError("Organization not found", { companyId });
   }
 
   /** The company's browser connection, by the same predicate the browser service uses — never a second copy of the two URLs. */

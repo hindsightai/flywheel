@@ -193,7 +193,7 @@ export function createWaitingService(deps: WaitingServiceDeps) {
      * Requests on tasks under no function come last, in one group of their own.
      */
     async list(companyId: string, now: Date = new Date()): Promise<WaitingQueue> {
-      if (!(await findCompanyById(db, companyId))) throw new NotFoundError("Company not found", { companyId });
+      if (!(await findCompanyById(db, companyId))) throw new NotFoundError("Organization not found", { companyId });
       const asked = await requests(companyId, now);
       const functions = await listFunctions(db, companyId);
       const proposed = await proposedRules(companyId, functions);

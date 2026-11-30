@@ -45,11 +45,11 @@ export function createCompanyService(deps: CompanyServiceDeps) {
 
   async function load(id: string): Promise<repo.CompanyRow> {
     const row = await repo.findCompanyById(db, id);
-    if (!row) throw new NotFoundError("Company not found", { companyId: id });
+    if (!row) throw new NotFoundError("Organization not found", { companyId: id });
     return row;
   }
 
-  const slugTaken = (slug: string) => new ConflictError(`Company slug "${slug}" is already in use`, { field: "slug" });
+  const slugTaken = (slug: string) => new ConflictError(`Organization slug "${slug}" is already in use`, { field: "slug" });
 
   return {
     async list(user: User): Promise<Company[]> {
@@ -121,7 +121,7 @@ export function createCompanyService(deps: CompanyServiceDeps) {
 
     async getBySlug(slug: string): Promise<Company> {
       const row = await repo.findCompanyBySlug(db, slug);
-      if (!row) throw new NotFoundError("Company not found", { slug });
+      if (!row) throw new NotFoundError("Organization not found", { slug });
       return repo.toCompany(row);
     },
 
@@ -140,7 +140,7 @@ export function createCompanyService(deps: CompanyServiceDeps) {
         // The row lock keeps a second change at the same time from being lost.
         if (patch.pacing !== undefined) changes.pacing = mergePacing(OrganizationPacingChange, (await repo.lockCompany(tx, id))?.pacing, patch.pacing);
         const updated = Object.keys(changes).length > 0 ? await repo.updateCompany(tx, id, changes) : await repo.findCompanyById(tx, id);
-        if (!updated) throw new NotFoundError("Company not found", { companyId: id });
+        if (!updated) throw new NotFoundError("Organization not found", { companyId: id });
         return updated;
       });
       return repo.toCompany(row);
@@ -160,7 +160,7 @@ export function createCompanyService(deps: CompanyServiceDeps) {
       }
       // ON DELETE CASCADE removes members, agents, and every company-scoped row. A concurrent delete
       // may have won the race since load(); report that as 404 rather than a silent success.
-      if (!(await repo.deleteCompany(db, id))) throw new NotFoundError("Company not found", { companyId: id });
+      if (!(await repo.deleteCompany(db, id))) throw new NotFoundError("Organization not found", { companyId: id });
       log.info("company deleted", { companyId: id, banksDeleted: deleted.length });
     },
 

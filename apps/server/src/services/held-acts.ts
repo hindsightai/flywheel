@@ -551,7 +551,7 @@ export function createHeldActService(deps: HeldActServiceDeps) {
 
   /** The person's retire path, on the caller's transaction: the organization lock, then the retirement. */
   async function retireWithin(tx: Executor, companyId: string, agentId: string): Promise<void> {
-    if (!(await lockCompany(tx, companyId))) throw new NotFoundError("Company not found", { companyId });
+    if (!(await lockCompany(tx, companyId))) throw new NotFoundError("Organization not found", { companyId });
     await deps.agents.retireWithin(tx, companyId, agentId);
   }
 
@@ -571,7 +571,7 @@ export function createHeldActService(deps: HeldActServiceDeps) {
     const pick = create.what === "install" ? SolutionInstantiate.parse(create.pick) : null;
     if (pick && !ready) throw new ConflictError(REQUEST_CHANGED, { code: "request_changed" });
     const prepared = pick ? ready! : null;
-    if (!(await lockCompany(tx, companyId))) throw new NotFoundError("Company not found", { companyId });
+    if (!(await lockCompany(tx, companyId))) throw new NotFoundError("Organization not found", { companyId });
     switch (create.what) {
       case "team": {
         const teamId = await deps.teams.createWithin(tx, companyId, { name: create.name, slug: create.slug, leadAgentId: null, agentIds: [] });
@@ -605,7 +605,7 @@ export function createHeldActService(deps: HeldActServiceDeps) {
     const attempt = (ready?: PreparedPick) =>
       db.transaction(async (tx) => {
         // The lock comes first, so a rule change waits for this check and its act.
-        if (!(await lockCompany(tx, companyId))) throw new NotFoundError("Company not found", { companyId });
+        if (!(await lockCompany(tx, companyId))) throw new NotFoundError("Organization not found", { companyId });
         await ensureOrganizationGuardrailsWithin(deps.rules, tx, companyId, SYSTEM_ACTOR);
         const open = await findOpenApproveForEffect(tx, companyId, "create_function", "target", target);
         const rule = await creationHold(tx, companyId, agentId, create.what, open ? placeOfRequest(open.payload) : place);

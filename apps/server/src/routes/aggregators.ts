@@ -15,21 +15,21 @@ const listRoute = createRoute({
   method: "get",
   path: "/api/v1/companies/{companyId}/aggregators",
   tags,
-  summary: "The aggregator accounts this company can hold, connected or not (never their keys)",
+  summary: "The aggregator accounts this organization can hold, connected or not (never their keys)",
   request: { params: CompanyIdParam },
-  responses: { 200: { description: "Accounts", content: { "application/json": { schema: AggregatorAccountList } } }, 404: errorResponse("Company not found") },
+  responses: { 200: { description: "Accounts", content: { "application/json": { schema: AggregatorAccountList } } }, 404: errorResponse("Organization not found") },
 });
 
 const connectRoute = createRoute({
   method: "put",
   path: "/api/v1/companies/{companyId}/aggregators/{provider}",
   tags,
-  summary: "Store this company's key for an aggregator and check it against its MCP endpoint",
+  summary: "Store this organization's key for an aggregator and check it against its MCP endpoint",
   request: { params: ProviderParam, body: { required: true, content: { "application/json": { schema: AggregatorAccountConnect } } } },
   responses: {
     200: { description: "Stored, with what the check found", content: { "application/json": { schema: AggregatorAccount } } },
     400: errorResponse("Validation failed"),
-    404: errorResponse("Company not found"),
+    404: errorResponse("Organization not found"),
   },
 });
 
@@ -39,7 +39,7 @@ const recheckRoute = createRoute({
   tags,
   summary: "Check the stored key again",
   request: { params: ProviderParam },
-  responses: { 200: { description: "What the check found", content: { "application/json": { schema: AggregatorAccount } } }, 404: errorResponse("Company not found, or nothing is connected") },
+  responses: { 200: { description: "What the check found", content: { "application/json": { schema: AggregatorAccount } } }, 404: errorResponse("Organization not found, or nothing is connected") },
 });
 
 const oauthStartRoute = createRoute({
@@ -51,7 +51,7 @@ const oauthStartRoute = createRoute({
   responses: {
     200: { description: "Where to send the browser", content: { "application/json": { schema: AggregatorOAuthStarted } } },
     400: errorResponse("This provider is connected with a key, or is already signed in"),
-    404: errorResponse("Company not found"),
+    404: errorResponse("Organization not found"),
   },
 });
 
@@ -59,11 +59,11 @@ const disconnectRoute = createRoute({
   method: "delete",
   path: "/api/v1/companies/{companyId}/aggregators/{provider}",
   tags,
-  summary: "Remove this company's key for an aggregator",
+  summary: "Remove this organization's key for an aggregator",
   request: { params: ProviderParam },
   responses: {
     200: { description: "Disconnected", content: { "application/json": { schema: AggregatorAccount } } },
-    404: errorResponse("Company not found"),
+    404: errorResponse("Organization not found"),
     409: errorResponse("Something still needs this key"),
   },
 });

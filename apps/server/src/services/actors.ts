@@ -17,11 +17,11 @@ export async function validateActor(db: Executor, tenancy: TenancySlot, companyI
       .from(agents)
       .where(and(eq(agents.companyId, companyId), eq(agents.id, actor.id)))
       .limit(1);
-    if (!row) throw new NotFoundError("Agent not found in this company", { field, actor });
+    if (!row) throw new NotFoundError("Agent not found in this organization", { field, actor });
     return;
   }
   const person = await findUserById(db, actor.id);
   const [company] = await db.select({ id: companies.id, slug: companies.slug, hindsightBankId: companies.hindsightBankId }).from(companies).where(eq(companies.id, companyId)).limit(1);
   const role = person && company ? await tenancy.role(person, company) : null;
-  if (!role) throw new NotFoundError("User is not a member of this company", { field, actor });
+  if (!role) throw new NotFoundError("User is not a member of this organization", { field, actor });
 }

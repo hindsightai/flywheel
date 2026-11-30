@@ -38,12 +38,12 @@ const listRoute = createRoute({
   method: "get",
   path: "/api/v1/companies/{companyId}/documents",
   tags,
-  summary: "List an owner's documents (company, agent, or task)",
+  summary: "List an owner's documents (organization, agent, or task)",
   request: { params: CompanyIdParam, query: DocumentOwnerQuery },
   responses: {
     200: { description: "Document list", content: { "application/json": { schema: DocumentList } } },
     400: errorResponse("Missing or malformed owner"),
-    404: errorResponse("Company or owner not found"),
+    404: errorResponse("Organization or owner not found"),
   },
 });
 
@@ -57,7 +57,7 @@ const createDocumentRoute = createRoute({
     201: detailJson("Created"),
     400: errorResponse("Validation failed"),
     401: errorResponse("Operator only"),
-    404: errorResponse("Company or owner not found"),
+    404: errorResponse("Organization or owner not found"),
     409: errorResponse("Key already used by this owner"),
   },
 });

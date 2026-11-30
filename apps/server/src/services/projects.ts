@@ -82,7 +82,7 @@ export function deriveProjectKey(name: string, taken: Set<string>, companyTaskKe
   for (const candidate of keyCandidates(projectKeyBase(name))) {
     if (!taken.has(candidate) && candidate !== companyTaskKey) return candidate;
   }
-  throw new ConflictError("Every project key of two to six letters is taken in this company", { field: "key" });
+  throw new ConflictError("Every project key of two to six letters is taken in this organization", { field: "key" });
 }
 
 /**
@@ -112,11 +112,11 @@ export function createProjectService(deps: ProjectServiceDeps) {
 
   async function requireCompany(companyId: string): Promise<CompanyRow> {
     const company = await findCompanyById(db, companyId);
-    if (!company) throw new NotFoundError("Company not found", { companyId });
+    if (!company) throw new NotFoundError("Organization not found", { companyId });
     return company;
   }
 
-  const keyTaken = (key: string) => new ConflictError(`Project key "${key}" is already in use in this company`, { field: "key" });
+  const keyTaken = (key: string) => new ConflictError(`Project key "${key}" is already in use in this organization`, { field: "key" });
 
   const parentNotOneLevel = () =>
     new ValidationError("Request validation failed", { fields: [{ path: "parentProjectId", message: "Sub-projects are one level deep: a project that has a parent cannot be one" }] });
@@ -130,7 +130,7 @@ export function createProjectService(deps: ProjectServiceDeps) {
    */
   async function requireParentProject(tx: Executor, companyId: string, parentProjectId: string): Promise<repo.ProjectRow> {
     const parent = await repo.findProject(tx, companyId, parentProjectId);
-    if (!parent) throw new NotFoundError("Parent project not found in this company", { field: "parentProjectId", projectId: parentProjectId });
+    if (!parent) throw new NotFoundError("Parent project not found in this organization", { field: "parentProjectId", projectId: parentProjectId });
     if (parent.parentProjectId) throw parentNotOneLevel();
     return parent;
   }
@@ -170,10 +170,10 @@ export function createProjectService(deps: ProjectServiceDeps) {
    */
   async function createWithin(tx: Executor, companyId: string, input: ProjectCreate): Promise<Project> {
     const company = await findCompanyById(tx, companyId);
-    if (!company) throw new NotFoundError("Company not found", { companyId });
+    if (!company) throw new NotFoundError("Organization not found", { companyId });
     // Spec §5: a project key equal to the company task key would let the two counters mint the same identifier.
     if (input.key === company.taskKey) {
-      throw new ConflictError(`Project key "${input.key}" is this company's task key`, { field: "key", taskKey: company.taskKey });
+      throw new ConflictError(`Project key "${input.key}" is this organization's task key`, { field: "key", taskKey: company.taskKey });
     }
     if (await repo.findProjectByKey(tx, companyId, input.key)) throw keyTaken(input.key);
     await validateActor(tx, deps.tenancy, companyId, input.lead, "lead");
@@ -224,7 +224,7 @@ export function createProjectService(deps: ProjectServiceDeps) {
     async createDerivingKey(companyId: string, input: AgentProjectInput): Promise<Project> {
       return db.transaction(async (tx) => {
         const company = await lockCompany(tx, companyId);
-        if (!company) throw new NotFoundError("Company not found", { companyId });
+        if (!company) throw new NotFoundError("Organization not found", { companyId });
         const taken = new Set((await repo.listProjects(tx, companyId)).map((row) => row.key));
         return createWithin(tx, companyId, {
           key: input.key ?? deriveProjectKey(input.name, taken, company.taskKey),

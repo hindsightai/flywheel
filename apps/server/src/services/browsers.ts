@@ -287,7 +287,7 @@ const LOCAL_TOOLS: Record<LocalBrowserToolName, Omit<McpToolDescriptor, "name">>
   browser_status: { description: "A fresh snapshot of the page: its URL, title, and accessibility tree with refs (e12) on everything you can click or type into. Refs change when the page changes; take a fresh snapshot before acting.", inputSchema: { type: "object", properties: { sessionId: { type: "string" } }, required: ["sessionId"] }, annotations: { readOnlyHint: true, destructiveHint: false } },
   browser_navigate: { description: "Go to a URL on the public web and answer the snapshot once it has loaded.", inputSchema: { type: "object", properties: { sessionId: { type: "string" }, url: { type: "string" } }, required: ["sessionId", "url"] }, annotations: { readOnlyHint: false, destructiveHint: false } },
   browser_click: { description: "Click an element by its ref from the last snapshot (or a point by x,y) and answer the snapshot after.", inputSchema: { type: "object", properties: { sessionId: { type: "string" }, ref: { type: "string" }, x: { type: "number" }, y: { type: "number" } }, required: ["sessionId"] }, annotations: { readOnlyHint: false, destructiveHint: false } },
-  browser_upload: { description: "Put files into the page, as a person picks them in a file dialog. Give ref: the button that opens the dialog (such as Select files) or the file input. Or give no ref to answer a dialog the page already opened; the snapshot says File dialog open. paths are absolute paths of files you can read: your own working directory or the company's shared directory, as for hand_over. The browser reads each file from that path. On the task of a work product, give assetId: approved.assetId from get_work_product, and the server puts the approved file into the page. The server reads the bytes of every path. It refuses any file that is not the approved file, except a picture such as a thumbnail.", inputSchema: { type: "object", properties: { sessionId: { type: "string" }, paths: { type: "array", items: { type: "string" } }, assetId: { type: "string" }, ref: { type: "string" } }, required: ["sessionId"] }, annotations: { readOnlyHint: false, destructiveHint: false } },
+  browser_upload: { description: "Put files into the page, as a person picks them in a file dialog. Give ref: the button that opens the dialog (such as Select files) or the file input. Or give no ref to answer a dialog the page already opened; the snapshot says File dialog open. paths are absolute paths of files you can read: your own working directory or the organization's shared directory, as for hand_over. The browser reads each file from that path. On the task of a work product, give assetId: approved.assetId from get_work_product, and the server puts the approved file into the page. The server reads the bytes of every path. It refuses any file that is not the approved file, except a picture such as a thumbnail.", inputSchema: { type: "object", properties: { sessionId: { type: "string" }, paths: { type: "array", items: { type: "string" } }, assetId: { type: "string" }, ref: { type: "string" } }, required: ["sessionId"] }, annotations: { readOnlyHint: false, destructiveHint: false } },
   browser_type: { description: "Type text, into the element at ref if given (it is clicked first). If clear is true, the field is emptied first, so the text replaces what is there. Press Enter if submit is true. Never type a credential; ask the boss to sign in from the Browser tab.", inputSchema: { type: "object", properties: { sessionId: { type: "string" }, text: { type: "string" }, ref: { type: "string" }, submit: { type: "boolean" }, clear: { type: "boolean" } }, required: ["sessionId", "text"] }, annotations: { readOnlyHint: false, destructiveHint: false } },
   browser_press: { description: "Press one key or a combination: Enter, Tab, Escape, ArrowDown, Backspace, a single character, or keys joined with +, such as Control+a or Shift+Home.", inputSchema: { type: "object", properties: { sessionId: { type: "string" }, key: { type: "string" } }, required: ["sessionId", "key"] }, annotations: { readOnlyHint: false, destructiveHint: false } },
   browser_scroll: { description: "Scroll the page by deltaY pixels (negative is up) and answer the snapshot.", inputSchema: { type: "object", properties: { sessionId: { type: "string" }, deltaY: { type: "number" } }, required: ["sessionId"] }, annotations: { readOnlyHint: false, destructiveHint: false } },
@@ -600,7 +600,7 @@ export function createBrowserService(deps: BrowserServiceDeps) {
     // Not counted against the cap (D5) — it is over in seconds and has no row — but a cap of zero is "no
     // self-hosted browsers", and that includes the hourly check and the device probe. The same sentence.
     const company = await findCompanyById(db, companyId);
-    if (!company) throw new NotFoundError("Company not found", { companyId });
+    if (!company) throw new NotFoundError("Organization not found", { companyId });
     if (settingsOf(company).browsers.maxOpen === 0) throw new ConflictError(`${company.name} does not allow self-hosted browsers; raise the limit in Settings.`, { maxOpen: 0 });
     // The company's egress applies here too (D6): a check that left by a different door than the login's
     // browsers would be a check of the wrong thing. The login's own proxy wins, as at every launch.
@@ -829,7 +829,7 @@ export function createBrowserService(deps: BrowserServiceDeps) {
     // together cannot both count the same open browsers and both get in: the second counts the first's row.
     const starting = await db.transaction(async (tx) => {
       const company = await lockCompany(tx, connection.companyId);
-      if (!company) throw new NotFoundError("Company not found", { companyId: connection.companyId });
+      if (!company) throw new NotFoundError("Organization not found", { companyId: connection.companyId });
       const { maxOpen, egress } = settingsOf(company).browsers;
       const [open] = await tx.select({ n: count() }).from(browserSessions).where(and(eq(browserSessions.companyId, company.id), eq(browserSessions.provider, "self_hosted"), inArray(browserSessions.status, LIVE)));
       const n = open?.n ?? 0;
@@ -993,7 +993,7 @@ export function createBrowserService(deps: BrowserServiceDeps) {
   async function companyBrowserConnection(companyId: string): Promise<ToolConnectionRow> {
     const rows = await db.select().from(toolConnections).where(eq(toolConnections.companyId, companyId));
     const row = rows.find((candidate) => providerOf(candidate) === "self_hosted");
-    if (!row) throw new NotFoundError("This company has no browser yet", { companyId });
+    if (!row) throw new NotFoundError("This organization has no browser yet", { companyId });
     return row;
   }
 
@@ -2082,7 +2082,7 @@ export function createBrowserService(deps: BrowserServiceDeps) {
       const say = () =>
         db.transaction(async (tx) => {
           const company = await lockCompany(tx, companyId);
-          if (!company) throw new NotFoundError("Company not found", { companyId });
+          if (!company) throw new NotFoundError("Organization not found", { companyId });
           const settings = settingsOf(company);
           await updateCompany(tx, companyId, { settings: { ...settings, browsers: { ...settings.browsers, egress: { kind } } } });
         });

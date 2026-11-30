@@ -17,7 +17,7 @@ export interface KpiRouteDeps {
 
 const tags = ["KPIs"];
 const json = <T extends z.ZodType>(description: string, schema: T) => ({ description, content: { "application/json": { schema } } });
-const notFound = errorResponse("Company or business function not found");
+const notFound = errorResponse("Organization or business function not found");
 
 /**
  * Every number a function reports, with what each one reads.
@@ -82,7 +82,7 @@ const setTargetRoute = createRoute({
     400: errorResponse("Validation failed"),
     401: errorResponse("No agent key"),
     403: errorResponse("Only the team lead shapes the team's work"),
-    404: errorResponse("Company, function or number not found"),
+    404: errorResponse("Organization, function or number not found"),
     409: errorResponse("Nothing has read the number yet"),
   },
 });

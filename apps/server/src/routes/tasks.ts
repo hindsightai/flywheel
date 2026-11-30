@@ -60,7 +60,7 @@ const listRoute = createRoute({
   responses: {
     200: { description: "Task page", content: { "application/json": { schema: TaskList } } },
     400: errorResponse("Malformed filter or cursor"),
-    404: errorResponse("Company not found"),
+    404: errorResponse("Organization not found"),
   },
 });
 
@@ -68,14 +68,14 @@ const createTaskRoute = createRoute({
   method: "post",
   path: "/api/v1/companies/{companyId}/tasks",
   tags,
-  summary: "Create a task; the identifier is allocated from the project or company counter",
+  summary: "Create a task; the identifier is allocated from the project or organization counter",
   request: { params: CompanyIdParam, body: { required: true, content: { "application/json": { schema: TaskCreate } } } },
   responses: {
     200: writtenJson("The deliverable already has a home task: that task, and no new one"),
     201: writtenJson("Created"),
     400: errorResponse("Validation failed, or a field the type does not declare"),
     403: errorResponse("The assignee takes no work assigned from outside"),
-    404: errorResponse("Company, project, parent task, assignee, function or type not found"),
+    404: errorResponse("Organization, project, parent task, assignee, function or type not found"),
     422: errorResponse("A document that the task cannot take as attached"),
   },
 });

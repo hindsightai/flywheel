@@ -105,7 +105,7 @@ async function ownerExists(db: Executor, companyId: string, ownerKind: DocumentO
 /** Spec §5: documents have no foreign key to their owner, so the owner is resolved here and must belong to the company. */
 export async function validateOwner(db: Executor, companyId: string, ownerKind: DocumentOwnerKind, ownerId: string): Promise<void> {
   if (!(await ownerExists(db, companyId, ownerKind, ownerId))) {
-    throw new NotFoundError("Document owner not found in this company", { field: "ownerId", ownerKind, ownerId });
+    throw new NotFoundError("Document owner not found in this organization", { field: "ownerId", ownerKind, ownerId });
   }
 }
 
@@ -142,7 +142,7 @@ export function createDocumentService(deps: DocumentServiceDeps) {
   }
 
   async function requireCompany(companyId: string): Promise<void> {
-    if (!(await findCompanyById(db, companyId))) throw new NotFoundError("Company not found", { companyId });
+    if (!(await findCompanyById(db, companyId))) throw new NotFoundError("Organization not found", { companyId });
   }
 
   /**
@@ -162,7 +162,7 @@ export function createDocumentService(deps: DocumentServiceDeps) {
   }
 
   async function requireLockedCompany(tx: Executor, companyId: string): Promise<void> {
-    if (!(await lockCompany(tx, companyId))) throw new NotFoundError("Company not found", { companyId });
+    if (!(await lockCompany(tx, companyId))) throw new NotFoundError("Organization not found", { companyId });
   }
 
   async function load(executor: Executor, companyId: string, id: string): Promise<repo.DocumentRow> {

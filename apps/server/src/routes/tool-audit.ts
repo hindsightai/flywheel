@@ -21,7 +21,7 @@ const listRoute = createRoute({
   tags,
   summary: "Every call that was attempted, newest first, refused ones included",
   request: { params: CompanyIdParam, query: InvocationQuery },
-  responses: { 200: { description: "Calls", content: { "application/json": { schema: ToolInvocationList } } }, 404: errorResponse("Company not found") },
+  responses: { 200: { description: "Calls", content: { "application/json": { schema: ToolInvocationList } } }, 404: errorResponse("Organization not found") },
 });
 
 const detailRoute = createRoute({
@@ -39,7 +39,7 @@ const auditRoute = createRoute({
   tags,
   summary: "The trail every decision, call and change left, newest first",
   request: { params: CompanyIdParam, query: z.object({ connectionId: Id.optional(), type: z.string().max(60).optional(), limit: z.coerce.number().int().min(1).max(500).default(100) }) },
-  responses: { 200: { description: "Audit events", content: { "application/json": { schema: ToolAuditEventList } } }, 404: errorResponse("Company not found") },
+  responses: { 200: { description: "Audit events", content: { "application/json": { schema: ToolAuditEventList } } }, 404: errorResponse("Organization not found") },
 });
 
 export function toolAuditRoutes(deps: { toolInvocations: ToolInvocationsService }) {

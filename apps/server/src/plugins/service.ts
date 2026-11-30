@@ -139,7 +139,7 @@ export function createPluginService(deps: PluginServiceDeps) {
   }
   async function requireCompany(companyId: string): Promise<void> {
     const [row] = await db.select({ id: companies.id }).from(companies).where(eq(companies.id, companyId)).limit(1);
-    if (!row) throw new NotFoundError("Company not found", { companyId });
+    if (!row) throw new NotFoundError("Organization not found", { companyId });
   }
   const manifestOf = (row: PluginRow): PluginManifest => row.manifest as unknown as PluginManifest;
 
@@ -258,7 +258,7 @@ export function createPluginService(deps: PluginServiceDeps) {
         if (!deps.hostApi) throw new Error("The host API is not available to plugins on this instance");
         const companyId = String(params.companyId ?? "");
         // The worker starts before the plugin reads enabled, so the row it started with is stale. Read it again.
-        if (!(await isEnabledFor(await requirePlugin(row.id), companyId))) throw new Error(`${manifest.id} is not enabled for that company`);
+        if (!(await isEnabledFor(await requirePlugin(row.id), companyId))) throw new Error(`${manifest.id} is not enabled for that organization`);
         return entry.run(deps.hostApi, params, row);
       },
     };
@@ -403,9 +403,9 @@ export function createPluginService(deps: PluginServiceDeps) {
     const manifest = manifestOf(row);
     const job = manifest.jobs.find((j) => j.key === jobKey);
     if (!job) throw new NotFoundError("No such job", { pluginId: row.id, jobKey });
-    if (job.scope === "company" && !companyId) throw new ValidationError(`${job.displayName} runs per company; say which`);
-    if (job.scope === "instance" && companyId) throw new ValidationError(`${job.displayName} runs once for the instance, not per company`);
-    if (companyId && !(await isEnabledFor(row, companyId))) throw new ConflictError(`${manifest.displayName} is not enabled for that company`, { pluginId: row.id, companyId });
+    if (job.scope === "company" && !companyId) throw new ValidationError(`${job.displayName} runs per organization; say which`);
+    if (job.scope === "instance" && companyId) throw new ValidationError(`${job.displayName} runs once for the instance, not per organization`);
+    if (companyId && !(await isEnabledFor(row, companyId))) throw new ConflictError(`${manifest.displayName} is not enabled for that organization`, { pluginId: row.id, companyId });
     const runId = newId();
     await db.insert(pluginJobRuns).values({ id: runId, pluginId: row.id, jobKey, companyId, status: "running", triggeredBy, startedAt: dsql`now()` });
     const timeoutMs = job.timeoutSeconds * 1000;
@@ -645,9 +645,9 @@ export function createPluginService(deps: PluginServiceDeps) {
       for (const [key, value] of Object.entries(values)) {
         const field = manifest.config.find((f) => f.key === key);
         if (!field) throw new ValidationError(`${manifest.displayName} has no config field ${key}`);
-        if (companyId ? !field.perCompany : field.perCompany) throw new ValidationError(`${field.label} is set ${field.perCompany ? "per company" : "for the instance"}, not here`);
+        if (companyId ? !field.perCompany : field.perCompany) throw new ValidationError(`${field.label} is set ${field.perCompany ? "per organization" : "for the instance"}, not here`);
         if (field.kind === "secret") {
-          if (!companyId) throw new ValidationError(`${field.label} is a secret and is set per company`);
+          if (!companyId) throw new ValidationError(`${field.label} is a secret and is set per organization`);
           const vaultKey = vaultKeyFor(row.pluginKey, field.key);
           if (value === null || value === "") {
             await deps.secrets.remove(companyId, vaultKey).catch(() => undefined);
@@ -900,7 +900,7 @@ export function createPluginService(deps: PluginServiceDeps) {
      */
     async openSession(companyId: string, pluginKey: string, caller: SlotCaller): Promise<McpSession> {
       const row = await requireByKey(pluginKey);
-      if (!(await isEnabledFor(row, companyId))) throw new ConflictError(`${manifestOf(row).displayName} is not enabled for this company`, { pluginKey, companyId });
+      if (!(await isEnabledFor(row, companyId))) throw new ConflictError(`${manifestOf(row).displayName} is not enabled for this organization`, { pluginKey, companyId });
       const manifest = manifestOf(row);
       return {
         async listTools(): Promise<McpToolDescriptor[]> {

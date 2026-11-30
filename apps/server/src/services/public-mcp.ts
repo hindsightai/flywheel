@@ -442,7 +442,7 @@ export function createPublicMcpService(deps: PublicMcpDeps) {
       const user = signedIn;
       const companies = await repo.listMembershipsOf(db, deps.tenancy, user);
       if (companies.length === 0) {
-        return { kind: "error", message: "You are not a member of any company, so there is nothing here you can grant access to." };
+        return { kind: "error", message: "You are not a member of any organization, so there is nothing here you can grant access to." };
       }
 
       const nonce = mintConsentNonce();
@@ -517,7 +517,7 @@ export function createPublicMcpService(deps: PublicMcpDeps) {
       // The person chooses the organization on the page. It must be one the TENANCY slot gives them a role in, which
       // is the same fact the page's own list came from, asked again at the moment it counts.
       const membership = await repo.findMembership(db, deps.tenancy, input.companyId, user);
-      if (!membership) throw new ForbiddenError("You are not a member of that company", { companyId: input.companyId });
+      if (!membership) throw new ForbiddenError("You are not a member of that organization", { companyId: input.companyId });
 
       const ticked = new Set(input["scopes[]"] ?? []);
       const granted = row.requestedScopes.filter((s): s is PublicMcpScope => PublicMcpScope.safeParse(s).success).filter((s) => ticked.has(s));

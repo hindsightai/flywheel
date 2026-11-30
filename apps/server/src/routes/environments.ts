@@ -33,11 +33,11 @@ const listRoute = createRoute({
   method: "get",
   path: "/api/v1/companies/{companyId}/environments",
   tags,
-  summary: "List the places this company's work can run",
+  summary: "List the places this organization's work can run",
   request: { params: CompanyIdParam },
   responses: {
     200: { description: "Environment list", content: { "application/json": { schema: EnvironmentList } } },
-    404: errorResponse("Company not found"),
+    404: errorResponse("Organization not found"),
   },
 });
 
@@ -50,7 +50,7 @@ const createEnvironmentRoute = createRoute({
   responses: {
     201: environmentJson("Created"),
     400: errorResponse("Validation failed"),
-    404: errorResponse("Company not found"),
+    404: errorResponse("Organization not found"),
     409: errorResponse("Name in use, or a second local environment"),
     422: errorResponse("The driver or provider refused this configuration"),
   },
@@ -64,7 +64,7 @@ const capabilitiesRoute = createRoute({
   request: { params: CompanyIdParam },
   responses: {
     200: { description: "Capabilities", content: { "application/json": { schema: EnvironmentCapabilitiesSchema } } },
-    404: errorResponse("Company not found"),
+    404: errorResponse("Organization not found"),
   },
 });
 
@@ -88,7 +88,7 @@ const probeConfigRoute = createRoute({
   responses: {
     200: probeResponse("Probe result"),
     400: errorResponse("Validation failed"),
-    404: errorResponse("Company not found"),
+    404: errorResponse("Organization not found"),
     422: errorResponse("The driver or provider refused this configuration"),
   },
 });
@@ -112,7 +112,7 @@ const patchRoute = createRoute({
     200: environmentJson("Updated"),
     400: errorResponse("Validation failed"),
     404: errorResponse("Not found"),
-    409: errorResponse("Name in use, or the company default cannot be unset"),
+    409: errorResponse("Name in use, or the organization default cannot be unset"),
     422: errorResponse("The driver or provider refused this configuration"),
   },
 });
@@ -121,9 +121,9 @@ const deleteRoute = createRoute({
   method: "delete",
   path: "/api/v1/companies/{companyId}/environments/{id}",
   tags,
-  summary: "Remove an environment; its agents fall back to the company default",
+  summary: "Remove an environment; its agents fall back to the organization default",
   request: { params: CompanyScopedIdParam },
-  responses: { 204: { description: "Deleted" }, 404: errorResponse("Not found"), 409: errorResponse("This is the company default") },
+  responses: { 204: { description: "Deleted" }, 404: errorResponse("Not found"), 409: errorResponse("This is the organization default") },
 });
 
 const deleteImpactRoute = createRoute({

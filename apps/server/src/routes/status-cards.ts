@@ -36,7 +36,7 @@ const notFound = errorResponse("Not found");
 const SlotParam = z.object({ companyId: z.uuid(), scopeKind: SummaryScopeKind, scopeId: z.string().min(1), slotKey: z.string().min(1).max(60) });
 
 const r = {
-  list: createRoute({ method: "get", path: "/api/v1/companies/{companyId}/status-cards", tags, summary: "The company's status cards", request: { params: CompanyIdParam, query: z.object({ archived: z.enum(["true", "false"]).default("false") }) }, responses: { 200: json("Cards", StatusCardList), 404: notFound } }),
+  list: createRoute({ method: "get", path: "/api/v1/companies/{companyId}/status-cards", tags, summary: "The organization's status cards", request: { params: CompanyIdParam, query: z.object({ archived: z.enum(["true", "false"]).default("false") }) }, responses: { 200: json("Cards", StatusCardList), 404: notFound } }),
   create: createRoute({ method: "post", path: "/api/v1/companies/{companyId}/status-cards", tags, summary: "Watch some work", request: { params: CompanyIdParam, ...body(StatusCardCreate) }, responses: { 201: json("Card", StatusCard), 404: notFound } }),
   get: createRoute({ method: "get", path: "/api/v1/companies/{companyId}/status-cards/{id}", tags, summary: "One card, with what changed", request: { params: CompanyScopedIdParam }, responses: { 200: json("Card", StatusCard), 404: notFound } }),
   patch: createRoute({ method: "patch", path: "/api/v1/companies/{companyId}/status-cards/{id}", tags, summary: "Change what a card watches or says", request: { params: CompanyScopedIdParam, ...body(StatusCardPatch) }, responses: { 200: json("Card", StatusCard), 404: notFound } }),

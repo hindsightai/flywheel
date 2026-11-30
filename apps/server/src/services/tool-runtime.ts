@@ -82,7 +82,7 @@ export function createToolRuntimeService(deps: ToolRuntimeDeps) {
   const starting = new Map<string, Promise<McpSession>>();
 
   async function requireCompany(companyId: string): Promise<void> {
-    if (!(await findCompanyById(db, companyId))) throw new NotFoundError("Company not found", { companyId });
+    if (!(await findCompanyById(db, companyId))) throw new NotFoundError("Organization not found", { companyId });
   }
 
   const templateView = (row: templates.ToolStdioTemplateRow): ToolStdioTemplate => ({
@@ -351,7 +351,7 @@ export function createToolRuntimeService(deps: ToolRuntimeDeps) {
       await requireCompany(companyId);
       await assertCommand(input.command);
       await assertEnvKeys(companyId, input.envKeys);
-      if (await templates.findTemplateByKey(db, companyId, input.key)) throw new ConflictError("This company already has a command template with that key", { key: input.key });
+      if (await templates.findTemplateByKey(db, companyId, input.key)) throw new ConflictError("This organization already has a command template with that key", { key: input.key });
       const row = await templates.insertTemplate(db, {
         id: newId(),
         companyId,

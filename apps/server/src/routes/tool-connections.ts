@@ -37,7 +37,7 @@ const listRoute = createRoute({
   tags,
   summary: "The configured connections, with how many tools each is offering",
   request: { params: CompanyIdParam },
-  responses: { 200: { description: "Connections", content: { "application/json": { schema: ToolConnectionList } } }, 404: errorResponse("Company not found") },
+  responses: { 200: { description: "Connections", content: { "application/json": { schema: ToolConnectionList } } }, 404: errorResponse("Organization not found") },
 });
 
 const createConnection = createRoute({
@@ -50,7 +50,7 @@ const createConnection = createRoute({
     201: { description: "Created", content: { "application/json": { schema: ToolConnection } } },
     400: errorResponse("A local tool server needs a command template"),
     404: errorResponse("No such application"),
-    409: errorResponse("This company already has a connection with that name"),
+    409: errorResponse("This organization already has a connection with that name"),
   },
 });
 

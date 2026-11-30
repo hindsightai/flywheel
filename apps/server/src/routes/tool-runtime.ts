@@ -11,9 +11,9 @@ const listSlots = createRoute({
   method: "get",
   path: "/api/v1/companies/{companyId}/tool-runtime-slots",
   tags,
-  summary: "The local tool servers this company is running, and what each of them is doing",
+  summary: "The local tool servers this organization is running, and what each of them is doing",
   request: { params: CompanyIdParam },
-  responses: { 200: { description: "Runtime slots", content: { "application/json": { schema: ToolRuntimeSlotList } } }, 404: errorResponse("Company not found") },
+  responses: { 200: { description: "Runtime slots", content: { "application/json": { schema: ToolRuntimeSlotList } } }, 404: errorResponse("Organization not found") },
 });
 
 const stopSlot = createRoute({
@@ -44,7 +44,7 @@ const listTemplates = createRoute({
   tags,
   summary: "The commands local tool servers are started with",
   request: { params: CompanyIdParam },
-  responses: { 200: { description: "Command templates", content: { "application/json": { schema: ToolStdioTemplateList } } }, 404: errorResponse("Company not found") },
+  responses: { 200: { description: "Command templates", content: { "application/json": { schema: ToolStdioTemplateList } } }, 404: errorResponse("Organization not found") },
 });
 
 const createTemplate = createRoute({
@@ -57,7 +57,7 @@ const createTemplate = createRoute({
     201: { description: "Saved", content: { "application/json": { schema: ToolStdioTemplate } } },
     400: errorResponse("Name one executable, and no variable that decides how the child starts"),
     404: errorResponse("The vault has nothing behind one of these keys yet"),
-    409: errorResponse("This company already has a command template with that key"),
+    409: errorResponse("This organization already has a command template with that key"),
   },
 });
 

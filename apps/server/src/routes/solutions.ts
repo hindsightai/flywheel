@@ -47,7 +47,7 @@ const r = {
     responses: {
       201: json("What it created", SolutionInstantiated),
       400: errorResponse("Validation failed"),
-      404: errorResponse("Company or solution not found"),
+      404: errorResponse("Organization or solution not found"),
       409: errorResponse("A team or a function with that slug already exists; nothing was created"),
     },
   }),

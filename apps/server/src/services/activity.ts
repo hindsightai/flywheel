@@ -15,7 +15,7 @@ export function createActivityService(deps: { db: Database; costs: Pick<CostServ
   return {
     /** The hub: the 20 newest runs, today's counts (UTC day, like the caps), and the activity feed. Cost breakdowns are P3. */
     async get(companyId: string): Promise<ActivityHub> {
-      if (!(await findCompanyById(db, companyId))) throw new NotFoundError("Company not found", { companyId });
+      if (!(await findCompanyById(db, companyId))) throw new NotFoundError("Organization not found", { companyId });
       const window = utcDayWindow(new Date());
       const [runs, startedToday, failedToday, summary, feed] = await Promise.all([
         listRuns(db, companyId, {}, ACTIVITY_RUN_LIMIT),

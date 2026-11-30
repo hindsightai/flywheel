@@ -103,7 +103,7 @@ export function createSecretProposalService(deps: SecretProposalDeps) {
       await deps.trust.requireClaims(p, ["tools:request"]);
       const companyId = p.companyId;
       const held = await deps.secrets.keys(companyId);
-      if (input.kind === "secret" && held.includes(input.key)) throw new ConflictError("This company already has that secret; ask to be allowed to use it instead", { key: input.key });
+      if (input.kind === "secret" && held.includes(input.key)) throw new ConflictError("This organization already has that secret; ask to be allowed to use it instead", { key: input.key });
       if (input.kind === "binding" && !held.includes(input.key)) throw new NotFoundError("Secret not found", { key: input.key });
       if (input.taskId && !(await findTask(db, companyId, input.taskId))) throw new NotFoundError("Task not found", { taskId: input.taskId });
       // The partial unique index is the backstop; this is the sentence, so a second ask reads as the same question.

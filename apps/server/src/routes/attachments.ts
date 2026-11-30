@@ -22,11 +22,11 @@ const AssetParam = z.object({ assetId: z.uuid() });
 const AttachParam = z.object({ companyId: z.uuid(), id: z.uuid(), attachmentId: z.uuid() });
 
 const r = {
-  listLabels: createRoute({ method: "get", path: "/api/v1/companies/{companyId}/labels", tags, summary: "Every label in this company", request: { params: CompanyIdParam }, responses: { 200: json("Labels", LabelList), 404: errorResponse("Company not found") } }),
-  createLabel: createRoute({ method: "post", path: "/api/v1/companies/{companyId}/labels", tags, summary: "Make a label", request: { params: CompanyIdParam, ...body(LabelCreate) }, responses: { 201: json("Label", Label), 409: errorResponse("That name is taken"), 404: errorResponse("Company not found") } }),
+  listLabels: createRoute({ method: "get", path: "/api/v1/companies/{companyId}/labels", tags, summary: "Every label in this organization", request: { params: CompanyIdParam }, responses: { 200: json("Labels", LabelList), 404: errorResponse("Organization not found") } }),
+  createLabel: createRoute({ method: "post", path: "/api/v1/companies/{companyId}/labels", tags, summary: "Make a label", request: { params: CompanyIdParam, ...body(LabelCreate) }, responses: { 201: json("Label", Label), 409: errorResponse("That name is taken"), 404: errorResponse("Organization not found") } }),
   deleteLabel: createRoute({ method: "delete", path: "/api/v1/companies/{companyId}/labels/{labelId}", tags, summary: "Delete a label, and remove it from every task", request: { params: LabelParam }, responses: { 204: { description: "Deleted" }, 404: errorResponse("Label not found") } }),
   taskLabels: createRoute({ method: "get", path: "/api/v1/companies/{companyId}/tasks/{id}/labels", tags, summary: "A task's labels", request: { params: CompanyScopedIdParam }, responses: { 200: json("Labels", LabelList), 404: errorResponse("Task not found") } }),
-  setTaskLabels: createRoute({ method: "put", path: "/api/v1/companies/{companyId}/tasks/{id}/labels", tags, summary: "Set a task's labels", request: { params: CompanyScopedIdParam, ...body(SetTaskLabels) }, responses: { 200: json("Labels", LabelList), 400: errorResponse("A label from another company"), 404: errorResponse("Task not found") } }),
+  setTaskLabels: createRoute({ method: "put", path: "/api/v1/companies/{companyId}/tasks/{id}/labels", tags, summary: "Set a task's labels", request: { params: CompanyScopedIdParam, ...body(SetTaskLabels) }, responses: { 200: json("Labels", LabelList), 400: errorResponse("A label from another organization"), 404: errorResponse("Task not found") } }),
 
   upload: createRoute({
     method: "post",
@@ -36,7 +36,7 @@ const r = {
     description:
       "`multipart/form-data` with the file under `file`. Two optional fields go beside it. `as` is `attachment` or `deliverable`, and a deliverable gets the deliverable ceiling and the video and audio content types. `deliverableTypeId` names the type the file is for, and narrows the ceiling to that type's own `maxBytes`.",
     request: { params: CompanyIdParam },
-    responses: { 201: json("Asset", Asset), 400: errorResponse("Too large, or a kind we will not serve"), 404: errorResponse("Company or deliverable type not found") },
+    responses: { 201: json("Asset", Asset), 400: errorResponse("Too large, or a kind we will not serve"), 404: errorResponse("Organization or deliverable type not found") },
   }),
   content: createRoute({
     method: "get",
@@ -51,8 +51,8 @@ const r = {
   attach: createRoute({ method: "post", path: "/api/v1/companies/{companyId}/tasks/{id}/attachments", tags, summary: "Attach an uploaded file to a task", request: { params: CompanyScopedIdParam, ...body(z.object({ assetId: z.uuid(), commentId: z.uuid().nullable().default(null) })) }, responses: { 201: json("Attachment", TaskAttachment), 404: errorResponse("Task or file not found"), 409: errorResponse("Already attached") } }),
   detach: createRoute({ method: "delete", path: "/api/v1/companies/{companyId}/tasks/{id}/attachments/{attachmentId}", tags, summary: "Take a file off a task", request: { params: AttachParam }, responses: { 204: { description: "Detached" }, 404: errorResponse("Attachment not found") } }),
 
-  listFolders: createRoute({ method: "get", path: "/api/v1/companies/{companyId}/folders", tags, summary: "Folders of one kind", request: { params: CompanyIdParam, query: z.object({ kind: FolderKind.default("tasks") }) }, responses: { 200: json("Folders", FolderList), 404: errorResponse("Company not found") } }),
-  createFolder: createRoute({ method: "post", path: "/api/v1/companies/{companyId}/folders", tags, summary: "Make a folder", request: { params: CompanyIdParam, ...body(FolderCreate) }, responses: { 201: json("Folder", Folder), 409: errorResponse("That name is taken"), 404: errorResponse("Company not found") } }),
+  listFolders: createRoute({ method: "get", path: "/api/v1/companies/{companyId}/folders", tags, summary: "Folders of one kind", request: { params: CompanyIdParam, query: z.object({ kind: FolderKind.default("tasks") }) }, responses: { 200: json("Folders", FolderList), 404: errorResponse("Organization not found") } }),
+  createFolder: createRoute({ method: "post", path: "/api/v1/companies/{companyId}/folders", tags, summary: "Make a folder", request: { params: CompanyIdParam, ...body(FolderCreate) }, responses: { 201: json("Folder", Folder), 409: errorResponse("That name is taken"), 404: errorResponse("Organization not found") } }),
   patchFolder: createRoute({ method: "patch", path: "/api/v1/companies/{companyId}/folders/{id}", tags, summary: "Rename or move a folder", request: { params: CompanyScopedIdParam, ...body(FolderPatch) }, responses: { 200: json("Folder", Folder), 400: errorResponse("That would put the folder inside itself"), 409: errorResponse("A system folder"), 404: errorResponse("Folder not found") } }),
   deleteFolder: createRoute({ method: "delete", path: "/api/v1/companies/{companyId}/folders/{id}", tags, summary: "Delete an empty folder", request: { params: CompanyScopedIdParam }, responses: { 204: { description: "Deleted" }, 409: errorResponse("It still has folders in it"), 404: errorResponse("Folder not found") } }),
   moveItems: createRoute({ method: "post", path: "/api/v1/companies/{companyId}/folders/items/move", tags, summary: "Put things in a folder, or take them out of every folder", request: { params: CompanyIdParam, ...body(MoveFolderItems) }, responses: { 204: { description: "Moved" }, 404: errorResponse("Folder not found") } }),

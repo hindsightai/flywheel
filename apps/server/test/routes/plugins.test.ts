@@ -342,7 +342,7 @@ ctx.jobs.register("old", async (job) => ctx.host.call("cases.list", { companyId:
     const plugin = await installedAndOn("webhook-echo");
     const wrongScope = await ctx.request("PUT", `/api/v1/plugins/${plugin.id}/config`, { values: { "shared-secret": "x" } });
     expect(wrongScope.status).toBe(400);
-    expect((await wrongScope.json()).error.message).toBe("Shared secret is set per company, not here");
+    expect((await wrongScope.json()).error.message).toBe("Shared secret is set per organization, not here");
     const unknown = await ctx.request("PUT", `/api/v1/companies/${companyId}/plugins/${plugin.pluginKey}/config`, { values: { nope: "x" } });
     expect(unknown.status).toBe(400);
     expect((await unknown.json()).error.message).toBe("Webhook echo has no config field nope");

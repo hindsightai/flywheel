@@ -135,7 +135,7 @@ export function createOverviewService(deps: OverviewServiceDeps) {
   return {
     /** What waits on the person across the organization, and one row per team. */
     async get(companyId: string, now = new Date()): Promise<Overview> {
-      if (!(await findCompanyById(db, companyId))) throw new NotFoundError("Company not found", { companyId });
+      if (!(await findCompanyById(db, companyId))) throw new NotFoundError("Organization not found", { companyId });
       const [teamRows, functionRows, agentRows, queue, live, spend] = await Promise.all([
         db.select({ id: teams.id, slug: teams.slug, name: teams.name }).from(teams).where(eq(teams.companyId, companyId)),
         db

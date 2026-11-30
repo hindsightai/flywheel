@@ -304,7 +304,7 @@ export function createConnectorConnectService(deps: ConnectorConnectDeps) {
    * not a code path.
    */
   async function ask(companyId: string, userId: string, identity: string, provider: AggregatorProvider, action: "list" | "add", more: AnotherAccount = {}): Promise<ConnectorConnectResult> {
-    if (!(await findCompanyById(deps.db, companyId))) throw new NotFoundError("Company not found", { companyId });
+    if (!(await findCompanyById(deps.db, companyId))) throw new NotFoundError("Organization not found", { companyId });
     const connector = BY_IDENTITY.get(identity);
     if (!connector) throw new NotFoundError("No such connector", { identity });
     const toolkit = connector.toolkits[provider];

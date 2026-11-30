@@ -22,7 +22,7 @@ const r = {
     tags,
     summary: "Every pending request to approve or to answer, grouped by business function, with the rules agents proposed",
     request: { params: CompanyIdParam },
-    responses: { 200: json("The queue", WaitingQueue), 404: errorResponse("Company not found") },
+    responses: { 200: json("The queue", WaitingQueue), 404: errorResponse("Organization not found") },
   }),
 };
 

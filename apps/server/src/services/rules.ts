@@ -517,7 +517,7 @@ export function createRuleService(deps: RuleServiceDeps) {
   /** A person restores a removed person rule. The restored rule is a rule that the person makes, so the lead gets its task. */
   async function restore(companyId: string, id: string, actor: Actor): Promise<Rule> {
     const rule = await db.transaction(async (tx) => {
-      if (!(await lockCompany(tx, companyId))) throw new NotFoundError("Company not found", { companyId });
+      if (!(await lockCompany(tx, companyId))) throw new NotFoundError("Organization not found", { companyId });
       const before = (await historyWithin(tx, companyId, id)).at(-1)!;
       const restored = await restoreWithin(tx, companyId, id, actor);
       // A second restore of an active guardrail answers the active row, and no event happened.
@@ -597,7 +597,7 @@ export function createRuleService(deps: RuleServiceDeps) {
       if (body.effect === "allow" && body.tool) throw new ValidationError(RULE_CANNOT_ALLOW_A_TOOL, { field: "effect" });
       const made = await db.transaction(async (tx) => {
         // The company lock makes two proposals at once count one after the other.
-        if (!(await lockCompany(tx, companyId))) throw new NotFoundError("Company not found", { companyId });
+        if (!(await lockCompany(tx, companyId))) throw new NotFoundError("Organization not found", { companyId });
         // An agent that reads outside text could be steered into filling Waiting with proposals. So each agent has a limit.
         if (actor.kind === "agent" && (await repo.countOpenProposals(tx, companyId, actor.id)) >= MAX_OPEN_PROPOSALS) {
           throw new ConflictError(TOO_MANY_PROPOSALS, { agentId: actor.id, limit: MAX_OPEN_PROPOSALS });
@@ -626,7 +626,7 @@ export function createRuleService(deps: RuleServiceDeps) {
       if (body.effect === "hold" && body.act && readsAsPermission(body.text)) throw new ValidationError(PERMISSION_AS_HOLD, { field: "effect" });
       const proposed = await db.transaction(async (tx) => {
         // The company lock makes two proposals at once count one after the other.
-        if (!(await lockCompany(tx, companyId))) throw new NotFoundError("Company not found", { companyId });
+        if (!(await lockCompany(tx, companyId))) throw new NotFoundError("Organization not found", { companyId });
         // An agent that reads outside text could be steered into filling Waiting with proposals. So each agent has a limit.
         if (actor.kind === "agent" && (await repo.countOpenProposals(tx, companyId, actor.id)) >= MAX_OPEN_PROPOSALS) {
           throw new ConflictError(TOO_MANY_PROPOSALS, { agentId: actor.id, limit: MAX_OPEN_PROPOSALS });
@@ -649,7 +649,7 @@ export function createRuleService(deps: RuleServiceDeps) {
     async change(companyId: string, id: string, change: RuleChange, actor: Actor): Promise<Rule> {
       const { rule, release } = await db.transaction(async (tx) => {
         // The company lock makes two rule changes at once run one after the other, so each reads the other's rows.
-        if (!(await lockCompany(tx, companyId))) throw new NotFoundError("Company not found", { companyId });
+        if (!(await lockCompany(tx, companyId))) throw new NotFoundError("Organization not found", { companyId });
         const old = await repo.findRule(tx, companyId, id);
         const rule = await changeWithin(tx, companyId, id, change, actor);
         if (old) {
@@ -667,7 +667,7 @@ export function createRuleService(deps: RuleServiceDeps) {
     /** A person drops a rule. Each request that no rule holds now is released. The lead gets a task when the rule was active. */
     async drop(companyId: string, id: string, actor: Actor, reason?: string | null): Promise<Rule> {
       const { rule, release } = await db.transaction(async (tx) => {
-        if (!(await lockCompany(tx, companyId))) throw new NotFoundError("Company not found", { companyId });
+        if (!(await lockCompany(tx, companyId))) throw new NotFoundError("Organization not found", { companyId });
         const old = await repo.findRule(tx, companyId, id);
         const rule = await dropWithin(tx, companyId, id, actor, reason);
         // The remove of a proposal removes no rule of the team.
@@ -700,7 +700,7 @@ export function createRuleService(deps: RuleServiceDeps) {
      */
     async stopHolding(companyId: string, id: string, actor: Actor): Promise<Rule> {
       const { dropped, release } = await db.transaction(async (tx) => {
-        if (!(await lockCompany(tx, companyId))) throw new NotFoundError("Company not found", { companyId });
+        if (!(await lockCompany(tx, companyId))) throw new NotFoundError("Organization not found", { companyId });
         const row = ruleOr404(await repo.findRule(tx, companyId, id), id);
         if (row.retiredAt) throw new ConflictError("A later change replaced this rule. Change the current rule.", { ruleId: id });
         // Every act the server holds can stop asking from its card. A rule the server cannot see holds nothing.

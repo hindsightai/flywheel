@@ -14,7 +14,7 @@ const listRoute = createRoute({
   tags,
   summary: "The rulebook, in the order it is read",
   request: { params: CompanyIdParam },
-  responses: { 200: { description: "Policies", content: { "application/json": { schema: ToolPolicyList } } }, 404: errorResponse("Company not found") },
+  responses: { 200: { description: "Policies", content: { "application/json": { schema: ToolPolicyList } } }, 404: errorResponse("Organization not found") },
 });
 
 const createPolicy = createRoute({
@@ -25,8 +25,8 @@ const createPolicy = createRoute({
   request: { params: CompanyIdParam, body: { required: true, content: { "application/json": { schema: ToolPolicyCreate } } } },
   responses: {
     201: { description: "Created", content: { "application/json": { schema: ToolPolicy } } },
-    404: errorResponse("Company not found"),
-    409: errorResponse("This company already has a rule with that name"),
+    404: errorResponse("Organization not found"),
+    409: errorResponse("This organization already has a rule with that name"),
   },
 });
 
@@ -44,7 +44,7 @@ const reorderRoute = createRoute({
   responses: {
     200: { description: "The rulebook in its new order", content: { "application/json": { schema: ToolPolicyList } } },
     400: errorResponse("Name every rule in the order it should run"),
-    404: errorResponse("Company not found"),
+    404: errorResponse("Organization not found"),
   },
 });
 
@@ -66,7 +66,7 @@ const trustRulesRoute = createRoute({
   tags,
   summary: "The permissions that have been remembered, apart from the rest of the rulebook",
   request: { params: CompanyIdParam },
-  responses: { 200: { description: "Remembered permissions", content: { "application/json": { schema: ToolPolicyList } } }, 404: errorResponse("Company not found") },
+  responses: { 200: { description: "Remembered permissions", content: { "application/json": { schema: ToolPolicyList } } }, 404: errorResponse("Organization not found") },
 });
 
 const patchRoute = createRoute({
@@ -79,7 +79,7 @@ const patchRoute = createRoute({
     200: { description: "Updated", content: { "application/json": { schema: ToolPolicy } } },
     400: errorResponse("A rate limit needs a limit, a window, and a scope"),
     404: errorResponse("No such policy"),
-    409: errorResponse("This company already has a rule with that name"),
+    409: errorResponse("This organization already has a rule with that name"),
   },
 });
 

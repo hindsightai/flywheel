@@ -35,9 +35,9 @@ const listRoute = createRoute({
   method: "get",
   path: "/api/v1/companies/{companyId}/tool-profiles",
   tags,
-  summary: "The named sets of tools this company has written",
+  summary: "The named sets of tools this organization has written",
   request: { params: CompanyIdParam },
-  responses: { 200: { description: "Profiles", content: { "application/json": { schema: ToolProfileList } } }, 404: errorResponse("Company not found") },
+  responses: { 200: { description: "Profiles", content: { "application/json": { schema: ToolProfileList } } }, 404: errorResponse("Organization not found") },
 });
 
 const createProfile = createRoute({
@@ -48,8 +48,8 @@ const createProfile = createRoute({
   request: { params: CompanyIdParam, body: { required: true, content: { "application/json": { schema: ToolProfileCreate } } } },
   responses: {
     201: { description: "Created", content: { "application/json": { schema: ToolProfile } } },
-    404: errorResponse("Company not found"),
-    409: errorResponse("This company already has a profile with that key"),
+    404: errorResponse("Organization not found"),
+    409: errorResponse("This organization already has a profile with that key"),
   },
 });
 

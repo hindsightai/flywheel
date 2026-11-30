@@ -145,7 +145,7 @@ describe("import", () => {
     expect(preview.company).toEqual({ action: "create", name: "Acme Two", slug: "acme-two" });
     expect(preview.agents.map((p) => [p.ref, p.action, p.plannedRef])).toEqual([["ada", "create", "ada"], ["wren", "create", "wren"]]);
     expect(preview.tasks).toEqual({ create: 2, skip: 0 });
-    expect(preview.envInputs).toEqual(expect.arrayContaining([{ key: "API_KEY", status: "missing", usedBy: ["the company's vault"] }]));
+    expect(preview.envInputs).toEqual(expect.arrayContaining([{ key: "API_KEY", status: "missing", usedBy: ["the organization's vault"] }]));
     const job: ImportJob = await (await ctx.request("GET", `/api/v1/companies/${companyId}/import-jobs/${preview.jobId}`)).json();
     expect(job).toMatchObject({ status: "previewed", targetCompanyId: null, source: "inline" });
 

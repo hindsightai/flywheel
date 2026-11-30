@@ -15,14 +15,14 @@ const listRoute = createRoute({
   tags,
   summary: "Credentials the agents have asked for, oldest first",
   request: { params: CompanyIdParam, query: z.object({ status: z.union([SecretProposalStatus, z.literal("all")]).default("pending") }) },
-  responses: { 200: { description: "Proposals", content: { "application/json": { schema: CompanySecretProposalList } } }, 404: errorResponse("Company not found") },
+  responses: { 200: { description: "Proposals", content: { "application/json": { schema: CompanySecretProposalList } } }, 404: errorResponse("Organization not found") },
 });
 
 const approveRoute = createRoute({
   method: "post",
   path: "/api/v1/companies/{companyId}/secret-proposals/{id}/approve",
   tags,
-  summary: "Answer a credential question: store the value the agent asked for, or let it use a key the company already has",
+  summary: "Answer a credential question: store the value the agent asked for, or let it use a key the organization already has",
   request: { params: ProposalIdParam, body: { required: true, content: { "application/json": { schema: CompanySecretProposalApprove } } } },
   responses: {
     200: { description: "Answered", content: { "application/json": { schema: CompanySecretProposal } } },

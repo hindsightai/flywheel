@@ -24,7 +24,7 @@ const organizationStreamRoute = createRoute({
   tags: ["Runs"],
   summary: "Server-sent events: the live events of this organization (runs, tasks, comments, requests, work products)",
   request: { params: CompanyIdParam },
-  responses: { 200: { description: "text/event-stream of OrganizationEvent frames; `event` is the type, `id` the event id", content: { "text/event-stream": { schema: z.string() } } }, 404: errorResponse("Company not found") },
+  responses: { 200: { description: "text/event-stream of OrganizationEvent frames; `event` is the type, `id` the event id", content: { "text/event-stream": { schema: z.string() } } }, 404: errorResponse("Organization not found") },
 });
 
 /** A comment frame this often, so a proxy keeps an idle stream open. */

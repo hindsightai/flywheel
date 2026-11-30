@@ -21,9 +21,9 @@ const listRoute = createRoute({
   method: "get",
   path: "/api/v1/companies/{companyId}/teams",
   tags,
-  summary: "The company's teams, with who is in each",
+  summary: "The organization's teams, with who is in each",
   request: { params: CompanyIdParam },
-  responses: { 200: { description: "Team list", content: { "application/json": { schema: TeamList } } }, 404: errorResponse("Company not found") },
+  responses: { 200: { description: "Team list", content: { "application/json": { schema: TeamList } } }, 404: errorResponse("Organization not found") },
 });
 
 const createTeamRoute = createRoute({
@@ -35,7 +35,7 @@ const createTeamRoute = createRoute({
   responses: {
     201: teamJson("Created"),
     400: errorResponse("Validation failed"),
-    404: errorResponse("Company or agent not found"),
+    404: errorResponse("Organization or agent not found"),
     409: errorResponse("A team with that slug already exists"),
   },
 });

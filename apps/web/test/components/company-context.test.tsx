@@ -25,7 +25,7 @@ describe("CompanyProvider", () => {
 
   it("shows a not-found state with a way out and forgets the cookie", async () => {
     document.cookie = "hos-last-company=gone; path=/";
-    mockFetch([{ path: api("/companies/by-slug/gone"), status: 404, body: apiError("not_found", "Company not found") }]);
+    mockFetch([{ path: api("/companies/by-slug/gone"), status: 404, body: apiError("not_found", "Organization not found") }]);
     renderWithProviders(
       <CompanyProvider slug="gone">
         <Probe />

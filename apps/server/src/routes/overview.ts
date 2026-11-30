@@ -19,7 +19,7 @@ const route = createRoute({
   request: { params: CompanyIdParam },
   responses: {
     200: { description: "Overview", content: { "application/json": { schema: Overview } } },
-    404: errorResponse("Company not found"),
+    404: errorResponse("Organization not found"),
   },
 });
 

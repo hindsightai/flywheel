@@ -153,11 +153,11 @@ describe("app", () => {
   it("maps thrown domain errors to the error shape", async () => {
     const app = createApp({ config, deps: deps() });
     app.get("/boom", () => {
-      throw new NotFoundError("Company not found");
+      throw new NotFoundError("Organization not found");
     });
     const res = await app.request("/boom");
     expect(res.status).toBe(404);
-    expect((await res.json()).error.message).toBe("Company not found");
+    expect((await res.json()).error.message).toBe("Organization not found");
   });
 
   it("maps an HTTPException status to its error code", async () => {

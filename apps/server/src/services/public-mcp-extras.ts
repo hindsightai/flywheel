@@ -216,7 +216,7 @@ export function createPublicMcpExtras(deps: PublicMcpExtrasDeps) {
       const [row] = await db.select({ request: publicMcpDeviceRequests, client: publicMcpClients }).from(publicMcpDeviceRequests).innerJoin(publicMcpClients, eq(publicMcpClients.id, publicMcpDeviceRequests.clientId)).where(eq(publicMcpDeviceRequests.userCodeHash, userCodeHash(userCode))).limit(1);
       if (!row || row.request.status !== "pending" || row.request.expiresAt.getTime() <= Date.now()) return { kind: "error", message: "That code is expired, already decided, or not one of ours. Start again from your assistant." };
       const companies = await repo.listMembershipsOf(db, deps.tenancy, signedIn);
-      if (companies.length === 0) return { kind: "error", message: "You are not a member of any company, so there is nothing here you can grant access to." };
+      if (companies.length === 0) return { kind: "error", message: "You are not a member of any organization, so there is nothing here you can grant access to." };
       const nonce = mintConsentNonce();
       await db.update(publicMcpDeviceRequests).set({ consentNonceHash: nonce.hash }).where(eq(publicMcpDeviceRequests.id, row.request.id));
       const scopes = row.request.requestedScopes.filter((s): s is PublicMcpScope => PublicMcpScope.safeParse(s).success);
@@ -238,7 +238,7 @@ export function createPublicMcpExtras(deps: PublicMcpExtrasDeps) {
         return { granted: false };
       }
       const membership = await repo.findMembership(db, deps.tenancy, input.companyId, signedIn);
-      if (!membership) throw new ForbiddenError("You are not a member of that company", { companyId: input.companyId });
+      if (!membership) throw new ForbiddenError("You are not a member of that organization", { companyId: input.companyId });
       const ticked = new Set(input["scopes[]"]);
       const granted = row.requestedScopes.filter((s): s is PublicMcpScope => PublicMcpScope.safeParse(s).success).filter((s) => ticked.has(s));
       if (granted.filter((s) => s !== "offline_access").length === 0) {
@@ -339,7 +339,7 @@ export function createPublicMcpExtras(deps: PublicMcpExtrasDeps) {
         const taskId = typeof args.taskId === "string" ? args.taskId : null;
         if (taskId) {
           const [task] = await db.select({ id: tasks.id }).from(tasks).where(and(eq(tasks.companyId, caller.companyId), eq(tasks.id, taskId))).limit(1);
-          if (!task) return refuse(`There is no task ${taskId} in this company.`);
+          if (!task) return refuse(`There is no task ${taskId} in this organization.`);
         }
         const [held] = await db.select({ n: count() }).from(publicMcpSubscriptions).where(and(eq(publicMcpSubscriptions.grantId, caller.grantId), isNull(publicMcpSubscriptions.stoppedAt), gt(publicMcpSubscriptions.expiresAt, now)));
         if ((held?.n ?? 0) >= MAX_SUBSCRIPTIONS_PER_GRANT) return refuse(`This connection already holds ${MAX_SUBSCRIPTIONS_PER_GRANT} subscriptions. Stop one first.`);
@@ -363,7 +363,7 @@ export function createPublicMcpExtras(deps: PublicMcpExtrasDeps) {
       if (name === "create_upload_ticket") {
         const taskId = String(args.taskId);
         const [task] = await db.select({ id: tasks.id }).from(tasks).where(and(eq(tasks.companyId, caller.companyId), eq(tasks.id, taskId))).limit(1);
-        if (!task) return refuse(`There is no task ${taskId} in this company.`);
+        if (!task) return refuse(`There is no task ${taskId} in this organization.`);
         const token = `hostkt_${randomBytes(24).toString("base64url")}`;
         const maxBytes = typeof args.maxBytes === "number" ? Math.min(args.maxBytes, MAX_UPLOAD_BYTES) : MAX_UPLOAD_BYTES;
         const expiresAt = new Date(now.getTime() + TICKET_TTL_MS);
@@ -373,7 +373,7 @@ export function createPublicMcpExtras(deps: PublicMcpExtrasDeps) {
       if (name === "create_download_ticket") {
         const attachmentId = String(args.attachmentId);
         const [attachment] = await db.select({ id: taskAttachments.id, assetId: taskAttachments.assetId }).from(taskAttachments).where(and(eq(taskAttachments.companyId, caller.companyId), eq(taskAttachments.id, attachmentId))).limit(1);
-        if (!attachment) return refuse(`There is no attachment ${attachmentId} in this company.`);
+        if (!attachment) return refuse(`There is no attachment ${attachmentId} in this organization.`);
         const token = `hostkt_${randomBytes(24).toString("base64url")}`;
         const expiresAt = new Date(now.getTime() + TICKET_TTL_MS);
         await db.insert(publicMcpFileTickets).values({ id: newId(), companyId: caller.companyId, grantId: caller.grantId, kind: "download", tokenHash: hashPublicMcpSecret(token), assetId: attachment.assetId, expiresAt });

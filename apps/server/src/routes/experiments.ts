@@ -66,7 +66,7 @@ const personListRoute = createRoute({
   tags,
   summary: "The tests of a function, each with the median of its two values",
   request: { params: CompanyScopedIdParam },
-  responses: { 200: json("Tests", ExperimentList), 400: errorResponse("Malformed id"), 404: errorResponse("Company or business function not found") },
+  responses: { 200: json("Tests", ExperimentList), 400: errorResponse("Malformed id"), 404: errorResponse("Organization or business function not found") },
 });
 
 export function experimentRoutes(deps: ExperimentRouteDeps) {

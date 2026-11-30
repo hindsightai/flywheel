@@ -17,7 +17,7 @@ const installRoute = createRoute({
   responses: {
     200: { description: "The channel as it now stands", content: { "application/json": { schema: ChatEndpoint } } },
     400: errorResponse("Validation failed"),
-    404: errorResponse("Company or agent not found"),
+    404: errorResponse("Organization or agent not found"),
     409: errorResponse("The mail provider did not accept this"),
   },
 });

@@ -155,7 +155,7 @@ export function createAgentService(deps: AgentServiceDeps) {
 
   async function requireCompany(companyId: string): Promise<CompanyRow> {
     const company = await findCompanyById(db, companyId);
-    if (!company) throw new NotFoundError("Company not found", { companyId });
+    if (!company) throw new NotFoundError("Organization not found", { companyId });
     return company;
   }
 
@@ -166,7 +166,7 @@ export function createAgentService(deps: AgentServiceDeps) {
     return row;
   }
 
-  const slugTaken = (slug: string) => new ConflictError(`Agent slug "${slug}" is already in use in this company`, { field: "slug" });
+  const slugTaken = (slug: string) => new ConflictError(`Agent slug "${slug}" is already in use in this organization`, { field: "slug" });
 
   /** 400 on a kind the registry does not know, so an agent never lands on a harness nothing can run. */
   function validateHarness(harness: AgentHarness): AgentHarness {
@@ -207,7 +207,7 @@ export function createAgentService(deps: AgentServiceDeps) {
    * committed state rather than racing each other. Doubles as the company existence check.
    */
   async function lockCompany(tx: Executor, companyId: string): Promise<void> {
-    if (!(await lockCompanyRow(tx, companyId))) throw new NotFoundError("Company not found", { companyId });
+    if (!(await lockCompanyRow(tx, companyId))) throw new NotFoundError("Organization not found", { companyId });
   }
 
   /**
@@ -224,7 +224,7 @@ export function createAgentService(deps: AgentServiceDeps) {
    */
   async function requireEnvironment(tx: Executor, companyId: string, environmentId: string, harness: AgentHarness | null): Promise<void> {
     const environment = await findEnvironment(tx, companyId, environmentId);
-    if (!environment) throw new NotFoundError("Environment not found in this company", { field: "environmentId", environmentId });
+    if (!environment) throw new NotFoundError("Environment not found in this organization", { field: "environmentId", environmentId });
     const adapter = harness ? deps.registry.get(harness.kind) : null;
     // The label is what the operator recognises ("Claude Code", "Command"); the kind is ours.
     if (adapter && !(adapter.drivers as readonly string[]).includes(environment.driver)) {
@@ -240,7 +240,7 @@ export function createAgentService(deps: AgentServiceDeps) {
   async function validateManager(tx: Executor, companyId: string, agentId: string | null, managerId: string): Promise<void> {
     if (managerId === agentId) throw new ConflictError("An agent cannot report to itself", { field: "reportsToAgentId" });
     const manager = await repo.findAgent(tx, companyId, managerId);
-    if (!manager) throw new NotFoundError("Manager not found in this company", { reportsToAgentId: managerId });
+    if (!manager) throw new NotFoundError("Manager not found in this organization", { reportsToAgentId: managerId });
     if (manager.status === "retired") throw new ConflictError("Cannot report to a retired agent", { reportsToAgentId: managerId });
     if (agentId && wouldCreateCycle(agentId, managerId, await repo.listAgents(tx, companyId))) {
       throw new ConflictError("This reporting line would create a cycle in the org chart", { reportsToAgentId: managerId });
@@ -285,7 +285,7 @@ export function createAgentService(deps: AgentServiceDeps) {
      */
     if (input.hiredForProjectId) {
       if (!(await findProject(tx, companyId, input.hiredForProjectId))) {
-        throw new NotFoundError("Project not found in this company", { field: "hiredForProjectId", projectId: input.hiredForProjectId });
+        throw new NotFoundError("Project not found in this organization", { field: "hiredForProjectId", projectId: input.hiredForProjectId });
       }
     }
     /*

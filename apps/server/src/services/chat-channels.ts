@@ -346,7 +346,7 @@ export function createChatChannelsService(deps: ChatChannelsServiceDeps) {
   const inboundUrl = (provider: ChatProvider, publicId: string): string => new URL(chatInboundPath(provider, publicId), deps.publicUrl).toString();
 
   async function requireCompany(companyId: string): Promise<void> {
-    if (!(await findCompanyById(db, companyId))) throw new NotFoundError("Company not found", { companyId });
+    if (!(await findCompanyById(db, companyId))) throw new NotFoundError("Organization not found", { companyId });
   }
 
   const toEndpoint = (row: EndpointRow, agentName: string): ChatEndpoint => ({

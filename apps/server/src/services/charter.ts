@@ -69,7 +69,7 @@ export async function ensureCharterWithin(tx: Executor, companyId: string, agent
 /** The same, in its own transaction. The company row is locked first, as every document write does. */
 export async function ensureCharter(db: Database, companyId: string, agentId: string): Promise<repo.DocumentRow> {
   return db.transaction(async (tx) => {
-    if (!(await lockCompany(tx, companyId))) throw new NotFoundError("Company not found", { companyId });
+    if (!(await lockCompany(tx, companyId))) throw new NotFoundError("Organization not found", { companyId });
     return ensureCharterWithin(tx, companyId, agentId);
   });
 }

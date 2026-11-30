@@ -21,7 +21,7 @@ const bundle = (): CompanyBundle => ({
   routines: [],
   pipelines: [],
   documents: [],
-  envInputs: [{ key: "API_KEY", kind: "secret", requirement: "optional", usedBy: ["the company's vault"] }],
+  envInputs: [{ key: "API_KEY", kind: "secret", requirement: "optional", usedBy: ["the organization's vault"] }],
 });
 const preview = (): ImportPreview => ({
   jobId: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e9f11",
@@ -34,7 +34,7 @@ const preview = (): ImportPreview => ({
   routines: [],
   pipelines: [],
   documents: { create: 0, skip: 0 },
-  envInputs: [{ key: "API_KEY", status: "missing", usedBy: ["the company's vault"] }],
+  envInputs: [{ key: "API_KEY", status: "missing", usedBy: ["the organization's vault"] }],
   warnings: ["ada reported to nobody."],
 });
 const result = (): ImportResult => ({ jobId: preview().jobId, company: { id: ids.company, name: "Acme", slug: "acme", action: "reused" }, labels: [], agents: [{ ref: "ada", id: ids.cmo, action: "created", plannedRef: "ada-2", reason: null }], skills: [], projects: [], tasks: [], routines: [], pipelines: [], documents: { created: 0, skipped: 0 }, warnings: [] });

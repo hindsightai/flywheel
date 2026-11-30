@@ -14,9 +14,9 @@ const listRoute = createRoute({
   method: "get",
   path: "/api/v1/companies/{companyId}/tool-applications",
   tags,
-  summary: "The providers this company can configure connections of",
+  summary: "The providers this organization can configure connections of",
   request: { params: CompanyIdParam },
-  responses: { 200: { description: "Applications", content: { "application/json": { schema: ToolApplicationList } } }, 404: errorResponse("Company not found") },
+  responses: { 200: { description: "Applications", content: { "application/json": { schema: ToolApplicationList } } }, 404: errorResponse("Organization not found") },
 });
 
 const createRoute_ = createRoute({
@@ -27,8 +27,8 @@ const createRoute_ = createRoute({
   request: { params: CompanyIdParam, body: { required: true, content: { "application/json": { schema: ToolApplicationCreate } } } },
   responses: {
     201: { description: "Created", content: { "application/json": { schema: ToolApplication } } },
-    404: errorResponse("Company not found"),
-    409: errorResponse("This company already has an application with that key"),
+    404: errorResponse("Organization not found"),
+    409: errorResponse("This organization already has an application with that key"),
   },
 });
 

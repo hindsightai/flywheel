@@ -86,7 +86,7 @@ export function companyGuard(principal: PrincipalResolver): MiddlewareHandler<Ap
     const companyId = c.req.param("companyId");
     if (companyId) {
       const p = await principal(c);
-      if (p.kind === "agent" && p.companyId !== companyId) throw new ForbiddenError("This key belongs to an agent in another company");
+      if (p.kind === "agent" && p.companyId !== companyId) throw new ForbiddenError("This key belongs to an agent in another organization");
     }
     await next();
   };

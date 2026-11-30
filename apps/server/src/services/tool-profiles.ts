@@ -56,7 +56,7 @@ export function createToolProfilesService(deps: ToolProfilesDeps) {
   const { db } = deps;
 
   async function requireCompany(companyId: string): Promise<void> {
-    if (!(await findCompanyById(db, companyId))) throw new NotFoundError("Company not found", { companyId });
+    if (!(await findCompanyById(db, companyId))) throw new NotFoundError("Organization not found", { companyId });
   }
 
   async function requireProfile(companyId: string, id: string): Promise<profiles.ToolProfileRow> {
@@ -136,7 +136,7 @@ export function createToolProfilesService(deps: ToolProfilesDeps) {
 
     async create(companyId: string, input: ToolProfileCreate): Promise<ToolProfile> {
       await requireCompany(companyId);
-      if (await profiles.findProfileByKey(db, companyId, input.key)) throw new ConflictError("This company already has a profile with that key", { key: input.key });
+      if (await profiles.findProfileByKey(db, companyId, input.key)) throw new ConflictError("This organization already has a profile with that key", { key: input.key });
       const row = await profiles.insertProfile(db, {
         id: newId(),
         companyId,
@@ -166,7 +166,7 @@ export function createToolProfilesService(deps: ToolProfilesDeps) {
      */
     async ensureDefault(companyId: string): Promise<void> {
       if ((await profiles.listProfiles(db, companyId)).length > 0) return;
-      const profile = await service.create(companyId, { key: "default", name: "Everything connected", description: "Every tool on every connection this company has granted. Narrow it by adding rules, or replace it.", defaultAction: "allow" });
+      const profile = await service.create(companyId, { key: "default", name: "Everything connected", description: "Every tool on every connection this organization has granted. Narrow it by adding rules, or replace it.", defaultAction: "allow" });
       await service.bind(companyId, profile.id, { targetType: "company", targetId: null, priority: 100 });
       deps.log.info("seeded the default tool profile", { companyId, profileId: profile.id });
     },

@@ -23,7 +23,7 @@ const StageParam = z.object({ companyId: z.uuid(), id: z.uuid(), stageId: z.uuid
 
 const r = {
   // pipelines
-  list: createRoute({ method: "get", path: "/api/v1/companies/{companyId}/pipelines", tags, summary: "The company's pipelines, with their stages and how many open tasks are in each", request: { params: CompanyIdParam }, responses: { 200: json("Pipelines", PipelineList), 404: notFound } }),
+  list: createRoute({ method: "get", path: "/api/v1/companies/{companyId}/pipelines", tags, summary: "The organization's pipelines, with their stages and how many open tasks are in each", request: { params: CompanyIdParam }, responses: { 200: json("Pipelines", PipelineList), 404: notFound } }),
   create: createRoute({ method: "post", path: "/api/v1/companies/{companyId}/pipelines", tags, summary: "A pipeline, with its stages", request: { params: CompanyIdParam, ...body(PipelineCreate) }, responses: { 201: json("Pipeline", Pipeline), 404: notFound, 409: errorResponse("A pipeline with that key already exists") } }),
   get: createRoute({ method: "get", path: "/api/v1/companies/{companyId}/pipelines/{id}", tags, summary: "One pipeline", request: { params: CompanyScopedIdParam }, responses: { 200: json("Pipeline", Pipeline), 404: notFound } }),
   patch: createRoute({ method: "patch", path: "/api/v1/companies/{companyId}/pipelines/{id}", tags, summary: "Rename it, turn it off, or change its intake form", request: { params: CompanyScopedIdParam, ...body(PipelinePatch) }, responses: { 200: json("Pipeline", Pipeline), 404: notFound } }),

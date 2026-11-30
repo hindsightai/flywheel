@@ -144,7 +144,7 @@ describe("a connection's detail page", () => {
   });
 
   it("says who can use it, and refuses an agent under review in the server's own sentence", async () => {
-    const refusal = "An agent under review cannot be given a tool that writes: Notion (team) can change things outside this company.";
+    const refusal = "An agent under review cannot be given a tool that writes: Notion (team) can change things outside this organization.";
     mockFetch(routes([{ method: "POST", path: `${connection}/grants`, status: 403, body: apiError("low_trust_write_tool", refusal) }]));
     open();
     expect(await screen.findByText("Everyone in the organization")).toBeInTheDocument();

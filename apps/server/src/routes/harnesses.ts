@@ -24,7 +24,7 @@ const startLoginRoute = createRoute({
   method: "post",
   path: "/api/v1/instance/harnesses/claude_local/login",
   tags,
-  summary: "Start a Claude Code sign-in; the token is stored as the company's CLAUDE_CODE_OAUTH_TOKEN",
+  summary: "Start a Claude Code sign-in; the token is stored as the organization's CLAUDE_CODE_OAUTH_TOKEN",
   request: { body: { required: true, content: { "application/json": { schema: ClaudeLoginStart } } } },
   responses: { 201: sessionJson("Started"), 409: errorResponse("A sign-in is already in progress") },
 });

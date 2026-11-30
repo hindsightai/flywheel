@@ -99,7 +99,7 @@ const raiseProposalRoute = createRoute({
   method: "post",
   path: "/api/v1/agents/me/secret-proposals",
   tags,
-  summary: "Ask the boss for a credential you need, or for permission to use one the company already has",
+  summary: "Ask the boss for a credential you need, or for permission to use one the organization already has",
   request: { body: { required: true, content: { "application/json": { schema: CompanySecretProposalCreate } } } },
   responses: {
     201: { description: "Asked", content: { "application/json": { schema: CompanySecretProposal } } },
@@ -107,7 +107,7 @@ const raiseProposalRoute = createRoute({
     401: errorResponse("No agent key"),
     403: errorResponse("Missing claim"),
     404: errorResponse("No such key, connection or task"),
-    409: errorResponse("The company already has that key, or you have already asked for it"),
+    409: errorResponse("The organization already has that key, or you have already asked for it"),
   },
 });
 
@@ -124,7 +124,7 @@ const mySecretsRoute = createRoute({
   method: "get",
   path: "/api/v1/agents/me/secrets",
   tags,
-  summary: "Which credentials the company holds and what each is for — never a value",
+  summary: "Which credentials the organization holds and what each is for — never a value",
   responses: { 200: { description: "Keys and guidance", content: { "application/json": { schema: AgentSecretList } } }, 401: errorResponse("No agent key"), 403: errorResponse("Missing claim") },
 });
 

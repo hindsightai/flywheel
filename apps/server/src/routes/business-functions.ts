@@ -29,7 +29,7 @@ const r = {
     method: "get",
     path: "/api/v1/companies/{companyId}/business-functions",
     tags,
-    summary: "The company's business functions, with their traits, types and promise",
+    summary: "The organization's business functions, with their traits, types and promise",
     request: { params: CompanyIdParam },
     responses: { 200: json("Business functions", BusinessFunctionList), 404: notFound },
   }),
@@ -42,7 +42,7 @@ const r = {
     responses: {
       201: json("Business function", BusinessFunction),
       400: errorResponse("Validation failed"),
-      404: errorResponse("Company, team or pipeline not found"),
+      404: errorResponse("Organization, team or pipeline not found"),
       409: errorResponse("A function with that slug already exists"),
     },
   }),
@@ -148,7 +148,7 @@ const setCommitmentRoute = createRoute({
     400: errorResponse("Validation failed"),
     401: errorResponse("No agent key"),
     403: errorResponse("Only the team lead shapes the team's work"),
-    404: errorResponse("Company or function not found"),
+    404: errorResponse("Organization or function not found"),
   },
 });
 

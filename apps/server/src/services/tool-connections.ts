@@ -114,7 +114,7 @@ export function createToolConnectionsService(deps: ToolConnectionsDeps) {
   const { db } = deps;
 
   async function requireCompany(companyId: string): Promise<void> {
-    if (!(await findCompanyById(db, companyId))) throw new NotFoundError("Company not found", { companyId });
+    if (!(await findCompanyById(db, companyId))) throw new NotFoundError("Organization not found", { companyId });
   }
 
   const applicationView = (row: applications.ToolApplicationRow): ToolApplication => ({
@@ -261,7 +261,7 @@ export function createToolConnectionsService(deps: ToolConnectionsDeps) {
 
     async createApplication(companyId: string, input: ToolApplicationCreate): Promise<ToolApplication> {
       await requireCompany(companyId);
-      if (await applications.findApplicationByKey(db, companyId, input.key)) throw new ConflictError("This company already has an application with that key", { key: input.key });
+      if (await applications.findApplicationByKey(db, companyId, input.key)) throw new ConflictError("This organization already has an application with that key", { key: input.key });
       const row = await applications.insertApplication(db, {
         id: newId(),
         companyId,
@@ -320,7 +320,7 @@ export function createToolConnectionsService(deps: ToolConnectionsDeps) {
       if (input.transport === "local_stdio" && !input.stdioTemplateKey) {
         throw new ValidationError("Request validation failed", { fields: [{ path: "stdioTemplateKey", message: "A local tool server needs a command template to start from" }] });
       }
-      if (await connections.findConnectionByName(db, companyId, input.name)) throw new ConflictError("This company already has a connection with that name", { name: input.name });
+      if (await connections.findConnectionByName(db, companyId, input.name)) throw new ConflictError("This organization already has a connection with that name", { name: input.name });
       const row = await connections.insertConnection(db, {
         id: newId(),
         companyId,

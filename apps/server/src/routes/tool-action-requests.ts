@@ -16,7 +16,7 @@ const listRoute = createRoute({
   tags,
   summary: "Calls waiting on you, oldest first, each showing the call itself",
   request: { params: CompanyIdParam, query: z.object({ status: z.enum(["pending", "all"]).default("pending") }) },
-  responses: { 200: { description: "Requests", content: { "application/json": { schema: ToolActionRequestList } } }, 404: errorResponse("Company not found") },
+  responses: { 200: { description: "Requests", content: { "application/json": { schema: ToolActionRequestList } } }, 404: errorResponse("Organization not found") },
 });
 
 const approveRoute = createRoute({

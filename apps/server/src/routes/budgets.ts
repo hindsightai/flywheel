@@ -13,7 +13,7 @@ const overviewRoute = createRoute({
   tags,
   summary: "Every budget with what it has spent and holds this window, and the incidents still waiting on you",
   request: { params: CompanyIdParam, query: BudgetScopeQuery },
-  responses: { 200: { description: "Budgets", content: { "application/json": { schema: BudgetOverview } } }, 400: errorResponse("Validation failed"), 404: errorResponse("Company not found") },
+  responses: { 200: { description: "Budgets", content: { "application/json": { schema: BudgetOverview } } }, 400: errorResponse("Validation failed"), 404: errorResponse("Organization not found") },
 });
 
 const upsertRoute = createRoute({
@@ -22,7 +22,7 @@ const upsertRoute = createRoute({
   tags,
   summary: "Set one scope's budget for a window; an amount of zero turns it off",
   request: { params: CompanyIdParam, body: { required: true, content: { "application/json": { schema: BudgetPolicyUpsert } } } },
-  responses: { 200: { description: "Saved", content: { "application/json": { schema: BudgetPolicy } } }, 400: errorResponse("Validation failed"), 404: errorResponse("Company not found") },
+  responses: { 200: { description: "Saved", content: { "application/json": { schema: BudgetPolicy } } }, 400: errorResponse("Validation failed"), 404: errorResponse("Organization not found") },
 });
 
 const resolveRoute = createRoute({

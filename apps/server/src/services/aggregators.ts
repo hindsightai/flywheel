@@ -67,7 +67,7 @@ export function createAggregatorsService(deps: AggregatorsServiceDeps) {
   const authFn = deps.authFn ?? auth;
 
   async function requireCompany(companyId: string): Promise<void> {
-    if (!(await findCompanyById(db, companyId))) throw new NotFoundError("Company not found", { companyId });
+    if (!(await findCompanyById(db, companyId))) throw new NotFoundError("Organization not found", { companyId });
   }
 
   const toAccount = (provider: AggregatorProvider, row: Row | undefined): AggregatorAccount => ({

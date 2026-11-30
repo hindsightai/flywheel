@@ -28,9 +28,9 @@ const listRoute = createRoute({
   method: "get",
   path: "/api/v1/companies/{companyId}/secrets",
   tags,
-  summary: "Which secrets this company has stored, with their version and fingerprint (never their values)",
+  summary: "Which secrets this organization has stored, with their version and fingerprint (never their values)",
   request: { params: CompanyIdParam },
-  responses: { 200: { description: "Stored secrets", content: { "application/json": { schema: CompanySecretDetailList } } }, 404: errorResponse("Company not found") },
+  responses: { 200: { description: "Stored secrets", content: { "application/json": { schema: CompanySecretDetailList } } }, 404: errorResponse("Organization not found") },
 });
 
 const putRoute = createRoute({
@@ -42,7 +42,7 @@ const putRoute = createRoute({
   responses: {
     204: { description: "Stored" },
     400: errorResponse("Validation failed"),
-    404: errorResponse("Company not found"),
+    404: errorResponse("Organization not found"),
     503: errorResponse("Secrets are not configured on this instance"),
   },
 });
@@ -90,16 +90,16 @@ const accessEventsRoute = createRoute({
   tags,
   summary: "Who resolved which secret, when, and whether it was there",
   request: { params: CompanyIdParam, query: z.object({ key: SecretKey.optional(), limit: z.coerce.number().int().min(1).max(500).optional() }) },
-  responses: { 200: { description: "Access events, newest first", content: { "application/json": { schema: SecretAccessEventList } } }, 404: errorResponse("Company not found") },
+  responses: { 200: { description: "Access events, newest first", content: { "application/json": { schema: SecretAccessEventList } } }, 404: errorResponse("Organization not found") },
 });
 
 const providersRoute = createRoute({
   method: "get",
   path: "/api/v1/companies/{companyId}/secret-providers",
   tags,
-  summary: "Where this company's secrets live, and whether that store is reachable",
+  summary: "Where this organization's secrets live, and whether that store is reachable",
   request: { params: CompanyIdParam },
-  responses: { 200: { description: "Providers", content: { "application/json": { schema: SecretProviderConfigList } } }, 404: errorResponse("Company not found") },
+  responses: { 200: { description: "Providers", content: { "application/json": { schema: SecretProviderConfigList } } }, 404: errorResponse("Organization not found") },
 });
 
 const bindingListRoute = createRoute({
@@ -111,7 +111,7 @@ const bindingListRoute = createRoute({
     params: CompanyIdParam,
     query: z.object({ targetType: SecretBindingTargetType.optional(), targetId: z.uuid().optional(), key: SecretKey.optional() }),
   },
-  responses: { 200: { description: "Bindings", content: { "application/json": { schema: CompanySecretBindingList } } }, 404: errorResponse("Company not found") },
+  responses: { 200: { description: "Bindings", content: { "application/json": { schema: CompanySecretBindingList } } }, 404: errorResponse("Organization not found") },
 });
 
 const bindingCreateRoute = createRoute({
@@ -144,7 +144,7 @@ const userSecretListRoute = createRoute({
   tags,
   summary: "What every member must supply, and whether this one has",
   request: { params: CompanyIdParam },
-  responses: { 200: { description: "Declarations", content: { "application/json": { schema: UserSecretDefinitionList } } }, 404: errorResponse("Company not found") },
+  responses: { 200: { description: "Declarations", content: { "application/json": { schema: UserSecretDefinitionList } } }, 404: errorResponse("Organization not found") },
 });
 
 const userSecretCreateRoute = createRoute({
@@ -156,8 +156,8 @@ const userSecretCreateRoute = createRoute({
   responses: {
     201: { description: "Declared", content: { "application/json": { schema: UserSecretDefinition } } },
     400: errorResponse("Validation failed"),
-    404: errorResponse("Company not found"),
-    409: errorResponse("This company already asks for that key"),
+    404: errorResponse("Organization not found"),
+    409: errorResponse("This organization already asks for that key"),
   },
 });
 

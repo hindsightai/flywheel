@@ -82,7 +82,7 @@ export function createBudgetService(deps: BudgetServiceDeps) {
   async function scopeName(tx: Executor, companyId: string, scopeKind: BudgetScopeKind, scopeId: string): Promise<string> {
     if (scopeKind === "agent") return (await findAgent(tx, companyId, scopeId))?.name ?? "An agent";
     if (scopeKind === "project") return (await findProject(tx, companyId, scopeId))?.name ?? "A project";
-    return (await findCompanyById(tx, companyId))?.name ?? "The company";
+    return (await findCompanyById(tx, companyId))?.name ?? "The organization";
   }
 
   /** What one policy has spent and holds in its current window; the one query every caller shares. */
@@ -382,9 +382,9 @@ export function createBudgetService(deps: BudgetServiceDeps) {
      * them as two scopes, and which row won depended on the write order.
      */
     async upsert(companyId: string, input: BudgetPolicyUpsert): Promise<BudgetPolicy> {
-      if (!(await findCompanyById(db, companyId))) throw new NotFoundError("Company not found", { companyId });
+      if (!(await findCompanyById(db, companyId))) throw new NotFoundError("Organization not found", { companyId });
       if (input.scopeKind === "company" && input.scopeId !== companyId) {
-        throw new ValidationError("A company budget's scope is the company itself", { field: "scopeId", companyId });
+        throw new ValidationError("An organization budget's scope is the organization itself", { field: "scopeId", companyId });
       }
       const row = await policies.upsertPolicy(db, { id: newId(), companyId, ...input, isActive: input.amountCents > 0 });
       const now = new Date();
@@ -409,7 +409,7 @@ export function createBudgetService(deps: BudgetServiceDeps) {
     },
 
     async overview(companyId: string, scope: { scopeKind?: BudgetScopeKind | undefined; scopeId?: string | undefined } = {}): Promise<BudgetOverview> {
-      if (!(await findCompanyById(db, companyId))) throw new NotFoundError("Company not found", { companyId });
+      if (!(await findCompanyById(db, companyId))) throw new NotFoundError("Organization not found", { companyId });
       const now = new Date();
       const rows = await policies.listPolicies(db, companyId, scope);
       const presented = [];

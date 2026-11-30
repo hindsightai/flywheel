@@ -40,7 +40,7 @@ const r = {
     responses: {
       200: json("The active north star", NorthStar),
       400: errorResponse("Validation failed, or the function does not declare one of the measures"),
-      404: errorResponse("Company or business function not found"),
+      404: errorResponse("Organization or business function not found"),
     },
   }),
   read: createRoute({

@@ -25,7 +25,7 @@ const listRoute = createRoute({
   tags,
   summary: "Every outbound MCP gateway, the agent each speaks as, and the URL to paste into an assistant",
   request: { params: CompanyIdParam },
-  responses: { 200: { description: "Gateways", content: { "application/json": { schema: ToolMcpGatewayList } } }, 404: errorResponse("Company not found") },
+  responses: { 200: { description: "Gateways", content: { "application/json": { schema: ToolMcpGatewayList } } }, 404: errorResponse("Organization not found") },
 });
 
 const createGatewayRoute = createRoute({
@@ -36,7 +36,7 @@ const createGatewayRoute = createRoute({
   request: { params: CompanyIdParam, body: { required: true, content: { "application/json": { schema: ToolMcpGatewayCreate } } } },
   responses: {
     201: { description: "The gateway", content: { "application/json": { schema: ToolMcpGateway } } },
-    404: errorResponse("Company or agent not found"),
+    404: errorResponse("Organization or agent not found"),
     409: errorResponse("A gateway of that name already exists"),
   },
 });

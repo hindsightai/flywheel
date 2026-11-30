@@ -107,7 +107,7 @@ describe("the artifact gallery", () => {
     expect((await ctx.request("POST", `/api/v1/agents/me/artifacts`, { title: "Mine", path: "out.pdf" }, boundAgent(agent.apiKey.token, run.id))).status).toBe(201);
     const out = await ctx.request("POST", `/api/v1/agents/me/artifacts`, { title: "Not mine", path: "../../../../etc/passwd" }, boundAgent(agent.apiKey.token, run.id));
     expect(out.status).toBe(400);
-    expect(await out.json()).toMatchObject({ error: { message: "A file you hand over must be in your own working directory or the company's shared directory" } });
+    expect(await out.json()).toMatchObject({ error: { message: "A file you hand over must be in your own working directory or the organization's shared directory" } });
   });
 
   /** 2026-11-21, MYORGA-658: drafts 4 to 8 were attached to the build task, and the review page played draft 3. */

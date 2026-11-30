@@ -64,7 +64,7 @@ export function createFunctionRemovalService(deps: FunctionRemovalDeps) {
 
   async function requireCompany(executor: Executor, companyId: string) {
     const company = await findCompanyById(executor, companyId);
-    if (!company) throw new NotFoundError("Company not found", { companyId });
+    if (!company) throw new NotFoundError("Organization not found", { companyId });
     return company;
   }
 

@@ -50,7 +50,7 @@ const RevisionParam = z.object({ companyId: z.uuid(), id: z.uuid(), n: z.coerce.
 export const MAX_PUBLIC_FIRE_BYTES = 16 * 1024;
 
 const routes = {
-  list: createRoute({ method: "get", path: "/api/v1/companies/{companyId}/routines", tags, summary: "The company's routines, with who owns each, when it last ran and when it next will", request: { params: CompanyIdParam }, responses: { 200: json("Routines", RoutineList), 404: notFound } }),
+  list: createRoute({ method: "get", path: "/api/v1/companies/{companyId}/routines", tags, summary: "The organization's routines, with who owns each, when it last ran and when it next will", request: { params: CompanyIdParam }, responses: { 200: json("Routines", RoutineList), 404: notFound } }),
   create: createRoute({ method: "post", path: "/api/v1/companies/{companyId}/routines", tags, summary: "Write a recurring piece of work, with its first trigger", request: { params: CompanyIdParam, ...body(RoutineCreate) }, responses: { 201: json("Routine", Routine.extend({ secret: z.string().nullable() })), 400: invalid, 404: notFound } }),
   get: createRoute({ method: "get", path: "/api/v1/companies/{companyId}/routines/{id}", tags, summary: "One routine", request: { params: CompanyScopedIdParam }, responses: { 200: json("Routine", Routine), 404: notFound } }),
   patch: createRoute({ method: "patch", path: "/api/v1/companies/{companyId}/routines/{id}", tags, summary: "Change it; every change writes a revision", request: { params: CompanyScopedIdParam, ...body(RoutinePatch) }, responses: { 200: json("Routine", Routine), 400: invalid, 403: forbidden, 404: notFound } }),

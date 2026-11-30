@@ -142,7 +142,7 @@ export function createAttachmentService(deps: AttachmentServiceDeps) {
   const now = deps.now ?? (() => new Date());
 
   async function requireCompany(companyId: string): Promise<void> {
-    if (!(await findCompanyById(db, companyId))) throw new NotFoundError("Company not found", { companyId });
+    if (!(await findCompanyById(db, companyId))) throw new NotFoundError("Organization not found", { companyId });
   }
 
   const toLabel = (row: typeof labels.$inferSelect): Label => ({ id: row.id, name: row.name, color: row.color as Label["color"] });
@@ -278,7 +278,7 @@ export function createAttachmentService(deps: AttachmentServiceDeps) {
       if (wanted.length > 0) {
         const found = await db.select({ id: labels.id }).from(labels).where(and(eq(labels.companyId, companyId), inArray(labels.id, wanted)));
         // A label from another company would otherwise attach silently and show a name nobody here chose.
-        if (found.length !== wanted.length) throw new ValidationError("One of those labels is not in this company", { field: "labelIds" });
+        if (found.length !== wanted.length) throw new ValidationError("One of those labels is not in this organization", { field: "labelIds" });
       }
       await db.transaction(async (tx) => {
         await tx.delete(taskLabels).where(eq(taskLabels.taskId, taskId));

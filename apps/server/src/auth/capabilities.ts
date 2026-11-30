@@ -29,7 +29,7 @@ export interface ActingMember {
 /** The person's role in one organization, from the TENANCY slot. Null means the person has no access to it. */
 export async function roleIn(deps: Pick<CapabilityDeps, "db" | "tenancy">, user: User, companyId: string): Promise<MemberRole | null> {
   const row = await findCompanyById(deps.db, companyId);
-  if (!row) throw new NotFoundError("Company not found", { companyId });
+  if (!row) throw new NotFoundError("Organization not found", { companyId });
   return deps.tenancy.role(user, { id: row.id, slug: row.slug, hindsightBankId: row.hindsightBankId });
 }
 
@@ -41,7 +41,7 @@ export async function actingMember(deps: CapabilityDeps, c: Context<AppEnv>, com
   const user = await requireUser(deps.principal, c);
   const role = await roleIn(deps, user, companyId);
   // No role gets the same answer as a role without the capability, so nobody can list the organizations that exist.
-  if (!role) throw new ForbiddenError("You do not have access to this company", { code: "forbidden" });
+  if (!role) throw new ForbiddenError("You do not have access to this organization", { code: "forbidden" });
   return { user, role };
 }
 

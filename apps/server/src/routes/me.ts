@@ -108,7 +108,7 @@ export function meRoutes(deps: MeDeps) {
 /** Every person with a role in this organization. The TENANCY slot gives each role. */
 async function directoryOf(deps: Pick<MeDeps, "db" | "tenancy">, companyId: string) {
   const company = await findCompanyById(deps.db, companyId);
-  if (!company) throw new NotFoundError("Company not found", { companyId });
+  if (!company) throw new NotFoundError("Organization not found", { companyId });
   const organization = { id: company.id, slug: company.slug, hindsightBankId: company.hindsightBankId };
   const items = [];
   for (const person of await listActiveUsers(deps.db)) {

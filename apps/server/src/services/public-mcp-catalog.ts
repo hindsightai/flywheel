@@ -85,7 +85,7 @@ export const PUBLIC_MCP_CATALOG: readonly PublicMcpToolDescriptor[] = Object.fre
   define({
     name: "list_agents",
     title: "List agents",
-    description: "Everyone working in this company, with their role and what each is for.",
+    description: "Everyone working in this organization, with their role and what each is for.",
     input: {},
     scopes: ["directory:read"],
     readOnly: true,
@@ -103,7 +103,7 @@ export const PUBLIC_MCP_CATALOG: readonly PublicMcpToolDescriptor[] = Object.fre
   define({
     name: "list_projects",
     title: "List projects",
-    description: "The company's projects.",
+    description: "The organization's projects.",
     input: {},
     scopes: ["directory:read"],
     readOnly: true,
@@ -190,7 +190,7 @@ export const PUBLIC_MCP_CATALOG: readonly PublicMcpToolDescriptor[] = Object.fre
   define({
     name: "list_documents",
     title: "List documents",
-    description: "Documents belonging to a task, an agent, or the company itself.",
+    description: "Documents belonging to a task, an agent, or the organization itself.",
     input: { ownerKind: z.enum(["task", "agent", "company"]), ownerId: Id.optional() },
     scopes: ["documents:read"],
     readOnly: true,

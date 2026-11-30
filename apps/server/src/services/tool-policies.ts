@@ -114,7 +114,7 @@ export function createToolPoliciesService(deps: ToolPoliciesDeps) {
   const { db } = deps;
 
   async function requireCompany(companyId: string): Promise<void> {
-    if (!(await findCompanyById(db, companyId))) throw new NotFoundError("Company not found", { companyId });
+    if (!(await findCompanyById(db, companyId))) throw new NotFoundError("Organization not found", { companyId });
   }
 
   async function requirePolicy(companyId: string, id: string): Promise<policies.ToolPolicyRow> {
@@ -172,7 +172,7 @@ export function createToolPoliciesService(deps: ToolPoliciesDeps) {
     input: { agentId: string; catalogEntryId: string; counters?: Readonly<Record<string, number>> | undefined; now?: Date | undefined },
   ): Promise<Omit<ToolDecisionContext, "decision">> {
     const found = await findEntryWithApplication(db, companyId, input.catalogEntryId);
-    if (!found) throw new NotFoundError("No such tool in this company", { catalogEntryId: input.catalogEntryId });
+    if (!found) throw new NotFoundError("No such tool in this organization", { catalogEntryId: input.catalogEntryId });
     // `trust.get` 404s an agent that is not in this company, which is the answer the test endpoint should give too.
     const trust = await deps.trust.get(companyId, input.agentId);
     const [profiles, enabled] = await Promise.all([deps.toolProfiles.effectiveProfiles(companyId, input.agentId), policies.listEnabledPolicyInputs(db, companyId)]);
@@ -226,7 +226,7 @@ export function createToolPoliciesService(deps: ToolPoliciesDeps) {
       if (isOneToolPermission(input.policyType, input.selector)) throw new ValidationError(ONE_TOOL_IS_A_PERMISSION, { field: "selector" });
       if (allowWithNoAgent(input.policyType, input.selector)) throw new ValidationError(ALLOW_NEEDS_AN_AGENT, { field: "selector" });
       const { names, priorities } = await policies.takenNamesAndPriorities(db, companyId);
-      if (names.includes(input.name)) throw new ConflictError("This company already has a rule with that name", { name: input.name });
+      if (names.includes(input.name)) throw new ConflictError("This organization already has a rule with that name", { name: input.name });
       const row = await policies.insertPolicy(db, {
         id: newId(),
         companyId,
@@ -251,7 +251,7 @@ export function createToolPoliciesService(deps: ToolPoliciesDeps) {
       // A new selector only: a stored allow with no agent keeps working when the person turns it on again.
       if (patch.selector !== undefined && allowWithNoAgent(current.policyType, patch.selector)) throw new ValidationError(ALLOW_NEEDS_AN_AGENT, { field: "selector" });
       if (patch.name !== undefined && patch.name !== current.name) {
-        if (await policies.findPolicyByName(db, companyId, patch.name)) throw new ConflictError("This company already has a rule with that name", { name: patch.name });
+        if (await policies.findPolicyByName(db, companyId, patch.name)) throw new ConflictError("This organization already has a rule with that name", { name: patch.name });
       }
       const next: Partial<policies.NewToolPolicyRow> = {};
       if (patch.name !== undefined) next.name = patch.name;

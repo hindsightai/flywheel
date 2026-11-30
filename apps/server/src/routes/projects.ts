@@ -16,11 +16,11 @@ const listRoute = createRoute({
   method: "get",
   path: "/api/v1/companies/{companyId}/projects",
   tags,
-  summary: "List a company's projects",
+  summary: "List an organization's projects",
   request: { params: CompanyIdParam },
   responses: {
     200: { description: "Project list", content: { "application/json": { schema: ProjectList } } },
-    404: errorResponse("Company not found"),
+    404: errorResponse("Organization not found"),
   },
 });
 
@@ -33,8 +33,8 @@ const createProjectRoute = createRoute({
   responses: {
     201: projectJson("Created"),
     400: errorResponse("Validation failed"),
-    404: errorResponse("Company or lead not found"),
-    409: errorResponse("Key in use or equal to the company task key"),
+    404: errorResponse("Organization or lead not found"),
+    409: errorResponse("Key in use or equal to the organization task key"),
   },
 });
 

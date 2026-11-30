@@ -79,17 +79,17 @@ export function createBusinessFunctionService(deps: BusinessFunctionServiceDeps)
   const now = deps.now ?? (() => new Date());
 
   async function requireCompany(companyId: string): Promise<void> {
-    if (!(await findCompanyById(db, companyId))) throw new NotFoundError("Company not found", { companyId });
+    if (!(await findCompanyById(db, companyId))) throw new NotFoundError("Organization not found", { companyId });
   }
 
   async function requireTeam(tx: Executor, companyId: string, teamId: string): Promise<void> {
     const [row] = await tx.select({ id: teams.id }).from(teams).where(and(eq(teams.companyId, companyId), eq(teams.id, teamId))).limit(1);
-    if (!row) throw new NotFoundError("Team not found in this company", { field: "teamId", teamId });
+    if (!row) throw new NotFoundError("Team not found in this organization", { field: "teamId", teamId });
   }
 
   async function requirePipeline(tx: Executor, companyId: string, pipelineId: string): Promise<void> {
     const [row] = await tx.select({ id: pipelines.id }).from(pipelines).where(and(eq(pipelines.companyId, companyId), eq(pipelines.id, pipelineId))).limit(1);
-    if (!row) throw new NotFoundError("Pipeline not found in this company", { field: "pipelineId", pipelineId });
+    if (!row) throw new NotFoundError("Pipeline not found in this organization", { field: "pipelineId", pipelineId });
   }
 
   /**
@@ -126,7 +126,7 @@ export function createBusinessFunctionService(deps: BusinessFunctionServiceDeps)
     await tx.update(deliverableTypes).set({ pipelineId }).where(eq(deliverableTypes.id, typeId));
   }
 
-  const slugTaken = (slug: string) => new ConflictError(`A business function called ${slug} already exists in this company`, { field: "slug" });
+  const slugTaken = (slug: string) => new ConflictError(`A business function called ${slug} already exists in this organization`, { field: "slug" });
 
   async function assemble(companyId: string, rows: repo.BusinessFunctionRow[]): Promise<BusinessFunction[]> {
     if (rows.length === 0) return [];
@@ -222,7 +222,7 @@ export function createBusinessFunctionService(deps: BusinessFunctionServiceDeps)
    * rule change does. Returns the id and the ids of the standard guardrails, in guardrail order.
    */
   async function createWithin(tx: Executor, companyId: string, input: BusinessFunctionCreate, actor: Actor, options: { awaitsPlan?: boolean; leadAgentId?: string | null; timeZone?: string } = {}): Promise<{ id: string; guardrailIds: string[] }> {
-    if (!(await lockCompany(tx, companyId))) throw new NotFoundError("Company not found", { companyId });
+    if (!(await lockCompany(tx, companyId))) throw new NotFoundError("Organization not found", { companyId });
     await requireTeam(tx, companyId, input.teamId);
     if (input.pipelineId) await requirePipeline(tx, companyId, input.pipelineId);
     const id = newId();

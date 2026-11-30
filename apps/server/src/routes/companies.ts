@@ -19,9 +19,9 @@ const listRoute = createRoute({
   method: "get",
   path: "/api/v1/companies",
   tags,
-  summary: "Companies the current user belongs to",
+  summary: "Organizations the current user belongs to",
   responses: {
-    200: { description: "Company list", content: { "application/json": { schema: CompanyList } } },
+    200: { description: "Organization list", content: { "application/json": { schema: CompanyList } } },
     401: errorResponse("Agent keys cannot read this"),
     500: errorResponse("Unexpected failure"),
   },
@@ -31,14 +31,14 @@ const createCompanyRoute = createRoute({
   method: "post",
   path: "/api/v1/companies",
   tags,
-  summary: "Create a company and provision its Hindsight bank",
+  summary: "Create an organization and provision its Hindsight bank",
   request: { body: { required: true, content: { "application/json": { schema: CompanyCreate } } } },
   responses: {
     201: companyJson("Created"),
     400: errorResponse("Validation failed"),
-    401: errorResponse("Agent keys cannot create companies"),
+    401: errorResponse("Agent keys cannot create organizations"),
     409: errorResponse("Slug already in use"),
-    502: errorResponse("Hindsight unavailable; the company was not created"),
+    502: errorResponse("Hindsight unavailable; the organization was not created"),
   },
 });
 
@@ -46,7 +46,7 @@ const bySlugRoute = createRoute({
   method: "get",
   path: "/api/v1/companies/by-slug/{slug}",
   tags,
-  summary: "Resolve a company by slug",
+  summary: "Resolve an organization by slug",
   request: { params: SlugParam },
   responses: { 200: companyJson("Company"), 401: errorResponse("Agent keys cannot read this"), 404: errorResponse("Not found") },
 });
@@ -55,7 +55,7 @@ const getRoute = createRoute({
   method: "get",
   path: "/api/v1/companies/{id}",
   tags,
-  summary: "Get a company",
+  summary: "Get an organization",
   request: { params: IdParam },
   responses: { 200: companyJson("Company"), 400: errorResponse("Malformed id"), 404: errorResponse("Not found") },
 });
@@ -64,12 +64,12 @@ const patchRoute = createRoute({
   method: "patch",
   path: "/api/v1/companies/{id}",
   tags,
-  summary: "Edit a company; a disposition change resyncs every team bank",
+  summary: "Edit an organization; a disposition change resyncs every team bank",
   request: { params: IdParam, body: { required: true, content: { "application/json": { schema: CompanyPatch } } } },
   responses: {
     200: companyJson("Updated"),
     400: errorResponse("Validation failed"),
-    401: errorResponse("Agent keys cannot edit companies"),
+    401: errorResponse("Agent keys cannot edit organizations"),
     404: errorResponse("Not found"),
     502: errorResponse("Hindsight unavailable; nothing was changed"),
   },
@@ -79,14 +79,14 @@ const deleteRoute = createRoute({
   method: "delete",
   path: "/api/v1/companies/{id}",
   tags,
-  summary: "Delete a company and everything in it; the bank only when deleteBank=true",
+  summary: "Delete an organization and everything in it; the bank only when deleteBank=true",
   request: { params: IdParam, query: z.object({ deleteBank: z.enum(["true", "false"]).default("false") }) },
   responses: {
     204: { description: "Deleted" },
     400: errorResponse("Malformed id or query"),
-    401: errorResponse("Agent keys cannot delete companies"),
+    401: errorResponse("Agent keys cannot delete organizations"),
     404: errorResponse("Not found"),
-    502: errorResponse("Hindsight unavailable; the company was kept"),
+    502: errorResponse("Hindsight unavailable; the organization was kept"),
   },
 });
 

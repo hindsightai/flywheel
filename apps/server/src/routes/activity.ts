@@ -7,7 +7,7 @@ import type { AuditService } from "../services/audit";
 import { CompanyIdParam, CompanyScopedIdParam } from "./params";
 import { errorResponse } from "./responses";
 
-const notFound = errorResponse("Company not found");
+const notFound = errorResponse("Organization not found");
 const json = <T extends z.ZodType>(description: string, schema: T) => ({ description, content: { "application/json": { schema } } });
 
 const route = createRoute({
@@ -53,7 +53,7 @@ const noteRoute = createRoute({
   method: "post",
   path: "/api/v1/companies/{companyId}/timeline/notes",
   tags: ["Activity"],
-  summary: "Write a note on the company's own feed",
+  summary: "Write a note on the organization's own feed",
   request: { params: CompanyIdParam, body: { content: { "application/json": { schema: CompanyNote } } } },
   responses: { 201: json("Note", TimelineEntry), 404: notFound },
 });

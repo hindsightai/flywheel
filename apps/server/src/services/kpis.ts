@@ -74,12 +74,12 @@ export function kpiOf(measure: { id: string; key: string; name: string }, positi
 /** One KPI, from one measure. A ratio needs the measure it divides by, and both must be in this company. */
 export async function defineKpiWithin(tx: Executor, companyId: string, functionId: string, input: KpiDefine): Promise<Kpi> {
   const measure = await repo.findMeasure(tx, companyId, input.measureId);
-  if (!measure) throw new NotFoundError("Measure not found in this company", { field: "measureId", measureId: input.measureId });
+  if (!measure) throw new NotFoundError("Measure not found in this organization", { field: "measureId", measureId: input.measureId });
   if (input.combine === "ratio" && !input.ratioDenominatorMeasureId) {
     throw new ValidationError("A ratio names the measure it divides by", { field: "ratioDenominatorMeasureId" });
   }
   if (input.ratioDenominatorMeasureId && !(await repo.findMeasure(tx, companyId, input.ratioDenominatorMeasureId))) {
-    throw new NotFoundError("Measure not found in this company", { field: "ratioDenominatorMeasureId", measureId: input.ratioDenominatorMeasureId });
+    throw new NotFoundError("Measure not found in this organization", { field: "ratioDenominatorMeasureId", measureId: input.ratioDenominatorMeasureId });
   }
   try {
     const row = await repo.insertKpi(tx, {
@@ -122,7 +122,7 @@ export function createKpiService(deps: KpiServiceDeps) {
   const now = deps.now ?? (() => new Date());
 
   async function requireCompany(companyId: string): Promise<void> {
-    if (!(await findCompanyById(db, companyId))) throw new NotFoundError("Company not found", { companyId });
+    if (!(await findCompanyById(db, companyId))) throw new NotFoundError("Organization not found", { companyId });
   }
 
   /**
@@ -137,7 +137,7 @@ export function createKpiService(deps: KpiServiceDeps) {
     if (rows.length === 0) return NEVER_READ;
     const newest = rows[0]!;
     const measure = loaded ?? (await repo.findMeasure(db, kpi.companyId, kpi.measureId));
-    if (!measure) throw new NotFoundError("Measure not found in this company", { kpiId: kpi.id, measureId: kpi.measureId });
+    if (!measure) throw new NotFoundError("Measure not found in this organization", { kpiId: kpi.id, measureId: kpi.measureId });
     const denominator = kpi.ratioDenominatorMeasureId ? await repo.factsSince(db, kpi.ratioDenominatorMeasureId, since) : [];
     const value = combineValues(
       kpi.combine,
@@ -212,7 +212,7 @@ export function createKpiService(deps: KpiServiceDeps) {
       const readings: KpiReading[] = [];
       for (const row of rows) {
         const measure = byId.get(row.measureId);
-        if (!measure) throw new NotFoundError("Measure not found in this company", { kpiId: row.id, measureId: row.measureId });
+        if (!measure) throw new NotFoundError("Measure not found in this organization", { kpiId: row.id, measureId: row.measureId });
         readings.push({
           kpi: repo.toKpi(row),
           measureKey: measure.key,

@@ -710,7 +710,7 @@ describe("a pick that fails part way through", () => {
 
   it("refuses a solution nothing declares, and a company that does not exist", async () => {
     await expect(ctx.services.solutions.instantiate(companyId, "run-a-tv-channel", { name: "", variables: {} }, { kind: "user", id: operatorId })).rejects.toThrow(/No solution with that key/);
-    await expect(ctx.services.solutions.instantiate("019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e4f50", "run-a-youtube-channel", { name: "", variables: {} }, { kind: "user", id: operatorId })).rejects.toThrow(/Company not found/);
+    await expect(ctx.services.solutions.instantiate("019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e4f50", "run-a-youtube-channel", { name: "", variables: {} }, { kind: "user", id: operatorId })).rejects.toThrow(/Organization not found/);
   });
 });
 

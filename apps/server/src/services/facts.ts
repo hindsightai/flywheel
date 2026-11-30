@@ -129,7 +129,7 @@ export function createFactService(deps: FactServiceDeps) {
   }
 
   async function requireCompany(companyId: string): Promise<void> {
-    if (!(await findCompanyById(db, companyId))) throw new NotFoundError("Company not found", { companyId });
+    if (!(await findCompanyById(db, companyId))) throw new NotFoundError("Organization not found", { companyId });
   }
 
   /** One measure, from one REPORTS line. The key names it inside its function and may be used once. */
@@ -290,7 +290,7 @@ export function createFactService(deps: FactServiceDeps) {
    */
   async function recordWithin(tx: Executor, companyId: string, input: FactRecord, actor: RequestActor | null, source: ReportSource): Promise<Fact> {
     const measure = await repo.findMeasure(tx, companyId, input.measureId);
-    if (!measure) throw new NotFoundError("Measure not found in this company", { field: "measureId", measureId: input.measureId });
+    if (!measure) throw new NotFoundError("Measure not found in this organization", { field: "measureId", measureId: input.measureId });
     if (measure.unit === "yes_no" && input.value !== 0 && input.value !== 1) throw new ValidationError(`${measure.name} is a yes/no number. Give the value 1 for yes or 0 for no.`, { field: "value", measureKey: measure.key });
     const row = await insertOnce(tx, {
       id: newId(),
@@ -345,7 +345,7 @@ export function createFactService(deps: FactServiceDeps) {
       await requireCompany(companyId);
       requireReadAtInRange(input.readAt);
       const measure = await repo.findMeasure(db, companyId, input.measureId);
-      if (!measure) throw new NotFoundError("Measure not found in this company", { field: "measureId", measureId: input.measureId });
+      if (!measure) throw new NotFoundError("Measure not found in this organization", { field: "measureId", measureId: input.measureId });
       const proof = await proofForAgent(companyId, actor, measure, input.value);
       return db.transaction(async (tx) => {
         const written = await recordWithin(tx, companyId, input, actor, proof.source);
@@ -401,7 +401,7 @@ export function createFactService(deps: FactServiceDeps) {
     async recount(companyId: string, measureId: string): Promise<Fact> {
       await requireCompany(companyId);
       const measure = await repo.findMeasure(db, companyId, measureId);
-      if (!measure) throw new NotFoundError("Measure not found in this company", { field: "measureId", measureId });
+      if (!measure) throw new NotFoundError("Measure not found in this organization", { field: "measureId", measureId });
       if (measure.source !== "count") {
         throw new ValidationError(`${measure.name} is read from ${measure.fromName}, so this server does not count it`, { field: "measureId" });
       }
@@ -469,7 +469,7 @@ export function createFactService(deps: FactServiceDeps) {
     /** Every reading of one measure, newest first. */
     async listFacts(companyId: string, measureId: string): Promise<Fact[]> {
       await requireCompany(companyId);
-      if (!(await repo.findMeasure(db, companyId, measureId))) throw new NotFoundError("Measure not found in this company", { measureId });
+      if (!(await repo.findMeasure(db, companyId, measureId))) throw new NotFoundError("Measure not found in this organization", { measureId });
       return (await repo.listFactsOfMeasure(db, companyId, measureId)).map(repo.toFact);
     },
   };

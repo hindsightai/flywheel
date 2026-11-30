@@ -100,7 +100,7 @@ export function createToolGatewaysService(deps: ToolGatewaysDeps) {
   const { db } = deps;
 
   async function requireCompany(companyId: string): Promise<void> {
-    if (!(await findCompanyById(db, companyId))) throw new NotFoundError("Company not found", { companyId });
+    if (!(await findCompanyById(db, companyId))) throw new NotFoundError("Organization not found", { companyId });
   }
 
   const gatewayUrl = (publicId: string): string => `${deps.publicUrl.replace(/\/+$/, "")}${gatewayPath(publicId)}`;
@@ -202,7 +202,7 @@ export function createToolGatewaysService(deps: ToolGatewaysDeps) {
       const agent = await findAgent(db, companyId, input.agentId);
       if (!agent) throw new NotFoundError("Agent not found", { agentId: input.agentId });
       if (await gateways.findGatewayByName(db, companyId, input.name)) {
-        throw new ConflictError("This company already has a gateway with that name", { name: input.name });
+        throw new ConflictError("This organization already has a gateway with that name", { name: input.name });
       }
       const row = await gateways.insertGateway(db, {
         id: newId(),
@@ -222,7 +222,7 @@ export function createToolGatewaysService(deps: ToolGatewaysDeps) {
       const current = await gateways.findGateway(db, companyId, id);
       if (!current) throw new NotFoundError("No such gateway", { gatewayId: id });
       if (patch.name !== undefined && patch.name !== current.row.name) {
-        if (await gateways.findGatewayByName(db, companyId, patch.name)) throw new ConflictError("This company already has a gateway with that name", { name: patch.name });
+        if (await gateways.findGatewayByName(db, companyId, patch.name)) throw new ConflictError("This organization already has a gateway with that name", { name: patch.name });
       }
       const next: Partial<gateways.NewToolMcpGatewayRow> = {};
       if (patch.name !== undefined) next.name = patch.name;

@@ -33,17 +33,17 @@ export function createTeamService(deps: TeamServiceDeps) {
 
   async function requireCompany(companyId: string) {
     const company = await findCompanyById(db, companyId);
-    if (!company) throw new NotFoundError("Company not found", { companyId });
+    if (!company) throw new NotFoundError("Organization not found", { companyId });
     return company;
   }
 
-  const slugTaken = (slug: string) => new ConflictError(`A team called ${slug} already exists in this company`, { field: "slug" });
+  const slugTaken = (slug: string) => new ConflictError(`A team called ${slug} already exists in this organization`, { field: "slug" });
 
   /** Every agent named must work in this company, or the id names nothing and the write is refused. */
   async function requireAgents(tx: Executor, companyId: string, agentIds: string[]): Promise<void> {
     const found = await repo.agentsInCompany(tx, companyId, agentIds);
     const missing = agentIds.filter((id) => !found.includes(id));
-    if (missing.length > 0) throw new NotFoundError("Agent not found in this company", { field: "agentIds", agentId: missing[0] });
+    if (missing.length > 0) throw new NotFoundError("Agent not found in this organization", { field: "agentIds", agentId: missing[0] });
   }
 
   async function assemble(companyId: string, rows: repo.TeamRow[]): Promise<Team[]> {

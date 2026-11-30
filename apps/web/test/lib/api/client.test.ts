@@ -82,7 +82,7 @@ describe("apiFetch", () => {
 
   it("keeps the server message for not_found and hindsight_unavailable", async () => {
     mockFetch([
-      { path: "/api/v1/companies/by-slug/nope", status: 404, body: apiError("not_found", "Company not found") },
+      { path: "/api/v1/companies/by-slug/nope", status: 404, body: apiError("not_found", "Organization not found") },
       { path: "/api/v1/companies/1/memory", status: 502, body: apiError("hindsight_unavailable", "Hindsight unreachable: connect ECONNREFUSED", { operation: "getBankStats", bankId: "hos-acme" }) },
     ]);
     const notFound = await apiFetch("/companies/by-slug/nope", { schema: Company }).catch((e: unknown) => e);

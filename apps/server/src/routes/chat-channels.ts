@@ -29,9 +29,9 @@ const listRoute = createRoute({
   method: "get",
   path: "/api/v1/companies/{companyId}/chat/endpoints",
   tags,
-  summary: "The channels this company has, and which agent speaks on each (never their credentials)",
+  summary: "The channels this organization has, and which agent speaks on each (never their credentials)",
   request: { params: CompanyIdParam },
-  responses: { 200: { description: "Channels", content: { "application/json": { schema: ChatEndpointList } } }, 404: errorResponse("Company not found") },
+  responses: { 200: { description: "Channels", content: { "application/json": { schema: ChatEndpointList } } }, 404: errorResponse("Organization not found") },
 });
 
 const installRoute = createRoute({
@@ -43,7 +43,7 @@ const installRoute = createRoute({
   responses: {
     200: { description: "Where to send the browser", content: { "application/json": { schema: ChatSlackInstallStarted } } },
     400: errorResponse("Validation failed"),
-    404: errorResponse("Company or agent not found"),
+    404: errorResponse("Organization or agent not found"),
   },
 });
 
@@ -56,7 +56,7 @@ const discordInstallRoute = createRoute({
   responses: {
     200: { description: "Where to send the browser", content: { "application/json": { schema: ChatDiscordInstallStarted } } },
     400: errorResponse("Validation failed, or Discord did not accept the bot token"),
-    404: errorResponse("Company or agent not found"),
+    404: errorResponse("Organization or agent not found"),
   },
 });
 
@@ -70,7 +70,7 @@ const telegramInstallRoute = createRoute({
   responses: {
     200: { description: "The channel, listening", content: { "application/json": { schema: ChatEndpoint } } },
     400: errorResponse("Validation failed, or Telegram did not accept the bot token"),
-    404: errorResponse("Company or agent not found"),
+    404: errorResponse("Organization or agent not found"),
     409: errorResponse("Telegram would not accept this channel's address"),
   },
 });
@@ -84,7 +84,7 @@ const teamsInstallRoute = createRoute({
   responses: {
     200: { description: "The channel, listening", content: { "application/json": { schema: ChatEndpoint } } },
     400: errorResponse("Validation failed, or Microsoft did not accept the app id and password"),
-    404: errorResponse("Company or agent not found"),
+    404: errorResponse("Organization or agent not found"),
   },
 });
 
@@ -97,7 +97,7 @@ const patchRoute = createRoute({
   responses: {
     200: { description: "The channel as it now stands", content: { "application/json": { schema: ChatEndpoint } } },
     400: errorResponse("Validation failed"),
-    404: errorResponse("Company, channel or agent not found"),
+    404: errorResponse("Organization, channel or agent not found"),
   },
 });
 
@@ -107,7 +107,7 @@ const conversationsRoute = createRoute({
   tags,
   summary: "The threads a channel is holding, and the task each one is",
   request: { params: EndpointParam },
-  responses: { 200: { description: "Conversations", content: { "application/json": { schema: ChatConversationList } } }, 404: errorResponse("Company not found") },
+  responses: { 200: { description: "Conversations", content: { "application/json": { schema: ChatConversationList } } }, 404: errorResponse("Organization not found") },
 });
 
 const deliveriesRoute = createRoute({
@@ -116,7 +116,7 @@ const deliveriesRoute = createRoute({
   tags,
   summary: "What came in, and what this channel's rules decided about it",
   request: { params: EndpointParam },
-  responses: { 200: { description: "Deliveries", content: { "application/json": { schema: ChatDeliveryList } } }, 404: errorResponse("Company not found") },
+  responses: { 200: { description: "Deliveries", content: { "application/json": { schema: ChatDeliveryList } } }, 404: errorResponse("Organization not found") },
 });
 
 const principalsRoute = createRoute({
@@ -125,7 +125,7 @@ const principalsRoute = createRoute({
   tags,
   summary: "People on the other side nobody here has linked yet",
   request: { params: EndpointParam },
-  responses: { 200: { description: "Principals", content: { "application/json": { schema: ChatExternalPrincipalList } } }, 404: errorResponse("Company not found") },
+  responses: { 200: { description: "Principals", content: { "application/json": { schema: ChatExternalPrincipalList } } }, 404: errorResponse("Organization not found") },
 });
 
 const linkRoute = createRoute({
@@ -134,7 +134,7 @@ const linkRoute = createRoute({
   tags,
   summary: "Say that an external account belongs to a person here",
   request: { params: EndpointParam, body: { required: true, content: { "application/json": { schema: ChatIdentityLinkCreate } } } },
-  responses: { 204: { description: "Linked" }, 400: errorResponse("Validation failed"), 404: errorResponse("Company or channel not found") },
+  responses: { 204: { description: "Linked" }, 400: errorResponse("Validation failed"), 404: errorResponse("Organization or channel not found") },
 });
 
 /**

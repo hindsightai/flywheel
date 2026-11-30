@@ -36,7 +36,7 @@ const promotionsRoute = createRoute({
   responses: {
     200: { description: "Promotions", content: { "application/json": { schema: PromotionList } } },
     401: errorResponse("Operator only: the list carries the quarantined text itself"),
-    404: errorResponse("Company not found"),
+    404: errorResponse("Organization not found"),
   },
 });
 
