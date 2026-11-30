@@ -172,6 +172,24 @@ describe("POST /agents/me/north-star/changes", () => {
     expect(await active()).toMatchObject({ statement: "More sign-ups", measureKey: "sign-ups", confirmedByUserId: ctx.operator.id });
   });
 
+  it("a proposal for a function with no north star is a request to set the first one, in its title, its words and the answer to the agent", async () => {
+    await ctx.db.update(northStars).set({ status: "ended" }).where(eq(northStars.businessFunctionId, functionId));
+    const rule = await guardrail();
+    const res = await change(lead);
+    expect(res.status, await res.clone().text()).toBe(202);
+    expect((await res.json()).message).toBe(`The first north star waits for the boss. The rule says: ${rule.text} You are woken when the boss decides. Do not block your task for it. Go on with your other work.`);
+    const [request] = await requests();
+    expect(request!.title).toBe("Set the north star: Site");
+    const payload = request!.payload as { detail: string; subject: { current: unknown } };
+    expect(payload.detail.split("\n")[0]).toBe("Site has no north star yet. Agents of the team ask to set the first one.");
+    expect(payload.detail).not.toContain("ask to change the north star");
+    expect(payload.subject.current).toBeNull();
+    // A second proposal after a note of the boss is still the first north star.
+    expect((await ctx.request("POST", `/api/v1/companies/${companyId}/interactions/${request!.id}/request-change`, { note: "Readers come first." })).status).toBe(200);
+    expect((await change(lead, { statement: "More readers who sign up", reason: "The boss put readers first." })).status).toBe(202);
+    expect((await requests()).map((row) => row.title)).toEqual(["Set the north star: Site"]);
+  });
+
   it("the boss sends the proposal back with a note, and the next proposal waits on the boss in the same request", async () => {
     await guardrail();
     expect((await change(lead, { body: "For people who buy.", measureKeys: ["sign-ups", "readers"] })).status).toBe(202);

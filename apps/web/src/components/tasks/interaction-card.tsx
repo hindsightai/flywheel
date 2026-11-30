@@ -147,7 +147,7 @@ function ApproveForm({ interaction, companyId, reviewHref }: { interaction: Task
       {held ? <HeldRequestBody interaction={interaction} facts={held} subject={payload?.subject} agentName={agentName} companyId={companyId} rule={rule} answers={answers} /> : null}
       {detail && !held && !runtimeFix ? <Markdown className="text-[13px] leading-[19px]">{detail}</Markdown> : null}
       {act && !held ? <RuleSection act={act} text={ruleText} href={rule.href} yours={isYours(rule)} /> : null}
-      {effect && !held ? <ActAnswers effect={effect} /> : null}
+      {effect && !held ? <ActAnswers effect={effect} subject={payload?.subject} /> : null}
       {payload?.subject && !held ? <RequestSubject subject={payload.subject} compact tests={payload.effect?.kind === "accept_plan" ? payload.effect.tests : undefined} /> : null}
       {sendsOut && reviewHref ? (
         <Link href={reviewHref} className="self-start text-[13px] text-primary hover:underline">

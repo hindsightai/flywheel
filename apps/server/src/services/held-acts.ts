@@ -237,8 +237,11 @@ const northStarWords = (fields: NorthStarFields, measures: readonly MeasureInWor
   return `"${fields.statement}". ${names.length === 1 ? `The measure is ${names[0]}.` : `The measures are ${names.join(", ")}.`}`;
 };
 
-/** The detail of a held change of the north star: each ask that waits, with the agent's name, the north star and the reason. The card says what each answer does. */
-async function northStarAsksInWords(tx: Executor, companyId: string, fn: Pick<BusinessFunctionRow, "id" | "name">, asks: ReadonlyArray<{ agentId: string; change: NorthStarFields; reason: string }>): Promise<string> {
+/**
+ * The detail of a held change of the north star: each ask that waits, with the agent's name, the north star and the
+ * reason. The card says what each answer does. `first` is true when the function has no north star to change.
+ */
+async function northStarAsksInWords(tx: Executor, companyId: string, fn: Pick<BusinessFunctionRow, "id" | "name">, asks: ReadonlyArray<{ agentId: string; change: NorthStarFields; reason: string }>, first: boolean): Promise<string> {
   const names = await askerNames(tx, companyId, asks);
   const lines: string[] = [];
   for (const ask of asks) {
@@ -246,7 +249,8 @@ async function northStarAsksInWords(tx: Executor, companyId: string, fn: Pick<Bu
     for (const measureKey of ask.change.measureKeys) measures.push(await measureInWords(tx, fn.id, measureKey));
     lines.push(`- ${names.get(ask.agentId)} asks to set the north star to ${northStarWords(ask.change, measures)} The reason: ${ask.reason}`);
   }
-  return `Agents of the team ask to change the north star of ${fn.name}.\n\n${lines.join("\n")}`.slice(0, REQUEST_DETAIL_MAX);
+  const opening = first ? `${fn.name} has no north star yet. Agents of the team ask to set the first one.` : `Agents of the team ask to change the north star of ${fn.name}.`;
+  return `${opening}\n\n${lines.join("\n")}`.slice(0, REQUEST_DETAIL_MAX);
 }
 
 const HYPOTHESIS_DECIDED = "The hypothesis has its new status. No rule holds the decision.";
@@ -819,8 +823,8 @@ export function createHeldActService(deps: HeldActServiceDeps) {
         const asks = [...(waiting?.asks ?? []), { agentId, change, reason }];
         const current = await activeNorthStarOf(tx, companyId, fn.id);
         const subject = { kind: "north_star" as const, businessFunctionId: fn.id, proposed: await northStarShown(tx, fn.id, change), current: current ? await northStarShown(tx, fn.id, current) : null };
-        const made = await openWithin(tx, agent, { title: `Change the north star: ${fn.name}`, detail: await northStarAsksInWords(tx, companyId, fn, asks), businessFunctionId: fn.id, effect: { kind: "change_north_star", businessFunctionId: fn.id, change, agentId, reason, asks }, rule, subject }, open);
-        return { kind: "held" as const, made, rule };
+        const made = await openWithin(tx, agent, { title: `${current ? "Change" : "Set"} the north star: ${fn.name}`, detail: await northStarAsksInWords(tx, companyId, fn, asks, !current), businessFunctionId: fn.id, effect: { kind: "change_north_star", businessFunctionId: fn.id, change, agentId, reason, asks }, rule, subject }, open);
+        return { kind: "held" as const, made, rule, first: !current };
       });
       if (outcome.kind === "same") return { held: false, request: null, message: NORTH_STAR_SAME };
       if (outcome.kind === "done") {
@@ -828,7 +832,7 @@ export function createHeldActService(deps: HeldActServiceDeps) {
         return { held: false, request: null, message: NORTH_STAR_CHANGED };
       }
       log.info("a rule held a change of the north star", { companyId, businessFunctionId: found.id, agentId, ruleId: outcome.rule.id, requestId: outcome.made.id });
-      return { held: true, request: outcome.made, message: heldSentence("The change of the north star", outcome.rule) };
+      return { held: true, request: outcome.made, message: heldSentence(outcome.first ? "The first north star" : "The change of the north star", outcome.rule) };
     },
 
     /**

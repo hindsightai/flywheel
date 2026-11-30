@@ -235,6 +235,7 @@ describe("InteractionCard", () => {
     expect(current).toHaveTextContent("The north star now");
     expect(current).toHaveTextContent("More views");
     expect(within(current).getAllByRole("listitem").map((item) => item.textContent)).toEqual(["Views"]);
+    expect(screen.getByTestId("held-answer")).toHaveTextContent("Ask for a change: the north star stays as it is, and the team proposes it again from your note.");
     expect(screen.queryByRole("button", { name: "Decline" })).toBeNull();
     await userEvent.click(screen.getByRole("button", { name: "Ask for a change" }));
     await userEvent.type(screen.getByRole("textbox"), "The readers must be buyers.");
@@ -242,10 +243,14 @@ describe("InteractionCard", () => {
     await waitFor(() => expect(calls.find((c) => c.url === verb("request-change"))?.body).toEqual({ note: "The readers must be buyers." }));
   });
 
-  it("says so when the function has no north star yet", () => {
+  it("says that the function has no north star yet, and what each answer does to a first north star", () => {
     const subject = { kind: "north_star", businessFunctionId: ids.project, proposed: { statement: "More readers", body: null, measures: [{ key: "readers", name: "Readers" }] }, current: null };
-    open(interaction({ kind: "approve", title: "Change the north star: Site", payload: { title: "Change the north star: Site", detail: "Agents of the team ask to change the north star of Site.", effect: { kind: "change_north_star", businessFunctionId: ids.project, change: { statement: "More readers", body: null, measureKeys: ["readers"] }, agentId: ids.writer, reason: "Readers matter more.", asks: [{ agentId: ids.writer, change: { statement: "More readers", body: null, measureKeys: ["readers"] }, reason: "Readers matter more." }] }, subject } }));
+    open(interaction({ kind: "approve", title: "Set the north star: Site", payload: { title: "Set the north star: Site", detail: "Site has no north star yet. Agents of the team ask to set the first one.", effect: { kind: "change_north_star", businessFunctionId: ids.project, change: { statement: "More readers", body: null, measureKeys: ["readers"] }, agentId: ids.writer, reason: "Readers matter more.", asks: [{ agentId: ids.writer, change: { statement: "More readers", body: null, measureKeys: ["readers"] }, reason: "Readers matter more." }] }, subject } }));
     expect(screen.getByTestId("north-star-current")).toHaveTextContent("The function has no north star yet.");
+    const answer = screen.getByTestId("held-answer");
+    expect(answer).toHaveTextContent('Approve: the team works toward "More readers".');
+    expect(answer).toHaveTextContent("Ask for a change: the team still has no north star, and it proposes one again from your note.");
+    expect(answer).not.toHaveTextContent("stays as it is");
   });
 
   /** Part E, Task E3b: a runtime fault with one fix. The card asks in plain words and keeps the raw error under Details. */

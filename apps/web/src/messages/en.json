@@ -1289,6 +1289,7 @@
       "declineGoalEnd": "Decline: the team keeps working on this goal.",
       "approveNorthStar": "Approve: the team works toward \"{statement}\".",
       "askNorthStarChange": "Ask for a change: the north star stays as it is, and the team proposes it again from your note.",
+      "askFirstNorthStarChange": "Ask for a change: the team still has no north star, and it proposes one again from your note.",
       "approveHypothesis": "Approve: the hypothesis is marked {status}.",
       "declineHypothesis": "Decline: the hypothesis stays as it is.",
       "approvePacing": "Approve: the settings change as shown above.",

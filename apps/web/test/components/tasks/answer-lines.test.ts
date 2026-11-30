@@ -22,6 +22,7 @@ const BUTTON_OF_LINE: Readonly<Record<string, keyof typeof messages.interactions
   declineGoalEnd: "decline",
   approveNorthStar: "approve",
   askNorthStarChange: "askForAChange",
+  askFirstNorthStarChange: "askForAChange",
   approveHypothesis: "approve",
   declineHypothesis: "decline",
   approvePacing: "approve",
