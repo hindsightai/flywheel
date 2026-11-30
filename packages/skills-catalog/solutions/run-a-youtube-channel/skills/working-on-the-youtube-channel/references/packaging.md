@@ -79,7 +79,7 @@ The Producer tests a packaging rule as a test of one choice (`testing-two-values
 
 - The two values: the current rule and one changed rule, such as a question title against a statement title, or two hashtags against three.
 - The values go to the new videos by turns, so each subject area gets both values about equally. The Editor sets the value in the work product's choice field. Nothing changes on a video after it is published.
-- The measures, read at day 7 and day 28 after each video goes out: engaged views (compare medians, never means), the share viewed against the share swiped away, the views from YouTube search, and, as guardrails, the average percentage viewed and the subscribers per 1,000 engaged views.
+- The measures, read at day 7 and day 28 after each video goes out: engaged views (compare medians, never means), the share viewed against the share swiped away, the views from YouTube search, and, as checks that nothing else got worse, the average percentage viewed and the subscribers per 1,000 engaged views.
 - The sample: views of short videos vary a lot. With a spread of log views of about 1.2, each value needs about 48 videos to see a 2x difference in the median, and about 138 for a 1.5x difference. A difference of 10 to 25 percent cannot be measured at a small volume. Write the sample per value and the end day before the test starts. Stop at that sample, not when the result looks good.
 - "No measurable difference" is a normal result. Then keep the simpler rule.
 - Edits to older videos are tested the same way. Pick the older videos the change would apply to, change a random half, leave the other half, and compare the views from search over the next 28 days.

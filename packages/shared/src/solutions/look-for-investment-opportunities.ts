@@ -207,7 +207,7 @@ const definition: SolutionInput = {
         "You read every memo and say yes or no, with the reason. A pass is written down as plainly as a yes: the",
         "rule it failed, and what would have had to be true.",
         "",
-        "The rules say which acts wait for the boss. The spend guardrail tells you to ask before you commit money.",
+        "The rules say which acts wait for the boss. A rule that every team starts with tells you to ask before you commit money.",
         "Write a decision date only when the boss gives it, and record what the boss decided.",
         "",
         "Read the rules before you write to a business. We are a buyer and the business reads each message as one.",

@@ -298,7 +298,7 @@ export function createRuleService(deps: RuleServiceDeps) {
     const current = (await historyWithin(tx, companyId, id)).at(-1)!;
     const groupGuardrail = current.source === "guardrail" && current.act !== null && HINDSIGHT_OS_ACTS.has(current.act);
     if (groupGuardrail && current.status === "active") return current;
-    if ((current.source !== "person" && !groupGuardrail) || current.status !== "dropped") throw new ConflictError("Only a removed rule from the boss or a removed guardrail of Hindsight OS can be restored.", { ruleId: id, status: current.status, source: current.source });
+    if ((current.source !== "person" && !groupGuardrail) || current.status !== "dropped") throw new ConflictError("Only a removed rule from the boss, or a removed rule that every team starts with on an act inside Hindsight OS, can be restored.", { ruleId: id, status: current.status, source: current.source });
     if (current.effect === "allow" && current.tool) throw new ValidationError(RULE_CANNOT_ALLOW_A_TOOL, { ruleId: id });
     return replaceWithin(tx, companyId, current.id, actor, (old) => ({ text: old.text, reason: null, act: old.act, setting: old.setting, effect: old.effect, tool: old.tool, source: old.source, status: "active" }), "reset", { fromDropped: true });
   }

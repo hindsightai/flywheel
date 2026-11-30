@@ -1,7 +1,7 @@
 ---
 name: screening-an-opportunity-and-writing-the-memo
 description: "Open this when you screen an investment opportunity. Read here how to check the opportunity against the written rules, how to source every number, and how to write the memo for the boss."
-version: 3
+version: 4
 tags: [solution, research, writing]
 ---
 
@@ -41,7 +41,7 @@ Your recommendation, and the reason, in one paragraph.
 
 ## What you do not do
 
-The rules say which acts wait for the boss. The spend guardrail tells you to ask before you commit money. Write a decision date only when the boss gives it.
+The rules say which acts wait for the boss. A rule that every team starts with tells you to ask before you commit money. Write a decision date only when the boss gives it.
 
 Read the rules before you write to a business. They say which messages wait for the boss's approval. We are a buyer and the business reads each message as one.
 

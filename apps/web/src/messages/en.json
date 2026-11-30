@@ -1958,7 +1958,7 @@
         }
       },
       "hindsightOs": {
-        "lead": "Acts inside Hindsight OS. A standard guardrail backs each one. Ask me first keeps the guardrail. Allow removes it for this team.",
+        "lead": "Things the team does inside Hindsight OS. Each one has a rule that makes the team ask you first. Pick Allow to remove that rule for this team.",
         "backedBy": "Rule: {rule}",
         "everyTeam": "Asks for every team",
         "changeForEveryTeam": "Change it on the organization's Rules page",
@@ -4357,7 +4357,7 @@
     "loading": "Loading the rules.",
     "none": "No rule here yet.",
     "everyTeam": "Every team",
-    "note": "Hindsight OS acts on a rule when it can see the act. For example, it sees a deliverable that goes out, a hire and a call to a connected tool. Each rule says what Hindsight OS does with it. A rule does not let the team use a tool without asking. The tool's permission on the Tools page does that. A permission that is Off or Ask me first wins over every rule. The agents check every other rule, and each review checks that they did. A rule wins over the plan. You can remove any rule, including a standard guardrail.",
+    "note": "Hindsight OS acts on a rule when it can see the act. For example, it sees a deliverable that goes out, a hire and a call to a connected tool. Each rule says what Hindsight OS does with it. A rule does not let the team use a tool without asking. The tool's permission on the Tools page does that. A permission that is Off or Ask me first wins over every rule. The agents check every other rule, and each review checks that they did. A rule wins over the plan. You can remove any rule, including a rule that every team starts with.",
     "proposed": "Proposed",
     "serverHolds": "Hindsight OS stops it until you approve",
     "serverAllows": "Hindsight OS no longer reads this rule",
@@ -4380,7 +4380,7 @@
     "source": {
       "entry": "From the catalog entry {entry}, {date}.",
       "entryUnnamed": "From the catalog entry, {date}.",
-      "guardrail": "A standard guardrail, {date}.",
+      "guardrail": "Every team starts with this rule. Added {date}.",
       "person": "From you, {date}.",
       "accepted": "An agent proposed it. You accepted it on {date}.",
       "proposal": "Proposed by {agent}, {date}."
@@ -4497,7 +4497,7 @@
     "removeLabel": "Remove the rule: {rule}",
     "historyLabel": "History of the rule: {rule}",
     "waitingTitle": "{count, plural, one {1 waits on you} other {# wait on you}}",
-    "standardGuardrails": "{count, plural, one {1 standard guardrail} other {# standard guardrails}}"
+    "standardGuardrails": "{count, plural, one {1 rule every team starts with} other {# rules every team starts with}}"
   },
   "plan": {
     "title": "The plan",

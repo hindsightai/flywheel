@@ -52,9 +52,9 @@ const restoreRoute = createRoute({
   method: "post",
   path: "/api/v1/companies/{companyId}/rules/{key}/restore",
   tags,
-  summary: "The boss restores a removed rule from the boss or a removed guardrail; the server writes a new active row under the same key",
+  summary: "The boss restores a removed rule from the boss or a removed rule that every team starts with; the server writes a new active row under the same key",
   request: { params: KeyParam },
-  responses: { 200: json("The active row", Rule), 403: personOnly, 404: notFound, 409: errorResponse("The rule is not a removed rule from the boss or a removed guardrail") },
+  responses: { 200: json("The active row", Rule), 403: personOnly, 404: notFound, 409: errorResponse("The rule is not a removed rule from the boss or a removed rule that every team starts with") },
 });
 
 /** Every row of one rule, oldest first. Any row of the chain names the whole chain. */

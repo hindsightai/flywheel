@@ -1,7 +1,7 @@
 ---
 name: asking-the-person-to-answer-or-approve
 description: "Open this when your work reaches a point that only the boss can settle, or before you do an act that a rule in your Rules section tells you to ask about first, or when you propose a rule. Read here when to ask, how to ask a question, which tool to call and what to do while you wait."
-version: 15
+version: 16
 tags: [doctrine]
 builtIn: true
 ---
@@ -70,9 +70,9 @@ The server stops some of these acts itself. When the server stops your call, the
 
 A rule that you propose with `propose_rule` waits on the boss. Only the boss makes it a rule.
 
-Propose a limit or a permission only when the boss stated it in words. Propose a check only when the work needs it and no rule or guardrail covers it.
+Propose a limit or a permission only when the boss stated it in words. Propose a check only when the work needs it and no rule covers it.
 
-Do not propose a rule that repeats a guardrail or a rule of the team. Write the rule as 1 sentence.
+Do not propose a rule that repeats a rule of the team. Write the rule as 1 sentence.
 
 ## Do not
 

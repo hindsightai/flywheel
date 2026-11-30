@@ -260,7 +260,7 @@ describe("TeamRules", () => {
     const block = await screen.findByTestId("team-rules");
     expect(block).toHaveTextContent("A rule does not let the team use a tool without asking. The tool's permission on the Tools page does that.");
     expect(block).toHaveTextContent("A permission that is Off or Ask me first wins over every rule.");
-    expect(block).toHaveTextContent("You can remove any rule, including a standard guardrail.");
+    expect(block).toHaveTextContent("You can remove any rule, including a rule that every team starts with.");
   });
 
   it("says a setting in words", async () => {
@@ -730,7 +730,7 @@ describe("TeamRules", () => {
     expect(within(waiting).getByText("When two functions want the same slot, my own function keeps it.")).toBeInTheDocument();
     const fn = screen.getByTestId("function-rules");
     expect(within(fn).queryByText("When two functions want the same slot, my own function keeps it.")).toBeNull();
-    const heading = within(fn).getByRole("heading", { name: "1 standard guardrail" });
+    const heading = within(fn).getByRole("heading", { name: "1 rule every team starts with" });
     expect((await rowOf("Never name a competing memory product in a post.")).compareDocumentPosition(heading) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(heading.compareDocumentPosition(await rowOf("Ask me before you delete or overwrite anything outside Hindsight OS.")) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });

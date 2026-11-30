@@ -566,7 +566,7 @@ export function createHeldActService(deps: HeldActServiceDeps) {
       case "function": {
         const { id } = await deps.businessFunctions.createWithin(tx, companyId, BusinessFunctionCreate.parse({ teamId: create.teamId, name: create.name, slug: create.slug }), actor);
         const teamBanks = deps.teamBanks;
-        return { message: `The function ${create.name} exists now, with the standard guardrails.`, after: teamBanks ? () => teamBanks.syncMissionOfFunction(companyId, id) : null };
+        return { message: `The function ${create.name} exists now, with the rules that every team starts with.`, after: teamBanks ? () => teamBanks.syncMissionOfFunction(companyId, id) : null };
       }
       case "install": {
         const { installed, after } = await solutionsOrThrow().installWithin(tx, companyId, create.solutionKey, pick!, actor, prepared!);
@@ -648,7 +648,7 @@ export function createHeldActService(deps: HeldActServiceDeps) {
       return createByAgent(agent, { what: "function", teamId: input.teamId, name: input.name, slug: input.slug }, input.reason.trim(), {
         act: "The new function",
         title: `Create the function ${input.name}`,
-        detail: `An agent asks to create the function ${input.name} in the team ${team?.name ?? "it names"}. The function starts with the standard guardrails.`,
+        detail: `An agent asks to create the function ${input.name} in the team ${team?.name ?? "it names"}. The function starts with the rules that every team starts with.`,
       });
     },
 
@@ -662,7 +662,7 @@ export function createHeldActService(deps: HeldActServiceDeps) {
       return createByAgent(agent, { what: "install", solutionKey, pick }, reason.trim(), {
         act: "The install",
         title: `Install ${solution.identity.name}`,
-        detail: `An agent asks to install the catalog entry ${solution.identity.name}${pick.name ? ` as ${pick.name}` : ""}. The install hires its team and writes its standard guardrails.`,
+        detail: `An agent asks to install the catalog entry ${solution.identity.name}${pick.name ? ` as ${pick.name}` : ""}. The install hires its team and writes the rules that every team starts with.`,
       });
     },
 

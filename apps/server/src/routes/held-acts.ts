@@ -97,7 +97,7 @@ const r = {
     method: "post",
     path: "/api/v1/agents/me/business-functions",
     tags: ["Agent (plan)"],
-    summary: "create_function: the lead of a team or of one of its functions adds a function to the team, with the standard guardrails. A rule with the act create_function holds the creation for the boss",
+    summary: "create_function: the lead of a team or of one of its functions adds a function to the team, with the rules that every team starts with. A rule with the act create_function holds the creation for the boss",
     request: body(FunctionCreateByAgent),
     responses: {
       200: json("The function exists", HeldActResult),

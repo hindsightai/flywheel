@@ -15,6 +15,8 @@ const BANNED = [
   // A work item has one name. "Lowercase" and "showcase" pass: the match is on whole words.
   { word: "case", re: /\bcases?\b/i },
   { word: "catalogue", re: /\bcatalogues?\b/i },
+  // Nothing in the product has this name. The page is Rules, and a rule that every team starts with is a rule.
+  { word: "guardrail", re: /\bguardrails?\b/i },
 ];
 
 /** Drops the ICU syntax and keeps the words a person reads.

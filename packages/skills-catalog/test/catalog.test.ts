@@ -73,7 +73,7 @@ describe("the shipped skills", () => {
    */
   it("teach the Editor that only the final MP4 goes over with deliverable: true", () => {
     const playbook = solutionSkills("run-a-youtube-channel").find((skill) => skill.slug === "working-on-the-youtube-channel")!;
-    expect(String(playbook.frontmatter.version)).toBe("16");
+    expect(String(playbook.frontmatter.version)).toBe("17");
     const editor = playbook.files.find((file) => file.path === "references/role-editor.md")!.body;
     expect(editor).toContain("Hand over the final MP4 with `hand_over`, its path in the shared directory and `deliverable: true`.");
     expect(editor).toContain("Hand over a draft, a sample or a seam check without the flag.");
@@ -400,7 +400,7 @@ describe("the shipped skills", () => {
    */
   it("teach the agent to read the thread first, pick the tool by what it needs, and ask before an act a rule asks about", () => {
     const asking = shippedSkills().find((candidate) => candidate.slug === "asking-the-person-to-answer-or-approve")!;
-    expect(String(asking.frontmatter.version)).toBe("15");
+    expect(String(asking.frontmatter.version)).toBe("16");
     expect(String(asking.frontmatter.description)).toMatch(/^Open this when /);
     const body = asking.files[0]!.body;
     // How to ask a question: when the work reaches a point only the boss can settle, 1 or 2 at a time, with options, and the work goes on.

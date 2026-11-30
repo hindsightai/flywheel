@@ -238,7 +238,7 @@ export const CATALOG: readonly ToolDescriptor[] = Object.freeze([
     name: "create_function",
     title: "Create a business function",
     description:
-      "Add a business function to a team when the work has no function yet. Only the lead of that team or of one of its functions may do this. Give teamId, the name, a slug and the reason in 3 sentences at most. The function starts with the standard guardrails. The rules decide whether the boss approves first. When the boss must approve, the answer says so. You are woken when the boss decides." + personReads("the name and the reason"),
+      "Add a business function to a team when the work has no function yet. Only the lead of that team or of one of its functions may do this. Give teamId, the name, a slug and the reason in 3 sentences at most. The function starts with the rules that every team starts with. The rules decide whether the boss approves first. When the boss must approve, the answer says so. You are woken when the boss decides." + personReads("the name and the reason"),
     input: { teamId: Id, name: z.string().min(1).max(120), slug: z.string().regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/).min(2).max(64), reason: z.string().min(1).max(2000) },
     claims: [],
     sideEffect: "write",
@@ -248,7 +248,7 @@ export const CATALOG: readonly ToolDescriptor[] = Object.freeze([
     name: "install_catalog_entry",
     title: "Install a catalog entry",
     description:
-      "Install an entry of the catalog, as the boss's pick does. The install makes the function, hires its team and writes its standard guardrails. Only the lead of a team or a function may do this. Give solutionKey and the reason in 3 sentences at most. Give name to name the function. Give team to put it in a team you lead, or in a new team. Leave team out to take the entry's default team. The rules decide whether the boss approves first. When the boss must approve, the answer says so. You are woken when the boss decides." + personReads("the reason"),
+      "Install an entry of the catalog, as the boss's pick does. The install makes the function, hires its team and writes the rules that every team starts with. Only the lead of a team or a function may do this. Give solutionKey and the reason in 3 sentences at most. Give name to name the function. Give team to put it in a team you lead, or in a new team. Leave team out to take the entry's default team. The rules decide whether the boss approves first. When the boss must approve, the answer says so. You are woken when the boss decides." + personReads("the reason"),
     input: {
       solutionKey: z.string().min(1).max(120),
       name: z.string().max(120).optional(),

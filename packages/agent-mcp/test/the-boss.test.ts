@@ -68,3 +68,33 @@ describe("the boss is the one word for the human who owns the organization", () 
     expect(linesWithTheEarlierWord("Explain it.", ["a person who is not technical"]).unused).toEqual(["a person who is not technical"]);
   });
 });
+
+/**
+ * Nothing in the product is called a guardrail. The page is Rules, and a rule that every team starts with is a rule.
+ * The word stays in identifiers. It is in no skill that ships and in no tool description.
+ */
+describe("the word guardrail is in no text that an agent reads", () => {
+  const SHIPPED = [SKILLS, fileURLToPath(new URL("../../skills-catalog/solutions", import.meta.url))];
+  const WORD = /\bguardrails?\b/i;
+  const linesWithTheWord = (text: string) => text.split("\n").filter((line) => WORD.test(line.replace(IDENTIFIER, "")));
+
+  it("holds in each skill that ships and in each tool description", () => {
+    const found: string[] = [];
+    for (const dir of SHIPPED) {
+      for (const file of filesOf(dir).sort()) {
+        if (!/\.(md|txt|json|ya?ml)$/.test(file)) continue;
+        found.push(...linesWithTheWord(readFileSync(join(dir, file), "utf8")).map((line) => `${file}: ${line}`));
+      }
+    }
+    for (const tool of CATALOG) {
+      const texts = [tool.title, tool.description, ...Object.values(tool.input).map((schema) => (schema as z.ZodType).description ?? "")];
+      found.push(...linesWithTheWord(texts.join("\n")).map((line) => `${tool.name}: ${line}`));
+    }
+    expect(found).toEqual([]);
+  });
+
+  it("finds the word, and leaves an identifier", () => {
+    expect(linesWithTheWord("The standard guardrails hold it.\nA rule holds it.")).toEqual(["The standard guardrails hold it."]);
+    expect(linesWithTheWord("Read STANDARD_GUARDRAILS in guardrail-rules.")).toEqual([]);
+  });
+});

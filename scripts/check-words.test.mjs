@@ -36,6 +36,11 @@ test("flags case and catalogue as whole words, and passes lowercase", () => {
   assert.deepEqual(hits.map((h) => h.word), ["case", "case", "catalogue"]);
 });
 
+test("flags guardrail, which is a rule in every text a person reads", () => {
+  const hits = findBannedWords({ a: "A standard guardrail, {date}.", b: "{count, plural, one {1 standard guardrail} other {# standard guardrails}}", c: "Every team starts with this rule." });
+  assert.deepEqual(hits.map((h) => h.path), ["a", "b"]);
+});
+
 test("flags a banned word in a catalog string a person reads, with its line", () => {
   const source = [
     "export const X = {",

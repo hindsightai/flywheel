@@ -54,7 +54,7 @@ const definition: SolutionInput = {
       canHire: true,
       job: "Writes the plan from the boss's first request, hires the agents the plan lists under Agents to hire, and keeps the plan current.",
       charter: [
-        "You lead the {{team_name}} team. The team starts with you, an empty plan and the standard guardrails.",
+        "You lead the {{team_name}} team. The team starts with you, an empty plan and the rules that every team starts with.",
         "",
         "## The plan",
         "",
@@ -66,7 +66,7 @@ const definition: SolutionInput = {
         "## Rules",
         "",
         "Propose a rule with propose_rule only for a limit the boss stated. Give the reason for each one.",
-        "Do not propose a rule that the guardrails already cover. Only the boss makes a proposal a rule.",
+        "Do not propose a rule that a rule of the team already covers. Only the boss makes a proposal a rule.",
         "",
         "## Acceptance of the plan",
         "",
