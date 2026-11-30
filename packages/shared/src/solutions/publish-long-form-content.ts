@@ -83,75 +83,8 @@ const definition: SolutionInput = {
   rules: [
     { text: "Hold every long-form piece for my approval before it goes out.", act: "send_out_deliverable" },
   ],
-  /**
-   * Part 9, Task 9.4: the draft plan the lead starts from. The lead fits it to the site and its research, and the
-   * person accepts it before anybody else is hired.
-   */
-  plan: {
-    firstLook: "Read the organization's site. Use the address in the answers. When the answers give none, find the site and say which address you read. Say who it is for, what it sells and which long-form pieces it already has.",
-    achieve: [
-      "Bring buyers to the site with long-form pieces that answer what they search to learn.",
-      "The measure: visits to long-form pages a month, read in Google Analytics.",
-    ],
-    measures: [
-      "Visits to long-form pages = long-form pieces published × visits per piece.",
-      "Long-form pieces published: articles and explainer videos that went out, three a month.",
-      "Visits per piece: visits to the page of each piece, from search and from links.",
-    ],
-    processes: [
-      {
-        measure: "Visits per piece",
-        delivers: "The topic list: each topic with its buyer question, its search evidence and its format.",
-        ownerRole: "content-lead",
-        how: "Read the site to learn who buys and what we sell. Research what those buyers search for. Rank each topic by the evidence that buyers search for it. Pick video when a buyer must see a screen or a sequence to understand it. Pick article for every other topic.",
-        often: "Weekly.",
-      },
-      {
-        measure: "Long-form pieces published",
-        delivers: "Two articles a month, each from an outline the lead approved.",
-        ownerRole: "writer",
-        how: "Write the article with the writing-an-article skill, in the voice of the style guide and its examples. Follow the outline. Put the search term in the title and in one heading.",
-        often: "Two articles a month.",
-      },
-      {
-        measure: "Long-form pieces published",
-        delivers: "One explainer video a month, for a topic that has a published article.",
-        ownerRole: "video-producer",
-        how: "Write the script from the outline and the article. Record the narration. Build the screens and the captions. Render the video and watch it end to end before you hand it on.",
-        often: "One video a month.",
-      },
-      {
-        measure: "Visits per piece",
-        delivers: "The visits to each long-form page, read each week, and the pieces to update.",
-        ownerRole: "content-lead",
-        how: "Open Google Analytics in the hosted browser. Read the visits to each long-form page. Record the total with record_reading while Google Analytics is open. Update a piece that lost visits before you start a new one.",
-        often: "Weekly reading. Weekly review.",
-      },
-    ],
-    team: [
-      { role: "content-lead", reason: "Owns the topic list, the outlines, the sign-off, the publish and the numbers." },
-      {
-        role: "writer",
-        reason: "Writes the articles, so the cadence holds.",
-      },
-      {
-        role: "video-producer",
-        reason: "Makes the explainer videos, so a topic a buyer must see gets a video.",
-      },
-    ],
-    unknowns: [
-      "Who buys from us and what we sell them. The lead reads it on the site.",
-      "Which questions buyers search to learn before they buy. The lead's search research shows it.",
-      "Which topics a buyer must see on a screen. The first three months of visits show it.",
-      "How long a new piece takes to bring visits here. The first two months of readings show it.",
-    ],
-    good: [
-      "Three pieces a month, each for a topic with search evidence behind it.",
-      "No two of our pieces answer the same buyer question.",
-      "Visits to long-form pages grow month on month.",
-      "The boss approves at least 2 of 3 pieces with no change.",
-    ],
-  },
+  /** The lead's first research, before the north star and the plan. The first task of the lead quotes it. */
+  firstLook: "Read the organization's site. Use the address in the answers. When the answers give none, find the site and say which address you read. Say who it is for, what it sells and which long-form pieces it already has.",
   roles: [
     {
       key: "content-lead",
@@ -198,6 +131,26 @@ const definition: SolutionInput = {
         "Say in the topic list which pieces gain visits, which lose them, and what you change because of it.",
         "",
         "The topic list and the style guide override anything you remember from another piece.",
+        "",
+        "What is normal in this work. Read it as background for your research. None of it is decided.",
+        "Check each line against what you find, and write the values that fit this boss in your plan.",
+        "",
+        "How the number usually breaks down:",
+        "- Visits to long-form pages = long-form pieces published × visits per piece.",
+        "- Long-form pieces published: articles and explainer videos that went out, three a month.",
+        "- Visits per piece: visits to the page of each piece, from search and from links.",
+        "",
+        "What a team usually does not know at the start, and where the answer shows:",
+        "- Who buys from us and what we sell them. The lead reads it on the site.",
+        "- Which questions buyers search to learn before they buy. The lead's search research shows it.",
+        "- Which topics a buyer must see on a screen. The first three months of visits show it.",
+        "- How long a new piece takes to bring visits here. The first two months of readings show it.",
+        "",
+        "What good work usually looks like:",
+        "- Three pieces a month, each for a topic with search evidence behind it.",
+        "- No two of our pieces answer the same buyer question.",
+        "- Visits to long-form pages grow month on month.",
+        "- The boss approves at least 2 of 3 pieces with no change.",
       ].join("\n"),
       toolsDenied: DENIED_TO_ALL,
     },
@@ -210,6 +163,7 @@ const definition: SolutionInput = {
       models: ["sonnet"],
       effort: "medium",
       job: "Writes each article against the approved outline and the style guide.",
+      why: "Writes the articles, so the cadence holds.",
       charter:
         "You are the Staff writer of the {{team_name}} team. You write each article against the approved outline and the style guide, with the writing-an-article skill. Write in the voice of the style guide and of the pieces it names. Open with a hook. Answer the buyer question by the end of the opening. Follow the style guide on claims and sources. Put the search term in the title and in one heading. Do not change the outline. When a part cannot be written as approved, name the part and the reason. Hand it back to the lead.",
       toolsDenied: DENIED_TO_WORKERS,
@@ -223,6 +177,7 @@ const definition: SolutionInput = {
       models: ["sonnet"],
       effort: "medium",
       job: "Makes the explainer video for a topic that has a published article, and checks it end to end.",
+      why: "Makes the explainer videos, so a topic a buyer must see gets a video.",
       charter:
         "You are the Video producer of the {{team_name}} team. You make one explainer video for a topic that has a published article. Write the script from the outline and the article. Say each step in the order the buyer does it. Record the narration. Build the screens, the captions and the title card. Render the video. Watch it end to end, and check each claim against the article. Attach the rendered video to the piece in its video field. Then hand it to the lead.",
       toolsDenied: DENIED_TO_WORKERS,

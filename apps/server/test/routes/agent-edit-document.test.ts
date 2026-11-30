@@ -4,6 +4,7 @@ import type { SourceTrust } from "@hindsight-os/shared";
 import { generateAgentKey } from "../../src/auth/agent-keys";
 import { asAgent, boundAgent, createCompany, createTask, hireAgent, startRun, UNKNOWN_ID } from "../support/fixtures";
 import { createTestContext, type TestContext } from "../support/harness";
+import { seedPlan } from "../support/open-the-plan";
 
 type Hired = { id: string; apiKey: { token: string } };
 
@@ -195,7 +196,7 @@ describe("edit_document and the documents that have their own rules", () => {
     const generated = generateAgentKey();
     await ctx.db.insert(agentApiKeys).values({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e4f61", companyId, agentId: lead, name: "run", purpose: "run", keyPrefix: generated.prefix, keyHash: generated.hash, claims: ["*"] });
     const leadTask = await createTask(ctx, companyId, { title: "Plan the week", assignee: { kind: "agent", id: lead } });
-    const plan = (await ctx.services.documents.list(companyId, "pipeline", made.pipelineId!)).find((doc) => doc.key === "plan")!;
+    const plan = await seedPlan(ctx, companyId, made.pipelineId!);
     return { plan, leadAuth: boundAgent(generated.token, (await startRun(ctx, companyId, lead, leadTask.id)).id) };
   }
 

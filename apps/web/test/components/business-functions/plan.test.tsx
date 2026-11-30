@@ -1,5 +1,5 @@
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
-import { PLAN_HEADINGS, type BusinessFunctionPlan, type DocumentDetail, type DocumentRevision, type TaskInteraction } from "@hindsight-os/shared";
+import type { BusinessFunctionPlan, DocumentDetail, DocumentRevision, TaskInteraction } from "@hindsight-os/shared";
 import { agent, api, company, documentRow, ids, interaction, me, task, taskDetail } from "@test/fixtures";
 import { mockFetch, type MockRoute } from "@test/mock-fetch";
 import { renderWithProviders } from "@test/render";
@@ -11,6 +11,9 @@ import { TeamSettings } from "@/components/teams/team-settings";
 import { functionIds, kpiReading, noPlan, stagedFunction, team, teamRoutes } from "@/components/teams/test-fixtures";
 import { PlanPage } from "../../../src/components/business-functions/plan-page";
 import { planSections, planSummary } from "../../../src/components/business-functions/plan";
+
+/** The seven headings of the plan these tests draw. The screen reads any heading. */
+const HEADINGS = ["What we are trying to achieve", "The measures that multiply into it", "The process for each measure", "The team", "What we do not know yet", "What good looks like", "Where the work is delivered"];
 
 const planId = "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e9a01";
 const docsUrl = api(`/companies/${ids.company}/documents`);
@@ -108,7 +111,7 @@ const withTeam = (routes: MockRoute[], extra: Parameters<typeof teamRoutes>[0] =
 
 describe("planSections and planSummary", () => {
   it("cuts the body at its headings and drops the title line", () => {
-    expect(planSections(body("Process 1.")).map((section) => section.heading)).toEqual([...PLAN_HEADINGS]);
+    expect(planSections(body("Process 1.")).map((section) => section.heading)).toEqual([...HEADINGS]);
   });
 
   it("summarises the first section as plain text", () => {
@@ -221,7 +224,7 @@ describe("PlanPage", () => {
   it("renders every section under its heading, and the state", async () => {
     renderPlan();
     const sections = await screen.findAllByTestId("plan-section");
-    expect(sections.map((section) => section.querySelector("h3")?.textContent)).toEqual([...PLAN_HEADINGS]);
+    expect(sections.map((section) => section.querySelector("h3")?.textContent)).toEqual([...HEADINGS]);
     expect(sections[2]).toHaveTextContent("Process 3.");
     expect(sections[3]).toHaveTextContent("Nothing here yet.");
     expect(screen.getByTestId("plan-state")).toHaveTextContent("Accepted on Oct 23, 2026.");

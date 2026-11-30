@@ -166,18 +166,18 @@ describe("run a YouTube channel", () => {
   });
 
   /**
-   * Task 9.4: the entry hands the Producer a draft plan. The four other roles are suggestions in it, each with a
-   * reason. Each of the four has a short charter in ROLES. Nothing the agents read names a direction document.
+   * The entry gives the Producer no plan. The four other roles each have a reason and a short charter in ROLES.
+   * Nothing the agents read names a direction document.
    */
-  it("hands the Producer a draft plan that suggests the four other roles", () => {
-    const plan = RUN_A_YOUTUBE_CHANNEL.plan!;
-    expect(plan.team.map((member) => member.role)).toEqual(["producer", "researcher", "editor", "reviewer", "publisher"]);
-    for (const member of plan.team) expect(member.reason.length, member.role).toBeGreaterThan(0);
+  it("gives the Producer four other roles to hire and no plan", () => {
+    expect(RUN_A_YOUTUBE_CHANNEL).not.toHaveProperty("plan");
+    expect(RUN_A_YOUTUBE_CHANNEL.roles.map((role) => role.key)).toEqual(["producer", "researcher", "editor", "reviewer", "publisher"]);
     for (const role of RUN_A_YOUTUBE_CHANNEL.roles.filter((candidate) => !candidate.lead)) {
+      expect(role.why.length, role.key).toBeGreaterThan(0);
       expect(role.charter.length, role.key).toBeGreaterThan(0);
       expect(role.charter.length, role.key).toBeLessThanOrEqual(700);
     }
-    expect(plan.measures[0]).toBe("Views a day = videos published a day × views per video.");
+    expect(RUN_A_YOUTUBE_CHANNEL.roles[0]!.charter).toContain("- Views a day = videos published a day × views per video.");
     const agentText = [...RUN_A_YOUTUBE_CHANNEL.roles.flatMap((role) => [role.job, role.charter]), ...RUN_A_YOUTUBE_CHANNEL.routines.flatMap((routine) => [routine.name, routine.instruction])];
     for (const text of agentText) expect(text).not.toMatch(/direction|mission/i);
     expect(RUN_A_YOUTUBE_CHANNEL.roles.find((role) => role.key === "producer")!.charter).toMatch(/write_plan/);

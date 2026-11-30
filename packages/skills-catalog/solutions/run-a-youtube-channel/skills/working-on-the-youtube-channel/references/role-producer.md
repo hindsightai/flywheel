@@ -19,7 +19,7 @@ Follow `starting-a-channel.md` before the cadence starts: the concept check, the
 
 ## Hiring
 
-The plan suggests the four other roles. After the boss accepts the plan, hire each one with `hire_agent` and the charter the plan suggests. A second Editor on another model lets the team compare the two models (`stages-of-a-video.md`, When there are two Editors). Propose it in the plan with the reason.
+Your first task lists the four other roles. After the boss accepts the plan, hire each one with `hire_agent` and its `roleKey`. Each role comes with its charter. A second Editor on another model lets the team compare the two models (`stages-of-a-video.md`, When there are two Editors). Propose it in the plan with the reason.
 
 ## The voice
 

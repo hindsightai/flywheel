@@ -1,9 +1,11 @@
-import { PLAN_HEADINGS } from "@hindsight-os/shared";
 import { buildRunPrompt } from "../../../src/runtime/prompt";
 import { base, hold, sectionNamed } from "./base";
 
+/** Seven headings for a plan in these tests. The prompt checks no heading. */
+const HEADINGS = ["What we are trying to achieve", "The measures that multiply into it", "The process for each measure", "The team", "What we do not know yet", "What good looks like", "Where the work is delivered"];
+
 describe("the plan in the prompt", () => {
-  const body = ["# Plan", "", ...PLAN_HEADINGS.flatMap((heading, i) => [`## ${heading}`, "", `Part ${i + 1}.`, ""]), "### Next topics", "", "Topic one."].join("\n");
+  const body = ["# Plan", "", ...HEADINGS.flatMap((heading, i) => [`## ${heading}`, "", `Part ${i + 1}.`, ""]), "### Next topics", "", "Topic one."].join("\n");
   const plan = { body, businessFunctionId: "01a1-fn", functionName: "SEO content", byLead: true, acceptedAt: "2026-11-20" };
   const rules = [hold("Hold every short video for my approval before it goes out.")];
   const sectionOf = (prompt: string) => sectionNamed(prompt, "## Plan\n");
@@ -40,7 +42,7 @@ describe("the plan in the prompt", () => {
 
   it("demotes the plan's headings two levels, so no line of it opens a section of the prompt", () => {
     const section = sectionOf(buildRunPrompt({ ...base, rules, plan }).prompt);
-    expect(section).toContain(`#### ${PLAN_HEADINGS[0]}`);
+    expect(section).toContain(`#### ${HEADINGS[0]}`);
     expect(section).toContain("##### Next topics");
     expect(section.split("\n").slice(1).filter((line) => /^ {0,3}#{1,2}(\s|$)/.test(line))).toEqual([]);
   });
@@ -72,7 +74,7 @@ describe("the plan in the prompt", () => {
   });
 
   it.each(["```", "~~~"])("closes a %s fence the plan left open, so the prompt after it is not code", (mark) => {
-    const open = ["# Plan", "", `## ${PLAN_HEADINGS[0]}`, "", `${mark}js`, "const x = 1;"].join("\n");
+    const open = ["# Plan", "", `## ${HEADINGS[0]}`, "", `${mark}js`, "const x = 1;"].join("\n");
     const section = sectionOf(buildRunPrompt({ ...base, plan: { ...plan, body: open } }).prompt);
     expect(section.split("\n").filter((line) => line.trim().startsWith(mark)).length % 2).toBe(0);
   });

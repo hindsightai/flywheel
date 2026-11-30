@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { sql as raw } from "drizzle-orm";
-import { AGENT_ROLES, AGGREGATOR_PROVIDERS, CHAT_PROVIDERS, MEASURE_UNITS, PLAN_HEADINGS, REPORT_SOURCES, RULE_EFFECTS, RULE_SOURCES, RULE_STATUSES, ACT_KINDS, TASK_STATUSES, TOOL_PERMISSIONS, WakeReason } from "@hindsight-os/shared";
+import { AGENT_ROLES, AGGREGATOR_PROVIDERS, CHAT_PROVIDERS, MEASURE_UNITS, REPORT_SOURCES, RULE_EFFECTS, RULE_SOURCES, RULE_STATUSES, ACT_KINDS, TASK_STATUSES, TOOL_PERMISSIONS, WakeReason } from "@hindsight-os/shared";
 import { agents, companies, companySecrets, tasks, users } from "../src/schema";
 import { migrate, MIGRATIONS_DIR, pendingMigrations } from "../src/migrate";
 import { seed, OPERATOR_DISPLAY_NAME } from "../src/seed";
@@ -14,6 +14,9 @@ import { GUARDRAILS_AT_0115 } from "./old-guardrails";
 import postgres from "postgres";
 import { createDatabase } from "../src/client";
 import { createTestDatabase, DEFAULT_DATABASE_URL, testDatabaseName, type TestDatabase } from "../src/testing";
+
+/** The seven headings of a plan at the time of migration 0038. */
+const HEADINGS_OF_0038 = ["What we are trying to achieve", "The measures that multiply into it", "The process for each measure", "The team", "What we do not know yet", "What good looks like", "Where the work is delivered"];
 
 export { EXPECTED_TABLES };
 
@@ -943,7 +946,7 @@ describe("0038 the plan's seventh heading", () => {
     await t.sql`update hindsight_os.documents set current_revision_id = ${revisionId} where id = ${documentId}`;
     return documentId;
   }
-  const SIX = ["# Plan", "", ...PLAN_HEADINGS.slice(0, 6).flatMap((heading) => [`## ${heading}`, "", "Text.", ""])].join("\n");
+  const SIX = ["# Plan", "", ...HEADINGS_OF_0038.slice(0, 6).flatMap((heading) => [`## ${heading}`, "", "Text.", ""])].join("\n");
 
   it("0038 adds the heading to a six-heading plan once, as a system revision with the reason", async () => {
     await t.reset();
@@ -959,7 +962,7 @@ describe("0038 the plan's seventh heading", () => {
     expect(ofSix.map((row) => row.revision_number)).toEqual([1, 2]);
     expect(ofSix[1]).toMatchObject({ author_kind: "system", author_id: "00000000-0000-0000-0000-000000000000", summary: "Added the heading Where the work is delivered." });
     expect(ofSix[1]!.body.endsWith("## Where the work is delivered\n")).toBe(true);
-    for (const heading of PLAN_HEADINGS) expect(ofSix[1]!.body).toContain(`## ${heading}\n`);
+    for (const heading of HEADINGS_OF_0038) expect(ofSix[1]!.body).toContain(`## ${heading}\n`);
     const [doc] = await t.sql<{ current_revision_id: string }[]>`select current_revision_id from hindsight_os.documents where id = ${six}`;
     const [current] = await t.sql<{ revision_number: number }[]>`select revision_number from hindsight_os.document_revisions where id = ${doc!.current_revision_id}`;
     expect(current?.revision_number).toBe(2);

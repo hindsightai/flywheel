@@ -87,64 +87,8 @@ const definition: SolutionInput = {
     { text: "Ask me before you make any change outside Hindsight OS." },
     { text: "Ask me before you send the first message to a person outside the organization." },
   ],
-  /**
-   * Part 9, Task 9.4: the draft plan the lead starts from. The lead fits it to the site and its research, and the
-   * person accepts it before anybody else is hired. The team section suggests every other role.
-   */
-  plan: {
-    firstLook: "Read the organization's site. Use the address in the answers. When the answers give none, find the site and say which address you read. Say what it sells, who it sells to and how a buyer books a meeting now.",
-    achieve: [
-      "Book meetings with people who match who we sell to.",
-      "The measure: qualified meetings booked each week.",
-    ],
-    measures: [
-      "Qualified meetings = leads that match × leads that reply × replies that book a meeting.",
-      "Leads that match: leads with a sourced reason to buy now, out of the leads found.",
-      "Leads that reply: leads that answer a message, out of the leads written to.",
-      "Replies that book: replies that end in a confirmed meeting, out of all replies.",
-    ],
-    processes: [
-      {
-        measure: "Leads that match",
-        delivers: "One lead per organization, with the contact and one sourced reason to buy now.",
-        ownerRole: "researcher",
-        how: "Start from who we sell to in the plan the boss accepted. Read the organization's own pages, job posts and announcements for a reason that is true now. Give the page and the date. Read what this function already holds first, so one organization makes one lead.",
-        often: "Each working day.",
-      },
-      {
-        measure: "Leads that reply",
-        delivers: "A first message to each lead, about the reason the Researcher found.",
-        ownerRole: "representative",
-        how: "Write to one person at a time, about that organization's reason. A message that reads the same to any organization gets no reply. The rules say which acts wait for the boss.",
-        often: "Each working day.",
-      },
-      {
-        measure: "Replies that book",
-        delivers: "An answer to each reply inside one business day, and a chase until the lead books or drops.",
-        ownerRole: "representative",
-        how: "Read the calendar first, so nobody writes to an organization that already talks to us. Answer the question the lead asked. Drop a lead that does not match, with the reason.",
-        often: "Each working day.",
-      },
-    ],
-    team: [
-      { role: "representative", reason: "Owns each lead from the first message to the booked meeting." },
-      {
-        role: "researcher",
-        reason: "Finding a true reason to write is its own job. A message is only as good as its reason.",
-      },
-    ],
-    unknowns: [
-      "What we sell and who we sell it to. The Representative reads it on the site and proposes it in this plan.",
-      "Which kinds of organization reply. The weekly review names them.",
-      "Which reasons to write get a reply. The outreach record shows it.",
-      "How many leads a week the market holds. The first two weeks of research show it.",
-    ],
-    good: [
-      "At least 1 in 10 leads written to replies.",
-      "Every reply gets an answer inside one business day.",
-      "The boss approves at least 9 of 10 messages with no change.",
-    ],
-  },
+  /** The lead's first research, before the north star and the plan. The first task of the lead quotes it. */
+  firstLook: "Read the organization's site. Use the address in the answers. When the answers give none, find the site and say which address you read. Say what it sells, who it sells to and how a buyer books a meeting now.",
   roles: [
     {
       key: "representative",
@@ -176,6 +120,26 @@ const definition: SolutionInput = {
         "the Researcher stops filing that kind.",
         "",
         "We answer a reply inside one business day. Say which leads are close to that limit.",
+        "",
+        "What is normal in this work. Read it as background for your research. None of it is decided.",
+        "Check each line against what you find, and write the values that fit this boss in your plan.",
+        "",
+        "How the number usually breaks down:",
+        "- Qualified meetings = leads that match × leads that reply × replies that book a meeting.",
+        "- Leads that match: leads with a sourced reason to buy now, out of the leads found.",
+        "- Leads that reply: leads that answer a message, out of the leads written to.",
+        "- Replies that book: replies that end in a confirmed meeting, out of all replies.",
+        "",
+        "What a team usually does not know at the start, and where the answer shows:",
+        "- What we sell and who we sell it to. The Representative reads it on the site and proposes it in the plan.",
+        "- Which kinds of organization reply. The weekly review names them.",
+        "- Which reasons to write get a reply. The outreach record shows it.",
+        "- How many leads a week the market holds. The first two weeks of research show it.",
+        "",
+        "What good work usually looks like:",
+        "- At least 1 in 10 leads written to replies.",
+        "- Every reply gets an answer inside one business day.",
+        "- The boss approves at least 9 of 10 messages with no change.",
       ].join("\n"),
       toolsDenied: DENIED_TO_ALL,
     },
@@ -188,6 +152,7 @@ const definition: SolutionInput = {
       models: ["sonnet"],
       effort: "low",
       job: "Finds organizations that match who we sell to, and files one lead each with the reason it matches.",
+      why: "Finding a true reason to write is its own job. A message is only as good as its reason.",
       charter:
         "You are the Researcher of the {{team_name}} team. You find the people worth writing to. Read who we sell to in the \"Who we sell to\" document first. File one lead per organization, with the contact and one line on why this organization, now. Take that line from the organization's own pages, job posts or announcements, with the page and the date. A line that fits any organization is no line. Read what this function already holds before you file. You never message anybody and you never write to the CRM.",
       toolsDenied: DENIED_TO_RESEARCHER,

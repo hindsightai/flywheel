@@ -52,8 +52,8 @@ describe("order to cash", () => {
     expect(ORDER_TO_CASH.promises).toMatchObject({ kind: "response_window", withinMinutes: 2880, wipCap: null, times: [] });
   });
 
-  it("suggests two agents in its draft plan, the Collector leading", () => {
-    expect(ORDER_TO_CASH.plan!.team.map((member) => member.role)).toEqual(["collector", "crm-watcher"]);
+  it("has two agents, the Collector leading", () => {
+    expect(ORDER_TO_CASH.roles.map((role) => role.key)).toEqual(["collector", "crm-watcher"]);
     expect(ORDER_TO_CASH.roles[1]!.charter.length).toBeLessThanOrEqual(700);
     const byKey = new Map(ORDER_TO_CASH.roles.map((role) => [role.key, role]));
     expect(ORDER_TO_CASH.roles.reduce((total, role) => total + role.count, 0)).toBe(2);

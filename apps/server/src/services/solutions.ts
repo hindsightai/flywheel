@@ -6,9 +6,7 @@ import {
   composeRoleCharter,
   anyStrategyOn,
   fillVariables,
-  draftPlanOf,
   ANSWERS_DOCUMENT,
-  PLAN_DOCUMENT,
   findSolution,
   installHiresOf,
   type Hire,
@@ -392,13 +390,13 @@ export function teamSlugFor(functionSlug: string): string {
  * 9. The routines, one per repeating piece of work. The lead owns its own. A routine of another role has no
  *    owner until the lead hires that role, and no routine runs before the plan is accepted. A routine that
  *    reads numbers names their keys and the page they are read on, so its task says what to post.
- * 10. The draft plan, then the documents, owned by the pipeline, each with the template the solution ships.
+ * 10. The documents, owned by the pipeline, each with the template the solution ships. No plan: the lead writes it.
  * 11. One task per setup question and per connection. Each carries a request, so a person owes it.
  */
 /**
- * Part 9, Task 9.4: a hire by role key. The lead names a role the draft plan suggests, and the hire takes what the
+ * Part 9, Task 9.4: a hire by role key. The lead names a role of the entry, and the hire takes what the
  * entry knows about that role: the hire preset, the name, the model and the effort, the skills, the stages, the
- * routines and the right to delegate. The charter is the one the lead wrote. The plan's suggestion is the fallback.
+ * routines and the right to delegate. The charter is the one the lead wrote. The role's own charter is the fallback.
  */
 export interface CatalogRoleHire {
   businessFunctionId: string;
@@ -410,7 +408,7 @@ export interface CatalogRoleHire {
   role: AgentRole;
   name: string;
   title: string;
-  /** The charter when the lead writes none: the plan's suggestion, with what the role owns. */
+  /** The charter when the lead writes none: the role's own, with what the role owns. */
   charter: string;
   harness: AgentHarness;
 }
@@ -629,7 +627,7 @@ export function createSolutionService(deps: SolutionServiceDeps) {
     };
 
     /*
-     * Part 9, Task 9.4: the install hires only the lead. The draft plan suggests the other roles. The lead hires
+     * Part 9, Task 9.4: the install hires only the lead. The lead's first task lists the other roles. The lead hires
      * them with hire_agent and their role key after the plan is accepted. The rules decide whether a person accepts it.
      */
     const agentIds: string[] = [];
@@ -822,18 +820,8 @@ export function createSolutionService(deps: SolutionServiceDeps) {
     // Part C: the routines the server keeps for the lead. The function create made them already. This call makes sure.
     await deps.keptRoutines?.ensureKeptRoutinesWithin(tx, companyId, businessFunctionId);
 
+    // No plan document. The lead's first write_plan makes it, so revision 1 of a plan is the lead's own text.
     const documentIds: string[] = [];
-    /*
-     * Part 9, Task 9.1: the plan first. Revision 1 is the entry's text. The lead writes the plan, and the rules
-     * decide whether a person accepts it. Every run reads it right after the rules.
-     */
-    const plan = await deps.documents.createWithin(
-      tx,
-      companyId,
-      { ownerKind: "pipeline", ownerId: pipeline.id, key: PLAN_DOCUMENT.key, title: PLAN_DOCUMENT.title, body: draftPlanOf(solution, values, input.strategies ?? null), summary: `Started by ${solution.identity.name}` },
-      actor,
-    );
-    documentIds.push(plan.id);
     for (const document of solution.documents) {
       // Owned by the pipeline: documents have no business function owner kind, and the pipeline is the
       // function's own row in every table that names an owner.
@@ -937,12 +925,12 @@ export function createSolutionService(deps: SolutionServiceDeps) {
     }
   }
 
-  /** Task 9.4: the role the hirer's team plan suggests under this key, and the function it belongs to. */
+  /** Task 9.4: the role the entry of the hirer's team has under this key, and the function it belongs to. */
   async function prepareRoleHire(companyId: string, hirerAgentId: string, roleKey: string): Promise<CatalogRoleHire> {
     const hirer = await findAgent(db, companyId, hirerAgentId);
     // Functional teams, Task 10: only the hirer's function is read. An agent with no function reads every function of its team.
     const functionId = hirer ? await functionOfAgent(db, companyId, hirer) : null;
-    if (!hirer || (!functionId && !hirer.teamId)) throw new ValidationError("Give roleKey only for a role your team's plan suggests. You are on no team.", { field: "roleKey" });
+    if (!hirer || (!functionId && !hirer.teamId)) throw new ValidationError("Give roleKey only for a role of your team's catalog entry. You are on no team.", { field: "roleKey" });
     const fns = await db
       .select({ id: functionRows.id, name: functionRows.name, solutionKey: functionRows.solutionKey, codeAccessRoles: functionRows.codeAccessRoles, pipelineId: functionRows.pipelineId, leadAgentId: functionRows.leadAgentId, teamLeadAgentId: teamRows.leadAgentId })
       .from(functionRows)
@@ -955,7 +943,7 @@ export function createSolutionService(deps: SolutionServiceDeps) {
       suggested.push(...solution.roles.filter((role) => !role.lead).map((role) => role.key));
       const role = solution.roles.find((candidate) => candidate.key === roleKey);
       if (!role) continue;
-      if (role.lead) throw new ValidationError("The lead is already hired. Give the roleKey of another role in the plan.", { field: "roleKey" });
+      if (role.lead) throw new ValidationError("The lead is already hired. Give the roleKey of another role.", { field: "roleKey" });
       const values = { function_name: fn.name, team_name: fn.name };
       // The instance this hire is, so the second Editor runs the second Editor's model.
       const same = await db
@@ -977,7 +965,6 @@ export function createSolutionService(deps: SolutionServiceDeps) {
       // The lead's code access never goes with the hire. Only the grant the install stored gives it.
       const { model: _leadModel, codeAccess: _leadCode, ...config } = base.config;
       const title = fillVariables(role.title, values);
-      const suggestedCharter = fillVariables(role.charter, values);
       return {
         businessFunctionId: fn.id,
         functionName: fn.name,
@@ -987,11 +974,11 @@ export function createSolutionService(deps: SolutionServiceDeps) {
         role: role.role,
         name: fillVariables(role.name, values),
         title,
-        charter: `# ${title}\n\n${suggestedCharter}\n\n## What you own\n${fillVariables(role.job, values)}`,
+        charter: composeRoleCharter({ roleTitle: title, roleCharter: fillVariables(role.charter, values), job: fillVariables(role.job, values) }),
         harness: { kind: base.kind, config: { ...config, ...(model ? { model } : {}), effort: role.effort, ...roleHarnessOf(role, base.kind, fn.codeAccessRoles?.includes(roleKey) ?? false) } },
       };
     }
-    throw new ValidationError(`No role called ${roleKey} in your team's plan. The plan suggests: ${[...new Set(suggested)].join(", ") || "no role"}.`, { field: "roleKey" });
+    throw new ValidationError(`No role called ${roleKey} in your team's catalog entry. Its roles: ${[...new Set(suggested)].join(", ") || "none"}.`, { field: "roleKey" });
   }
 
   /** Task 9.4: inside the hire's transaction, the new agent takes the role's skills, stages, routines and delegation. */
@@ -1023,7 +1010,7 @@ export function createSolutionService(deps: SolutionServiceDeps) {
       const permissions = (await findAgent(tx, companyId, agentId))?.permissions ?? { ...DEFAULT_AGENT_PERMISSIONS };
       await setAgentPermissions(tx, companyId, agentId, { ...permissions, ...withDelegation(permissions, !role.toolsDenied.includes("Agent")) });
     }
-    log.info("a hire took its role from the plan", { companyId, agentId, businessFunctionId: prepared.businessFunctionId, roleKey: role.key, steps: steps.length, routines: names.length });
+    log.info("a hire took its role from the entry", { companyId, agentId, businessFunctionId: prepared.businessFunctionId, roleKey: role.key, steps: steps.length, routines: names.length });
   }
 
   return {

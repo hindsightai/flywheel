@@ -345,16 +345,18 @@ export function createExecutor(deps: ExecutorDeps) {
     }
   }
 
-  /** Part 9: the function's plan, read from its pipeline. Null when the function has no pipeline or no plan. */
+  /**
+   * Part 9: the function's plan, read from its pipeline. Null when the function has no pipeline. An install writes no
+   * plan, so the body is empty until the lead writes one. The lead still reads the section, with the function's id.
+   */
   async function planOfFunction(functionId: string, agentId: string, companyId: string): Promise<PlanOfRun | null> {
     const pipelineId = await pipelineOfFunction(db, companyId, functionId);
     if (!pipelineId) return null;
     const d = (await listDocumentsByOwner(db, companyId, "pipeline", pipelineId)).find((row) => row.key === PLAN_DOCUMENT.key);
     const rev = d?.currentRevisionId ? await findRevisionById(db, companyId, d.currentRevisionId) : null;
-    if (!d || !rev) return null;
     const fn = await findFunction(db, companyId, functionId);
     if (!fn) return null;
-    return { body: deps.trust.bodyForAgent(rev.body, d.sourceTrust ?? null, agentId), businessFunctionId: functionId, functionName: fn.name, byLead: (await leadOfPipeline(db, companyId, pipelineId)) === agentId, acceptedAt: fn.planAcceptedAt ? fn.planAcceptedAt.toISOString().slice(0, 10) : null };
+    return { body: d && rev ? deps.trust.bodyForAgent(rev.body, d.sourceTrust ?? null, agentId) : "", businessFunctionId: functionId, functionName: fn.name, byLead: (await leadOfPipeline(db, companyId, pipelineId)) === agentId, acceptedAt: fn.planAcceptedAt ? fn.planAcceptedAt.toISOString().slice(0, 10) : null };
   }
 
   /**

@@ -86,77 +86,10 @@ const definition: SolutionInput = {
     { text: "Hold every article for my approval before it goes out.", act: "send_out_deliverable" },
     { text: "Do not change a page that gets non-brand clicks unless its numbers fall for four weeks." },
   ],
-  /**
-   * Part 9, Task 9.4: the draft plan the Editor starts from. The Editor fits it to the site and its research, and the
-   * person accepts it before anybody else is hired.
-   */
-  plan: {
-    // The Editor researches and writes the content strategy before the plan. The person accepts the two together.
-    strategy: "content-strategy",
-    firstLook: "Read the organization's site. Use the address in the answers. When the answers give none, find the site and say which address you read. Say how many pages it has, who it is for and what it sells. If you can reach Search Console, read the clicks of the last four weeks, split into searches that name the brand and searches that do not. Name the pages that win clicks from searches that do not name the brand.",
-    achieve: [
-      "Bring more visitors to the site from search, at no cost for each visitor.",
-      "The measure: non-brand clicks from search a week, read in Search Console. Brand clicks follow the fame of the product. The team reads them for context and does not aim at them.",
-    ],
-    measures: [
-      "Non-brand clicks from search = pages that rank × clicks per ranking page.",
-      "Pages that rank: our pages on page one for a term people search.",
-      "Clicks per ranking page = searches for the term × click-through rate at our position.",
-    ],
-    processes: [
-      {
-        measure: "Pages that rank",
-        delivers: "The content strategy: the pillars, the scored topics in three tiers, and the calendar.",
-        ownerRole: "editor",
-        how: "Write it before the plan, with the content-strategy skill. Score each topic and put the topics in tiers by score. Leave every page that gets non-brand clicks as it is. After the boss accepts it, revise it from the Researcher's ranked list.",
-        often: "Once before the plan. A review each month against the numbers.",
-      },
-      {
-        measure: "Pages that rank",
-        delivers: "A ranked list of search terms, each with its evidence and the page the site already has for it.",
-        ownerRole: "researcher",
-        how: "Read the site's own pages first. Learn who reads the site and what it sells them. Research the subjects those readers search for. Rank a term by the evidence that people search it. Add what ranks for it now and how hard those pages look to beat. Say which terms the evidence does not support. A term the site already answers keeps its page. Do not plan a second page for it.",
-        often: "Twice a week.",
-      },
-      {
-        measure: "Clicks per ranking page",
-        delivers: "The search numbers read each day, and the pages to change.",
-        ownerRole: "editor",
-        how: "Read clicks and position in Search Console and record each with record_reading. Change a page only when the content strategy says to change it. A page that gets non-brand clicks stays as it is.",
-        often: "Daily reading. Weekly review.",
-      },
-    ],
-    team: [
-      { role: "editor", reason: "Owns the plan, the outlines, the sign-off, the publish and the numbers." },
-      {
-        role: "researcher",
-        reason: "Picks the terms from evidence, so no page is written for a term nobody searches.",
-      },
-      {
-        role: "writer",
-        reason: "Writes the pages, so the cadence holds.",
-      },
-      {
-        role: "reviewer",
-        reason: "Reads every draft before it goes out. The agent that wrote a page does not judge it.",
-      },
-    ],
-    unknowns: [
-      "Who reads the site and what it sells them. The Researcher reads it on the site.",
-      "Which subjects the site should be found for. The Researcher's search research shows it.",
-      "Which existing pages are worth improving. The Researcher's first read of the site shows it.",
-      "How long a new page takes to rank here. The first month of readings shows it.",
-      "Which kind of page wins non-brand clicks for this site. The team tests it with start_experiment on page-kind, with comparison pages against topic pages, over four weeks.",
-    ],
-    good: [
-      "Three pages a week, each for a term with evidence behind it.",
-      "No two of our pages answer the same term.",
-      "Non-brand clicks from search grow month on month.",
-      "The boss approves at least 2 of 3 pages with no change.",
-      "A rewrite is judged against pages of the same kind left unchanged in the same weeks.",
-      "No page that gets non-brand clicks changes without a fall in its numbers.",
-    ],
-  },
+  /** The lead's first research, before the north star and the plan. The first task of the lead quotes it. */
+  firstLook: "Read the organization's site. Use the address in the answers. When the answers give none, find the site and say which address you read. Say how many pages it has, who it is for and what it sells. If you can reach Search Console, read the clicks of the last four weeks, split into searches that name the brand and searches that do not. Name the pages that win clicks from searches that do not name the brand.",
+  /** The document the lead writes before the plan. It is accepted with the plan. */
+  strategyDocument: "content-strategy",
   roles: [
     {
       key: "editor",
@@ -186,6 +119,29 @@ const definition: SolutionInput = {
         "terms are working and which are not, and what you are changing because of it.",
         "",
         "The style guide and the content plan override anything you remember from another page.",
+        "",
+        "What is normal in this work. Read it as background for your research. None of it is decided.",
+        "Check each line against what you find, and write the values that fit this boss in your plan.",
+        "",
+        "How the number usually breaks down:",
+        "- Non-brand clicks from search = pages that rank × clicks per ranking page.",
+        "- Pages that rank: our pages on page one for a term people search.",
+        "- Clicks per ranking page = searches for the term × click-through rate at our position.",
+        "",
+        "What a team usually does not know at the start, and where the answer shows:",
+        "- Who reads the site and what it sells them. The Researcher reads it on the site.",
+        "- Which subjects the site should be found for. The Researcher's search research shows it.",
+        "- Which existing pages are worth improving. The Researcher's first read of the site shows it.",
+        "- How long a new page takes to rank here. The first month of readings shows it.",
+        "- Which kind of page wins non-brand clicks for this site. The team tests it with start_experiment on page-kind, with comparison pages against topic pages, over four weeks.",
+        "",
+        "What good work usually looks like:",
+        "- Three pages a week, each for a term with evidence behind it.",
+        "- No two of our pages answer the same term.",
+        "- Non-brand clicks from search grow month on month.",
+        "- The boss approves at least 2 of 3 pages with no change.",
+        "- A rewrite is judged against pages of the same kind left unchanged in the same weeks.",
+        "- No page that gets non-brand clicks changes without a fall in its numbers.",
       ].join("\n"),
       toolsDenied: DENIED_TO_ALL,
     },
@@ -198,6 +154,7 @@ const definition: SolutionInput = {
       models: ["sonnet"],
       effort: "medium",
       job: "Ranks the search terms with evidence, and says which pages the site already has for each one.",
+      why: "Picks the terms from evidence, so no page is written for a term nobody searches.",
       charter:
         "You are the Researcher of the {{team_name}} team. You rank the search terms. Each term on your list carries its evidence: its searches and the pages that rank for it now. Say plainly which terms the evidence does not support. Read the site before you rank. Learn who reads it and what it sells them, then research what those readers search for. A term the site already has a page for keeps that page. Never suggest a second page for one term.",
       toolsDenied: DENIED_TO_WORKERS,
@@ -211,6 +168,7 @@ const definition: SolutionInput = {
       models: ["sonnet"],
       effort: "medium",
       job: "Writes the page against the approved outline and the style guide.",
+      why: "Writes the pages, so the cadence holds.",
       charter:
         "You are the Writer of the {{team_name}} team. You write the page against the approved outline and the style guide, with the writing-a-search-page skill. Write in the voice of the style guide and of the published pages it names. Open with a hook. Answer the question by the end of the opening. Then give the reader what they came for. Follow the style guide on claims and sources. Do not change the outline. When a part cannot be written as approved, name the part and the reason. Hand it back to the Editor.",
       toolsDenied: DENIED_TO_WORKERS,
@@ -224,6 +182,7 @@ const definition: SolutionInput = {
       models: ["sonnet"],
       effort: "medium",
       job: "Reads every draft against the style guide and the outline before it goes out.",
+      why: "Reads every draft before it goes out. The agent that wrote a page does not judge it.",
       charter:
         "You are the Reviewer of the {{team_name}} team. You read every draft before it goes out. Check the page against the outline, the style guide and the sources. Score it with the writing-a-search-page skill. A correct page that does not sound like the examples in the style guide goes back. Then send it back with the exact lines to change, or pass it to the Editor. Say which. The style guide overrides your own taste.",
       toolsDenied: DENIED_TO_WORKERS,

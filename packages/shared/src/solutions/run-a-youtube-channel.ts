@@ -7,7 +7,7 @@ import { Solution, type SolutionInput } from "../api/solutions";
  * It holds no choice of one channel. The boss says what they want in one sentence and answers three quick
  * questions. The Producer researches the rest, and sets the team's promise and its routine times in the plan.
  *
- * Part 9, Task 9.4: the install hires the Producer. The draft plan suggests the four other roles, and the
+ * Part 9, Task 9.4: the install hires the Producer. The Producer's first task lists the four other roles, and the
  * Producer hires them after the plan is accepted. The rules decide whether a person accepts it.
  */
 /**
@@ -157,89 +157,6 @@ const definition: SolutionInput = {
   rules: [
     { text: "Hold every video for my approval before it goes out.", act: "send_out_deliverable" },
   ],
-  /**
-   * Part 9, Task 9.4: the draft plan the Producer starts from. The Producer fits it to the person's answers, and
-   * the person accepts it before anybody else is hired.
-   */
-  plan: {
-    achieve: [
-      "Grow the channel's daily views with videos that people watch to the end.",
-      "The measure: video views a day, read in YouTube Studio.",
-    ],
-    measures: [
-      "Views a day = videos published a day × views per video.",
-      "Videos published a day: slots filled with an approved video, out of the slots the channel set.",
-      "Views per video = impressions per video × click-through rate × share of viewers who stay.",
-    ],
-    processes: [
-      {
-        measure: "Views per video",
-        delivers: "A ranked topic list with its evidence, and one fact sheet per video.",
-        ownerRole: "researcher",
-        how: "Rank topics by evidence of demand: searches, what wins on similar channels, and what nobody covers well. Say plainly which ideas the evidence does not support.",
-        often: "The topic list on the schedule the Producer sets. One fact sheet per video.",
-      },
-      {
-        measure: "Videos published a day",
-        delivers: "One finished cut per slot, from a script the Producer approved.",
-        ownerRole: "editor",
-        how: "Write the script from the fact sheet only. Build drafts for the review rounds, then the final, with the video engine. Run the measured checks on each build before you hand it on. Set every choice field on each video, from the hook to the thumbnail style.",
-        often: "One video per slot.",
-      },
-      {
-        measure: "Views per video",
-        delivers: "A pass, or a send-back with the timestamps to change, for each cut.",
-        ownerRole: "reviewer",
-        how: "Measure the words, captions, pace, loudness, layout and motion of each draft and the final with qc. Read the stills and the contact sheets. Check each claim against the fact sheet.",
-        often: "Each cut, before the Producer signs off.",
-      },
-      {
-        measure: "Videos published a day",
-        delivers: "Each approved video live at its slot, and the three numbers read at the times the Producer sets.",
-        ownerRole: "publisher",
-        how: "Upload with the title, description and thumbnail the Producer approved. Read views, watch time and engagement in YouTube Studio. Record each number with record_reading.",
-        often: "Each slot. The numbers at the times the Producer sets.",
-      },
-      {
-        measure: "Views per video",
-        delivers: "A test of one choice each week, and a plan revised from its result.",
-        ownerRole: "producer",
-        how: "Decide from the numbers how many videos repeat proven choices and how many test one choice. Compare the numbers by that choice before you change the plan.",
-        often: "Weekly.",
-      },
-    ],
-    team: [
-      { role: "producer", reason: "Owns the channel, the plan, the style rules, the script approval and the final sign-off." },
-      {
-        role: "researcher",
-        reason: "Finds what people want and what is true, so no video rests on a guess.",
-      },
-      {
-        role: "editor",
-        reason: "Makes the video, from script to render, so the cadence holds.",
-      },
-      {
-        role: "reviewer",
-        reason: "Watches every cut before it goes out. The agent that made a cut does not judge it.",
-      },
-      {
-        role: "publisher",
-        reason: "Gets each video out at its slot and reads what it did.",
-      },
-    ],
-    unknowns: [
-      "Which subject and format the boss wants. The first answer names them.",
-      "Which hooks, lengths and topics hold viewers on this channel. A test of one choice at a time shows it.",
-      "How many slots a day the team fills at this quality. The first two weeks show it.",
-      "Which tools the organization already pays for. The Producer reads the connectors before it asks for new ones.",
-    ],
-    good: [
-      "Every slot the channel set has an approved video, or a written reason.",
-      "Every claim in a video is on its fact sheet.",
-      "Views a day grow week on week for 4 weeks.",
-      "The boss approves at least 2 of 3 videos with no change.",
-    ],
-  },
   roles: [
     {
       key: "producer",
@@ -278,6 +195,25 @@ const definition: SolutionInput = {
         "paid voice is optional: suggest one with suggest_connection and the kind voice only when the numbers say",
         "the voice holds the channel back. Never ask the boss how to make, render or narrate a video. Only the",
         "Google sign-in and the payout details need the boss.",
+        "",
+        "What is normal in this work. Read it as background for your research. None of it is decided.",
+        "Check each line against what you find, and write the values that fit this boss in your plan.",
+        "",
+        "How the number usually breaks down:",
+        "- Views a day = videos published a day × views per video.",
+        "- Videos published a day: slots filled with an approved video, out of the slots the channel set.",
+        "- Views per video = impressions per video × click-through rate × share of viewers who stay.",
+        "",
+        "What a team usually does not know at the start, and where the answer shows:",
+        "- Which hooks, lengths and topics hold viewers on this channel. A test of one choice at a time shows it.",
+        "- How many slots a day the team fills at this quality. The first two weeks show it.",
+        "- Which tools the organization already pays for. The Producer reads the connectors before it asks for new ones.",
+        "",
+        "What good work usually looks like:",
+        "- Every slot the channel set has an approved video, or a written reason.",
+        "- Every claim in a video is on its fact sheet.",
+        "- Views a day grow week on week for 4 weeks.",
+        "- The boss approves at least 2 of 3 videos with no change.",
       ].join("\n"),
       toolsDenied: DENIED_TO_ALL,
     },
@@ -290,6 +226,7 @@ const definition: SolutionInput = {
       models: ["sonnet"],
       effort: "medium",
       job: "Ranks topics with evidence, and writes the fact sheet for each video.",
+      why: "Finds what people want and what is true, so no video rests on a guess.",
       charter:
         "You are the Researcher of the {{team_name}} team. You report to the Producer, who decides. You rank the topics and write one fact sheet per video, as a fact-sheet document on your task. Each topic carries its evidence. Each fact carries its source, its date and how sure it is. List the real footage and photos with their links and licences. You download nothing: the Editor does. You never write a script. Read references/role-researcher.md of working-on-the-youtube-channel with get_skill before your first task, and follow it.",
       toolsDenied: DENIED_TO_WORKERS,
@@ -303,6 +240,7 @@ const definition: SolutionInput = {
       models: ["opus"],
       effort: "medium",
       job: "Makes the video end to end: script to voices, images, animation and the render.",
+      why: "Makes the video, from script to render, so the cadence holds.",
       charter:
         "You are the Editor of the {{team_name}} team. You report to the Producer. You write channel.json once. You write the script, the packaging and the scenes. You build with $VIDEO_ENGINE/build.sh <project>: a draft for each review round, then the final. Run the qc self-checks on each build. Hand over the final MP4, and set its fields and choices on the work product. You never review your own work or upload. Never ask the boss how to make a video. Read references/role-editor.md of working-on-the-youtube-channel with get_skill before your first task, and follow it.",
       toolsDenied: DENIED_TO_ALL,
@@ -318,6 +256,7 @@ const definition: SolutionInput = {
       models: ["sonnet"],
       effort: "medium",
       job: "Measures every draft and finished cut before it goes out, against the style rules and the plan.",
+      why: "Watches every cut before it goes out. The agent that made a cut does not judge it.",
       charter:
         "You are the Reviewer of the {{team_name}} team. You report to the Producer. You review every draft and final before it goes out. You cannot watch or listen, so each check is a measurement. Run the qc tools, and read the stills and the contact sheets. Send a defect back to the Editor as a task, with its time and region. Ask for the final render when a draft has no open defect. Pass the final to the Producer. Never pass a draft. Read references/role-reviewer.md of working-on-the-youtube-channel with get_skill before your first task, and follow it.",
       toolsDenied: DENIED_TO_WORKERS,
@@ -333,6 +272,7 @@ const definition: SolutionInput = {
       models: ["sonnet"],
       effort: "low",
       job: "Uploads, publishes at the slot, answers comments, and records the numbers.",
+      why: "Gets each video out at its slot and reads what it did.",
       charter:
         "You are the Publisher of the {{team_name}} team. You report to the Producer. You upload the approved final as Private, with its packaging unchanged. You make it Public only at its slot. Write one line per publish in the release record. A slot that passed with nothing approved goes in the skipped list. Read the numbers in Studio and record each one with record_reading. Answer comments in the channel voice. You create the channel yourself. Only payout details go to the boss. Read references/role-publisher.md of working-on-the-youtube-channel with get_skill, and follow it.",
       toolsDenied: DENIED_TO_WORKERS,

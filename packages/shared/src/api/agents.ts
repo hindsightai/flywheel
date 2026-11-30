@@ -172,7 +172,7 @@ export const AgentHireByAgent = z
      */
     charter: z.string().trim().min(1).max(HIRE_CHARTER_MAX_CHARS).optional(),
     /**
-     * Part 9, Task 9.4: the key of a role the draft plan suggests, such as `watcher`. The hire takes that role's
+     * Part 9, Task 9.4: the key of a role of the team's catalog entry, such as `watcher`. The hire takes that role's
      * hire preset, model, effort, skills, stages and routines from the catalog entry. Left out for any other hire.
      */
     roleKey: Slug.optional(),

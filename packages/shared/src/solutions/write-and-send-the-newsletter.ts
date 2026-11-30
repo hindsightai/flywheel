@@ -85,65 +85,6 @@ const definition: SolutionInput = {
     { text: "Ask me before you add or remove people from the list." },
     { text: "Ask me which list an issue goes to before the first send." },
   ],
-  /**
-   * Part 9, Task 9.4: the draft plan the lead starts from. The lead fits it to the person's answers, and the
-   * person accepts it before anybody else is hired. The team section suggests every other role.
-   */
-  plan: {
-    achieve: [
-      "Readers open the newsletter each week and do what each issue asks.",
-      "The measure: issues opened each week.",
-    ],
-    measures: [
-      "Issues opened = issues sent × readers on the list × open rate.",
-      "Issues sent: weeks with an approved issue sent on send day, out of all weeks.",
-      "Open rate: readers who open the issue, out of the readers it went to.",
-    ],
-    processes: [
-      {
-        measure: "Issues sent",
-        delivers: "A plan for each issue: what it carries, in what order, and what the reader does at the end.",
-        ownerRole: "editor",
-        how: "Read the past issues and the send record first. Plan from the boss's subject. Pick the one main idea a reader of this list needs this week. Name the call to action. The writing-a-newsletter-issue skill says how.",
-        often: "Each Monday.",
-      },
-      {
-        measure: "Open rate",
-        delivers: "The issue, written against the plan, with the subject line written last.",
-        ownerRole: "writer",
-        how: "Write the issue with the writing-a-newsletter-issue skill, in the voice of the issue plan and the past issues. Write the subject line last. Open every link.",
-        often: "Each week.",
-      },
-      {
-        measure: "Issues sent",
-        delivers: "A pass or a send-back with the exact lines to change, on each issue.",
-        ownerRole: "reviewer",
-        how: "Open every link. Check the subject line, the preview text and the list the issue goes to. Score the issue with the writing-a-newsletter-issue skill.",
-        often: "Each issue, before send day.",
-      },
-    ],
-    team: [
-      { role: "editor", reason: "Owns the issue plan, the sign-off, the send and the send record." },
-      {
-        role: "writer",
-        reason: "Writes the issue and its subject line, against the plan.",
-      },
-      {
-        role: "reviewer",
-        reason: "A wrong list or a broken link cannot be recalled. So a second agent reads each issue.",
-      },
-    ],
-    unknowns: [
-      "Which subject lines this list opens. The weekly review compares them.",
-      "What the voice of the list already is. The past issues show it.",
-      "How many readers the list holds now. The email tool shows it.",
-    ],
-    good: [
-      "One issue goes out every week on send day.",
-      "The boss approves at least 8 of 10 issues with no change.",
-      "The open rate rises for four weeks in a row.",
-    ],
-  },
   roles: [
     {
       key: "editor",
@@ -169,6 +110,24 @@ const definition: SolutionInput = {
         "You send the issue yourself. The rules say whether the boss approves it first.",
         "",
         "Write one line per issue in the send record, with the open rate once you have it.",
+        "",
+        "What is normal in this work. Read it as background for your research. None of it is decided.",
+        "Check each line against what you find, and write the values that fit this boss in your plan.",
+        "",
+        "How the number usually breaks down:",
+        "- Issues opened = issues sent × readers on the list × open rate.",
+        "- Issues sent: weeks with an approved issue sent on send day, out of all weeks.",
+        "- Open rate: readers who open the issue, out of the readers it went to.",
+        "",
+        "What a team usually does not know at the start, and where the answer shows:",
+        "- Which subject lines this list opens. The weekly review compares them.",
+        "- What the voice of the list already is. The past issues show it.",
+        "- How many readers the list holds now. The email tool shows it.",
+        "",
+        "What good work usually looks like:",
+        "- One issue goes out every week on send day.",
+        "- The boss approves at least 8 of 10 issues with no change.",
+        "- The open rate rises for four weeks in a row.",
       ].join("\n"),
       toolsDenied: DENIED_TO_ALL,
     },
@@ -181,6 +140,7 @@ const definition: SolutionInput = {
       models: ["sonnet"],
       effort: "medium",
       job: "Writes the issue against the approved plan, subject line last.",
+      why: "Writes the issue and its subject line, against the plan.",
       charter:
         "You are the Writer of the {{team_name}} team. You write the issue against the approved plan, with the writing-a-newsletter-issue skill. Write in the voice of the issue plan and the past issues. Open with a hook. The subject line says what the reader gets, in the words a reader would use. Write it last, against the finished issue. Open every link you put in the issue. Do not change the plan. When the plan cannot be written as approved, say which part and why in one comment. Hand it back to the Editor.",
       toolsDenied: DENIED_TO_WORKERS,
@@ -194,6 +154,7 @@ const definition: SolutionInput = {
       models: ["sonnet"],
       effort: "medium",
       job: "Reads every issue before it goes, and checks which list it is addressed to.",
+      why: "A wrong list or a broken link cannot be recalled. So a second agent reads each issue.",
       charter:
         "You are the Reviewer of the {{team_name}} team. You read every issue before it goes. Open every link. Check the subject line, the preview text and the name of the list it goes to. An issue sent to the wrong list cannot be recalled. Score the issue with the writing-a-newsletter-issue skill. An issue that does not sound like the past issues goes back. Then send it back with the exact lines to change, or pass it to the Editor. Say which.",
       toolsDenied: DENIED_TO_WORKERS,

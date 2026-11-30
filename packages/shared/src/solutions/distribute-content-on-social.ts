@@ -89,71 +89,8 @@ const definition: SolutionInput = {
     { text: "Hold every social post for my approval before it goes out.", act: "send_out_deliverable" },
     { text: "Post only versions of work the organization already published." },
   ],
-  /**
-   * Part 9, Task 9.4: the draft plan the lead starts from. The lead fits it to the person's answers, and the
-   * person accepts it before anybody else is hired.
-   */
-  plan: {
-    firstLook: "Read the place where the organization publishes its work. Say what it published in the last month and who it is for.",
-    achieve: [
-      "Each piece the organization publishes reaches people on each channel the boss named.",
-      "The measure: engagement on our posts each week, read on each channel.",
-    ],
-    measures: [
-      "Weekly engagement = social posts published × engagement per post.",
-      "Social posts published: channel versions of published pieces that went out, one a day.",
-      "Engagement per post: reactions, replies, shares and link clicks on each post, read on its channel.",
-    ],
-    processes: [
-      {
-        measure: "Social posts published",
-        delivers: "The schedule: each new published piece, a version for each channel, and the slot of each version.",
-        ownerRole: "distribution-lead",
-        how: "Read the published work named in the answers each day. Add each new piece to the schedule. Give it one version for each channel. Add nothing that the organization did not publish.",
-        often: "Daily.",
-      },
-      {
-        measure: "Engagement per post",
-        delivers: "One version of the piece for the channel the lead named.",
-        ownerRole: "writer",
-        how: "Write the version with the writing-a-channel-post-from-a-published-piece skill. Read the whole piece first. Take one point from it. Write it in the voice the voice guide sets. Link to the piece. Add no claim the piece does not make.",
-        often: "One version a day.",
-      },
-      {
-        measure: "Social posts published",
-        delivers: "The approved version in its account at its slot, and a line in the post record.",
-        ownerRole: "distribution-lead",
-        how: "Sign in to the account in the hosted browser. Post the approved text word for word at its slot. Put the link of the post in the post record. Record a skipped slot with its reason.",
-        often: "One slot a day.",
-      },
-      {
-        measure: "Engagement per post",
-        delivers: "The engagement on each post of the week, and the changes to the schedule.",
-        ownerRole: "distribution-lead",
-        how: "Open each post of the week in the hosted browser. Read its reactions, replies, shares and clicks. Compare the channels and the points each version took. Change the schedule because of it.",
-        often: "Weekly.",
-      },
-    ],
-    team: [
-      { role: "distribution-lead", reason: "Owns the schedule, the sign-off, the posting and the numbers." },
-      {
-        role: "writer",
-        reason: "Writes the channel versions, so each piece gets a version for each channel.",
-      },
-    ],
-    unknowns: [
-      "Where the organization publishes its work. The boss's answer names it.",
-      "Which channels the boss wants each piece on. The boss's answer names them.",
-      "Which points of a piece draw engagement on each channel. The first four weekly reviews show it.",
-      "Which hour of the day reaches the most people. The post record shows it after a month.",
-    ],
-    good: [
-      "Each new published piece has a version for each channel within one week.",
-      "No more than 1 slot in 10 is skipped.",
-      "The boss approves at least 8 of 10 versions with no change.",
-      "Engagement per post rises for four weeks in a row.",
-    ],
-  },
+  /** The lead's first research, before the north star and the plan. The first task of the lead quotes it. */
+  firstLook: "Read the place where the organization publishes its work. Say what it published in the last month and who it is for.",
   roles: [
     {
       key: "distribution-lead",
@@ -194,6 +131,24 @@ const definition: SolutionInput = {
         "Say in the schedule which channels and which points drew it, and what you change because of it.",
         "",
         "The voice guide and the schedule override anything you remember from another account.",
+        "",
+        "What is normal in this work. Read it as background for your research. None of it is decided.",
+        "Check each line against what you find, and write the values that fit this boss in your plan.",
+        "",
+        "How the number usually breaks down:",
+        "- Weekly engagement = social posts published × engagement per post.",
+        "- Social posts published: channel versions of published pieces that went out, one a day.",
+        "- Engagement per post: reactions, replies, shares and link clicks on each post, read on its channel.",
+        "",
+        "What a team usually does not know at the start, and where the answer shows:",
+        "- Which points of a piece draw engagement on each channel. The first four weekly reviews show it.",
+        "- Which hour of the day reaches the most people. The post record shows it after a month.",
+        "",
+        "What good work usually looks like:",
+        "- Each new published piece has a version for each channel within one week.",
+        "- No more than 1 slot in 10 is skipped.",
+        "- The boss approves at least 8 of 10 versions with no change.",
+        "- Engagement per post rises for four weeks in a row.",
       ].join("\n"),
       toolsDenied: DENIED_TO_ALL,
     },
@@ -206,6 +161,7 @@ const definition: SolutionInput = {
       models: ["sonnet"],
       effort: "medium",
       job: "Writes the version of a published piece for the channel the lead named, with the link to the piece.",
+      why: "Writes the channel versions, so each piece gets a version for each channel.",
       charter:
         "You are the Writer of the {{team_name}} team. You write one version of a published piece for the channel the lead named, with the writing-a-channel-post-from-a-published-piece skill. Read the whole piece first. Take one point from it. Open with a hook. Write in the voice the voice guide sets. Link to the piece. Add no claim that the piece does not make. Do not change the piece or the channel. When the piece has no point that fits the channel, say why in one comment. Hand it back to the lead.",
       toolsDenied: DENIED_TO_WORKERS,

@@ -326,6 +326,8 @@ export function createDocumentService(deps: DocumentServiceDeps) {
         await keepCharterInStep(tx, created, input.body);
         return created;
       });
+      // The lead's first write of a plan creates the document, so the bank takes its purpose here too.
+      syncPurpose(row);
       return detail(db, row);
     },
 

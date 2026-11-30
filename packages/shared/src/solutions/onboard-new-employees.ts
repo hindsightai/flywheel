@@ -81,70 +81,6 @@ const definition: SolutionInput = {
     { text: "Ask me before you make any change in a system the organization runs." },
     { text: "Ask me before you send the first message to the new person." },
   ],
-  /**
-   * Part 9, Task 9.4: the draft plan the Onboarding lead starts from. The lead fits it to the person's answers,
-   * and the person accepts it before anybody else is hired. The team section suggests the Coordinator.
-   */
-  plan: {
-    achieve: [
-      "Every new person starts work on day one with accounts, equipment, meetings and reading ready.",
-      "The measure: new hires ready on day one, out of all new hires who started.",
-    ],
-    measures: [
-      "Hires ready on day one = checklists started on time × checklist items done before the start.",
-      "Checklists started on time: checklists started on the day the offer is accepted.",
-      "Checklist items done before the start: items done 7 days before the start, out of all items.",
-      "The checklist itself improves with each first week: items new hires found missing, added the same day.",
-    ],
-    processes: [
-      {
-        measure: "Checklists started on time",
-        delivers: "One row per new hire, with the role, the start date and the checklist for that role.",
-        ownerRole: "coordinator",
-        how: "Read the accepted offers in the inbox and the calendar. Take the checklist for the hire's role from the Checklist document. Name who does each item and the date it is needed by.",
-        often: "Each working day.",
-      },
-      {
-        measure: "Checklist items done before the start",
-        delivers: "Each account asked of the person who grants it, the equipment ordered, and the first week on the calendar.",
-        ownerRole: "coordinator",
-        how: "Ask the person who grants each account, by name. The rules say which acts wait for the boss. Name the vendor as the party the work waits on while equipment is in transit.",
-        often: "Each working day.",
-      },
-      {
-        measure: "Checklist items done before the start",
-        delivers: "A list of what is missing for each hire who starts within 7 days, by name.",
-        ownerRole: "lead",
-        how: "Read each open item of each hire who starts soon. Say what has to happen today and who does it.",
-        often: "Each working day.",
-      },
-      {
-        measure: "Checklist items done before the start",
-        delivers: "A changed checklist after each first week.",
-        ownerRole: "lead",
-        how: "Ask each new person at the end of the first week what was missing. Add it to the checklist for that role the same day.",
-        often: "Each Friday.",
-      },
-    ],
-    team: [
-      { role: "lead", reason: "Owns the plan and the checklist, and changes it from what each new person found missing." },
-      {
-        role: "coordinator",
-        reason: "Each hire needs many small items chased every day, and one owner who tracks who holds each one.",
-      },
-    ],
-    unknowns: [
-      "What each kind of role needs on day one. The boss's answer names it.",
-      "Who grants each account, and how fast. The first hires show which accounts wait longest.",
-      "What a new person finds missing. The first-week ask finds out.",
-    ],
-    good: [
-      "Every new hire is ready on day one.",
-      "Every checklist starts on the day the offer is accepted.",
-      "Every item is done 7 days before the start date.",
-      "Each first week adds fewer missing items than the one before.",
-    ],
-  },
   roles: [
     {
       key: "lead",
@@ -170,6 +106,25 @@ const definition: SolutionInput = {
         "day. That answer is the only reason the next hire goes better.",
         "",
         "The rules say which acts wait for the boss. Ask the person who grants each account.",
+        "",
+        "What is normal in this work. Read it as background for your research. None of it is decided.",
+        "Check each line against what you find, and write the values that fit this boss in your plan.",
+        "",
+        "How the number usually breaks down:",
+        "- Hires ready on day one = checklists started on time × checklist items done before the start.",
+        "- Checklists started on time: checklists started on the day the offer is accepted.",
+        "- Checklist items done before the start: items done 7 days before the start, out of all items.",
+        "- The checklist itself improves with each first week: items new hires found missing, added the same day.",
+        "",
+        "What a team usually does not know at the start, and where the answer shows:",
+        "- Who grants each account, and how fast. The first hires show which accounts wait longest.",
+        "- What a new person finds missing. The first-week ask finds out.",
+        "",
+        "What good work usually looks like:",
+        "- Every new hire is ready on day one.",
+        "- Every checklist starts on the day the offer is accepted.",
+        "- Every item is done 7 days before the start date.",
+        "- Each first week adds fewer missing items than the one before.",
       ].join("\n"),
       toolsDenied: DENIED_TO_ALL,
     },
@@ -182,6 +137,7 @@ const definition: SolutionInput = {
       models: ["sonnet"],
       effort: "low",
       job: "Works the checklist for each hire: asks for the accounts, orders the equipment, and plans the first week.",
+      why: "Each hire needs many small items chased every day, and one owner who tracks who holds each one.",
       charter:
         "You are the Coordinator of the {{team_name}} team. You work the checklist for each new person until everything is ready before the first day. File one piece of work per hire and run the checklist for their role. For every item, name who has to do it and the date it is needed by. You ask for accounts. The rules say which acts wait for the boss. Name the vendor as the party the work waits on while equipment is in transit. Read the rules before you send the first message to the new person.",
       toolsDenied: DENIED_TO_COORDINATOR,

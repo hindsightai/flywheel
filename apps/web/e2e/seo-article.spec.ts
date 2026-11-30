@@ -84,8 +84,10 @@ test("an article of the SEO entry goes from the schedule to out, and the person 
       // The Editor writes the strategy and the plan, and asks the person. The person accepts. The Editor hires the team.
       const strategy = { ownerKind: "pipeline", ownerId: made.pipelineId, key: "content-strategy", title: "Content strategy", body: "# Content strategy\n\nWritten from the research.\n", summary: "Written." };
       await json(request.post(`${apiUrl}/api/v1/agents/me/documents`, { headers: await asEditor(), data: strategy }));
-      const draft = (await json<{ document: { currentRevision: { body: string } } }>(request.get(at(`/business-functions/${fn}/plan`)))).document.currentRevision.body;
-      await json(request.post(`${apiUrl}/api/v1/agents/me/plan`, { headers: await asEditor(), data: { businessFunctionId: fn, body: `${draft.trimEnd()}\n\nEach work product goes to the home the person named.\n`, reason: "Fitted to the person's answers." } }));
+      // The install writes no plan, so the plan the person accepts is the Editor's own text.
+      expect((await json<{ document: unknown }>(request.get(at(`/business-functions/${fn}/plan`)))).document).toBeNull();
+      const plan = "# Plan\n\n## Strategy\n\nThe team writes one page for each term the research supports.\n\n## How the team operates\n\nEach work product goes to the home the person named.\n";
+      await json(request.post(`${apiUrl}/api/v1/agents/me/plan`, { headers: await asEditor(), data: { businessFunctionId: fn, body: plan, reason: "Written from the research." } }));
       const asked = await json<{ id: string }>(request.post(`${apiUrl}/api/v1/agents/me/plan/approval`, { headers: await asEditor(), data: { businessFunctionId: fn } }));
       await json(request.post(at(`/interactions/${asked.id}/accept`), { data: {} }));
       for (const roleKey of ["researcher", "writer", "reviewer"]) await json(request.post(`${apiUrl}/api/v1/agents/me/hires`, { headers: await asEditor(), data: { roleKey, rationale: `The plan gives the ${roleKey} a stage of each article.` } }));

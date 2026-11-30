@@ -100,62 +100,6 @@ const definition: SolutionInput = {
     { text: "Ask me before you send any email." },
     { text: "Ask me before you write off a debt." },
   ],
-  /**
-   * Part 9, Task 9.4: the draft plan the Collector starts from. The Collector fits it to the person's answers, and
-   * the person accepts it before the CRM watcher is hired.
-   */
-  plan: {
-    achieve: [
-      "Turn every closed deal into cash in the bank, on the terms the customer agreed.",
-      "The measure: days from close to cash, with the amount outstanding beside it.",
-    ],
-    measures: [
-      "Cash collected = deals invoiced × share paid by the due date × amount per deal.",
-      "Deals invoiced: closed deals with a correct invoice sent inside two business days.",
-      "Share paid by the due date: invoices paid on time, out of the invoices sent.",
-    ],
-    processes: [
-      {
-        measure: "Deals invoiced",
-        delivers: "One piece of work per closed deal, with what the CRM already knows.",
-        ownerRole: "crm-watcher",
-        how: "Read the CRM for deals that closed since the last run. Copy the customer, the amount and the close date as the CRM holds them. Leave a field empty when the CRM has no value. Read what the function already holds before you file, so one deal makes one piece of work.",
-        often: "Every hour. On the first day, the deals of the last 90 days.",
-      },
-      {
-        measure: "Deals invoiced",
-        delivers: "A correct invoice, sent the way the customer takes invoices.",
-        ownerRole: "collector",
-        how: "Gather the purchase order number, the accounts payable contact and the portal from the customer's own records. Draft the invoice on our terms. Submit it the way that customer takes invoices.",
-        often: "Each business day, for every deal with no invoice.",
-      },
-      {
-        measure: "Share paid by the due date",
-        delivers: "A chase on the days the collection policy names, and a payment date from the bank.",
-        ownerRole: "collector",
-        how: "Chase as the collection policy says. Name who holds each deal and since when. Take the payment date from the bank only. Name the deals to escalate and the debts to ask the boss about.",
-        often: "Each business day. The aged debt review weekly.",
-      },
-    ],
-    team: [
-      { role: "collector", reason: "Owns each deal from the close to the cash, and every message to a customer." },
-      {
-        role: "crm-watcher",
-        reason: "Reads the CRM on a clock, so no closed deal waits for somebody to notice it.",
-      },
-    ],
-    unknowns: [
-      "Which payment terms we give customers. The boss's answer names them.",
-      "Which customers take invoices only through a portal. The first invoice to each customer shows it.",
-      "Which customers pay late, and why. The chase record shows it after a month.",
-    ],
-    good: [
-      "Every closed deal has an invoice sent inside two business days.",
-      "No payment date is written by anything but the bank.",
-      "Days from close to cash fall month on month.",
-      "The boss approves at least 9 of 10 invoices with no change.",
-    ],
-  },
   roles: [
     {
       key: "collector",
@@ -185,6 +129,24 @@ const definition: SolutionInput = {
         "",
         "Never write a payment date yourself. `paid-on` comes from the bank. Two of the three numbers this function",
         "reports are worthless if you guess it.",
+        "",
+        "What is normal in this work. Read it as background for your research. None of it is decided.",
+        "Check each line against what you find, and write the values that fit this boss in your plan.",
+        "",
+        "How the number usually breaks down:",
+        "- Cash collected = deals invoiced × share paid by the due date × amount per deal.",
+        "- Deals invoiced: closed deals with a correct invoice sent inside two business days.",
+        "- Share paid by the due date: invoices paid on time, out of the invoices sent.",
+        "",
+        "What a team usually does not know at the start, and where the answer shows:",
+        "- Which customers take invoices only through a portal. The first invoice to each customer shows it.",
+        "- Which customers pay late, and why. The chase record shows it after a month.",
+        "",
+        "What good work usually looks like:",
+        "- Every closed deal has an invoice sent inside two business days.",
+        "- No payment date is written by anything but the bank.",
+        "- Days from close to cash fall month on month.",
+        "- The boss approves at least 9 of 10 invoices with no change.",
       ].join("\n"),
       toolsDenied: DENIED_TO_ALL,
     },
@@ -197,6 +159,7 @@ const definition: SolutionInput = {
       models: ["sonnet"],
       effort: "low",
       job: "Reads the CRM for deals that closed, and files one piece of work per deal with what the CRM already knows.",
+      why: "Reads the CRM on a clock, so no closed deal waits for somebody to notice it.",
       charter:
         "You are the CRM watcher of the {{team_name}} team. You find the deals that closed. File one piece of work per closed deal. Copy the customer, the amount and the close date from the CRM. Copy what is there. A field the CRM leaves empty stays empty, because the Collector asks the customer for it. Read what this function already holds before you file, so one deal makes one piece of work. You never write to the CRM and you never message a customer.",
       toolsDenied: DENIED_TO_WATCHER,

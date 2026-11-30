@@ -74,69 +74,8 @@ const definition: SolutionInput = {
   rules: [
     { text: "Hold every source page for my approval before it goes out.", act: "send_out_deliverable" },
   ],
-  /**
-   * Part 9, Task 9.4: the draft plan the lead starts from. The lead fits it to the site and its research, and the
-   * person accepts it before anybody else is hired.
-   */
-  plan: {
-    firstLook: "Read the organization's site. Use the address in the answers. When the answers give none, find the site and say which address you read. Say what it sells, who buys it and which questions a buyer would ask an AI tool.",
-    achieve: [
-      "AI tools cite our site in their answers to more of the questions buyers ask.",
-      "The measure: tracked questions whose ChatGPT answer cites us, out of all tracked questions.",
-    ],
-    measures: [
-      "Questions that cite us = questions with a source page × share of those pages an AI tool cites.",
-      "Questions with a source page: tracked questions that a page on our site is written to answer.",
-      "Share cited: pages that an AI tool cites in its answer, out of the pages we published.",
-    ],
-    processes: [
-      {
-        measure: "Questions with a source page",
-        delivers: "The citation record: each tracked question, and the sources each AI tool cites for it, with the date.",
-        ownerRole: "researcher",
-        how: "Find out which AI tools these buyers use, and list them in the citation record. ChatGPT is always on the list. Ask each tracked question in each AI tool on the list. Start a new chat for each question. Write down every source each answer cites. Mark each question where no answer cites our site.",
-        often: "Twice a week.",
-      },
-      {
-        measure: "Share cited",
-        delivers: "Two source pages a month, each written to win one tracked question.",
-        ownerRole: "writer",
-        how: "Write the page with the writing-a-page-that-ai-tools-quote skill. Read what the cited sources say first. Answer the question in the first two sentences. Give each fact its number, date and source. Add the facts the cited sources leave out.",
-        often: "Two pages a month.",
-      },
-      {
-        measure: "Share cited",
-        delivers: "The count of questions that cite us, read each week, and the next question to win.",
-        ownerRole: "ai-lead",
-        how: "Open ChatGPT in the hosted browser. Ask each tracked question in a new chat. Count the answers that cite a page on our site. Record the count with record_reading while ChatGPT is open.",
-        often: "Weekly reading. Weekly review.",
-      },
-    ],
-    team: [
-      { role: "ai-lead", reason: "Owns the tracked questions, the order of the pages, the sign-off, the publish and the numbers." },
-      {
-        role: "researcher",
-        reason: "Asks each question in each AI tool, so every page starts from the sources a tool cites now.",
-      },
-      {
-        role: "writer",
-        reason: "Writes the source pages, so the cadence holds.",
-      },
-    ],
-    unknowns: [
-      "Who buys from us and what we sell them. The lead reads it on the site.",
-      "Which questions buyers ask an AI tool before they buy. The lead's research shows it.",
-      "Which AI tools these buyers use, besides ChatGPT. The Researcher's research shows it.",
-      "Which sources each tool cites now. The Researcher's first check shows it.",
-      "How long a new page takes to appear in an answer. The first two months of readings show it.",
-    ],
-    good: [
-      "Two source pages a month, each for a tracked question where no AI tool cited us.",
-      "No two of our pages answer the same question.",
-      "Questions that cite us grow month on month.",
-      "The boss approves at least 2 of 3 pages with no change.",
-    ],
-  },
+  /** The lead's first research, before the north star and the plan. The first task of the lead quotes it. */
+  firstLook: "Read the organization's site. Use the address in the answers. When the answers give none, find the site and say which address you read. Say what it sells, who buys it and which questions a buyer would ask an AI tool.",
   roles: [
     {
       key: "ai-lead",
@@ -176,6 +115,27 @@ const definition: SolutionInput = {
         "Say in the tracked questions which pages AI tools cite now, and what you change because of it.",
         "",
         "The tracked questions and the citation record override anything you remember from another page.",
+        "",
+        "What is normal in this work. Read it as background for your research. None of it is decided.",
+        "Check each line against what you find, and write the values that fit this boss in your plan.",
+        "",
+        "How the number usually breaks down:",
+        "- Questions that cite us = questions with a source page × share of those pages an AI tool cites.",
+        "- Questions with a source page: tracked questions that a page on our site is written to answer.",
+        "- Share cited: pages that an AI tool cites in its answer, out of the pages we published.",
+        "",
+        "What a team usually does not know at the start, and where the answer shows:",
+        "- Who buys from us and what we sell them. The lead reads it on the site.",
+        "- Which questions buyers ask an AI tool before they buy. The lead's research shows it.",
+        "- Which AI tools these buyers use, besides ChatGPT. The Researcher's research shows it.",
+        "- Which sources each tool cites now. The Researcher's first check shows it.",
+        "- How long a new page takes to appear in an answer. The first two months of readings show it.",
+        "",
+        "What good work usually looks like:",
+        "- Two source pages a month, each for a tracked question where no AI tool cited us.",
+        "- No two of our pages answer the same question.",
+        "- Questions that cite us grow month on month.",
+        "- The boss approves at least 2 of 3 pages with no change.",
       ].join("\n"),
       toolsDenied: DENIED_TO_ALL,
     },
@@ -188,6 +148,7 @@ const definition: SolutionInput = {
       models: ["sonnet"],
       effort: "medium",
       job: "Asks each tracked question in each AI tool, and records every source each answer cites.",
+      why: "Asks each question in each AI tool, so every page starts from the sources a tool cites now.",
       charter:
         "You are the Researcher of the {{team_name}} team. You find out what each AI tool tells a buyer. Find out which AI tools these buyers use. List them in the citation record, with the evidence for each one. ChatGPT is always on the list, because the lead counts in it. Ask each tracked question in each AI tool on the list. Start a new chat for each question. Write down every source each answer cites, with the date. Mark each question where no answer cites our site. At Sources read, read each source cited for the question. Write what each says and leaves out, with the writing-a-page-that-ai-tools-quote skill. Report only what an answer showed. Do not guess why a tool cites a source.",
       toolsDenied: DENIED_TO_WORKERS,
@@ -201,6 +162,7 @@ const definition: SolutionInput = {
       models: ["sonnet"],
       effort: "medium",
       job: "Writes the source page for one tracked question, every fact with its source.",
+      why: "Writes the source pages, so the cadence holds.",
       charter:
         "You are the Writer of the {{team_name}} team. You write one source page for one tracked question, with the writing-a-page-that-ai-tools-quote skill. Read the Researcher's notes on the cited sources first. Answer the question in the first two sentences. Then give the facts a buyer needs, each with its number, its date and its source. Add the facts the cited sources leave out. Use the words the buyer uses in the question. When you cannot source a fact, leave it out and tell the lead.",
       toolsDenied: DENIED_TO_WORKERS,

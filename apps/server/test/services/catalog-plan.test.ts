@@ -1,6 +1,6 @@
 import { and, eq } from "drizzle-orm";
 import { agents, deliverableTypes, measures, pipelineStages, routines, tasks } from "@hindsight-os/db";
-import { WATCH_COMPETITORS, draftPlanOf, findSolution, type SolutionInstantiated } from "@hindsight-os/shared";
+import { WATCH_COMPETITORS, findSolution, type SolutionInstantiated } from "@hindsight-os/shared";
 import { createCompany } from "../support/fixtures";
 import { createTestContext, type TestContext } from "../support/harness";
 import { leadOfInstall } from "../support/open-the-plan";
@@ -65,15 +65,16 @@ describe("the install of a catalog entry", () => {
     expect(rows.map((row) => [row.title, row.assigneeKind])).toEqual([["Write the plan", "agent"]]);
   });
 
-  it("writes the draft plan as revision 1, with the suggested team and each role's key", async () => {
+  it("writes no plan, and lists each role the lead can hire on the lead's first task", async () => {
     const made = await install();
     const plan = await (await ctx.request("GET", `/api/v1/companies/${companyId}/business-functions/${made.businessFunctionId}/plan`)).json();
-    const body = plan.document.currentRevision.body as string;
-    expect(body).toBe(draftPlanOf(WATCH_COMPETITORS, { team_name: "Battlecards", function_name: "Battlecards" }));
-    expect(body).toContain("- **Watcher** (`watcher`).");
-    expect(body).toContain("Suggested charter: You are the Watcher of the Battlecards team.");
-    expect(body).toContain("Documentation, changelogs and source code outrank home, pricing and blog pages.");
+    expect(plan.document).toBeNull();
     expect(plan.acceptedAt).toBeNull();
+    const [planTask] = await ctx.db.select().from(tasks).where(eq(tasks.businessFunctionId, made.businessFunctionId));
+    expect(planTask!.description).toContain("- Roles you can hire with roleKey:");
+    expect(planTask!.description).toContain("  - watcher: Watcher. Checks each competitor against its documentation and source, and files one piece of work per change worth a rewrite. Research is its own job. Each card starts from a check of the sources, not from memory.");
+    expect(planTask!.description).toContain("  - writer: Writer. ");
+    expect(planTask!.description).not.toContain("analyst: Analyst.");
   });
 });
 
@@ -136,10 +137,8 @@ describe("accepting the plan of a catalog team opens the work", () => {
     expect(held).toMatchObject({ outcome: "skipped", detail: ROUTINE_WAITS_FOR_PLAN("Battlecards") });
     expect((await teamOf(made)).map((agent) => agent.name)).toEqual(["Analyst"]);
 
-    // The lead fits the draft to the answers, and the person accepts it.
-    const draft = await lead.fitted();
-    const plan = draft.replace("Which competitors buyers compare us with. The Analyst's research finds them.", "Which of Mem0, Zep and Letta buyers compare us with most often.");
-    expect((await lead.writePlan(plan, "The site research found three competitors.")).status).toBe(200);
+    // The lead writes the plan from its research, and the person accepts it.
+    expect((await lead.writePlan(await lead.fitted(), "The site research found three competitors.")).status).toBe(200);
     const request = await (await lead.requestApproval()).json();
     await ctx.services.interactions.accept(companyId, request.id, {}, by());
 
@@ -213,18 +212,18 @@ describe("accepting the plan of a catalog team opens the work", () => {
     expect(await configOf(((await res.json()) as { agent: { id: string } }).agent.id)).not.toHaveProperty("webAccess");
   });
 
-  it("refuses a role key the plan does not suggest, and the lead's own", async () => {
+  it("refuses a role key the entry does not have, and the lead's own", async () => {
     const made = await install();
     const lead = await leadOfInstall(ctx, companyId, made, ANSWER);
     await lead.writePlan(await lead.fitted());
     await ctx.services.interactions.accept(companyId, (await (await lead.requestApproval()).json()).id, {}, by());
     const unknown = await lead.hire({ roleKey: "verifier" });
     expect(unknown.status).toBe(400);
-    expect((await unknown.json()).error.message).toBe("No role called verifier in your team's plan. The plan suggests: watcher, writer.");
+    expect((await unknown.json()).error.message).toBe("No role called verifier in your team's catalog entry. Its roles: watcher, writer.");
     const itself = await lead.hire({ roleKey: "analyst" });
     expect(itself.status).toBe(400);
-    expect((await itself.json()).error.message).toBe("The lead is already hired. Give the roleKey of another role in the plan.");
-    // A role the plan does not name is hired with no key, and a charter the lead writes.
+    expect((await itself.json()).error.message).toBe("The lead is already hired. Give the roleKey of another role.");
+    // A role the entry does not have is hired with no key, and a charter the lead writes.
     const verifier = await lead.hire({ role: "researcher", name: "Claim checker", rationale: "The one who found a claim should not check it.", charter: "# Claim checker\n\nOpen each cited page again." });
     expect(verifier.status).toBe(201);
   });

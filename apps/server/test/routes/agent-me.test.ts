@@ -1,10 +1,12 @@
 import { eq } from "drizzle-orm";
-import { PLAN_HEADINGS } from "@hindsight-os/shared";
 import { generateAgentKey } from "../../src/auth/agent-keys";
 import { agentApiKeys, agents, tasks, teams } from "@hindsight-os/db";
 import { asAgent, boundAgent, createBusinessFunction, createCompany, createTask, createTeam, hireAgent, startRun, wakesFor } from "../support/fixtures";
 import { createTestContext, type TestContext } from "../support/harness";
-import { confirmNorthStar } from "../support/open-the-plan";
+import { confirmNorthStar, seedPlan } from "../support/open-the-plan";
+
+/** Seven headings for a plan in these tests. The server checks no heading. */
+const HEADINGS = ["What we are trying to achieve", "The measures that multiply into it", "The process for each measure", "The team", "What we do not know yet", "What good looks like", "Where the work is delivered"];
 
 let ctx: TestContext;
 let companyId: string;
@@ -247,7 +249,7 @@ describe("the agent inbox", () => {
  * Every change of the plan is a revision with its reason. A person may still save the plan with no reason.
  */
 describe("an agent changes the plan with a reason", () => {
-  const PLAN = ["# Plan", "", ...PLAN_HEADINGS.flatMap((heading) => [`## ${heading}`, "", "Post twice a day.", ""])].join("\n");
+  const PLAN = ["# Plan", "", ...HEADINGS.flatMap((heading) => [`## ${heading}`, "", "Post twice a day.", ""])].join("\n");
   /** The function's team lead, with a key and a run, and an agent that is not the lead. */
   async function theFunction() {
     const made = await ctx.services.solutions.instantiate(companyId, "run-a-youtube-channel", { name: "Example channel", variables: {}, harness: { kind: "fake", model: null } }, { kind: "user", id: ctx.operator.id });
@@ -278,6 +280,7 @@ describe("an agent changes the plan with a reason", () => {
 
   it("takes the lead's change of the plan with a summary, as a new revision", async () => {
     const { made, write } = await theFunction();
+    await seedPlan(ctx, companyId, made.pipelineId);
     const res = await write({ summary: "Two posts a day doubled the views last week." });
     expect(res.status).toBe(200);
     const doc = await res.json();
@@ -307,8 +310,7 @@ describe("an agent changes the plan with a reason", () => {
 
   it("lets the boss save the plan with no summary", async () => {
     const { made } = await theFunction();
-    const docs = await ctx.services.documents.list(companyId, "pipeline", made.pipelineId);
-    const plan = docs.find((doc) => doc.key === "plan")!;
+    const plan = await seedPlan(ctx, companyId, made.pipelineId);
     const res = await ctx.request("PUT", `/api/v1/companies/${companyId}/documents/${plan.id}`, { body: "# Plan\n\nMy words." });
     expect(res.status, await res.clone().text()).toBeLessThan(300);
     const detail = await ctx.services.documents.get(companyId, plan.id);

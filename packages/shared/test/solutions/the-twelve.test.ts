@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ANY_WORK_CATEGORY, PLAN_HEADINGS, PRESETS, SOLUTION_CATEGORIES, SolutionCategory, defaultTeamName, ROLE_CHARTER_MAX_CHARS, Solution, draftPlanOf, traitsOfPreset, installHiresOf, startingPlan, suggestedTeamOf, suggestedTeamSize, type PresetName } from "../../src/api/solutions";
+import { ANY_WORK_CATEGORY, PRESETS, SOLUTION_CATEGORIES, SolutionCategory, defaultTeamName, ROLE_CHARTER_MAX_CHARS, Solution, traitsOfPreset, installHiresOf, teamRolesOf, teamSizeOf, type PresetName } from "../../src/api/solutions";
 import { slugify } from "../../src/domain/slug";
 import { FEATURED_SOLUTION_KEYS, SOLUTIONS, START_FROM_NOTHING, findSolution, solutionSummaries } from "../../src/solutions/index";
 import { connectionWorkTitle } from "../../src/solutions/connection-work";
@@ -178,7 +178,7 @@ describe("the twelve solutions", () => {
       expect(agents, solution.key).toBeLessThanOrEqual(5);
       expect(solution.roles.filter((role) => role.lead), solution.key).toHaveLength(1);
       // Task 9.4: the catalog's team size is the team the draft plan suggests. The install hires only the lead.
-      expect(suggestedTeamSize(solution), solution.key).toBe(agents);
+      expect(teamSizeOf(solution), solution.key).toBe(agents);
       expect(installHiresOf(solution, {}).map((hire) => hire.role.key), solution.key).toEqual([solution.roles.find((role) => role.lead)!.key]);
       // One model per instance, which the schema also refuses: a role of two names two models.
       for (const role of solution.roles) expect(role.models.length, `${solution.key}/${role.key}`).toBe(role.count);
@@ -298,14 +298,13 @@ describe("the twelve solutions", () => {
 
   /**
    * Run seven, fault N5 and the card quality read: the Watcher read home, pricing and customer pages, searched for
-   * customer stories the person forbids, and read no documentation. Its suggested charter and its process in the
-   * draft plan start from the person's limits and rank documentation and source above marketing pages.
+   * customer stories the person forbids, and read no documentation. Its charter starts from the person's limits and
+   * ranks documentation and source above marketing pages.
    */
   it("watch-competitors sends the Watcher to the boss's limits first, then to both products' documentation", () => {
     const entry = findSolution("watch-competitors")!;
     const watcher = charterOfRole(entry, "watcher");
-    const process = entry.plan!.processes.find((candidate) => candidate.ownerRole === "watcher")!.how;
-    for (const text of [watcher, process]) {
+    for (const text of [watcher]) {
       expect(text).not.toMatch(/customers and announcements|customer pages/);
       expect(text).toMatch(/a seller may claim/);
       expect(text).toMatch(/[Dd]ocumentation, changelog/);
@@ -355,8 +354,6 @@ describe("the twelve solutions", () => {
       expect(asks.length, solution.key).toBeGreaterThan(0);
       expect(asks.length, solution.key).toBeLessThanOrEqual(3);
       expect(connections.length + solution.deliveries.length, solution.key).toBeGreaterThan(0);
-      // Task 9.4: the processes of the plan hold the first work. The lead files it after the person accepts.
-      expect(solution.plan!.processes.length, solution.key).toBeGreaterThan(0);
     }
   });
 
@@ -413,7 +410,7 @@ describe("the twelve solutions", () => {
         for (const match of text.matchAll(/\{\{([a-z][a-z0-9_]*)\}\}/g)) used.add(match[1]!);
       };
       for (const role of solution.roles) [role.name, role.title, role.job, role.charter].forEach(scan);
-      scan(draftPlanOf(solution));
+      if (solution.firstLook) scan(solution.firstLook);
       for (const routine of solution.routines) [routine.name, routine.instruction].forEach(scan);
       for (const document of solution.documents) [document.title, document.template].forEach(scan);
       for (const ask of solution.startingWork.asks) [ask.title, ask.detail].forEach(scan);
@@ -475,53 +472,47 @@ describe("the results review", () => {
   });
 });
 
-describe("the draft plan each entry declares", () => {
+describe("what each entry gives its lead in place of a plan", () => {
   const BANNED = /\b(objectives?|key results?|assumptions?|org proposals?|workstreams?|chief of staff|compan(y|ies))\b/i;
   const CATALOG = Object.keys(SOLUTIONS).filter((key) => key !== START_FROM_NOTHING.key);
+  const leadCharter = (key: string) => SOLUTIONS[key]!.roles.find((role) => role.lead)!.charter;
 
-  // The lead writes the seventh section, where the work is delivered, from the organization's connections.
-  it.each(CATALOG)("%s fills the first six sections and leaves where the work is delivered to the lead", (key) => {
-    const text = draftPlanOf(SOLUTIONS[key]!);
-    expect(text.split("\n")[0]).toBe("# Plan");
-    expect(text.split("\n").filter((line) => /^#{1,2} /.test(line))).toEqual(["# Plan", ...PLAN_HEADINGS.map((heading) => `## ${heading}`)]);
-    const [, ...sections] = text.split(/^## .*$/m).map((section) => section.trim());
-    expect(sections.map((section) => section.length > 0)).toEqual([true, true, true, true, true, true, false]);
+  it.each(Object.keys(SOLUTIONS))("%s declares no plan text", (key) => {
+    expect(SOLUTIONS[key]).not.toHaveProperty("plan");
   });
 
-  it.each(CATALOG)("%s breaks its measure into measures that multiply, and gives each process its parts", (key) => {
-    const plan = SOLUTIONS[key]!.plan!;
-    expect(plan.measures.some((line) => line.includes("×")), key).toBe(true);
-    for (const process of plan.processes) for (const part of [process.measure, process.delivers, process.how, process.often]) expect(part.length, `${key}: ${process.measure}`).toBeGreaterThan(0);
+  /** What is normal in the work is knowledge for the lead's research. The lead's charter holds it, and says that none of it is decided. */
+  it.each(CATALOG)("%s tells its lead what is normal in the work, as background and with no decision", (key) => {
+    const charter = leadCharter(key);
+    expect(charter).toContain("What is normal in this work. Read it as background for your research. None of it is decided.");
+    const normal = charter.slice(charter.indexOf("What is normal in this work."));
+    for (const heading of ["How the number usually breaks down:", "What a team usually does not know at the start, and where the answer shows:", "What good work usually looks like:"]) expect(normal, heading).toContain(heading);
+    expect(normal.split("\n").some((line) => line.includes("×")), key).toBe(true);
+    expect(normal).not.toContain("—");
+    expect(normal).not.toMatch(BANNED);
+    expect(normal).not.toMatch(/boss's answer|in this plan/);
   });
 
-  /** The team section suggests every role once, the lead first, with a reason. Each role has a charter, and each role but the lead a short one. */
-  it.each(CATALOG)("%s suggests every role with a reason, and gives each role a charter", (key) => {
+  it("gives the lead of a team from nothing no such background", () => {
+    expect(leadCharter(START_FROM_NOTHING.key)).not.toContain("What is normal in this work.");
+  });
+
+  /** The lead's first task lists each role with its job and why the team needs it. Each role has a charter, and each role but the lead a short one. */
+  it.each(CATALOG)("%s lists the lead first, says why the team needs each other role, and gives each role a charter", (key) => {
     const solution = SOLUTIONS[key]!;
-    const team = suggestedTeamOf(solution);
-    expect(team.map((member) => member.role.key).sort()).toEqual(solution.roles.map((role) => role.key).sort());
-    expect(team[0]!.role.lead).toBe(true);
-    for (const member of team) {
-      expect(member.reason.length, `${key}/${member.role.key}`).toBeGreaterThan(0);
-      expect(member.role.charter.length, `${key}/${member.role.key}`).toBeGreaterThan(0);
-      if (!member.role.lead) expect(member.role.charter.length, `${key}/${member.role.key}`).toBeLessThanOrEqual(ROLE_CHARTER_MAX_CHARS);
+    const team = teamRolesOf(solution);
+    expect(team.map((role) => role.key)).toEqual([...solution.roles].sort((left, right) => Number(right.lead) - Number(left.lead)).map((role) => role.key));
+    expect(team[0]!.lead).toBe(true);
+    for (const role of team) {
+      expect(role.charter.length, `${key}/${role.key}`).toBeGreaterThan(0);
+      if (role.lead) continue;
+      expect(role.why.length, `${key}/${role.key}`).toBeGreaterThan(0);
+      expect(role.why, `${key}/${role.key}`).not.toMatch(BANNED);
+      expect(role.charter.length, `${key}/${role.key}`).toBeLessThanOrEqual(ROLE_CHARTER_MAX_CHARS);
     }
   });
 
-  it.each(Object.keys(SOLUTIONS))("%s writes short sentences, with no em dash and no word the product removed", (key) => {
-    const text = draftPlanOf(SOLUTIONS[key]!, { team_name: "Team" });
-    expect(text).not.toContain("—");
-    expect(text).not.toContain("{{");
-    expect(text).not.toMatch(BANNED);
-    const prose = text
-      .split("\n")
-      .filter((line) => line.length > 0 && !line.startsWith("#"))
-      .map((line) => line.replace(/^\s*- (\*\*[^*]+\*\*( \([^)]*\))?\.? ?|[A-Z][a-z ]+: )?/, ""));
-    for (const sentence of prose.flatMap((line) => line.split(/(?<=\.)\s+/))) {
-      expect(sentence.split(/\s+/).length, `${key}: ${sentence}`).toBeLessThan(20);
-    }
-  });
-
-  /** The install writes the plan as its own document. A declared document with the same key would collide. */
+  /** The plan is its own document. A declared document with the same key would collide. */
   it.each(Object.keys(SOLUTIONS))("%s declares no other document called plan or direction", (key) => {
     const keys = SOLUTIONS[key]!.documents.map((document) => document.key);
     expect(keys).not.toContain("plan");
@@ -611,13 +602,6 @@ describe("the entry that starts from nothing", () => {
     expect(entry().roles[0]).toMatchObject({ key: "lead", name: "Team lead", title: "Team lead", count: 1, lead: true, canHire: true });
     expect(entry().roles[0]!.toolsDenied).not.toContain("Agent");
     expect(solutionSummaries().find((summary) => summary.key === "start-from-nothing")).toMatchObject({ roleCount: 1, routineCount: 0, measures: [] });
-  });
-
-  it("starts with the seven headings of the plan and nothing under any of them", () => {
-    const draft = draftPlanOf(entry());
-    expect(draft).toBe(startingPlan());
-    const lines = draft.split("\n").filter((line) => line.trim() !== "");
-    expect(lines).toEqual(["# Plan", ...PLAN_HEADINGS.map((heading) => `## ${heading}`)]);
   });
 
   it("declares no rule, so the install writes the guardrails and the default hold on its deliverables", () => {
@@ -727,10 +711,6 @@ describe("the SEO entry", () => {
     const seo = findSolution("automate-seo-strategy")!;
     expect(seo.steps.map((step) => step.skill)).toEqual(["briefing-a-search-page", "outlining-a-search-page", "drafting-a-search-page", "reviewing-a-search-page", "publishing-a-search-page"]);
     for (const step of seo.steps) expect(seo.skills.find((skill) => skill.slug === step.skill)?.roles, step.key).toEqual([]);
-  });
-
-  it("the plan of the SEO entry has no process for the work of a stage", () => {
-    expect(findSolution("automate-seo-strategy")!.plan!.processes.map((process) => process.ownerRole)).toEqual(["editor", "researcher", "editor"]);
   });
 
   it("the routine of the term ranking says where the list goes", () => {
@@ -874,16 +854,16 @@ describe("the level of each slot", () => {
 
   /** Part 1, Task 8: the lead's first research before the plan. It reads what the person gave. */
   it("gives the SEO entry a first look at the site", () => {
-    expect(findSolution("automate-seo-strategy")!.plan?.firstLook).toBe("Read the organization's site. Use the address in the answers. When the answers give none, find the site and say which address you read. Say how many pages it has, who it is for and what it sells. If you can reach Search Console, read the clicks of the last four weeks, split into searches that name the brand and searches that do not. Name the pages that win clicks from searches that do not name the brand.");
-    expect(findSolution("start-from-nothing")!.plan?.firstLook).toBeUndefined();
+    expect(findSolution("automate-seo-strategy")!.firstLook).toBe("Read the organization's site. Use the address in the answers. When the answers give none, find the site and say which address you read. Say how many pages it has, who it is for and what it sells. If you can reach Search Console, read the clicks of the last four weeks, split into searches that name the brand and searches that do not. Name the pages that win clicks from searches that do not name the brand.");
+    expect(findSolution("start-from-nothing")!.firstLook).toBeNull();
   });
 
-  /** Teams that test: the SEO plan names the first test and says how to judge a rewrite. */
-  it("starts the SEO plan with a test of the kind of page", () => {
-    const plan = findSolution("automate-seo-strategy")!.plan!;
-    expect(plan.unknowns.some((line) => line.includes("start_experiment on page-kind"))).toBe(true);
-    expect(plan.good).toContain("A rewrite is judged against pages of the same kind left unchanged in the same weeks.");
-    expect(plan.good.join(" ")).not.toMatch(/before (and|a rewrite)|weeks before/i);
+  /** Teams that test: the Editor's charter names the usual first test and says how a rewrite is usually judged. */
+  it("tells the SEO lead about a test of the kind of page", () => {
+    const charter = findSolution("automate-seo-strategy")!.roles.find((role) => role.lead)!.charter;
+    expect(charter).toContain("start_experiment on page-kind");
+    expect(charter).toContain("- A rewrite is judged against pages of the same kind left unchanged in the same weeks.");
+    expect(charter).not.toMatch(/before (and|a rewrite)|weeks before/i);
   });
 
   /** The Editor writes the content strategy before the plan, in the sections of the content-strategy skill. */
@@ -895,7 +875,7 @@ describe("the level of each slot", () => {
     for (const heading of ["Current state", "Content pillars", "Priority topics", "Topic cluster map", "Internal linking", "Calendar", "Metrics", "Competitive threats", "Principles"]) {
       expect(strategy.template, heading).toContain(`## ${heading}`);
     }
-    expect(seo.plan!.strategy).toBe("content-strategy");
+    expect(seo.strategyDocument).toBe("content-strategy");
     expect(seo.produces.find((type) => type.key === "article")?.needsDocument).toBe("content-strategy");
     const steps = seo.steps.map((step) => step.key);
     expect(steps.slice(0, 2)).toEqual(["brief", "outline"]);
@@ -903,8 +883,7 @@ describe("the level of each slot", () => {
     const holders = (slug: string) => seo.skills.find((skill) => skill.slug === slug)?.roles;
     expect(holders("content-strategy")).toEqual(["editor", "researcher"]);
     expect(holders("writing-a-comparison-page")).toEqual(["editor", "writer", "reviewer"]);
-    expect(seo.plan!.processes[0]).toMatchObject({ delivers: expect.stringMatching(/^The content strategy/), ownerRole: "editor" });
-    expect(seo.plan!.good).toContain("No page that gets non-brand clicks changes without a fall in its numbers.");
+    expect(seo.roles.find((role) => role.lead)!.charter).toContain("- No page that gets non-brand clicks changes without a fall in its numbers.");
     expect(seo.rules).toContainEqual({ text: "Do not change a page that gets non-brand clicks unless its numbers fall for four weeks." });
     expect(JSON.stringify(seo)).not.toMatch(/page two/i);
   });

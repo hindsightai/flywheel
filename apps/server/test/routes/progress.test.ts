@@ -4,6 +4,7 @@ import type { FunctionProgress } from "@hindsight-os/shared";
 import { asAgent, createCompany, createTask, hireAgent, startRun } from "../support/fixtures";
 import { updateKpiTarget } from "../../src/repos/facts";
 import { createTestContext, type TestContext } from "../support/harness";
+import { seedPlan } from "../support/open-the-plan";
 
 /**
  * Task 4.4: "Is this team getting better?"
@@ -119,7 +120,7 @@ describe("GET .../business-functions/{id}/progress", () => {
   });
 
   it("lists the changes in the window, each with its time, kind, title, reason and author", async () => {
-    const plan = (await ctx.services.documents.list(companyId, "pipeline", pipelineId)).find((doc) => doc.key === "plan")!;
+    const plan = await seedPlan(ctx, companyId, pipelineId);
     await ctx.services.documents.revise(companyId, plan.id, { body: "# Plan\n\n## The process for each measure\n\nName a household name.", summary: "The Ford video got the most views." }, person());
     const rule = await ctx.services.rules.create(companyId, { businessFunctionId: functionId, text: "Ask me before a video goes out.", reason: "I want to see each one." }, person());
     await ctx.services.rules.drop(companyId, rule.id, person(), "The videos are good now.");

@@ -602,7 +602,7 @@ describe("result contract", () => {
     expect(prompt).toContain(`## Plan\n- You lead ${JSON.stringify(fn!.name)}. businessFunctionId ${made.businessFunctionId}.\n- Plan: not accepted.\n`);
     expect(prompt.indexOf("## Rules")).toBeLessThan(prompt.indexOf("## Plan\n"));
     expect(prompt.indexOf("## Your task")).toBeLessThan(prompt.indexOf("## Plan\n"));
-    expect(prompt).toContain("#### The measures that multiply into it");
+    expect(prompt).toContain("#### How the team operates");
     // The documents are the last section. A body can hold a heading inside its fence.
     const documents = prompt.slice(prompt.indexOf("\n## Documents\n"));
     expect(documents.startsWith("\n## Documents\n")).toBe(true);
@@ -638,7 +638,7 @@ describe("result contract", () => {
       const lines = sectionNamed(prompt, "## Your business function").split("\n").filter((line) => line.startsWith("- Document: "));
       expect(lines.some((line) => line.includes(`key "answers", documentId ${answers.id}, ${answersBody.length.toLocaleString("en-US")} characters`))).toBe(true);
       expect(lines.some((line) => line.includes('key "plan"'))).toBe(false);
-      expect(sectionNamed(prompt, "## Plan")).toContain("#### The measures that multiply into it");
+      expect(sectionNamed(prompt, "## Plan")).toContain("#### How the team operates");
     });
 
     it("leaves out the note of a document that an agent under review wrote", async () => {

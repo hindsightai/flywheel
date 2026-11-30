@@ -46,8 +46,8 @@ export function isPlanTask(task: { title: string; parentTaskId: string | null; c
 const ANSWERS_QUOTED_MAX_CHARS = 8000;
 
 /** The document the entry names as its strategy, with its title, or null. */
-function strategyDocumentOf(solution: Pick<Solution, "plan" | "documents"> | null | undefined): { key: string; title: string } | null {
-  const key = solution?.plan?.strategy;
+function strategyDocumentOf(solution: Pick<Solution, "strategyDocument" | "documents"> | null | undefined): { key: string; title: string } | null {
+  const key = solution?.strategyDocument;
   const doc = key ? solution?.documents.find((row) => row.key === key) : undefined;
   return doc ? { key: doc.key, title: doc.title } : null;
 }
@@ -279,7 +279,9 @@ export function createSetupService(deps: SetupServiceDeps) {
     const quoted = answers?.trim() ? answers.trim().slice(0, ANSWERS_QUOTED_MAX_CHARS) : null;
     const strategy = strategyDocumentOf(solution);
     const deliveries = solution?.deliveries ?? [];
-    const firstLook = solution?.plan?.firstLook ?? null;
+    const firstLook = solution?.firstLook ?? null;
+    // The roles the lead can hire by key. Nothing stores which lines of work the boss switched on, so every role is listed.
+    const roles = (solution?.roles ?? []).filter((role) => !role.lead);
     const suggested = solution?.northStar?.measures ?? [];
     return deps.tasks.openTriggered(tx, {
       companyId,
@@ -294,6 +296,7 @@ export function createSetupService(deps: SetupServiceDeps) {
         ...(firstLook ? [["First look", firstLook.replace(/\s+/g, " ").trim()] as const] : []),
         ...(strategy ? [["Strategy document", JSON.stringify(strategy.title)] as const, ["Skill of the strategy document", strategy.key] as const] : []),
         ...(deliveries.length > 0 ? [["Deliveries", deliveries.map((delivery) => `${delivery.label} (kind ${delivery.kinds.join(" or ")}): ${delivery.purpose}`)] as const] : []),
+        ...(roles.length > 0 ? [["Roles you can hire with roleKey", roles.map((role) => `${role.key}: ${role.name}${role.count > 1 ? `, ${role.count} agents` : ""}. ${[role.job, role.why].filter(Boolean).join(" ")}`)] as const] : []),
         ...(suggested.length > 0 ? [["Numbers the entry suggests for the north star", suggested.map((measure) => `${measure.key}: ${measure.definition}`)] as const] : []),
         // The lead researches first, then gets the north star confirmed. The skill of the plan follows as the last fact.
         ["Skill", "researching-before-the-plan"],

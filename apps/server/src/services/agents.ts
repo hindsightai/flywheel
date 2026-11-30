@@ -669,7 +669,7 @@ export function createAgentService(deps: AgentServiceDeps) {
      * requester never sees another agent's credential.
      */
     async hireByAgent(companyId: string, requester: { kind: "agent"; id: string }, input: AgentHireByAgent): Promise<AgentHireRequested> {
-      // Task 9.4: a role the plan suggests is read before the transaction. Reading the harness's models holds no lock.
+      // Task 9.4: a role of the entry is read before the transaction. Reading the harness's models holds no lock.
       const seam = deps.catalogRoles?.current ?? null;
       if (input.roleKey && !seam) throw new ValidationError("This server cannot hire by role key.", { field: "roleKey" });
       const fromPlan = input.roleKey && seam ? await seam.prepare(companyId, requester.id, input.roleKey) : null;

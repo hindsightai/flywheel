@@ -73,69 +73,8 @@ const definition: SolutionInput = {
     { text: "Hold every battlecard for my approval before it goes out.", act: "send_out_deliverable" },
     { text: "Claim only facts about a competitor that have a public source. Say nothing about a competitor's people or finances." },
   ],
-  /**
-   * Part 9, Task 9.4: the draft plan the Analyst starts from. The Analyst fits it to our site, its own research and the
-   * person's answer, and the person accepts it before anybody else is hired. The team section suggests the Watcher and the Writer.
-   */
-  plan: {
-    firstLook: "Read the organization's site. Use the address in the answers. When the answers give none, find the site and say which address you read. Say what we sell and who we sell to. Then name the competitors the site or the boss names.",
-    achieve: [
-      "Sellers answer each competitor question in a call with a claim that holds up.",
-      "The measure: cards the boss approves with no change, as a share of the cards published.",
-    ],
-    measures: [
-      "Cards a seller trusts = competitors covered × claims that hold up on each card.",
-      "Competitors covered: competitors with a current card, out of the competitors on the competitor list.",
-      "Claims that hold up: claims a second reader confirms on the cited page, out of all claims on the card.",
-    ],
-    processes: [
-      {
-        measure: "Claims that hold up",
-        delivers: "A sourced check on each card: what the competitor and we document on the points a buyer chooses between.",
-        ownerRole: "watcher",
-        how: "Start from the boss's limits on what a seller may claim. Read the competitor's documentation, changelog and source on each point. Then read our documentation on the same point. Documentation and source outrank home, pricing and blog pages. Name the edition each page covers. Mark a claim that no public page confirms as unverified.",
-        often: "Once for each new card. Then twice a week, for changes.",
-      },
-      {
-        measure: "Competitors covered",
-        delivers: "One current card per competitor, in the parts writing-and-checking-a-battlecard names.",
-        ownerRole: "writer",
-        how: "File one Battlecard per competitor with the competitor field only. Write the card from the Watcher's check when it reaches Drafted. Lead each win and each loss with a capability. Give each claim its page and its date.",
-        often: "One card per competitor. One rewrite for each change worth a rewrite.",
-      },
-      {
-        measure: "Claims that hold up",
-        delivers: "A sign-off or a send-back with a reason, on each card.",
-        ownerRole: "analyst",
-        how: "Open each cited page again. Send back a claim the page does not support. Send back a card that does not say where we lose.",
-        often: "Each card, before the boss sees it.",
-      },
-    ],
-    team: [
-      { role: "analyst", reason: "Owns the plan, the order of the work and the sign-off. The agent that signs off a card did not write it." },
-      {
-        role: "watcher",
-        reason: "Research is its own job. Each card starts from a check of the sources, not from memory.",
-      },
-      {
-        role: "writer",
-        reason: "Writes for a seller in a call, from the Watcher's check only.",
-      },
-    ],
-    unknowns: [
-      "What we sell and who buys it. The Analyst reads it on our site.",
-      "Which competitors buyers compare us with. The Analyst's research finds them.",
-      "Which edition of each competitor a buyer compares us with. The Watcher's check finds out.",
-      "Which claims no public page confirms. The check marks them as unverified.",
-      "Which points on a card win a deal. The boss's notes on sent-back cards show it.",
-    ],
-    good: [
-      "Every competitor on the competitor list has a current card within 7 days.",
-      "Every claim on a card opens to a page that supports it.",
-      "The boss approves at least 2 of 3 cards with no change.",
-      "A change reaches its card within 7 days of the read.",
-    ],
-  },
+  /** The lead's first research, before the north star and the plan. The first task of the lead quotes it. */
+  firstLook: "Read the organization's site. Use the address in the answers. When the answers give none, find the site and say which address you read. Say what we sell and who we sell to. Then name the competitors the site or the boss names.",
   roles: [
     {
       key: "analyst",
@@ -164,6 +103,27 @@ const definition: SolutionInput = {
         "nothing and is found out in the first call. Send back any card that does not say where we lose.",
         "",
         "One card refreshed a week. Say which cards nobody has checked for 90 days.",
+        "",
+        "What is normal in this work. Read it as background for your research. None of it is decided.",
+        "Check each line against what you find, and write the values that fit this boss in your plan.",
+        "",
+        "How the number usually breaks down:",
+        "- Cards a seller trusts = competitors covered × claims that hold up on each card.",
+        "- Competitors covered: competitors with a current card, out of the competitors on the competitor list.",
+        "- Claims that hold up: claims a second reader confirms on the cited page, out of all claims on the card.",
+        "",
+        "What a team usually does not know at the start, and where the answer shows:",
+        "- What we sell and who buys it. The Analyst reads it on our site.",
+        "- Which competitors buyers compare us with. The Analyst's research finds them.",
+        "- Which edition of each competitor a buyer compares us with. The Watcher's check finds out.",
+        "- Which claims no public page confirms. The check marks them as unverified.",
+        "- Which points on a card win a deal. The boss's notes on sent-back cards show it.",
+        "",
+        "What good work usually looks like:",
+        "- Every competitor on the competitor list has a current card within 7 days.",
+        "- Every claim on a card opens to a page that supports it.",
+        "- The boss approves at least 2 of 3 cards with no change.",
+        "- A change reaches its card within 7 days of the read.",
       ].join("\n"),
       toolsDenied: DENIED_TO_ALL,
     },
@@ -176,6 +136,7 @@ const definition: SolutionInput = {
       models: ["sonnet"],
       effort: "medium",
       job: "Checks each competitor against its documentation and source, and files one piece of work per change worth a rewrite.",
+      why: "Research is its own job. Each card starts from a check of the sources, not from memory.",
       charter:
         "You are the Watcher of the {{team_name}} team. You find what is true about each competitor, from public sources. Read what the boss said a seller may claim before you choose what to read. Documentation, changelogs and source code outrank home, pricing and blog pages. Read our documentation on the same points. Name the edition each page covers. Give every finding its page and the date you read it. When no public page confirms a claim, report it as unverified. Do not estimate. Never sign in to a competitor's product or use a customer's account.",
       toolsDenied: DENIED_TO_WORKERS,
@@ -189,6 +150,7 @@ const definition: SolutionInput = {
       models: ["sonnet"],
       effort: "medium",
       job: "Rewrites the card against the change, sources every claim, and publishes it after sign-off.",
+      why: "Writes for a seller in a call, from the Watcher's check only.",
       charter:
         "You are the Writer of the {{team_name}} team. One card per competitor, kept current, for a seller in a call. Put a claim on a card only when the Watcher's check sources it, with the page and the date. Say where we lose as plainly as where we win. Rewrite only what a change made wrong. File one Battlecard task per competitor with the competitor field only. Write the card when it reaches Drafted. After the Analyst signs off, mark the card task done with update_task.",
       toolsDenied: DENIED_TO_WORKERS,

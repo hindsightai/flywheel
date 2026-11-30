@@ -1,4 +1,4 @@
-import { suggestedTeamSize, type Solution, type SolutionSummary } from "../api/solutions";
+import { teamSizeOf, type Solution, type SolutionSummary } from "../api/solutions";
 import { findKind } from "../connectors/kinds";
 import { ANSWER_SUPPORT_TICKETS } from "./answer-support-tickets";
 import { AUTOMATE_SEO_STRATEGY } from "./automate-seo-strategy";
@@ -103,8 +103,8 @@ export function solutionSummary(solution: Solution): SolutionSummary {
     oneLine: solution.identity.oneLine,
     category: solution.identity.category,
     behavesLike: solution.behavesLike,
-    // Task 9.4: the team the draft plan suggests. The install hires only the lead; the lead hires the rest.
-    roleCount: suggestedTeamSize(solution),
+    // The whole team of the entry. The install hires only the lead; the lead hires the rest.
+    roleCount: teamSizeOf(solution),
     routineCount: solution.routines.length,
     measures: solution.reports.map((report) => report.name),
     tools: toolsOfSolution(solution),

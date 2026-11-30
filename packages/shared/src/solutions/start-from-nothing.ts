@@ -3,7 +3,7 @@ import { ANY_WORK_CATEGORY, Solution, type SolutionInput } from "../api/solution
 /**
  * Part 6, Task 6.1: start from nothing.
  *
- * One agent, an empty plan and the standard guardrails. The person gives a first task.
+ * One agent, no plan and the standard guardrails. The person gives a first task.
  * Part 9: the lead writes the plan from it. The plan is accepted. Then the lead hires the team it names.
  *
  * The entry declares no deliverable type, no stages, no routine, no number and no rule. The lead declares
@@ -40,8 +40,6 @@ const definition: SolutionInput = {
   behavesLike: "artifact",
   // No rules. The install writes the standard guardrails, and a hold on each deliverable (Task 9.6).
   rules: [],
-  // Task 9.4: an empty draft. The install writes the seven headings with nothing under them. The lead writes the plan.
-  plan: {},
   roles: [
     {
       key: "lead",
@@ -55,7 +53,7 @@ const definition: SolutionInput = {
       canHire: true,
       job: "Writes the plan from the boss's first request, hires the agents the plan lists under Agents to hire, and keeps the plan current.",
       charter: [
-        "You lead the {{team_name}} team. The team starts with you, an empty plan and the rules that every team starts with.",
+        "You lead the {{team_name}} team. The team starts with you, no plan and the rules that every team starts with.",
         "",
         "## The plan",
         "",

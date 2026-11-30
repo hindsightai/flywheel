@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { TRAIT_NAMES } from "../../src/api/business-functions";
-import { PLAN_HEADINGS, PRESETS, PRESET_NAMES, Solution, SolutionInstantiate, SolutionRole, SolutionSkill, composeRoleCharter, declaredTypesOf, draftPlanOf, fillVariables, instanceName, traitsOfPreset } from "../../src/api/solutions";
+import { PRESETS, PRESET_NAMES, Solution, SolutionInstantiate, SolutionRole, SolutionSkill, composeRoleCharter, declaredTypesOf, fillVariables, instanceName, traitsOfPreset } from "../../src/api/solutions";
 import { SOLUTIONS, WATCH_COMPETITORS } from "../../src/solutions";
 import { RUN_A_YOUTUBE_CHANNEL } from "../../src/solutions/run-a-youtube-channel";
 
@@ -221,18 +221,6 @@ describe("a slot names a kind", () => {
 
   it("refuses a delivery key that a slot also uses", () => {
     expect(withSlot({ kind: "crm" }, [{ key: "web", kind: "docs-and-wiki", label: "Docs", purpose: "Hold them." }]).success).toBe(false);
-  });
-});
-
-describe("the seventh heading", () => {
-  it("ends the plan with Where the work is delivered", () => {
-    expect(PLAN_HEADINGS).toHaveLength(7);
-    expect(PLAN_HEADINGS.at(-1)).toBe("Where the work is delivered");
-  });
-
-  it("writes the seventh heading empty in a draft plan", () => {
-    const draft = draftPlanOf(WATCH_COMPETITORS);
-    expect(draft.trimEnd().endsWith("## Where the work is delivered")).toBe(true);
   });
 });
 

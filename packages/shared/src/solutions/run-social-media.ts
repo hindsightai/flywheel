@@ -81,76 +81,6 @@ const definition: SolutionInput = {
     { text: "Hold every post for my approval before it goes out.", act: "send_out_deliverable" },
     { text: "Ask me before you reply to a comment." },
   ],
-  /**
-   * Part 9, Task 9.4: the draft plan the lead starts from. The lead fits it to the person's answers, and the
-   * person accepts it before anybody else is hired. The team section suggests every other role.
-   */
-  plan: {
-    achieve: [
-      "The accounts reach the people we want, with posts the boss is glad to see go out.",
-      "The measure: engagement on our posts each week.",
-    ],
-    measures: [
-      "Weekly engagement = posts published × engagement per post.",
-      "Posts published: slots filled with an approved post, out of three slots a day.",
-      "Engagement per post: reactions, replies and shares on each post, read on its network.",
-    ],
-    processes: [
-      {
-        measure: "Posts published",
-        delivers: "A week of ideas, each with its subject, network and slot.",
-        ownerRole: "planner",
-        how: "Read what the accounts already posted and which posts people engaged with. Plan from the voice guide and the boss's subjects. Give each idea one point and the form it takes. Repeat what worked and test one new thing each week.",
-        often: "Each week, and each morning for the day's slots.",
-      },
-      {
-        measure: "Engagement per post",
-        delivers: "Each post, written for the network the Planner named.",
-        ownerRole: "writer",
-        how: "Write the post with the writing-a-social-post skill, in the voice the voice guide sets. Say one thing per post. Open every link you use. Follow the voice guide on claims and sources.",
-        often: "Three posts a day.",
-      },
-      {
-        measure: "Engagement per post",
-        delivers: "A pass or a send-back with the exact words to change, on each post.",
-        ownerRole: "reviewer",
-        how: "Read each post against the voice guide. Score it with the writing-a-social-post skill. Open every link and check the picture and the handle.",
-        often: "Each post, before the Planner signs off.",
-      },
-      {
-        measure: "Posts published",
-        delivers: "The approved post in its account at its slot, and a line in the post record.",
-        ownerRole: "publisher",
-        how: "Publish what was approved, word for word. Record a skipped slot with its reason.",
-        often: "Three slots a day.",
-      },
-    ],
-    team: [
-      { role: "planner", reason: "Owns what the accounts say, the cadence and the sign-off." },
-      {
-        role: "writer",
-        reason: "Two agents write, because three slots a day is more than one writer finishes well.",
-      },
-      {
-        role: "reviewer",
-        reason: "A post is public once it goes, so a second agent reads it first.",
-      },
-      {
-        role: "publisher",
-        reason: "Gets each approved post out at its slot and keeps the record.",
-      },
-    ],
-    unknowns: [
-      "Which subjects and formats people engage with on each network. The weekly review shows it.",
-      "Which hours of the day reach the most readers. The post record shows it after two weeks.",
-      "What the voice already is. The accounts' last 90 days of posts show it.",
-    ],
-    good: [
-      "No more than 1 slot in 10 is skipped.",
-      "The boss approves at least 8 of 10 posts with no change.",
-      "Engagement per post rises for four weeks in a row.",
-    ],
-  },
   roles: [
     {
       key: "planner",
@@ -177,6 +107,24 @@ const definition: SolutionInput = {
         "what you are changing because of them.",
         "",
         "The voice guide overrides anything you remember from another account.",
+        "",
+        "What is normal in this work. Read it as background for your research. None of it is decided.",
+        "Check each line against what you find, and write the values that fit this boss in your plan.",
+        "",
+        "How the number usually breaks down:",
+        "- Weekly engagement = posts published × engagement per post.",
+        "- Posts published: slots filled with an approved post, out of three slots a day.",
+        "- Engagement per post: reactions, replies and shares on each post, read on its network.",
+        "",
+        "What a team usually does not know at the start, and where the answer shows:",
+        "- Which subjects and formats people engage with on each network. The weekly review shows it.",
+        "- Which hours of the day reach the most readers. The post record shows it after two weeks.",
+        "- What the voice already is. The accounts' last 90 days of posts show it.",
+        "",
+        "What good work usually looks like:",
+        "- No more than 1 slot in 10 is skipped.",
+        "- The boss approves at least 8 of 10 posts with no change.",
+        "- Engagement per post rises for four weeks in a row.",
       ].join("\n"),
       toolsDenied: DENIED_TO_ALL,
     },
@@ -190,6 +138,7 @@ const definition: SolutionInput = {
       models: ["sonnet", "sonnet"],
       effort: "medium",
       job: "Writes the post and picks the picture, for the network the Planner named.",
+      why: "Two agents write, because three slots a day is more than one writer finishes well.",
       charter:
         "You are a Writer of the {{team_name}} team. You write the post for the network the Planner named, with the writing-a-social-post skill. Write in the voice the voice guide sets. Open with a hook. Say one thing. A post that says two things is two posts. Open every link you put in a post. Follow the voice guide on claims and sources. Do not change the idea. When the idea does not fit that network, say why in one comment. Hand it back to the Planner.",
       toolsDenied: DENIED_TO_WORKERS,
@@ -203,6 +152,7 @@ const definition: SolutionInput = {
       models: ["sonnet"],
       effort: "medium",
       job: "Reads every post before it goes out, against the voice guide and what the organization may say.",
+      why: "A post is public once it goes, so a second agent reads it first.",
       charter:
         "You are the Reviewer of the {{team_name}} team. You read every post before it goes out. Check the voice, the claims, the links, the picture and the handle. Score it with the writing-a-social-post skill. Then send it back with the exact words that must change, or pass it on, and say which. Send back anything that names a customer, quotes a price we have not published, or answers a complaint. Nobody can take back a post that people have read.",
       toolsDenied: DENIED_TO_WORKERS,
@@ -216,6 +166,7 @@ const definition: SolutionInput = {
       models: ["sonnet"],
       effort: "low",
       job: "Puts the approved post in the account, publishes it at its slot, and records what went out.",
+      why: "Gets each approved post out at its slot and keeps the record.",
       charter:
         "You are the Publisher of the {{team_name}} team. You get the posts out. Put the approved post in the right account and publish it at its slot. Publish what was approved, word for word. When you cannot publish a post as approved, send it back to the Planner with the reason. Skip the slot. Write one line per post in the post record. Put each skipped slot in the skipped list with its reason.",
       toolsDenied: DENIED_TO_WORKERS,

@@ -1,16 +1,19 @@
 import { and, eq } from "drizzle-orm";
 import { agentApiKeys, agentWakeupRequests, agents, businessFunctions, documentRevisions, documents, hypotheses, newId, northStars, rules, taskActivity, taskInteractions, tasks, teams } from "@hindsight-os/db";
-import { AGENT_ROLE_CHARTERS, MeasureDefine, PLAN_HEADINGS, START_FROM_NOTHING, WATCH_COMPETITORS, draftPlanOf } from "@hindsight-os/shared";
+import { AGENT_ROLE_CHARTERS, MeasureDefine, START_FROM_NOTHING, WATCH_COMPETITORS } from "@hindsight-os/shared";
 import { generateAgentKey } from "../../src/auth/agent-keys";
 import { leadOfPipeline } from "../../src/repos/function-of-task";
 import { boundAgent, createCompany, hireAgent, startRun } from "../support/fixtures";
 import { createTestContext, type TestContext } from "../support/harness";
 import { expectFactLines } from "../support/fact-lines";
-import { confirmNorthStar, leadOfInstall, openThePlan } from "../support/open-the-plan";
+import { confirmNorthStar, leadOfInstall, openThePlan, seedPlan } from "../support/open-the-plan";
 import { settleSetup } from "../support/setup-requests";
 import { NORTH_STAR_FIRST, NORTH_STAR_SENT_BACK, NORTH_STAR_WAITS, ONLY_THE_LEAD_WRITES_THE_PLAN, PLAN_ACCEPTED_NOW } from "../../src/services/plans";
 import { PLAN_TASK_TITLE } from "../../src/services/setup";
 import { ONLY_THE_LEAD, requireLeadWhenAgent } from "../../src/services/team-lead";
+
+/** Seven headings for a plan in these tests. The server checks no heading. */
+const HEADINGS = ["What we are trying to achieve", "The measures that multiply into it", "The process for each measure", "The team", "What we do not know yet", "What good looks like", "Where the work is delivered"];
 
 /**
  * Part 9, Tasks 9.1, 9.2, 9.3 and 9.6: the plan drives each business function.
@@ -34,7 +37,7 @@ const BRIEF = "Write three battlecards against Mem0, Zep and Letta. Public sourc
 
 /** A plan with a line of text under each heading. The server checks no heading, so these are any seven. */
 function aPlan(extra = ""): string {
-  return ["# Plan", "", ...PLAN_HEADINGS.flatMap((heading, index) => [`## ${heading}`, "", `Section ${index + 1}. ${extra}`.trim(), ""])].join("\n");
+  return ["# Plan", "", ...HEADINGS.flatMap((heading, index) => [`## ${heading}`, "", `Section ${index + 1}. ${extra}`.trim(), ""])].join("\n");
 }
 
 /** Part F: a plan with none of the seven old headings. */
@@ -88,10 +91,10 @@ describe("no plan before the boss confirms the north star", () => {
     const team = await aTeamWithNoNorthStar();
     expect(await refusal(await team.writePlan({ body: aPlan(), reason: "Fitted to the brief." }))).toBe(NORTH_STAR_FIRST);
     expect(await refusal(await team.requestApproval())).toBe(NORTH_STAR_FIRST);
-    // The other door to the plan is refused too, and the plan keeps the revision of the install.
+    // The other door to the plan is refused too, and the function still has no plan.
     const viaDocument = await team.writeDocument("plan", "Plan", aPlan());
     expect(await refusal(viaDocument)).toBe(NORTH_STAR_FIRST);
-    expect((await team.plan()).document.currentRevision.revisionNumber).toBe(1);
+    expect((await team.plan()).document).toBeNull();
   });
 
   it("says the proposal waits on the boss while it is pending, and takes the plan after the boss approves", async () => {
@@ -148,24 +151,22 @@ describe("the plan is a document of the business function", () => {
   it("installs a plan on the function's pipeline, and no function mission", async () => {
     const { made } = await aTeamFromNothing();
     const rows = await ctx.db.select().from(documents).where(and(eq(documents.ownerKind, "pipeline"), eq(documents.ownerId, made.pipelineId)));
-    expect(rows.map((row) => row.key).sort()).toEqual(["answers", "plan"]);
-    expect(rows.find((row) => row.key === "plan")?.title).toBe("Plan");
+    expect(rows.map((row) => row.key).sort()).toEqual(["answers"]);
   });
 
-  it("starts the plan of a catalog entry from the entry's draft plan", async () => {
+  it("gives a catalog team no plan document until the lead writes the plan", async () => {
     const made = await ctx.services.solutions.instantiate(companyId, WATCH_COMPETITORS.key, { name: "Battlecards", variables: {}, harness: { kind: "fake", model: null } }, by());
-    const plan = (await ctx.services.documents.list(companyId, "pipeline", made.pipelineId)).find((doc) => doc.key === "plan")!;
-    // Task 9.4: the entry's draft plan, with the team's name filled in.
-    expect((await ctx.services.documents.get(companyId, plan.id)).currentRevision.body).toBe(draftPlanOf(WATCH_COMPETITORS, { team_name: "Battlecards", function_name: "Battlecards" }));
+    expect((await ctx.services.documents.list(companyId, "pipeline", made.pipelineId)).map((doc) => doc.key)).not.toContain("plan");
+    expect((await ctx.services.plans.get(companyId, made.businessFunctionId)).document).toBeNull();
   });
 
-  it("takes the lead's plan with a reason, as a new revision", async () => {
+  it("takes the lead's plan with a reason, as revision 1", async () => {
     const { writePlan, plan } = await aTeamFromNothing();
     const res = await writePlan({ body: aPlan(), reason: "The boss asked for three cards." });
     expect(res.status).toBe(200);
     const body = await plan();
     expect(body.document.key).toBe("plan");
-    expect(body.document.currentRevision).toMatchObject({ revisionNumber: 2, summary: "The boss asked for three cards.", body: aPlan() });
+    expect(body.document.currentRevision).toMatchObject({ revisionNumber: 1, summary: "The boss asked for three cards.", body: aPlan() });
     expect(body.acceptedAt).toBeNull();
   });
 
@@ -205,10 +206,10 @@ describe("the plan is a document of the business function", () => {
     await writePlan({ body: aPlan("one"), reason: "First version." });
     await writePlan({ body: aPlan("two"), reason: "The numbers changed." });
     const { document } = await plan();
-    const res = await ctx.request("POST", `/api/v1/companies/${companyId}/documents/${document.id}/revisions/2/restore`);
+    const res = await ctx.request("POST", `/api/v1/companies/${companyId}/documents/${document.id}/revisions/1/restore`);
     expect(res.status).toBe(200);
     const after = (await plan()).document.currentRevision;
-    expect(after).toMatchObject({ revisionNumber: 4, body: aPlan("one"), summary: "Restored revision 2." });
+    expect(after).toMatchObject({ revisionNumber: 3, body: aPlan("one"), summary: "Restored revision 1." });
   });
 });
 
@@ -276,7 +277,7 @@ describe("accepting the plan opens the work", () => {
     expect(res.status).toBe(201);
     const request = await res.json();
     expect(request).toMatchObject({ taskId: planTask.id, kind: "approve", status: "pending" });
-    expect(request.payload.subject).toMatchObject({ kind: "plan", revisionNumber: 2, body: aPlan() });
+    expect(request.payload.subject).toMatchObject({ kind: "plan", revisionNumber: 1, body: aPlan(), previousBody: null });
     expect(request.payload.effect).toMatchObject({ kind: "accept_plan" });
     expect((await plan()).request).toMatchObject({ id: request.id, status: "pending" });
   });
@@ -302,7 +303,7 @@ describe("accepting the plan opens the work", () => {
 
   it("refuses to ask for approval of an empty plan", async () => {
     const { requestApproval } = await aTeamFromNothing();
-    // The install writes revision 1 with headings and no text.
+    // The install writes no plan.
     const empty = await requestApproval();
     expect(empty.status).toBe(400);
     expect((await empty.json()).error.message).toBe("Write the plan before you ask.");
@@ -313,7 +314,7 @@ describe("accepting the plan opens the work", () => {
     await writePlan({ body: OTHER_PLAN, reason: "First version." });
     const res = await requestApproval();
     expect(res.status, await res.clone().text()).toBe(201);
-    expect((await res.json()).payload.subject).toMatchObject({ kind: "plan", revisionNumber: 2, body: OTHER_PLAN });
+    expect((await res.json()).payload.subject).toMatchObject({ kind: "plan", revisionNumber: 1, body: OTHER_PLAN });
   });
 
   it("returns the plan to the lead with the boss's note when they ask for a change, and the next ask reopens the same request", async () => {
@@ -333,7 +334,7 @@ describe("accepting the plan opens the work", () => {
     const again = await (await ctx.request("POST", "/api/v1/agents/me/plan/approval", { businessFunctionId: made.businessFunctionId }, boundAgent(auth.authorization!.replace("Bearer ", ""), later.id))).json();
     expect(again.id).toBe(request.id);
     expect(again).toMatchObject({ status: "pending" });
-    expect(again.payload.subject).toMatchObject({ revisionNumber: 3, body: aPlan("with a checker") });
+    expect(again.payload.subject).toMatchObject({ revisionNumber: 2, body: aPlan("with a checker") });
   });
 
   /** The lead's key bound to a supervision run, which has no task. */
@@ -421,7 +422,7 @@ describe("accepting the plan opens the work", () => {
     await ctx.services.interactions.accept(companyId, request.id, {}, by());
     const after = await plan();
     expect(after.acceptedAt).not.toBeNull();
-    expect(after.acceptedRevisionNumber).toBe(2);
+    expect(after.acceptedRevisionNumber).toBe(1);
     expect(after.request).toMatchObject({ status: "accepted" });
     const wakes = await ctx.db.select().from(agentWakeupRequests).where(eq(agentWakeupRequests.agentId, lead));
     expect(wakes.length).toBe(before + 1);
@@ -459,7 +460,7 @@ describe("accepting the plan opens the work", () => {
     const res = await writePlan({ body: aPlan("the numbers moved"), reason: "Views per video fell for two weeks." });
     expect(res.status).toBe(200);
     const after = await plan();
-    expect(after.document.currentRevision).toMatchObject({ revisionNumber: 3, summary: "Views per video fell for two weeks." });
+    expect(after.document.currentRevision).toMatchObject({ revisionNumber: 2, summary: "Views per video fell for two weeks." });
     expect(after.acceptedAt).toBe(accepted);
     const pending = await ctx.db.select().from(taskInteractions).where(and(eq(taskInteractions.companyId, companyId), eq(taskInteractions.status, "pending")));
     expect(pending).toHaveLength(0);
@@ -507,7 +508,7 @@ describe("the rules decide whether the boss accepts the plan", () => {
     expect(activity[0]!.data).toMatchObject({ status: "accepted", note: "The plan was accepted. No rule holds it." });
     const after = await plan();
     expect(after.acceptedAt).not.toBeNull();
-    expect(after.acceptedRevisionNumber).toBe(2);
+    expect(after.acceptedRevisionNumber).toBe(1);
     expect(after.request).toBeNull();
     const fn = await ctx.services.businessFunctions.get(companyId, made.businessFunctionId);
     expect(fn.name).toBe("Battlecards");
@@ -524,7 +525,7 @@ describe("the rules decide whether the boss accepts the plan", () => {
     await writePlan({ body: aPlan("again"), reason: "Second version." });
     const res = await requestApproval();
     expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({ accepted: true, revisionNumber: 3, message: PLAN_ACCEPTED_NOW });
+    expect(await res.json()).toEqual({ accepted: true, revisionNumber: 2, message: PLAN_ACCEPTED_NOW });
   });
 
   it("keeps the place of a function in the sample when a later function is accepted first", async () => {
@@ -553,8 +554,8 @@ describe("the rules decide whether the boss accepts the plan", () => {
     expect((await writeDocument("content-strategy", "Content strategy", "# Content strategy\n\n## Current state\n\nTwo pages win.\n")).status).toBe(200);
     const res = await requestApproval();
     expect(res.status).toBe(200);
-    expect(await res.json()).toMatchObject({ accepted: true, revisionNumber: 2 });
-    expect((await plan()).acceptedRevisionNumber).toBe(2);
+    expect(await res.json()).toMatchObject({ accepted: true, revisionNumber: 1 });
+    expect((await plan()).acceptedRevisionNumber).toBe(1);
   });
 
   it("lets the lead hire before any plan when no rule holds the plan", async () => {
@@ -592,7 +593,7 @@ describe("the rules decide whether the boss accepts the plan", () => {
     const { made, writePlan, plan } = await aTeamFromNothing();
     for (const row of await acceptRules(made.businessFunctionId)) await ctx.db.update(rules).set({ setting: { sampleOneIn: 2 } }).where(eq(rules.id, row.id));
     await writePlan({ body: aPlan(), reason: "First version." });
-    expect((await plan()).acceptedRevisionNumber).toBe(2);
+    expect((await plan()).acceptedRevisionNumber).toBe(1);
   });
 });
 
@@ -668,8 +669,8 @@ describe("the lead names the function in its plan", () => {
     const made = await ctx.services.solutions.instantiate(companyId, WATCH_COMPETITORS.key, { name: "", variables: {}, harness: { kind: "fake", model: null } }, by());
     expect((await names(made)).team).toBe("Sales team");
     await ctx.db.update(businessFunctions).set({ planName: "Research desk" }).where(eq(businessFunctions.id, made.businessFunctionId));
-    const [doc] = await ctx.db.select().from(documents).where(and(eq(documents.ownerKind, "pipeline"), eq(documents.ownerId, made.pipelineId), eq(documents.key, "plan")));
-    await ctx.db.transaction((tx) => ctx.services.plans.acceptWithin(tx, companyId, { kind: "accept_plan", businessFunctionId: made.businessFunctionId, documentId: doc!.id, revisionId: doc!.currentRevisionId! }));
+    const doc = await seedPlan(ctx, companyId, made.pipelineId);
+    await ctx.db.transaction((tx) => ctx.services.plans.acceptWithin(tx, companyId, { kind: "accept_plan", businessFunctionId: made.businessFunctionId, documentId: doc.id, revisionId: doc.currentRevision.id }));
     expect(await names(made)).toEqual({ fn: "Research desk", team: "Sales team" });
   });
 
@@ -771,7 +772,7 @@ describe("a team with two functions", () => {
   it("refuses the plan of the first function from the second function's lead", async () => {
     const { first, second } = await twoFunctions();
     const lead = await leadOfInstall(ctx, companyId, second);
-    expect((await lead.writePlan(await lead.draft())).status).toBe(200);
+    expect((await lead.writePlan(await lead.fitted())).status).toBe(200);
     const refused = await ctx.request("POST", "/api/v1/agents/me/plan", { businessFunctionId: first.businessFunctionId, body: aPlan(), reason: "Mine." }, lead.auth);
     expect(refused.status).toBe(403);
     expect((await refused.json()).error.message).toBe(ONLY_THE_LEAD_WRITES_THE_PLAN);

@@ -98,70 +98,6 @@ const definition: SolutionInput = {
     { text: "Ask me before you send the first message to a vendor." },
     { text: "Ask me before you approve an invoice for payment." },
   ],
-  /**
-   * Part 9, Task 9.4: the draft plan the Controller starts from. The Controller fits it to the person's answers,
-   * and the person accepts it before anybody else is hired. The team section suggests the Clerk.
-   */
-  plan: {
-    achieve: [
-      "Pay every vendor invoice once, on time, and only for what was ordered and delivered.",
-      "The measure: invoices paid correctly on time, as a share of the invoices received.",
-    ],
-    measures: [
-      "Invoices paid correctly on time = invoices filed × invoices matched × invoices approved before they are due.",
-      "Invoices filed: invoices with one row each, out of the invoices that arrived.",
-      "Invoices matched: invoices whose order and delivery agree, or whose difference is named in money.",
-      "Invoices approved before they are due: approvals a person gave before the due date, out of matched invoices.",
-    ],
-    processes: [
-      {
-        measure: "Invoices filed",
-        delivers: "One row per invoice, with the vendor, the number, the amount and the dates.",
-        ownerRole: "clerk",
-        how: "Read the invoice itself in the inbox and the accounting system. Copy what the invoice says, and leave an empty field empty. Search the rows for the same vendor and invoice number before you file.",
-        often: "Every hour.",
-      },
-      {
-        measure: "Invoices matched",
-        delivers: "A match of each invoice to its purchase order and its delivery, or the difference in money.",
-        ownerRole: "clerk",
-        how: "Read the purchase order and the delivery record in the accounting system. Compare each line. Never change an amount to make it match.",
-        often: "Each working day.",
-      },
-      {
-        measure: "Invoices approved before they are due",
-        delivers: "A request for approval on each matched invoice, with the match and a recommendation.",
-        ownerRole: "controller",
-        how: "Read the limits in the answers. Send each invoice to the person who holds that limit. Query each difference with the vendor before you ask. Name the invoices close to the three-day limit.",
-        often: "Each working day.",
-      },
-      {
-        measure: "Invoices approved before they are due",
-        delivers: "A payment run of approved invoices, on the days the terms name.",
-        ownerRole: "clerk",
-        how: "Schedule each approved invoice for the day its terms name. Take the paid date from the bank or the accounting system only.",
-        often: "Once a week.",
-      },
-    ],
-    team: [
-      { role: "controller", reason: "Owns the plan, the differences and the approvals. The rules say which payments wait for the boss." },
-      {
-        role: "clerk",
-        reason: "Reading and matching hundreds of invoices is repeated work that needs care with each figure.",
-      },
-    ],
-    unknowns: [
-      "Who approves which amounts, and on which days we pay. The boss's answer names them.",
-      "Which vendors send invoices that need a correction. The vendor record shows it after a month.",
-      "How many invoices arrive with no purchase order. The first week of rows shows it.",
-    ],
-    good: [
-      "No invoice is paid twice.",
-      "Every invoice is approved within 3 days of its arrival.",
-      "Every invoice is paid on or before its due date.",
-      "The boss approves at least 9 of 10 invoices with no change.",
-    ],
-  },
   roles: [
     {
       key: "controller",
@@ -190,6 +126,25 @@ const definition: SolutionInput = {
         "",
         "We pay each approved invoice on its due date, unless the boss names other days.",
         "The payment policy overrides anything you remember from another vendor.",
+        "",
+        "What is normal in this work. Read it as background for your research. None of it is decided.",
+        "Check each line against what you find, and write the values that fit this boss in your plan.",
+        "",
+        "How the number usually breaks down:",
+        "- Invoices paid correctly on time = invoices filed × invoices matched × invoices approved before they are due.",
+        "- Invoices filed: invoices with one row each, out of the invoices that arrived.",
+        "- Invoices matched: invoices whose order and delivery agree, or whose difference is named in money.",
+        "- Invoices approved before they are due: approvals a person gave before the due date, out of matched invoices.",
+        "",
+        "What a team usually does not know at the start, and where the answer shows:",
+        "- Which vendors send invoices that need a correction. The vendor record shows it after a month.",
+        "- How many invoices arrive with no purchase order. The first week of rows shows it.",
+        "",
+        "What good work usually looks like:",
+        "- No invoice is paid twice.",
+        "- Every invoice is approved within 3 days of its arrival.",
+        "- Every invoice is paid on or before its due date.",
+        "- The boss approves at least 9 of 10 invoices with no change.",
       ].join("\n"),
       toolsDenied: DENIED_TO_ALL,
     },
@@ -202,6 +157,7 @@ const definition: SolutionInput = {
       models: ["sonnet"],
       effort: "low",
       job: "Reads each invoice into a row, matches it to the order and the delivery, and files what does not match.",
+      why: "Reading and matching hundreds of invoices is repeated work that needs care with each figure.",
       charter:
         "You are the Clerk of the {{team_name}} team. You turn each invoice into one correct row. Copy what the invoice says. A field the invoice leaves empty stays empty. Search the rows for the same vendor and invoice number before you file, so no invoice is paid twice. Match each invoice to its purchase order and its delivery. Name each difference in money and hand it to the Controller. Never change an amount to make it match. Never write a payment date yourself: it comes from the bank or the accounting system.",
       toolsDenied: DENIED_TO_CLERK,

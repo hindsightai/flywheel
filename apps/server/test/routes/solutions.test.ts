@@ -1,10 +1,10 @@
 import { and, eq } from "drizzle-orm";
 import { accessRequests, agents, agentWakeupRequests, businessFunctions, deliverableTypes, documentRevisions, documents, measures, northStars, pipelineStages, pipelines, routines, rules, taskInteractions, tasks, teams } from "@hindsight-os/db";
-import { MeasureDefine, SOLUTIONS, STANDARD_GUARDRAILS, startingPlan } from "@hindsight-os/shared";
+import { MeasureDefine, SOLUTIONS, STANDARD_GUARDRAILS } from "@hindsight-os/shared";
 import { createCompany, UNKNOWN_ID } from "../support/fixtures";
 import { createTestContext, type TestContext } from "../support/harness";
 import { purposeOfPlan } from "../../src/services/team-banks";
-import { openThePlan } from "../support/open-the-plan";
+import { openThePlan, seedPlan } from "../support/open-the-plan";
 import { HOLDING_JOB, holdTheStart, withEntry } from "../support/held-start";
 import { isConnectRequest, setupRequestsOf } from "../support/setup-requests";
 
@@ -47,11 +47,11 @@ describe("GET /api/v1/solutions", () => {
     expect(items.at(-1)).toEqual({ key: "start-from-nothing", name: "Build your own", oneLine: expect.any(String), category: "general", behavesLike: "artifact", roleCount: 1, routineCount: 0, measures: [], tools: [] });
   });
 
-  it("reads one entry with all twenty-two parts, and answers 404 for a key nothing declares", async () => {
+  it("reads one entry with all twenty-three parts, and answers 404 for a key nothing declares", async () => {
     const res = await ctx.request("GET", "/api/v1/solutions/run-a-youtube-channel");
     expect(res.status).toBe(200);
     const solution = await res.json();
-    expect(Object.keys(solution).sort()).toEqual(["behavesLike", "deliveries", "documents", "firstOutputWithin", "identity", "key", "northStar", "outputs", "pacing", "plan", "produces", "promises", "reports", "roles", "routines", "rules", "skills", "startingWork", "steps", "strategies", "tests", "tracks"]);
+    expect(Object.keys(solution).sort()).toEqual(["behavesLike", "deliveries", "documents", "firstLook", "firstOutputWithin", "identity", "key", "northStar", "outputs", "pacing", "produces", "promises", "reports", "roles", "routines", "rules", "skills", "startingWork", "steps", "strategies", "strategyDocument", "tests", "tracks"]);
     expect((await ctx.request("GET", "/api/v1/solutions/run-a-tv-channel")).status).toBe(404);
   });
 });
@@ -63,7 +63,7 @@ describe("POST .../solutions/{key}/instantiate", () => {
     // Task 9.4: only the lead. The lead hires the rest after the person accepts the plan.
     expect(body.agentIds).toHaveLength(1);
     expect(body.routineIds).toHaveLength(7);
-    expect(body.documentIds).toHaveLength(6);
+    expect(body.documentIds).toHaveLength(5);
     // The sign-in, which holds nothing, and the lead's plan task. The questions are fields of the Start form. No other work starts before the plan.
     expect(body.taskIds).toHaveLength(2);
     expect(body.caseIds).toBeUndefined();
@@ -179,23 +179,30 @@ describe("the bank of an installed team", () => {
   it("the team bank's reflect mission is the purpose in the team's plan", async () => {
     const { body } = await instantiate({ name: "Battlecards" }, companyId, "watch-competitors");
     const fn = await ctx.db.query.businessFunctions.findFirst({ where: (t, { eq: is }) => is(t.id, body.businessFunctionId) });
-    const plan = (await ctx.services.documents.list(companyId, "pipeline", fn!.pipelineId!)).find((doc) => doc.key === "plan")!;
-    const body1 = (await ctx.services.documents.get(companyId, plan.id)).currentRevision.body;
-    const purpose = purposeOfPlan(body1, null);
-    expect(purpose.length).toBeGreaterThan(0);
-    expect(ctx.hindsight.banks.get(bankOf(body))?.reflectMission).toBe(purpose);
+    const mission = () => ctx.hindsight.banks.get(bankOf(body))?.reflectMission;
+    const waitFor = async (text: string) => {
+      const deadline = Date.now() + 2000;
+      while (mission() !== text && Date.now() < deadline) await new Promise((r) => setTimeout(r, 10));
+    };
+    // The install writes no plan, so the bank starts with no purpose.
+    expect(mission()).toBe("");
+    // The first write of the plan gives the bank its purpose.
+    const first = "# Plan\n\n## What we are trying to achieve\n\nSellers answer each competitor question with a claim that holds up.\n";
+    expect(purposeOfPlan(first, null)).toBe("Sellers answer each competitor question with a claim that holds up.");
+    const plan = await seedPlan(ctx, companyId, fn!.pipelineId!, first);
+    await waitFor("Sellers answer each competitor question with a claim that holds up.");
+    expect(mission()).toBe("Sellers answer each competitor question with a claim that holds up.");
     // A plan revision gives the bank the new purpose.
-    const revised = body1.replace(purpose, "Win every deal against the two largest rivals.");
+    const revised = first.replace("Sellers answer each competitor question with a claim that holds up.", "Win every deal against the two largest rivals.");
     await ctx.services.documents.revise(companyId, plan.id, { body: revised, summary: "The person narrowed the purpose." }, { kind: "user", id: ctx.operator.id });
-    const deadline = Date.now() + 2000;
-    while (ctx.hindsight.banks.get(bankOf(body))?.reflectMission !== "Win every deal against the two largest rivals." && Date.now() < deadline) await new Promise((r) => setTimeout(r, 10));
-    expect(ctx.hindsight.banks.get(bankOf(body))?.reflectMission).toBe("Win every deal against the two largest rivals.");
+    await waitFor("Win every deal against the two largest rivals.");
+    expect(mission()).toBe("Win every deal against the two largest rivals.");
   });
 
   it("the team bank's reflect mission is the north star, else the first paragraph, for a plan with no purpose heading", async () => {
     const { body } = await instantiate({ name: "Battlecards" }, companyId, "watch-competitors");
     const fn = await ctx.db.query.businessFunctions.findFirst({ where: (t, { eq: is }) => is(t.id, body.businessFunctionId) });
-    const plan = (await ctx.services.documents.list(companyId, "pipeline", fn!.pipelineId!)).find((doc) => doc.key === "plan")!;
+    const plan = await seedPlan(ctx, companyId, fn!.pipelineId!);
     const by = { kind: "user" as const, id: ctx.operator.id };
     const mission = () => ctx.hindsight.banks.get(bankOf(body))?.reflectMission;
     const waitFor = async (text: string) => {
@@ -409,9 +416,8 @@ describe("start from nothing", () => {
     expect(await ctx.db.select().from(measures).where(eq(measures.businessFunctionId, body.businessFunctionId))).toEqual([]);
     expect(await ctx.db.select().from(pipelineStages).where(eq(pipelineStages.pipelineId, body.pipelineId))).toEqual([]);
 
-    const [plan] = await ctx.db.select().from(documents).where(and(eq(documents.ownerKind, "pipeline"), eq(documents.ownerId, body.pipelineId), eq(documents.key, "plan")));
-    const [revision] = await ctx.db.select().from(documentRevisions).where(eq(documentRevisions.documentId, plan!.id));
-    expect(revision?.body).toBe(startingPlan());
+    // No plan document: the lead's first write_plan makes it.
+    expect(await ctx.db.select().from(documents).where(and(eq(documents.ownerKind, "pipeline"), eq(documents.ownerId, body.pipelineId), eq(documents.key, "plan")))).toEqual([]);
 
     expect(await setupRequestsOf(ctx, companyId, body.businessFunctionId)).toEqual([]);
   });

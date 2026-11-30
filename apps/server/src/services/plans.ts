@@ -198,7 +198,7 @@ export function createPlanService(deps: PlanServiceDeps) {
   async function approvalPayloadOf(companyId: string, fn: typeof businessFunctions.$inferSelect, ex: Executor = db, rule: RuleRow | null = null): Promise<ApprovePayload> {
     const doc = await planDocument(companyId, fn.pipelineId, ex);
     const revision = doc?.currentRevisionId ? await documentRepo.findRevisionById(ex, companyId, doc.currentRevisionId) : null;
-    // The install writes revision 1 of a plan from nothing with headings and no text. That revision counts as no plan.
+    // A plan with headings and no text counts as no plan.
     if (!doc || !revision || !planHasText(revision.body)) throw new ValidationError(WRITE_THE_PLAN_FIRST, { field: "body" });
     const previous = revision.revisionNumber > 1 ? await documentRepo.findRevisionByNumber(ex, companyId, doc.id, revision.revisionNumber - 1) : null;
     const strategy = await strategyOf(companyId, fn, ex);
@@ -220,7 +220,7 @@ export function createPlanService(deps: PlanServiceDeps) {
    * counts as written from revision 2 on. A function whose entry names no strategy has none.
    */
   async function strategyOf(companyId: string, fn: typeof businessFunctions.$inferSelect, ex: Executor) {
-    const key = findSolution(fn.solutionKey)?.plan?.strategy;
+    const key = findSolution(fn.solutionKey)?.strategyDocument;
     if (!key || !fn.pipelineId) return null;
     const doc = await documentRepo.findDocumentByOwnerKey(ex, companyId, "pipeline", fn.pipelineId, key);
     const current = doc?.currentRevisionId ? await documentRepo.findRevisionById(ex, companyId, doc.currentRevisionId) : null;
