@@ -179,9 +179,9 @@ describe("POST /agents/me/north-star/changes", () => {
     expect(request!.title).toBe("Set the north star: Site");
     const payload = request!.payload as { detail: string; subject: { current: unknown } };
     expect(payload.detail).toBe(`The team proposes the first north star of Site.\n\nThe rule says: ${rule.text}`);
-    // The task of the request has no description. The boss reads the proposal on the card, and the lead did not write the words of the server.
+    // The task of the request holds the words of the request, as the task of every held request does. The page of the task shows a description that equals those words only on the card.
     const [task] = await ctx.db.select({ description: tasks.description }).from(tasks).where(eq(tasks.id, request!.taskId));
-    expect(task!.description).toBe("");
+    expect(task!.description).toBe(payload.detail);
     expect(payload.subject.current).toBeNull();
     // A proposal that replaces the one that waits keeps the words of the request, so the task of the request shows no earlier proposal.
     expect((await change(lead, { statement: "More sign-ups from readers", reason: "The boss answered that readers matter." })).status).toBe(202);
