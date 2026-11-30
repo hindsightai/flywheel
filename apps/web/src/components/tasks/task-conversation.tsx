@@ -50,7 +50,7 @@ import { InteractionCard } from "@/components/tasks/interaction-card";
 import { TaskActionStrip } from "@/components/tasks/task-action-strip";
 import { ConnectPanel } from "@/components/tasks/connect-panel";
 import { TaskRequests } from "@/components/tasks/task-requests";
-import { requestSaysDescription } from "@/components/tasks/held-request";
+import { detailOf, northStarRequestSaysDescription, ownHeldRequest } from "@/components/tasks/held-request";
 
 type Entry = { at: string; item: ThreadItem } | { at: string; run: Run } | { at: string; elsewhere: RunElsewhere } | { at: string; artifact: Artifact };
 
@@ -206,6 +206,7 @@ export function TaskConversation({
   const entries = mergeEntries(thread.data.items, runItems, artifacts.data?.items ?? [], elsewhere.data?.items ?? []);
   const liveRun = runItems.some((run) => isLiveStatus(run.status));
   // The thread says which comments are notes that the server sorted. No comment asks the server on its own.
+  const heldOwn = ownHeldRequest(requests.data ?? []);
   const notes = new Map(thread.data.notes.map((note) => [note.commentId, note]));
   const own = (comment: TaskComment) => comment.author?.kind === "user" && comment.author.id === me.data?.user.id;
   // Who answers a comment. With no agent assigned, a person's comment wakes the agent that made the task.
@@ -213,7 +214,8 @@ export function TaskConversation({
 
   return (
     <div className="flex flex-col gap-4">
-      {requestSaysDescription(requests.data ?? [], task.description) ? null : <DescriptionEntry task={task} companyId={companyId} />}
+      {/* A task that exists only for a held tool call or a held hire holds the request's rule sentence, and so does the task of a north star. The card says it in full. */}
+      {(heldOwn && detailOf(heldOwn)?.trim() === task.description.trim()) || northStarRequestSaysDescription(requests.data ?? [], task.description) ? null : <DescriptionEntry task={task} companyId={companyId} />}
       {entries.length === 0 ? (
         <EmptyState icon={MessageSquare} title={t("threadEmpty")} description={t("threadEmptyHint")} />
       ) : (

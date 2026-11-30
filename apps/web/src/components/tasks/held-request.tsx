@@ -66,12 +66,15 @@ export const detailOf = (request: TaskInteraction): string | null => {
 };
 
 /**
- * True when the description of a task is the detail the server wrote on the request the task exists for. The card of
- * the request says those words, or shows the request in full, so the page of the task does not show them again. A
+ * True when the description of a task is the detail the server wrote on the request for a north star that the task
+ * exists for. The card shows the north star, so the page of the task does not show those words above it. A
  * description that a person changed differs from the detail and shows.
  */
-export function requestSaysDescription(requests: readonly TaskInteraction[], description: string): boolean {
-  return requests.some((request) => request.kind === "approve" && (request.payload as { closesTask?: unknown } | null)?.closesTask === true && detailOf(request)?.trim() === description.trim());
+export function northStarRequestSaysDescription(requests: readonly TaskInteraction[], description: string): boolean {
+  return requests.some((request) => {
+    const payload = request.payload as { closesTask?: unknown; effect?: { kind?: unknown } } | null;
+    return request.kind === "approve" && payload?.closesTask === true && payload.effect?.kind === "change_north_star" && detailOf(request)?.trim() === description.trim();
+  });
 }
 
 /**
