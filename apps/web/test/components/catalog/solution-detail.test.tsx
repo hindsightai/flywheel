@@ -64,22 +64,30 @@ describe("SolutionDetail", () => {
    * It used to carry a cadence, a monthly output and a price. Nobody had chosen any of those, so each one was a
    * claim the product could not keep. What is left is read from the solution.
    */
-  it("names the solution, the agents it hires, and the numbers it will report", async () => {
+  it("names the solution, the lead the team starts with, the roles the lead can hire, and the numbers it will report", async () => {
     render();
     expect(await screen.findByRole("heading", { name: "Publish a daily video" })).toBeInTheDocument();
     expect(screen.getByText("Makes a short video every day and reports how it did.")).toBeInTheDocument();
-    expect(screen.getByText("Producer")).toBeInTheDocument();
-    expect(screen.getByText("Editor")).toBeInTheDocument();
+    expect(screen.getByText("The team starts with its lead, the Producer. The lead can hire these roles:")).toBeInTheDocument();
+    expect(within(screen.getByRole("list", { name: "Roles the lead can hire" })).getAllByRole("listitem").map((item) => item.textContent)).toEqual(["Editor"]);
     expect(screen.getByRole("heading", { name: "What this team will improve" })).toBeInTheDocument();
     expect(screen.getAllByTestId("solution-number")).toHaveLength(2);
     expect(screen.getAllByTestId("solution-number")[0]).toHaveTextContent("Video views");
   });
 
-  /** The roles a solution declares, counted once each, times the number of each. One producer and two editors. */
-  it("says how many agents it will hire, and what they run on", async () => {
+  /** The install hires the lead only. The entry has 1 producer and 2 editors, and the line counts the producer. */
+  it("says the team starts with 1 agent, its lead, and what the lead runs on", async () => {
     render();
-    expect(await screen.findByText("3 agents on Claude Code.")).toBeInTheDocument();
+    expect(await screen.findByText("The team starts with 1 agent, its lead, on Claude Code.")).toBeInTheDocument();
+    expect(screen.queryByText(/3 agents/)).toBeNull();
     expect(screen.getByRole("button", { name: "Build this team" })).toBeEnabled();
+  });
+
+  it("lists no role to hire for an entry whose only role is the lead", async () => {
+    const entry = videoSolution();
+    render("publish-a-daily-video", { solutions: [videoSolution({ roles: entry.roles.filter((role) => role.lead), steps: entry.steps.map((step) => ({ ...step, ownerRole: "producer" })) })] });
+    expect(await screen.findByText("The team starts with its lead, the Producer.")).toBeInTheDocument();
+    expect(screen.queryByRole("list", { name: "Roles the lead can hire" })).toBeNull();
   });
 
   /** The page has no rail, so the bar says which organization the team is built into, and the way back. */
@@ -107,9 +115,9 @@ describe("SolutionDetail", () => {
     expect(within(items).queryByText(/Connect/)).toBeNull();
   });
 
-  it("says under the button that nobody is hired until the plan is accepted", async () => {
+  it("says under the button that the lead hires nobody until the rules let the plan through", async () => {
     render();
-    expect(await screen.findByText("The rules decide whether you accept the plan before anyone is hired.")).toBeInTheDocument();
+    expect(await screen.findByText("The rules decide whether you accept the plan before the lead hires anyone.")).toBeInTheDocument();
   });
 
   it("does not count a job that does not block, or a tool, as setup", async () => {
@@ -369,7 +377,7 @@ describe("SolutionDetail", () => {
   it("does not build while the new team has no name", async () => {
     render("publish-a-daily-video", { teams: [] });
     const field = await screen.findByRole("textbox", { name: "Team name" });
-    await screen.findByText("3 agents on Claude Code.");
+    await screen.findByText("The team starts with 1 agent, its lead, on Claude Code.");
     await userEvent.clear(field);
     expect(screen.getByRole("button", { name: "Build this team" })).toBeDisabled();
   });

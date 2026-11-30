@@ -4777,14 +4777,14 @@
     "addToTeam": "Add to {name}",
     "newTeam": "New team",
     "teamName": "Team name",
-    "teamLine": "{agents, plural, one {# agent} other {# agents}} on {harness}.",
+    "teamLine": "The team starts with 1 agent, its lead, on {harness}.",
     "solutions": "Catalog",
     "setupNeeds": "{asks, plural, one {1 thing to do before the team starts.} other {# things to do before the team starts.}}",
     "setupLater": "{count, plural, one {1 tool you can connect later. The team starts without it.} other {# tools you can connect later. The team starts without them.}}",
     "setupNeedsNothing": "Nothing to set up. The team starts when you build it.",
     "buildingIn": "Building in {name}",
     "backTo": "Back to {name}",
-    "teamLinePlain": "{agents, plural, one {# agent} other {# agents}} ready to hire.",
+    "teamLinePlain": "The team starts with 1 agent, its lead.",
     "runningCount": "{count, plural, one {# team} other {# teams}}",
     "goToExisting": "{count, plural, one {Go to the team you already built} other {Go to the teams you already built}}",
     "reportsHeading": "What this team will improve",
@@ -4807,7 +4807,8 @@
       "copied": "Copied. Paste it into your assistant.",
       "copyFailed": "The browser did not allow the copy. Select the text and copy it."
     },
-    "theTeam": "The team",
+    "startsWithLead": "{hires, plural, =0 {The team starts with its lead, the {lead}.} other {The team starts with its lead, the {lead}. The lead can hire these roles:}}",
+    "leadCanHire": "Roles the lead can hire",
     "setupAsk": "Do: {title}",
     "start": {
       "wantHeading": "What do you want this team to do?",
@@ -4816,7 +4817,7 @@
       "asksHeading": "Before the team starts",
       "asksDetail": "Every field is optional. The lead uses what you give before it plans."
     },
-    "nobodyHired": "The rules decide whether you accept the plan before anyone is hired.",
+    "nobodyHired": "The rules decide whether you accept the plan before the lead hires anyone.",
     "entriesHeading": "Every entry"
   },
   "workBoard": {

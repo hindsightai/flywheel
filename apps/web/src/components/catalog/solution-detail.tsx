@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { ChevronRight, LayoutGrid } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
-import { defaultTeamName, findKind, teamSizeOf, type Solution, type SolutionConnection, type SolutionDelivery, type SolutionTeamChoice } from "@hindsight-os/shared";
+import { defaultTeamName, findKind, teamRolesOf, type Solution, type SolutionConnection, type SolutionDelivery, type SolutionTeamChoice } from "@hindsight-os/shared";
 import { Button, cn } from "@hindsight-os/ui";
 import { Link, useRouter } from "@/i18n/navigation";
 import { useCompanies } from "@/lib/api/companies";
@@ -74,11 +74,12 @@ export function SolutionDetail({ organizationSlug, solutionKey }: { organization
   const entry: Solution = solution.data;
   // Every team this organization already built from this solution. It may build another.
   const running = functions.data?.items.filter((fn) => fn.solutionKey === entry.key) ?? [];
-  const agents = teamSizeOf(entry);
+  // The install hires the lead only. The lead hires each other role when the work needs it.
+  const [lead, ...hires] = teamRolesOf(entry);
   // The slots setup asks for. A suggested slot is not one of them: the lead raises that one later.
   const connections = entry.startingWork.connections.filter((slot) => slot.level !== "suggested");
-  // The harness by its own name, so the line reads "6 agents on Claude Code" rather than a kind.
-  // Empty until detection answers, and the line says the team without it rather than "6 agents on ".
+  // The harness by its own name, so the line ends "on Claude Code" rather than on a kind.
+  // Empty until detection answers, and the line then gives no harness.
   const harnessName = harnesses.data?.items.find((item) => item.kind === runsOn?.kind)?.label ?? "";
   const teamOptions = organization ? (teams.data?.items ?? []) : [];
   const team = teamChosen ?? defaultTeamChoice(teamOptions, entry.identity.category);
@@ -119,14 +120,17 @@ export function SolutionDetail({ organizationSlug, solutionKey }: { organization
       <header className="mt-4">
         <h1 className="text-3xl font-semibold tracking-tight text-balance text-foreground">{entry.identity.name}</h1>
         <p className="mt-3 max-w-[60ch] text-base leading-relaxed text-muted-foreground">{entry.identity.oneLine}</p>
-        {/* The team, by role. One per role the entry declares. */}
-        <ul className="mt-5 flex flex-wrap gap-2" aria-label={t("theTeam")}>
-          {entry.roles.map((role) => (
-            <li key={role.key} className="rounded-md border border-border bg-card px-2.5 py-1 text-sm text-foreground">
-              {role.title}
-            </li>
-          ))}
-        </ul>
+        {/* The lead the team starts with, then each role the lead can hire. */}
+        <p className="mt-5 text-sm leading-relaxed text-foreground">{t("startsWithLead", { lead: lead!.title, hires: hires.length })}</p>
+        {hires.length > 0 ? (
+          <ul className="mt-2 flex flex-wrap gap-2" aria-label={t("leadCanHire")}>
+            {hires.map((role) => (
+              <li key={role.key} className="rounded-md border border-border bg-card px-2.5 py-1 text-sm text-foreground">
+                {role.title}
+              </li>
+            ))}
+          </ul>
+        ) : null}
       </header>
 
       {/*
@@ -190,7 +194,7 @@ export function SolutionDetail({ organizationSlug, solutionKey }: { organization
           <div className="min-w-0">
             {running.length > 0 ? <p className="mb-1 text-sm text-muted-foreground">{t("alreadyRunning", { count: running.length })}</p> : null}
             <p className="text-xl font-semibold tracking-tight text-foreground">
-              {harnessName ? t("teamLine", { agents, harness: harnessName }) : t("teamLinePlain", { agents })}
+              {harnessName ? t("teamLine", { harness: harnessName }) : t("teamLinePlain")}
             </p>
             {/* What setup asks of the person, by kind, and then each item by name. */}
             <p className="mt-2 text-sm leading-relaxed text-muted-foreground">
