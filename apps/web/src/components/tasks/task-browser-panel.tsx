@@ -247,9 +247,9 @@ export function TaskBrowserPanel({ companyId, taskId, browserId, onDone }: { com
  * On 2026-11-24 this line said "You are signed in to YouTube Channel. You are done." over a blank page, and
  * youtube.com showed a Sign in button. Then the person could not tell what to do: Save login sat at the bottom,
  * off the screen, and it did not close the browser. Now the line names the site and the agent it blocks, and
- * "I have signed in" is the one action. The server reads the page open now. A page with an account answers the
- * ask and the question of the task, and closes this panel. The browser stays open for the agents. Any other page
- * comes back as what it shows. The line never says done by itself, because a stored mark can be stale.
+ * "I have signed in" is the one action. The server takes the word of the person, answers the ask and the question
+ * of the task, and this panel closes. The browser stays open for the agents. The line never says done by itself,
+ * because a stored mark can be stale.
  *
  * An agent's browser shows the line only while its login needs a sign-in. The agent drives that browser, so the
  * button leaves it open.
