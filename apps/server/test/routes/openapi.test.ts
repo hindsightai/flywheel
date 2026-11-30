@@ -945,7 +945,6 @@ describe("OpenAPI document", () => {
       "ScheduleCreate",
       "ScheduleChange",
       "ScheduleResult",
-      "NorthStarAnswer",
       "SolutionNorthStar",
       "AgentRetireByAgent",
       "TeamCreateByAgent",

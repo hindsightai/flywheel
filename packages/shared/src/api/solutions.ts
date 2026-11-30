@@ -470,12 +470,9 @@ export const ROLE_CHARTER_MAX_CHARS = 700;
 
 /**
  * What a setup task asks the person for: a job only a person can do, such as signing in to an account. The install
- * makes a request on a task from it.
- *
- * With `inWords` it is a question the person answers in their own words. The request shows a text field, and the
- * words are the answer. Without it, it is a plain yes or no.
+ * makes a request on a task from it. It is a plain yes or no.
  */
-export const SetupAsk = z.object({ instruction: z.string().min(1).max(5000), confirmLabel: z.string().min(1).max(60), inWords: z.boolean().default(false) }).meta({ id: "SetupAsk" });
+export const SetupAsk = z.object({ instruction: z.string().min(1).max(5000), confirmLabel: z.string().min(1).max(60) }).meta({ id: "SetupAsk" });
 export type SetupAsk = z.infer<typeof SetupAsk>;
 
 /**

@@ -84,8 +84,6 @@ export function InteractionCard({
     case "approve":
       return <ApproveForm interaction={interaction} companyId={companyId} reviewHref={reviewHref} />;
     case "questions":
-      // Only the install writes a setup request, so an agent cannot open this form.
-      if (interaction.payload.setup === true && interaction.payload.northStar === true) return <NorthStarForm interaction={interaction} companyId={companyId} />;
       return <QuestionsForm interaction={interaction} companyId={companyId} />;
     case "confirmation":
       return <ConfirmationForm interaction={interaction} companyId={companyId} hideAccept={hideAccept} />;
@@ -631,51 +629,6 @@ function SuggestedTasksForm({ interaction, companyId }: { interaction: TaskInter
   );
 }
 
-/**
- * PRD 4.1: the setup question that sets the north star. The person writes the outcome and picks the measure from the
- * entry's list.
- */
-function NorthStarForm({ interaction, companyId }: { interaction: TaskInteraction; companyId: string }) {
-  const t = useTranslations("interactions.northStar");
-  const respond = useRespondToInteraction(companyId);
-  const [statement, setStatement] = useState("");
-  const [measureKey, setMeasureKey] = useState("");
-  const parsed = QuestionsPayload.safeParse(interaction.payload);
-  if (!parsed.success) return <Shell title={interaction.title}>{null}</Shell>;
-  const question = parsed.data.questions[0]!;
-  const ready = statement.trim() !== "" && measureKey !== "";
-  const submit = () => respond.mutate({ interactionId: interaction.id, body: { answers: [], northStar: { statement: statement.trim(), measureKey } } });
-
-  return (
-    <Shell title={interaction.title}>
-      <p className="text-[13px] leading-[19px] text-muted-foreground">{question.prompt}</p>
-      <div className="flex flex-col gap-1.5">
-        <Label htmlFor={`${interaction.id}-statement`}>{t("statement")}</Label>
-        <Textarea id={`${interaction.id}-statement`} rows={2} maxLength={500} placeholder={t("statementPlaceholder")} value={statement} onChange={(event) => setStatement(event.target.value)} />
-      </div>
-      <fieldset className="flex flex-col gap-2">
-        <legend className="pb-1 text-[13px] leading-[19px] text-foreground">{t("measure")}</legend>
-        <RadioGroup aria-label={t("measure")} value={measureKey} onValueChange={setMeasureKey}>
-          {question.options.map((option) => (
-            <label key={option.id} htmlFor={`${interaction.id}-${option.id}`} className="flex cursor-pointer items-start gap-2 text-[13px] text-foreground">
-              <RadioGroupItem id={`${interaction.id}-${option.id}`} value={option.id} aria-labelledby={`${interaction.id}-${option.id}-label`} className="mt-0.5" />
-              <span className="flex flex-col">
-                <span id={`${interaction.id}-${option.id}-label`}>{option.label}</span>
-                {option.description ? <span className="text-[12px] leading-[17px] text-muted-foreground">{option.description}</span> : null}
-              </span>
-            </label>
-          ))}
-        </RadioGroup>
-      </fieldset>
-      <Actions>
-        <Button size="sm" disabled={!ready || respond.isPending} onClick={submit}>
-          {t("submit")}
-        </Button>
-      </Actions>
-    </Shell>
-  );
-}
-
 /** Option ids, item ids, and suggestion keys back to the words the agent used, so a resolved card reads as an answer. */
 function labelsOf(interaction: TaskInteraction): Map<string, string> {
   const out = new Map<string, string>();
@@ -711,12 +664,6 @@ function ResolvedCard({ interaction, companyId, slug }: { interaction: TaskInter
     const prompt = QuestionsPayload.safeParse(interaction.payload).data?.questions.find((question) => question.id === answer.questionId)?.prompt ?? null;
     const value = [...chosen, ...(free ? [free] : [])].join(", ");
     if (value) lines.push({ prompt, value });
-  }
-  // The north star answer: the statement and the measure.
-  const northStar = asRecords([result.northStar])[0];
-  if (northStar) {
-    if (typeof northStar.statement === "string") lines.push({ prompt: t("northStar.statement"), value: northStar.statement });
-    if (typeof northStar.measureKey === "string") lines.push({ prompt: t("northStar.measure"), value: name(northStar.measureKey) });
   }
   for (const verdict of asRecords(result.verdicts)) {
     const kind = typeof verdict.verdict === "string" ? verdict.verdict : "";

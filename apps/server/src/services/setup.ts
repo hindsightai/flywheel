@@ -1,7 +1,7 @@
 import { and, eq, notInArray, sql } from "drizzle-orm";
 import { businessFunctions, documentRevisions, documents, routineTriggers, routines, taskInteractions, tasks, type Executor } from "@hindsight-os/db";
 import type { Actor, InteractionStatus, SetupAsk, Task, TaskComment, TaskCommentCreate } from "@hindsight-os/shared";
-import { ANSWERS_DOCUMENT, InteractionCreate, NorthStarAnswer, SYSTEM_ACTOR, findSolution, skippedResolution } from "@hindsight-os/shared";
+import { ANSWERS_DOCUMENT, InteractionCreate, SYSTEM_ACTOR, findSolution, skippedResolution } from "@hindsight-os/shared";
 import type { RequestActor } from "../auth/current-actor";
 import { ValidationError } from "../errors";
 import type { Logger } from "../log";
@@ -13,7 +13,6 @@ import { findTask, openTasksOfFunction } from "../repos/tasks";
 import type { RecordAnswer } from "./answers-document";
 import type { TaskService } from "./tasks";
 import { waitsForStage } from "./stage-graph";
-import { setNorthStarWithin } from "./north-stars";
 import { nextDueAt, oneDayBefore, type RoutineSchedule } from "./routine-schedule";
 
 /**
@@ -48,14 +47,11 @@ const ANSWERS_QUOTED_MAX_CHARS = 8000;
 /**
  * The request a setup job or a connection becomes, on its task.
  *
- * It is a confirmation: the instruction, the confirm label, and a decline. One the person answers in words carries
- * `inWords`, so the card shows a text field.
+ * It is a confirmation: the instruction, the confirm label, and a decline.
  * The interaction service adds `setup: true` to the payload. That mark is how the answer path and the start find it.
- *
- * No install makes the north star question now. The answer path still reads one an older install made.
  */
 export function setupRequestOf(title: string, detail: string, ask: SetupAsk): InteractionCreate {
-  return InteractionCreate.parse({ kind: "confirmation", title, payload: { prompt: ask.instruction, details: detail, acceptLabel: ask.confirmLabel, inWords: ask.inWords } });
+  return InteractionCreate.parse({ kind: "confirmation", title, payload: { prompt: ask.instruction, details: detail, acceptLabel: ask.confirmLabel } });
 }
 
 /** True for a request an install made of the person. */
@@ -76,48 +72,12 @@ export function isOptionalRequest(payload: Record<string, unknown> | null | unde
 /** See `requestBlocksTask`. */
 export const blocksTask = interactionRepo.requestBlocksTask;
 
-interface QuestionPayload {
-  questions: { id: string; options: { id: string; label: string }[] }[];
-  northStar?: boolean;
-}
-
-/** True for the setup question that sets the north star. */
-const isNorthStarQuestion = (row: Pick<interactionRepo.InteractionRow, "kind" | "payload">) => row.kind === "questions" && row.payload.northStar === true;
-
-/**
- * The north star in the answer to the north star question. The measure must be one the question offers. Null for any
- * other request.
- */
-export function northStarOfAnswer(row: Pick<interactionRepo.InteractionRow, "kind" | "payload">, result: Record<string, unknown>): { fields: NorthStarAnswer; label: string } | null {
-  if (!isNorthStarQuestion(row)) return null;
-  const parsed = NorthStarAnswer.safeParse(result.northStar);
-  if (!parsed.success) throw new ValidationError("Write the north star and pick its measure.", { field: "northStar" });
-  const option = (row.payload as unknown as QuestionPayload).questions[0]?.options.find((candidate) => candidate.id === parsed.data.measureKey);
-  if (!option) throw new ValidationError("That is not one of the measures this setup question offers", { field: "measureKey", measureKey: parsed.data.measureKey });
-  return { fields: parsed.data, label: option.label };
-}
-
-/** The resolution of a setup answer, and the north star it sets. The answer is parsed once. */
-function setupAnswerOf(row: Pick<interactionRepo.InteractionRow, "kind" | "payload">, status: InteractionStatus, result: Record<string, unknown>): { resolution: string; northStar: ReturnType<typeof northStarOfAnswer> } {
-  if (row.kind === "questions" && status === "answered") {
-    const northStar = northStarOfAnswer(row, result);
-    if (northStar) {
-      const { statement } = northStar.fields;
-      const said = /[.!?]$/.test(statement) ? statement : `${statement}.`;
-      return { resolution: `The north star: ${said} The measure: ${northStar.label}.`, northStar };
-    }
-  }
-  return { resolution: resolutionOf(row, status, result), northStar: null };
-}
-
-/** The resolution of a setup answer that sets no north star. */
+/** The resolution of a setup answer. */
 function resolutionOf(row: Pick<interactionRepo.InteractionRow, "kind" | "payload">, status: InteractionStatus, result: Record<string, unknown>): string {
   if (row.kind === "confirmation") {
-    const payload = row.payload as { acceptLabel?: string; inWords?: boolean };
+    const payload = row.payload as { acceptLabel?: string };
     if (status === "accepted") {
       const note = typeof result.note === "string" ? result.note.trim() : "";
-      // Run five: a yes with no words saved the button label as the answer. A question answered in words needs them.
-      if (payload.inWords === true && note === "") throw new ValidationError("Write the answer.", { field: "note" });
       // The person's words are the answer. The button label stands in only when they said nothing.
       return note || (payload.acceptLabel ?? "Done");
     }
@@ -324,19 +284,13 @@ export function createSetupService(deps: SetupServiceDeps) {
    */
   async function answeredWithin(tx: Executor, row: interactionRepo.InteractionRow, status: InteractionStatus, result: Record<string, unknown>, by: Actor, request: AccessRequestRow | null): Promise<SetupAnswerOutcome> {
     if (!isSetupRequest(row)) return { startedTaskId: null };
-    const { resolution, northStar } = setupAnswerOf(row, status, result);
+    const resolution = resolutionOf(row, status, result);
     const task = await findTask(tx, row.companyId, row.taskId);
     if (!task) return { startedTaskId: null };
     // The locked sign-in is still pending, so nobody decided it in between.
     if (request && status === "rejected") await decideAccessRequest(tx, request.id, "declined", by, null);
     // Before the task update: the answers document takes the company lock, and the company row comes first.
     await recordAnswerWithin(tx, row.companyId, task, resolution, by);
-    // PRD 4.1: the answer to the north star question sets it. The function lock comes after the company lock and before the task update.
-    // NO KEY UPDATE, as in startFunctionWithin: a sign-in at the same time holds KEY SHARE on the function row.
-    if (northStar && task.businessFunctionId) {
-      const { statement, measureKey } = northStar.fields;
-      await setNorthStarWithin(tx, row.companyId, task.businessFunctionId, { statement, body: null, measureKeys: [measureKey] }, by, "no key update");
-    }
     await deps.tasks.doneWithin(tx, row.companyId, task.id, resolution, by);
     // An optional request is never the last thing owed, so its answer starts nothing. It also takes no lock on the
     // function: a blocking answer at the same moment may hold that lock and wait on this transaction.

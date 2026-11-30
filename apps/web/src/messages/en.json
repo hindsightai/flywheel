@@ -1110,12 +1110,6 @@
     "other": "Something else",
     "otherAnswer": "Your answer",
     "otherPlaceholder": "Type your answer",
-    "northStar": {
-      "statement": "The outcome you want",
-      "statementPlaceholder": "One sentence the team works toward",
-      "measure": "The measure that shows it",
-      "submit": "Set the north star"
-    },
     "reason": "Why?",
     "reasonFor": "{item}: Why?",
     "reasonPlaceholder": "One sentence the agent will read",

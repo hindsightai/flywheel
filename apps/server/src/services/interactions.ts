@@ -767,7 +767,7 @@ export function createInteractionService(deps: InteractionServiceDeps) {
       return { items: (await repo.listInteractionsForTask(db, companyId, taskId)).map(repo.toTaskInteraction) };
     },
 
-    respond: (companyId: string, id: string, input: InteractionRespond, by: Actor) => resolve(companyId, id, "answered", { answers: input.answers, ...(input.northStar ? { northStar: input.northStar } : {}) }, by),
+    respond: (companyId: string, id: string, input: InteractionRespond, by: Actor) => resolve(companyId, id, "answered", { answers: input.answers }, by),
     verdicts: (companyId: string, id: string, input: InteractionVerdicts, by: Actor) => resolve(companyId, id, "answered", { verdicts: input.verdicts }, by),
     async reject(companyId: string, id: string, input: InteractionReject, by: Actor): Promise<TaskInteraction> {
       if ((await repo.findInteraction(db, companyId, id))?.kind === "approve") return (await decideApprove(companyId, id, "rejected", input.reason, by))!;

@@ -450,14 +450,10 @@ export function requestOfAsk(ask: InteractionAsk): InteractionCreate {
 }
 
 export const Answer = z.object({ questionId: Key, optionIds: z.array(Key).default([]), otherText: z.string().trim().max(4000).optional() });
-/** The answer to the setup question that sets the north star. */
-export const NorthStarAnswer = z.object({ statement: NorthStarStatement, measureKey: Slug }).meta({ id: "NorthStarAnswer" });
-export type NorthStarAnswer = z.infer<typeof NorthStarAnswer>;
-
-/** The answers to a questions request. The north star question takes `northStar` and no answers. */
+/** The answers to a questions request. */
 export const InteractionRespond = z
-  .object({ answers: z.array(Answer).max(10).default([]), northStar: NorthStarAnswer.optional() })
-  .refine((input) => input.answers.length > 0 || input.northStar !== undefined, { message: "Give an answer", path: ["answers"] })
+  .object({ answers: z.array(Answer).max(10).default([]) })
+  .refine((input) => input.answers.length > 0, { message: "Give an answer", path: ["answers"] })
   .meta({ id: "InteractionRespond" });
 export type InteractionRespond = z.infer<typeof InteractionRespond>;
 

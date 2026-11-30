@@ -1,6 +1,5 @@
 import { eq } from "drizzle-orm";
-import { businessFunctions, northStars, tasks } from "@hindsight-os/db";
-import { InteractionCreate, MeasureDefine } from "@hindsight-os/shared";
+import { tasks } from "@hindsight-os/db";
 import type { AccessRequestView, BusinessFunction, Task, TaskInteraction } from "@hindsight-os/shared";
 import { setupRequestOf } from "../../src/services/setup";
 import { createBusinessFunction, createCompany, createTask, createTeam } from "../support/fixtures";
@@ -47,95 +46,12 @@ async function setupTask(title: string, ask: Parameters<typeof setupRequestOf>[2
 }
 
 /** A setup task that asks the person to go and do something no agent can do. */
-const chore = (title = "Verify your phone number on YouTube") => setupTask(title, { instruction: "Open youtube.com/verify_phone_number and verify a phone number.", confirmLabel: "I verified it", inWords: false });
+const chore = (title = "Verify your phone number on YouTube") => setupTask(title, { instruction: "Open youtube.com/verify_phone_number and verify a phone number.", confirmLabel: "I verified it" });
 
 const theFunction = () => json<BusinessFunction>("GET", `/business-functions/${functionId}`);
 const taskRow = async (id: string) => (await ctx.db.select().from(tasks).where(eq(tasks.id, id)))[0]!;
 const accept = (id: string, note?: string) => ctx.request("POST", `${base()}/interactions/${id}/accept`, note === undefined ? {} : { note });
 const reject = (id: string, reason = "") => ctx.request("POST", `${base()}/interactions/${id}/reject`, { reason });
-
-/** PRD 4.1 and AC 1: the setup ask for the north star that an older install made. The options are the measures the entry names. */
-const northStarAsk = async () => {
-  for (const [key, name] of [["readers", "Readers"], ["sign-ups", "Sign-ups"]] as const) await ctx.services.facts.define(companyId, functionId, MeasureDefine.parse({ key, name, source: "agent", from: "An agent of the team" }));
-  const task = (await createTask(ctx, companyId, { title: "Set the north star", businessFunctionId: functionId })) as Task;
-  const made = InteractionCreate.parse({
-    kind: "questions",
-    title: "Set the north star",
-    payload: {
-      questions: [
-        {
-          id: "answer",
-          prompt: "Set the north star",
-          selectionMode: "single",
-          required: true,
-          allowOther: true,
-          options: [
-            { id: "readers", label: "Readers", description: "Each person who read a page" },
-            { id: "sign-ups", label: "Sign-ups" },
-          ],
-        },
-      ],
-    },
-  });
-  const create = { ...made, payload: { ...made.payload, northStar: true } } as typeof made;
-  const request = await ctx.services.interactions.raiseSetupWithin(ctx.db, companyId, task.id, create, { optional: false });
-  return { task, request };
-};
-const answerNorthStar = (id: string, northStar: Record<string, unknown> | undefined) => ctx.request("POST", `${base()}/interactions/${id}/respond`, northStar ? { northStar } : { answers: [{ questionId: "answer", optionIds: ["readers"] }] });
-
-describe("answering the north star in setup", () => {
-  it("creates the active north star with the statement and the measure", async () => {
-    const { task, request } = await northStarAsk();
-    expect(request).toMatchObject({ kind: "questions", payload: { northStar: true } });
-    const res = await answerNorthStar(request.id, { statement: "More readers each week", measureKey: "readers" });
-    expect(res.status, await res.clone().text()).toBe(200);
-    const rows = await ctx.db.select().from(northStars).where(eq(northStars.businessFunctionId, functionId));
-    expect(rows).toEqual([expect.objectContaining({ statement: "More readers each week", measureKey: "readers", status: "active" })]);
-    expect(await taskRow(task.id)).toMatchObject({ status: "done", resolution: "The north star: More readers each week. The measure: Readers." });
-  });
-
-  /**
-   * The north star answer and a saved sign-in at the same time. Each is a last answer. The sign-in updates its task
-   * twice and takes KEY SHARE on the function row. The north star answer takes NO KEY UPDATE, so neither waits on the other forever.
-   */
-  it("sets the north star and starts the function once when a sign-in is saved at the same time", async () => {
-    const { request } = await northStarAsk();
-    const connect = await chore("Connect Slack");
-    const by = { kind: "user" as const, id: ctx.operator.id };
-    const signIn = await ctx.services.accessRequests.raiseWithin(ctx.db, companyId, { account: "Slack", purpose: "Publish the card where sellers read.", origins: ["https://slack.com"] }, by, { taskId: connect.task.id });
-    const [answered] = await Promise.all([answerNorthStar(request.id, { statement: "More readers each week", measureKey: "readers" }), ctx.services.accessRequests.decide(companyId, signIn!.id, { status: "connected" }, by)]);
-    expect(answered.status).toBe(200);
-    expect(await ctx.db.select().from(northStars).where(eq(northStars.businessFunctionId, functionId))).toHaveLength(1);
-    expect((await theFunction()).status).toBe("running");
-  });
-
-  /**
-   * The race of the test above, in a fixed order. An open transaction holds KEY SHARE on the function row, as a
-   * sign-in does after its task update. The north star answer must finish while that lock is held. FOR UPDATE waits on it.
-   */
-  it("answers the north star while another transaction holds KEY SHARE on the function row", async () => {
-    const { request } = await northStarAsk();
-    let outcome: number | "blocked" = "blocked";
-    await ctx.db.transaction(async (tx) => {
-      await tx.select({ id: businessFunctions.id }).from(businessFunctions).where(eq(businessFunctions.id, functionId)).for("key share");
-      const blocked = new Promise<"blocked">((resolve) => setTimeout(() => resolve("blocked"), 3000));
-      outcome = await Promise.race([answerNorthStar(request.id, { statement: "More readers each week", measureKey: "readers" }).then((res) => res.status), blocked]);
-    });
-    expect(outcome).toBe(200);
-  });
-
-  it("refuses a measure the ask does not offer, and an answer with no north star", async () => {
-    const { task, request } = await northStarAsk();
-    const wrong = await answerNorthStar(request.id, { statement: "More views", measureKey: "views" });
-    expect(wrong.status).toBe(400);
-    expect((await wrong.json()).error.details.field).toBe("measureKey");
-    const none = await answerNorthStar(request.id, undefined);
-    expect(none.status).toBe(400);
-    expect((await none.json()).error.details.field).toBe("northStar");
-    expect((await taskRow(task.id)).status).not.toBe("done");
-    expect(await ctx.db.select().from(northStars).where(eq(northStars.businessFunctionId, functionId))).toEqual([]);
-  });
-});
 
 describe("answering a setup task", () => {
   it("takes the confirmation a chore asks for, with the label as the answer when the person said nothing", async () => {
@@ -151,26 +67,6 @@ describe("answering a setup task", () => {
     const { task, request } = await chore();
     expect((await accept(request.id, "Track Hindsight, Mem0, Zep and Letta.")).status).toBe(200);
     expect((await taskRow(task.id)).resolution).toBe("Track Hindsight, Mem0, Zep and Letta.");
-  });
-
-  /**
-   * Run five: a question the person answers in words became a yes or no. The card had no text field, so the
-   * answer saved was the button label. An ask marked `inWords` carries that mark, and a yes needs the words.
-   */
-  it("asks for the words on a question answered in words, and refuses a yes with none", async () => {
-    const { task, request } = await setupTask("Which site is ours?", { instruction: "Give the address of our site.", confirmLabel: "Save the answer", inWords: true });
-    expect(request).toMatchObject({ kind: "confirmation", payload: { prompt: "Give the address of our site.", acceptLabel: "Save the answer", inWords: true } });
-    const empty = await accept(request.id);
-    expect(empty.status).toBe(400);
-    expect((await empty.json()).error.details.field).toBe("note");
-    expect((await taskRow(task.id)).status).not.toBe("done");
-    expect((await accept(request.id, "https://hindsight.vectorize.io")).status).toBe(200);
-    expect(await taskRow(task.id)).toMatchObject({ status: "done", resolution: "https://hindsight.vectorize.io" });
-  });
-
-  it("keeps a chore a plain yes or no", async () => {
-    const { request } = await chore();
-    expect(request.payload).toMatchObject({ inWords: false });
   });
 
   /** The team carries on without it. The answer says so, and the function starts. */
@@ -228,7 +124,7 @@ describe("answering a setup task", () => {
   /** Part 1: an optional request is a recommended tool or an ask that does not block. It holds nothing. */
   it("starts the function on the last blocking answer while an optional request is still open", async () => {
     const blocking = await chore();
-    const optional = await setupTask("Connect search performance", { instruction: "Connect a tool for search performance.", confirmLabel: "I connected it", inWords: false }, functionId, true);
+    const optional = await setupTask("Connect search performance", { instruction: "Connect a tool for search performance.", confirmLabel: "I connected it" }, functionId, true);
     expect(optional.request.payload).toMatchObject({ setup: true, optional: true });
     expect((await accept(blocking.request.id)).status).toBe(200);
     expect((await theFunction()).status).toBe("running");
@@ -252,7 +148,7 @@ describe("answering a setup task", () => {
     expect((await accept(request.id)).status).toBe(200);
     expect((await theFunction()).status).toBe("running");
 
-    const loose = await setupTask("Sign the lease", { instruction: "Sign it.", confirmLabel: "Signed", inWords: false }, null);
+    const loose = await setupTask("Sign the lease", { instruction: "Sign it.", confirmLabel: "Signed" }, null);
     expect((await accept(loose.request.id)).status).toBe(200);
     expect(await taskRow(loose.task.id)).toMatchObject({ status: "done", resolution: "Signed" });
   });

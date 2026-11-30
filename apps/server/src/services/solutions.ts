@@ -488,7 +488,7 @@ export function createSolutionService(deps: SolutionServiceDeps) {
       items.push({
         title: fillVariables(job.title, values),
         description: fillVariables(job.detail, values),
-        ask: { instruction: fillVariables(job.instruction, values), confirmLabel: fillVariables(job.confirmLabel, values), inWords: false },
+        ask: { instruction: fillVariables(job.instruction, values), confirmLabel: fillVariables(job.confirmLabel, values) },
         connection: null,
         optional: !job.blocks,
       });
@@ -500,7 +500,7 @@ export function createSolutionService(deps: SolutionServiceDeps) {
       items.push({
         title: connectionWorkTitle(connection),
         description: connectionDescription(connection),
-        ask: { instruction: instructionFor(connection), confirmLabel: "I connected it", inWords: false },
+        ask: { instruction: instructionFor(connection), confirmLabel: "I connected it" },
         connection,
         optional: true,
       });
