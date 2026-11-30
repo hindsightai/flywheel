@@ -67,13 +67,20 @@ describe("the shipped skills", () => {
     expect(review.files[0]!.body).toContain("Do not copy the text into a task document or a comment to review it.");
   });
 
+  /** Run of 2026-11-30: the Editor asked the boss to run the media install, and the request gave no command. */
+  it("teach the team to give the boss the command of the media install", () => {
+    const body = solutionSkills("run-a-youtube-channel").find((skill) => skill.slug === "working-on-the-youtube-channel")!.files[0]!.body;
+    expect(body).toContain("give the command `hindsight-os media install` in full");
+    expect(body).toContain("set `needsPerson` to true");
+  });
+
   /**
    * 2026-11-22, Short 6. MYORGA-801: the Editor wrote a version for a new video and never handed the video over.
    * MYORGA-818: a working clip handed over after the final reached the person for approval.
    */
   it("teach the Editor that only the final MP4 goes over with deliverable: true", () => {
     const playbook = solutionSkills("run-a-youtube-channel").find((skill) => skill.slug === "working-on-the-youtube-channel")!;
-    expect(String(playbook.frontmatter.version)).toBe("25");
+    expect(String(playbook.frontmatter.version)).toBe("26");
     const editor = playbook.files.find((file) => file.path === "references/role-editor.md")!.body;
     expect(editor).toContain("Hand over the final MP4 with `hand_over`, its path in the shared directory and `deliverable: true`.");
     expect(editor).toContain("Hand over a draft, a sample or a seam check without the flag.");

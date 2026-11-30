@@ -1,7 +1,7 @@
 ---
 name: working-on-the-youtube-channel
 description: "Open this when you work on any task of the YouTube channel team. Read here what your role does, where the channel file and the projects are, and the rules on claims, slots and money."
-version: 25
+version: 26
 tags: [solution, youtube]
 ---
 
@@ -48,7 +48,7 @@ The team keeps a plan. Its processes hold the next topics, the script direction 
 
 The media install puts the tools on this machine. `$VIDEO_ENGINE` names the video engine's folder. `qc`, `imagegen`, `pixel-art`, `clip`, `export`, `ad-breaks`, `project-backup`, `hos-say` and `hos-transcribe` are on the PATH of every run with a shell. The toolkit's README is `$VIDEO_ENGINE/../README.md`. Each tool's folder has its own README. Read the README before you use a tool for the first time.
 
-When `$VIDEO_ENGINE` is not set, or `$VIDEO_ENGINE/build.sh` is not there, the media install has not run on this machine. Say so in one comment on your task, and block the task with `block_task`: "The media tools are not installed on this machine. The boss runs the media install once." That is a fact about the machine, not a question about how to make a video.
+When `$VIDEO_ENGINE` is not set, or `$VIDEO_ENGINE/build.sh` is not there, the media install has not run on this machine. Only the boss can run it. Say so in one comment on your task. Then block the task with `block_task`, and set `needsPerson` to true. In the reason, give the command `hindsight-os media install` in full. Say in the same reason that the boss runs the command once in a terminal on this machine, and that the command installs the tools the team makes videos with. The boss cannot act on a reason that has no command. The machine lacks the tools, so do not ask the boss how to make a video.
 
 Do not edit the installed tools. An update of the install replaces them. When a tool fails or cannot do what a video needs, write a `Suggestion:` comment with the command, its output and the project (`writing-down-a-suggestion`). Then find another way with the tools that work, and say which way you took.
 
