@@ -500,7 +500,7 @@ describe("a saved login that holds answers a request", () => {
     const refused = await ask(token, YOUTUBE);
     expect(refused.status).toBe(409);
     expect(((await refused.json()) as { error: { message: string } }).error.message).toBe(
-      `${ACCOUNT} is already connected. The saved login "Google" on the connection "Browser" signs in at https://accounts.google.com. The last sign-in was saved at 2026-11-30T19:13:10.000Z. Open the browser with that saved login and do the work. No request goes to the boss, because a second sign-in changes nothing. If that sign-in cannot do the work, for example it opens a different channel or workspace than the work needs, ask the boss a question with ask_user_questions. Say in the question exactly what is wrong.`,
+      `${ACCOUNT} is already connected. The saved login "Google" on the connection "Browser" signs in at https://accounts.google.com. The last sign-in was saved at 2026-11-30T19:13:10.000Z. Open the browser with that saved login and do the work. One sign-in can reach more than one account, channel or workspace, so look at the account that the page shows, and switch on the site to the one the work needs, before you say that this sign-in is the wrong one. No request goes to the boss, because a second sign-in changes nothing. If that sign-in cannot do the work, for example it opens a different channel or workspace than the work needs, ask the boss a question with ask_user_questions. Say in the question which page you opened and what the page showed.`,
     );
     expect(await ctx.db.select().from(accessRequests).where(eq(accessRequests.companyId, company.id))).toHaveLength(0);
   });

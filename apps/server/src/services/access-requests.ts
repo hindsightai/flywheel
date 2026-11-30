@@ -114,7 +114,7 @@ type AskInput = Omit<AccessRequestCreate, "identity" | "kind"> & Partial<Pick<Ac
 function alreadyConnected(account: string, login: SavedLogin, connectionName: string): string {
   const sites = login.origins.join(", ");
   const when = login.lastSavedAt ? ` The last sign-in was saved at ${login.lastSavedAt.toISOString()}.` : "";
-  return `${account} is already connected. The saved login "${login.name}" on the connection "${connectionName}" signs in at ${sites}.${when} Open the browser with that saved login and do the work. No request goes to the boss, because a second sign-in changes nothing. If that sign-in cannot do the work, for example it opens a different channel or workspace than the work needs, ask the boss a question with ask_user_questions. Say in the question exactly what is wrong.`;
+  return `${account} is already connected. The saved login "${login.name}" on the connection "${connectionName}" signs in at ${sites}.${when} Open the browser with that saved login and do the work. One sign-in can reach more than one account, channel or workspace, so look at the account that the page shows, and switch on the site to the one the work needs, before you say that this sign-in is the wrong one. No request goes to the boss, because a second sign-in changes nothing. If that sign-in cannot do the work, for example it opens a different channel or workspace than the work needs, ask the boss a question with ask_user_questions. Say in the question which page you opened and what the page showed.`;
 }
 
 /** The last two labels of a host: `calendar.google.com` and `accounts.google.com` share `google.com`. */
