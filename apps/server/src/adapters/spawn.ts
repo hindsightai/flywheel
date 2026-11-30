@@ -51,6 +51,18 @@ export function childEnvironment(extra: Record<string, string>, base: NodeJS.Pro
 }
 
 /**
+ * Sends a signal to the process group of a child that `spawnWithStreams` started. Each child leads its own group,
+ * so the signal reaches the processes that the child started too. A group that already ended is left alone.
+ */
+export function signalProcessGroup(pid: number, signal: NodeJS.Signals): void {
+  try {
+    process.kill(-pid, signal);
+  } catch {
+    // already gone
+  }
+}
+
+/**
  * One child in its own process group (so a harness's grandchildren die with it), stdout and stderr delivered as
  * they arrive, each stream in order, stdin written once and closed. Never throws: a spawn failure is a result, and
  * a child that exits before reading its stdin (EPIPE) is an ordinary exit.
@@ -85,12 +97,8 @@ export function spawnWithStreams(options: SpawnOptions): Promise<SpawnResult> {
       void chain.p.then(() => finish({ exitCode: code, signal, aborted, timedOut: false, spawnError: null }));
     });
     const kill = (sig: NodeJS.Signals) => {
-      try {
-        if (process.platform !== "win32" && child.pid) process.kill(-child.pid, sig);
-        else child.kill(sig);
-      } catch {
-        // already gone
-      }
+      if (process.platform !== "win32" && child.pid) signalProcessGroup(child.pid, sig);
+      else child.kill(sig);
     };
     const onAbort = () => {
       aborted = true;

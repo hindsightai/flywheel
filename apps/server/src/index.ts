@@ -172,6 +172,10 @@ export async function main() {
     force.unref();
     try {
       app.runtime.stop();
+      // Each agent runs in its own process group and outlives the server unless the server ends it. The runs go
+      // first, because an agent uses the tool servers and the browsers that close below.
+      const stopped = await app.runtime.executor.stopForShutdown({ termMs: 2500, killMs: 1000 });
+      if (stopped > 0) log.info("the shutdown ended the runs in flight; the next start retries each one", { runs: stopped });
       // Every local tool server this process started is this process's responsibility: stop them before the
       // socket closes, so a restart never leaves an orphaned child holding a credential on its environment.
       await app.toolRuntime.stopAll().catch(() => undefined);

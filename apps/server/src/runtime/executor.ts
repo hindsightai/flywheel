@@ -5,6 +5,7 @@ import { agentAbilities, ANSWERS_DOCUMENT, findSolution, interactionHoldsTask, P
 import type { AdapterExecutionResult } from "../adapters/contract";
 import { failed } from "../adapters/contract";
 import { agentMcpSpec } from "../adapters/mcp-config";
+import { signalProcessGroup } from "../adapters/spawn";
 import type { AdapterRegistry } from "../adapters/registry";
 import type { Config } from "../config";
 import { ConflictError } from "../errors";
@@ -155,8 +156,19 @@ const terminal = (code: "configuration", message: string) => ({ status: "failed"
 export function createExecutor(deps: ExecutorDeps) {
   const { db, log } = deps;
   const inflight = new Map<string, Promise<void>>();
+  // What the shutdown of the server needs of each run in flight: the controller that ends its adapter, and the
+  // process that the adapter started on this machine.
+  const controllers = new Map<string, AbortController>();
+  const processes = new Map<string, number>();
+  let stopping = false;
+
+  async function drain(): Promise<void> {
+    while (inflight.size > 0) await Promise.allSettled([...inflight.values()]);
+  }
 
   async function execute(runId: string, started: () => void): Promise<void> {
+    // A run that the shutdown finds queued stays queued. The next start retries it with the runs it finds running.
+    if (stopping) return;
     const run = await findRunById(db, runId);
     if (!run || run.status !== "queued") return;
     const agent = await findAgent(db, run.companyId, run.agentId);
@@ -173,6 +185,8 @@ export function createExecutor(deps: ExecutorDeps) {
     // Everything after start() runs under one try: whatever throws, the run is finalized (never left `running`), the cancel
     // poll is cleared, and the per-run key is revoked.
     const controller = new AbortController();
+    controllers.set(runId, controller);
+    if (stopping) controller.abort();
     let producedOutput = false;
     let key: { id: string; token: string } | null = null;
     // The lease on the place this run works in, released in the `finally` beside the key revoke. One shape for
@@ -308,12 +322,18 @@ export function createExecutor(deps: ExecutorDeps) {
             log.error("a run event was not recorded", { runId, kind, error: err instanceof Error ? err.message : String(err) });
           }
         },
-        onProcessStarted: (pid) => deps.runs.markProcessStarted(runId, pid),
+        onProcessStarted: (pid) => {
+          if (pid !== null && pid > 0) processes.set(runId, pid);
+          return deps.runs.markProcessStarted(runId, pid);
+        },
         onSession: (sessionId, model) => deps.runs.setSession(runId, sessionId, model),
       });
       // The session holds this charter after the run: a new session got it first, and a resume got it when it changed.
       // `finalize` has no `defaultCwd`, so the directory the run used goes with the result.
       if (limitTimer) clearTimeout(limitTimer);
+      // The shutdown of the server ended this run. Its row stays `running`, and the next start fails it as
+      // `orphaned` and retries it once. A run that the shutdown ended is no cancel by the person.
+      if (stopping) return;
       // What the session holds now: a resume adds to what it held, and a fresh session holds the full prompt. After a
       // compaction the CLI's summary replaced the messages, so the session holds nothing for certain.
       const resumedIt = executed.result.resumeAttempted === true && executed.result.resumeFallback !== true;
@@ -326,12 +346,15 @@ export function createExecutor(deps: ExecutorDeps) {
       await finalize(runId, result, producedOutput, limitHit ? false : controller.signal.aborted, environmentName);
     } catch (err) {
       log.error("run execution threw", { runId, error: err instanceof Error ? err.message : String(err) });
+      if (stopping) return;
       await finalize(runId, failed("adapter_failed", err instanceof Error ? err.message : String(err)), producedOutput, controller.signal.aborted, environmentName).catch((inner) =>
         log.error("run finalization failed", { runId, error: inner instanceof Error ? inner.message : String(inner) }),
       );
     } finally {
       clearInterval(cancelPoll);
       if (limitTimer) clearTimeout(limitTimer);
+      controllers.delete(runId);
+      processes.delete(runId);
       // Before the key, because a lease is the thing somebody is paying for. `releaseForRun` never throws; the
       // `catch` is the belt beside the braces, and a release that still fails leaves a row the reaper picks up.
       if (placement) await deps.environments.releaseForRun(placement.lease).catch(() => undefined);
@@ -894,8 +917,31 @@ export function createExecutor(deps: ExecutorDeps) {
     isInflight(runId: string): boolean {
       return inflight.has(runId);
     },
-    async drain(): Promise<void> {
-      while (inflight.size > 0) await Promise.allSettled([...inflight.values()]);
+    drain,
+    /**
+     * The shutdown of the server. Each agent runs in its own process group, so it lives on after the server unless
+     * the server ends it. This ends every run in flight and starts no run after it. Each adapter gets the abort and
+     * ends its process group. A group that still runs after `termMs` is killed, and `killMs` is the wait for the
+     * runs to release what they hold. The row of each run stays `running`, which is what `reconcileOrphans` reads
+     * at the next start. The answer is the number of runs that the shutdown ended.
+     */
+    async stopForShutdown(wait: { termMs: number; killMs: number }): Promise<number> {
+      stopping = true;
+      const stopped = inflight.size;
+      for (const controller of controllers.values()) controller.abort();
+      const drained = drain();
+      const within = (ms: number) =>
+        new Promise<boolean>((resolve) => {
+          const timer = setTimeout(() => resolve(false), ms);
+          void drained.then(() => {
+            clearTimeout(timer);
+            resolve(true);
+          });
+        });
+      if (await within(wait.termMs)) return stopped;
+      for (const pid of processes.values()) signalProcessGroup(pid, "SIGKILL");
+      if (!(await within(wait.killMs))) log.warn("runs were still in flight when the wait of the shutdown ended", { runs: [...inflight.keys()] });
+      return stopped;
     },
     decideOutcome,
   };
