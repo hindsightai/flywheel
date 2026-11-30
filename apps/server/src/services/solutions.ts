@@ -7,6 +7,7 @@ import {
   anyStrategyOn,
   fillVariables,
   ANSWERS_DOCUMENT,
+  askIsShown,
   findSolution,
   installHiresOf,
   type Hire,
@@ -26,7 +27,6 @@ import {
   type Solution,
   type SetupAsk,
   type SolutionAsk,
-  type StartAnswer,
   type SolutionConnection,
   type SolutionInstantiate,
   type SolutionInstantiated,
@@ -146,61 +146,48 @@ interface StartingItem {
   optional: boolean;
 }
 
-/** What the lead reads under a question about an account: whether the boss said they already have it. */
-function accountLine(answer: StartAnswer | undefined): string {
-  if (!answer) return "The boss did not say whether they already have this account.";
-  if (answer.value === "no") return "The boss said they do not have this account yet.";
-  return answer.detail ? `The boss said they already have this account: ${answer.detail}` : "The boss said they already have this account.";
+/** What the lead reads under a start question. The form shows the question, so a missing answer means the boss left it empty. */
+function answerLine(ask: SolutionAsk, answer: string | undefined): string {
+  if (answer === undefined) return LEFT_EMPTY;
+  if (ask.field.kind !== "choice") return answer;
+  const option = ask.field.options.find((candidate) => candidate.key === answer);
+  if (!option) throw new ValidationError("That is not one of the options of this field", { field: ask.key, value: answer });
+  return option.label;
 }
 
-/** One answer in the words the team reads. Null for a question the boss skipped, unless it is about an account. */
-function answerLine(ask: SolutionAsk, answer: StartAnswer | undefined): string | null {
-  if (answer && answer.detail !== "" && !(ask.field.kind === "yes-no" && ask.field.yesAsks !== null && answer.value === "yes")) {
-    throw new ValidationError("That field takes no detail", { field: ask.key });
-  }
-  switch (ask.field.kind) {
-    case "yes-no": {
-      if (answer && answer.value !== "yes" && answer.value !== "no") throw new ValidationError("Answer yes or no", { field: ask.key, value: answer.value });
-      if (ask.account !== null) return accountLine(answer);
-      if (!answer) return null;
-      if (answer.value === "no") return "No.";
-      return answer.detail ? `Yes. ${ask.field.yesAsks}: ${answer.detail}` : "Yes.";
-    }
-    case "choice": {
-      if (!answer) return null;
-      const option = ask.field.options.find((candidate) => candidate.key === answer.value);
-      if (!option) throw new ValidationError("That is not one of the options of this field", { field: ask.key, value: answer.value });
-      return option.label;
-    }
-    case "text":
-      return answer?.value ?? null;
-  }
-}
+/** What the answers document says under a question the form showed and the boss skipped. */
+const LEFT_EMPTY = "The boss left this empty.";
+
+/** The heading of the entry the boss picked, in "What the boss told the team". */
+const CHOSEN_HEADING = "What the boss chose";
+
+/** The heading of the boss's own words in "What the boss told the team". */
+const WANT_HEADING = "What the boss wants";
 
 /**
- * The sections the install writes in "What the boss told the team": the boss's sentence, then each quick answer under
- * its question.
+ * The sections the install writes in "What the boss told the team": the entry the boss chose, the boss's own words
+ * when there are any, then each start question the form showed, with what the lead does with the answer.
  *
- * A question about an account always gets a line, so the lead knows whether to ask for the connection. An answer to
- * a question the entry does not ask is refused, so a stale form cannot write it.
+ * An entry that asks what the team should do is refused without the words. An answer to a question the entry does
+ * not ask, or to one the form did not show, is refused, so a stale form cannot write it.
  */
-export function startSectionsOf(solution: Pick<Solution, "startingWork">, input: Pick<PickInput, "want" | "answers">): string[] {
-  const asks = solution.startingWork.asks;
+export function startSectionsOf(solution: Pick<Solution, "identity" | "startingWork">, input: Pick<PickInput, "want" | "answers">): string[] {
+  const { asks, asksWhatToDo } = solution.startingWork;
   const answers = input.answers ?? {};
   for (const key of Object.keys(answers)) {
-    if (!asks.some((ask) => ask.key === key)) throw new ValidationError("That is not one of the questions of this entry", { field: "answers", key });
+    const ask = asks.find((candidate) => candidate.key === key);
+    if (!ask) throw new ValidationError("That is not one of the questions of this entry", { field: "answers", key });
+    if (!askIsShown(ask, answers)) throw new ValidationError("That question is not asked with these answers", { field: "answers", key });
   }
   const want = (input.want ?? "").trim();
-  const sections = want === "" ? [] : [`## ${WANT_HEADING}\n${want}`];
+  if (asksWhatToDo && want === "") throw new ValidationError("Say what the team should do", { field: "want" });
+  const sections = [`## ${CHOSEN_HEADING}\nThe boss chose the entry "${solution.identity.name}". The entry says: ${solution.identity.oneLine}`];
+  if (want !== "") sections.push(`## ${WANT_HEADING}\n${want}`);
   for (const ask of asks) {
-    const line = answerLine(ask, answers[ask.key]);
-    if (line !== null) sections.push(`## ${ask.title}\n${line}`);
+    if (askIsShown(ask, answers)) sections.push(`## ${ask.title}\n${answerLine(ask, answers[ask.key])}\n\nWhat the lead does with the answer: ${ask.leadDoes}`);
   }
   return sections;
 }
-
-/** The heading of the boss's sentence in "What the boss told the team". */
-export const WANT_HEADING = "What the boss wants";
 
 /** The zone the browser sent when it is one the clock knows, else null. */
 function knownZone(zone: string | null | undefined): string | null {
@@ -605,7 +592,7 @@ export function createSolutionService(deps: SolutionServiceDeps) {
     // The zone a routine or a number uses when the entry names none: the browser's, else the zone of the person who installs.
     const zone = knownZone(input.timezone) ?? (await zoneOfInstaller(tx, actor));
     const values = { ...input.variables, function_name: input.variables.function_name ?? name, team_name: input.variables.team_name ?? name, timezone: zone };
-    // The boss's sentence and quick answers, checked before anything is written.
+    // What the boss chose and each answer of the Start form, checked before anything is written.
     const told = startSectionsOf(solution, input);
 
     const team = await teamOfPick(tx, companyId, solution, input.team ?? null);

@@ -100,7 +100,7 @@ const definition: SolutionInput = {
     },
   ],
   skills: LEAD_SKILLS.map((slug) => ({ slug, roles: ["lead"] })),
-  startingWork: {},
+  startingWork: { asksWhatToDo: true },
 };
 
 export const START_FROM_NOTHING = Solution.parse(definition);

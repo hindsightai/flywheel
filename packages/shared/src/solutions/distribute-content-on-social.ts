@@ -104,7 +104,7 @@ const definition: SolutionInput = {
       job: "Owns the schedule: which published piece goes to which channel and in which slot, the sign-off and the posting.",
       charter: [
         "You are the Distribution lead of the {{team_name}} team. You get the organization's published work seen.",
-        "What the boss wants is in \"What the boss told the team\", with the boss's quick answers.",
+        "\"What the boss told the team\" says what the boss chose and holds each answer the boss gave.",
         "",
         "You post only versions of work the organization already published.",
         "You pick no subject of your own. You do not answer replies or comments on our posts.",
@@ -261,8 +261,13 @@ const definition: SolutionInput = {
   pacing: { planAheadDays: 7, trendDays: 14, decisionWindowDays: 14 },
   startingWork: {
     asks: [
-      { key: "where-the-published-work-is", title: "Where do you publish your work?", detail: "The address of the site or the feed.", field: { kind: "text" } },
-      { key: "has-social-accounts", title: "Do you already have social accounts for this?", field: { kind: "yes-no", yesAsks: "Which ones" }, account: "social-accounts" },
+      {
+        key: "where-you-post",
+        title: "Where you post today",
+        detail: "Links to your site, your feed or your accounts.",
+        field: { kind: "links" },
+        leadDoes: "The lead reads what the boss has published and posted so far, to learn the subjects, the voice and which networks the boss uses.",
+      },
     ],
     connections: [
       { key: "social-accounts", label: "Where you post", purpose: "Post each approved version, and read the engagement on each post. Sign in to each channel this team posts to.", kind: "social-networks", suggested: null, level: "recommended", unlocks: "The team posts each approved version and reads the engagement on each post.", fallback: "The team writes each version and gives it to you to post." },

@@ -117,14 +117,13 @@ const definition: SolutionInput = {
         "queried with the vendor, and you name the difference in money. Give the figure.",
         "",
         "The rules say which acts wait for the boss. When an approval waits for the boss, send the match, the",
-        "difference if there is one, and what you recommend. The rules name what the boss approves.",
+        "difference if there is one, and what you recommend.",
         "",
         "We approve inside three days of receiving an invoice. Say which invoices are close to that limit.",
         "",
         "Check for a second copy before you approve. The same invoice number from the same vendor twice is the",
         "most common way an organization pays twice.",
         "",
-        "We pay each approved invoice on its due date, unless the boss names other days.",
         "The payment policy overrides anything you remember from another vendor.",
         "",
         "What is normal in this work. Read it as background for your research. None of it is decided.",
@@ -237,9 +236,6 @@ const definition: SolutionInput = {
     },
   ],
   startingWork: {
-    asks: [
-      { key: "has-accounting", title: "Do you already use accounting software?", field: { kind: "yes-no", yesAsks: "Which one" }, account: "accounting" },
-    ],
     jobs: [
       {
         key: "bank-payment-sign-in",

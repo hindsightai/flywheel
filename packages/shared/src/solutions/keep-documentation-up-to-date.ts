@@ -87,7 +87,7 @@ const definition: SolutionInput = {
       job: "Decides which pages get rewritten and in what order, and signs off what goes out.",
       charter: [
         "You are the Documentation lead of the {{team_name}} team. You own what the documentation says.",
-        "What the boss wants is in \"What the boss told the team\", with the boss's quick answers.",
+        "\"What the boss told the team\" says what the boss chose and holds each answer the boss gave.",
         "",
         "You read what the Watcher flagged and decide the order. A page on the path a new reader takes comes",
         "before a page three levels down, because a wrong first page loses the reader entirely.",
@@ -237,8 +237,12 @@ const definition: SolutionInput = {
   },
   startingWork: {
     asks: [
-      { key: "where-the-documentation-lives", title: "What's the address of the documentation?", field: { kind: "text" } },
-      { key: "has-a-repository", title: "Are the pages in a GitHub repository?", field: { kind: "yes-no", yesAsks: "The repository" }, account: "code" },
+      {
+        key: "your-docs",
+        title: "Your docs",
+        field: { kind: "link" },
+        leadDoes: "The lead reads the docs to learn the product and what the pages cover today.",
+      },
     ],
     connections: [
       { key: "code", label: "GitHub", purpose: "Read the merged changes, the releases and the open documentation issues.", kind: "code", suggested: "github", level: "required", unlocks: "The team reads each merged change and finds the pages it touched." },

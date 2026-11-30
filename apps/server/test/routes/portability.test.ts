@@ -279,7 +279,7 @@ describe("import", () => {
 
     it("leaves out a team's copy of a built-in slug, so the import does not change the organization's row", async () => {
       const actor = { kind: "user" as const, id: ctx.operator.id };
-      const made = await ctx.services.solutions.instantiate(companyId, "start-from-nothing", { name: "", variables: {}, team: { kind: "new", name: "A team" } }, actor);
+      const made = await ctx.services.solutions.instantiate(companyId, "start-from-nothing", { name: "", variables: {}, want: "Sort the mail each morning.", team: { kind: "new", name: "A team" } }, actor);
       const body = "---\nname: memory-protocol\ndescription: Open this when the team uses the memory.\n---\n\n# Ours\n\nThe method of the team.\n";
       const copies = (await ctx.services.skills.list(companyId, null, { teamId: made.teamId })).filter((skill) => skill.slug === "memory-protocol");
       if (copies.length === 0) await ctx.services.skills.create(companyId, { files: [{ path: "SKILL.md", body }] }, actor, { teamId: made.teamId });

@@ -2,9 +2,10 @@ import { expect, test } from "@playwright/test";
 import { PLAN_DOCUMENT, slugify } from "@hindsight-os/shared";
 import { endEveryRun } from "./live-run";
 
-// The Start form of a catalog entry. The boss writes one sentence and answers a few quick questions. The install writes
-// both for the team, sets no north star, and holds the start for no account. The lead has its first task at once. The
-// browser's timezone reaches the routines.
+// The Start form of a catalog entry. The entry's name says what the boss wants, so the form asks only for what the
+// lead cannot find: a link to what exists, a pick, or a short line for what does not exist yet. The install writes the
+// entry and each answer for the team, sets no north star, and holds the start for no account. The lead has its first
+// task at once. The browser's timezone reaches the routines.
 const apiUrl = `http://localhost:${process.env.HOS_E2E_SERVER_PORT ?? "4810"}`;
 const stamp = Date.now().toString(36);
 const name = `E2E start ${stamp}`;
@@ -39,22 +40,21 @@ test.describe.serial("the Start form of a catalog entry", () => {
     expect.soft([204, 404]).toContain((await request.delete(`${apiUrl}/api/v1/companies/${companyId}?deleteBank=true`)).status());
   });
 
-  test("one sentence and the quick questions, then Start: the lead has its first task, nothing waits on an account, and the team has no north star yet", async ({ page, request }) => {
-    const WANT = "Grow a channel about woodworking for beginners.";
+  test("a handle and one pick, then Build: the lead has its first task with the entry's name, the handle and what to do with it, and the team has no north star yet", async ({ page, request }) => {
     const api = `${apiUrl}/api/v1/companies/${companyId}`;
     await page.goto(`/catalog/${company.slug}/run-a-youtube-channel`);
     const form = page.getByTestId("start-form");
     const build = page.getByRole("button", { name: "Build this team" });
-    // The button waits for the sentence.
-    await expect(build).toBeDisabled();
-    await form.getByRole("textbox", { name: "What do you want this team to do?" }).fill(WANT);
+    // The form does not ask what the team should do. The entry's name says it, so the button waits for nothing.
     await expect(build).toBeEnabled();
+    await expect(form.getByRole("textbox", { name: "What do you want this team to do?" })).toHaveCount(0);
 
-    // A yes shows one short field. A pick takes one option. The boss skips the third question.
-    const channel = form.getByTestId("ask-has-a-channel");
-    await channel.getByRole("radio", { name: "Yes" }).click();
-    await channel.getByRole("textbox", { name: "Its handle" }).fill("@woodshop");
-    await form.getByTestId("ask-which-format").getByRole("combobox").selectOption("shorts");
+    // With no channel, the form asks for the topic. A handle hides it. One click takes the pick.
+    await expect(form.getByTestId("ask-the-topic")).toBeVisible();
+    await form.getByRole("textbox", { name: "Your channel, if you have one" }).fill("@woodshop");
+    await expect(form.getByTestId("ask-the-topic")).toHaveCount(0);
+    await form.getByRole("radio", { name: "Earn money from the channel" }).click();
+    await expect(form.getByTestId("ask-something-else")).toHaveCount(0);
 
     const started = Date.now();
     await build.click();
@@ -65,20 +65,25 @@ test.describe.serial("the Start form of a catalog entry", () => {
     // No account holds the start.
     expect(fn.status).toBe("running");
 
-    // The lead has its first task within a minute. The task carries the sentence and says the boss has the account.
+    // The lead has its first task within a minute. The task carries the entry's name, the handle and the note for it.
     const planTask = async () => (await json<{ items: { id: string; title: string; businessFunctionId: string | null; assignee: { kind: string } | null }[] }>(request.get(`${api}/tasks`))).items.find((task) => task.businessFunctionId === fn.id && task.title === "Write the plan");
     await expect.poll(async () => (await planTask())?.assignee?.kind ?? null, { timeout: 60_000 }).toBe("agent");
     expect(Date.now() - started).toBeLessThan(60_000);
     const first = await json<{ description: string }>(request.get(`${api}/tasks/${(await planTask())!.id}`));
-    expect(first.description).toContain(WANT);
-    expect(first.description).toContain("The boss said they already have this account: @woodshop");
+    expect(first.description).toContain('The boss chose the entry "Run a YouTube channel".');
+    expect(first.description).toContain("@woodshop");
+    expect(first.description).toContain("What the lead does with the answer: With a channel, the lead studies the boss's own videos and numbers first.");
+    expect(first.description).not.toContain("already have this account");
 
-    // The sentence and each answer are in the answers document. The skipped question is not.
+    // The entry and each answer are in the answers document, each answer with what the lead does with it. The topic is not: the form did not ask it.
     const documents = await json<{ items: { id: string; key: string }[] }>(request.get(`${api}/documents?ownerKind=pipeline&ownerId=${fn.pipelineId}`));
     const answers = await json<{ currentRevision: { body: string } }>(request.get(`${api}/documents/${documents.items.find((doc) => doc.key === "answers")!.id}`));
-    expect(answers.currentRevision.body).toContain(`## What the boss wants\n${WANT}`);
-    expect(answers.currentRevision.body).toContain("## Shorts, long form or both?\nShorts");
-    expect(answers.currentRevision.body).not.toContain("model yours on");
+    expect(answers.currentRevision.body).toContain('## What the boss chose\nThe boss chose the entry "Run a YouTube channel".');
+    expect(answers.currentRevision.body).toContain("## Your channel, if you have one\n@woodshop\n\nWhat the lead does with the answer: ");
+    expect(answers.currentRevision.body).toContain("## What do you want from it?\nEarn money from the channel");
+    expect(answers.currentRevision.body).toContain("## Channels you'd like yours to be like\nThe boss left this empty.");
+    expect(answers.currentRevision.body).not.toContain("What will the channel be about?");
+    expect(answers.currentRevision.body).not.toContain("## What the boss wants");
 
     // Nothing waits on the boss: no question, no account and no north star.
     const queue = await json<{ groups: { businessFunctionId: string }[] }>(request.get(`${api}/waiting`));
@@ -160,5 +165,29 @@ test.describe.serial("the Start form of a catalog entry", () => {
     await attached.getByRole("button", { name: "Save", exact: true }).click();
     await expect(attached).toBeHidden();
     await expect.poll(async () => (await json<{ attachedDocuments: { id: string }[] }>(request.get(`${api}/tasks/${made.id}`))).attachedDocuments.map((doc) => doc.id)).toEqual([guide.id]);
+  });
+
+  test("no channel given: the form asks for the topic, and the lead gets it", async ({ page, request }) => {
+    const api = `${apiUrl}/api/v1/companies/${companyId}`;
+    await page.goto(`/catalog/${company.slug}/run-a-youtube-channel`);
+    const form = page.getByTestId("start-form");
+    await form.getByRole("textbox", { name: "What will the channel be about?" }).fill("Woodworking for beginners");
+    await page.getByRole("button", { name: "Build this team" }).click();
+    await expect(page).toHaveURL(/\/teams\/[^/]+$/);
+
+    // The second team of the entry is the one whose answers hold the topic.
+    const functions = await json<{ items: { id: string; pipelineId: string | null; solutionKey: string | null }[] }>(request.get(`${api}/business-functions`));
+    const bodies = await Promise.all(
+      functions.items
+        .filter((item) => item.solutionKey === "run-a-youtube-channel")
+        .map(async (item) => {
+          const documents = await json<{ items: { id: string; key: string }[] }>(request.get(`${api}/documents?ownerKind=pipeline&ownerId=${item.pipelineId}`));
+          return (await json<{ currentRevision: { body: string } }>(request.get(`${api}/documents/${documents.items.find((doc) => doc.key === "answers")!.id}`))).currentRevision.body;
+        }),
+    );
+    expect(bodies).toHaveLength(2);
+    const body = bodies.find((candidate) => candidate.includes("Woodworking for beginners"))!;
+    expect(body).toContain("## Your channel, if you have one\nThe boss left this empty.");
+    expect(body).toContain("## What will the channel be about?\nWoodworking for beginners\n\nWhat the lead does with the answer: The lead researches this topic first");
   });
 });

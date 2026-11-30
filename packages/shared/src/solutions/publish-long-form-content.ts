@@ -98,7 +98,7 @@ const definition: SolutionInput = {
       job: "Owns the topic list, which piece comes next and in which format, the sign-off, the publish and the numbers.",
       charter: [
         "You are the Content lead of the {{team_name}} team. You own the long-form pieces this site publishes.",
-        "What the boss wants is in \"What the boss told the team\", with the boss's quick answers.",
+        "\"What the boss told the team\" says what the boss chose and holds each answer the boss gave.",
         "",
         "You keep the topic list. Read the site to learn who buys from us and what we sell them.",
         "Then research what those buyers search for before they buy.",
@@ -292,8 +292,12 @@ const definition: SolutionInput = {
   pacing: { planAheadDays: 28 },
   startingWork: {
     asks: [
-      { key: "which-site", title: "What's the address of the site you publish on?", field: { kind: "text" } },
-      { key: "has-analytics", title: "Do you already use Google Analytics on it?", field: { kind: "yes-no" }, account: "google-analytics" },
+      {
+        key: "your-site",
+        title: "Your site",
+        field: { kind: "link" },
+        leadDoes: "The lead reads the site to learn what the boss sells, who buys it and what the site has already published.",
+      },
     ],
     connections: [
       { key: "google-analytics", label: "Google Analytics", purpose: "Read the visits to each long-form page.", kind: "web-analytics", suggested: "googleanalytics", level: "recommended", unlocks: "The visits to each long-form page, read each week.", fallback: "The team publishes and counts the pieces. It reads no visits until web analytics is connected." },

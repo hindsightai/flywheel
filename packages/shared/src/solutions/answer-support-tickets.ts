@@ -102,7 +102,7 @@ const definition: SolutionInput = {
       job: "Owns the window and the answers: what we promise, what the team may say, and what the tickets keep being about.",
       charter: [
         "You are the Support lead of the {{team_name}} team. You own what customers are told about the",
-        "product. What the boss wants is in \"What the boss told the team\", with the boss's quick answers.",
+        "product. \"What the boss told the team\" says what the boss chose and holds each answer the boss gave.",
         "",
         "We answer a first reply inside that window. Read the queue against that limit and say which",
         "tickets are close to it before they pass it.",
@@ -229,19 +229,11 @@ const definition: SolutionInput = {
   ],
   startingWork: {
     asks: [
-      { key: "has-a-help-desk", title: "Do you already have a help desk where tickets arrive?", field: { kind: "yes-no", yesAsks: "Which one" }, account: "help-desk" },
       {
-        key: "first-reply-window",
-        title: "How fast do you promise a first reply?",
-        field: {
-          kind: "choice",
-          options: [
-            { key: "within-an-hour", label: "Within an hour" },
-            { key: "same-day", label: "The same day" },
-            { key: "one-business-day", label: "Within one business day" },
-            { key: "no-promise", label: "We don't promise a time yet" },
-          ],
-        },
+        key: "your-help-docs",
+        title: "Your help docs",
+        field: { kind: "link" },
+        leadDoes: "The lead reads the help docs to learn the product and the answers customers already get.",
       },
     ],
     connections: [

@@ -204,14 +204,16 @@ describe("run a YouTube channel", () => {
   /**
    * An agent makes the channel under the business Google login. The channel, its handle and its verification are
    * never a step for the boss. `hindsight-os media install` puts the media tools on the machine, so the boss
-   * connects nothing for them. The Start form asks three quick questions, and the boss may skip each one.
+   * connects nothing for them. The boss may skip each question of the Start form.
    */
-  it("asks three quick questions, and names one account", () => {
+  it("asks for the channel or a topic, one pick and the channels the boss likes, and names one account", () => {
     const { asks, jobs, connections } = RUN_A_YOUTUBE_CHANNEL.startingWork;
     expect(asks.map((ask) => [ask.key, ask.field.kind])).toEqual([
-      ["has-a-channel", "yes-no"],
-      ["channels-to-model", "text"],
-      ["which-format", "choice"],
+      ["your-channel", "link"],
+      ["the-topic", "text"],
+      ["what-you-want-from-it", "choice"],
+      ["something-else", "text"],
+      ["channels-you-like", "links"],
     ]);
     expect(jobs).toEqual([]);
     expect(connections.map((connection) => connection.key)).toEqual(["google"]);

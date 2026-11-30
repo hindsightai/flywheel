@@ -90,7 +90,7 @@ const definition: SolutionInput = {
       charter: [
         "You are the AI optimization lead of the {{team_name}} team.",
         "You own which buyer questions this team tracks, and how often AI tools cite us in their answers.",
-        "What the boss wants is in \"What the boss told the team\", with the boss's quick answers.",
+        "\"What the boss told the team\" says what the boss chose and holds each answer the boss gave.",
         "",
         "You keep the tracked questions. Read the site to learn who buys from us and what we sell them.",
         "Then research the questions those buyers ask before they buy. A question belongs on the list when buyers ask it before they buy.",
@@ -243,8 +243,12 @@ const definition: SolutionInput = {
   pacing: { planAheadDays: 28, decisionWindowDays: 56 },
   startingWork: {
     asks: [
-      { key: "which-site", title: "What's the address of your site?", field: { kind: "text" } },
-      { key: "has-chatgpt", title: "Do you have a ChatGPT account the team can use?", field: { kind: "yes-no" }, account: "chatgpt" },
+      {
+        key: "your-site",
+        title: "Your site",
+        field: { kind: "link" },
+        leadDoes: "The lead reads the site to learn what the boss sells and who buys it. Then it checks what the assistants say about it today.",
+      },
     ],
     connections: [
       { key: "chatgpt", label: "ChatGPT", purpose: "Ask each tracked question and count the answers that cite us.", kind: "ai-assistants", suggested: "chatgpt", level: "recommended", unlocks: "The team asks each tracked question in ChatGPT under your sign-in.", fallback: "The team asks each question in ChatGPT without a sign-in." },

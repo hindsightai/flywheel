@@ -228,7 +228,7 @@ describe("the lead writes the plan first", () => {
   });
 
   it("gives the first look of the entry as a fact, and no strategy document", async () => {
-    const made = await ctx.services.solutions.instantiate(companyId, "automate-seo-strategy", { name: "", variables: {}, answers: { "which-site": { value: "https://example.com", detail: "" } }, harness: { kind: "fake", model: null } }, by());
+    const made = await ctx.services.solutions.instantiate(companyId, "automate-seo-strategy", { name: "", variables: {}, answers: { "your-site": "https://example.com" }, harness: { kind: "fake", model: null } }, by());
     await settleSetup(ctx, companyId, made.businessFunctionId);
     const [planTask] = await ctx.db.select().from(tasks).where(and(eq(tasks.companyId, companyId), eq(tasks.title, PLAN_TASK_TITLE)));
     const lines = planTask!.description.split("\n");
@@ -563,7 +563,7 @@ describe("the rules decide whether the boss accepts the plan", () => {
 
   it("keeps the place of a function in the sample when a later function is accepted first", async () => {
     // Both functions start from nothing. An organization rule holds one plan in 2. Function A was made first.
-    const install = (name: string) => ctx.services.solutions.instantiate(companyId, START_FROM_NOTHING.key, { name, variables: {}, harness: { kind: "fake", model: null } }, by());
+    const install = (name: string) => ctx.services.solutions.instantiate(companyId, START_FROM_NOTHING.key, { name, variables: {}, want: "Sort the mail each morning.", harness: { kind: "fake", model: null } }, by());
     const first = await install("First Desk");
     const second = await install("Second Desk");
     for (const made of [first, second]) await removeTheGuardrail(made.businessFunctionId);
@@ -637,7 +637,7 @@ describe("the lead names the function in its plan", () => {
   };
 
   it("starts a team from nothing under the entry's function name", async () => {
-    const made = await ctx.services.solutions.instantiate(companyId, START_FROM_NOTHING.key, { name: "", variables: {}, harness: { kind: "fake", model: null } }, by());
+    const made = await ctx.services.solutions.instantiate(companyId, START_FROM_NOTHING.key, { name: "", variables: {}, want: "Sort the mail each morning.", harness: { kind: "fake", model: null } }, by());
     expect(await names(made)).toEqual({ fn: "New team", team: "New team" });
   });
 
@@ -675,7 +675,7 @@ describe("the lead names the function in its plan", () => {
   });
 
   it("renames a Build your own team to the plan's name, also the second one", async () => {
-    const first = await ctx.services.solutions.instantiate(companyId, START_FROM_NOTHING.key, { name: "", variables: {}, harness: { kind: "fake", model: null } }, by());
+    const first = await ctx.services.solutions.instantiate(companyId, START_FROM_NOTHING.key, { name: "", variables: {}, want: "Sort the mail each morning.", harness: { kind: "fake", model: null } }, by());
     const { made, writePlan, requestApproval } = await aTeamFromNothing();
     expect((await names(made)).team).toBe("New team 2");
     await writePlan({ body: aPlan(), reason: "First version.", name: "Research desk" });
@@ -685,7 +685,7 @@ describe("the lead names the function in its plan", () => {
   });
 
   it("keeps the name of a team that holds two functions", async () => {
-    const other = await ctx.services.solutions.instantiate(companyId, START_FROM_NOTHING.key, { name: "", variables: {}, harness: { kind: "fake", model: null } }, by());
+    const other = await ctx.services.solutions.instantiate(companyId, START_FROM_NOTHING.key, { name: "", variables: {}, want: "Sort the mail each morning.", harness: { kind: "fake", model: null } }, by());
     const { made, writePlan, requestApproval } = await aTeamFromNothing();
     await ctx.db.update(businessFunctions).set({ teamId: made.teamId }).where(eq(businessFunctions.id, other.businessFunctionId));
     await writePlan({ body: aPlan(), reason: "First version.", name: "Research desk" });

@@ -50,7 +50,7 @@ import type { BusinessFunctionService } from "./business-functions";
 import type { TeamService } from "./company-teams";
 import { ensureOrganizationGuardrailsWithin } from "./guardrail-rules";
 import type { RuleService } from "./rules";
-import type { PreparedPick, SolutionService } from "./solutions";
+import { startSectionsOf, type PreparedPick, type SolutionService } from "./solutions";
 import type { InteractionService } from "./interactions";
 import { decideHypothesisWithin, dayOf, findHypothesis, requireDecisionFits, requireEvidenceRoom, sameDecision, type HypothesisChange } from "./hypotheses";
 import type { PlanHook } from "./outcome-loop";
@@ -665,6 +665,8 @@ export function createHeldActService(deps: HeldActServiceDeps) {
       const { companyId, agentId } = agent;
       const { solutionKey, reason, ...pick } = input;
       const solution = solutionsOrThrow().get(solutionKey);
+      // The pick is checked now, so an install the boss approves later is not refused for its answers.
+      startSectionsOf(solution, pick);
       // With no team, the pick can join the entry's default team. The agent must lead some part of the team it joins.
       await requireMayCreate(db, companyId, agentId, await solutionsOrThrow().teamOfInstall(companyId, solutionKey, pick.team ?? null));
       return createByAgent(agent, { what: "install", solutionKey, pick }, reason.trim(), {

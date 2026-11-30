@@ -211,9 +211,6 @@ const definition: SolutionInput = {
     },
   ],
   startingWork: {
-    asks: [
-      { key: "has-an-email-account", title: "Do you already have an email account the team can write from?", field: { kind: "yes-no", yesAsks: "The address" }, account: "email" },
-    ],
     connections: [
       { key: "email", label: "Gmail", purpose: "Read the accepted offers, and write to the new person, the manager and the vendor.", kind: "email", suggested: "gmail", level: "recommended", unlocks: "The team reads each accepted offer and writes to the new person, the manager and the vendor.", fallback: "The boss tells the team about each accepted offer. The team writes each message for the boss to send." },
       { key: "calendar", label: "Google Calendar", purpose: "Read the start dates, and put the first week's meetings on the calendar.", kind: "calendar", suggested: "googlecalendar", level: "recommended", unlocks: "The team reads the start dates and puts the first week's meetings on the calendar.", fallback: "The team lists the first week's meetings. The boss puts them on the calendar." },

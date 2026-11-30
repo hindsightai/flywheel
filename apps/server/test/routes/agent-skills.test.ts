@@ -330,7 +330,7 @@ describe("every change shows on the team page", () => {
   });
 
   it("an install of a catalog skill is not a change on the team page", async () => {
-    const made = await ctx.services.solutions.instantiate(companyId, "start-from-nothing", { name: "", variables: {}, team: { kind: "new", name: "Fresh" } }, person());
+    const made = await ctx.services.solutions.instantiate(companyId, "start-from-nothing", { name: "", variables: {}, want: "Sort the mail each morning.", team: { kind: "new", name: "Fresh" } }, person());
     const progress = (await (await ctx.request("GET", `/api/v1/companies/${companyId}/business-functions/${made.businessFunctionId}/progress`)).json()) as { changes: Array<{ kind: string }> };
     expect(progress.changes.filter((change) => change.kind === "skill")).toEqual([]);
   });

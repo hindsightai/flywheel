@@ -17,13 +17,13 @@ beforeEach(async () => {
 });
 afterAll(() => ctx.close());
 
-const installEntry = (key: string) => ctx.services.solutions.instantiate(companyId, key, { name: "", variables: {} }, { kind: "user", id: ctx.operator.id });
+const installEntry = (key: string, want = "") => ctx.services.solutions.instantiate(companyId, key, { name: "", variables: {}, want }, { kind: "user", id: ctx.operator.id });
 const skillSlugs = async (agentId: string) => (await ctx.services.skills.forAgent(companyId, agentId)).map((skill) => skill.slug);
 const setTrait = (functionId: string, hasArms: boolean) => ctx.db.update(businessFunctions).set({ hasArms }).where(eq(businessFunctions.id, functionId));
 
 describe("the skills in an agent's prompt", () => {
   it("gives testing-two-values-of-a-choice only to agents of a function that tests", async () => {
-    const made = await installEntry("start-from-nothing");
+    const made = await installEntry("start-from-nothing", "Sort the mail each morning.");
     const lead = made.agentIds[0]!;
     await setTrait(made.businessFunctionId, false);
     expect(await skillSlugs(lead)).not.toContain("testing-two-values-of-a-choice");
@@ -34,7 +34,7 @@ describe("the skills in an agent's prompt", () => {
   });
 
   it("keeps every other skill when testing is off", async () => {
-    const made = await installEntry("start-from-nothing");
+    const made = await installEntry("start-from-nothing", "Sort the mail each morning.");
     const lead = made.agentIds[0]!;
     await setTrait(made.businessFunctionId, true);
     const on = await skillSlugs(lead);
@@ -53,7 +53,7 @@ describe("the skills in an agent's prompt", () => {
 
 describe("a team owns its skills", () => {
   const actor = () => ({ kind: "user" as const, id: ctx.operator.id });
-  const newTeam = (name: string) => ctx.services.solutions.instantiate(companyId, "start-from-nothing", { name: "", variables: {}, team: { kind: "new", name } }, actor());
+  const newTeam = (name: string) => ctx.services.solutions.instantiate(companyId, "start-from-nothing", { name: "", variables: {}, want: "Sort the mail each morning.", team: { kind: "new", name } }, actor());
   const skillsOfTeam = (teamId: string) => ctx.db.select().from(skills).where(and(eq(skills.companyId, companyId), eq(skills.teamId, teamId)));
   const promptOf = async (agentId: string, slug: string) => (await ctx.services.skills.forAgent(companyId, agentId)).find((skill) => skill.slug === slug)?.body;
   const rewrite = async (skillId: string, line: string) => {
@@ -92,7 +92,7 @@ describe("a team owns its skills", () => {
     const one = await newTeam("Team one");
     const [skill] = await skillsOfTeam(one.teamId);
     await rewrite(skill!.id, "Team one learned this.");
-    await ctx.services.solutions.instantiate(companyId, "start-from-nothing", { name: "Second", variables: {}, team: { kind: "existing", teamId: one.teamId } }, actor());
+    await ctx.services.solutions.instantiate(companyId, "start-from-nothing", { name: "Second", variables: {}, want: "Sort the mail each morning.", team: { kind: "existing", teamId: one.teamId } }, actor());
     const after = await ctx.services.skills.get(companyId, skill!.id, null);
     expect(after.currentVersion).toBe(2);
     expect(after.files.find((file) => file.path === "SKILL.md")?.body).toContain("Team one learned this.");
@@ -151,7 +151,7 @@ describe("a built-in skill of an organization", () => {
   });
 
   it("leaves a team's copy of the slug to the team: a person can delete it", async () => {
-    const made = await ctx.services.solutions.instantiate(companyId, "start-from-nothing", { name: "", variables: {}, team: { kind: "new", name: "Own copy" } }, actor());
+    const made = await ctx.services.solutions.instantiate(companyId, "start-from-nothing", { name: "", variables: {}, want: "Sort the mail each morning.", team: { kind: "new", name: "Own copy" } }, actor());
     const body = "---\nname: memory-protocol\ndescription: The copy of the team.\n---\n\n# It\n\nThe method.\n";
     const [have] = await ctx.db.select().from(skills).where(and(eq(skills.companyId, companyId), eq(skills.teamId, made.teamId), eq(skills.slug, "memory-protocol")));
     const copy = have?.id ?? (await ctx.services.skills.create(companyId, { files: [{ path: "SKILL.md", body }] }, actor(), { teamId: made.teamId })).id;
@@ -215,7 +215,7 @@ describe("a built-in skill of an organization", () => {
   });
 
   it("takes the shipped version of a team's unchanged copy of any shipped skill", async () => {
-    const made = await ctx.services.solutions.instantiate(companyId, "start-from-nothing", { name: "", variables: {}, team: { kind: "new", name: "A team" } }, actor());
+    const made = await ctx.services.solutions.instantiate(companyId, "start-from-nothing", { name: "", variables: {}, want: "Sort the mail each morning.", team: { kind: "new", name: "A team" } }, actor());
     const [copy] = await ctx.db.select().from(skills).where(and(eq(skills.companyId, companyId), eq(skills.teamId, made.teamId), eq(skills.slug, "changing-the-plan")));
     await makeOld(copy!.id);
     await ctx.services.skills.bringUpToShippedAll();
@@ -241,7 +241,7 @@ describe("the skills that every agent reads", () => {
     (await ctx.services.skills.create(companyId, { files: [{ path: "SKILL.md", body: `---\nname: ${slug}\ndescription: Open this when a test needs ${slug}.\n${extra}---\n\n# ${slug}\n\nThe method of ${slug}.\n` }] }, actor())).id;
   /** A team with 1 agent that holds no skill. */
   const aTeam = async (name: string) => {
-    const made = await ctx.services.solutions.instantiate(companyId, "start-from-nothing", { name: "", variables: {}, team: { kind: "new", name } }, actor());
+    const made = await ctx.services.solutions.instantiate(companyId, "start-from-nothing", { name: "", variables: {}, want: "Sort the mail each morning.", team: { kind: "new", name } }, actor());
     await ctx.db.delete(agentSkills).where(eq(agentSkills.agentId, made.agentIds[0]!));
     return { teamId: made.teamId, agent: made.agentIds[0]! };
   };
@@ -313,7 +313,7 @@ describe("an agent and a built-in skill that its team has no copy of", () => {
   const SLUG = "asking-the-person-to-connect-a-tool";
   const actor = () => ({ kind: "user" as const, id: ctx.operator.id });
   const aTeam = async (name: string) => {
-    const made = await ctx.services.solutions.instantiate(companyId, "start-from-nothing", { name: "", variables: {}, team: { kind: "new", name } }, actor());
+    const made = await ctx.services.solutions.instantiate(companyId, "start-from-nothing", { name: "", variables: {}, want: "Sort the mail each morning.", team: { kind: "new", name } }, actor());
     return { teamId: made.teamId, agent: made.agentIds[0]! };
   };
 
@@ -378,7 +378,7 @@ describe("an agent and a built-in skill that its team has no copy of", () => {
 
 describe("plan Part A, Task A3: the files of a skill in an agent's prompt", () => {
   it("forAgent returns the other files of a skill, and not SKILL.md", async () => {
-    const made = await installEntry("start-from-nothing");
+    const made = await installEntry("start-from-nothing", "Sort the mail each morning.");
     const agentId = made.agentIds[0]!;
     const [first] = await ctx.services.skills.forAgent(companyId, agentId);
     const [row] = await ctx.db.select().from(skills).where(and(eq(skills.companyId, companyId), eq(skills.slug, first!.slug)));
@@ -393,7 +393,7 @@ describe("plan Part A, Task A3: the files of a skill in an agent's prompt", () =
 
 describe("the skills a routine gives to the run of its task (plan 2026-11-24, Part B)", () => {
   const actor = () => ({ kind: "user" as const, id: ctx.operator.id });
-  const newTeam = (name: string) => ctx.services.solutions.instantiate(companyId, "start-from-nothing", { name: "", variables: {}, team: { kind: "new", name } }, actor());
+  const newTeam = (name: string) => ctx.services.solutions.instantiate(companyId, "start-from-nothing", { name: "", variables: {}, want: "Sort the mail each morning.", team: { kind: "new", name } }, actor());
   /** One skill row with no version. `teamId` null makes an organization skill. */
   const aSkill = async (teamId: string | null, slug: string) => {
     const id = newId();
@@ -449,7 +449,7 @@ describe("the skill of the task's stage", () => {
   const actor = () => ({ kind: "user" as const, id: ctx.operator.id });
   /** A team whose lead holds no skill, so each test sees only the skills that the stage gives. */
   const aLeadWithNoSkill = async (name: string) => {
-    const team = await ctx.services.solutions.instantiate(companyId, "start-from-nothing", { name: "", variables: {}, team: { kind: "new", name } }, actor());
+    const team = await ctx.services.solutions.instantiate(companyId, "start-from-nothing", { name: "", variables: {}, want: "Sort the mail each morning.", team: { kind: "new", name } }, actor());
     const lead = team.agentIds[0]!;
     await ctx.db.delete(agentSkills).where(eq(agentSkills.agentId, lead));
     return { teamId: team.teamId, lead };

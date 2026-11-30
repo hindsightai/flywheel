@@ -360,7 +360,7 @@ export const solution = (overrides: Partial<Solution> = {}): Solution =>
     outputs: [],
     firstOutputWithin: "",
     deliveries: [],
-    startingWork: { jobs: [], asks: [], connections: [{ key: "youtube", label: "YouTube", level: "required", unlocks: "The uploads.", fallback: "", purpose: "Upload, schedule, comments", needs: null, kind: "video-hosting", suggested: "youtube" }] },
+    startingWork: { asksWhatToDo: false, jobs: [], asks: [], connections: [{ key: "youtube", label: "YouTube", level: "required", unlocks: "The uploads.", fallback: "", purpose: "Upload, schedule, comments", needs: null, kind: "video-hosting", suggested: "youtube" }] },
     ...overrides,
     /*
      * No cast here, on purpose.
@@ -374,7 +374,7 @@ export const solution = (overrides: Partial<Solution> = {}): Solution =>
 
 /** A catalog entry with nothing in it but its key: what a screen reads for a function from another solution. */
 export const otherSolution = (key: string): Solution =>
-  solution({ key, identity: { name: key, functionName: key, oneLine: "", forWho: "", category: "marketing", icon: "", variables: [] }, reports: [], rules: [], documents: [], startingWork: { jobs: [], asks: [], connections: [] } });
+  solution({ key, identity: { name: key, functionName: key, oneLine: "", forWho: "", category: "marketing", icon: "", variables: [] }, reports: [], rules: [], documents: [], startingWork: { asksWhatToDo: false, jobs: [], asks: [], connections: [] } });
 
 export const measure = (overrides: Partial<Measure> = {}): Measure => ({
   id: measureIds.views,

@@ -348,11 +348,9 @@ describe("the twelve solutions", () => {
     expect(entry.tracks!.fields.filter((field) => field.choice)).toEqual([]);
   });
 
-  it("each ask the boss at least one quick question, and at most three", () => {
+  it("each name a tool to connect or a home for the work", () => {
     for (const solution of twelve()) {
-      const { asks, connections } = solution.startingWork;
-      expect(asks.length, solution.key).toBeGreaterThan(0);
-      expect(asks.length, solution.key).toBeLessThanOrEqual(3);
+      const { connections } = solution.startingWork;
       expect(connections.length + solution.deliveries.length, solution.key).toBeGreaterThan(0);
     }
   });
@@ -413,7 +411,7 @@ describe("the twelve solutions", () => {
       if (solution.firstLook) scan(solution.firstLook);
       for (const routine of solution.routines) [routine.name, routine.instruction].forEach(scan);
       for (const document of solution.documents) [document.title, document.template].forEach(scan);
-      for (const ask of solution.startingWork.asks) [ask.title, ask.detail].forEach(scan);
+      for (const ask of solution.startingWork.asks) [ask.title, ask.detail, ask.leadDoes].forEach(scan);
       expect([...used].sort(), solution.key).toEqual([...solution.identity.variables].sort());
       expect(used.has("team_name"), solution.key).toBe(true);
     }
@@ -551,11 +549,8 @@ describe("the watch-competitors entry agrees with itself", () => {
     expect(field("last-checked-on")).toBeUndefined();
   });
 
-  it("declares two rules: the hold on each card, and what a seller may claim", () => {
-    expect(entry().rules).toEqual([
-      { text: "Hold every battlecard for my approval before it goes out.", act: "send_out_deliverable" },
-      { text: "Claim only facts about a competitor that have a public source. Say nothing about a competitor's people or finances." },
-    ]);
+  it("declares one rule, the hold on each card", () => {
+    expect(entry().rules).toEqual([{ text: "Hold every battlecard for my approval before it goes out.", act: "send_out_deliverable" }]);
   });
 
   it("tells the Writer to keep one card per competitor current", () => {
@@ -608,8 +603,9 @@ describe("the entry that starts from nothing", () => {
     expect(entry().rules).toEqual([]);
   });
 
-  it("asks no quick question: the boss's sentence says what the team does", () => {
-    const { asks, connections } = entry().startingWork;
+  it("asks one thing: what the team should do, in the boss's own words", () => {
+    const { asks, asksWhatToDo, connections } = entry().startingWork;
+    expect(asksWhatToDo).toBe(true);
     expect(asks).toEqual([]);
     expect(connections).toEqual([]);
   });
@@ -764,7 +760,7 @@ describe("the Social distribution entry", () => {
     const entry = findSolution("distribute-content-on-social")!;
     expect(entry.rules.map((rule) => rule.text)).toContain("Post only versions of work the organization already published.");
     expect(entry.roles.find((role) => role.lead)!.charter).toMatch(/already published/);
-    expect(entry.startingWork.asks.map((ask) => ask.key)).toEqual(["where-the-published-work-is", "has-social-accounts"]);
+    expect(entry.startingWork.asks.map((ask) => ask.key)).toEqual(["where-you-post"]);
     expect(entry.identity.icon).not.toBe(findSolution("run-social-media")!.identity.icon);
   });
 });
@@ -908,7 +904,7 @@ describe("the level of each slot", () => {
 
   it("blocks the SEO entry on nothing, and the lead finds the site", () => {
     const seo = findSolution("automate-seo-strategy")!;
-    expect(seo.startingWork.asks.find((ask) => ask.key === "which-site")).toMatchObject({ field: { kind: "text" } });
+    expect(seo.startingWork.asks.find((ask) => ask.key === "your-site")).toMatchObject({ field: { kind: "link" } });
     expect(seo.startingWork.connections.filter((slot) => slot.level === "required")).toEqual([]);
   });
 

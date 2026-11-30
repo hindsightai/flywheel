@@ -45,7 +45,7 @@ function shipNext(slug = SLUG, change: (body: string) => string = (body) => with
 const start = () => ctx.services.skills.bringUpToShippedAll();
 /** A team with 1 agent. */
 async function aTeam(name: string, entry = "start-from-nothing") {
-  const made = await ctx.services.solutions.instantiate(companyId, entry, { name: "", variables: {}, team: { kind: "new", name } }, person());
+  const made = await ctx.services.solutions.instantiate(companyId, entry, { name: "", variables: {}, want: "Sort the mail each morning.", team: { kind: "new", name } }, person());
   return { teamId: made.teamId, functionId: made.businessFunctionId, agent: made.agentIds[0]! };
 }
 /** The body of the skill as the run of the agent reads it. */

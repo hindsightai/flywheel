@@ -114,7 +114,7 @@ const definition: SolutionInput = {
       charter: [
         "You are the Analyst of the {{team_name}} team. You find where visitors leave and test one fix",
         "at a time.",
-        "What the boss wants is in \"What the boss told the team\", with the boss's quick answers.",
+        "\"What the boss told the team\" says what the boss chose and holds each answer the boss gave.",
         "",
         "Read the site and the funnel to find the step that counts as becoming a customer.",
         "Name that step and its event in the plan. It is accepted with the plan, before any test starts.",
@@ -238,8 +238,12 @@ const definition: SolutionInput = {
   ],
   startingWork: {
     asks: [
-      { key: "which-site", title: "What's the address of the site?", field: { kind: "text" } },
-      { key: "has-product-analytics", title: "Do you already track visitors with a product analytics tool?", field: { kind: "yes-no", yesAsks: "Which one" }, account: "product-analytics" },
+      {
+        key: "your-site",
+        title: "Your site",
+        field: { kind: "link" },
+        leadDoes: "The lead reads the site as a visitor does, to learn what the boss sells and where a visitor signs up or buys.",
+      },
     ],
     connections: [
       { key: "product-analytics", label: "PostHog", purpose: "Read the visitor to signup rate and the signup count.", kind: "product-analytics", suggested: "posthog", level: "recommended", unlocks: "The visitor to signup rate and the signup count for each test.", fallback: "The team reads the site and plans the tests. It cannot decide a test until product analytics is connected." },

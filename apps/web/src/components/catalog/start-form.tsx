@@ -2,15 +2,15 @@
 
 import { useId } from "react";
 import { useTranslations } from "next-intl";
-import type { Solution, SolutionAsk, SolutionInstantiate, StartAnswer } from "@hindsight-os/shared";
+import { askIsShown, type Solution, type SolutionAsk, type SolutionInstantiate } from "@hindsight-os/shared";
 import { Input, Label, RadioGroup, RadioGroupItem, Textarea } from "@hindsight-os/ui";
 
 /** What the boss set on the Start form. */
 export interface StartChoice {
-  /** What the boss wants from the team, as typed. */
+  /** What the team should do, as typed. Only an entry that asks for it shows the box. */
   want: string;
-  /** The quick questions the boss answered, by ask key. */
-  answers: Record<string, StartAnswer>;
+  /** The start questions the boss answered, by ask key. */
+  answers: Record<string, string>;
 }
 
 export const NO_CHOICE: StartChoice = { want: "", answers: {} };
@@ -24,54 +24,53 @@ export function browserTimezone(): string | null {
   }
 }
 
-/** True when a yes to this question shows its short field. */
-const showsDetail = (ask: SolutionAsk, value: string): boolean => ask.field.kind === "yes-no" && ask.field.yesAsks !== null && value === "yes";
-
-/** What the pick sends from the form: the sentence, and only the questions the boss answered. */
+/** What the pick sends from the form: the boss's words, and only the questions the form shows and the boss answered. */
 export function startInputOf(entry: Solution, choice: StartChoice): Pick<SolutionInstantiate, "want" | "answers" | "timezone"> {
-  const answers = Object.fromEntries(
-    entry.startingWork.asks.flatMap((ask) => {
-      const value = (choice.answers[ask.key]?.value ?? "").trim();
-      if (value === "") return [];
-      return [[ask.key, { value, detail: showsDetail(ask, value) ? (choice.answers[ask.key]?.detail ?? "").trim() : "" }]];
-    }),
-  );
-  return { want: choice.want.trim(), answers, timezone: browserTimezone() };
+  const answers: Record<string, string> = {};
+  for (const ask of entry.startingWork.asks) {
+    const value = (choice.answers[ask.key] ?? "").trim();
+    if (value !== "" && askIsShown(ask, answers)) answers[ask.key] = value;
+  }
+  return { want: entry.startingWork.asksWhatToDo ? choice.want.trim() : "", answers, timezone: browserTimezone() };
 }
 
-/** True when the boss wrote what they want. The form does not start without it. */
-export const wantFilled = (choice: StartChoice): boolean => choice.want.trim() !== "";
+/** True when the form can start: an entry that asks what the team should do has the boss's words. */
+export const startReady = (entry: Solution, choice: StartChoice): boolean => !entry.startingWork.asksWhatToDo || choice.want.trim() !== "";
 
 /**
- * The Start form: one box for what the boss wants, in the boss's words, then the entry's quick questions.
+ * The Start form: the entry's start questions, each one optional.
  *
- * Only the sentence is needed. The boss may skip each question. The lead reads all of it in its first task.
+ * The entry's name says what the boss wants, so the form does not ask it. Only an entry that names no work shows the
+ * box for the boss's own words, and that box is required. The lead reads all of it in its first task.
  */
 export function StartForm({ entry, value, onChange }: { entry: Solution; value: StartChoice; onChange: (next: StartChoice) => void }) {
   const t = useTranslations("catalog.start");
   const id = useId();
-  const asks = entry.startingWork.asks;
-  const setAnswer = (key: string, answer: StartAnswer) => onChange({ ...value, answers: { ...value.answers, [key]: answer } });
+  const { asks, asksWhatToDo } = entry.startingWork;
+  const shown = asks.filter((ask) => askIsShown(ask, value.answers));
+  if (!asksWhatToDo && asks.length === 0) return null;
 
   return (
-    <div className="flex flex-col gap-6 border-b border-border pb-6" data-testid="start-form">
-      <div className="flex flex-col gap-1.5">
-        <Label htmlFor={`${id}-want`} className="text-base font-semibold text-foreground">
-          {t("wantHeading")}
-        </Label>
-        <p id={`${id}-want-detail`} className="max-w-[65ch] text-sm text-muted-foreground">
-          {t("wantDetail")}
-        </p>
-        <Textarea id={`${id}-want`} aria-describedby={`${id}-want-detail`} required rows={3} maxLength={2000} value={value.want} onChange={(event) => onChange({ ...value, want: event.target.value })} className="max-w-[560px] text-sm" />
-      </div>
+    <div className="mb-6 flex flex-col gap-6 border-b border-border pb-6" data-testid="start-form">
+      {asksWhatToDo ? (
+        <div className="flex flex-col gap-1.5">
+          <Label htmlFor={`${id}-want`} className="text-base font-semibold text-foreground">
+            {t("wantHeading")}
+          </Label>
+          <p id={`${id}-want-detail`} className="max-w-[65ch] text-sm text-muted-foreground">
+            {t("wantDetail")}
+          </p>
+          <Textarea id={`${id}-want`} aria-describedby={`${id}-want-detail`} required rows={3} maxLength={2000} value={value.want} onChange={(event) => onChange({ ...value, want: event.target.value })} className="max-w-[560px] text-sm" />
+        </div>
+      ) : null}
       {asks.length > 0 ? (
         <div className="flex flex-col gap-6">
           <div>
-            <h2 className="text-base font-semibold text-foreground">{t("quickHeading")}</h2>
-            <p className="mt-0.5 text-sm text-muted-foreground">{t("quickDetail")}</p>
+            <h2 className="text-base font-semibold text-foreground">{t("asksHeading")}</h2>
+            <p className="mt-0.5 text-sm text-muted-foreground">{t("asksDetail")}</p>
           </div>
-          {asks.map((ask) => (
-            <AskField key={ask.key} ask={ask} answer={value.answers[ask.key] ?? { value: "", detail: "" }} onAnswer={(answer) => setAnswer(ask.key, answer)} />
+          {shown.map((ask) => (
+            <AskField key={ask.key} ask={ask} answer={value.answers[ask.key] ?? ""} onAnswer={(answer) => onChange({ ...value, answers: { ...value.answers, [ask.key]: answer } })} />
           ))}
         </div>
       ) : null}
@@ -79,47 +78,36 @@ export function StartForm({ entry, value, onChange }: { entry: Solution; value: 
   );
 }
 
-/** One quick question: a yes or a no, a pick from options, or one short line. */
-function AskField({ ask, answer, onAnswer }: { ask: SolutionAsk; answer: StartAnswer; onAnswer: (answer: StartAnswer) => void }) {
-  const t = useTranslations("catalog.start");
+/** One start question: a link, several links, a pick from options, or one short line. */
+function AskField({ ask, answer, onAnswer }: { ask: SolutionAsk; answer: string; onAnswer: (answer: string) => void }) {
   const id = useId();
   const field = ask.field;
+  const described = ask.detail ? `${id}-detail` : undefined;
   return (
     <div className="flex flex-col gap-1.5" data-testid={`ask-${ask.key}`}>
-      <Label id={`${id}-label`} htmlFor={field.kind === "yes-no" ? undefined : id} className="text-sm font-medium text-foreground">
+      <Label id={`${id}-label`} htmlFor={field.kind === "choice" ? undefined : id} className="text-sm font-medium text-foreground">
         {ask.title}
       </Label>
-      {ask.detail ? <p className="max-w-[65ch] text-sm text-muted-foreground">{ask.detail}</p> : null}
-      {field.kind === "yes-no" ? (
-        <>
-          <RadioGroup aria-labelledby={`${id}-label`} value={answer.value} onValueChange={(next) => onAnswer({ ...answer, value: next })} className="flex gap-6">
-            {(["yes", "no"] as const).map((option) => (
-              <label key={option} htmlFor={`${id}-${option}`} className="flex min-h-11 cursor-pointer items-center gap-2 text-sm text-foreground sm:min-h-0">
-                <RadioGroupItem id={`${id}-${option}`} value={option} />
-                {t(option)}
-              </label>
-            ))}
-          </RadioGroup>
-          {showsDetail(ask, answer.value) ? (
-            <div className="flex flex-col gap-1.5">
-              <Label htmlFor={`${id}-detail`} className="text-sm text-foreground">
-                {field.yesAsks}
-              </Label>
-              <Input id={`${id}-detail`} maxLength={500} value={answer.detail} onChange={(event) => onAnswer({ ...answer, detail: event.target.value })} className="h-11 max-w-[320px] text-sm sm:h-9" />
-            </div>
-          ) : null}
-        </>
-      ) : field.kind === "choice" ? (
-        <select id={id} value={answer.value} onChange={(event) => onAnswer({ ...answer, value: event.target.value })} className="h-11 max-w-[320px] rounded-md border border-border bg-background px-3 text-sm text-foreground sm:h-9">
-          <option value="">{t("noAnswer")}</option>
+      {ask.detail ? (
+        <p id={described} className="max-w-[65ch] text-sm text-muted-foreground">
+          {ask.detail}
+        </p>
+      ) : null}
+      {field.kind === "choice" ? (
+        <RadioGroup aria-labelledby={`${id}-label`} aria-describedby={described} value={answer} onValueChange={onAnswer} className="flex flex-col gap-1 sm:gap-2">
           {field.options.map((option) => (
-            <option key={option.key} value={option.key}>
+            <label key={option.key} htmlFor={`${id}-${option.key}`} className="flex min-h-11 cursor-pointer items-center gap-2 text-sm text-foreground sm:min-h-0">
+              <RadioGroupItem id={`${id}-${option.key}`} value={option.key} />
               {option.label}
-            </option>
+            </label>
           ))}
-        </select>
+        </RadioGroup>
+      ) : field.kind === "links" ? (
+        <Textarea id={id} aria-describedby={described} rows={2} maxLength={1000} autoCapitalize="none" spellCheck={false} value={answer} onChange={(event) => onAnswer(event.target.value)} className="max-w-[560px] text-sm" />
+      ) : field.kind === "link" ? (
+        <Input id={id} aria-describedby={described} maxLength={500} autoCapitalize="none" spellCheck={false} value={answer} onChange={(event) => onAnswer(event.target.value)} className="h-11 max-w-[560px] text-sm sm:h-9" />
       ) : (
-        <Input id={id} maxLength={500} value={answer.value} onChange={(event) => onAnswer({ ...answer, value: event.target.value })} className="h-11 max-w-[560px] text-sm sm:h-9" />
+        <Input id={id} aria-describedby={described} maxLength={120} value={answer} onChange={(event) => onAnswer(event.target.value)} className="h-11 max-w-[560px] text-sm sm:h-9" />
       )}
     </div>
   );

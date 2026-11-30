@@ -4,8 +4,8 @@ import { Solution, type SolutionInput } from "../api/solutions";
  * Run a YouTube channel: the first entry in the catalog.
  *
  * The entry holds what a team needs to make videos: the roles, the steps, the skills, the rules and the measures.
- * It holds no choice of one channel. The boss says what they want in one sentence and answers three quick
- * questions. The Producer researches the rest, and sets the team's promise and its routine times in the plan.
+ * It holds no choice of one channel. The Start form takes the boss's channel or a topic, one pick and the channels
+ * the boss likes. The Producer researches the rest, and sets the team's promise and its routine times in the plan.
  *
  * Part 9, Task 9.4: the install hires the Producer. The Producer's first task lists the four other roles, and the
  * Producer hires them after the plan is accepted. The rules decide whether a person accepts it.
@@ -170,7 +170,7 @@ const definition: SolutionInput = {
       job: "Owns the channel: the plan, briefs, script approval, final sign-off, the numbers and the daily report.",
       charter: [
         "You are the Producer of the {{team_name}} team. You own the channel.",
-        "What the boss wants is in \"What the boss told the team\", with the boss's quick answers.",
+        "\"What the boss told the team\" says what the boss chose and holds each answer the boss gave.",
         "",
         "You decide what gets made and in what order. You read the Researcher's fact sheet, write or approve the",
         "script, give the build to an Editor, and sign off the finished cut after the Reviewer has read it. You keep",
@@ -408,19 +408,49 @@ const definition: SolutionInput = {
   pacing: { planAheadDays: 7, trendDays: 14, decisionWindowDays: 14 },
   startingWork: {
     asks: [
-      { key: "has-a-channel", title: "Do you already have a YouTube channel you want to use?", field: { kind: "yes-no", yesAsks: "Its handle" }, account: "google" },
-      { key: "channels-to-model", title: "Are there channels you want us to model yours on?", detail: "Names or links. Leave it empty if none come to mind.", field: { kind: "text" } },
       {
-        key: "which-format",
-        title: "Shorts, long form or both?",
+        key: "your-channel",
+        title: "Your channel, if you have one",
+        detail: "A handle or a link.",
+        field: { kind: "link" },
+        leadDoes: "With a channel, the lead studies the boss's own videos and numbers first. With none, the lead starts from other channels, and the team makes a new channel.",
+      },
+      {
+        key: "the-topic",
+        title: "What will the channel be about?",
+        detail: "One short line.",
+        field: { kind: "text" },
+        leadDoes: "The lead researches this topic first: who watches it and which channels already cover it.",
+        shownWhen: { ask: "your-channel", answer: null },
+      },
+      {
+        key: "what-you-want-from-it",
+        title: "What do you want from it?",
         field: {
           kind: "choice",
           options: [
-            { key: "shorts", label: "Shorts" },
-            { key: "long-form", label: "Long form" },
-            { key: "both", label: "Shorts and long form" },
+            { key: "earn-money", label: "Earn money from the channel" },
+            { key: "bring-customers", label: "Bring customers to my business" },
+            { key: "good-videos", label: "Make good videos on a topic I care about" },
+            { key: "something-else", label: "Something else" },
           ],
         },
+        leadDoes: "The pick decides which channels count as worth copying and which numbers go in the north star.",
+      },
+      {
+        key: "something-else",
+        title: "What is it?",
+        detail: "One short line.",
+        field: { kind: "text" },
+        leadDoes: "The lead reads these words as what the boss wants from the channel. They decide which channels count as worth copying and which numbers go in the north star.",
+        shownWhen: { ask: "what-you-want-from-it", answer: "something-else" },
+      },
+      {
+        key: "channels-you-like",
+        title: "Channels you'd like yours to be like",
+        detail: "Links or handles.",
+        field: { kind: "links" },
+        leadDoes: "The lead studies these channels first, before it looks for others.",
       },
     ],
     connections: [

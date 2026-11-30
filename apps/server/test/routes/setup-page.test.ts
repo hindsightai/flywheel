@@ -105,7 +105,7 @@ describe("the setup page for an assistant", () => {
     expect(res.headers.get("content-type")).toContain("text/html");
     const body = await res.text();
     expect(body).toContain("Set up Hindsight OS for the boss");
-    expect(body).toContain("&quot;value&quot;");
+    expect(body).toContain("&quot;your-site&quot;");
   });
 
   it("GET /api/v1/setup-prompt gives the page address from the configuration, never from the request", async () => {

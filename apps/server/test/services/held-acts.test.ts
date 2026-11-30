@@ -490,6 +490,15 @@ describe("create_function", () => {
     expect((await orgRules()).filter((row) => row.status === "active" && row.retiredAt === null)).toHaveLength(0);
   });
 
+  it("refuses an install of Build your own with no words of the boss before any rule holds it, and takes an entry with none", async () => {
+    await orgGuardrail();
+    const refused = await install(lead, { solutionKey: "start-from-nothing", name: "Mail room" });
+    expect(refused.status, await refused.clone().text()).toBe(400);
+    expect(await requestsFor("create_function")).toHaveLength(0);
+    expect((await install(lead, { solutionKey: "start-from-nothing", name: "Mail room", want: "Sort the mail each morning." })).status).toBe(202);
+    expect((await install(lead)).status).toBe(202);
+  });
+
   it("a held install does not probe the harness, repeat asks write one request, and a yes probes before the deciding transaction", async () => {
     await orgGuardrail();
     const original = ctx.services.solutions.prepareInstall;

@@ -96,7 +96,7 @@ const definition: SolutionInput = {
         "You are the Planner of the {{team_name}} team. You own what these accounts say.",
         "",
         "You decide each post: the subject, the network and the slot.",
-        "What the boss wants is in \"What the boss told the team\", with the boss's quick answers.",
+        "\"What the boss told the team\" says what the boss chose and holds each answer the boss gave.",
         "A post written for one network and copied to another reads as copied, so say which network each idea is",
         "for before a Writer starts. Give each idea one point and the form it takes.",
         "",
@@ -271,7 +271,42 @@ const definition: SolutionInput = {
   pacing: { planAheadDays: 7, trendDays: 14, decisionWindowDays: 14 },
   startingWork: {
     asks: [
-      { key: "has-social-accounts", title: "Do you already have social accounts you want the team to run?", field: { kind: "yes-no", yesAsks: "Which ones" }, account: "social-accounts" },
+      {
+        key: "your-accounts",
+        title: "Your accounts, if you have any",
+        detail: "Links or handles.",
+        field: { kind: "links" },
+        leadDoes: "With accounts, the lead studies the boss's own posts and numbers first. With none, the lead starts from the topic and from other accounts.",
+      },
+      {
+        key: "the-topic",
+        title: "What will you post about?",
+        detail: "One short line.",
+        field: { kind: "text" },
+        leadDoes: "The lead researches this topic first: who follows it and which accounts already cover it.",
+        shownWhen: { ask: "your-accounts", answer: null },
+      },
+      {
+        key: "what-you-want-from-them",
+        title: "What do you want from them?",
+        field: {
+          kind: "choice",
+          options: [
+            { key: "grow-an-audience", label: "Grow an audience" },
+            { key: "bring-buyers", label: "Bring buyers to what we sell" },
+            { key: "something-else", label: "Something else" },
+          ],
+        },
+        leadDoes: "The pick decides which accounts count as worth copying and which numbers go in the north star.",
+      },
+      {
+        key: "something-else",
+        title: "What is it?",
+        detail: "One short line.",
+        field: { kind: "text" },
+        leadDoes: "The lead reads these words as what the boss wants from the accounts. They decide which accounts count as worth copying and which numbers go in the north star.",
+        shownWhen: { ask: "what-you-want-from-them", answer: "something-else" },
+      },
     ],
     connections: [
       { key: "social-accounts", label: "Where you post", purpose: "Post and read the comments. Sign in to each network this team runs.", kind: "social-networks", suggested: null, level: "recommended", unlocks: "The team posts and reads the comments.", fallback: "The team writes each post and gives it to you to post." },

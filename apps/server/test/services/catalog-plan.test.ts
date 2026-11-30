@@ -26,7 +26,7 @@ afterAll(() => ctx.close());
 
 const by = () => ({ kind: "user" as const, id: ctx.operator.id });
 const ANSWER = "https://hindsight.vectorize.io. Public sources only. Never name a customer.";
-const install = () => ctx.services.solutions.instantiate(companyId, WATCH_COMPETITORS.key, { name: "Battlecards", variables: {}, answers: { "which-site": { value: ANSWER, detail: "" } }, harness: { kind: "fake", model: null } }, by());
+const install = () => ctx.services.solutions.instantiate(companyId, WATCH_COMPETITORS.key, { name: "Battlecards", variables: {}, answers: { "your-site": ANSWER }, harness: { kind: "fake", model: null } }, by());
 
 async function teamOf(made: SolutionInstantiated) {
   return ctx.db.select().from(agents).where(and(eq(agents.companyId, companyId), eq(agents.teamId, made.teamId)));

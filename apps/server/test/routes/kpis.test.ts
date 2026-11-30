@@ -82,7 +82,7 @@ describe("GET .../business-functions/{id}/kpis", () => {
  * The lead is the one agent the entry hires. The other agent is hired by hand and leads no team.
  */
 async function aTeamFromNothing(ctx: TestContext, companyId: string) {
-  const made = await ctx.services.solutions.instantiate(companyId, "start-from-nothing", { name: "From nothing", variables: {}, harness: { kind: "fake", model: null } }, { kind: "user", id: ctx.operator.id });
+  const made = await ctx.services.solutions.instantiate(companyId, "start-from-nothing", { name: "From nothing", variables: {}, want: "Sort the mail each morning.", harness: { kind: "fake", model: null } }, { kind: "user", id: ctx.operator.id });
   const leadId = made.agentIds[0]!;
   const lead = asAgent((await ctx.services.keys.issueForAgent(companyId, leadId, "test", "standing")).token);
   const other = (await hireAgent(ctx, companyId, { role: "general", name: "Not the lead" })) as { id: string; apiKey: { token: string } };

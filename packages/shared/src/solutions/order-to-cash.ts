@@ -118,7 +118,7 @@ const definition: SolutionInput = {
         "contact and the portal. You draft the invoice. You submit it the way that customer takes invoices. Then you",
         "chase it on the days the collection policy names, and you stop when the bank says the money arrived.",
         "",
-        "What the boss wants is in \"What the boss told the team\", with the boss's quick answers.",
+        "\"What the boss told the team\" says what the boss chose and holds each answer the boss gave.",
         "The collection policy says when to chase, when to escalate and when to ask about a",
         "write off. The policy overrides anything you remember from another deal.",
         "",
@@ -239,24 +239,6 @@ const definition: SolutionInput = {
     },
   ],
   startingWork: {
-    asks: [
-      {
-        key: "our-payment-terms",
-        title: "What payment terms do you give customers?",
-        field: {
-          kind: "choice",
-          options: [
-            { key: "net-15", label: "Net 15" },
-            { key: "net-30", label: "Net 30" },
-            { key: "net-45", label: "Net 45" },
-            { key: "net-60", label: "Net 60" },
-            { key: "by-contract", label: "It depends on the contract" },
-          ],
-        },
-      },
-      { key: "has-a-crm", title: "Do you already track deals in a CRM?", field: { kind: "yes-no", yesAsks: "Which one" }, account: "crm" },
-      { key: "has-a-bank-account", title: "Is there a business bank account the money arrives in?", field: { kind: "yes-no", yesAsks: "The bank" }, account: "bank" },
-    ],
     /**
      * One job, and the spec raises it per deal.
      *

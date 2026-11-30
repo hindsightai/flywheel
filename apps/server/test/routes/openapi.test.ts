@@ -1072,7 +1072,6 @@ describe("OpenAPI document", () => {
       "StageDefinitionList",
       "StageRule",
       "StageSkill",
-      "StartAnswer",
       "StartTaskDrain",
       "StatusCard",
       "StatusCardCreate",

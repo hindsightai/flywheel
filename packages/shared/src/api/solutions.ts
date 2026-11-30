@@ -512,14 +512,15 @@ export const SetupAsk = z.object({ instruction: z.string().min(1).max(5000), con
 export type SetupAsk = z.infer<typeof SetupAsk>;
 
 /**
- * The kind of field a quick question is on the Start form.
+ * The kind of field a start question is on the Start form.
  *
- * `yes-no`: the boss picks yes or no. With `yesAsks`, a yes shows one short field under that label, such as a handle.
- * `choice`: the boss picks one of the options. `text`: one short line, such as an address.
+ * `link`: one short field for an address or a handle. `links`: one field that takes several. `choice`: the boss
+ * picks one of the options with one click. `text`: one short line, for a thing that does not exist yet.
  */
 export const SetupField = z
   .discriminatedUnion("kind", [
-    z.object({ kind: z.literal("yes-no"), yesAsks: z.string().min(1).max(120).nullable().default(null) }),
+    z.object({ kind: z.literal("link") }),
+    z.object({ kind: z.literal("links") }),
     z.object({
       kind: z.literal("choice"),
       options: z
@@ -533,8 +534,11 @@ export const SetupField = z
 export type SetupField = z.infer<typeof SetupField>;
 
 /**
- * A quick question on the Start form: one the boss can answer without thinking. The boss may skip it, and it never
- * becomes a task. The answer goes into "What the boss told the team".
+ * A question on the Start form. The boss may skip it, and it never becomes a task. The answer goes into "What the
+ * boss told the team".
+ *
+ * A question is on the form only when the lead cannot find the answer by research and the answer changes what the
+ * lead does first. The boss gives a link to something that exists, or picks with one click.
  */
 export const SolutionAsk = z
   .object({
@@ -544,21 +548,23 @@ export const SolutionAsk = z
     /** The help under the field. */
     detail: z.string().max(500).default(""),
     field: SetupField,
+    /** What the lead does with the answer. The lead reads it next to the answer, in the document and in its first task. */
+    leadDoes: z.string().min(1).max(500),
     /**
-     * The connection slot the question is about, by key. The boss says whether they already have that account, and
-     * the lead reads the answer before it asks for the connection.
+     * The earlier question that decides whether the form shows this one. The form shows it while that question
+     * holds `answer`: the key of an option, or null for left empty. Null shows the question always.
      */
-    account: Slug.nullable().default(null),
-  })
-  .superRefine((ask, ctx) => {
-    if (ask.account !== null && ask.field.kind !== "yes-no") ctx.addIssue({ code: "custom", path: ["account"], message: `Ask ${ask.key} is about an account, so it is a yes or a no` });
+    shownWhen: z.object({ ask: Slug, answer: Slug.nullable() }).nullable().default(null),
   })
   .meta({ id: "SolutionAsk" });
 export type SolutionAsk = z.infer<typeof SolutionAsk>;
 
-/** One answer of the Start form. `value` is yes or no, the key of an option, or the words. `detail` is the short field a yes shows. */
-export const StartAnswer = z.object({ value: z.string().trim().min(1).max(500), detail: z.string().trim().max(500).default("") }).meta({ id: "StartAnswer" });
-export type StartAnswer = z.infer<typeof StartAnswer>;
+/** True when the Start form shows the question, given the answers so far. */
+export function askIsShown(ask: SolutionAsk, answers: Readonly<Record<string, string>>): boolean {
+  if (ask.shownWhen === null) return true;
+  const given = (answers[ask.shownWhen.ask] ?? "").trim();
+  return ask.shownWhen.answer === null ? given === "" : given === ask.shownWhen.answer;
+}
 
 /**
  * A job only a person can do, such as a sign-in to a bank. It becomes a setup task owed to a person, with a
@@ -647,8 +653,10 @@ export type SolutionDelivery = z.infer<typeof SolutionDelivery>;
 
 export const SolutionStartingWork = z
   .object({
-    /** The quick questions on the Start form. None becomes a task. */
-    asks: z.array(SolutionAsk).max(3).default([]),
+    /** True when the Start form asks what the team should do, in the boss's own words. The form does not start without the answer. */
+    asksWhatToDo: z.boolean().default(false),
+    /** The questions on the Start form. None becomes a task. */
+    asks: z.array(SolutionAsk).max(5).default([]),
     /** The jobs only a person can do. Each one becomes a setup task. */
     jobs: z.array(SolutionJob).max(10).default([]),
     connections: z.array(SolutionConnection).max(20).default([]),
@@ -787,10 +795,14 @@ export const Solution = z
     solution.northStar?.measures.forEach((measure, index) => {
       if (!measureKeys.has(measure.key)) at(["northStar", "measures", index, "key"], `No number called ${measure.key}`);
     });
-    // The quick questions: each has its own key, and one about an account names a slot of this entry.
+    // The start questions: each has its own key. A question shown by another names an earlier one, and an option of it.
     if (new Set(solution.startingWork.asks.map((ask) => ask.key)).size !== solution.startingWork.asks.length) at(["startingWork", "asks"], "Name each ask once");
     solution.startingWork.asks.forEach((ask, index) => {
-      if (ask.account !== null && !slotKeys.has(ask.account)) at(["startingWork", "asks", index, "account"], `No slot called ${ask.account}`);
+      if (ask.shownWhen === null) return;
+      const { ask: key, answer } = ask.shownWhen;
+      const earlier = solution.startingWork.asks.slice(0, index).find((candidate) => candidate.key === key);
+      if (!earlier) at(["startingWork", "asks", index, "shownWhen", "ask"], `No earlier ask called ${key}`);
+      else if (answer !== null && !(earlier.field.kind === "choice" && earlier.field.options.some((option) => option.key === answer))) at(["startingWork", "asks", index, "shownWhen", "answer"], `Ask ${key} has no option called ${answer}`);
     });
     solution.routines.forEach((routine, index) => {
       if (!roleKeys.has(routine.ownerRole)) at(["routines", index, "ownerRole"], `No role called ${routine.ownerRole}`);
@@ -915,10 +927,10 @@ export const SolutionInstantiate = z
      * has that name, the install makes a new team with it. For "Build your own", null always makes a new team.
      */
     team: SolutionTeamChoice.nullable().default(null),
-    /** What the boss wants from the team, in one sentence of the boss's own words. The Start form does not start without it. */
+    /** What the boss wants from the team, in the boss's own words. An entry with `startingWork.asksWhatToDo` does not install without it. */
     want: z.string().trim().max(2000).default(""),
-    /** The quick questions the boss answered, by ask key. A question the boss skipped is left out. */
-    answers: z.record(Slug, StartAnswer).default({}),
+    /** The start questions the boss answered, by ask key: the link, the links, the key of the option, or the line. A question the boss skipped is left out. */
+    answers: z.record(Slug, z.string().trim().min(1).max(1000)).default({}),
     /** The browser's timezone, such as Europe/London. Null takes the timezone of the person who installs. */
     timezone: z.string().trim().min(1).max(64).nullable().default(null),
   })

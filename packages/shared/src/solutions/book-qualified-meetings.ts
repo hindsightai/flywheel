@@ -103,7 +103,7 @@ const definition: SolutionInput = {
       charter: [
         "You are the Representative of the {{team_name}} team. You turn a list of names into meetings.",
         "",
-        "What the boss wants is in \"What the boss told the team\", with the boss's quick answers.",
+        "\"What the boss told the team\" says what the boss chose and holds each answer the boss gave.",
         "Read the site to learn what we sell and who we sell it to. Propose both in the plan.",
         "After the plan is accepted, write them into the \"Who we sell to\" document.",
         "",
@@ -235,9 +235,12 @@ const definition: SolutionInput = {
   ],
   startingWork: {
     asks: [
-      { key: "which-site", title: "What's the address of your site?", field: { kind: "text" } },
-      { key: "has-an-email-account", title: "Do you already have an email account to send from?", field: { kind: "yes-no", yesAsks: "The address" }, account: "email" },
-      { key: "has-a-booking-tool", title: "Do you already use a scheduling tool for meetings?", field: { kind: "yes-no", yesAsks: "Which one" }, account: "booking" },
+      {
+        key: "your-site",
+        title: "Your site",
+        field: { kind: "link" },
+        leadDoes: "The lead reads the site to learn what the boss sells and who buys it. That decides which leads the team looks for.",
+      },
     ],
     connections: [
       { key: "email", label: "Gmail", purpose: "Send the first message and the chases, and read the replies.", kind: "email", suggested: "gmail", level: "recommended", unlocks: "The team sends the first message and the chases, and reads the replies.", fallback: "The team finds the leads and writes each message. You send it." },

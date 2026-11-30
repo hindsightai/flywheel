@@ -520,6 +520,9 @@ describe("tool catalog", () => {
       { method: "POST", path: "/api/v1/agents/me/business-functions", body: { teamId: "t2", name: "Docs", slug: "docs", reason: "No function keeps the docs." } },
       { method: "POST", path: "/api/v1/agents/me/solutions/install", body: { solutionKey: "watch-competitors", want: "Help the sellers win against Mem0.", name: "Battlecards", team: null, reason: "Sales asks for battlecards." } },
     ]);
+    // The entry's name says what the boss chose, so an install may give no words of the boss.
+    await tools[2]!.call({ solutionKey: "automate-seo-strategy", reason: "The boss asked for more search traffic." }, api, env);
+    expect(calls.at(-1)).toEqual({ method: "POST", path: "/api/v1/agents/me/solutions/install", body: { solutionKey: "automate-seo-strategy", team: null, reason: "The boss asked for more search traffic." } });
   });
 
   /** Part 1, Task 6: a tool would make the work better. The agent says so, and goes on without it. */

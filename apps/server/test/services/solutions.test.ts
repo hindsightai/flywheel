@@ -120,37 +120,52 @@ async function answersBody(made: SolutionInstantiated): Promise<string> {
   return (await ctx.services.documents.get(companyId, doc!.id)).currentRevision.body;
 }
 
-describe("the boss's sentence and the quick answers of the Start form", () => {
+describe("what the boss chose and the answers of the Start form", () => {
   const start = (input: Partial<SolutionInstantiate>, key = "run-a-youtube-channel") =>
     ctx.services.solutions.instantiate(companyId, key, { name: "", variables: {}, ...input } as SolutionInstantiate, { kind: "user", id: operatorId });
+  const CHANNEL_NOTE = "What the lead does with the answer: With a channel, the lead studies the boss's own videos and numbers first. With none, the lead starts from other channels, and the team makes a new channel.";
 
-  it("writes the sentence and each answer in the answers document, and sets no north star", async () => {
-    const made = await start({
-      want: "Grow a channel about woodworking for beginners.",
-      answers: { "has-a-channel": { value: "yes", detail: "@woodshop" }, "channels-to-model": { value: "Rex Krueger", detail: "" }, "which-format": { value: "shorts", detail: "" } },
-    });
+  it("writes the entry the boss chose, each answer and what the lead does with it, and sets no north star", async () => {
+    const made = await start({ answers: { "your-channel": "@woodshop", "what-you-want-from-it": "earn-money", "channels-you-like": "@rexkrueger @paulsellers" } });
     const body = await answersBody(made);
-    expect(body).toContain("## What the boss wants\nGrow a channel about woodworking for beginners.");
-    expect(body).toContain("## Do you already have a YouTube channel you want to use?\nThe boss said they already have this account: @woodshop");
-    expect(body).toContain("## Are there channels you want us to model yours on?\nRex Krueger");
-    expect(body).toContain("## Shorts, long form or both?\nShorts");
+    expect(body).toContain('## What the boss chose\nThe boss chose the entry "Run a YouTube channel". The entry says: Produces videos from scratch. Optimizes content to grow your audience.');
+    expect(body).toContain(`## Your channel, if you have one\n@woodshop\n\n${CHANNEL_NOTE}`);
+    expect(body).toContain("## What do you want from it?\nEarn money from the channel\n\nWhat the lead does with the answer: The pick decides which channels count as worth copying and which numbers go in the north star.");
+    expect(body).toContain("## Channels you'd like yours to be like\n@rexkrueger @paulsellers\n\nWhat the lead does with the answer: The lead studies these channels first, before it looks for others.");
+    // The boss gave a channel and a listed pick, so the form asked for no topic and no line under the pick.
+    expect(body).not.toContain("What will the channel be about?");
+    expect(body).not.toContain("What is it?");
+    expect(body).not.toContain("## What the boss wants");
     expect(await ctx.services.northStars.get(companyId, made.businessFunctionId)).toBeNull();
     // No answer makes a task.
     expect((await setupRequestsOf(ctx, companyId, made.businessFunctionId)).map(({ task }) => task.title)).toEqual(["Connect video hosting"]);
   });
 
-  it("says whether the boss has the account, for a no and for a skipped question", async () => {
-    const no = await answersBody(await start({ want: "Start a channel.", answers: { "has-a-channel": { value: "no", detail: "" } } }));
-    expect(no).toContain("## Do you already have a YouTube channel you want to use?\nThe boss said they do not have this account yet.");
-    const skipped = await answersBody(await start({ want: "Start a channel." }));
-    expect(skipped).toContain("## Do you already have a YouTube channel you want to use?\nThe boss did not say whether they already have this account.");
-    // A skipped question that is not about an account writes nothing.
-    expect(skipped).not.toContain("Shorts, long form or both?");
-    expect(skipped).not.toContain("model yours on");
+  it("installs with no answer at all, and says which questions the boss left empty", async () => {
+    const body = await answersBody(await start({}));
+    expect(body).toContain('The boss chose the entry "Run a YouTube channel".');
+    expect(body).toContain(`## Your channel, if you have one\nThe boss left this empty.\n\n${CHANNEL_NOTE}`);
+    // With no channel, the form asked for the topic.
+    expect(body).toContain("## What will the channel be about?\nThe boss left this empty.");
+    expect(body).toContain("## What do you want from it?\nThe boss left this empty.");
+    expect(body).not.toContain("What is it?");
   });
 
-  it("writes no sentence for a start that gives none", async () => {
-    expect(await answersBody(await start({}, "start-from-nothing"))).not.toContain("## What the boss wants");
+  it("writes the topic when the boss gave no channel, and the line under the pick Something else", async () => {
+    const body = await answersBody(await start({ answers: { "the-topic": "Woodworking for beginners", "what-you-want-from-it": "something-else", "something-else": "Teach my students" } }));
+    expect(body).toContain("## What will the channel be about?\nWoodworking for beginners\n\nWhat the lead does with the answer: The lead researches this topic first: who watches it and which channels already cover it.");
+    expect(body).toContain("## What do you want from it?\nSomething else");
+    expect(body).toContain("## What is it?\nTeach my students");
+  });
+
+  it("needs the boss's words only on Build your own", async () => {
+    const before = await counts();
+    await expect(start({}, "start-from-nothing")).rejects.toMatchObject({ status: 400, details: { field: "want" } });
+    await expect(start({ want: "   " }, "start-from-nothing")).rejects.toMatchObject({ status: 400 });
+    expect(await counts()).toEqual(before);
+    const body = await answersBody(await start({ want: "Sort the mail each morning." }, "start-from-nothing"));
+    expect(body).toContain('The boss chose the entry "Build your own".');
+    expect(body).toContain("## What the boss wants\nSort the mail each morning.");
   });
 
   it("reads the routines in the browser's timezone", async () => {
@@ -164,12 +179,12 @@ describe("the boss's sentence and the quick answers of the Start form", () => {
 
   it("refuses what the form cannot send, and writes nothing", async () => {
     const before = await counts();
-    await expect(start({ answers: { "no-such-ask": { value: "x", detail: "" } } })).rejects.toMatchObject({ status: 400 });
-    await expect(start({ answers: { "which-format": { value: "vertical", detail: "" } } })).rejects.toMatchObject({ status: 400 });
-    await expect(start({ answers: { "has-a-channel": { value: "maybe", detail: "" } } })).rejects.toMatchObject({ status: 400 });
-    // Only a yes takes the handle.
-    await expect(start({ answers: { "has-a-channel": { value: "no", detail: "@woodshop" } } })).rejects.toMatchObject({ status: 400 });
-    await expect(start({ answers: { "which-format": { value: "shorts", detail: "x" } } })).rejects.toMatchObject({ status: 400 });
+    await expect(start({ answers: { "no-such-ask": "x" } })).rejects.toMatchObject({ status: 400 });
+    await expect(start({ answers: { "what-you-want-from-it": "fame" } })).rejects.toMatchObject({ status: 400 });
+    // The form shows the topic only with no channel, and the line only under the pick Something else.
+    await expect(start({ answers: { "your-channel": "@woodshop", "the-topic": "Woodworking" } })).rejects.toMatchObject({ status: 400 });
+    await expect(start({ answers: { "what-you-want-from-it": "earn-money", "something-else": "Teach my students" } })).rejects.toMatchObject({ status: 400 });
+    await expect(start({ answers: { "something-else": "Teach my students" } })).rejects.toMatchObject({ status: 400 });
     expect(await counts()).toEqual(before);
   });
 
@@ -185,14 +200,14 @@ describe("the boss's sentence and the quick answers of the Start form", () => {
   /** The SEO entry holds nothing. The team starts at install, and the lead finds the site when the boss gave none. */
   it("starts the SEO entry at install with its site left empty", async () => {
     const made = await start({}, "automate-seo-strategy");
-    expect(await answersBody(made)).not.toContain("What's the address of the site?");
+    expect(await answersBody(made)).toContain("## Your site\nThe boss left this empty.");
     expect((await ctx.services.businessFunctions.get(companyId, made.businessFunctionId)).status).toBe("running");
     expect((await setupRequestsOf(ctx, companyId, made.businessFunctionId)).map(({ task }) => task.title)).toEqual(["Connect search performance"]);
   });
 
   it("writes the site the boss gave, and owes nobody the answer", async () => {
-    const made = await start({ answers: { "which-site": { value: "https://example.com", detail: "" } } }, "automate-seo-strategy");
-    expect(await answersBody(made)).toContain("## What's the address of the site?\nhttps://example.com");
+    const made = await start({ answers: { "your-site": "https://example.com" } }, "automate-seo-strategy");
+    expect(await answersBody(made)).toContain("## Your site\nhttps://example.com\n\nWhat the lead does with the answer: The lead reads the site to learn what the boss sells, who buys it and which pages the site already has.");
     const owed = await setupRequestsOf(ctx, companyId, made.businessFunctionId);
     expect(owed.map(({ task }) => task.title)).toEqual(["Connect search performance"]);
   });
@@ -438,8 +453,8 @@ describe("picking a solution", () => {
   it("fills the holes in the charter, and the charter ends after what the role owns", async () => {
     const [producer] = await ctx.db.select().from(agents).where(and(eq(agents.companyId, companyId), eq(agents.name, "Producer")));
     expect(producer?.charter).toContain("You are the Producer of the Media Network team.");
-    // Task 2.1: what the boss wants is an answer, so the charter points at the document that holds the answers.
-    expect(producer?.charter).toContain('What the boss wants is in "What the boss told the team"');
+    // The charter points at the document that holds what the boss chose and each answer.
+    expect(producer?.charter).toContain('"What the boss told the team" says what the boss chose and holds each answer the boss gave.');
     expect(producer?.charter.split("\n").filter((line) => line.startsWith("## "))).toEqual(["## What you own"]);
     expect(producer?.charter).not.toContain("{{");
   });
@@ -921,13 +936,13 @@ const TWELVE: [key: string, left: { agents: number; team: number; routines: numb
   ["turn-visitors-into-customers", { agents: 1, team: 3, routines: 3, tasks: 2, documents: 3, skills: 10, measures: 3, rules: 14, holds: 0, stages: 3, types: 1 }],
   ["book-qualified-meetings", { agents: 1, team: 2, routines: 5, tasks: 3, documents: 4, skills: 10, measures: 3, rules: 13, holds: 0, stages: 6, types: 1 }],
   ["run-social-media", { agents: 1, team: 5, routines: 2, tasks: 2, documents: 4, skills: 11, measures: 3, rules: 13, holds: 1, stages: 4, types: 1 }],
-  ["write-and-send-the-newsletter", { agents: 1, team: 3, routines: 2, tasks: 2, documents: 3, skills: 10, measures: 4, rules: 14, holds: 1, stages: 4, types: 1 }],
+  ["write-and-send-the-newsletter", { agents: 1, team: 3, routines: 2, tasks: 2, documents: 3, skills: 10, measures: 4, rules: 13, holds: 1, stages: 4, types: 1 }],
   ["answer-support-tickets", { agents: 1, team: 4, routines: 4, tasks: 3, documents: 3, skills: 9, measures: 4, rules: 14, holds: 0, stages: 4, types: 1 }],
   ["keep-documentation-up-to-date", { agents: 1, team: 4, routines: 4, tasks: 2, documents: 4, skills: 9, measures: 3, rules: 12, holds: 1, stages: 4, types: 1 }],
   ["process-vendor-invoices", { agents: 1, team: 2, routines: 5, tasks: 5, documents: 4, skills: 9, measures: 4, rules: 14, holds: 0, stages: 6, types: 1 }],
   ["screen-and-schedule-job-applicants", { agents: 1, team: 3, routines: 5, tasks: 4, documents: 4, skills: 9, measures: 3, rules: 14, holds: 0, stages: 5, types: 1 }],
   ["onboard-new-employees", { agents: 1, team: 2, routines: 4, tasks: 3, documents: 3, skills: 9, measures: 3, rules: 13, holds: 0, stages: 5, types: 1 }],
-  ["watch-competitors", { agents: 1, team: 3, routines: 4, tasks: 1, documents: 4, skills: 10, measures: 1, rules: 13, holds: 1, stages: 4, types: 1 }],
+  ["watch-competitors", { agents: 1, team: 3, routines: 4, tasks: 1, documents: 4, skills: 10, measures: 1, rules: 12, holds: 1, stages: 4, types: 1 }],
   ["look-for-investment-opportunities", { agents: 1, team: 3, routines: 4, tasks: 2, documents: 4, skills: 10, measures: 3, rules: 13, holds: 1, stages: 6, types: 2 }],
 ];
 
@@ -1417,7 +1432,7 @@ describe("the measures an entry suggests for the north star", () => {
   const withMeasures = Solution.parse({ ...WATCH_COMPETITORS, northStar: { measures: [{ key: "battlecards-published", definition: "Each card that went out to the sellers" }] } });
 
   it("declares the entry's measures, sets no north star, and asks nobody for it", () => withEntry(withMeasures, async () => {
-    const made = await install({ want: "Help sellers win deals.", answers: { "which-site": { value: "https://example.com", detail: "" } } });
+    const made = await install({ answers: { "your-site": "https://example.com" } });
     const declared = await ctx.services.facts.listMeasures(companyId, made.businessFunctionId);
     expect(declared.map((measure) => measure.key)).toContain("battlecards-published");
     expect(await ctx.services.northStars.get(companyId, made.businessFunctionId)).toBeNull();
@@ -1452,14 +1467,17 @@ describe("only what is required holds a function in setup", () => {
     expect(connect.request.payload).toMatchObject({ setup: true, optional: true });
   }));
 
-  it("starts a function with a required tool at install, offers the tool as optional, and tells the lead whether the boss has the account", async () => {
-    const made = await ctx.services.solutions.instantiate(companyId, "run-a-youtube-channel", { name: "", variables: {}, want: "Start a channel.", answers: { "has-a-channel": { value: "no", detail: "" } } }, actor());
+  it("starts a function with a required tool at install, offers the tool as optional, and gives the lead the entry's name, the channel and what to do with it", async () => {
+    const made = await ctx.services.solutions.instantiate(companyId, "run-a-youtube-channel", { name: "", variables: {}, answers: { "your-channel": "@woodshop" } }, actor());
     expect(await statusOf(made)).toBe("running");
     const owed = await setupRequestsOf(ctx, companyId, made.businessFunctionId);
     expect(owed.map(({ task, request }) => [task.setupSlotKey, request.payload.optional])).toEqual([["google", true]]);
     const [plan] = await planTasks(made);
     expect(plan).toMatchObject({ assigneeKind: "agent", status: "todo" });
-    expect(plan!.description).toContain("  > The boss said they do not have this account yet.");
+    expect(plan!.description).toContain('  > The boss chose the entry "Run a YouTube channel". The entry says: Produces videos from scratch. Optimizes content to grow your audience.');
+    expect(plan!.description).toContain("  > @woodshop");
+    expect(plan!.description).toContain("  > What the lead does with the answer: With a channel, the lead studies the boss's own videos and numbers first.");
+    expect(plan!.description).not.toMatch(/already have this account|did not say whether/);
   });
 
   it("makes no task for a suggested slot", async () => {
@@ -1604,8 +1622,8 @@ describe("the team a pick goes into", () => {
   });
 
   it("makes a new team for each Build your own", async () => {
-    const first = await install("start-from-nothing");
-    const second = await install("start-from-nothing");
+    const first = await install("start-from-nothing", { want: "Sort the mail each morning." });
+    const second = await install("start-from-nothing", { want: "Answer the phone." });
     expect(second.teamId).not.toBe(first.teamId);
     expect(await teamOf(second.teamId)).toMatchObject({ name: "New team 2", slug: "new-team-2" });
   });

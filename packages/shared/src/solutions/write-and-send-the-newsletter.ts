@@ -83,7 +83,6 @@ const definition: SolutionInput = {
   rules: [
     { text: "Hold every issue for my approval before it goes out.", act: "send_out_deliverable" },
     { text: "Ask me before you add or remove people from the list." },
-    { text: "Ask me which list an issue goes to before the first send." },
   ],
   roles: [
     {
@@ -99,7 +98,7 @@ const definition: SolutionInput = {
       charter: [
         "You are the Editor of the {{team_name}} team. You own the newsletter.",
         "",
-        "The boss's answers in \"What the boss told the team\" name the subject and the list.",
+        "\"What the boss told the team\" says what the boss chose and holds each answer the boss gave.",
         "You plan each issue before anybody",
         "writes: what it carries, in what order, and what the reader should do at the end.",
         "Give each issue one main idea and one call to action. The writing-a-newsletter-issue skill says how.",
@@ -252,7 +251,20 @@ const definition: SolutionInput = {
   northStar: null,
   startingWork: {
     asks: [
-      { key: "has-a-sending-tool", title: "Do you already send email to a list with a tool such as Mailchimp?", field: { kind: "yes-no", yesAsks: "Which one" }, account: "sender" },
+      {
+        key: "where-to-read-it",
+        title: "Where we can read it, if it's published",
+        field: { kind: "link" },
+        leadDoes: "With a link, the lead reads the past issues first, to learn the subject and the voice. With none, the lead starts from the topic.",
+      },
+      {
+        key: "the-topic",
+        title: "What will it be about?",
+        detail: "One short line.",
+        field: { kind: "text" },
+        leadDoes: "The lead researches this topic first: who reads about it and which newsletters already cover it.",
+        shownWhen: { ask: "where-to-read-it", answer: null },
+      },
     ],
     connections: [
       { key: "sender", label: "Mailchimp", purpose: "Send the issue to the list and read the open rate.", kind: "email-marketing", suggested: "mailchimp", level: "required", unlocks: "The team sends each approved issue to the list and reads the open rate." },

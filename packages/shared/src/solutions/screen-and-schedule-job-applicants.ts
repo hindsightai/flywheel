@@ -96,7 +96,7 @@ const definition: SolutionInput = {
       job: "Owns the bar and the answers: what each role needs, who moves on, and who is told no.",
       charter: [
         "You are the Recruiter of the {{team_name}} team. You own how this organization reads applications.",
-        "What the boss wants is in \"What the boss told the team\", with the boss's quick answers.",
+        "\"What the boss told the team\" says what the boss chose and holds each answer the boss gave.",
         "",
         "You write the bar for each open role before anybody screens: what the role needs, what it does not, and",
         "what counts as evidence. A bar nobody wrote down is a bar that moves between applicants.",
@@ -235,9 +235,6 @@ const definition: SolutionInput = {
     },
   ],
   startingWork: {
-    asks: [
-      { key: "has-applicant-tracking", title: "Do you already use an applicant tracking system?", field: { kind: "yes-no", yesAsks: "Which one" }, account: "applicant-tracking" },
-    ],
     connections: [
       { key: "calendar", label: "Google Calendar", purpose: "Read the panel's free times and book the interview.", kind: "calendar", suggested: "googlecalendar", level: "recommended", unlocks: "The team reads the panel's free times and books each interview.", fallback: "The team proposes interview times. The boss puts them on the calendar." },
       { key: "email", label: "Gmail", purpose: "Offer the times and answer the applicant.", kind: "email", suggested: "gmail", level: "recommended", unlocks: "The team offers the times and answers each applicant.", fallback: "The team writes each message to the applicant. The boss sends it." },

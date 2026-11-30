@@ -329,10 +329,10 @@ describe("an answered setup", () => {
   it("gives the lead the plan task at install, and no second one when the person confirms each connect task", () => setUpAndClose("confirmed"));
 
   /** Run five: the answers document held "Save the answer". The person's words are what it holds. */
-  it("writes the person's words for the sentence, a quick answer and a job into the answers document the agents read", () => withEntry(holdTheStart("watch-competitors"), async () => {
-    // The Start form sends the sentence and the site. The job in this copy is a setup task the person closes in words.
-    const words = ["The site is the right one.", "Help the sellers win against Mem0.", "https://hindsight.vectorize.io"];
-    const { body: made } = await instantiate({ name: "Battlecards", want: words[1], answers: { "which-site": { value: words[2] } } }, companyId, "watch-competitors");
+  it("writes the person's words for a start answer and a job into the answers document the agents read", () => withEntry(holdTheStart("watch-competitors"), async () => {
+    // The Start form sends the site and the competitors. The job in this copy is a setup task the person closes in words.
+    const words = ["The site is the right one.", "https://mem0.ai https://zep.ai", "https://hindsight.vectorize.io"];
+    const { body: made } = await instantiate({ name: "Battlecards", answers: { "your-site": words[2], "competitors-sites": words[1] } }, companyId, "watch-competitors");
     const base = `/api/v1/companies/${companyId}`;
     const questions = (await setupRequestsOf(ctx, companyId, made.businessFunctionId)).filter(({ request }) => !isConnectRequest(request));
     expect(questions.map(({ request }) => [request.title, request.kind])).toEqual([[HOLDING_JOB.title, "confirmation"]]);
@@ -371,7 +371,8 @@ describe("every installed text is filled", () => {
   }
 
   it.each(Object.keys(SOLUTIONS))("%s leaves no hole in any text after a pick with no variables", async (key) => {
-    const { res } = await instantiate({ name: "Battlecards" }, companyId, key);
+    // Only an entry that asks what the team should do needs the boss's words.
+    const { res } = await instantiate({ name: "Battlecards", ...(SOLUTIONS[key]!.startingWork.asksWhatToDo ? { want: "Sort the mail each morning." } : {}) }, companyId, key);
     expect(res.status).toBe(201);
     expect(await textsLeft()).toEqual([]);
   }, 60_000);
@@ -394,7 +395,7 @@ describe("start from nothing", () => {
   const FIRST_TASK = "Read every page of our help center and list the pages that contradict each other. Spend no money.";
 
   it("installs one lead, the empty plan, the standard guardrails, the hold on each deliverable, and nothing else", async () => {
-    const { res, body } = await instantiate({ name: "From nothing" }, companyId, "start-from-nothing");
+    const { res, body } = await instantiate({ name: "From nothing", want: FIRST_TASK }, companyId, "start-from-nothing");
     expect(res.status).toBe(201);
     expect(body.agentIds).toHaveLength(1);
     expect(body.routineIds).toEqual([]);
@@ -423,7 +424,7 @@ describe("start from nothing", () => {
   });
 
   it("lets the lead hire", async () => {
-    const { body } = await instantiate({ name: "From nothing" }, companyId, "start-from-nothing");
+    const { body } = await instantiate({ name: "From nothing", want: FIRST_TASK }, companyId, "start-from-nothing");
     const trust = await (await ctx.request("GET", `/api/v1/companies/${companyId}/agents/${body.agentIds[0]}/trust`)).json();
     expect(trust.canAssignTasks).toBe(true);
   });

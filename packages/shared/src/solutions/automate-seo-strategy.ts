@@ -100,7 +100,7 @@ const definition: SolutionInput = {
       job: "Owns the plan: which terms to write for, the outline, the sign-off, the publish and the numbers.",
       charter: [
         "You are the Editor of the {{team_name}} team. You own what this site publishes.",
-        "What the boss wants is in \"What the boss told the team\", with the boss's quick answers.",
+        "\"What the boss told the team\" says what the boss chose and holds each answer the boss gave.",
         "",
         "You own the SEO strategy. It is the first part of the plan. The content strategy document holds its detail:",
         "the pillars, the topics in order, the links and the calendar.",
@@ -377,8 +377,12 @@ const definition: SolutionInput = {
   pacing: { planAheadDays: 28, trendDays: 56, decisionWindowDays: 56 },
   startingWork: {
     asks: [
-      { key: "which-site", title: "What's the address of the site?", field: { kind: "text" } },
-      { key: "has-search-console", title: "Do you already use Google Search Console for it?", field: { kind: "yes-no" }, account: "search-console" },
+      {
+        key: "your-site",
+        title: "Your site",
+        field: { kind: "link" },
+        leadDoes: "The lead reads the site to learn what the boss sells, who buys it and which pages the site already has.",
+      },
     ],
     connections: [
       { key: "search-console", label: "Search Console", purpose: "Read clicks from search and the average position.", kind: "search-performance", suggested: "googlesearchconsole", level: "recommended", unlocks: "Real clicks and positions for every query and page.", fallback: "The team estimates positions from web search and reads the site's own pages." },

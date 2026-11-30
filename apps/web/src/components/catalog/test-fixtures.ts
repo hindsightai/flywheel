@@ -67,10 +67,13 @@ export const videoSolution = (overrides: Partial<Solution> = {}): Solution =>
       ],
     },
     startingWork: {
+      asksWhatToDo: false,
       asks: [
-        { key: "has-a-channel", title: "Do you already have a channel?", detail: "", field: { kind: "yes-no", yesAsks: "Its handle" }, account: null },
-        { key: "which-format", title: "Shorts or long form?", detail: "", field: { kind: "choice", options: [{ key: "short", label: "Shorts" }, { key: "long", label: "Long form" }] }, account: null },
-        { key: "channels-to-model", title: "Which channels should we model yours on?", detail: "", field: { kind: "text" }, account: null },
+        { key: "your-channel", title: "Your channel, if you have one", detail: "A handle or a link.", field: { kind: "link" }, leadDoes: "The lead studies the channel first.", shownWhen: null },
+        { key: "the-topic", title: "What will the channel be about?", detail: "", field: { kind: "text" }, leadDoes: "The lead researches the topic first.", shownWhen: { ask: "your-channel", answer: null } },
+        { key: "what-you-want-from-it", title: "What do you want from it?", detail: "", field: { kind: "choice", options: [{ key: "earn-money", label: "Earn money from the channel" }, { key: "something-else", label: "Something else" }] }, leadDoes: "The pick decides the north star.", shownWhen: null },
+        { key: "something-else", title: "What is it?", detail: "", field: { kind: "text" }, leadDoes: "The lead reads the words.", shownWhen: { ask: "what-you-want-from-it", answer: "something-else" } },
+        { key: "channels-you-like", title: "Channels you'd like yours to be like", detail: "", field: { kind: "links" }, leadDoes: "The lead studies these first.", shownWhen: null },
       ],
       jobs: [{ key: "verify-the-phone", title: "Verify the phone number of the channel", detail: "", instruction: "Verify it.", confirmLabel: "I verified it", blocks: true }],
       // A slot is a capability with candidate tools. The person picks one on the connect task.
@@ -94,7 +97,7 @@ export const invoiceSolution = (overrides: Partial<Solution> = {}): Solution =>
     promises: { kind: "response_window", times: [], timezone: null, count: null, periodMinutes: null, withinMinutes: 2880, wipCap: null },
     reports: [{ name: "Days from close to cash", does: "", source: "count", from: "deal rows", origin: null, readAt: null, unit: "count", better: "higher" }],
     deliveries: [],
-    startingWork: { jobs: [], asks: [], connections: [{ key: "bank", label: "Your bank", level: "required", unlocks: "The payment date.", fallback: "", purpose: "Confirm the money arrived.", needs: null, kind: "bank", suggested: null }] },
+    startingWork: { asksWhatToDo: false, jobs: [], asks: [], connections: [{ key: "bank", label: "Your bank", level: "required", unlocks: "The payment date.", fallback: "", purpose: "Confirm the money arrived.", needs: null, kind: "bank", suggested: null }] },
     ...overrides,
   });
 

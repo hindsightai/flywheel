@@ -114,14 +114,9 @@ describe("order to cash", () => {
     expect(byKey.get("chase-record")).toMatchObject({ writtenByRoles: ["collector"], writtenByThePerson: false });
   });
 
-  it("asks the boss two things, needs two tools connected, names two delivery homes, and starts no work before the plan", () => {
+  it("asks the boss nothing at the start, needs two tools connected, names two delivery homes, and starts no work before the plan", () => {
     const { asks, jobs, connections } = ORDER_TO_CASH.startingWork;
-    // Each invoice is drafted on our terms. The boss picks them, and says whether the two accounts exist.
-    expect(asks.map((ask) => [ask.key, ask.field.kind, ask.account])).toEqual([
-      ["our-payment-terms", "choice", null],
-      ["has-a-crm", "yes-no", "crm"],
-      ["has-a-bank-account", "yes-no", "bank"],
-    ]);
+    expect(asks).toEqual([]);
     // A portal sign-in is a job only a person can do. It is a setup task that holds nothing.
     expect(jobs.map((job) => [job.key, job.blocks])).toEqual([["vendor-portal-sign-in", false]]);
     expect(connections.map((connection) => [connection.key, connection.level])).toEqual([

@@ -71,7 +71,6 @@ const definition: SolutionInput = {
    */
   rules: [
     { text: "Hold every battlecard for my approval before it goes out.", act: "send_out_deliverable" },
-    { text: "Claim only facts about a competitor that have a public source. Say nothing about a competitor's people or finances." },
   ],
   /** The lead's first research, before the north star and the plan. The first task of the lead quotes it. */
   firstLook: "Read the organization's site. Use the address in the answers. When the answers give none, find the site and say which address you read. Say what we sell and who we sell to. Then name the competitors the site or the boss names.",
@@ -88,7 +87,7 @@ const definition: SolutionInput = {
       job: "Owns the card set: which competitors we track, what each card says, and the sign-off before it goes out.",
       charter: [
         "You are the Analyst of the {{team_name}} team. You own what our sellers say about our competitors.",
-        "What the boss wants is in \"What the boss told the team\", with the boss's quick answers. The rules say what a seller may claim.",
+        "\"What the boss told the team\" says what the boss chose and holds each answer the boss gave.",
         "",
         "You keep the competitor list. Read our site to learn what we sell and who buys it.",
         "Then research which competitors those buyers compare us with. Give each competitor its reason and its source.",
@@ -235,7 +234,18 @@ const definition: SolutionInput = {
   northStar: null,
   startingWork: {
     asks: [
-      { key: "which-site", title: "What's the address of your site?", field: { kind: "text" } },
+      {
+        key: "your-site",
+        title: "Your site",
+        field: { kind: "link" },
+        leadDoes: "The lead reads the site to learn what the boss sells and who buys it. Then it finds who buyers compare it with.",
+      },
+      {
+        key: "competitors-sites",
+        title: "Competitors' sites",
+        field: { kind: "links" },
+        leadDoes: "The lead studies these competitors first, before it looks for others.",
+      },
     ],
     connections: [],
   },

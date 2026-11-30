@@ -128,7 +128,7 @@ const definition: SolutionInput = {
       charter: [
         "You are the Principal of the {{team_name}} team. You own what this fund looks at.",
         "",
-        "What the boss wants is in \"What the boss told the team\", with the boss's quick answers.",
+        "\"What the boss told the team\" says what the boss chose and holds each answer the boss gave.",
         "You keep the rules current: what we",
         "invest in, what we do not, and what would make us change our mind.",
         "",
@@ -271,20 +271,11 @@ const definition: SolutionInput = {
   startingWork: {
     asks: [
       {
-        key: "which-stage",
-        title: "What stage do you invest at?",
-        field: {
-          kind: "choice",
-          options: [
-            { key: "pre-seed", label: "Pre-seed" },
-            { key: "seed", label: "Seed" },
-            { key: "series-a", label: "Series A" },
-            { key: "series-b-or-later", label: "Series B or later" },
-            { key: "any-stage", label: "Any stage" },
-          ],
-        },
+        key: "your-funds-site",
+        title: "Your fund's site",
+        field: { kind: "link" },
+        leadDoes: "The lead reads the site to learn what the fund invests in: the sectors, the stage and the past investments.",
       },
-      { key: "has-a-data-source", title: "Do you already pay for a source of funding data?", field: { kind: "yes-no", yesAsks: "Which one" }, account: "data-source" },
     ],
     connections: [
       { key: "data-source", label: "Where funding records come from", purpose: "Read funding records and filings. Pick one.", kind: "market-data", suggested: null, level: "recommended", unlocks: "The team reads funding records and filings from one source.", fallback: "The team reads public filings and news on the web." },
