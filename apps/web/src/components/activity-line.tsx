@@ -19,6 +19,9 @@ function RequestTitle({ request, companyId }: { request: TaskInteraction; compan
   return <span className="text-foreground">{toolNamesInWords(title)}</span>;
 }
 
+/** What a person does to a request for approval, as the row of the decision keeps it. */
+const DECISIONS = ["accepted", "rejected", "change_requested"] as const;
+
 function Transition({ before, after }: { before: React.ReactNode; after: React.ReactNode }) {
   return (
     <span className="inline-flex items-center gap-1.5">
@@ -66,7 +69,9 @@ export function ActivityLine({
   const change = activityChange(activity);
 
   let detail: React.ReactNode = null;
-  const verb: string = t(activity.kind);
+  // A decision says what the person did: approved, declined or asked for a change. A row with no status keeps the plain phrase.
+  const decision = activity.kind === "approval_decided" ? DECISIONS.find((status) => status === activity.data.status) : undefined;
+  const verb: string = decision ? t(`approvalDecided.${decision}`) : t(activity.kind);
   // A normal wait is no failure. The sentence says who waits and for what, so the line drops "could not continue".
   const blockedCode = activity.kind === "blocked" ? BlockedReason.shape.code.safeParse(activity.data.code) : null;
   // The server marks a status change that an answer wrote. The person answered and made no edit, so the line says so.
@@ -136,6 +141,12 @@ export function ActivityLine({
       const title = asString(activity.data.title);
       const request = requests.find((candidate) => candidate.id === asString(activity.data.interactionId));
       detail = request ? <RequestTitle request={request} companyId={companyId} /> : title ? <span className="text-foreground">{toolNamesInWords(title)}</span> : null;
+      break;
+    }
+    case "approval_decided": {
+      if (!decision) break;
+      const request = requests.find((candidate) => candidate.id === asString(activity.data.interactionId));
+      detail = request ? <RequestTitle request={request} companyId={companyId} /> : <span>{t("approvalDecided.aRequest")}</span>;
       break;
     }
     case "tool_call": {

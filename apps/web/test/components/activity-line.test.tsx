@@ -1,7 +1,7 @@
 import { screen } from "@testing-library/react";
 import { TaskActivityKind, type TaskActivity } from "@hindsight-os/shared";
 import messages from "@/messages/en.json";
-import { api, ids, me, writer } from "@test/fixtures";
+import { api, ids, interaction, me, writer } from "@test/fixtures";
 import { mockFetch } from "@test/mock-fetch";
 import { renderWithProviders } from "@test/render";
 import { ActivityLine } from "../../src/components/activity-line";
@@ -118,5 +118,28 @@ describe("activity line", () => {
       expect(document.body.textContent).not.toContain("sk-live-should-never-appear");
       unmount();
     }
+  });
+
+  /** The first run of a real lead, 2026-11-30: the boss asked for a change, and the line read "decided an approval". */
+  it("says whether the boss approved, declined or asked for a change, and to which request", () => {
+    const request = interaction({ id: ids.interaction, kind: "approve", title: "Set the north star: Site", payload: { title: "Set the north star: Site" } });
+    const cases: [string, string][] = [
+      ["accepted", "approved"],
+      ["rejected", "declined"],
+      ["change_requested", "asked for a change to"],
+    ];
+    for (const [status, verb] of cases) {
+      const { unmount } = renderWithProviders(<ActivityLine activity={line("approval_decided", { interactionId: request.id, status })} companyId={ids.company} projectKeys={new Map()} requests={[request]} />);
+      expect(screen.getByText(verb)).toBeInTheDocument();
+      expect(screen.getByText("Set the north star: Site")).toBeInTheDocument();
+      expect(document.body.textContent).not.toContain("an approval");
+      unmount();
+    }
+  });
+
+  it("says a request when the line has no request to read the title from", () => {
+    renderWithProviders(<ActivityLine activity={line("approval_decided", { interactionId: ids.interaction, status: "change_requested" })} companyId={ids.company} projectKeys={new Map()} />);
+    expect(screen.getByText("asked for a change to")).toBeInTheDocument();
+    expect(screen.getByText("a request")).toBeInTheDocument();
   });
 });

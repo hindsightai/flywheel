@@ -725,7 +725,13 @@
       "wake_refused": "was not woken",
       "comment_queued": "queued a comment for the next run",
       "approval_requested": "asked for approval",
-      "approval_decided": "decided an approval",
+      "approval_decided": "answered a request for approval",
+      "approvalDecided": {
+        "accepted": "approved",
+        "rejected": "declined",
+        "change_requested": "asked for a change to",
+        "aRequest": "a request"
+      },
       "question_asked": "asked a question",
       "question_answered": "answered a question",
       "budget_incident": "reached a budget limit",
