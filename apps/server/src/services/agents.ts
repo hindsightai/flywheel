@@ -83,7 +83,7 @@ export interface HireHoldSeam {
   /** The rule that holds a hire by this agent, or null when none does. */
   ruleFor(tx: Executor, companyId: string, requester: { agentId: string; taskId: string | null }): Promise<HireHold | null>;
   /** The task "<hirer> wants to hire <name> as <title>", with the `approve` request whose yes starts the hire. */
-  openWithin(tx: Executor, companyId: string, input: { agent: Agent; rule: HireHold; rationale: string; requesterId: string }): Promise<TaskInteraction>;
+  openWithin(tx: Executor, companyId: string, input: { agent: Agent; rule: HireHold; rationale: string; requesterId: string; /** The run that hires. The decision wakes the hiring agent on the task of that run. */ runId: string | null }): Promise<TaskInteraction>;
   /** A person decided the hire on the agent's page. The request records the same answer. */
   settleHireWithin(tx: Executor, companyId: string, agentId: string, outcome: "approved" | "rejected", by: Actor): Promise<void>;
 }
@@ -337,7 +337,7 @@ export function createAgentService(deps: AgentServiceDeps) {
     log.info("agent hired", { companyId, agentId: row.id, slug: row.slug, role: row.role, by: actor });
     const presented = await present(tx, row);
     if (ownHold && seam) {
-      const request = await seam.openWithin(tx, companyId, { agent: presented, rule: ownHold, rationale: "", requesterId: actor.id });
+      const request = await seam.openWithin(tx, companyId, { agent: presented, rule: ownHold, rationale: "", requesterId: actor.id, runId: null });
       log.info("an agent's hire waits on a rule", { companyId, agentId: row.id, requesterId: actor.id, ruleId: ownHold.ruleId, requestId: request.id });
     }
     return { ...presented, apiKey };
@@ -668,7 +668,7 @@ export function createAgentService(deps: AgentServiceDeps) {
      * "Approve hiring <name>" carries the request whose yes starts it. The key is stripped either way, because the
      * requester never sees another agent's credential.
      */
-    async hireByAgent(companyId: string, requester: { kind: "agent"; id: string }, input: AgentHireByAgent): Promise<AgentHireRequested> {
+    async hireByAgent(companyId: string, requester: { kind: "agent"; id: string; runId: string | null }, input: AgentHireByAgent): Promise<AgentHireRequested> {
       // Task 9.4: a role of the entry is read before the transaction. Reading the harness's models holds no lock.
       const seam = deps.catalogRoles?.current ?? null;
       if (input.roleKey && !seam) throw new ValidationError("This server cannot hire by role key.", { field: "roleKey" });
@@ -711,7 +711,7 @@ export function createAgentService(deps: AgentServiceDeps) {
           log.info("agent hired by an agent", { companyId, agentId: agent.id, requesterId: requester.id });
           return { agent, request: null, message: null };
         }
-        const request = await deps.hireHolds.current.openWithin(tx, companyId, { agent, rule, rationale: input.rationale, requesterId: requester.id });
+        const request = await deps.hireHolds.current.openWithin(tx, companyId, { agent, rule, rationale: input.rationale, requesterId: requester.id, runId: requester.runId });
         log.info("an agent's hire waits on a rule", { companyId, agentId: agent.id, requesterId: requester.id, ruleId: rule.ruleId, requestId: request.id });
         // The hiring agent alone knows why it hires. It explains on the request's task before the person decides.
         const held = await findTask(tx, companyId, request.taskId);

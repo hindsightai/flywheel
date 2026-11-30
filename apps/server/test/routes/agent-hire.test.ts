@@ -1,7 +1,7 @@
 import { eq } from "drizzle-orm";
 import { agents, goals, hypotheses, newId, rules, taskInteractions, tasks } from "@hindsight-os/db";
 import { findSolution } from "@hindsight-os/shared";
-import { asAgent, createBusinessFunction, createCompany, createProject, createTeam, hireAgent, UNKNOWN_ID, wakesFor } from "../support/fixtures";
+import { asAgent, boundAgent, createBusinessFunction, createCompany, createProject, createTask, createTeam, finishRun, hireAgent, startRun, UNKNOWN_ID, wakesFor } from "../support/fixtures";
 import { createTestContext, type TestContext } from "../support/harness";
 import { leadOfInstall, openThePlan } from "../support/open-the-plan";
 
@@ -126,13 +126,17 @@ describe("an agent hiring an agent", () => {
     const c = (await createCompany(ctx)) as { id: string };
     await holdHires(c.id);
     const ceo = (await hireAgent(ctx, c.id, { role: "ceo" })) as { id: string; apiKey: { token: string } };
-    const body = (await (await ctx.request("POST", "/api/v1/agents/me/hires", { role: "engineer", name: "Intern" }, asAgent(ceo.apiKey.token))).json()) as { agent: { id: string }; request: { id: string } };
+    // The CEO hires from a run on its task. That task waits for the decision, so the yes wakes the CEO there.
+    const waiting = (await createTask(ctx, c.id, { title: "Staff the desk", assignee: { kind: "agent", id: ceo.id }, status: "in_progress" })) as { id: string };
+    const run = await startRun(ctx, c.id, ceo.id, waiting.id);
+    const body = (await (await ctx.request("POST", "/api/v1/agents/me/hires", { role: "engineer", name: "Intern" }, boundAgent(ceo.apiKey.token, run.id))).json()) as { agent: { id: string }; request: { id: string } };
+    await finishRun(ctx, run.id);
     const accepted = await ctx.request("POST", `/api/v1/companies/${c.id}/interactions/${body.request.id}/accept`, {});
     expect(accepted.status, await accepted.clone().text()).toBe(200);
     expect(await accepted.json()).toMatchObject({ status: "accepted", result: { effectState: "done" } });
     expect((await (await ctx.request("GET", `/api/v1/companies/${c.id}/agents/${body.agent.id}`)).json()).status).toBe("active");
     expect((await theHireRequest(c.id)).task.status).toBe("done");
-    expect((await wakesFor(ctx, c.id, ceo.id)).some((w) => w.reason === "question_answered")).toBe(true);
+    expect((await wakesFor(ctx, c.id, ceo.id)).filter((w) => w.reason === "question_answered").map((w) => w.taskId)).toEqual([waiting.id]);
   });
 
   it("refusing the request retires the waiting agent and cancels its task", async () => {

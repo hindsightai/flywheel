@@ -1,7 +1,8 @@
 import { and, eq } from "drizzle-orm";
 import { agentWakeupRequests, businessFunctions, facts, goals, hypotheses, newId, northStarMeasures, northStars, routines, rules, taskInteractions } from "@hindsight-os/db";
 import { MeasureDefine, NorthStarRead, RoutineCreate, STANDARD_GUARDRAILS } from "@hindsight-os/shared";
-import { boundAgent, createBusinessFunctionWithNoGuardrails, createCompany, createTeam, hireAgent, startRun } from "../support/fixtures";
+import { boundAgent, createBusinessFunctionWithNoGuardrails, createCompany, createTask, createTeam, finishRun, hireAgent, startRun } from "../support/fixtures";
+import { sectionNamed } from "../runtime/prompt/base";
 import { createTestContext, type TestContext } from "../support/harness";
 
 /** PRD 4.1, AC 1 and 2: the north star of a function, set by the person and changed by an agent of the team. */
@@ -197,6 +198,75 @@ describe("POST /agents/me/north-star/changes", () => {
     expect((held[0]!.payload as { effect: { asks: unknown[] } }).effect.asks).toHaveLength(1);
     expect((await ctx.request("POST", `/api/v1/companies/${companyId}/interactions/${request!.id}/accept`, {})).status).toBe(200);
     expect(await active()).toMatchObject({ statement: "More readers who sign up", body: "For people who buy.", measureKey: "readers", confirmedByUserId: ctx.operator.id });
+  });
+
+  /**
+   * 2026-11-30: the lead proposed a north star from its task "Write the plan". The yes woke the lead on the request's
+   * own task, which the yes had closed, so the server dropped the wake and the lead did not run.
+   */
+  describe("the task whose run asked", () => {
+    async function proposed() {
+      await guardrail();
+      const task = (await createTask(ctx, companyId, { title: "Find the readers", assignee: { kind: "agent", id: lead.id }, status: "in_progress" })) as { id: string };
+      await ctx.db.delete(agentWakeupRequests).where(eq(agentWakeupRequests.agentId, lead.id));
+      const run = await startRun(ctx, companyId, lead.id, task.id);
+      const res = await ctx.request("POST", "/api/v1/agents/me/north-star/changes", { businessFunctionId: functionId, statement: "More sign-ups", measureKeys: ["sign-ups"], reason: "Sign-ups pay." }, boundAgent(lead.apiKey.token, run.id));
+      expect(res.status, await res.clone().text()).toBe(202);
+      await finishRun(ctx, run.id);
+      const [request] = await requests();
+      return { task, run, request: request! };
+    }
+    const wakesOfLead = () => ctx.db.select().from(agentWakeupRequests).where(eq(agentWakeupRequests.agentId, lead.id)).orderBy(agentWakeupRequests.createdAt);
+
+    it("a yes wakes the lead on that task, a run starts there, and the run reads the yes", async () => {
+      const { task, run, request } = await proposed();
+      expect(request).toMatchObject({ sourceRunId: run.id });
+      expect(request.taskId).not.toBe(task.id);
+      const accepted = await ctx.request("POST", `/api/v1/companies/${companyId}/interactions/${request.id}/accept`, {});
+      expect(await accepted.json()).toMatchObject({ status: "accepted", delivery: "pending" });
+      expect((await wakesOfLead()).map((wake) => [wake.reason, wake.status, wake.taskId])).toEqual([["question_answered", "pending", task.id]]);
+      expect(await ctx.runtime.tick()).toMatchObject({ admitted: 1, dropped: 0 });
+      await ctx.runtime.drain();
+      const prompt = ctx.fakeAdapter.calls.find((call) => call.env.HOS_TASK_ID === task.id)!.prompt;
+      expect(sectionNamed(prompt, "## What the boss answered")).toContain('You asked for approval: "Change the north star: Site"\nThe boss approved it.');
+    });
+
+    it("a no wakes the lead on that task too, and the run reads the reason", async () => {
+      const { task, request } = await proposed();
+      const refused = await ctx.request("POST", `/api/v1/companies/${companyId}/interactions/${request.id}/reject`, { reason: "Readers stay the measure." });
+      expect(await refused.json()).toMatchObject({ status: "rejected", delivery: "pending" });
+      expect((await wakesOfLead()).map((wake) => [wake.reason, wake.status, wake.taskId])).toEqual([["question_answered", "pending", task.id]]);
+      await ctx.runtime.tick();
+      await ctx.runtime.drain();
+      const answered = sectionNamed(ctx.fakeAdapter.calls.find((call) => call.env.HOS_TASK_ID === task.id)!.prompt, "## What the boss answered");
+      expect(answered).toContain("The boss refused it. The act did not happen.");
+      expect(answered).toContain("Readers stay the measure.");
+    });
+
+    it("a yes after that task closed wakes nobody, and the answer says so", async () => {
+      const { task, request } = await proposed();
+      expect((await ctx.request("PATCH", `/api/v1/companies/${companyId}/tasks/${task.id}`, { status: "done" })).status).toBe(200);
+      await ctx.db.delete(agentWakeupRequests).where(eq(agentWakeupRequests.agentId, lead.id));
+      const accepted = await ctx.request("POST", `/api/v1/companies/${companyId}/interactions/${request.id}/accept`, {});
+      expect(await accepted.json()).toMatchObject({ status: "accepted", delivery: "not_applicable" });
+      expect(await wakesOfLead()).toEqual([]);
+    });
+
+    it("a yes to a goal wakes the lead on the task whose run set the goal", async () => {
+      await ctx.services.rules.create(companyId, { businessFunctionId: functionId, text: STANDARD_GUARDRAILS.find((g) => g.act === "set_goal")!.text, act: "set_goal" }, person());
+      expect((await ctx.request("PUT", northStarUrl(), { statement: "More readers each week", measureKeys: ["readers"] })).status).toBe(200);
+      const task = (await createTask(ctx, companyId, { title: "Find the readers", assignee: { kind: "agent", id: lead.id }, status: "in_progress" })) as { id: string };
+      await ctx.db.delete(agentWakeupRequests).where(eq(agentWakeupRequests.agentId, lead.id));
+      const run = await startRun(ctx, companyId, lead.id, task.id);
+      const day = (offset: number) => new Date(Date.now() + offset * DAY_MS).toISOString().slice(0, 10);
+      const hypothesis = await ctx.services.hypotheses.propose(companyId, lead.id, { businessFunctionId: functionId, title: "Guides", statement: "Guides bring readers.", measureKey: "readers", expected: { direction: "up", size: "ten percent", showsBy: day(28) }, scope: "piece", evidence: [] });
+      const held = await ctx.services.heldActs.setGoal({ companyId, agentId: lead.id, runId: run.id }, { businessFunctionId: functionId, hypothesisId: hypothesis.id, measureKey: "readers", startValue: 100, target: 400, startOn: day(0), endOn: day(30), shape: "linear", approach: "One guide each week.", reason: "Guides are read." } as never);
+      expect(held.held).toBe(true);
+      await finishRun(ctx, run.id);
+      const accepted = await ctx.request("POST", `/api/v1/companies/${companyId}/interactions/${held.request!.id}/accept`, {});
+      expect(await accepted.json()).toMatchObject({ status: "accepted", delivery: "pending" });
+      expect((await wakesOfLead()).filter((wake) => wake.reason === "question_answered").map((wake) => [wake.status, wake.taskId])).toEqual([["pending", task.id]]);
+    });
   });
 
   it("a second ask while one waits keeps both asks in the one request", async () => {

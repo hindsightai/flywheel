@@ -62,7 +62,7 @@ export function agentSkillRoutes(deps: AgentSkillRouteDeps) {
   });
   app.openapi(r.write, async (c) => {
     const p = await requireAgentPrincipal(deps.principal, c);
-    const { held, result } = await deps.skills.writeByAgent(p.companyId, { agentId: p.agentId, taskId: p.taskId }, c.req.valid("json"));
+    const { held, result } = await deps.skills.writeByAgent(p.companyId, { agentId: p.agentId, taskId: p.taskId, runId: p.runId }, c.req.valid("json"));
     return held ? c.json(result, 202) : c.json(result, 201);
   });
   return app;

@@ -771,7 +771,7 @@ export function createSkillService(deps: SkillServiceDeps) {
      * it. A second write while the request waits puts the new files on the same request. The version keeps the task
      * of the run, also when the yes writes it.
      */
-    async writeByAgent(companyId: string, author: { agentId: string; taskId: string | null }, input: AgentSkillWrite): Promise<{ held: boolean; result: AgentSkillWriteResult }> {
+    async writeByAgent(companyId: string, author: { agentId: string; taskId: string | null; runId: string | null }, input: AgentSkillWrite): Promise<{ held: boolean; result: AgentSkillWriteResult }> {
       const teamId = await requireTeamOfAgent(companyId, author.agentId);
       checkSummary(input.reason);
       const meta = checkFiles(input.files);
@@ -809,7 +809,7 @@ export function createSkillService(deps: SkillServiceDeps) {
           await deps.requests.refreshApprovalWithin(tx, companyId, open.id, { ...payload, closesTask: true });
           request = toTaskInteraction((await findInteraction(tx, companyId, open.id))!);
         } else {
-          request = await deps.requests.requestOnNewTaskWithin(tx, companyId, { title, description: detail, businessFunctionId: hold.functionIds.length === 1 ? hold.functionIds[0]! : null }, payload, { kind: "agent", id: author.agentId });
+          request = await deps.requests.requestOnNewTaskWithin(tx, companyId, { title, description: detail, businessFunctionId: hold.functionIds.length === 1 ? hold.functionIds[0]! : null }, payload, { kind: "agent", id: author.agentId }, author.runId);
         }
         return { written: null, request, ruleText: hold.rule.text };
       });

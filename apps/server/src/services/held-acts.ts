@@ -499,9 +499,11 @@ export function createHeldActService(deps: HeldActServiceDeps) {
 
   /**
    * Opens the request for a held act, or writes again the one that waits. The request sits on a task of its own, as a
-   * held hire does, so the work the act names does not wait on the person.
+   * held hire does, so the work the act names does not wait on the person. A new request keeps the run that asked, and
+   * the decision wakes the agent on the task of that run.
    */
-  async function openWithin(tx: Executor, companyId: string, agentId: string, input: { title: string; detail: string; businessFunctionId: string | null; effect: HeldActEffect; rule: HoldingRule; subject?: ApprovePayload["subject"] }, open: InteractionRow | null): Promise<TaskInteraction> {
+  async function openWithin(tx: Executor, agent: ActingAgent, input: { title: string; detail: string; businessFunctionId: string | null; effect: HeldActEffect; rule: HoldingRule; subject?: ApprovePayload["subject"] }, open: InteractionRow | null): Promise<TaskInteraction> {
+    const { companyId, agentId } = agent;
     const payload: ApprovePayload = { title: input.title.slice(0, 200), detail: `${input.detail}\n\n${RULE_SAYS}${input.rule.text}`, effect: input.effect, ruleId: input.rule.id, ...(input.rule.act && input.rule.act !== input.effect.kind ? { ruleAct: input.rule.act } : {}), ...(input.rule.samplePlace !== null ? { samplePlace: input.rule.samplePlace } : {}), ...(input.subject ? { subject: input.subject } : {}) };
     // The boss sent the request back with a note. The next ask is the change made, so the request waits on the boss again.
     if (open?.status === "change_requested") return deps.requests.reopenWithin(tx, companyId, open.id, { title: payload.title, payload: { ...payload, closesTask: true } });
@@ -509,7 +511,7 @@ export function createHeldActService(deps: HeldActServiceDeps) {
       await deps.requests.refreshApprovalWithin(tx, companyId, open.id, { ...payload, closesTask: true });
       return toTaskInteraction((await findInteraction(tx, companyId, open.id))!);
     }
-    return deps.requests.requestOnNewTaskWithin(tx, companyId, { title: payload.title, description: payload.detail ?? "", businessFunctionId: input.businessFunctionId }, payload, { kind: "agent", id: agentId });
+    return deps.requests.requestOnNewTaskWithin(tx, companyId, { title: payload.title, description: payload.detail ?? "", businessFunctionId: input.businessFunctionId }, payload, { kind: "agent", id: agentId }, agent.runId);
   }
 
   /**
@@ -604,7 +606,7 @@ export function createHeldActService(deps: HeldActServiceDeps) {
         const open = await findOpenApproveForEffect(tx, companyId, "create_function", "target", target);
         const rule = await creationHold(tx, companyId, agentId, create.what, open ? placeOfRequest(open.payload) : place);
         if (rule) {
-          const made = await openWithin(tx, companyId, agentId, { title: words.title, detail: `${words.detail} The reason: ${reason}`, businessFunctionId: null, effect: { kind: "create_function", agentId, reason, target, create }, rule }, open);
+          const made = await openWithin(tx, agent, { title: words.title, detail: `${words.detail} The reason: ${reason}`, businessFunctionId: null, effect: { kind: "create_function", agentId, reason, target, create }, rule }, open);
           return { kind: "held" as const, made, rule };
         }
         if (pick && !ready) return { kind: "probe" as const };
@@ -703,8 +705,7 @@ export function createHeldActService(deps: HeldActServiceDeps) {
         const action = "Cancel the task";
         return openWithin(
           tx,
-          companyId,
-          agentId,
+          agent,
           {
             title: `${action}: ${task.identifier}`,
             detail: `The lead asks to cancel ${task.identifier} "${task.title}". The reason: ${reason}`,
@@ -743,7 +744,7 @@ export function createHeldActService(deps: HeldActServiceDeps) {
           return { kind: "done" as const };
         }
         const action = input.tests ? "Turn testing on" : "Turn testing off";
-        const made = await openWithin(tx, companyId, agentId, { title: `${action}: ${fn.name}`, detail: `The lead asks to ${input.tests ? "turn testing on" : "turn testing off"} for ${fn.name}. The reason: ${reason}`, businessFunctionId: fn.id, effect: { kind: "change_testing", businessFunctionId: fn.id, tests: input.tests, agentId, reason }, rule }, open);
+        const made = await openWithin(tx, agent, { title: `${action}: ${fn.name}`, detail: `The lead asks to ${input.tests ? "turn testing on" : "turn testing off"} for ${fn.name}. The reason: ${reason}`, businessFunctionId: fn.id, effect: { kind: "change_testing", businessFunctionId: fn.id, tests: input.tests, agentId, reason }, rule }, open);
         return { kind: "held" as const, made, rule };
       });
       if (outcome.kind === "same") return { held: false, request: null, message: testingAlready(input.tests) };
@@ -780,7 +781,7 @@ export function createHeldActService(deps: HeldActServiceDeps) {
         const before = waiting ? (waiting.asks ?? [{ agentId: waiting.agentId, change: waiting.change, reason: waiting.reason }]) : [];
         const asks = [...before, { agentId, change, reason }];
         const asked = PacingChange.parse({ ...(waiting?.change ?? {}), ...change });
-        const made = await openWithin(tx, companyId, agentId, { title: `Change the pacing: ${fn.name}`, detail: await asksInWords(tx, companyId, fn.name, asks), businessFunctionId: fn.id, effect: { kind: "change_pacing", businessFunctionId: fn.id, change: asked, agentId, reason, asks }, rule }, open);
+        const made = await openWithin(tx, agent, { title: `Change the pacing: ${fn.name}`, detail: await asksInWords(tx, companyId, fn.name, asks), businessFunctionId: fn.id, effect: { kind: "change_pacing", businessFunctionId: fn.id, change: asked, agentId, reason, asks }, rule }, open);
         return { kind: "held" as const, made, rule };
       });
       if (outcome.kind === "same") return { held: false, request: null, message: PACING_SAME };
@@ -818,7 +819,7 @@ export function createHeldActService(deps: HeldActServiceDeps) {
         const asks = [...(waiting?.asks ?? []), { agentId, change, reason }];
         const current = await activeNorthStarOf(tx, companyId, fn.id);
         const subject = { kind: "north_star" as const, businessFunctionId: fn.id, proposed: await northStarShown(tx, fn.id, change), current: current ? await northStarShown(tx, fn.id, current) : null };
-        const made = await openWithin(tx, companyId, agentId, { title: `Change the north star: ${fn.name}`, detail: await northStarAsksInWords(tx, companyId, fn, asks), businessFunctionId: fn.id, effect: { kind: "change_north_star", businessFunctionId: fn.id, change, agentId, reason, asks }, rule, subject }, open);
+        const made = await openWithin(tx, agent, { title: `Change the north star: ${fn.name}`, detail: await northStarAsksInWords(tx, companyId, fn, asks), businessFunctionId: fn.id, effect: { kind: "change_north_star", businessFunctionId: fn.id, change, agentId, reason, asks }, rule, subject }, open);
         return { kind: "held" as const, made, rule };
       });
       if (outcome.kind === "same") return { held: false, request: null, message: NORTH_STAR_SAME };
@@ -861,7 +862,7 @@ export function createHeldActService(deps: HeldActServiceDeps) {
           }
           const waiting = waitingEffectOf(open, "decide_hypothesis");
           const asks = [...(waiting?.asks ?? []), { agentId, change, reason }];
-          const made = await openWithin(tx, companyId, agentId, { title: `Decide the hypothesis: ${row.title}`, detail: await hypothesisAsksInWords(tx, companyId, row.title, asks), businessFunctionId: fn.id, effect: { kind: "decide_hypothesis", businessFunctionId: fn.id, hypothesisId, change, agentId, reason, asks }, rule }, open);
+          const made = await openWithin(tx, agent, { title: `Decide the hypothesis: ${row.title}`, detail: await hypothesisAsksInWords(tx, companyId, row.title, asks), businessFunctionId: fn.id, effect: { kind: "decide_hypothesis", businessFunctionId: fn.id, hypothesisId, change, agentId, reason, asks }, rule }, open);
           return { kind: "held" as const, made, rule };
         },
         { field: "hypothesisId", value: hypothesisId },
@@ -906,7 +907,7 @@ export function createHeldActService(deps: HeldActServiceDeps) {
           const warnings = await goalWarningsOf(tx, companyId, row!);
           if (!rule) return { kind: "done" as const, written: await applyGoalWithin(tx, companyId, goalId, null), warnings };
           const asks = [{ agentId, change: null, reason }];
-          const made = await openWithin(tx, companyId, agentId, { title: `Set a goal: ${fn.name}`, detail: await goalAsksInWords(tx, companyId, row!, asks, warnings), businessFunctionId: fn.id, effect: { kind: "set_goal", businessFunctionId: fn.id, goalId, change: null, agentId, reason, asks }, rule }, open);
+          const made = await openWithin(tx, agent, { title: `Set a goal: ${fn.name}`, detail: await goalAsksInWords(tx, companyId, row!, asks, warnings), businessFunctionId: fn.id, effect: { kind: "set_goal", businessFunctionId: fn.id, goalId, change: null, agentId, reason, asks }, rule }, open);
           return { kind: "held" as const, made, rule, goal: toGoal(row!), warnings };
         },
         { field: "goalId", value: goalId },
@@ -947,7 +948,7 @@ export function createHeldActService(deps: HeldActServiceDeps) {
           const asks = [...(waiting?.asks ?? []), { agentId, change: fields, reason }];
           const change = mergeFields(waiting ? waiting.change : null, fields);
           const warnings = await goalWarningsOf(tx, companyId, { id: row.id, endOn: change?.endOn ?? row.endOn });
-          const made = await openWithin(tx, companyId, agentId, { title: `${row.status === "proposed" ? "Set" : "Change"} a goal: ${fn.name}`, detail: await goalAsksInWords(tx, companyId, row, asks, warnings), businessFunctionId: fn.id, effect: { kind: "set_goal", businessFunctionId: fn.id, goalId, change, agentId, reason, asks }, rule }, open);
+          const made = await openWithin(tx, agent, { title: `${row.status === "proposed" ? "Set" : "Change"} a goal: ${fn.name}`, detail: await goalAsksInWords(tx, companyId, row, asks, warnings), businessFunctionId: fn.id, effect: { kind: "set_goal", businessFunctionId: fn.id, goalId, change, agentId, reason, asks }, rule }, open);
           return { kind: "held" as const, made, rule, goal: toGoal(row), warnings };
         },
         { field: "goalId", value: goalId },
@@ -985,7 +986,7 @@ export function createHeldActService(deps: HeldActServiceDeps) {
           if (!rule) return { kind: "done" as const, goal: await endGoalWithin(tx, companyId, goalId, input.status, reason, deps.plan, log) };
           const waiting = waitingEffectOf(open, "decide_goal");
           const asks = [...(waiting?.asks ?? []), { agentId, status: input.status, reason }];
-          const made = await openWithin(tx, companyId, agentId, { title: `End a goal: ${fn.name}`, detail: await goalEndAsksInWords(tx, companyId, row, asks), businessFunctionId: fn.id, effect: { kind: "decide_goal", businessFunctionId: fn.id, goalId, status: input.status, agentId, reason, asks }, rule }, open);
+          const made = await openWithin(tx, agent, { title: `End a goal: ${fn.name}`, detail: await goalEndAsksInWords(tx, companyId, row, asks), businessFunctionId: fn.id, effect: { kind: "decide_goal", businessFunctionId: fn.id, goalId, status: input.status, agentId, reason, asks }, rule }, open);
           return { kind: "held" as const, made, rule, goal: toGoal(row) };
         },
         { field: "goalId", value: goalId },
@@ -1016,7 +1017,7 @@ export function createHeldActService(deps: HeldActServiceDeps) {
         const waiting = waitingEffectOf(open, "schedule_work")?.asks ?? [];
         await requireNoHeldIdentity(tx, companyId, fn, waiting.flatMap((ask) => ("items" in ask ? ask.items : [])), items);
         const asks = [...waiting, { agentId, items }];
-        const made = await openWithin(tx, companyId, agentId, { title: `Change the schedule: ${fn.name}`, detail: await scheduleAsksInWords(tx, companyId, fn, asks), businessFunctionId: fn.id, effect: { kind: "schedule_work", businessFunctionId: fn.id, agentId, asks }, rule }, open);
+        const made = await openWithin(tx, agent, { title: `Change the schedule: ${fn.name}`, detail: await scheduleAsksInWords(tx, companyId, fn, asks), businessFunctionId: fn.id, effect: { kind: "schedule_work", businessFunctionId: fn.id, agentId, asks }, rule }, open);
         return { kind: "held" as const, made, rule };
       });
       if (outcome.kind === "done") {
@@ -1051,7 +1052,7 @@ export function createHeldActService(deps: HeldActServiceDeps) {
           return { kind: "done" as const, task: toTask((await findTask(tx, companyId, taskId))!) };
         }
         const asks = [...(waitingEffectOf(open, "schedule_work")?.asks ?? []), { agentId, taskId, startsAt }];
-        const made = await openWithin(tx, companyId, agentId, { title: `Change the schedule: ${fn.name}`, detail: await scheduleAsksInWords(tx, companyId, fn, asks), businessFunctionId: fn.id, effect: { kind: "schedule_work", businessFunctionId: fn.id, agentId, asks }, rule }, open);
+        const made = await openWithin(tx, agent, { title: `Change the schedule: ${fn.name}`, detail: await scheduleAsksInWords(tx, companyId, fn, asks), businessFunctionId: fn.id, effect: { kind: "schedule_work", businessFunctionId: fn.id, agentId, asks }, rule }, open);
         return { kind: "held" as const, made, rule };
       });
       if (outcome.kind === "done") {
@@ -1098,8 +1099,7 @@ export function createHeldActService(deps: HeldActServiceDeps) {
         }
         const made = await openWithin(
           tx,
-          companyId,
-          agentId,
+          agent,
           {
             title: `Retire ${target.name}`,
             detail: `The lead asks to retire ${target.name}, ${target.title}. A retired agent takes no more work and gives up its key. The reason: ${reason}`,

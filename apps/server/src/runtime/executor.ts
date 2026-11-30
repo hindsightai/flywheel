@@ -15,7 +15,7 @@ import { findRevisionById, listDocumentLinesByOwner, listDocumentsByOwner } from
 import { functionOfTask, leadOfPipeline, pipelineOfFunction, scopeOfCall, stagesOfPipeline, teamOpenWork, teamsLedBy, skillOfTask, workProductOfTask } from "../repos/function-of-task";
 import { slotOfTask } from "../services/connect-tasks";
 import { webToolAccessOfAgent } from "../services/web-tools";
-import { findOpenApproveForEffect, listInteractionsForTask, toTaskInteraction } from "../repos/interactions";
+import { findOpenApproveForEffect, listInteractionsForTask, listRequestsAskedFromTask, toTaskInteraction } from "../repos/interactions";
 import { keyOfRule, listActiveRules, stageKeyOf } from "../repos/rules";
 import { findRunById, listOpenRuntimeFaults, listPastDeadline, listRecentRunsForTask, recordRuntimeFault, updateRun, type RunRow } from "../repos/runs";
 import { deleteSession, findSession, lastSessionRecordOf, upsertSession } from "../repos/sessions";
@@ -452,7 +452,9 @@ export function createExecutor(deps: ExecutorDeps) {
       // Every interaction a person has resolved on this task, oldest first. A `pending` row has no answer to read yet,
       // and a `withdrawn` one is the agent's own retraction, so neither is rendered as an answer.
       // A `change_requested` request reaches the agent through the sent-back section of its wake, so it is not rendered here.
-      for (const row of await listInteractionsForTask(db, run.companyId, task.id)) {
+      // A request that a run of this task made on a task of its own is read here too: this task waits for it.
+      const asked = [...(await listInteractionsForTask(db, run.companyId, task.id)), ...(await listRequestsAskedFromTask(db, run.companyId, task.id))].sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime());
+      for (const row of asked) {
         const i = toTaskInteraction(row);
         // A question of an agent that still waits is a fact of the run, so the agent does not ask it again.
         if (i.status === "pending" && i.kind === "questions" && row.requestedByAgentId) {

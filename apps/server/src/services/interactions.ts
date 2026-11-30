@@ -208,6 +208,18 @@ export function createInteractionService(deps: InteractionServiceDeps) {
   }
 
   /**
+   * The task that waits for the answer. A request on a task of its own is waited for by the task of the run that
+   * asked. The decision closes the request's own task, and the server drops a wake on a closed task.
+   *
+   * On 2026-11-30 a lead proposed a north star from its task and waited. The yes woke it on the request's own task,
+   * which the yes had closed, so the lead did not run.
+   */
+  async function waitingTaskIdOf(tx: Executor, row: repo.InteractionRow): Promise<string | null> {
+    if ((row.payload as { closesTask?: unknown }).closesTask !== true) return row.taskId;
+    return row.sourceRunId ? ((await findRun(tx, row.companyId, row.sourceRunId))?.taskId ?? null) : null;
+  }
+
+  /**
    * The answer is delivered by waking the asking agent; `delivery` remembers whether that worked.
    *
    * A cancelled task wakes nobody. Admission drops every wake on it, so the delivery is `not_applicable`. The retry
@@ -219,7 +231,8 @@ export function createInteractionService(deps: InteractionServiceDeps) {
    */
   async function deliver(tx: Executor, row: repo.InteractionRow, by: Actor): Promise<"pending" | "failed" | "not_applicable"> {
     if (!row.requestedByAgentId) return "failed";
-    const task = await findTask(tx, row.companyId, row.taskId);
+    const waitingTaskId = await waitingTaskIdOf(tx, row);
+    const task = waitingTaskId ? await findTask(tx, row.companyId, waitingTaskId) : null;
     if (!task || task.status === "cancelled") return "not_applicable";
     const answeredAfterDone = task.status === "done";
     if (answeredAfterDone && (row.kind !== "questions" || interactionHoldsTask(row.payload))) return "not_applicable";
@@ -232,7 +245,7 @@ export function createInteractionService(deps: InteractionServiceDeps) {
     const outcome = await deps.wakes.enqueue(tx, {
       companyId: row.companyId,
       agentId,
-      taskId: row.taskId,
+      taskId: task.id,
       reason: "question_answered",
       detail: `interaction:${row.id}`,
       requestedBy: by,
@@ -429,7 +442,8 @@ export function createInteractionService(deps: InteractionServiceDeps) {
 
   /**
    * Task 3.16: a request with no task of its own (a held tool call, a held hire) gets one, on the caller's
-   * transaction. The task names the act. The decision closes it.
+   * transaction. The task names the act. The decision closes it. `runId` is the run that asked: the decision wakes
+   * the agent on the task of that run.
    */
   /** Writes the words of a request that still waits, on the caller's transaction. Its wait does not start again. */
   async function refreshApprovalWithin(tx: Executor, companyId: string, id: string, payload: ApprovePayload): Promise<void> {
@@ -437,10 +451,10 @@ export function createInteractionService(deps: InteractionServiceDeps) {
     if (row?.status === "pending") await repo.updateInteraction(tx, id, { title: payload.title, payload: (await withShownRevision(tx, companyId, payload)) as unknown as Record<string, unknown> }, "pending");
   }
 
-  async function requestOnNewTaskWithin(tx: Executor, companyId: string, task: { title: string; description: string; businessFunctionId: string | null }, input: ApproveRequestInput, requestedBy: Actor): Promise<TaskInteraction> {
+  async function requestOnNewTaskWithin(tx: Executor, companyId: string, task: { title: string; description: string; businessFunctionId: string | null }, input: ApproveRequestInput, requestedBy: Actor, runId: string | null): Promise<TaskInteraction> {
     const args: TaskCreateArgs = { title: task.title, description: task.description, status: "todo", priority: 0, assignee: null, projectId: null, parentTaskId: null, dueDate: null, businessFunctionId: task.businessFunctionId };
     const made = await deps.tasks.createWithin(tx, companyId, args, requestedBy);
-    return requestApprovalWithin(tx, companyId, made.id, { ...input, closesTask: true }, requestedBy);
+    return requestApprovalWithin(tx, companyId, made.id, { ...input, closesTask: true }, requestedBy, runId);
   }
 
   /**

@@ -84,7 +84,7 @@ describe("the start keeps each change of a skill", () => {
     const other = await aTeam("Other team");
     const read = await ctx.services.skills.readForAgent(companyId, agent, SLUG);
     const files = read.files.map((file) => (file.path === "SKILL.md" ? { ...file, body: withLine(file.body, "The agent wrote this line.") } : file));
-    await ctx.services.skills.writeByAgent(companyId, { agentId: agent, taskId: null }, AgentSkillWrite.parse({ slug: SLUG, files, reason: "The results say so" }));
+    await ctx.services.skills.writeByAgent(companyId, { agentId: agent, taskId: null, runId: null }, AgentSkillWrite.parse({ slug: SLUG, files, reason: "The results say so" }));
     const [copy] = await ctx.db.select().from(skills).where(and(eq(skills.companyId, companyId), eq(skills.teamId, teamId), eq(skills.slug, SLUG)));
     const before = await versionsOf(copy!.id);
     shipNext();
@@ -194,7 +194,7 @@ describe("a rule of the person changes no line of a skill", () => {
     await ctx.services.rules.create(companyId, { businessFunctionId: functionId, text: RULE }, person());
     const read = await ctx.services.skills.readForAgent(companyId, agent, SLUG);
     const files = read.files.map((file) => (file.path === "SKILL.md" ? { ...file, body: withLine(file.body, "The agent wrote this line.") } : file));
-    await ctx.services.skills.writeByAgent(companyId, { agentId: agent, taskId: null }, AgentSkillWrite.parse({ slug: SLUG, files, reason: "The results say so" }));
+    await ctx.services.skills.writeByAgent(companyId, { agentId: agent, taskId: null, runId: null }, AgentSkillWrite.parse({ slug: SLUG, files, reason: "The results say so" }));
     const [copy] = await ctx.db.select().from(skills).where(and(eq(skills.companyId, companyId), eq(skills.teamId, teamId), eq(skills.slug, SLUG)));
     expect(mainOf(await ctx.services.skills.get(companyId, copy!.id, null))).toBe(mainOf({ files } as SkillDetail));
     expect(mainOf(await ctx.services.skills.readForAgent(companyId, agent, SLUG))).toBe(mainOf({ files } as SkillDetail));

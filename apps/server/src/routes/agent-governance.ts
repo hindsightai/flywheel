@@ -212,7 +212,7 @@ export function agentGovernanceRoutes(deps: AgentGovernanceRouteDeps) {
   app.openapi(hireRoute, async (c) => {
     const p = await requireAgentPrincipal(deps.principal, c);
     await deps.trust.requireClaims(p, ["delegation:agents:create"]);
-    return c.json(await deps.agents.hireByAgent(p.companyId, { kind: "agent", id: p.agentId }, c.req.valid("json")), 201);
+    return c.json(await deps.agents.hireByAgent(p.companyId, { kind: "agent", id: p.agentId, runId: p.runId }, c.req.valid("json")), 201);
   });
   return app;
 }

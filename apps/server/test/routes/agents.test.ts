@@ -1,5 +1,5 @@
 import { AGENT_ROLE_CHARTERS } from "@hindsight-os/shared";
-import { createCompany, hireAgent } from "../support/fixtures";
+import { boundAgent, createCompany, createTask, finishRun, hireAgent, startRun, wakesFor } from "../support/fixtures";
 import { createTestContext, type TestContext } from "../support/harness";
 
 const UNKNOWN = "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e4f50";
@@ -316,6 +316,19 @@ describe("hires by an agent", () => {
     expect(await declined.json()).toMatchObject({ status: "retired", reportsToAgentId: null });
     const chart = await (await ctx.request("GET", `/api/v1/companies/${companyId}/org-chart`)).json();
     expect(chart.roots[0].reports.map((r: { name: string }) => r.name)).toEqual(["Ada"]);
+  });
+
+  it("approve wakes the hiring agent on the task whose run hired", async () => {
+    await holdHires();
+    const ceo = await hireAgent(ctx, companyId, { role: "ceo" });
+    const task = await createTask(ctx, companyId, { title: "Staff the desk", assignee: { kind: "agent", id: ceo.id }, status: "in_progress" });
+    const run = await startRun(ctx, companyId, ceo.id, task.id);
+    const res = await ctx.request("POST", "/api/v1/agents/me/hires", { role: "engineer", name: "Ada" }, boundAgent(ceo.apiKey.token, run.id));
+    expect(res.status, await res.clone().text()).toBe(201);
+    await finishRun(ctx, run.id);
+    expect((await ctx.request("POST", `${base(companyId)}/${(await res.json()).agent.id}/approve`)).status).toBe(200);
+    const answered = (await wakesFor(ctx, companyId, ceo.id)).filter((wake) => wake.reason === "question_answered");
+    expect(answered.map((wake) => [wake.status, wake.taskId])).toEqual([["coalesced", task.id]]);
   });
 
   it("approve and decline are 409 on an agent that is not pending, and 404 on an unknown one", async () => {

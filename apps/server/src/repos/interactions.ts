@@ -1,5 +1,5 @@
 import { and, asc, eq, exists, inArray, lt, not, notInArray, or, sql } from "drizzle-orm";
-import { artifacts, documentRevisions, documents, rules, taskInteractions, tasks, type Executor } from "@hindsight-os/db";
+import { artifacts, documentRevisions, documents, rules, runs, taskInteractions, tasks, type Executor } from "@hindsight-os/db";
 import { interactionHoldsTask, WORK_PRODUCT_DELIVERABLE_KEY, type DeliveryStatus, type InteractionKind, type InteractionStatus, type RequestEffect, type TaskInteraction } from "@hindsight-os/shared";
 import { toActor } from "../db/actors";
 
@@ -71,6 +71,24 @@ export async function listInteractionsForTask(db: Executor, companyId: string, t
     .select()
     .from(taskInteractions)
     .where(and(eq(taskInteractions.companyId, companyId), eq(taskInteractions.taskId, taskId)))
+    .orderBy(asc(taskInteractions.createdAt), asc(taskInteractions.id));
+}
+
+/**
+ * The requests that a run of the task made on a task of their own, oldest first. The task of the run waits for each
+ * one: its decision wakes the agent on this task, and the run there reads the decision.
+ */
+export async function listRequestsAskedFromTask(db: Executor, companyId: string, taskId: string): Promise<InteractionRow[]> {
+  return db
+    .select()
+    .from(taskInteractions)
+    .where(
+      and(
+        eq(taskInteractions.companyId, companyId),
+        sql`${taskInteractions.payload}->>'closesTask' = 'true'`,
+        inArray(taskInteractions.sourceRunId, db.select({ id: runs.id }).from(runs).where(and(eq(runs.companyId, companyId), eq(runs.taskId, taskId)))),
+      ),
+    )
     .orderBy(asc(taskInteractions.createdAt), asc(taskInteractions.id));
 }
 

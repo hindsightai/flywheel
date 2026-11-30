@@ -289,7 +289,8 @@ export function createToolActionRequestService(deps: ToolActionRequestDeps) {
         // Part E2: a call that runs one tool names the allow rule a yes can write. The rule offers it after clean yeses.
         const only = allow.ok && allow.plan.rules.length === 1 ? allow.plan.rules[0]! : null;
         if (only?.tool.toolName && offerableToolName(only.tool.toolName)) payload.call.allowTool = { tool: only.tool, text: only.text };
-        const made = await deps.requests.requestOnNewTaskWithin(tx, input.companyId, { title: payload.title, description: payload.detail ?? "", businessFunctionId: scope.businessFunctionId }, payload, { kind: "agent", id: input.agentId });
+        // No run on the request: the decision on a held call wakes the agent from the call's own row, on the task the call was made from.
+        const made = await deps.requests.requestOnNewTaskWithin(tx, input.companyId, { title: payload.title, description: payload.detail ?? "", businessFunctionId: scope.businessFunctionId }, payload, { kind: "agent", id: input.agentId }, null);
         const own = await findTask(tx, input.companyId, made.taskId);
         heldTask = own ? { id: own.id, identifier: own.identifier } : null;
         // Again, now that the request exists: the sentence names the call by the request's label.

@@ -218,7 +218,7 @@ export async function holdsHire(db: Executor, input: { companyId: string; agentI
 export function createHireHolds(deps: { requests: Pick<InteractionService, "requestOnNewTaskWithin" | "settleHireWithin"> }): HireHoldSeam {
   return {
     ruleFor: (tx, companyId, requester) => holdsHire(tx, { companyId, agentId: requester.agentId, taskId: requester.taskId, place: NEW_ACT }),
-    openWithin: async (tx, companyId, { agent, rule, rationale, requesterId }) => {
+    openWithin: async (tx, companyId, { agent, rule, rationale, requesterId, runId }) => {
       // The title says who wants whom: "Editor wants to hire Ana as Writer".
       const hirer = (await findAgent(tx, companyId, requesterId))?.name ?? null;
       const title = heldRequestTitle({ kind: "hire", name: agent.name, title: agent.title, reason: null, ruleText: null }, hirer);
@@ -229,6 +229,7 @@ export function createHireHolds(deps: { requests: Pick<InteractionService, "requ
         { title, description: detail, businessFunctionId: rule.businessFunctionId },
         { title, detail, effect: { kind: "hire_agent", agentId: agent.id }, ruleId: rule.ruleId, ...(rule.samplePlace !== null ? { samplePlace: rule.samplePlace } : {}), subject: { kind: "hire", name: agent.name, role: agent.role, title: agent.title, charter: agent.charter } },
         { kind: "agent", id: requesterId },
+        runId,
       );
     },
     settleHireWithin: (tx, companyId, agentId, outcome, by) => deps.requests.settleHireWithin(tx, companyId, agentId, outcome, by),
