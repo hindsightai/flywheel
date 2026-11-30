@@ -5,13 +5,12 @@ import type { MeasureUnit, ProgressNorthStar } from "@hindsight-os/shared";
 import { cn } from "@hindsight-os/ui";
 import { Link } from "@/i18n/navigation";
 import { formatMeasureChange, formatMeasureValue } from "@/lib/format";
-import { Markdown } from "@/components/markdown";
 
 /** A change a day, with its sign. */
 const signed = (value: number, unit: MeasureUnit): string => `${value > 0 ? "+" : ""}${formatMeasureChange(value, unit)}`;
 
 /**
- * PRD 5.2: the north star of one function. It shows the statement, the fuller text, and each measure with its value
+ * PRD 5.2: the north star of one function. It shows the statement and each measure with its value
  * now and its trend. With no north star, the tile says the lead proposes one, and links to the function's settings.
  */
 export function NorthStarTile({ northStar, measures, setHref }: { northStar: ProgressNorthStar | null; measures: ReadonlyMap<string, { name: string; unit: MeasureUnit }>; setHref: string }) {
@@ -30,7 +29,6 @@ export function NorthStarTile({ northStar, measures, setHref }: { northStar: Pro
     <div data-testid="north-star-tile" className="rounded-lg border border-border bg-card p-4">
       <div className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">{t("title")}</div>
       <p className="mt-1 text-[15px] font-medium text-foreground">{northStar.statement}</p>
-      {northStar.body ? <Markdown className="mt-2 text-[13px] leading-[19px]">{northStar.body}</Markdown> : null}
       <NorthStarMeasures northStar={northStar} measures={measures} className="mt-3" />
     </div>
   );

@@ -25,7 +25,7 @@ describe("NorthStarTile (PRD 5.2, Task L1)", () => {
     expect(tile).toHaveTextContent("Too few readings for a trend");
   });
 
-  it("shows the body, and each measure in order with its own value and trend", () => {
+  it("shows the statement and each measure in order with its own value and trend, and leaves the body to the settings of the function", () => {
     const northStar = aNorthStar({
       body: "For people who buy what the business sells.\n\nNo video that reads like an advert.",
       measureKeys: ["watch-time", "video-views"],
@@ -33,8 +33,7 @@ describe("NorthStarTile (PRD 5.2, Task L1)", () => {
     });
     renderWithProviders(<NorthStarTile northStar={northStar} measures={measures} setHref="/settings" />, { company: company() });
     const tile = screen.getByTestId("north-star-tile");
-    expect(tile).toHaveTextContent("For people who buy what the business sells.");
-    expect(tile).toHaveTextContent("No video that reads like an advert.");
+    expect(tile).not.toHaveTextContent("For people who buy what the business sells.");
     const rows = within(tile).getAllByTestId("north-star-measure");
     expect(rows).toHaveLength(2);
     expect(rows[0]).toHaveTextContent("Watch time41%+0.5% a day");
