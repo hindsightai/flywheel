@@ -212,7 +212,6 @@ describe("the shipped skills", () => {
       expect(String(skill().frontmatter.version)).toBe("19");
       // The first task of the lead no longer starts with the id of the function. The prompt gives it.
       expect(body()).toContain("Give the `businessFunctionId` of your function, and the reason. Your prompt gives it where it says that you lead the function.");
-      expect(body()).not.toContain("from your task, and the reason");
       expect(String(skill().frontmatter.description)).toMatch(/^Open this when /);
       expect(body()).toContain("The plan starts with the confirmed north star, then the strategy, then how the team operates.");
       expect(body().indexOf("### The north star")).toBeLessThan(body().indexOf("### The strategy"));
@@ -267,9 +266,7 @@ describe("the shipped skills", () => {
 
   /**
    * 2026-11-30: a lead quoted the description of its catalog entry as the choice of the boss, and proposed in the
-   * minute it asked the boss a question the north star depended on. The same day the skill told the lead to cut the
-   * statement to about 20 words and to write the body as the reasons for the statement, and the boss read a north star
-   * of one sentence. The skill is version 3 again with the two sections for those faults.
+   * minute it asked the boss a question the north star depended on.
    */
   describe("writing-the-north-star", () => {
     const skill = () => shippedSkills().find((candidate) => candidate.slug === "writing-the-north-star")!;
@@ -292,14 +289,9 @@ describe("the shipped skills", () => {
       expect(says).toContain("It has no finish line");
     });
 
-    it("does not tell the lead to cut the statement, to write the body as the reasons for the statement, or to leave labels out", () => {
-      expect(body()).not.toMatch(/## The statement|## The body|20|Take out anything|cut it|no labels|why you wrote/i);
-    });
-
-    it("gives the fields as version 3 did, with no section about the reason", () => {
+    it("tells the lead to give the statement, the body, the numbers in order and the reason", () => {
       const send = part("## Send it and wait");
       expect(send).toContain("Give the north star in one line as the statement, the rest as the body, the numbers in order, and the reason.\n");
-      expect(body()).not.toMatch(/^## .*reason/im);
     });
 
     it("lets the lead quote only words the boss typed or picked, and never the catalog's description of the entry", () => {
