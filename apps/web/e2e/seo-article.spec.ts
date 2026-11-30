@@ -71,12 +71,15 @@ test("an article of the SEO entry goes from the schedule to out, and the person 
     const asEditor = async () => ({ Authorization: `Bearer ${key.token}`, "x-hos-run-id": await liveRunOf({ request, apiUrl, companyId: companyId!, agentId: editor, sleepMs: SLEEP_MS, wake }) });
 
     await test.step("the function starts with 5 stages, each with an owner and a skill", async () => {
-      // The person answers what setup asks. The last answer writes the plan task of the Editor.
+      // The function started at install. The person connects the tool the setup offers.
       const connect = (await json<{ items: { id: string; title: string }[] }>(request.get(at("/tasks")))).items.filter((task) => task.title === "Connect search performance");
       expect(connect).toHaveLength(1);
       const setup = (await json<{ items: { id: string; status: string }[] }>(request.get(at(`/tasks/${connect[0]!.id}/interactions`)))).items.filter((item) => item.status === "pending");
       expect(setup).toHaveLength(1);
       await json(request.post(at(`/interactions/${setup[0]!.id}/accept`), { data: { note: "Settled." } }));
+
+      // The server takes a plan only after the boss confirmed a north star. The person sets it.
+      await json(request.put(at(`/business-functions/${fn}/north-star`), { data: { statement: "More people find the site from search.", measureKeys: ["clicks-from-search"] } }));
 
       // The Editor writes the strategy and the plan, and asks the person. The person accepts. The Editor hires the team.
       const strategy = { ownerKind: "pipeline", ownerId: made.pipelineId, key: "content-strategy", title: "Content strategy", body: "# Content strategy\n\nWritten from the research.\n", summary: "Written." };

@@ -2,9 +2,9 @@ import { expect, test } from "@playwright/test";
 import { PLAN_DOCUMENT, slugify } from "@hindsight-os/shared";
 import { endEveryRun } from "./live-run";
 
-// The Start form of a catalog entry. The person picks what they are trying to do and presses Start. The install sets
-// the north star from the goal, writes the answers and the defaults for the team, and asks the person only for the
-// account no agent has. The browser's timezone reaches the routines.
+// The Start form of a catalog entry. The boss writes one sentence and answers a few quick questions. The install writes
+// both for the team, sets no north star, and holds the start for no account. The lead has its first task at once. The
+// browser's timezone reaches the routines.
 const apiUrl = `http://localhost:${process.env.HOS_E2E_SERVER_PORT ?? "4810"}`;
 const stamp = Date.now().toString(36);
 const name = `E2E start ${stamp}`;
@@ -39,35 +39,58 @@ test.describe.serial("the Start form of a catalog entry", () => {
     expect.soft([204, 404]).toContain((await request.delete(`${apiUrl}/api/v1/companies/${companyId}?deleteBank=true`)).status());
   });
 
-  test("a goal and one field, then Start: the north star comes from the goal and only the account is asked for", async ({ page, request }) => {
+  test("one sentence and the quick questions, then Start: the lead has its first task, nothing waits on an account, and the team has no north star yet", async ({ page, request }) => {
+    const WANT = "Grow a channel about woodworking for beginners.";
+    const api = `${apiUrl}/api/v1/companies/${companyId}`;
     await page.goto(`/catalog/${company.slug}/run-a-youtube-channel`);
     const form = page.getByTestId("start-form");
-    await expect(form.getByRole("radio", { name: /Grow a channel so I can monetize/ })).toBeChecked();
-    // The field for the offer belongs to the goal to sell. It is not on the form for the first goal.
-    await expect(form.getByTestId("ask-what-you-sell")).toHaveCount(0);
-    await form.getByRole("radio", { name: /Make interesting content about a topic I like/ }).click();
-    const topic = form.getByTestId("ask-what-the-channel-is-about");
-    await expect(topic.getByText("Optional")).toBeVisible();
-    await topic.getByRole("textbox").fill("Woodworking for beginners");
-    // The north star of the goal waits behind Change the defaults, prefilled.
-    await form.getByText("Change the defaults").click();
-    await expect(form.getByRole("combobox", { name: "The measure" })).toHaveValue("watch-time");
-    await expect(form.getByTestId("ask-how-often-the-channel-publishes").getByText(`Empty: One video a day, at a time the team picks, in the timezone ${ZONE}.`)).toBeVisible();
+    const build = page.getByRole("button", { name: "Build this team" });
+    // The button waits for the sentence.
+    await expect(build).toBeDisabled();
+    await form.getByRole("textbox", { name: "What do you want this team to do?" }).fill(WANT);
+    await expect(build).toBeEnabled();
 
-    await page.getByRole("button", { name: "Build this team" }).click();
-    await expect(page).toHaveURL(/\/teams\/[^/]+\/waiting/);
+    // A yes shows one short field. A pick takes one option. The boss skips the third question.
+    const channel = form.getByTestId("ask-has-a-channel");
+    await channel.getByRole("radio", { name: "Yes" }).click();
+    await channel.getByRole("textbox", { name: "Its handle" }).fill("@woodshop");
+    await form.getByTestId("ask-which-format").getByRole("combobox").selectOption("shorts");
 
-    const functions = await json<{ items: { id: string; solutionKey: string | null }[] }>(request.get(`${apiUrl}/api/v1/companies/${companyId}/business-functions`));
+    const started = Date.now();
+    await build.click();
+    await expect(page).toHaveURL(/\/teams\/[^/]+$/);
+
+    const functions = await json<{ items: { id: string; status: string; pipelineId: string | null; solutionKey: string | null }[] }>(request.get(`${api}/business-functions`));
     const fn = functions.items.find((item) => item.solutionKey === "run-a-youtube-channel")!;
-    const progress = await json<{ northStar: { statement: string; measureKeys: string[] } | null }>(request.get(`${apiUrl}/api/v1/companies/${companyId}/business-functions/${fn.id}/progress`));
-    expect(progress.northStar).toMatchObject({ measureKeys: ["watch-time"] });
+    // No account holds the start.
+    expect(fn.status).toBe("running");
 
-    // One thing waits on the person: the account. No question and no north star is a task.
-    const queue = await json<{ groups: { businessFunctionId: string; questions: { title: string }[] }[] }>(request.get(`${apiUrl}/api/v1/companies/${companyId}/waiting`));
-    expect(queue.groups.find((group) => group.businessFunctionId === fn.id)?.questions.map((question) => question.title)).toEqual(["Connect video hosting"]);
+    // The lead has its first task within a minute. The task carries the sentence and says the boss has the account.
+    const planTask = async () => (await json<{ items: { id: string; title: string; businessFunctionId: string | null; assignee: { kind: string } | null }[] }>(request.get(`${api}/tasks`))).items.find((task) => task.businessFunctionId === fn.id && task.title === "Write the plan");
+    await expect.poll(async () => (await planTask())?.assignee?.kind ?? null, { timeout: 60_000 }).toBe("agent");
+    expect(Date.now() - started).toBeLessThan(60_000);
+    const first = await json<{ description: string }>(request.get(`${api}/tasks/${(await planTask())!.id}`));
+    expect(first.description).toContain(WANT);
+    expect(first.description).toContain("The boss said they already have this account: @woodshop");
+
+    // The sentence and each answer are in the answers document. The skipped question is not.
+    const documents = await json<{ items: { id: string; key: string }[] }>(request.get(`${api}/documents?ownerKind=pipeline&ownerId=${fn.pipelineId}`));
+    const answers = await json<{ currentRevision: { body: string } }>(request.get(`${api}/documents/${documents.items.find((doc) => doc.key === "answers")!.id}`));
+    expect(answers.currentRevision.body).toContain(`## What the boss wants\n${WANT}`);
+    expect(answers.currentRevision.body).toContain("## Shorts, long form or both?\nShorts");
+    expect(answers.currentRevision.body).not.toContain("model yours on");
+
+    // Nothing waits on the boss: no question, no account and no north star.
+    const queue = await json<{ groups: { businessFunctionId: string }[] }>(request.get(`${api}/waiting`));
+    expect(queue.groups.filter((group) => group.businessFunctionId === fn.id)).toEqual([]);
+
+    // The install set no north star. The team page says so.
+    const progress = await json<{ northStar: unknown }>(request.get(`${api}/business-functions/${fn.id}/progress`));
+    expect(progress.northStar).toBeNull();
+    await expect(page.getByTestId("north-star-tile")).toContainText("No north star yet. The lead researches first, then proposes one for you to approve.");
 
     // The routines read the browser's timezone.
-    const routines = await json<{ items: { businessFunctionId: string | null; triggers: { schedule: { kind: string; timeZone?: string } | null }[] }[] }>(request.get(`${apiUrl}/api/v1/companies/${companyId}/routines`));
+    const routines = await json<{ items: { businessFunctionId: string | null; triggers: { schedule: { kind: string; timeZone?: string } | null }[] }[] }>(request.get(`${api}/routines`));
     const zones = routines.items.filter((routine) => routine.businessFunctionId === fn.id).flatMap((routine) => routine.triggers.map((trigger) => trigger.schedule?.timeZone ?? null));
     expect(zones.length).toBeGreaterThan(0);
     for (const zone of zones) expect(zone).toBe(ZONE);
