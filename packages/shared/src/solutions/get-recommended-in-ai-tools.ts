@@ -75,7 +75,6 @@ const definition: SolutionInput = {
     { text: "Hold every source page for my approval before it goes out.", act: "send_out_deliverable" },
   ],
   /** The lead's first research, before the north star and the plan. The first task of the lead quotes it. */
-  firstLook: "Read the organization's site. Use the address in the answers. When the answers give none, find the site and say which address you read. Say what it sells, who buys it and which questions a buyer would ask an AI tool.",
   roles: [
     {
       key: "ai-lead",
@@ -115,27 +114,6 @@ const definition: SolutionInput = {
         "Say in the tracked questions which pages AI tools cite now, and what you change because of it.",
         "",
         "The tracked questions and the citation record override anything you remember from another page.",
-        "",
-        "What is normal in this work. Read it as background for your research. None of it is decided.",
-        "Check each line against what you find, and write the values that fit this boss in your plan.",
-        "",
-        "How the number usually breaks down:",
-        "- Questions that cite us = questions with a source page × share of those pages an AI tool cites.",
-        "- Questions with a source page: tracked questions that a page on our site is written to answer.",
-        "- Share cited: pages that an AI tool cites in its answer, out of the pages we published.",
-        "",
-        "What a team usually does not know at the start, and where the answer shows:",
-        "- Who buys from us and what we sell them. The lead reads it on the site.",
-        "- Which questions buyers ask an AI tool before they buy. The lead's research shows it.",
-        "- Which AI tools these buyers use, besides ChatGPT. The Researcher's research shows it.",
-        "- Which sources each tool cites now. The Researcher's first check shows it.",
-        "- How long a new page takes to appear in an answer. The first two months of readings show it.",
-        "",
-        "What good work usually looks like:",
-        "- Two source pages a month, each for a tracked question where no AI tool cited us.",
-        "- No two of our pages answer the same question.",
-        "- Questions that cite us grow month on month.",
-        "- The boss approves at least 2 of 3 pages with no change.",
       ].join("\n"),
       toolsDenied: DENIED_TO_ALL,
     },
@@ -169,8 +147,10 @@ const definition: SolutionInput = {
     },
   ],
   /** Ten lines, one per skill. A slug named twice would install the same skill twice. */
+  knowledge: "what-is-normal-in-ai-recommendations",
   skills: [
     // Part 9, Task 9.2: the lead writes the plan from the answers and proposes rules.
+    { slug: "what-is-normal-in-ai-recommendations", roles: ["ai-lead"] },
     { slug: "researching-before-the-plan", roles: ["ai-lead"] },
     { slug: "writing-the-north-star", roles: ["ai-lead"] },
     { slug: "writing-the-first-plan", roles: ["ai-lead"] },

@@ -271,8 +271,7 @@ export function createSetupService(deps: SetupServiceDeps) {
     const solution = fn?.solutionKey ? findSolution(fn.solutionKey) : null;
     const quoted = answers?.trim() ? answers.trim().slice(0, ANSWERS_QUOTED_MAX_CHARS) : null;
     const deliveries = solution?.deliveries ?? [];
-    const firstLook = solution?.firstLook ?? null;
-    // The roles the lead can hire by key. Nothing stores which lines of work the boss switched on, so every role is listed.
+    // The roles the lead can hire by key.
     const roles = (solution?.roles ?? []).filter((role) => !role.lead);
     const suggested = solution?.northStar?.measures ?? [];
     // The routines the install did not create. The lead creates the ones the plan calls for.
@@ -288,12 +287,12 @@ export function createSetupService(deps: SetupServiceDeps) {
         ["businessFunctionId", businessFunctionId],
         ["Answers document", '"What the boss told the team"'],
         ...(quoted ? [["What the boss told the team", quoted] as const] : []),
-        ...(firstLook ? [["First look", firstLook.replace(/\s+/g, " ").trim()] as const] : []),
         ...(deliveries.length > 0 ? [["Deliveries", deliveries.map((delivery) => `${delivery.label} (kind ${delivery.kinds.join(" or ")}): ${delivery.purpose}`)] as const] : []),
         ...(roles.length > 0 ? [["Roles you can hire with roleKey", roles.map((role) => `${role.key}: ${role.name}${role.count > 1 ? `, ${role.count} agents` : ""}. ${[role.job, role.why].filter(Boolean).join(" ")}`)] as const] : []),
         ...(suggested.length > 0 ? [["Numbers the entry suggests for the north star", suggested.map((measure) => `${measure.key}: ${measure.definition}`)] as const] : []),
         ...(routines.length > 0 ? [["Routines the entry suggests and did not create", routines] as const] : []),
         // The lead researches first, then gets the north star confirmed. The skill of the plan follows as the last fact.
+        ...(solution?.knowledge ? [["Skill", solution.knowledge] as const] : []),
         ["Skill", "researching-before-the-plan"],
         ["Skill", "writing-the-north-star"],
       ],

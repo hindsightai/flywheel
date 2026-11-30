@@ -227,14 +227,14 @@ describe("the lead writes the plan first", () => {
     expect(planTask.description).not.toMatch(/write_plan|request_plan_approval|propose_rule|hire_agent|record_reading|request_access|suggest_connection/);
   });
 
-  it("gives the first look of the entry as a fact, and no strategy document", async () => {
+  it("lists the skill that says what is normal in the work before the skill of the research, and gives no first look and no strategy document", async () => {
     const made = await ctx.services.solutions.instantiate(companyId, "automate-seo-strategy", { name: "", variables: {}, answers: { "your-site": "https://example.com" }, harness: { kind: "fake", model: null } }, by());
     await settleSetup(ctx, companyId, made.businessFunctionId);
     const [planTask] = await ctx.db.select().from(tasks).where(and(eq(tasks.companyId, companyId), eq(tasks.title, PLAN_TASK_TITLE)));
     const lines = planTask!.description.split("\n");
     expectFactLines(planTask!.description, "writing-the-first-plan");
-    expect(lines.find((line) => line.startsWith("- First look: "))).toContain("Read the organization's site.");
-    expect(planTask!.description).not.toMatch(/Strategy document/);
+    expect(lines.slice(-4)).toEqual(["- Skill: what-is-normal-in-search-traffic", "- Skill: researching-before-the-plan", "- Skill: writing-the-north-star", "- Skill: writing-the-first-plan"]);
+    expect(planTask!.description).not.toMatch(/First look|Strategy document/);
     expect(planTask!.description).toContain("https://example.com");
   });
 

@@ -1,7 +1,7 @@
 ---
 name: working-on-the-youtube-channel
 description: "Open this when you work on any task of the YouTube channel team. Read here what your role does, where the channel file and the projects are, and the rules on claims, slots and money."
-version: 20
+version: 21
 tags: [solution, youtube]
 ---
 
@@ -132,9 +132,8 @@ Topics stay within YouTube's Community Guidelines and its advertiser-friendly gu
 
 ## Money
 
-- The YouTube Partner Program needs 1,000 subscribers and either 4,000 public watch hours in 12 months or 10 million Shorts views in 90 days. For new applicants from 2027-02-01 the watch hours were announced as 8,000. Read the program's own page before you plan on a figure.
-- Each YouTube channel qualifies on its own. Recommendations and subscribers work per channel.
-- TikTok Creator Rewards needs 10,000 followers, 100,000 views in 30 days, and videos of 1 minute or more. A short video under a minute earns nothing there.
+- The skill `what-is-normal-on-a-youtube-channel` holds what a channel needs before it can earn, with the source of each figure. Read the program's own page before you plan on a figure.
+- Recommendations and subscribers work per channel.
 - Spend only inside the budget in the registry. The payout details (the AdSense payment link, the bank account, tax forms) are the boss's. Ask for them once, with `request_approval`, and keep working.
 
 ## Disclosure on the platforms

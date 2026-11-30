@@ -90,7 +90,6 @@ const definition: SolutionInput = {
     { text: "Post only versions of work the organization already published." },
   ],
   /** The lead's first research, before the north star and the plan. The first task of the lead quotes it. */
-  firstLook: "Read the place where the organization publishes its work. Say what it published in the last month and who it is for.",
   roles: [
     {
       key: "distribution-lead",
@@ -131,24 +130,6 @@ const definition: SolutionInput = {
         "Say in the schedule which channels and which points drew it, and what you change because of it.",
         "",
         "The voice guide and the schedule override anything you remember from another account.",
-        "",
-        "What is normal in this work. Read it as background for your research. None of it is decided.",
-        "Check each line against what you find, and write the values that fit this boss in your plan.",
-        "",
-        "How the number usually breaks down:",
-        "- Weekly engagement = social posts published × engagement per post.",
-        "- Social posts published: channel versions of published pieces that went out, one a day.",
-        "- Engagement per post: reactions, replies, shares and link clicks on each post, read on its channel.",
-        "",
-        "What a team usually does not know at the start, and where the answer shows:",
-        "- Which points of a piece draw engagement on each channel. The first four weekly reviews show it.",
-        "- Which hour of the day reaches the most people. The post record shows it after a month.",
-        "",
-        "What good work usually looks like:",
-        "- Each new published piece has a version for each channel within one week.",
-        "- No more than 1 slot in 10 is skipped.",
-        "- The boss approves at least 8 of 10 versions with no change.",
-        "- Engagement per post rises for four weeks in a row.",
       ].join("\n"),
       toolsDenied: DENIED_TO_ALL,
     },
@@ -168,8 +149,10 @@ const definition: SolutionInput = {
     },
   ],
   /** Twelve lines, one per skill. A slug named twice would install the same skill twice. */
+  knowledge: "what-is-normal-in-distributing-content",
   skills: [
     // Part 9, Task 9.2: the lead writes the plan from the answers and proposes rules.
+    { slug: "what-is-normal-in-distributing-content", roles: ["distribution-lead"] },
     { slug: "researching-before-the-plan", roles: ["distribution-lead"] },
     { slug: "writing-the-north-star", roles: ["distribution-lead"] },
     { slug: "writing-the-first-plan", roles: ["distribution-lead"] },

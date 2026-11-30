@@ -84,7 +84,6 @@ const definition: SolutionInput = {
     { text: "Hold every long-form piece for my approval before it goes out.", act: "send_out_deliverable" },
   ],
   /** The lead's first research, before the north star and the plan. The first task of the lead quotes it. */
-  firstLook: "Read the organization's site. Use the address in the answers. When the answers give none, find the site and say which address you read. Say who it is for, what it sells and which long-form pieces it already has.",
   roles: [
     {
       key: "content-lead",
@@ -131,26 +130,6 @@ const definition: SolutionInput = {
         "Say in the topic list which pieces gain visits, which lose them, and what you change because of it.",
         "",
         "The topic list and the style guide override anything you remember from another piece.",
-        "",
-        "What is normal in this work. Read it as background for your research. None of it is decided.",
-        "Check each line against what you find, and write the values that fit this boss in your plan.",
-        "",
-        "How the number usually breaks down:",
-        "- Visits to long-form pages = long-form pieces published × visits per piece.",
-        "- Long-form pieces published: articles and explainer videos that went out, three a month.",
-        "- Visits per piece: visits to the page of each piece, from search and from links.",
-        "",
-        "What a team usually does not know at the start, and where the answer shows:",
-        "- Who buys from us and what we sell them. The lead reads it on the site.",
-        "- Which questions buyers search to learn before they buy. The lead's search research shows it.",
-        "- Which topics a buyer must see on a screen. The first three months of visits show it.",
-        "- How long a new piece takes to bring visits here. The first two months of readings show it.",
-        "",
-        "What good work usually looks like:",
-        "- Three pieces a month, each for a topic with search evidence behind it.",
-        "- No two of our pieces answer the same buyer question.",
-        "- Visits to long-form pages grow month on month.",
-        "- The boss approves at least 2 of 3 pieces with no change.",
       ].join("\n"),
       toolsDenied: DENIED_TO_ALL,
     },
@@ -184,8 +163,10 @@ const definition: SolutionInput = {
     },
   ],
   /** Ten lines, one per skill. A slug named twice would install the same skill twice. */
+  knowledge: "what-is-normal-in-long-form-content",
   skills: [
     // Part 9, Task 9.2: the lead writes the plan from the answers and proposes rules.
+    { slug: "what-is-normal-in-long-form-content", roles: ["content-lead"] },
     { slug: "researching-before-the-plan", roles: ["content-lead"] },
     { slug: "writing-the-north-star", roles: ["content-lead"] },
     { slug: "writing-the-first-plan", roles: ["content-lead"] },

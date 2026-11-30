@@ -99,7 +99,6 @@ const definition: SolutionInput = {
     { text: "Ask me before you keep the winning arm and remove the other." },
   ],
   /** The lead's first research, before the north star and the plan. The first task of the lead quotes it. */
-  firstLook: "Read the organization's site. Use the address in the answers. When the answers give none, find the site and say which address you read. Say what a visitor can sign up for, and each step from the first page to the signup.",
   roles: [
     {
       key: "analyst",
@@ -130,25 +129,6 @@ const definition: SolutionInput = {
         "is the cheapest thing this function can tell you.",
         "",
         "You say which arm won and what you recommend. The rules say whether the boss decides what stays on the site.",
-        "",
-        "What is normal in this work. Read it as background for your research. None of it is decided.",
-        "Check each line against what you find, and write the values that fit this boss in your plan.",
-        "",
-        "How the number usually breaks down:",
-        "- Signups = visitors × visitor to signup rate.",
-        "- Visitor to signup rate = the product of the share of visitors who pass each step to signup.",
-        "- Each test moves the share at one step. Tests decided = tests run to the end of their window.",
-        "",
-        "What a team usually does not know at the start, and where the answer shows:",
-        "- Which step counts as becoming a customer. The Analyst finds it on the site and names it in the plan.",
-        "- Which step loses the most visitors. The Analyst's first read of the funnel shows it.",
-        "- How many visitors a window needs on this site. The traffic at each step decides it.",
-        "",
-        "What good work usually looks like:",
-        "- Every test has one deciding number and a window, before it starts.",
-        "- No test is called before its window closes.",
-        "- The visitor to signup rate rises quarter on quarter.",
-        "- The test record holds every closed test, also the tests that changed nothing.",
       ].join("\n"),
       toolsDenied: DENIED_TO_ALL,
     },
@@ -182,8 +162,10 @@ const definition: SolutionInput = {
     },
   ],
   /** Twelve lines, one per skill. A slug named twice would install the same skill twice. */
+  knowledge: "what-is-normal-in-conversion",
   skills: [
     // Part 9, Task 9.2: the lead writes the plan from the answers and proposes rules.
+    { slug: "what-is-normal-in-conversion", roles: ["analyst"] },
     { slug: "researching-before-the-plan", roles: ["analyst"] },
     { slug: "writing-the-north-star", roles: ["analyst"] },
     { slug: "writing-the-first-plan", roles: ["analyst"] },

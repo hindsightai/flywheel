@@ -123,13 +123,81 @@
     "version": "9",
     "sha256": "a3123656f9f79f9639d5800cb1d5a3f200db5eb7a119dc0970defa2716bf1448"
   },
+  "what-is-normal-in-a-newsletter": {
+    "version": "1",
+    "sha256": "07c2c996291d28d4302d294ab267de00574ff92e8e422b7a9319607e01a85ac9"
+  },
+  "what-is-normal-in-ai-recommendations": {
+    "version": "1",
+    "sha256": "b4a13b0dcc6d236412bd3938528d0d42ce4d5b1cf553ccffe5744422ad6dea31"
+  },
+  "what-is-normal-in-booking-meetings": {
+    "version": "1",
+    "sha256": "910f7d99bd0c80075cfdf0b705519e2a48f56e151de4c422e9cdf7a59be03017"
+  },
+  "what-is-normal-in-conversion": {
+    "version": "1",
+    "sha256": "0c84b4aa09cedf09f98ac2af13334d8c1880e7c61442b3c418f80f8aa6ae6de5"
+  },
+  "what-is-normal-in-distributing-content": {
+    "version": "1",
+    "sha256": "c9675435f653251767c26a8a810ecbd04a99549ce0af7d1be5bef5c107d3f67e"
+  },
+  "what-is-normal-in-documentation": {
+    "version": "1",
+    "sha256": "fa891c8ea054fd2b99d50ae045acc83ca50ed2bf60c561fd2037d9c828a668d8"
+  },
+  "what-is-normal-in-hiring": {
+    "version": "1",
+    "sha256": "98cd0db399b0ef8bce8cf134d5696ef1c12686ba82c8851684770b8e5cbee716"
+  },
+  "what-is-normal-in-investment-scouting": {
+    "version": "1",
+    "sha256": "89c46f91c73b655dcb743c4d2b5d3611d34319a866a972f871c255ec908b90c8"
+  },
+  "what-is-normal-in-long-form-content": {
+    "version": "1",
+    "sha256": "4f96b78a7469a6419911d5c3c33221731318b43f8005ba17446a8c09d53ee517"
+  },
+  "what-is-normal-in-onboarding": {
+    "version": "1",
+    "sha256": "4b54a46efe0e00a13881f59bfe8f6f0d309e5d2d8bd34c338f8924fed077bdc8"
+  },
+  "what-is-normal-in-order-to-cash": {
+    "version": "1",
+    "sha256": "6074764368ca0bbf34ecb63e306cbb5278a5a1c075da6d7cb6c33071fa26515b"
+  },
+  "what-is-normal-in-search-traffic": {
+    "version": "1",
+    "sha256": "ffc61acd1f7078b2f84e9261b881b0ecd53dca9e58eced463ab60517f81a5dfa"
+  },
+  "what-is-normal-in-social-media": {
+    "version": "1",
+    "sha256": "09ad449121fd8230a8b4ae3f5989c2fd99738acb992e9abc16690a9362eee107"
+  },
+  "what-is-normal-in-support": {
+    "version": "1",
+    "sha256": "f22d76a44b9b5963043675359887b3d105fa7b5c45a4d37142d893de5dbe98a1"
+  },
+  "what-is-normal-in-vendor-invoices": {
+    "version": "1",
+    "sha256": "e360c1e41f2baa018b3f4f45ac632aea17f512013cf382fadcb281c8b34779bd"
+  },
+  "what-is-normal-in-watching-competitors": {
+    "version": "1",
+    "sha256": "59c6014bf7e3ef4273975494472bfa37aa0cc60ab844d1b9cc82de4b0be8319a"
+  },
+  "what-is-normal-on-a-youtube-channel": {
+    "version": "1",
+    "sha256": "d39bd4f44aa73887962ba555e99e31998745778c00b553ffc79f08e265b69d16"
+  },
   "working-in-a-browser": {
     "version": "3",
     "sha256": "3faf9f20f72c26de8b1c319d330e82d23b10355cc464525be2096043a20bb30f"
   },
   "working-on-the-youtube-channel": {
-    "version": "20",
-    "sha256": "782a4a592ac9d9b33203d7403621c0ee7c3a2cda2f9d1090e683460b8ead6c85"
+    "version": "21",
+    "sha256": "1fae08c29592c3e7650053d74e5413dadc61b3638db01cdfa459812e780ad64f"
   },
   "writing-a-channel-post-from-a-published-piece": {
     "version": "3",
@@ -176,8 +244,8 @@
     "sha256": "cab230058b716fa9f9b19ea1583514d022cf62c87e6f33cf240fbee8236aef96"
   },
   "writing-the-first-plan": {
-    "version": "15",
-    "sha256": "2415b3b541da45f71612171b9f07538123b1ff8044e872abb7b22e761134f4b1"
+    "version": "16",
+    "sha256": "0c245efea0b4474c72387037df5c4455055a7c427db8e6c812154e3b2e074567"
   },
   "writing-the-north-star": {
     "version": "1",

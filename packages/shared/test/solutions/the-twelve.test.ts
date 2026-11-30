@@ -427,7 +427,6 @@ describe("the twelve solutions", () => {
         for (const match of text.matchAll(/\{\{([a-z][a-z0-9_]*)\}\}/g)) used.add(match[1]!);
       };
       for (const role of solution.roles) [role.name, role.title, role.job, role.charter].forEach(scan);
-      if (solution.firstLook) scan(solution.firstLook);
       for (const routine of solution.routines) [routine.name, routine.instruction].forEach(scan);
       for (const document of solution.documents) [document.title, document.template].forEach(scan);
       for (const ask of solution.startingWork.asks) [ask.title, ask.detail, ask.leadDoes].forEach(scan);
@@ -498,20 +497,25 @@ describe("what each entry gives its lead in place of a plan", () => {
     expect(SOLUTIONS[key]).not.toHaveProperty("plan");
   });
 
-  /** What is normal in the work is knowledge for the lead's research. The lead's charter holds it, and says that none of it is decided. */
-  it.each(CATALOG)("%s tells its lead what is normal in the work, as background and with no decision", (key) => {
-    const charter = leadCharter(key);
-    expect(charter).toContain("What is normal in this work. Read it as background for your research. None of it is decided.");
-    const normal = charter.slice(charter.indexOf("What is normal in this work."));
-    for (const heading of ["How the number usually breaks down:", "What a team usually does not know at the start, and where the answer shows:", "What good work usually looks like:"]) expect(normal, heading).toContain(heading);
-    expect(normal.split("\n").some((line) => line.includes("×")), key).toBe(true);
-    expect(normal).not.toContain("—");
-    expect(normal).not.toMatch(BANNED);
-    expect(normal).not.toMatch(/boss's answer|in this plan/);
+  /** What is normal in the work is knowledge for the lead's research. One skill of the entry holds it, the lead has that skill, and no charter repeats it. */
+  it.each(CATALOG)("%s gives its lead one skill that says what is normal in the work, and keeps it out of the charter", (key) => {
+    const solution = SOLUTIONS[key]!;
+    const lead = solution.roles.find((role) => role.lead)!;
+    expect(solution.knowledge, key).toMatch(/^what-is-normal-/);
+    expect(solution.skills.find((skill) => skill.slug === solution.knowledge)?.roles).toEqual([lead.key]);
+    for (const role of solution.roles) expect(role.charter, role.key).not.toMatch(/What is normal in this work|How the number usually breaks down|What good work usually looks like/);
+    expect(solution).not.toHaveProperty("firstLook");
   });
 
-  it("gives the lead of a team from nothing no such background", () => {
+  it("gives the lead of a team from nothing no such skill", () => {
+    expect(START_FROM_NOTHING.knowledge).toBeNull();
     expect(leadCharter(START_FROM_NOTHING.key)).not.toContain("What is normal in this work.");
+  });
+
+  it("refuses an entry whose knowledge is a skill the lead does not hold", () => {
+    const seo = findSolution("automate-seo-strategy")!;
+    expect(Solution.safeParse({ ...seo, knowledge: "briefing-a-search-page" }).success).toBe(false);
+    expect(Solution.safeParse({ ...seo, knowledge: "no-such-skill" }).success).toBe(false);
   });
 
   /** The lead's first task lists each role with its job and why the team needs it. Each role has a charter, and each role but the lead a short one. */
@@ -866,21 +870,6 @@ describe("the level of each slot", () => {
       }
     }
   });
-
-  /** Part 1, Task 8: the lead's first research before the plan. It reads what the person gave. */
-  it("gives the SEO entry a first look at the site", () => {
-    expect(findSolution("automate-seo-strategy")!.firstLook).toBe("Read the organization's site. Use the address in the answers. When the answers give none, find the site and say which address you read. Say how many pages it has, who it is for and what it sells. If you can reach Search Console, read the clicks of the last four weeks, split into searches that name the brand and searches that do not. Name the pages that win clicks from searches that do not name the brand.");
-    expect(findSolution("start-from-nothing")!.firstLook).toBeNull();
-  });
-
-  /** Teams that test: the Editor's charter names the usual first test and says how a rewrite is usually judged. */
-  it("tells the SEO lead about a test of the kind of page", () => {
-    const charter = findSolution("automate-seo-strategy")!.roles.find((role) => role.lead)!.charter;
-    expect(charter).toContain("start_experiment on page-kind");
-    expect(charter).toContain("- A rewrite is judged against pages of the same kind left unchanged in the same weeks.");
-    expect(charter).not.toMatch(/before (and|a rewrite)|weeks before/i);
-  });
-
   /** The content strategy is a document of the entry like any other. No article waits for it, and no plan card shows it. */
   it("keeps the content strategy as a document of the Editor, with no fixed sections and no rule on a page that wins", () => {
     const seo = findSolution("automate-seo-strategy")!;
@@ -897,7 +886,6 @@ describe("the level of each slot", () => {
     const holders = (slug: string) => seo.skills.find((skill) => skill.slug === slug)?.roles;
     expect(holders("content-strategy")).toEqual(["editor", "researcher"]);
     expect(holders("writing-a-comparison-page")).toEqual(["editor", "writer", "reviewer"]);
-    expect(seo.roles.find((role) => role.lead)!.charter).toContain("- No page that gets non-brand clicks changes without a fall in its numbers.");
     expect(seo.rules.map((rule) => rule.text)).toEqual(["Hold every article for my approval before it goes out."]);
     expect(JSON.stringify(seo)).not.toMatch(/page two/i);
   });

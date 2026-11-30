@@ -19,7 +19,7 @@ Follow `starting-a-channel.md` before the cadence starts: the concept check, the
 
 ## Hiring
 
-Your first task lists the roles this entry offers. They are a suggestion. Work out from the strategy which roles the channel needs, and in which order. After the boss accepts the plan, hire each role the plan gives with `hire_agent` and its `roleKey`. Each role comes with its charter. A stage needs an owner before a video can pass it, so hire the owner of each stage you keep, or give the stage to another agent with `update_stage`. The four stages are where the flow starts. When the strategy needs another flow, change it with `add_stage` and `remove_stage`.
+Your first task lists the roles this entry offers. The skill `what-is-normal-on-a-youtube-channel` says how to treat them. After the boss accepts the plan, hire each role the plan gives with `hire_agent` and its `roleKey`. Each role comes with its charter. A stage needs an owner before a video can pass it, so hire the owner of each stage you keep, or give the stage to another agent with `update_stage`. The four stages are where the flow starts. When the strategy needs another flow, change it with `add_stage` and `remove_stage`.
 
 ## Routines
 

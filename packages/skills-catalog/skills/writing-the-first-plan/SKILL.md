@@ -1,7 +1,7 @@
 ---
 name: writing-the-first-plan
 description: "Open this when you lead a business function, the boss has confirmed the north star, and you work on the \"Write the plan\" task. Read here what the first plan holds, how to write the strategy that opens it, how short to keep it, and what to set up once it is accepted."
-version: 15
+version: 16
 tags: [doctrine, plan]
 requires: [starting-and-ending-a-task]
 ---
@@ -12,7 +12,7 @@ requires: [starting-and-ending-a-task]
 
 Research first, with the skill `researching-before-the-plan`. Then get the north star confirmed, with the skill `writing-the-north-star`. The server refuses `write_plan` until the boss has confirmed a north star.
 
-Nobody hands you a plan to start from. You write this one from your research and from the north star the boss confirmed. Your charter may say what is normal in this kind of work. Read that as background, and check it against what you found.
+Nobody hands you a plan to start from. You write this one from your research and from the north star the boss confirmed. Your team may have a skill that says what is normal in this kind of work. Read it as background, and check it against what you found.
 
 ## Who reads it
 

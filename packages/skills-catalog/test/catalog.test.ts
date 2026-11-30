@@ -73,7 +73,7 @@ describe("the shipped skills", () => {
    */
   it("teach the Editor that only the final MP4 goes over with deliverable: true", () => {
     const playbook = solutionSkills("run-a-youtube-channel").find((skill) => skill.slug === "working-on-the-youtube-channel")!;
-    expect(String(playbook.frontmatter.version)).toBe("20");
+    expect(String(playbook.frontmatter.version)).toBe("21");
     const editor = playbook.files.find((file) => file.path === "references/role-editor.md")!.body;
     expect(editor).toContain("Hand over the final MP4 with `hand_over`, its path in the shared directory and `deliverable: true`.");
     expect(editor).toContain("Hand over a draft, a sample or a seam check without the flag.");
@@ -189,7 +189,7 @@ describe("the shipped skills", () => {
     const part = (heading: string) => body().slice(body().indexOf(heading)).split(/\n##+ /)[0]!;
 
     it("puts the confirmed north star first, then the strategy, then how the team operates", () => {
-      expect(String(skill().frontmatter.version)).toBe("15");
+      expect(String(skill().frontmatter.version)).toBe("16");
       expect(String(skill().frontmatter.description)).toMatch(/^Open this when /);
       expect(body()).toContain("The plan starts with the confirmed north star, then the strategy, then how the team operates.");
       expect(body().indexOf("### The north star")).toBeLessThan(body().indexOf("### The strategy"));
@@ -666,9 +666,9 @@ describe("the shipped skills", () => {
  * only when somebody picks that solution.
  */
 describe("a solution's own skills", () => {
-  it("are the four the YouTube solution declares, each parsing and named by its directory", () => {
+  it("are the five the YouTube solution declares, each parsing and named by its directory", () => {
     const skills = solutionSkills("run-a-youtube-channel");
-    expect(skills.map((skill) => skill.slug)).toEqual(["designing-and-animating-a-video", "inspecting-a-video-before-it-goes-out", "working-on-the-youtube-channel", "writing-and-reviewing-a-video-script"]);
+    expect(skills.map((skill) => skill.slug)).toEqual(["designing-and-animating-a-video", "inspecting-a-video-before-it-goes-out", "what-is-normal-on-a-youtube-channel", "working-on-the-youtube-channel", "writing-and-reviewing-a-video-script"]);
     for (const skill of skills) {
       expect(skill.files[0]?.path).toBe("SKILL.md");
       expect(skill.frontmatter.description.length).toBeGreaterThan(20);
@@ -715,18 +715,25 @@ describe("a solution's own skills", () => {
    * P6.1: the solutions that ship a skill of their own, and the slugs each root holds. On 2026-11-11 the five entries
    * with a Writer and no craft skill got one each.
    */
-  it("are the twenty-two the ten solutions ship, each under its own solution", () => {
+  it("are the thirty-nine the seventeen solutions ship, each under its own solution", () => {
     const owned = (key: string) => solutionSkills(key).map((skill) => skill.slug);
-    expect(owned("run-a-youtube-channel")).toEqual(["designing-and-animating-a-video", "inspecting-a-video-before-it-goes-out", "working-on-the-youtube-channel", "writing-and-reviewing-a-video-script"]);
-    expect(owned("automate-seo-strategy")).toEqual(["briefing-a-search-page", "checking-a-search-page-before-it-goes-out", "choosing-search-terms-from-evidence", "content-strategy", "drafting-a-search-page", "outlining-a-search-page", "publishing-a-search-page", "reviewing-a-search-page", "writing-a-comparison-page", "writing-a-search-page"]);
-    expect(owned("turn-visitors-into-customers")).toEqual(["running-a-test-on-a-page"]);
-    expect(owned("watch-competitors")).toEqual(["writing-and-checking-a-battlecard"]);
-    expect(owned("look-for-investment-opportunities")).toEqual(["screening-an-opportunity-and-writing-the-memo"]);
-    expect(owned("publish-long-form-content")).toEqual(["writing-an-article"]);
-    expect(owned("write-and-send-the-newsletter")).toEqual(["writing-a-newsletter-issue"]);
-    expect(owned("distribute-content-on-social")).toEqual(["writing-a-channel-post-from-a-published-piece"]);
-    expect(owned("run-social-media")).toEqual(["writing-a-social-post"]);
-    expect(owned("get-recommended-in-ai-tools")).toEqual(["writing-a-page-that-ai-tools-quote"]);
+    expect(owned("run-a-youtube-channel")).toEqual(["designing-and-animating-a-video", "inspecting-a-video-before-it-goes-out", "what-is-normal-on-a-youtube-channel", "working-on-the-youtube-channel", "writing-and-reviewing-a-video-script"]);
+    expect(owned("automate-seo-strategy")).toEqual(["briefing-a-search-page", "checking-a-search-page-before-it-goes-out", "choosing-search-terms-from-evidence", "content-strategy", "drafting-a-search-page", "outlining-a-search-page", "publishing-a-search-page", "reviewing-a-search-page", "what-is-normal-in-search-traffic", "writing-a-comparison-page", "writing-a-search-page"]);
+    expect(owned("turn-visitors-into-customers")).toEqual(["running-a-test-on-a-page", "what-is-normal-in-conversion"]);
+    expect(owned("watch-competitors")).toEqual(["what-is-normal-in-watching-competitors", "writing-and-checking-a-battlecard"]);
+    expect(owned("look-for-investment-opportunities")).toEqual(["screening-an-opportunity-and-writing-the-memo", "what-is-normal-in-investment-scouting"]);
+    expect(owned("publish-long-form-content")).toEqual(["what-is-normal-in-long-form-content", "writing-an-article"]);
+    expect(owned("write-and-send-the-newsletter")).toEqual(["what-is-normal-in-a-newsletter", "writing-a-newsletter-issue"]);
+    expect(owned("distribute-content-on-social")).toEqual(["what-is-normal-in-distributing-content", "writing-a-channel-post-from-a-published-piece"]);
+    expect(owned("run-social-media")).toEqual(["what-is-normal-in-social-media", "writing-a-social-post"]);
+    expect(owned("get-recommended-in-ai-tools")).toEqual(["what-is-normal-in-ai-recommendations", "writing-a-page-that-ai-tools-quote"]);
+    expect(owned("answer-support-tickets")).toEqual(["what-is-normal-in-support"]);
+    expect(owned("book-qualified-meetings")).toEqual(["what-is-normal-in-booking-meetings"]);
+    expect(owned("keep-documentation-up-to-date")).toEqual(["what-is-normal-in-documentation"]);
+    expect(owned("onboard-new-employees")).toEqual(["what-is-normal-in-onboarding"]);
+    expect(owned("order-to-cash")).toEqual(["what-is-normal-in-order-to-cash"]);
+    expect(owned("process-vendor-invoices")).toEqual(["what-is-normal-in-vendor-invoices"]);
+    expect(owned("screen-and-schedule-job-applicants")).toEqual(["what-is-normal-in-hiring"]);
     const general = new Set(shippedSkills().map((skill) => skill.slug));
     const keys = ["automate-seo-strategy", "turn-visitors-into-customers", "watch-competitors", "look-for-investment-opportunities", "publish-long-form-content", "write-and-send-the-newsletter", "distribute-content-on-social", "run-social-media", "get-recommended-in-ai-tools"];
     const builtIn = new Set(builtInOf(shippedSkills).map((skill) => skill.slug));
@@ -739,6 +746,53 @@ describe("a solution's own skills", () => {
         expect(skill.frontmatter.description.length, skill.slug).toBeGreaterThan(20);
       }
     }
+  });
+});
+
+/** An entry ships knowledge and methods. One skill of each entry holds what is normal in its work, and the lead has it. */
+describe("the skill of each entry that says what is normal in its work", () => {
+  const entries = Object.values(SOLUTIONS).filter((solution) => solution.knowledge !== null);
+  const bodyOf = (key: string, slug: string) => solutionSkills(key).find((skill) => skill.slug === slug)!.files[0]!.body;
+
+  it("ships for every entry that gives one, says it is background, and holds the three parts the lead reads", () => {
+    expect(entries).toHaveLength(17);
+    for (const solution of entries) {
+      const skill = solutionSkills(solution.key).find((candidate) => candidate.slug === solution.knowledge);
+      expect(skill, solution.key).toBeDefined();
+      expect(String(skill!.frontmatter.description), solution.key).toMatch(/^Open this when you lead /);
+      const body = skill!.files[0]!.body;
+      expect(body, solution.key).toMatch(/This is background for your research and your plan\. (None of it|Nothing here) is decided\./);
+      expect(body, solution.key).not.toContain("\u2014");
+    }
+    for (const solution of entries.filter((entry) => !["run-a-youtube-channel", "automate-seo-strategy"].includes(entry.key))) {
+      const body = bodyOf(solution.key, solution.knowledge!);
+      for (const heading of ["## How the number usually breaks down", "## What a team usually does not know at the start, and where the answer shows", "## What good work usually looks like"]) expect(body, `${solution.key} ${heading}`).toContain(heading);
+      expect(body.split("\n").some((line) => line.includes("\u00d7")), solution.key).toBe(true);
+    }
+  });
+
+  it.each([
+    ["run-a-youtube-channel", "what-is-normal-on-a-youtube-channel", ["Shown.", "Clicked.", "Watched.", "Came back."]],
+    ["automate-seo-strategy", "what-is-normal-in-search-traffic", ["Indexed.", "Shown.", "Clicked.", "Converted."]],
+  ] as const)("%s: the skill gives the steps between the work and the result, says to start narrow, and gives a source for each figure", (key, slug, steps) => {
+    const body = bodyOf(key, slug);
+    for (const heading of ["## The team and the flow are suggestions", "## What numbers are normal", "## Start narrow", "## What tends to work, and why", "## How to find what works for this boss"]) expect(body, heading).toContain(heading);
+    steps.forEach((step, index) => expect(body, step).toContain(`${index + 1}. ${step}`));
+    for (const tool of ["`declare_measure`", "`add_stage`", "`remove_stage`", "`create_routine`", "`propose_hypothesis`"]) expect(body, tool).toContain(tool);
+    expect(body).toContain("Hire the roles your strategy needs, in the order it needs them.");
+    // A paragraph or a list item with a percentage says where the figure comes from, in itself or in the paragraph after it.
+    const blocks = body.split(/\n\n+/);
+    blocks.forEach((block, index) => {
+      for (const item of block.split("\n").filter((line) => /\d(\.\d+)?%/.test(line))) {
+        const sourced = item.includes("Where this comes from:") || block.includes("Where this comes from:") || (blocks[index + 1] ?? "").startsWith("Where this comes from:");
+        expect(sourced, item.slice(0, 80)).toBe(true);
+      }
+    });
+    expect(body.match(/Where this comes from:/g)!.length).toBeGreaterThan(15);
+  });
+
+  it("the charter of no lead repeats it", () => {
+    for (const solution of entries) for (const role of solution.roles) expect(role.charter, `${solution.key}/${role.key}`).not.toContain("What is normal in this work");
   });
 });
 
@@ -1159,11 +1213,11 @@ describe("every skill a solution declares", () => {
     }
   });
 
-  /** The largest entry declares nineteen. The schema allows forty. */
-  it("goes to at least one role, and each entry declares between five and nineteen", () => {
+  /** The largest entry declares twenty. The schema allows forty. */
+  it("goes to at least one role, and each entry declares between five and twenty", () => {
     for (const solution of Object.values(SOLUTIONS)) {
       expect(solution.skills.length, solution.key).toBeGreaterThanOrEqual(5);
-      expect(solution.skills.length, solution.key).toBeLessThanOrEqual(19);
+      expect(solution.skills.length, solution.key).toBeLessThanOrEqual(20);
       const slugs = solution.skills.map((skill) => skill.slug);
       expect(new Set(slugs).size, `${solution.key} names a skill twice`).toBe(slugs.length);
     }

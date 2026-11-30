@@ -34,13 +34,14 @@ describe("run a YouTube channel", () => {
 
   it("gives four skills to the three roles that make or judge a video, and one to the other two", () => {
     const skillsOf = (role: string) => RUN_A_YOUTUBE_CHANNEL.skills.filter((skill) => skill.roles.includes(role)).map((skill) => skill.slug);
-    // Twelve declared: working-on-the-youtube-channel for every role, the three video skills, and
-    // researching-before-the-plan, writing-the-north-star, writing-the-first-plan,
+    // Thirteen declared: working-on-the-youtube-channel for every role, the three video skills, and
+    // what-is-normal-on-a-youtube-channel, researching-before-the-plan, writing-the-north-star, writing-the-first-plan,
     // changing-the-plan, changing-how-the-team-works, keeping-hypotheses, planning-the-schedule-of-a-goal and
     // reviewing-the-strategy
     // for the Producer, who leads.
-    expect(RUN_A_YOUTUBE_CHANNEL.skills).toHaveLength(12);
-    expect(skillsOf("producer")).toHaveLength(12);
+    expect(RUN_A_YOUTUBE_CHANNEL.skills).toHaveLength(13);
+    expect(skillsOf("producer")).toHaveLength(13);
+    expect(skillsOf("producer")[0]).toBe("what-is-normal-on-a-youtube-channel");
     expect(skillsOf("producer")).toContain("keeping-hypotheses");
     expect(skillsOf("producer")).toContain("planning-the-schedule-of-a-goal");
     expect(skillsOf("producer")).toContain("reviewing-the-strategy");
@@ -171,7 +172,6 @@ describe("run a YouTube channel", () => {
       expect(role.charter.length, role.key).toBeGreaterThan(0);
       expect(role.charter.length, role.key).toBeLessThanOrEqual(700);
     }
-    expect(RUN_A_YOUTUBE_CHANNEL.roles[0]!.charter).toContain("- Views a day = videos published a day × views per video.");
     const agentText = [...RUN_A_YOUTUBE_CHANNEL.roles.flatMap((role) => [role.job, role.charter]), ...RUN_A_YOUTUBE_CHANNEL.routines.flatMap((routine) => [routine.name, routine.instruction])];
     for (const text of agentText) expect(text).not.toMatch(/direction|mission/i);
     expect(RUN_A_YOUTUBE_CHANNEL.roles.find((role) => role.key === "producer")!.charter).toMatch(/write_plan/);

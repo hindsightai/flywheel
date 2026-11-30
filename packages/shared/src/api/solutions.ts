@@ -681,10 +681,11 @@ export const Solution = z
     suggestedRoutines: z.array(SolutionSuggestedRoutine).max(20).default([]),
     documents: z.array(SolutionDocument).max(20).default([]),
     /**
-     * The lead's first research, before the north star and the plan. A sentence or two. The first task of the lead
-     * quotes it. Null for an entry with no obvious first look.
+     * The skill that holds what is normal in this kind of work: general advice, the usual numbers and how to find the
+     * values that fit this boss. One of `skills`, given to the lead. The first task of the lead lists it first. Null
+     * for an entry that has none.
      */
-    firstLook: z.string().trim().min(1).max(600).nullable().default(null),
+    knowledge: Slug.nullable().default(null),
     startingWork: SolutionStartingWork,
     /** The measures the entry suggests for the north star. Null: it suggests none. No install sets a north star. */
     northStar: SolutionNorthStar.nullable().default(null),
@@ -744,6 +745,11 @@ export const Solution = z
     solution.routines.forEach((routine, index) => {
       if (!roleKeys.has(routine.ownerRole)) at(["routines", index, "ownerRole"], `No role called ${routine.ownerRole}`);
     });
+    if (solution.knowledge !== null) {
+      const lead = solution.roles.find((role) => role.lead);
+      const held = solution.skills.find((skill) => skill.slug === solution.knowledge);
+      if (!held || !lead || !held.roles.includes(lead.key)) at(["knowledge"], `The lead holds no skill called ${solution.knowledge}`);
+    }
     const routineKeys = new Set(solution.routines.map((routine) => routine.key));
     solution.suggestedRoutines.forEach((routine, index) => {
       if (!roleKeys.has(routine.ownerRole)) at(["suggestedRoutines", index, "ownerRole"], `No role called ${routine.ownerRole}`);
