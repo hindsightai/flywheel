@@ -185,17 +185,16 @@ export function startFieldsOf(solution: Solution, input: Pick<PickInput, "goal" 
   if (change) {
     if (!solution.northStar) throw new ValidationError("This entry sets no north star", { field: "northStar" });
     if (!solution.northStar.measures.some((measure) => measure.key === change.measureKey)) throw new ValidationError("The north star reads one of the measures this entry offers", { field: "measureKey", measureKey: change.measureKey });
-    if (change.doneValue !== null && !Number.isFinite(change.doneValue)) throw new ValidationError("Give the done value as a number", { field: "doneValue" });
   }
   const sections: string[] = [];
   const missing: SolutionAsk[] = [];
   if (goal) sections.push(`## The goal\n${sentence(goal.label)}${goal.detail ? ` ${sentence(goal.detail)}` : ""}`);
   const northStar = northStarOfStart(solution, goal, change);
   if (northStar) {
-    const { statement, measureKey, doneValue } = northStar.fields;
+    const { statement, measureKey } = northStar.fields;
     const label = solution.reports.find((report, index) => measureKeyOf(report, index) === measureKey)?.name ?? measureKey;
     const source = northStar.changed ? "The boss set it on the Start form." : "The team set it from the goal. The boss did not change it.";
-    sections.push(`## The north star\n${sentence(statement)} The measure: ${label}. The done value: ${doneValue === null ? "none" : doneValue}. ${source}`);
+    sections.push(`## The north star\n${sentence(statement)} The measure: ${label}. ${source}`);
   }
   for (const ask of asks) {
     const answer = (answers[ask.key] ?? "").trim();
@@ -808,8 +807,8 @@ export function createSolutionService(deps: SolutionServiceDeps) {
 
     // PRD 4.1: the north star comes from the goal, with the person's change. Nobody is asked for it. It reads a measure written above.
     if (started.northStar) {
-      const { statement, measureKey, doneValue } = started.northStar.fields;
-      await setNorthStarWithin(tx, companyId, businessFunctionId, { statement, body: null, measureKeys: [measureKey], doneValue }, actor);
+      const { statement, measureKey } = started.northStar.fields;
+      await setNorthStarWithin(tx, companyId, businessFunctionId, { statement, body: null, measureKeys: [measureKey] }, actor);
     }
 
     const routineIds: string[] = [];

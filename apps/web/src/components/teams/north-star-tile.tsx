@@ -3,7 +3,7 @@
 import { useTranslations } from "next-intl";
 import type { MeasureUnit, ProgressNorthStar } from "@hindsight-os/shared";
 import { Link } from "@/i18n/navigation";
-import { formatCalendarDay, formatMeasureValue } from "@/lib/format";
+import { formatMeasureValue } from "@/lib/format";
 import { Markdown } from "@/components/markdown";
 
 /** A change a day, with its sign. */
@@ -11,8 +11,7 @@ const signed = (value: number, unit: MeasureUnit): string => `${value > 0 ? "+" 
 
 /**
  * PRD 5.2: the north star of one function. It shows the statement, the fuller text, and each measure with its value
- * now and its trend. The done value, with the day the trend reaches it, is of the first measure. With no north star,
- * the tile links to the function's settings.
+ * now and its trend. With no north star, the tile links to the function's settings.
  */
 export function NorthStarTile({ northStar, measures, setHref }: { northStar: ProgressNorthStar | null; measures: ReadonlyMap<string, { name: string; unit: MeasureUnit }>; setHref: string }) {
   const t = useTranslations("outcome.northStar");
@@ -27,8 +26,6 @@ export function NorthStarTile({ northStar, measures, setHref }: { northStar: Pro
     );
   }
   const values = new Map(northStar.values?.measures.map((value) => [value.measureKey, value]));
-  const done = northStar.doneValue;
-  const doneUnit = measures.get(northStar.measureKeys[0]!)?.unit ?? "count";
   return (
     <div data-testid="north-star-tile" className="rounded-lg border border-border bg-card p-4">
       <div className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">{t("title")}</div>
@@ -51,11 +48,6 @@ export function NorthStarTile({ northStar, measures, setHref }: { northStar: Pro
           );
         })}
       </ul>
-      {done === null ? null : (
-        <p className="mt-1 text-[12px] text-muted-foreground">
-          {northStar.values?.projectedDoneOn ? t("doneAt", { value: formatMeasureValue(done, doneUnit), day: formatCalendarDay(northStar.values.projectedDoneOn) }) : t("doneAtNoDay", { value: formatMeasureValue(done, doneUnit) })}
-        </p>
-      )}
     </div>
   );
 }

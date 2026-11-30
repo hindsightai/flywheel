@@ -28,7 +28,7 @@ export async function answerSetupRequest(ctx: TestContext, companyId: string, ro
   // The north star question takes the words as the statement and its first measure.
   if (row.kind === "questions" && row.payload?.northStar === true) {
     const measureKey = (row.payload as { questions: { options: { id: string }[] }[] }).questions[0]!.options[0]!.id;
-    return ctx.services.interactions.respond(companyId, row.id, { answers: [], northStar: { statement: words, measureKey, doneValue: null } }, by);
+    return ctx.services.interactions.respond(companyId, row.id, { answers: [], northStar: { statement: words, measureKey } }, by);
   }
   if (row.kind === "questions") return ctx.services.interactions.respond(companyId, row.id, { answers: [{ questionId: "answer", optionIds: [], otherText: words }] }, by);
   return ctx.services.interactions.accept(companyId, row.id, { note: words }, by);

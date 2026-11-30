@@ -54,8 +54,8 @@ describe("the goals of an entry", () => {
     const goal = RUN_A_YOUTUBE_CHANNEL.goals[0]!;
     expect(northStarOfStart(RUN_A_YOUTUBE_CHANNEL, goal, null)).toEqual({ fields: goal.northStar, changed: false });
     const other = RUN_A_YOUTUBE_CHANNEL.northStar!.measures.find((measure) => measure.key !== goal.northStar!.measureKey)!;
-    const changed = northStarOfStart(RUN_A_YOUTUBE_CHANNEL, goal, { statement: "", measureKey: other.key, doneValue: 40 });
-    expect(changed).toEqual({ fields: { statement: goal.northStar!.statement, measureKey: other.key, doneValue: 40 }, changed: true });
+    const changed = northStarOfStart(RUN_A_YOUTUBE_CHANNEL, goal, { statement: "", measureKey: other.key });
+    expect(changed).toEqual({ fields: { statement: goal.northStar!.statement, measureKey: other.key }, changed: true });
   });
 });
 

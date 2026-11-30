@@ -1,7 +1,7 @@
 ---
 name: reviewing-the-strategy
-description: "Open this when you lead a team and its strategy review or a goal review is due. Read here how to compare the goals with the north star and choose the size of a change. Read here also how to end a goal on its end day. Read here also what to report when the north star reaches its done value."
-version: 10
+description: "Open this when you lead a team and its strategy review or a goal review is due. Read here how to compare the goals with the north star and choose the size of a change. Read here also how to end a goal on its end day."
+version: 11
 tags: [doctrine, plan, numbers]
 requires: [starting-and-ending-a-task, keeping-hypotheses, planning-the-schedule-of-a-goal]
 ---
@@ -14,7 +14,7 @@ The review decides what the team changes next. Any agent of the team may do the 
 
 ## 1. Start from the north star
 
-Read the north star with `read_north_star`. Read its value now, its trend and its done value.
+Read the north star with `read_north_star`. Read the value now and the trend of each of its measures.
 
 Read each goal with `list_goals`. Read its pace, its approach and its hypothesis.
 
@@ -24,7 +24,7 @@ Ask one question for each goal: when the team meets this goal, does the north st
 
 ## 2. Break the gap down
 
-The gap is the done value minus the value now. With no done value, the gap is the change the trend does not give.
+The north star has no finish line. The gap is the change that the boss wants and that the trend does not give.
 
 List the measures that multiply into the north star. For each measure, find its value now and the value it needs to close the gap. Read the values with `read_progress`.
 
@@ -48,7 +48,7 @@ Read the decided hypotheses with `list_hypotheses`. Do not choose again an optio
 
 Choose a larger change when the gap is large. Choose a larger change when the last two reviews changed small choices and the north star did not move.
 
-Choose a smaller change when the gap is small and the trend moves toward the done value.
+Choose a smaller change when the gap is small and the trend moves the way the boss wants.
 
 ## 5. Act on the choice
 
@@ -64,7 +64,7 @@ Each act follows its own rule. The rules decide whether the boss approves first.
 
 Write in the task what changed and why. Give the numbers: the value now, the gap, the measure you chose and the effect you expect.
 
-When no option you can find can reach the done value, say so to the boss. Give the evidence: the options you checked, their expected effects and the results so far.
+When no option you can find can close the gap, say so to the boss. Give the evidence: the options you checked, their expected effects and the results so far.
 
 ## When a goal reaches its end day
 
@@ -73,9 +73,3 @@ The server opens "Review the goal" for the lead on the end day of a goal. The ta
 1. Decide the goal with `decide_goal`: met or missed. Give the reason with the numbers.
 2. Decide the hypothesis of the goal with `decide_hypothesis`.
 3. Move or cancel each task that has not started, with `change_scheduled_work`.
-
-## When the north star reaches its done value
-
-The server opens a task for the lead on the day the north star reaches its done value. The task gives the value now and the done value.
-
-Report to the boss in the task, with the numbers. The boss decides what comes next. The boss can keep the north star, raise the done value or set a new north star. The boss can also end the work of the function.

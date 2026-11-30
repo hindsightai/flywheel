@@ -422,13 +422,13 @@ const definition: SolutionInput = {
       key: "more-visitors",
       label: "Bring more visitors from search",
       detail: "More clicks from search results to the whole site.",
-      northStar: { statement: "More people reach the site from search results each week.", measureKey: "clicks-from-search", doneValue: null },
+      northStar: { statement: "More people reach the site from search results each week.", measureKey: "clicks-from-search" },
     },
     {
       key: "new-buyers",
       label: "Reach people who do not know us yet",
       detail: "Clicks from searches that do not name the brand.",
-      northStar: { statement: "People who do not know the brand find the site through search.", measureKey: "non-brand-clicks-from-search", doneValue: null },
+      northStar: { statement: "People who do not know the brand find the site through search.", measureKey: "non-brand-clicks-from-search" },
     },
   ],
   startingWork: {

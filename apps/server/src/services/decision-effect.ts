@@ -1,19 +1,6 @@
 export type Effect = "helped" | "hurt" | "no-change";
 
 /**
- * The direction of the north star. True when a higher value is toward the outcome.
- *
- * With a done value, the direction is the done value against `start`, the value of the measure before the decision.
- * With no done value, or a done value equal to `start`, the direction is the goal's target against its start value.
- * Null when neither gives a direction. The caller then has no effect to write.
- */
-export function upOf(input: { doneValue: number | null; start: number; goal: { startValue: number; target: number } | null }): boolean | null {
-  if (input.doneValue !== null && input.doneValue !== input.start) return input.doneValue > input.start;
-  if (input.goal && input.goal.target !== input.goal.startValue) return input.goal.target > input.goal.startValue;
-  return null;
-}
-
-/**
  * The effect of a settled decision. `before` and `after` are the medians of the north star's measure over
  * `decisionWindowDays` before and after the decision. `spread` is the spread of the readings before.
  *

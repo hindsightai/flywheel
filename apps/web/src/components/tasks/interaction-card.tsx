@@ -4,7 +4,7 @@ import { useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
 import { ApprovePayload, CheckboxPayload, ConfirmationPayload, ItemVerdictsPayload, QuestionsPayload, SuggestedTasksPayload, TAKES_A_CHANGE, detailBeforeRule, heldActOf, ruleTextOf, type ActKind, type Rule, type TaskInteraction } from "@hindsight-os/shared";
-import { Badge, Button, cn, Checkbox, Input, Label, RadioGroup, RadioGroupItem, Textarea } from "@hindsight-os/ui";
+import { Badge, Button, cn, Checkbox, Label, RadioGroup, RadioGroupItem, Textarea } from "@hindsight-os/ui";
 import { Link } from "@/i18n/navigation";
 import { useAcceptInteraction, useRejectInteraction, useRequestChange, useRespondToInteraction, useSubmitVerdicts } from "@/lib/api/interactions";
 import { useCan } from "@/lib/api/me";
@@ -632,21 +632,19 @@ function SuggestedTasksForm({ interaction, companyId }: { interaction: TaskInter
 }
 
 /**
- * PRD 4.1: the setup question that sets the north star. The person writes the outcome, picks the measure from the
- * entry's list, and may give the value at which the outcome is delivered.
+ * PRD 4.1: the setup question that sets the north star. The person writes the outcome and picks the measure from the
+ * entry's list.
  */
 function NorthStarForm({ interaction, companyId }: { interaction: TaskInteraction; companyId: string }) {
   const t = useTranslations("interactions.northStar");
   const respond = useRespondToInteraction(companyId);
   const [statement, setStatement] = useState("");
   const [measureKey, setMeasureKey] = useState("");
-  const [done, setDone] = useState("");
   const parsed = QuestionsPayload.safeParse(interaction.payload);
   if (!parsed.success) return <Shell title={interaction.title}>{null}</Shell>;
   const question = parsed.data.questions[0]!;
-  const doneValue = done.trim() === "" ? null : Number(done);
-  const ready = statement.trim() !== "" && measureKey !== "" && (doneValue === null || Number.isFinite(doneValue));
-  const submit = () => respond.mutate({ interactionId: interaction.id, body: { answers: [], northStar: { statement: statement.trim(), measureKey, doneValue } } });
+  const ready = statement.trim() !== "" && measureKey !== "";
+  const submit = () => respond.mutate({ interactionId: interaction.id, body: { answers: [], northStar: { statement: statement.trim(), measureKey } } });
 
   return (
     <Shell title={interaction.title}>
@@ -669,11 +667,6 @@ function NorthStarForm({ interaction, companyId }: { interaction: TaskInteractio
           ))}
         </RadioGroup>
       </fieldset>
-      <div className="flex flex-col gap-1.5">
-        <Label htmlFor={`${interaction.id}-done`}>{t("doneValue")}</Label>
-        <Input id={`${interaction.id}-done`} type="number" inputMode="decimal" value={done} onChange={(event) => setDone(event.target.value)} />
-        <p className="text-[12px] leading-[17px] text-muted-foreground">{t("doneValueHint")}</p>
-      </div>
       <Actions>
         <Button size="sm" disabled={!ready || respond.isPending} onClick={submit}>
           {t("submit")}
@@ -719,12 +712,11 @@ function ResolvedCard({ interaction, companyId, slug }: { interaction: TaskInter
     const value = [...chosen, ...(free ? [free] : [])].join(", ");
     if (value) lines.push({ prompt, value });
   }
-  // The north star answer: the statement, the measure and the done value.
+  // The north star answer: the statement and the measure.
   const northStar = asRecords([result.northStar])[0];
   if (northStar) {
     if (typeof northStar.statement === "string") lines.push({ prompt: t("northStar.statement"), value: northStar.statement });
     if (typeof northStar.measureKey === "string") lines.push({ prompt: t("northStar.measure"), value: name(northStar.measureKey) });
-    lines.push({ prompt: t("northStar.doneValue"), value: typeof northStar.doneValue === "number" ? String(northStar.doneValue) : t("northStar.noDoneValue") });
   }
   for (const verdict of asRecords(result.verdicts)) {
     const kind = typeof verdict.verdict === "string" ? verdict.verdict : "";

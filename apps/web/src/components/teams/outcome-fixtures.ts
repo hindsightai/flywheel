@@ -19,12 +19,11 @@ export const aNorthStar = (overrides: Partial<ProgressNorthStar> = {}): Progress
   statement: "The channel pays for itself.",
   body: null,
   measureKeys: ["video-views"],
-  doneValue: 100_000,
   status: "active",
   confirmedByUserId: ids.operator,
   createdAt: "2026-10-01T09:00:00.000Z",
   updatedAt: "2026-10-01T09:00:00.000Z",
-  values: { day: "2026-10-20", measures: [{ measureKey: "video-views", current: 9_000, trend: 120 }], projectedDoneOn: "2028-11-01" },
+  values: { day: "2026-10-20", measures: [{ measureKey: "video-views", current: 9_000, trend: 120 }] },
   ...overrides,
 });
 

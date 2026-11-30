@@ -363,7 +363,7 @@ export const CATALOG: readonly ToolDescriptor[] = Object.freeze([
     name: "read_north_star",
     title: "Read the north star",
     description:
-      "Read the north star of your business function. It is what the boss wants from the team. It has the statement in one line, the body with the fuller text, and measureKeys: the measures that show whether the team gets closer, in order. It has the done value of the first measure, or null. The answer gives values.measures: for each measure, current is its value today from settled readings, and trend is the change of the value per day. It gives projectedDoneOn: the day the first measure reaches the done value at its trend. A null north star means the function has none yet.",
+      "Read the north star of your business function. It is what the boss wants from the team. It has the statement in one line, the body with the fuller text, and measureKeys: the measures that show whether the team gets closer, in order. The answer gives values.measures: for each measure, current is its value today from settled readings, and trend is the change of the value per day. A null north star means the function has none yet.",
     input: { businessFunctionId: Id },
     claims: [],
     sideEffect: "read",
@@ -374,13 +374,12 @@ export const CATALOG: readonly ToolDescriptor[] = Object.freeze([
     name: "propose_north_star_change",
     title: "Change the north star",
     description:
-      "Propose the north star of your business function: the full picture of what the boss wants from the team. Any agent of the function's team may do this. Give businessFunctionId. Give the statement: the north star in one line. Give the body: the fuller text in a few lines, or null. Give measureKeys: 1 to 5 measures the function declares, the numbers that show whether the team gets closer. The pace and the trend of the team read the first one. A measure the function does not declare is refused: declare it first with declare_measure. Give the doneValue of the first measure or null, and the reason in 3 sentences at most. The rules decide whether the boss approves first. When the boss must approve, the answer says so, and the north star of today stays until the boss approves. The boss approves it or sends it back with a note. You are woken when the boss decides. After a note, change what the note says and call this tool again. A function with no north star takes no plan: write_plan is refused until the boss confirms one." + personReads("the statement, the body and the reason"),
+      "Propose the north star of your business function: the full picture of what the boss wants from the team. Any agent of the function's team may do this. Give businessFunctionId. Give the statement: the north star in one line. Give the body: the fuller text in a few lines, or null. Give measureKeys: 1 to 5 measures the function declares, the numbers that show whether the team gets closer. The pace and the trend of the team read the first one. A measure the function does not declare is refused: declare it first with declare_measure. Give the reason in 3 sentences at most. The rules decide whether the boss approves first. When the boss must approve, the answer says so, and the north star of today stays until the boss approves. The boss approves it or sends it back with a note. You are woken when the boss decides. After a note, change what the note says and call this tool again. A function with no north star takes no plan: write_plan is refused until the boss confirms one." + personReads("the statement, the body and the reason"),
     input: {
       businessFunctionId: Id,
       statement: z.string().min(1).max(500),
       body: z.string().max(NORTH_STAR_BODY_MAX).nullable().optional(),
       measureKeys: z.array(Slug).min(1).max(NORTH_STAR_MEASURES_MAX),
-      doneValue: z.number().nullable().optional(),
       reason: z.string().min(1).max(1000),
     },
     claims: [],

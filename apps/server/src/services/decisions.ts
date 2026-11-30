@@ -1,11 +1,11 @@
 import { and, eq, inArray, isNotNull, or } from "drizzle-orm";
 import { agents, documentRevisions, documents, experiments, goals, hypotheses, measures, routineRevisions, routines, skills, skillVersions, teamTests, type Database } from "@hindsight-os/db";
-import { DECISION_TITLE_MAX, pacingOf, PLAN_DOCUMENT, type DecisionList, type DecisionRow } from "@hindsight-os/shared";
+import { betterOf, DECISION_TITLE_MAX, findSolution, pacingOf, PLAN_DOCUMENT, type DecisionList, type DecisionRow } from "@hindsight-os/shared";
 import { NotFoundError } from "../errors";
 import { findFunction } from "../repos/business-functions";
 import { findCompanyById } from "../repos/companies";
 import { dayIn } from "./business-functions";
-import { effectOf, upOf } from "./decision-effect";
+import { effectOf } from "./decision-effect";
 import { isSettled, measureValues, seriesOf } from "./measure-value";
 import { activeNorthStarOf } from "./north-stars";
 import { median } from "./progress";
@@ -28,7 +28,7 @@ export function medianOver(series: ReadonlyArray<{ day: string; value: number }>
   return values.length > 0 ? { median: median(values), spread: spreadOf(values) } : { median: null, spread: null };
 }
 
-/** One decision before the comparison: what it is, when, and the goal that gives a direction when there is one. */
+/** One decision before the comparison: what it is, when, and the measure it names. */
 interface Decided {
   kind: DecisionRow["kind"];
   subjectId: string;
@@ -36,7 +36,6 @@ interface Decided {
   decidedOn: string;
   decision: string;
   measureKey: string | null;
-  goal: { startValue: number; target: number } | null;
 }
 
 /** The reason links of a change row, as the change tables store them. */
@@ -63,16 +62,16 @@ export function createDecisionService(deps: DecisionServiceDeps) {
     const dayOf = (at: Date): string => dayIn(zone, at);
     const found: Decided[] = [];
     const ended = await db.select().from(goals).where(and(eq(goals.companyId, companyId), eq(goals.businessFunctionId, fn.id), inArray(goals.status, ["met", "missed", "dropped"])));
-    for (const goal of ended) found.push({ kind: "goal", subjectId: goal.id, title: `${goal.measureKey} to ${goal.target} by ${goal.endOn}`, decidedOn: dayOf(goal.updatedAt), decision: `${goal.status}. ${goal.decision ?? ""}`.trim(), measureKey: goal.measureKey, goal: { startValue: goal.startValue, target: goal.target } });
+    for (const goal of ended) found.push({ kind: "goal", subjectId: goal.id, title: `${goal.measureKey} to ${goal.target} by ${goal.endOn}`, decidedOn: dayOf(goal.updatedAt), decision: `${goal.status}. ${goal.decision ?? ""}`.trim(), measureKey: goal.measureKey });
 
     const tests = await db.select({ row: experiments, measureKey: measures.key }).from(experiments).innerJoin(measures, eq(measures.id, experiments.measureId)).where(and(eq(experiments.companyId, companyId), eq(experiments.businessFunctionId, fn.id), inArray(experiments.status, ["kept", "dropped"])));
-    for (const { row, measureKey } of tests) found.push({ kind: "test", subjectId: row.id, title: row.question, decidedOn: dayOf(row.updatedAt), decision: `${row.status}${row.keptValue ? ` ${row.keptValue}` : ""}. ${row.result ?? ""}`.trim(), measureKey, goal: null });
+    for (const { row, measureKey } of tests) found.push({ kind: "test", subjectId: row.id, title: row.question, decidedOn: dayOf(row.updatedAt), decision: `${row.status}${row.keptValue ? ` ${row.keptValue}` : ""}. ${row.result ?? ""}`.trim(), measureKey });
 
     const teamDecided = await db.select().from(teamTests).where(and(eq(teamTests.companyId, companyId), eq(teamTests.businessFunctionId, fn.id), eq(teamTests.status, "decided")));
-    for (const row of teamDecided) found.push({ kind: "team-test", subjectId: row.id, title: row.change, decidedOn: dayOf(row.decidedAt ?? row.createdAt), decision: `${row.decision ?? ""}. ${row.reason ?? ""}`.trim(), measureKey: row.measureKey, goal: null });
+    for (const row of teamDecided) found.push({ kind: "team-test", subjectId: row.id, title: row.change, decidedOn: dayOf(row.decidedAt ?? row.createdAt), decision: `${row.decision ?? ""}. ${row.reason ?? ""}`.trim(), measureKey: row.measureKey });
 
     const decidedHypotheses = await db.select().from(hypotheses).where(and(eq(hypotheses.companyId, companyId), eq(hypotheses.businessFunctionId, fn.id), isNotNull(hypotheses.decidedOn)));
-    for (const row of decidedHypotheses) found.push({ kind: "hypothesis", subjectId: row.id, title: row.title, decidedOn: row.decidedOn!, decision: `${row.status}. ${row.decision ?? ""}`.trim(), measureKey: row.measureKey, goal: null });
+    for (const row of decidedHypotheses) found.push({ kind: "hypothesis", subjectId: row.id, title: row.title, decidedOn: row.decidedOn!, decision: `${row.status}. ${row.decision ?? ""}`.trim(), measureKey: row.measureKey });
 
     // The changes that name a reason. The measure is the one of the hypothesis or goal the change names.
     const changes: Array<{ id: string; title: string; at: Date; summary: string } & Linked> = [];
@@ -98,7 +97,7 @@ export function createDecisionService(deps: DecisionServiceDeps) {
     for (const row of changes) {
       const goal = row.reasonGoalId ? goalOf.get(row.reasonGoalId) : undefined;
       const measureKey = goal?.measureKey ?? (row.reasonHypothesisId ? hypothesisMeasure.get(row.reasonHypothesisId) : undefined) ?? null;
-      found.push({ kind: "change", subjectId: row.id, title: row.title, decidedOn: dayOf(row.at), decision: row.summary, measureKey, goal: goal ? { startValue: goal.startValue, target: goal.target } : null });
+      found.push({ kind: "change", subjectId: row.id, title: row.title, decidedOn: dayOf(row.at), decision: row.summary, measureKey });
     }
     return found;
   }
@@ -113,6 +112,8 @@ export function createDecisionService(deps: DecisionServiceDeps) {
       const decided = (await decidedOf(companyId, fn, zone)).sort((a, b) => (a.decidedOn === b.decidedOn ? a.subjectId.localeCompare(b.subjectId) : b.decidedOn.localeCompare(a.decidedOn)));
 
       const northStar = await activeNorthStarOf(db, companyId, fn.id);
+      // The direction of the north star is the direction in which its first measure gets better.
+      const up = northStar !== null && betterOf(findSolution(fn.solutionKey), northStar.measureKey) === "higher";
       const values = northStar ? await measureValues(db, companyId, fn.id, northStar.measureKey) : null;
       const settleDays = values?.combine.settleDays ?? 0;
       // One value for each day, read at the end of the day in the function's timezone, from the first day any row compares.
@@ -127,12 +128,7 @@ export function createDecisionService(deps: DecisionServiceDeps) {
         const inAfter = (values?.readings ?? []).filter((reading) => dayOf(reading.readAt) > row.decidedOn && dayOf(reading.readAt) <= lastAfter);
         const settled = now.getTime() >= endOfDay(lastAfter, zone) + settleDays * DAY_MS && inAfter.every((reading) => isSettled(reading, settleDays, now));
         let effect: DecisionRow["effect"] = null;
-        if (settled && northStar && before.median !== null && after.median !== null) {
-          // A4: with no direction from the done value or the goal, the server claims no effect.
-          // A goal gives a direction only for the measure of the north star.
-          const up = upOf({ doneValue: northStar.doneValue, start: before.median, goal: row.measureKey === northStar.measureKey ? row.goal : null });
-          if (up !== null) effect = effectOf({ before: before.median, after: after.median, spread: before.spread ?? 0, up });
-        }
+        if (settled && northStar && before.median !== null && after.median !== null) effect = effectOf({ before: before.median, after: after.median, spread: before.spread ?? 0, up });
         return { kind: row.kind, subjectId: row.subjectId, title: row.title.slice(0, DECISION_TITLE_MAX), decidedOn: row.decidedOn, decision: row.decision, measureKey: row.measureKey, before: northStar ? before.median : null, after: northStar ? after.median : null, settled, effect };
       });
       return { window, items };

@@ -45,8 +45,6 @@ export async function outcomeOfRun(
         const measure = declared.find((row) => row.key === value.measureKey);
         return { key: value.measureKey, name: measure?.name ?? null, definition: measure ? `${measure.unit}${measure.fromName ? `, read from ${measure.fromName}` : ""}` : null, current: value.current, trend: value.trend };
       }),
-      doneValue: northStar.doneValue,
-      projectedDoneOn: values.projectedDoneOn,
     },
     planAheadDays: settings.planAheadDays,
     maxChars: settings.outcomePromptChars,

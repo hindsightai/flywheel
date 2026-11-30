@@ -474,7 +474,6 @@ const definition: SolutionInput = {
       northStar: {
         statement: "The channel passes the YouTube Partner Program bar, then grows to 100,000 views a day.",
         measureKey: "video-views",
-        doneValue: 100000,
       },
       omits: ["what-you-sell"],
     },
@@ -482,7 +481,7 @@ const definition: SolutionInput = {
       key: "sell",
       label: "Build an audience for my business",
       detail: "Videos for the people who buy what your business sells. The team picks how to measure it.",
-      northStar: { statement: "The people who buy what the business sells find the channel and keep watching it.", measureKey: "video-views", doneValue: null },
+      northStar: { statement: "The people who buy what the business sells find the channel and keep watching it.", measureKey: "video-views" },
       shows: ["what-you-sell"],
       defaults: {
         "what-the-channel-is-about": "The Researcher picks subjects that the buyers of the offer search for.",
@@ -493,7 +492,7 @@ const definition: SolutionInput = {
       key: "topic",
       label: "Make interesting content about a topic I like",
       detail: "Videos that keep viewers watching and bring them back.",
-      northStar: { statement: "Viewers who care about the topic watch most of each video and come back for the next one.", measureKey: "watch-time", doneValue: 50 },
+      northStar: { statement: "Viewers who care about the topic watch most of each video and come back for the next one.", measureKey: "watch-time" },
       shows: ["what-the-channel-is-about"],
       omits: ["what-you-sell"],
       defaults: {

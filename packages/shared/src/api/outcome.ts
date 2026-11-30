@@ -34,8 +34,6 @@ export const NorthStar = z
     /** The fuller text, in markdown. Null for a north star that has only its one line. */
     body: z.string().nullable(),
     measureKeys: z.array(Slug).min(1),
-    /** The value at which the outcome is delivered. Null for a north star with no end. */
-    doneValue: z.number().nullable(),
     status: NorthStarStatus,
     /**
      * The person who confirmed it: who set it, approved it, or picked its goal on the Start form. Null when no rule
@@ -65,8 +63,6 @@ export const NorthStarValues = z
   .object({
     day: CalendarDate,
     measures: z.array(NorthStarMeasureValues).min(1),
-    /** The day the first measure reaches the done value at its trend. Null with no done value, or a trend that does not move toward it. */
-    projectedDoneOn: CalendarDate.nullable(),
   })
   .meta({ id: "NorthStarValues" });
 export type NorthStarValues = z.infer<typeof NorthStarValues>;
@@ -77,7 +73,6 @@ export const NorthStarSet = z
     statement: NorthStarStatement,
     body: NorthStarBody.nullable().default(null),
     measureKeys: NorthStarMeasureKeys,
-    doneValue: Amount.nullable().default(null),
   })
   .meta({ id: "NorthStarSet" });
 export type NorthStarSet = z.infer<typeof NorthStarSet>;
@@ -90,7 +85,6 @@ export const NorthStarChange = z
     statement: NorthStarStatement,
     body: NorthStarBody.nullable().default(null),
     measureKeys: NorthStarMeasureKeys,
-    doneValue: Amount.nullable().default(null),
     reason: Reason,
   })
   .meta({ id: "NorthStarChange" });

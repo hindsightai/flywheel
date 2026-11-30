@@ -59,8 +59,8 @@ test.describe.serial("the Start form of a catalog entry", () => {
 
     const functions = await json<{ items: { id: string; solutionKey: string | null }[] }>(request.get(`${apiUrl}/api/v1/companies/${companyId}/business-functions`));
     const fn = functions.items.find((item) => item.solutionKey === "run-a-youtube-channel")!;
-    const progress = await json<{ northStar: { statement: string; measureKey: string; doneValue: number | null } | null }>(request.get(`${apiUrl}/api/v1/companies/${companyId}/business-functions/${fn.id}/progress`));
-    expect(progress.northStar).toMatchObject({ measureKey: "watch-time", doneValue: 50 });
+    const progress = await json<{ northStar: { statement: string; measureKeys: string[] } | null }>(request.get(`${apiUrl}/api/v1/companies/${companyId}/business-functions/${fn.id}/progress`));
+    expect(progress.northStar).toMatchObject({ measureKeys: ["watch-time"] });
 
     // One thing waits on the person: the account. No question and no north star is a task.
     const queue = await json<{ groups: { businessFunctionId: string; questions: { title: string }[] }[] }>(request.get(`${apiUrl}/api/v1/companies/${companyId}/waiting`));

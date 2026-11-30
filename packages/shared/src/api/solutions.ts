@@ -756,12 +756,11 @@ export const SolutionNorthStar = z
   .meta({ id: "SolutionNorthStar" });
 export type SolutionNorthStar = z.infer<typeof SolutionNorthStar>;
 
-/** A north star as an entry writes it: the outcome in one sentence, the measure, and the done value or null. */
+/** A north star as an entry writes it: the outcome in one sentence, and the measure. */
 export const SolutionNorthStarDefault = z
   .object({
     statement: z.string().trim().min(1).max(500),
     measureKey: Slug,
-    doneValue: z.number().nullable().default(null),
   })
   .meta({ id: "SolutionNorthStarDefault" });
 export type SolutionNorthStarDefault = z.infer<typeof SolutionNorthStarDefault>;
@@ -1080,7 +1079,7 @@ export const SolutionInstantiate = z
     answers: z.record(Slug, z.string().trim().max(2000)).default({}),
     /** The north star the person changed on the form. Null takes the goal's north star. */
     northStar: z
-      .object({ statement: z.string().trim().max(500).default(""), measureKey: Slug, doneValue: z.number().nullable().default(null) })
+      .object({ statement: z.string().trim().max(500).default(""), measureKey: Slug })
       .nullable()
       .default(null),
     /** The browser's timezone, such as Europe/London. Null takes the timezone of the person who installs. */
@@ -1223,8 +1222,8 @@ export function northStarOfStart(
   const base = goal?.northStar ?? null;
   if (!solution.northStar || !base) return null;
   if (!change) return { fields: base, changed: false };
-  const fields = { statement: change.statement.trim() || base.statement, measureKey: change.measureKey, doneValue: change.doneValue };
-  const changed = fields.statement !== base.statement || fields.measureKey !== base.measureKey || fields.doneValue !== base.doneValue;
+  const fields = { statement: change.statement.trim() || base.statement, measureKey: change.measureKey };
+  const changed = fields.statement !== base.statement || fields.measureKey !== base.measureKey;
   return { fields, changed };
 }
 

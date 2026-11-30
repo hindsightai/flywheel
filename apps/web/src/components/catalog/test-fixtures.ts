@@ -60,8 +60,8 @@ export const videoSolution = (overrides: Partial<Solution> = {}): Solution =>
     firstOutputWithin: "",
     deliveries: [],
     goals: [
-      { key: "grow", label: "Grow the channel", detail: "More views each day.", northStar: { statement: "The channel gets more views each day.", measureKey: "video-views", doneValue: 1000 }, shows: [], omits: ["what-you-sell"], defaults: {} },
-      { key: "sell", label: "Sell what I make", detail: "Videos that point to the offer.", northStar: { statement: "Viewers go on to the offer.", measureKey: "engaged-views", doneValue: null }, shows: ["what-you-sell"], omits: [], defaults: { "which-format": "long" } },
+      { key: "grow", label: "Grow the channel", detail: "More views each day.", northStar: { statement: "The channel gets more views each day.", measureKey: "video-views" }, shows: [], omits: ["what-you-sell"], defaults: {} },
+      { key: "sell", label: "Sell what I make", detail: "Videos that point to the offer.", northStar: { statement: "Viewers go on to the offer.", measureKey: "engaged-views" }, shows: ["what-you-sell"], omits: [], defaults: { "which-format": "long" } },
     ],
     northStar: {
       measures: [

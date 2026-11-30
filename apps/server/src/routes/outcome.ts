@@ -47,7 +47,7 @@ const r = {
     method: "get",
     path: "/api/v1/agents/me/north-star",
     tags: ["Agent (plan)"],
-    summary: "read_north_star: the north star of a function, with the value and the trend of each measure from settled readings, and projectedDoneOn",
+    summary: "read_north_star: the north star of a function, with the value and the trend of each measure from settled readings",
     request: { query: FunctionQuery },
     responses: {
       200: json("The north star and its values. Both are null for a function with no north star", NorthStarRead),

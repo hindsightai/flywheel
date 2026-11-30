@@ -190,8 +190,6 @@ export const kinds: Record<string, PromptInput> = {
           { key: "clicks", name: "Clicks from search", definition: "a count, read in Search Console", current: 415, trend: 3 },
           { key: "sign-ups", name: "Sign-ups from search", definition: "a count, read in the product", current: null, trend: null },
         ],
-        doneValue: 550,
-        projectedDoneOn: "2027-02-08",
       },
       goals: [{ id: "goal-1", measureKey: "clicks", startValue: 415, target: 480, endOn: "2026-12-20", approach: "Comparison pages.", hypothesis: "Comparison pages win clicks", pace: null, warnings: [] }],
       planAheadDays: 14,
@@ -201,7 +199,7 @@ export const kinds: Record<string, PromptInput> = {
       maxChars: 4000,
     },
   }),
-  "member-with-outcome": with_({ outcome: { byLead: false, northStar: { statement: "More readers from search.", body: null, measures: [{ key: "clicks", name: null, definition: null, current: null, trend: null }], doneValue: null, projectedDoneOn: null }, goals: [], planAheadDays: 14, schedule: [], resultChecks: [], hypotheses: [], maxChars: 4000 } }),
+  "member-with-outcome": with_({ outcome: { byLead: false, northStar: { statement: "More readers from search.", body: null, measures: [{ key: "clicks", name: null, definition: null, current: null, trend: null }] }, goals: [], planAheadDays: 14, schedule: [], resultChecks: [], hypotheses: [], maxChars: 4000 } }),
   tools: with_({
     connections: [{ connectionId: "conn-1", name: "Composio", through: "composio", tools: [{ identity: "github", name: "GitHub", kinds: ["code"] }] }],
   }),

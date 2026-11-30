@@ -977,7 +977,7 @@ describe("the north star and the goals in the run prompt", () => {
     functionId = (await createBusinessFunctionWithNoGuardrails(ctx, companyId, { teamId, name: "Site", slug: "site" })).id;
     await ctx.db.update(businessFunctions).set({ leadAgentId: leadId, status: "running" }).where(eq(businessFunctions.id, functionId));
     await ctx.services.facts.define(companyId, functionId, MeasureDefine.parse({ key: "readers", name: "Readers", source: "agent", from: "An agent of the team" }));
-    await ctx.services.northStars.set(companyId, functionId, { statement: "More people read the site each day.", body: null, measureKeys: ["readers"], doneValue: 1000 }, { kind: "user", id: ctx.operator.id });
+    await ctx.services.northStars.set(companyId, functionId, { statement: "More people read the site each day.", body: null, measureKeys: ["readers"] }, { kind: "user", id: ctx.operator.id });
     hypothesisId = newId();
     await ctx.db.insert(hypotheses).values({ id: hypothesisId, companyId, teamId, businessFunctionId: functionId, slug: "long-pages", title: "Long pages keep readers", statement: "Long pages keep readers.", measureKey: "readers", expected: {}, scope: "piece", status: "testing" });
     goalId = newId();
@@ -1000,7 +1000,7 @@ describe("the north star and the goals in the run prompt", () => {
     const section = sectionNamed(prompt, heading);
     expect(section).toContain('North star: "More people read the site each day."');
     expect(section).toContain("- Measure: readers (Readers: count, read from An agent of the team)");
-    expect(section).toContain("Done value: 1000");
+    expect(section).not.toContain("Done value");
     expect(section).toContain(`Goal ${goalId}: readers from 100 to 200`);
     expect(section).toContain("Status: no-data");
     expect(section).toContain('Hypothesis: "Long pages keep readers"');
@@ -1013,7 +1013,7 @@ describe("the north star and the goals in the run prompt", () => {
     await ctx.db.update(tasks).set({ goalId }).where(eq(tasks.id, t.id));
     const prompt = await promptOf(agentId, t.id);
     const section = sectionNamed(prompt, heading);
-    expect(section).toContain("North star: More people read the site each day. (readers: no settled reading yet, done at 1000).");
+    expect(section).toContain("North star: More people read the site each day. (readers: no settled reading yet).");
     expect(section).toContain(`Your task serves goal ${goalId}: readers from 100 to 200`);
     expect(section).not.toContain("Write a long page");
   });

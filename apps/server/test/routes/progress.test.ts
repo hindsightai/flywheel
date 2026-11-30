@@ -307,7 +307,7 @@ describe("GET .../progress, the outcome of the function", () => {
   it("gives the north star with its values, each open goal with its pace and hypothesis, the hypotheses, and the next start", async () => {
     const views = await measureOf("count");
     await read(views.id, 500, new Date(Date.now() - 3 * DAY_MS).toISOString());
-    expect((await ctx.request("PUT", `/api/v1/companies/${companyId}/business-functions/${functionId}/north-star`, { statement: "The channel earns a living.", measureKeys: [views.key], doneValue: 100_000 })).status).toBe(200);
+    expect((await ctx.request("PUT", `/api/v1/companies/${companyId}/business-functions/${functionId}/north-star`, { statement: "The channel earns a living.", measureKeys: [views.key] })).status).toBe(200);
     const [fn] = await ctx.db.select().from(businessFunctions).where(eq(businessFunctions.id, functionId));
     const lead = fn!.leadAgentId!;
     const run = await startRun(ctx, companyId, lead, null);
@@ -320,7 +320,7 @@ describe("GET .../progress, the outcome of the function", () => {
     await ctx.db.transaction((tx) => ctx.services.tasks.createWithin(tx, companyId, { title: "Make a video", description: "", status: "scheduled", priority: 0, assignee: { kind: "agent", id: lead }, projectId: null, parentTaskId: null, dueDate: null, businessFunctionId: functionId }, null, { silentAssign: true, startsAt }));
 
     const { body } = await progress();
-    expect(body.northStar).toMatchObject({ statement: "The channel earns a living.", measureKeys: [views.key], doneValue: 100_000 });
+    expect(body.northStar).toMatchObject({ statement: "The channel earns a living.", measureKeys: [views.key] });
     expect(body.northStar!.values).toMatchObject({ measures: [{ measureKey: views.key, current: expect.any(Number) }] });
     expect(body.goals).toHaveLength(2);
     const proposed = body.goals.find((goal) => goal.status === "proposed")!;

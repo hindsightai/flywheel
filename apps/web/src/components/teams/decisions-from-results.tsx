@@ -36,7 +36,7 @@ export function DecisionsList({ list, northStarName, unit }: { list: DecisionLis
                     {row.title}
                   </span>
                   <span data-testid="decision-effect" className={cn("text-[12px] font-medium", row.settled && row.effect ? EFFECT_TONE[row.effect] : "text-muted-foreground")}>
-                    {!row.settled ? t("notSettled") : row.effect ? t(`effect.${row.effect}`) : !northStarName ? null : row.before !== null && row.after !== null ? t("noDirection") : t("tooFewReadings")}
+                    {!row.settled ? t("notSettled") : row.effect ? t(`effect.${row.effect}`) : !northStarName ? null : t("tooFewReadings")}
                   </span>
                 </div>
                 <p className="text-[12px] text-foreground">{row.decision}</p>

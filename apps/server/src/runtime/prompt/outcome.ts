@@ -21,8 +21,7 @@ function outcomeLines(o: OutcomeOfRun): string[] {
   const lines = ["", "## The north star and the goals"];
   const body = ns.body && hasText(ns.body) ? ["", safeBody(ns.body, { keepTitle: true })] : [];
   if (!o.byLead) {
-    const done = ns.doneValue === null ? "" : `, done at ${shown(ns.doneValue)}`;
-    lines.push(`North star: ${oneLine(ns.statement)} (${ns.measures.map((measure) => `${measure.key}: ${currentWords(measure.current)}`).join("; ")}${done}).`, ...body);
+    lines.push(`North star: ${oneLine(ns.statement)} (${ns.measures.map((measure) => `${measure.key}: ${currentWords(measure.current)}`).join("; ")}).`, ...body);
     const goal = o.goals[0];
     if (goal) lines.push(...(body.length > 0 ? [""] : []), `Your task serves goal ${goal.id}: ${goal.measureKey} from ${shown(goal.startValue)} to ${shown(goal.target)} by ${goal.endOn}. Approach: ${JSON.stringify(goal.approach)}`);
     return lines;
@@ -33,8 +32,6 @@ function outcomeLines(o: OutcomeOfRun): string[] {
     const definition = measure.name ? ` (${measure.name}${measure.definition ? `: ${measure.definition}` : ""})` : "";
     lines.push(`- Measure: ${measure.key}${definition}. Current: ${currentWords(measure.current)}. Trend: ${measure.trend === null ? "not known" : `${shown(measure.trend)} a day`}.`);
   }
-  if (ns.doneValue === null) lines.push("- No done value is set.");
-  else lines.push(`- Done value: ${shown(ns.doneValue)}, ${ns.projectedDoneOn ? `projected done on ${ns.projectedDoneOn}` : "with no projected day: the trend does not move toward it"}.`);
   // Each list is cut when the section passes `maxChars`. The cut list ends with the count of items it does not show.
   let room = o.maxChars - lines.reduce((sum, line) => sum + line.length + 1, 0);
   const push = (line: string) => {

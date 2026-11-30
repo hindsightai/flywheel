@@ -36,10 +36,10 @@ describe("DecisionsList (PRD 4.11, Task L2)", () => {
     expect(screen.getByTestId("decision-row")).toHaveTextContent("Team test");
   });
 
-  it("says too few readings when a settled row has no median before or after, and no direction only when both exist", () => {
+  it("says too few readings when a settled row has no median before or after", () => {
     renderWithProviders(
       <DecisionsList
-        list={list([row({ effect: null, before: null }), row({ subjectId: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e8d03", effect: null, after: null }), row({ subjectId: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e8d04", effect: null })])}
+        list={list([row({ effect: null, before: null }), row({ subjectId: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e8d03", effect: null, after: null })])}
         northStarName="Video views"
         unit="count"
       />,
@@ -48,7 +48,6 @@ describe("DecisionsList (PRD 4.11, Task L2)", () => {
     const effects = screen.getAllByTestId("decision-effect");
     expect(effects[0]).toHaveTextContent("Too few readings to compare.");
     expect(effects[1]).toHaveTextContent("Too few readings to compare.");
-    expect(effects[2]).toHaveTextContent("No effect: the north star gives no direction");
   });
 
   it("gives the two counts: decisions, and decisions followed by a gain", () => {

@@ -15,6 +15,7 @@ const team = { name: "Outcome team", slug: `outcome-${stamp}` };
 const fnName = "Outcome work";
 const GOAL_RULE = "Ask me before the lead sets or changes a goal.";
 const STATEMENT = "More people read the site each week.";
+const BODY = "For people who compare tools before they buy.";
 const HYPOTHESIS = { title: "Longer pages keep readers", slug: "longer-pages" };
 
 /**
@@ -80,6 +81,7 @@ test.describe.serial("a team owns an outcome: north star, goals, schedule and de
     functionId = (await json<{ id: string }>(request.post(`${apiUrl}/api/v1/companies/${companyId}/business-functions`, { data: { teamId: made.id, name: fnName, slug: `outcome-work-${stamp}` } }))).id;
     await json(request.patch(`${apiUrl}/api/v1/companies/${companyId}/business-functions/${functionId}`, { data: { status: "running" } }));
     await json(request.post(`${apiUrl}/api/v1/companies/${companyId}/business-functions/${functionId}/measures`, { data: { key: "readers", name: "Readers", source: "agent", from: "An agent of the team" } }));
+    await json(request.post(`${apiUrl}/api/v1/companies/${companyId}/business-functions/${functionId}/measures`, { data: { key: "sign-ups", name: "Sign-ups", source: "agent", from: "An agent of the team" } }));
     // The first call wakes the lead and waits for its run.
     await asLead();
   });
@@ -98,14 +100,18 @@ test.describe.serial("a team owns an outcome: north star, goals, schedule and de
     await expect(northStar.getByText("The function has no north star.")).toBeVisible();
     await northStar.getByRole("button", { name: "Set", exact: true }).click();
     await northStar.getByRole("textbox", { name: "Statement" }).fill(STATEMENT);
-    await northStar.getByRole("combobox", { name: "Measure" }).click();
+    await northStar.getByRole("textbox", { name: "The full picture" }).fill(BODY);
+    await northStar.getByRole("combobox", { name: "Main measure" }).click();
     await page.getByRole("option", { name: "Readers" }).click();
-    await northStar.getByRole("spinbutton", { name: "Done value (optional)" }).fill("500");
+    await northStar.getByRole("checkbox", { name: "Sign-ups" }).click();
     await northStar.getByRole("button", { name: "Save" }).click();
     await expect(northStar.getByText(STATEMENT)).toBeVisible();
-    await expect(northStar.getByText("Readers · Done at 500")).toBeVisible();
-    const north = await json<{ northStar: { statement: string; measureKey: string; doneValue: number } | null }>(request_.get(`${apiUrl}/api/v1/agents/me/north-star?businessFunctionId=${functionId}`, { headers: await asLead() }));
-    expect(north.northStar).toMatchObject({ statement: STATEMENT, measureKey: "readers", doneValue: 500 });
+    await expect(northStar.getByText(BODY)).toBeVisible();
+    await expect(northStar.getByText("Readers · Sign-ups")).toBeVisible();
+    const north = await json<{ northStar: { statement: string; body: string | null; measureKeys: string[]; confirmedByUserId: string | null } | null }>(request_.get(`${apiUrl}/api/v1/agents/me/north-star?businessFunctionId=${functionId}`, { headers: await asLead() }));
+    expect(north.northStar).toMatchObject({ statement: STATEMENT, body: BODY, measureKeys: ["readers", "sign-ups"] });
+    // The person who saved the form is who confirmed the north star.
+    expect(north.northStar!.confirmedByUserId).not.toBeNull();
 
     // The pacing panel: the person changes one setting. Save sends it, and the value stays after a reload.
     const pacing = page.getByRole("region", { name: `Pacing of ${fnName}` });
@@ -214,8 +220,13 @@ test.describe.serial("a team owns an outcome: north star, goals, schedule and de
     const outcome = page.getByTestId("team-outcome");
     const tile = outcome.getByTestId("north-star-tile");
     await expect(tile.getByText(STATEMENT)).toBeVisible();
-    await expect(tile.getByText("Not read yet")).toBeVisible();
-    await expect(tile.getByText("Done at 500. At this rate the team does not reach it.")).toBeVisible();
+    await expect(tile.getByText(BODY)).toBeVisible();
+    // One row for each measure, in order, each with its own value.
+    const rows = tile.getByTestId("north-star-measure");
+    await expect(rows).toHaveCount(2);
+    await expect(rows.nth(0)).toContainText("Readers");
+    await expect(rows.nth(1)).toContainText("Sign-ups");
+    await expect(rows.nth(1)).toContainText("Not read yet");
 
     const tiles = outcome.getByTestId("goal-tile");
     await expect(tiles).toHaveCount(2);

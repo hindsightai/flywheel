@@ -5109,7 +5109,7 @@ export const northStars = hos.table(
      * again. The pace, the triggers and the daily rows read this measure.
      */
     measureKey: text("measure_key").notNull(),
-    /** The value at which the north star is reached. Null for a north star with no end. */
+    /** A north star has no finish line. The server no longer reads or writes this column. The previous version does. */
     doneValue: doublePrecision("done_value"),
     status: northStarStatus("status").notNull().default("active"),
     /**
@@ -5146,6 +5146,7 @@ export const northStarDays = hos.table(
     /** Null when the measure has no settled reading on the day. */
     current: doublePrecision("current"),
     trend: doublePrecision("trend"),
+    /** The server no longer reads or writes this column. The previous version does. */
     projectedDoneOn: date("projected_done_on", { mode: "string" }),
   },
   (t) => [primaryKey({ columns: [t.northStarId, t.day] })],

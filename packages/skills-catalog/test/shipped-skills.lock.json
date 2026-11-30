@@ -100,8 +100,8 @@
     "sha256": "c19824ad7427a80232f416ae1a63e4d66da75b07d8197e54707159576c8e3b8b"
   },
   "reviewing-the-strategy": {
-    "version": "10",
-    "sha256": "4627b6f46b0cea2f405c66761ca269f1e95bc4df6d2e2061e232323ba2a11dce"
+    "version": "11",
+    "sha256": "12a85333c9a0a6db2504d29c495ea418de8e16c0ab96cc557fe6bdf937926414"
   },
   "running-a-test-on-a-page": {
     "version": "3",
@@ -176,7 +176,7 @@
     "sha256": "cab230058b716fa9f9b19ea1583514d022cf62c87e6f33cf240fbee8236aef96"
   },
   "writing-the-first-plan": {
-    "version": "9",
-    "sha256": "759c5e7b7f06c0e00049c7b336a5042f509661926de8df305826c129279f918c"
+    "version": "10",
+    "sha256": "46c7942104229f7e8447f4df93b64ea0d935ea0047b97cd0fc1f616f24069977"
   }
 }

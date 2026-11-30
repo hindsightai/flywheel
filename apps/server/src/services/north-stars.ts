@@ -19,7 +19,7 @@ import { requireOnTeam } from "./team-lead";
 /** A north star row with its measures in order. */
 export type NorthStarRow = typeof northStars.$inferSelect & { measureKeys: string[] };
 /** The fields of a north star that a person or an agent sets. */
-export type NorthStarFields = Pick<NorthStarSet, "statement" | "body" | "measureKeys" | "doneValue">;
+export type NorthStarFields = Pick<NorthStarSet, "statement" | "body" | "measureKeys">;
 
 const DAY_MS = 86_400_000;
 const NOT_YOUR_TEAM = "This function is not the work of your team.";
@@ -33,7 +33,6 @@ export function toNorthStar(row: NorthStarRow): NorthStar {
     statement: row.statement,
     body: row.body,
     measureKeys: row.measureKeys,
-    doneValue: row.doneValue,
     status: row.status,
     confirmedByUserId: row.confirmedByUserId,
     createdAt: row.createdAt.toISOString(),
@@ -73,8 +72,7 @@ export const sameNorthStar = (row: NorthStarRow | null, fields: NorthStarFields)
   row.statement === fields.statement.trim() &&
   row.body === bodyOf(fields.body) &&
   row.measureKeys.length === fields.measureKeys.length &&
-  row.measureKeys.every((key, index) => key === fields.measureKeys[index]) &&
-  row.doneValue === (fields.doneValue ?? null);
+  row.measureKeys.every((key, index) => key === fields.measureKeys[index]);
 
 /**
  * The write of a north star, for the person, for an agent with no rule that holds it, and for the yes to a held change.
@@ -97,14 +95,13 @@ export async function setNorthStarWithin(tx: Executor, companyId: string, busine
   if (active) await tx.update(northStars).set({ status: "ended", updatedAt: now }).where(eq(northStars.id, active.id));
   const [row] = await tx
     .insert(northStars)
-    .values({ id: newId(), companyId, businessFunctionId: fn.id, statement: fields.statement.trim(), body: bodyOf(fields.body), measureKey: fields.measureKeys[0]!, doneValue: fields.doneValue ?? null, status: "active", confirmedByUserId: by.kind === "user" ? by.id : null, createdAt: now, updatedAt: now })
+    .values({ id: newId(), companyId, businessFunctionId: fn.id, statement: fields.statement.trim(), body: bodyOf(fields.body), measureKey: fields.measureKeys[0]!, status: "active", confirmedByUserId: by.kind === "user" ? by.id : null, createdAt: now, updatedAt: now })
     .returning();
   await tx.insert(northStarMeasures).values(fields.measureKeys.map((measureKey, position) => ({ northStarId: row!.id, position, measureKey })));
   return toNorthStar({ ...row!, measureKeys: [...fields.measureKeys] });
 }
 
 const daysBetween = (from: string, to: string) => Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / DAY_MS);
-const addDays = (day: string, days: number) => new Date(Date.parse(`${day}T00:00:00Z`) + days * DAY_MS).toISOString().slice(0, 10);
 
 /** The trend of a measure from its series over `trendDays`: the slope from the first to the last point, per day. Null with fewer than 2 days. */
 export function trendOf(series: ReadonlyArray<{ day: string; value: number }>): number | null {
@@ -115,22 +112,10 @@ export function trendOf(series: ReadonlyArray<{ day: string; value: number }>): 
 }
 
 /**
- * The day `current` reaches `doneValue` at `trend`: today plus the days it needs. Null with no done value, no reading,
- * or a trend that does not move toward the done value.
- */
-export function projectedDoneOnOf(current: number | null, trend: number | null, doneValue: number | null, today: string): string | null {
-  if (doneValue === null || current === null) return null;
-  const gap = doneValue - current;
-  if (gap === 0) return today;
-  // Past the done value and moving away, the gap and the trend have opposite signs. No day is projected then.
-  return trend !== null && trend !== 0 && Math.sign(gap) === Math.sign(trend) ? addDays(today, Math.ceil(gap / trend)) : null;
-}
-
-/**
  * The values of one north star at `now`, from settled readings over the function's `trendDays` (PRD 4.1). One entry
- * for each measure, in order. The day and the projected day come from the first measure.
+ * for each measure, in order. The day comes from the first measure.
  */
-export async function northStarValuesWithin(db: Executor, companyId: string, fn: Pick<BusinessFunctionRow, "id" | "pacing">, northStar: Pick<NorthStar, "measureKeys" | "doneValue">, now: Date): Promise<NorthStarValues> {
+export async function northStarValuesWithin(db: Executor, companyId: string, fn: Pick<BusinessFunctionRow, "id" | "pacing">, northStar: Pick<NorthStar, "measureKeys">, now: Date): Promise<NorthStarValues> {
   const { trendDays } = pacingOf(fn.pacing, (await findCompanyById(db, companyId))?.pacing);
   let day = dayIn("UTC", now);
   const measures: NorthStarValues["measures"] = [];
@@ -144,8 +129,7 @@ export async function northStarValuesWithin(db: Executor, companyId: string, fn:
     const series = seriesOf(loaded.readings, loaded.combine, new Date(now.getTime() - trendDays * DAY_MS), now, now, loaded.timezone);
     measures.push({ measureKey, current: valueOn(loaded.readings, loaded.combine, now, (reading, settleDays) => isSettled(reading, settleDays, now)), trend: trendOf(series) });
   }
-  const first = measures[0]!;
-  return { day, measures, projectedDoneOn: projectedDoneOnOf(first.current, first.trend, northStar.doneValue, day) };
+  return { day, measures };
 }
 
 export interface NorthStarServiceDeps {
@@ -165,7 +149,7 @@ export function createNorthStarService(deps: NorthStarServiceDeps) {
   }
 
   /** The values of one north star today, from settled readings over the function's `trendDays`. */
-  async function valuesOf(companyId: string, businessFunctionId: string, northStar: Pick<NorthStar, "measureKeys" | "doneValue">, now: Date = clock()): Promise<NorthStarValues> {
+  async function valuesOf(companyId: string, businessFunctionId: string, northStar: Pick<NorthStar, "measureKeys">, now: Date = clock()): Promise<NorthStarValues> {
     const fn = await requireFunction(companyId, businessFunctionId);
     return northStarValuesWithin(db, companyId, fn, northStar, now);
   }

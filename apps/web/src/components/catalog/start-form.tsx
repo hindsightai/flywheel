@@ -130,12 +130,12 @@ function AskField({ ask, goal, values, answer, onAnswer }: { ask: SolutionAsk; g
   );
 }
 
-/** The north star the goal sets, prefilled. The person may change the outcome, the measure or the done value. */
+/** The north star the goal sets, prefilled. The person may change the outcome or the measure. */
 function NorthStarFields({ entry, goal, value, onChange }: { entry: Solution; goal: SolutionGoal; value: SolutionInstantiate["northStar"]; onChange: (next: SolutionInstantiate["northStar"]) => void }) {
   const t = useTranslations("catalog.start");
   const id = useId();
   const base = goal.northStar!;
-  const current = value ?? { statement: base.statement, measureKey: base.measureKey, doneValue: base.doneValue };
+  const current = value ?? { statement: base.statement, measureKey: base.measureKey };
   const nameOf = (key: string) => entry.reports.find((report, index) => measureKeyOf(report, index) === key)?.name ?? key;
   const change = (next: Partial<NonNullable<SolutionInstantiate["northStar"]>>) => onChange({ ...current, ...next });
   return (
@@ -160,24 +160,6 @@ function NorthStarFields({ entry, goal, value, onChange }: { entry: Solution; go
               </option>
             ))}
           </select>
-        </div>
-        <div className="flex flex-col gap-1.5">
-          <Label htmlFor={`${id}-done`} className="text-sm">
-            {t("northStarDone")}
-          </Label>
-          <Input
-            id={`${id}-done`}
-            type="number"
-            inputMode="decimal"
-            value={current.doneValue ?? ""}
-            placeholder={t("northStarNoDone")}
-            onChange={(event) => {
-              const text = event.target.value.trim();
-              const number = Number(text);
-              change({ doneValue: text === "" || !Number.isFinite(number) ? null : number });
-            }}
-            className="h-11 w-40 text-sm sm:h-9"
-          />
         </div>
       </div>
     </fieldset>

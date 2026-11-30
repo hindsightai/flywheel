@@ -22,12 +22,11 @@ function renderWith(northStar: ReturnType<typeof aNorthStar> | null) {
 }
 
 describe("FunctionNorthStar (PRD 5.1, Task L3)", () => {
-  it("shows the north star of the function with its measure and done value, and a Change button", async () => {
+  it("shows the north star of the function with its measure, and a Change button", async () => {
     renderWith(aNorthStar());
     const section = await screen.findByTestId(`north-star-settings-${functionIds.shorts}`);
     expect(await within(section).findByText("The channel pays for itself.")).toBeInTheDocument();
     expect(section).toHaveTextContent("Video views");
-    expect(section).toHaveTextContent("100,000");
     expect(within(section).getByRole("button", { name: "Change" })).toBeInTheDocument();
   });
 
@@ -38,7 +37,7 @@ describe("FunctionNorthStar (PRD 5.1, Task L3)", () => {
     await waitFor(() => expect(section).toHaveTextContent("Video views · Engaged views"));
   });
 
-  it("Change opens the form. Save sends the statement, the body, the measures in order and the done value", async () => {
+  it("Change opens the form. Save sends the statement, the body, the measures in order ", async () => {
     const user = userEvent.setup();
     const calls = renderWith(aNorthStar());
     await user.click(await screen.findByRole("button", { name: "Change" }));
@@ -51,11 +50,9 @@ describe("FunctionNorthStar (PRD 5.1, Task L3)", () => {
     // The main measure is not offered again as another measure.
     expect(screen.queryByRole("checkbox", { name: "Engaged views" })).not.toBeInTheDocument();
     await user.click(screen.getByRole("checkbox", { name: "Video views" }));
-    const done = screen.getByRole("spinbutton", { name: "Done value (optional)" });
-    await user.clear(done);
     await user.click(screen.getByRole("button", { name: "Save" }));
     await waitFor(() =>
-      expect(calls.find((call) => call.method === "PUT")?.body).toEqual({ statement: "The channel has 100,000 views a day.", body: "For people who buy what the business sells.", measureKeys: ["engaged-views", "video-views"], doneValue: null }),
+      expect(calls.find((call) => call.method === "PUT")?.body).toEqual({ statement: "The channel has 100,000 views a day.", body: "For people who buy what the business sells.", measureKeys: ["engaged-views", "video-views"] }),
     );
   });
 

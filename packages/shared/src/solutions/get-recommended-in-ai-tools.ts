@@ -283,13 +283,13 @@ const definition: SolutionInput = {
       key: "be-recommended",
       label: "Get recommended when buyers ask AI tools",
       detail: "Our pages are the source of the answer.",
-      northStar: { statement: "AI tools cite our pages when buyers ask the questions we track.", measureKey: "questions-that-cite-us", doneValue: null },
+      northStar: { statement: "AI tools cite our pages when buyers ask the questions we track.", measureKey: "questions-that-cite-us" },
     },
     {
       key: "beat-competitors",
       label: "Be cited where competitors are cited now",
       detail: "Questions where an AI tool names a competitor and not us.",
-      northStar: { statement: "AI tools cite us on the questions where they cite only a competitor now.", measureKey: "questions-that-cite-us", doneValue: null },
+      northStar: { statement: "AI tools cite us on the questions where they cite only a competitor now.", measureKey: "questions-that-cite-us" },
     },
   ],
   startingWork: {

@@ -188,7 +188,7 @@ describe("the shipped skills", () => {
     const section = () => body().slice(body().indexOf("## 1. The measure"), body().indexOf("## 2."));
 
     it("names the north star, asks how the team moves its measure, and asks for the first goals with a hypothesis each", () => {
-      expect(section()).toContain("With a north star, write the north star in the boss's words. Add its measure and its done value.");
+      expect(section()).toContain("With a north star, write the north star in the boss's words. Add its measures.");
       expect(body()).toContain("Write the measure as the product of 2 or 3 measures.");
       expect(body()).toContain("Set 1 goal for each hypothesis with `set_goal`.");
       for (const tool of ["propose_north_star_change", "propose_hypothesis", "set_goal", "list_hypotheses", "schedule_work"]) expect(body(), tool).toContain(`\`${tool}\``);
@@ -197,7 +197,7 @@ describe("the shipped skills", () => {
     /** A lead wrote a plan of 15,027 characters that read as the notes of the team. The person had to accept that text. */
     it("says who reads the plan, and asks for a first part from which the boss can decide", () => {
       const skill = shippedSkills().find((candidate) => candidate.slug === "writing-the-first-plan")!;
-      expect(String(skill.frontmatter.version)).toBe("9");
+      expect(String(skill.frontmatter.version)).toBe("10");
       const first = body().slice(body().indexOf("## The first part of the plan"), body().indexOf("## The second part of the plan"));
       expect(body().indexOf("## What the plan is")).toBeLessThan(body().indexOf("## Before you write the plan"));
       expect(body()).toContain("Each agent of the function gets the plan in its prompt on each task.");

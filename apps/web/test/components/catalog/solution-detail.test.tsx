@@ -260,14 +260,11 @@ describe("SolutionDetail", () => {
     const fields = screen.getByTestId("north-star-fields");
     expect(within(fields).getByRole("textbox", { name: "The outcome, in one sentence" })).toHaveValue("The channel gets more views each day.");
     expect(within(fields).getByRole("combobox", { name: "The measure" })).toHaveValue("video-views");
-    const done = within(fields).getByRole("spinbutton", { name: "Done at" });
-    expect(done).toHaveValue(1000);
-    await userEvent.clear(done);
-    await userEvent.type(done, "5000");
+    await userEvent.selectOptions(within(fields).getByRole("combobox", { name: "The measure" }), "engaged-views");
     await userEvent.click(screen.getByRole("button", { name: "Build this team" }));
     await waitFor(() => expect(useRouter().push).toHaveBeenCalled());
     const pick = calls.find((call) => call.method === "POST" && call.url.endsWith("/instantiate"));
-    expect(pick?.body).toMatchObject({ northStar: { statement: "The channel gets more views each day.", measureKey: "video-views", doneValue: 5000 } });
+    expect(pick?.body).toMatchObject({ northStar: { statement: "The channel gets more views each day.", measureKey: "engaged-views" } });
   });
 
   it("holds the button until each field needed to start holds words", async () => {

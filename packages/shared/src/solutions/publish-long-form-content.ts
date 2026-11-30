@@ -339,13 +339,13 @@ const definition: SolutionInput = {
       key: "bring-buyers",
       label: "Bring buyers to the site with long-form pieces",
       detail: "Pieces on what buyers search for.",
-      northStar: { statement: "Buyers find the long-form pieces through search and read them.", measureKey: "visits-to-long-form-pages", doneValue: null },
+      northStar: { statement: "Buyers find the long-form pieces through search and read them.", measureKey: "visits-to-long-form-pages" },
     },
     {
       key: "show-what-we-know",
       label: "Show that we know our subject",
       detail: "Deep pieces on a few subjects that readers return to.",
-      northStar: { statement: "Readers come to the long-form pieces on our main subjects and come back to them.", measureKey: "visits-to-long-form-pages", doneValue: null },
+      northStar: { statement: "Readers come to the long-form pieces on our main subjects and come back to them.", measureKey: "visits-to-long-form-pages" },
     },
   ],
   startingWork: {

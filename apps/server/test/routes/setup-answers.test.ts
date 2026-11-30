@@ -84,21 +84,14 @@ const northStarAsk = async () => {
 const answerNorthStar = (id: string, northStar: Record<string, unknown> | undefined) => ctx.request("POST", `${base()}/interactions/${id}/respond`, northStar ? { northStar } : { answers: [{ questionId: "answer", optionIds: ["readers"] }] });
 
 describe("answering the north star in setup", () => {
-  it("creates the active north star with the statement, the measure and the done value", async () => {
+  it("creates the active north star with the statement and the measure", async () => {
     const { task, request } = await northStarAsk();
     expect(request).toMatchObject({ kind: "questions", payload: { northStar: true } });
-    const res = await answerNorthStar(request.id, { statement: "More readers each week", measureKey: "readers", doneValue: 5000 });
+    const res = await answerNorthStar(request.id, { statement: "More readers each week", measureKey: "readers" });
     expect(res.status, await res.clone().text()).toBe(200);
     const rows = await ctx.db.select().from(northStars).where(eq(northStars.businessFunctionId, functionId));
-    expect(rows).toEqual([expect.objectContaining({ statement: "More readers each week", measureKey: "readers", doneValue: 5000, status: "active" })]);
-    expect(await taskRow(task.id)).toMatchObject({ status: "done", resolution: "The north star: More readers each week. The measure: Readers. The done value: 5000." });
-  });
-
-  it("takes no done value", async () => {
-    const { request } = await northStarAsk();
-    expect((await answerNorthStar(request.id, { statement: "More sign-ups", measureKey: "sign-ups" })).status).toBe(200);
-    const rows = await ctx.db.select().from(northStars).where(eq(northStars.businessFunctionId, functionId));
-    expect(rows).toEqual([expect.objectContaining({ measureKey: "sign-ups", doneValue: null })]);
+    expect(rows).toEqual([expect.objectContaining({ statement: "More readers each week", measureKey: "readers", status: "active" })]);
+    expect(await taskRow(task.id)).toMatchObject({ status: "done", resolution: "The north star: More readers each week. The measure: Readers." });
   });
 
   /**

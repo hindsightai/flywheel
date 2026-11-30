@@ -1,7 +1,7 @@
 ---
 name: writing-the-first-plan
 description: "Open this when you lead a business function and work on its \"Write the plan\" task. Read here who reads the plan, which 2 parts the plan has, which records to create in place of plan text, and what to create when the plan is accepted."
-version: 9
+version: 10
 tags: [doctrine, plan]
 requires: [starting-and-ending-a-task]
 ---
@@ -75,7 +75,7 @@ Answer each question of the steps 1 to 8 below in the plan, in your own words.
 
 ## 1. The measure
 
-- With a north star, write the north star in the boss's words. Add its measure and its done value. Use the measure of the north star as the measure of the plan.
+- With a north star, write the north star in the boss's words. Add its measures. Use the first measure of the north star as the measure of the plan.
 - Without a north star, write what the function must achieve in the boss's words. Then choose 1 number that shows whether the function achieves its purpose.
 - When the boss gave no number, choose the number that a person outside the team would count. Write why you chose that number.
 - Give the start value, the day you read the value and the place where you read the value. Use only a number that you recorded with `record_reading`.

@@ -95,7 +95,7 @@ const isNorthStarQuestion = (row: Pick<interactionRepo.InteractionRow, "kind" | 
 export function northStarOfAnswer(row: Pick<interactionRepo.InteractionRow, "kind" | "payload">, result: Record<string, unknown>): { fields: NorthStarAnswer; label: string } | null {
   if (!isNorthStarQuestion(row)) return null;
   const parsed = NorthStarAnswer.safeParse(result.northStar);
-  if (!parsed.success) throw new ValidationError("Write the north star, pick its measure, and give the done value if it has one.", { field: "northStar" });
+  if (!parsed.success) throw new ValidationError("Write the north star and pick its measure.", { field: "northStar" });
   const option = (row.payload as unknown as QuestionPayload).questions[0]?.options.find((candidate) => candidate.id === parsed.data.measureKey);
   if (!option) throw new ValidationError("That is not one of the measures this setup question offers", { field: "measureKey", measureKey: parsed.data.measureKey });
   return { fields: parsed.data, label: option.label };
@@ -106,9 +106,9 @@ function setupAnswerOf(row: Pick<interactionRepo.InteractionRow, "kind" | "paylo
   if (row.kind === "questions" && status === "answered") {
     const northStar = northStarOfAnswer(row, result);
     if (northStar) {
-      const { statement, doneValue } = northStar.fields;
+      const { statement } = northStar.fields;
       const said = /[.!?]$/.test(statement) ? statement : `${statement}.`;
-      return { resolution: `The north star: ${said} The measure: ${northStar.label}. The done value: ${doneValue === null ? "none" : doneValue}.`, northStar };
+      return { resolution: `The north star: ${said} The measure: ${northStar.label}.`, northStar };
     }
   }
   return { resolution: resolutionOf(row, status, result), northStar: null };
@@ -331,8 +331,8 @@ export function createSetupService(deps: SetupServiceDeps) {
     // PRD 4.1: the answer to the north star question sets it. The function lock comes after the company lock and before the task update.
     // NO KEY UPDATE, as in startFunctionWithin: a sign-in at the same time holds KEY SHARE on the function row.
     if (northStar && task.businessFunctionId) {
-      const { statement, measureKey, doneValue } = northStar.fields;
-      await setNorthStarWithin(tx, row.companyId, task.businessFunctionId, { statement, body: null, measureKeys: [measureKey], doneValue }, by, "no key update");
+      const { statement, measureKey } = northStar.fields;
+      await setNorthStarWithin(tx, row.companyId, task.businessFunctionId, { statement, body: null, measureKeys: [measureKey] }, by, "no key update");
     }
     await deps.tasks.doneWithin(tx, row.companyId, task.id, resolution, by);
     // An optional request is never the last thing owed, so its answer starts nothing. It also takes no lock on the

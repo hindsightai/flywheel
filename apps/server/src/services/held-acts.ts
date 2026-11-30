@@ -231,11 +231,10 @@ async function measureInWords(tx: Executor, businessFunctionId: string, measureK
 const NORTH_STAR_CHANGED = "The north star is changed. No rule holds the change.";
 const NORTH_STAR_SAME = "The north star has these values already. Nothing changed.";
 
-/** The north star in words: the statement, the name of each measure, and the done value with the unit of the first measure. */
+/** The north star in words: the statement and the name of each measure. */
 const northStarWords = (fields: NorthStarFields, measures: readonly MeasureInWords[]) => {
   const names = measures.map((measure, index) => (measure ? `"${measure.name}"` : `${fields.measureKeys[index]}, which no longer exists`));
-  const done = fields.doneValue === null ? "The north star has no value at which it is done." : `The north star is done at ${valueWords(fields.doneValue, measures[0]?.unit ?? "count")}.`;
-  return `"${fields.statement}". ${names.length === 1 ? `The measure is ${names[0]}.` : `The measures are ${names.join(", ")}.`} ${done}`;
+  return `"${fields.statement}". ${names.length === 1 ? `The measure is ${names[0]}.` : `The measures are ${names.join(", ")}.`}`;
 };
 
 /** The detail of a held change of the north star: each ask that waits, with the agent's name, the north star and the reason. The card says what each answer does. */
@@ -806,7 +805,7 @@ export function createHeldActService(deps: HeldActServiceDeps) {
     async changeNorthStar(agent: ActingAgent, input: NorthStarChange): Promise<HeldActResult> {
       const { companyId, agentId } = agent;
       const reason = input.reason.trim();
-      const change: NorthStarFields = { statement: input.statement.trim(), body: input.body, measureKeys: input.measureKeys, doneValue: input.doneValue ?? null };
+      const change: NorthStarFields = { statement: input.statement.trim(), body: input.body, measureKeys: input.measureKeys };
       const found = await findFunction(db, companyId, input.businessFunctionId);
       if (!found) throw new NotFoundError("Business function not found", { businessFunctionId: input.businessFunctionId });
       await requireOnTeam(db, companyId, found.id, agentId, () => new ForbiddenError(NOT_YOUR_TEAM, { businessFunctionId: found.id, agentId }));

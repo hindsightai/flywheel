@@ -1,6 +1,6 @@
 import { and, eq } from "drizzle-orm";
 import { businessFunctions, commitments, experiments, facts, goals, hypotheses, measures, newId, northStars, skills, skillVersions, teamTests } from "@hindsight-os/db";
-import { MeasureDefine, type DecisionList } from "@hindsight-os/shared";
+import { findSolution, measureKeyOf, MeasureDefine, type DecisionList } from "@hindsight-os/shared";
 import { createBusinessFunction, createCompany, createTeam, hireAgent } from "../support/fixtures";
 import { createTestContext, type TestContext } from "../support/harness";
 import { medianOver } from "../../src/services/decisions";
@@ -47,7 +47,7 @@ describe("GET .../business-functions/{id}/decisions", () => {
     await ctx.services.facts.define(companyId, functionId, MeasureDefine.parse({ key: "readers", name: "Readers", source: "agent", from: "An agent of the team" }));
     measureId = (await ctx.db.select().from(measures).where(and(eq(measures.businessFunctionId, functionId), eq(measures.key, "readers"))))[0]!.id;
     northStarId = newId();
-    await ctx.db.insert(northStars).values({ id: northStarId, companyId, businessFunctionId: functionId, statement: "The site pays for itself.", measureKey: "readers", doneValue: 1_000, status: "active" });
+    await ctx.db.insert(northStars).values({ id: northStarId, companyId, businessFunctionId: functionId, statement: "The site pays for itself.", measureKey: "readers", status: "active" });
     hypothesisId = newId();
     await ctx.db.insert(hypotheses).values({ id: hypothesisId, companyId, teamId, businessFunctionId: functionId, slug: "long-pages", title: "Long pages", statement: "Long pages keep readers.", measureKey: "readers", expected: {}, scope: "piece", status: "testing" });
     // 100 readers a day before the decisions, 200 a day after them.
@@ -76,12 +76,22 @@ describe("GET .../business-functions/{id}/decisions", () => {
     expect(list).toMatchObject({ decisions: 1, gains: 1, windowDays: 7 });
   });
 
-  it("takes no direction from a goal on another measure when the north star has no done value", async () => {
-    await ctx.db.update(northStars).set({ doneValue: null }).where(eq(northStars.id, northStarId));
+  it("takes the direction from the measure of the north star, also for a goal on another measure", async () => {
     const goalId = await anEndedGoal();
     expect((await read()).items[0]).toMatchObject({ subjectId: goalId, settled: true, effect: "helped" });
     await ctx.db.update(goals).set({ measureKey: "signups" }).where(eq(goals.id, goalId));
-    expect((await read()).items[0]).toMatchObject({ subjectId: goalId, settled: true, effect: null });
+    expect((await read()).items[0]).toMatchObject({ subjectId: goalId, settled: true, effect: "helped" });
+  });
+
+  it("says hurt when a measure that gets better as it goes down went up", async () => {
+    // The entry reports "Average position in search" with better: lower. The readings went from 100 to 200.
+    const seo = findSolution("automate-seo-strategy")!;
+    const key = measureKeyOf(seo.reports[seo.reports.findIndex((report) => report.better === "lower")]!, seo.reports.findIndex((report) => report.better === "lower"));
+    await ctx.db.update(businessFunctions).set({ solutionKey: seo.key }).where(eq(businessFunctions.id, functionId));
+    await ctx.db.update(measures).set({ key }).where(eq(measures.id, measureId));
+    await ctx.db.update(northStars).set({ measureKey: key }).where(eq(northStars.id, northStarId));
+    const goalId = await anEndedGoal();
+    expect((await read()).items[0]).toMatchObject({ subjectId: goalId, before: 100, after: 200, settled: true, effect: "hurt" });
   });
 
   it("dates a decision on the day of the function's timezone", async () => {
@@ -121,18 +131,15 @@ describe("GET .../business-functions/{id}/decisions", () => {
     expect(list.items.find((row) => row.kind === "change")).toMatchObject({ decision: "Long pages held.", measureKey: "readers", title: expect.stringContaining("writing-long-pages") });
   });
 
-  it("writes no effect when the north star gives no direction: no done value and no goal", async () => {
-    await ctx.db.update(northStars).set({ doneValue: null }).where(eq(northStars.id, northStarId));
+  it("takes a measure that no report line declares as better when it goes up, so a change with no goal gets an effect", async () => {
     const skillId = newId();
     await ctx.db.insert(skills).values({ id: skillId, companyId, teamId, slug: "writing-long-pages", name: "writing-long-pages", description: "", origin: "authored" });
     await ctx.db.insert(skillVersions).values({ id: newId(), companyId, skillId, versionNumber: 2, summary: "Long pages held.", reasonHypothesisId: hypothesisId, createdAt: at(-21) });
     const goalId = await anEndedGoal();
     const list = await read();
-    const change = list.items.find((row) => row.kind === "change")!;
-    expect(change).toMatchObject({ before: 100, after: 200, settled: true, effect: null });
-    // A goal gives the direction from its target.
+    expect(list.items.find((row) => row.kind === "change")).toMatchObject({ before: 100, after: 200, settled: true, effect: "helped" });
     expect(list.items.find((row) => row.subjectId === goalId)).toMatchObject({ settled: true, effect: "helped" });
-    expect(list).toMatchObject({ decisions: 2, gains: 1 });
+    expect(list).toMatchObject({ decisions: 2, gains: 2 });
   });
 
   it("with no north star, lists the decisions with no medians and no effect", async () => {

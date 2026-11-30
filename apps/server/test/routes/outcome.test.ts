@@ -41,16 +41,15 @@ const on = async (agent: { id: string; apiKey: { token: string } }) => boundAgen
 const rowsOf = () => ctx.db.select().from(northStars).where(eq(northStars.businessFunctionId, functionId));
 const active = async () => (await rowsOf()).find((row) => row.status === "active") ?? null;
 const requests = async () => (await ctx.db.select().from(taskInteractions).where(eq(taskInteractions.companyId, companyId))).filter((row) => (row.payload as { effect?: { kind: string } }).effect?.kind === "change_north_star");
-const utcDay = (at: Date) => at.toISOString().slice(0, 10);
 
 describe("PUT .../business-functions/{id}/north-star", () => {
   it("creates the active north star, and a second PUT ends the first one", async () => {
-    const first = await ctx.request("PUT", northStarUrl(), { statement: "More readers each week", measureKeys: ["readers"], doneValue: 5000 });
+    const first = await ctx.request("PUT", northStarUrl(), { statement: "More readers each week", measureKeys: ["readers"] });
     expect(first.status, await first.clone().text()).toBe(200);
-    expect(await first.json()).toMatchObject({ statement: "More readers each week", body: null, measureKeys: ["readers"], doneValue: 5000, status: "active", confirmedByUserId: ctx.operator.id });
+    expect(await first.json()).toMatchObject({ statement: "More readers each week", body: null, measureKeys: ["readers"], status: "active", confirmedByUserId: ctx.operator.id });
     const second = await ctx.request("PUT", northStarUrl(), { statement: "More sign-ups", measureKeys: ["sign-ups"] });
     expect(second.status, await second.clone().text()).toBe(200);
-    expect(await second.json()).toMatchObject({ statement: "More sign-ups", measureKeys: ["sign-ups"], doneValue: null, status: "active" });
+    expect(await second.json()).toMatchObject({ statement: "More sign-ups", measureKeys: ["sign-ups"], status: "active" });
     const rows = await rowsOf();
     expect(rows.map((row) => [row.measureKey, row.status]).sort()).toEqual([["readers", "ended"], ["sign-ups", "active"]]);
   });
@@ -92,20 +91,24 @@ describe("PUT .../business-functions/{id}/north-star", () => {
 });
 
 describe("GET /agents/me/north-star", () => {
-  it("returns the north star with current, trend and the day it reaches the done value", async () => {
+  it("returns the north star with the current value and the trend, and no done value", async () => {
     await ctx.request("PUT", northStarUrl(), { statement: "More readers each week", measureKeys: ["readers"], doneValue: 500 });
+    // The server takes no done value, and a row from before still holds one. Neither is in the answer.
+    await ctx.db.update(northStars).set({ doneValue: 500 });
     const now = Date.now();
     const reading = (value: number, daysAgo: number) => ({ id: newId(), companyId, measureId, businessFunctionId: functionId, value: String(value), source: "agent" as const, readAt: new Date(now - daysAgo * DAY_MS) });
     await ctx.db.insert(facts).values([reading(100, 20), reading(200, 10), reading(290, 1)]);
     const res = await ctx.request("GET", `/api/v1/agents/me/north-star?businessFunctionId=${functionId}`, undefined, await on(writer));
     expect(res.status, await res.clone().text()).toBe(200);
-    const body = NorthStarRead.parse(await res.json());
-    expect(body.northStar).toMatchObject({ measureKeys: ["readers"], doneValue: 500 });
+    const raw = (await res.json()) as { northStar: Record<string, unknown>; values: Record<string, unknown> };
+    expect(raw.northStar).not.toHaveProperty("doneValue");
+    expect(raw.values).not.toHaveProperty("projectedDoneOn");
+    const body = NorthStarRead.parse(raw);
+    expect(body.northStar).toMatchObject({ measureKeys: ["readers"] });
     const [readers] = body.values!.measures;
     expect(readers).toMatchObject({ measureKey: "readers", current: 290 });
     // The window starts 28 days back, so its first point is the reading of 20 days ago.
     expect(readers!.trend).toBeCloseTo(190 / 20, 6);
-    expect(body.values!.projectedDoneOn).toBe(utcDay(new Date(now + Math.ceil(210 / (190 / 20)) * DAY_MS)));
   });
 
   it("gives each measure in order, with its own value and trend", async () => {
@@ -137,7 +140,7 @@ describe("GET /agents/me/north-star", () => {
 
 describe("POST /agents/me/north-star/changes", () => {
   const change = async (agent: { id: string; apiKey: { token: string } }, body: Record<string, unknown> = {}) =>
-    ctx.request("POST", "/api/v1/agents/me/north-star/changes", { businessFunctionId: functionId, statement: "More sign-ups", measureKeys: ["sign-ups"], doneValue: 300, reason: "Sign-ups pay. Readers do not.", ...body }, await on(agent));
+    ctx.request("POST", "/api/v1/agents/me/north-star/changes", { businessFunctionId: functionId, statement: "More sign-ups", measureKeys: ["sign-ups"], reason: "Sign-ups pay. Readers do not.", ...body }, await on(agent));
 
   beforeEach(async () => {
     expect((await ctx.request("PUT", northStarUrl(), { statement: "More readers each week", measureKeys: ["readers"] })).status).toBe(200);
@@ -150,11 +153,11 @@ describe("POST /agents/me/north-star/changes", () => {
     expect(await res.json()).toMatchObject({ held: true, message: expect.stringContaining(`The rule says: ${rule.text}`) });
     expect(await active()).toMatchObject({ measureKey: "readers" });
     const [request] = await requests();
-    expect(request).toMatchObject({ status: "pending", payload: { ruleId: rule.id, effect: { kind: "change_north_star", businessFunctionId: functionId, change: { statement: "More sign-ups", body: null, measureKeys: ["sign-ups"], doneValue: 300 }, agentId: lead.id } } });
+    expect(request).toMatchObject({ status: "pending", payload: { ruleId: rule.id, effect: { kind: "change_north_star", businessFunctionId: functionId, change: { statement: "More sign-ups", body: null, measureKeys: ["sign-ups"] }, agentId: lead.id } } });
     // The person reads the name of the measure. The card says what each answer does, in the words of its buttons.
     const detail = (request!.payload as { detail: string }).detail;
     expect(detail).toContain("Agents of the team ask to change the north star of Site.");
-    expect(detail).toContain('- Editor asks to set the north star to "More sign-ups". The measure is "Sign-ups". The north star is done at 300. The reason: ');
+    expect(detail).toContain('- Editor asks to set the north star to "More sign-ups". The measure is "Sign-ups". The reason: ');
     for (const words of ["read on sign-ups", "A yes"]) expect(detail, words).not.toContain(words);
     // The card shows the north star the agent proposes beside the one the function has now.
     expect((request!.payload as { subject: unknown }).subject).toEqual({
@@ -165,7 +168,7 @@ describe("POST /agents/me/north-star/changes", () => {
     });
     expect((await ctx.request("POST", `/api/v1/companies/${companyId}/interactions/${request!.id}/accept`, {})).status).toBe(200);
     // The person who approved is who confirmed the north star.
-    expect(await active()).toMatchObject({ statement: "More sign-ups", measureKey: "sign-ups", doneValue: 300, confirmedByUserId: ctx.operator.id });
+    expect(await active()).toMatchObject({ statement: "More sign-ups", measureKey: "sign-ups", confirmedByUserId: ctx.operator.id });
   });
 
   it("the boss sends the proposal back with a note, and the next proposal waits on the boss in the same request", async () => {
@@ -199,10 +202,10 @@ describe("POST /agents/me/north-star/changes", () => {
   it("a second ask while one waits keeps both asks in the one request", async () => {
     await guardrail();
     expect((await change(lead)).status).toBe(202);
-    expect((await change(writer, { doneValue: 400, reason: "Three hundred is too low." })).status).toBe(202);
+    expect((await change(writer, { statement: "More sign-ups that pay", reason: "A sign-up that does not pay is no result." })).status).toBe(202);
     const held = await requests();
     expect(held).toHaveLength(1);
-    expect(held[0]!.payload).toMatchObject({ effect: { change: { doneValue: 400 }, asks: [{ agentId: lead.id, change: { doneValue: 300 } }, { agentId: writer.id, change: { doneValue: 400 } }] } });
+    expect(held[0]!.payload).toMatchObject({ effect: { change: { statement: "More sign-ups that pay" }, asks: [{ agentId: lead.id, change: { statement: "More sign-ups" } }, { agentId: writer.id, change: { statement: "More sign-ups that pay" } }] } });
   });
 
   it("with the guardrail dropped the change happens at once, and no request opens", async () => {
@@ -212,7 +215,7 @@ describe("POST /agents/me/north-star/changes", () => {
     expect(res.status, await res.clone().text()).toBe(200);
     expect(await res.json()).toMatchObject({ held: false, request: null });
     // No rule asked the boss, so the row keeps nobody as the one who confirmed it.
-    expect(await active()).toMatchObject({ statement: "More sign-ups", measureKey: "sign-ups", doneValue: 300, confirmedByUserId: null });
+    expect(await active()).toMatchObject({ statement: "More sign-ups", measureKey: "sign-ups", confirmedByUserId: null });
     expect(await requests()).toHaveLength(0);
   });
 
@@ -223,9 +226,9 @@ describe("POST /agents/me/north-star/changes", () => {
     const rule = (await ctx.db.select().from(rules).where(and(eq(rules.companyId, companyId), eq(rules.act, "change_north_star"))))[0]!;
     await ctx.services.rules.drop(companyId, rule.id, person());
     // The drop releases the held change, so this ask changes it again.
-    const res = await change(writer, { doneValue: 350 });
+    const res = await change(writer, { statement: "More sign-ups that pay" });
     expect(res.status, await res.clone().text()).toBe(200);
-    expect(await active()).toMatchObject({ measureKey: "sign-ups", doneValue: 350 });
+    expect(await active()).toMatchObject({ statement: "More sign-ups that pay", measureKey: "sign-ups" });
   });
 
   it("refuses an agent of another team and a measure the function has not declared", async () => {

@@ -319,7 +319,7 @@ export interface OutcomeOfRun {
     statement: string;
     /** The fuller text. The lead wrote it and the boss confirmed it, or the boss wrote it. */
     body: string | null;
-    /** The measures in order. The done value is a value of the first one. */
+    /** The measures in order. */
     measures: ReadonlyArray<{
       key: string;
       name: string | null;
@@ -328,8 +328,6 @@ export interface OutcomeOfRun {
       current: number | null;
       trend: number | null;
     }>;
-    doneValue: number | null;
-    projectedDoneOn: string | null;
   };
   goals: readonly OutcomeGoal[];
   planAheadDays: number;

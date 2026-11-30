@@ -11,7 +11,7 @@ import { useTeamSkills } from "@/lib/api/skills";
 import { useProgress } from "@/lib/api/business-functions";
 import { useMeasures } from "@/lib/api/kpis";
 import { usePatchTeam, useSetFunctionStatus, useSetFunctionTraits, useSetNorthStar } from "@/lib/api/teams";
-import { formatMeasureValue, formatMoney } from "@/lib/format";
+import { formatMoney } from "@/lib/format";
 import { useActorLabel, useAgentLabel } from "@/components/actor-chip";
 import { AgentAvatar } from "@/components/agent-character/agent-avatar";
 import { useCompany } from "@/components/company-context";
@@ -78,7 +78,7 @@ export function TeamLead({ team, members }: { team: Team; members: readonly Agen
 
 /**
  * PRD 5.1: the north star of one function. "Change" opens a form with the statement, the fuller text, the main measure,
- * up to 4 other measures of the function, and an optional done value of the main measure. Save replaces the north star.
+ * and up to 4 other measures of the function. Save replaces the north star.
  */
 export function FunctionNorthStar({ fn }: { fn: BusinessFunction }) {
   const company = useCompany();
@@ -92,7 +92,6 @@ export function FunctionNorthStar({ fn }: { fn: BusinessFunction }) {
   const [body, setBody] = useState("");
   const [measureKey, setMeasureKey] = useState("");
   const [others, setOthers] = useState<string[]>([]);
-  const [doneValue, setDoneValue] = useState("");
   const headingId = `north-star-${fn.id}`;
   const nameOf = (key: string) => measures.find((item) => item.key === key)?.name ?? key;
   const open = () => {
@@ -100,12 +99,10 @@ export function FunctionNorthStar({ fn }: { fn: BusinessFunction }) {
     setBody(current?.body ?? "");
     setMeasureKey(current?.measureKeys[0] ?? "");
     setOthers(current?.measureKeys.slice(1) ?? []);
-    setDoneValue(current?.doneValue === null || current?.doneValue === undefined ? "" : String(current.doneValue));
     setEditing(true);
   };
-  const done = doneValue.trim() === "" ? null : Number(doneValue);
   const measureKeys = [measureKey, ...others.filter((key) => key !== measureKey)];
-  const ready = statement.trim() !== "" && measureKey !== "" && (done === null || Number.isFinite(done));
+  const ready = statement.trim() !== "" && measureKey !== "";
   if (!progress.data) return null;
   return (
     <section aria-labelledby={headingId} data-testid={`north-star-settings-${fn.id}`} className="flex flex-col gap-3">
@@ -158,9 +155,6 @@ export function FunctionNorthStar({ fn }: { fn: BusinessFunction }) {
                   })}
               </fieldset>
             ) : null}
-            <Field id={`${headingId}-done`} label={t("doneValue")} hint={t("doneValueHint")}>
-              <Input id={`${headingId}-done`} type="number" inputMode="decimal" step="any" value={doneValue} onChange={(e) => setDoneValue(e.target.value)} {...fieldControlProps(`${headingId}-done`, { hint: t("doneValueHint") })} />
-            </Field>
             <div className="flex justify-end gap-2">
               <Button variant="outline" onClick={() => setEditing(false)}>
                 {t("cancel")}
@@ -169,7 +163,7 @@ export function FunctionNorthStar({ fn }: { fn: BusinessFunction }) {
                 disabled={!ready || save.isPending}
                 onClick={() =>
                   save.mutate(
-                    { functionId: fn.id, northStar: { statement: statement.trim(), body: body.trim() || null, measureKeys, doneValue: done } },
+                    { functionId: fn.id, northStar: { statement: statement.trim(), body: body.trim() || null, measureKeys } },
                     { onSuccess: () => { toast.success(t("saved", { name: fn.name })); setEditing(false); } },
                   )
                 }
@@ -186,8 +180,6 @@ export function FunctionNorthStar({ fn }: { fn: BusinessFunction }) {
                 {current.body ? <Markdown className="text-[13px] leading-[19px]">{current.body}</Markdown> : null}
                 <p className="text-[12px] text-muted-foreground">
                   {current.measureKeys.map(nameOf).join(" · ")}
-                  {" · "}
-                  {current.doneValue === null ? t("noDoneValue") : t("doneIs", { value: formatMeasureValue(current.doneValue, measures.find((item) => item.key === current.measureKeys[0])?.unit ?? "count") })}
                 </p>
               </div>
             ) : (

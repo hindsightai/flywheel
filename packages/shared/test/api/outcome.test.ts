@@ -148,7 +148,7 @@ describe("TeamTestDecide", () => {
 describe("NorthStar writes", () => {
   it("a person sets a statement of 1 to 500 characters, and an agent change needs a reason", () => {
     expect(NorthStarSet.safeParse({ statement: "a".repeat(501), measureKeys: ["views"] }).success).toBe(false);
-    expect(NorthStarSet.parse({ statement: "More views", measureKeys: ["views"] }).doneValue).toBeNull();
+    expect(NorthStarSet.parse({ statement: "More views", measureKeys: ["views"] }).body).toBeNull();
     expect(NorthStarChange.safeParse({ businessFunctionId: fn, statement: "More views", measureKeys: ["views"] }).success).toBe(false);
   });
 

@@ -1,6 +1,6 @@
 import { and, asc, count, desc, eq, gt, inArray, isNotNull, isNull, lt, lte, max, notInArray, or } from "drizzle-orm";
 import { businessFunctions, facts, goalPaces, goals, measures, northStarDays, routineRuns, routines, runs, tasks, workProducts, type Database, type Executor } from "@hindsight-os/db";
-import { pacingOf, type Goal, type GoalPace, type GoalStatus, type PacingSettings, type PlanNeeds, type TaskStatus } from "@hindsight-os/shared";
+import { betterOf, findSolution, pacingOf, type Goal, type GoalPace, type GoalStatus, type PacingSettings, type PlanNeeds, type TaskStatus } from "@hindsight-os/shared";
 import { ConflictError, ForbiddenError, NotFoundError } from "../errors";
 import type { Logger } from "../log";
 import { findFunction, findFunctionForUpdate } from "../repos/business-functions";
@@ -27,8 +27,6 @@ export const PLAN_TITLE = "Plan the schedule";
 export const GOAL_REVIEW_TITLE = "Review the goal";
 /** The task the strategy review opens. */
 export const STRATEGY_REVIEW_TITLE = "Review the strategy";
-/** The task the north star opens when it reaches its done value. */
-export const DONE_VALUE_TITLE = "The north star reached its done value. Report to the boss.";
 const NOT_YOUR_TEAM = "This function is not the work of your team.";
 const DAY_MS = 86_400_000;
 
@@ -106,14 +104,6 @@ export function reasonWords(reason: PlanReason): string {
 /** What the goal review lists for one work product of the goal: its title and its newest reading of each measure. */
 type GoalWorkResult = { workProductId: string; title: string; readings: ReadonlyArray<{ measureKey: string; value: number; readAt: Date }> };
 
-/**
- * True when `current` has reached the done value. The direction comes from `from`, the first value the north star had:
- * a north star that started below its done value reaches it from below.
- */
-export function reachedDoneValue(current: number, doneValue: number, from: number): boolean {
-  return from <= doneValue ? current >= doneValue : current <= doneValue;
-}
-
 /** Why the strategy review opens. */
 export type StrategyTrigger =
   | { kind: "behind"; goalId: string; days: number }
@@ -127,13 +117,14 @@ const daysFrom = (from: string, to: string): number => Math.round((Date.parse(`$
 /**
  * The triggers of the strategy review on `today`. The function is pure.
  *
- * `paces` holds the pace rows of each active goal, oldest first. `goals` holds the goals that ended, with the day each
- * ended. `northStarDays` holds the north star's rows, oldest first: the first row and the row of today are enough.
+ * `higherIsBetter` is the direction of the north star's first measure. `paces` holds the pace rows of each active
+ * goal, oldest first. `goals` holds the goals that ended, with the day each ended. `northStarDays` holds the north
+ * star's rows, oldest first: the first row and the row of today are enough.
  * `lastReviewOn` is the day the last strategy review opened, or null. Within `reviewGapDays` of the last review only a
  * change to `far-behind` counts.
  */
 export function strategyTriggers(
-  northStar: { doneValue: number | null },
+  higherIsBetter: boolean,
   paces: ReadonlyMap<string, ReadonlyArray<{ day: string; status: string }>>,
   goals: ReadonlyArray<{ id: string; status: GoalStatus; endedOn: string | null }>,
   northStarDays: ReadonlyArray<{ day: string; current: number | null; trend: number | null }>,
@@ -165,13 +156,9 @@ export function strategyTriggers(
   const ended = goals.filter((goal) => (goal.status === "met" || goal.status === "missed") && goal.endedOn !== null && goal.endedOn > windowStart);
   const latest = northStarDays.at(-1);
   if (ended.length > 0 && ended.every((goal) => goal.status === "met") && ended.some((goal) => sinceReview(goal.endedOn)) && latest?.trend != null) {
-    // The right sign points from the first day toward the done value, or up when no done value is set. A north star
-    // at or past its done value opens no review for this trigger: the done value task asks what comes next.
-    const done = northStar.doneValue;
-    const from = northStarDays[0]?.current ?? latest.current;
-    const reached = done !== null && latest.current !== null && from !== null && reachedDoneValue(latest.current, done, from);
-    const right = done !== null && from !== null ? Math.sign(done - from) || 1 : 1;
-    if (!reached && (latest.trend === 0 || Math.sign(latest.trend) !== right)) found.push({ kind: "met-no-move", goalIds: ended.map((goal) => goal.id), trend: latest.trend });
+    // The right sign is the direction in which the measure gets better.
+    const right = higherIsBetter ? 1 : -1;
+    if (latest.trend === 0 || Math.sign(latest.trend) !== right) found.push({ kind: "met-no-move", goalIds: ended.map((goal) => goal.id), trend: latest.trend });
   }
   const since = lastReviewOn ?? northStarDays[0]?.day ?? null;
   if (since !== null && daysFrom(since, today) >= settings.reviewEveryDays) found.push({ kind: "every", since });
@@ -189,7 +176,7 @@ function triggerWords(trigger: StrategyTrigger): string {
     case "missed":
       return `Goal ${trigger.goalId} ended missed.`;
     case "met-no-move":
-      return `The goals ${trigger.goalIds.join(", ")} were met, and the trend of the north star is ${numberWords(trigger.trend)} a day. It does not move toward the done value.`;
+      return `The goals ${trigger.goalIds.join(", ")} were met, and the trend of the north star is ${numberWords(trigger.trend)} a day. It does not move the way the measure gets better.`;
     case "every":
       return `No strategy review since ${trigger.since}.`;
   }
@@ -211,8 +198,7 @@ export function createOutcomeLoop(deps: OutcomeLoopDeps) {
 
   /**
    * The values of the day. One `north_star_days` row for the active north star, one `goal_paces` row
-   * for each active goal. A second run on the same day writes the same rows again. Answers the north star's values,
-   * and the north star's last value before today that has a reading, for the done-value check.
+   * for each active goal. A second run on the same day writes the same rows again. Answers the paces and the north star.
    */
   async function writeValues(tx: Executor, companyId: string, fn: Parameters<typeof paceToday>[2], active: readonly GoalRow[], today: string, now: Date) {
     const paces = new Map<string, GoalPace>();
@@ -223,14 +209,12 @@ export function createOutcomeLoop(deps: OutcomeLoopDeps) {
       await tx.insert(goalPaces).values({ goalId: goal.id, day: today, ...row }).onConflictDoUpdate({ target: [goalPaces.goalId, goalPaces.day], set: row });
     }
     const northStar = await activeNorthStarOf(tx, companyId, fn.id);
-    if (!northStar) return { paces, northStar: null, values: null, before: null, first: null };
+    if (!northStar) return { paces, northStar: null };
     // The daily row holds the first measure of the north star.
     const read = await northStarValuesWithin(tx, companyId, fn, northStar, now);
-    const values = { current: read.measures[0]!.current, trend: read.measures[0]!.trend, projectedDoneOn: read.projectedDoneOn };
-    const [before] = await tx.select().from(northStarDays).where(and(eq(northStarDays.northStarId, northStar.id), lt(northStarDays.day, today), isNotNull(northStarDays.current))).orderBy(desc(northStarDays.day)).limit(1);
-    const [first] = await tx.select().from(northStarDays).where(and(eq(northStarDays.northStarId, northStar.id), lt(northStarDays.day, today), isNotNull(northStarDays.current))).orderBy(asc(northStarDays.day)).limit(1);
+    const values = { current: read.measures[0]!.current, trend: read.measures[0]!.trend };
     await tx.insert(northStarDays).values({ northStarId: northStar.id, day: today, ...values }).onConflictDoUpdate({ target: [northStarDays.northStarId, northStarDays.day], set: values });
-    return { paces, northStar, values, before: before ?? null, first: first ?? null };
+    return { paces, northStar };
   }
 
   /** On its end day, an active goal opens one "Review the goal" for the lead, with the wake `goal_ended`. */
@@ -289,7 +273,7 @@ export function createOutcomeLoop(deps: OutcomeLoopDeps) {
    * Opens one "Review the strategy" for the lead, with the wake `strategy_review`, when a trigger holds. A
    * function with no north star has no strategy to review.
    */
-  async function reviewStrategy(tx: Executor, companyId: string, fn: { id: string }, leadId: string, northStar: { id: string; statement: string; measureKey: string; doneValue: number | null } | null, settings: PacingSettings, active: readonly GoalRow[], paces: ReadonlyMap<string, GoalPace>, today: string, zone: string, now: Date) {
+  async function reviewStrategy(tx: Executor, companyId: string, fn: { id: string; solutionKey: string }, leadId: string, northStar: { id: string; statement: string; measureKey: string } | null, settings: PacingSettings, active: readonly GoalRow[], paces: ReadonlyMap<string, GoalPace>, today: string, zone: string, now: Date) {
     if (!northStar) return;
     const from = addDays(today, -(settings.behindDays + 1));
     const ids = active.map((goal) => goal.id);
@@ -304,7 +288,7 @@ export function createOutcomeLoop(deps: OutcomeLoopDeps) {
     const [latest] = await tx.select().from(northStarDays).where(eq(northStarDays.northStarId, northStar.id)).orderBy(desc(northStarDays.day)).limit(1);
     const [last] = await tx.select({ createdAt: tasks.createdAt }).from(tasks).where(and(eq(tasks.companyId, companyId), eq(tasks.businessFunctionId, fn.id), eq(tasks.openedWith, "strategy_review"))).orderBy(desc(tasks.createdAt)).limit(1);
     const days = [first, latest].filter((row): row is NonNullable<typeof row> => row !== undefined);
-    const triggers = strategyTriggers(northStar, byGoal, ended.map((goal) => ({ id: goal.id, status: goal.status, endedOn: dayIn(zone, goal.updatedAt) })), first && latest && first.day === latest.day ? [latest] : days, last ? dayIn(zone, last.createdAt) : null, today, settings);
+    const triggers = strategyTriggers(betterOf(findSolution(fn.solutionKey), northStar.measureKey) === "higher", byGoal, ended.map((goal) => ({ id: goal.id, status: goal.status, endedOn: dayIn(zone, goal.updatedAt) })), first && latest && first.day === latest.day ? [latest] : days, last ? dayIn(zone, last.createdAt) : null, today, settings);
     if (triggers.length === 0) return;
     const current = latest?.current ?? null;
     const trend = latest?.trend ?? null;
@@ -320,7 +304,6 @@ export function createOutcomeLoop(deps: OutcomeLoopDeps) {
         ["Measure", northStar.measureKey],
         ["Value now", current === null ? "not read yet" : numberWords(current)],
         ["Trend", trend === null ? "not known" : `${numberWords(trend)} a day`],
-        ["Done value", northStar.doneValue === null ? "none" : numberWords(northStar.doneValue)],
         [
           "Active goals",
           active.length > 0
@@ -440,7 +423,7 @@ export function createOutcomeLoop(deps: OutcomeLoopDeps) {
         goal.planQuietReason = null;
       }
     }
-    // In order: the values, the goal ends, the done value, the strategy review.
+    // In order: the values, the goal ends, the strategy review.
     const zone = await zoneOf(tx, fn.id);
     const written = await writeValues(tx, companyId, fn, active, today, now);
     const lead = await leadOfFunction(tx, companyId, fn.id);
@@ -449,29 +432,6 @@ export function createOutcomeLoop(deps: OutcomeLoopDeps) {
       return;
     }
     await reviewEndedGoals(tx, companyId, fn.id, lead, active, written.paces, today, zone);
-    if (written.northStar && written.northStar.doneValue !== null && written.values?.current != null) {
-      const done = written.northStar.doneValue;
-      const from = written.first?.current ?? written.values.current;
-      const reachedBefore = written.before?.current != null && reachedDoneValue(written.before.current, done, from);
-      if (reachedDoneValue(written.values.current, done, from) && !reachedBefore) {
-        await deps.tasks.openTriggered(tx, {
-          companyId,
-          businessFunctionId: fn.id,
-          agentId: lead,
-          title: DONE_VALUE_TITLE,
-          start: { wake: "assigned" },
-          facts: [
-            ["North star", JSON.stringify(written.northStar.statement)],
-            ["Measure", written.northStar.measureKey],
-            ["Value now", numberWords(written.values.current)],
-            ["Done value", numberWords(done)],
-            ["Reached on", today],
-          ],
-          skill: "reviewing-the-strategy",
-        });
-        log.info("the north star reached its done value", { companyId, businessFunctionId: fn.id, northStarId: written.northStar.id });
-      }
-    }
     await reviewStrategy(tx, companyId, fn, lead, written.northStar, settings, active, written.paces, today, zone, now);
   }
 

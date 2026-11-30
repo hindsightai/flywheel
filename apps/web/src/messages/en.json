@@ -1114,9 +1114,6 @@
       "statement": "The outcome you want",
       "statementPlaceholder": "One sentence the team works toward",
       "measure": "The measure that shows it",
-      "doneValue": "Done value (optional)",
-      "doneValueHint": "The value of the measure at which the outcome is delivered. Leave it empty when the outcome has no end.",
-      "noDoneValue": "None",
       "submit": "Set the north star"
     },
     "reason": "Why?",
@@ -4580,9 +4577,7 @@
       "setDetail": "The north star is the one result the team works toward. Each goal moves it.",
       "notRead": "Not read yet",
       "trend": "{value} a day",
-      "noTrend": "Too few readings for a trend",
-      "doneAt": "Done at {value}, about {day} at this rate.",
-      "doneAtNoDay": "Done at {value}. At this rate the team does not reach it."
+      "noTrend": "Too few readings for a trend"
     },
     "goals": {
       "title": "Goals",
@@ -4606,7 +4601,6 @@
       "noValue": "no reading",
       "noNorthStar": "No north star to compare with.",
       "notSettled": "Not settled",
-      "noDirection": "No effect: the north star gives no direction",
       "tooFewReadings": "Too few readings to compare.",
       "effect": {
         "helped": "Gain",
@@ -4835,8 +4829,6 @@
       "northStarDetail": "The outcome the team works toward, and the number that shows it. The team can change it later.",
       "northStarStatement": "The outcome, in one sentence",
       "northStarMeasure": "The measure",
-      "northStarDone": "Done at",
-      "northStarNoDone": "No done value",
       "requiredMissing": "Fill in each field that is needed to start."
     },
     "setupConnect": "Connect: {label}",
@@ -5094,17 +5086,13 @@
       "measureHint": "The pace and the trend of the team read this measure.",
       "otherMeasures": "Other measures",
       "otherMeasuresHint": "Up to {count} more that show whether the team gets closer.",
-      "doneValue": "Done value (optional)",
-      "doneValueHint": "The value of the main measure at which the north star is done. With no done value, only a decision that names a goal on this measure shows an effect.",
-      "noDoneValue": "No done value",
       "statement": "Statement",
       "statementHint": "One sentence that says what the function is for.",
       "change": "Change",
       "set": "Set",
       "save": "Save",
       "cancel": "Cancel",
-      "saved": "The north star of {name} is set.",
-      "doneIs": "Done at {value}"
+      "saved": "The north star of {name} is set."
     },
     "heading": "{team} settings",
     "sectionsLabel": "Settings sections",

@@ -288,13 +288,13 @@ const definition: SolutionInput = {
       key: "keep-it-current",
       label: "Keep the documentation right after each release",
       detail: "Every page matches the product.",
-      northStar: { statement: "Every page of the documentation matches the product after each release.", measureKey: "open-documentation-issues", doneValue: 0 },
+      northStar: { statement: "Every page of the documentation matches the product after each release.", measureKey: "open-documentation-issues" },
     },
     {
       key: "fill-the-gaps",
       label: "Fill the gaps that readers find",
       detail: "A page for each question readers bring.",
-      northStar: { statement: "Readers find a page for each question they bring to the documentation.", measureKey: "open-documentation-issues", doneValue: 0 },
+      northStar: { statement: "Readers find a page for each question they bring to the documentation.", measureKey: "open-documentation-issues" },
     },
   ],
   startingWork: {

@@ -1,11 +1,11 @@
 import { and, eq } from "drizzle-orm";
-import { agentWakeupRequests, businessFunctions, facts, goalPaces, goals, hypotheses, measures, newId, northStarDays, routineRuns, routines as routinesTable, routineTriggers, rules, runs, taskComments, taskInteractions, tasks } from "@hindsight-os/db";
+import { agentWakeupRequests, businessFunctions, facts, goalPaces, goals, hypotheses, measures, newId, northStarDays, northStars, routineRuns, routines as routinesTable, routineTriggers, rules, runs, taskComments, taskInteractions, tasks } from "@hindsight-os/db";
 import { MeasureDefine, PACING_DEFAULTS, RoutineCreate, type RoutineSchedule, type TaskStatus } from "@hindsight-os/shared";
 import { boundAgent, createBusinessFunction, createCompany, createTeam, hireAgent, startRun, firstTaskOf } from "../support/fixtures";
 import { expectFactLines } from "../support/fact-lines";
 import { createTestContext, type TestContext } from "../support/harness";
 import { nextDueAt } from "../../src/services/routine-schedule";
-import { DONE_VALUE_TITLE, GOAL_REVIEW_TITLE, needsPlan, PLAN_TITLE, STRATEGY_REVIEW_TITLE, strategyTriggers } from "../../src/services/outcome-loop";
+import { GOAL_REVIEW_TITLE, needsPlan, PLAN_TITLE, STRATEGY_REVIEW_TITLE, strategyTriggers } from "../../src/services/outcome-loop";
 
 /** PRD 4.6, AC 12 and 13: the lead plans when a goal has no work ahead. */
 
@@ -56,57 +56,50 @@ describe("strategyTriggers", () => {
   const kinds = (found: ReadonlyArray<{ kind: string }>) => found.map((t) => t.kind);
 
   it("a goal behind for behindDays days in a row", () => {
-    expect(kinds(strategyTriggers({ doneValue: null }, new Map([["g1", paces(["on-pace", "behind", "behind", "behind"])]]), [], ns(1), day(20), today, settings))).toEqual(["behind"]);
-    expect(kinds(strategyTriggers({ doneValue: null }, new Map([["g1", paces(["on-pace", "behind", "behind"])]]), [], ns(1), day(20), today, settings))).toEqual([]);
+    expect(kinds(strategyTriggers(true, new Map([["g1", paces(["on-pace", "behind", "behind", "behind"])]]), [], ns(1), day(20), today, settings))).toEqual(["behind"]);
+    expect(kinds(strategyTriggers(true, new Map([["g1", paces(["on-pace", "behind", "behind"])]]), [], ns(1), day(20), today, settings))).toEqual([]);
   });
 
   it("a change to behindDays changes when the review opens", () => {
     const two = new Map([["g1", paces(["on-pace", "behind", "behind"])]]);
-    expect(kinds(strategyTriggers({ doneValue: null }, two, [], ns(1), day(20), today, settings))).toEqual([]);
-    expect(kinds(strategyTriggers({ doneValue: null }, two, [], ns(1), day(20), today, { ...settings, behindDays: 2 }))).toEqual(["behind"]);
+    expect(kinds(strategyTriggers(true, two, [], ns(1), day(20), today, settings))).toEqual([]);
+    expect(kinds(strategyTriggers(true, two, [], ns(1), day(20), today, { ...settings, behindDays: 2 }))).toEqual(["behind"]);
   });
 
   it("a goal that changes to far-behind, also within reviewGapDays", () => {
-    expect(kinds(strategyTriggers({ doneValue: null }, new Map([["g1", paces(["behind", "far-behind"])]]), [], ns(1), day(2), today, settings))).toEqual(["far-behind"]);
-    expect(kinds(strategyTriggers({ doneValue: null }, new Map([["g1", paces(["far-behind", "far-behind"])]]), [], ns(1), day(20), today, settings))).toEqual([]);
+    expect(kinds(strategyTriggers(true, new Map([["g1", paces(["behind", "far-behind"])]]), [], ns(1), day(2), today, settings))).toEqual(["far-behind"]);
+    expect(kinds(strategyTriggers(true, new Map([["g1", paces(["far-behind", "far-behind"])]]), [], ns(1), day(20), today, settings))).toEqual([]);
   });
 
   it("a goal that ends missed", () => {
-    expect(kinds(strategyTriggers({ doneValue: null }, new Map(), [{ id: "g1", status: "missed", endedOn: day(1) }], ns(1), day(20), today, settings))).toEqual(["missed"]);
+    expect(kinds(strategyTriggers(true, new Map(), [{ id: "g1", status: "missed", endedOn: day(1) }], ns(1), day(20), today, settings))).toEqual(["missed"]);
     // A goal that ended before the last review was read in it.
-    expect(kinds(strategyTriggers({ doneValue: null }, new Map(), [{ id: "g1", status: "missed", endedOn: day(21) }], ns(1), day(20), today, settings))).toEqual([]);
+    expect(kinds(strategyTriggers(true, new Map(), [{ id: "g1", status: "missed", endedOn: day(21) }], ns(1), day(20), today, settings))).toEqual([]);
   });
 
   it("met goals with a north star that does not move or moves the wrong way", () => {
     const met = [{ id: "g1", status: "met" as const, endedOn: day(2) }];
-    expect(kinds(strategyTriggers({ doneValue: null }, new Map(), met, ns(0), day(20), today, settings))).toEqual(["met-no-move"]);
-    expect(kinds(strategyTriggers({ doneValue: null }, new Map(), met, ns(-1), day(20), today, settings))).toEqual(["met-no-move"]);
-    expect(kinds(strategyTriggers({ doneValue: null }, new Map(), met, ns(1), day(20), today, settings))).toEqual([]);
-    // The right sign points toward the done value.
-    expect(kinds(strategyTriggers({ doneValue: 0 }, new Map(), met, ns(-1), day(20), today, settings))).toEqual([]);
-    expect(kinds(strategyTriggers({ doneValue: 0 }, new Map(), met, ns(1), day(20), today, settings))).toEqual(["met-no-move"]);
-  });
-
-  it("met goals with a north star past its done value open no review for the trend", () => {
-    const met = [{ id: "g1", status: "met" as const, endedOn: day(2) }];
-    // The north star went from 10 to 50, past its done value of 40.
-    for (const trend of [-1, 0, 1]) expect(kinds(strategyTriggers({ doneValue: 40 }, new Map(), met, ns(trend), day(20), today, settings)), `trend ${trend}`).toEqual([]);
-    // Short of the done value of 60, a trend down still opens the review.
-    expect(kinds(strategyTriggers({ doneValue: 60 }, new Map(), met, ns(-1), day(20), today, settings))).toEqual(["met-no-move"]);
+    expect(kinds(strategyTriggers(true, new Map(), met, ns(0), day(20), today, settings))).toEqual(["met-no-move"]);
+    expect(kinds(strategyTriggers(true, new Map(), met, ns(-1), day(20), today, settings))).toEqual(["met-no-move"]);
+    expect(kinds(strategyTriggers(true, new Map(), met, ns(1), day(20), today, settings))).toEqual([]);
+    // A measure that gets better as it goes down: the right trend is below 0.
+    expect(kinds(strategyTriggers(false, new Map(), met, ns(-1), day(20), today, settings))).toEqual([]);
+    expect(kinds(strategyTriggers(false, new Map(), met, ns(0), day(20), today, settings))).toEqual(["met-no-move"]);
+    expect(kinds(strategyTriggers(false, new Map(), met, ns(1), day(20), today, settings))).toEqual(["met-no-move"]);
   });
 
   it("reviewEveryDays since the last review, or since the first day of the north star", () => {
-    expect(kinds(strategyTriggers({ doneValue: null }, new Map(), [], ns(1), day(28), today, settings))).toEqual(["every"]);
-    expect(kinds(strategyTriggers({ doneValue: null }, new Map(), [], ns(1), day(27), today, settings))).toEqual([]);
-    expect(kinds(strategyTriggers({ doneValue: null }, new Map(), [], ns(1), null, today, settings))).toEqual(["every"]);
-    expect(kinds(strategyTriggers({ doneValue: null }, new Map(), [], [{ day: day(3), current: 1, trend: 1 }], null, today, settings))).toEqual([]);
+    expect(kinds(strategyTriggers(true, new Map(), [], ns(1), day(28), today, settings))).toEqual(["every"]);
+    expect(kinds(strategyTriggers(true, new Map(), [], ns(1), day(27), today, settings))).toEqual([]);
+    expect(kinds(strategyTriggers(true, new Map(), [], ns(1), null, today, settings))).toEqual(["every"]);
+    expect(kinds(strategyTriggers(true, new Map(), [], [{ day: day(3), current: 1, trend: 1 }], null, today, settings))).toEqual([]);
   });
 
   it("a second trigger within reviewGapDays opens none, except a change to far-behind", () => {
     const behind = new Map([["g1", paces(["on-pace", "behind", "behind", "behind"])]]);
-    expect(kinds(strategyTriggers({ doneValue: null }, behind, [{ id: "g2", status: "missed", endedOn: today }], ns(1), day(5), today, { ...settings, reviewGapDays: 14 }))).toEqual([]);
+    expect(kinds(strategyTriggers(true, behind, [{ id: "g2", status: "missed", endedOn: today }], ns(1), day(5), today, { ...settings, reviewGapDays: 14 }))).toEqual([]);
     const both = new Map([...behind, ["g3", paces(["behind", "far-behind"])]]);
-    expect(kinds(strategyTriggers({ doneValue: null }, both, [], ns(1), day(5), today, settings))).toEqual(["far-behind"]);
+    expect(kinds(strategyTriggers(true, both, [], ns(1), day(5), today, settings))).toEqual(["far-behind"]);
   });
 });
 
@@ -425,7 +418,7 @@ describe("the outcome loop on the database", () => {
     });
   });
 
-  /** PRD 4.1, 4.3 and AC 7, 14 and 17: the daily values, the goal review and the done value. */
+  /** PRD 4.1, 4.3 and AC 7 and 14: the daily values and the goal review. */
   describe("the daily values and reviews", () => {
     const today = () => new Date().toISOString().slice(0, 10);
     /** Settled readings of `readers`, one each day, the last one yesterday. */
@@ -435,12 +428,11 @@ describe("the outcome loop on the database", () => {
         await ctx.db.insert(facts).values({ id: newId(), companyId, measureId: measure!.id, businessFunctionId: functionId, workProductId, value: String(value), source: "agent", readAt: new Date(Date.now() - (values.length - 1 - n + lastDaysAgo) * DAY_MS) });
       }
     };
-    const northStar = (doneValue: number | null = null) => ctx.services.northStars.set(companyId, functionId, { statement: "More people read the site.", body: null, measureKeys: ["readers"], doneValue }, { kind: "user", id: ctx.operator.id });
+    const northStar = () => ctx.services.northStars.set(companyId, functionId, { statement: "More people read the site.", body: null, measureKeys: ["readers"] }, { kind: "user", id: ctx.operator.id });
     const reviewTasks = () => ctx.db.select().from(tasks).where(and(eq(tasks.businessFunctionId, functionId), eq(tasks.title, GOAL_REVIEW_TITLE)));
-    const doneTasks = () => ctx.db.select().from(tasks).where(and(eq(tasks.businessFunctionId, functionId), eq(tasks.title, DONE_VALUE_TITLE)));
 
     it("writes one north_star_days row and one goal_paces row for each active goal, each day", async () => {
-      await northStar(1000);
+      await northStar();
       await readings([100, 110, 120]);
       const goalId = await aGoal();
       await aGoal({ status: "proposed" });
@@ -449,7 +441,8 @@ describe("the outcome loop on the database", () => {
       expect(days).toHaveLength(1);
       expect(days[0]).toMatchObject({ day: today(), current: 120 });
       expect(days[0]!.trend).toBeGreaterThan(0);
-      expect(days[0]!.projectedDoneOn).not.toBeNull();
+      // The server no longer writes a projected day.
+      expect(days[0]!.projectedDoneOn).toBeNull();
       const paces = await ctx.db.select().from(goalPaces);
       expect(paces).toHaveLength(1);
       expect(paces[0]).toMatchObject({ goalId, day: today(), current: 120, neededRateKind: "linear", actualRateKind: "linear" });
@@ -463,7 +456,7 @@ describe("the outcome loop on the database", () => {
 
     it("the row of a north star with several measures holds the values of the first one", async () => {
       await ctx.services.facts.define(companyId, functionId, MeasureDefine.parse({ key: "replies", name: "Replies", source: "agent", from: "An agent of the team" }));
-      await ctx.services.northStars.set(companyId, functionId, { statement: "More people read the site.", body: null, measureKeys: ["replies", "readers"], doneValue: null }, { kind: "user", id: ctx.operator.id });
+      await ctx.services.northStars.set(companyId, functionId, { statement: "More people read the site.", body: null, measureKeys: ["replies", "readers"] }, { kind: "user", id: ctx.operator.id });
       await readings([100, 110, 120]);
       await ctx.services.outcomeLoop.daily(new Date());
       expect(await ctx.db.select().from(northStarDays)).toMatchObject([{ day: today(), current: null, trend: null }]);
@@ -519,52 +512,21 @@ describe("the outcome loop on the database", () => {
       expect(await reviewTasks()).toHaveLength(2);
     });
 
-    it("the north star reached, then a day with no reading, then reached again opens one task", async () => {
-      await northStar(120);
+    it("opens no task for a value the north star reaches, because a north star has no finish line", async () => {
+      await northStar();
+      // A row written before the done value went away still holds one. The server no longer reads it.
+      await ctx.db.update(northStars).set({ doneValue: 120 });
       await readings([100, 110, 120]);
       await ctx.services.outcomeLoop.daily(new Date());
-      expect(await doneTasks()).toHaveLength(1);
-      const [reached] = await ctx.db.select().from(northStarDays);
-      await ctx.db.update(northStarDays).set({ day: dayAt(-2) });
-      await ctx.db.insert(northStarDays).values({ northStarId: reached!.northStarId, day: dayAt(-1), current: null, trend: null, projectedDoneOn: null });
-      await newDay();
-      await ctx.services.outcomeLoop.daily(new Date());
-      expect(await doneTasks()).toHaveLength(1);
-    });
-
-    it("the north star at its done value opens one task for the lead, and a second day at the value opens none", async () => {
-      await northStar(120);
-      await readings([100, 110, 120]);
-      await ctx.services.outcomeLoop.daily(new Date());
-      const [done, ...more] = await doneTasks();
-      expect(more).toEqual([]);
-      expect(done).toMatchObject({ status: "todo", assigneeId: lead.id });
-      expect(done!.description).toContain("120");
-      expectFactLines(done!.description, "reviewing-the-strategy");
-      expect(done!.description).toContain("- Done value: 120");
-      expect(done!.description).not.toContain("Report to the person");
-      // PRD 9, open question 2: the task does not say whether the team keeps its schedule.
-      expect(done!.description).not.toContain("Keep the schedule");
-      const wakes = await ctx.db.select().from(agentWakeupRequests).where(eq(agentWakeupRequests.taskId, done!.id));
-      expect(wakes.map((wake) => wake.reason)).toEqual(["assigned"]);
-      await ctx.db.update(northStarDays).set({ day: dayAt(-1) });
-      await newDay();
-      await ctx.services.outcomeLoop.daily(new Date());
-      expect(await doneTasks()).toHaveLength(1);
-    });
-
-    it("a north star short of its done value opens no task", async () => {
-      await northStar(500);
-      await readings([100, 110, 120]);
-      await ctx.services.outcomeLoop.daily(new Date());
-      expect(await doneTasks()).toEqual([]);
+      const opened = await ctx.db.select({ title: tasks.title }).from(tasks).where(eq(tasks.businessFunctionId, functionId));
+      expect(opened.filter((task) => /done value/i.test(task.title))).toEqual([]);
     });
   });
   /** PRD 4.8 and AC 15: the daily job opens "Review the strategy" for the lead. */
   describe("the strategy review", () => {
     const strategyTasks = () => ctx.db.select().from(tasks).where(and(eq(tasks.businessFunctionId, functionId), eq(tasks.title, STRATEGY_REVIEW_TITLE)));
     const withNorthStar = async () => {
-      const set = await ctx.services.northStars.set(companyId, functionId, { statement: "More people read the site.", body: null, measureKeys: ["readers"], doneValue: null }, { kind: "user", id: ctx.operator.id });
+      const set = await ctx.services.northStars.set(companyId, functionId, { statement: "More people read the site.", body: null, measureKeys: ["readers"] }, { kind: "user", id: ctx.operator.id });
       return set.id;
     };
     const readingsOf = async (values: number[]) => {

@@ -15,7 +15,7 @@ export async function confirmNorthStar(ctx: TestContext, companyId: string, busi
   if (await ctx.services.northStars.get(companyId, businessFunctionId)) return;
   const declared = await ctx.services.facts.listMeasures(companyId, businessFunctionId);
   const measureKey = declared[0]?.key ?? (await ctx.services.facts.define(companyId, businessFunctionId, MeasureDefine.parse({ key: "work-delivered", name: "Work delivered", source: "agent", from: "An agent of the team" }))).key;
-  await ctx.services.northStars.set(companyId, businessFunctionId, { statement: "The team delivers what the boss asked for.", body: null, measureKeys: [measureKey], doneValue: null }, { kind: "user", id: ctx.operator.id });
+  await ctx.services.northStars.set(companyId, businessFunctionId, { statement: "The team delivers what the boss asked for.", body: null, measureKeys: [measureKey] }, { kind: "user", id: ctx.operator.id });
 }
 
 /**

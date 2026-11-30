@@ -13,8 +13,8 @@ const fieldOf = (schema: z.ZodType) => z.toJSONSchema(schema, { io: "input", unr
  */
 describe("the asks a held request keeps", () => {
   it("a north star ask made before a north star had several measures reads as its one measure", () => {
-    expect(NorthStarAsked.parse({ statement: "More views", measureKey: "views", doneValue: null })).toEqual({ statement: "More views", body: null, measureKeys: ["views"], doneValue: null });
-    expect(NorthStarAsked.parse({ statement: "More views", body: "For buyers.", measureKeys: ["views", "watch-time"], doneValue: null }).measureKeys).toEqual(["views", "watch-time"]);
+    expect(NorthStarAsked.parse({ statement: "More views", measureKey: "views", doneValue: null })).toEqual({ statement: "More views", body: null, measureKeys: ["views"] });
+    expect(NorthStarAsked.parse({ statement: "More views", body: "For buyers.", measureKeys: ["views", "watch-time"] }).measureKeys).toEqual(["views", "watch-time"]);
   });
 
   it("a hypothesis ask has the statuses, the decision and the evidence of outcome.ts", () => {

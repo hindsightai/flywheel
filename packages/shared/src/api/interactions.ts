@@ -48,7 +48,7 @@ export const Question = z
 /**
  * `fromBlock`: the server made this from an agent's block. The agent's next question on the task replaces it.
  * `northStar`: the setup question that sets the north star. Its options are the measures, and the answer carries
- * `northStar` with the statement, the measure and the done value.
+ * `northStar` with the statement and the measure.
  * `blocksTask`: false on a question that does not stop its task. See `interactionHoldsTask`.
  */
 export const QuestionsPayload = z.object({ questions: z.array(Question).min(1).max(10), fromBlock: z.boolean().optional(), northStar: z.boolean().optional(), blocksTask: z.boolean().optional() });
@@ -120,7 +120,7 @@ export type SuggestedTasksPayload = z.infer<typeof SuggestedTasksPayload>;
  */
 export const NorthStarAsked = z.preprocess(
   (stored) => (stored && typeof stored === "object" && "measureKey" in stored && !("measureKeys" in stored) ? { ...stored, measureKeys: [stored.measureKey] } : stored),
-  z.object({ statement: NorthStarStatement, body: NorthStarBody.nullable().default(null), measureKeys: NorthStarMeasureKeys, doneValue: z.number().nullable() }),
+  z.object({ statement: NorthStarStatement, body: NorthStarBody.nullable().default(null), measureKeys: NorthStarMeasureKeys }),
 );
 export type NorthStarAsked = z.infer<typeof NorthStarAsked>;
 
@@ -451,7 +451,7 @@ export function requestOfAsk(ask: InteractionAsk): InteractionCreate {
 
 export const Answer = z.object({ questionId: Key, optionIds: z.array(Key).default([]), otherText: z.string().trim().max(4000).optional() });
 /** The answer to the setup question that sets the north star. */
-export const NorthStarAnswer = z.object({ statement: NorthStarStatement, measureKey: Slug, doneValue: z.number().nullable().default(null) }).meta({ id: "NorthStarAnswer" });
+export const NorthStarAnswer = z.object({ statement: NorthStarStatement, measureKey: Slug }).meta({ id: "NorthStarAnswer" });
 export type NorthStarAnswer = z.infer<typeof NorthStarAnswer>;
 
 /** The answers to a questions request. The north star question takes `northStar` and no answers. */

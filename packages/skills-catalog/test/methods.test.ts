@@ -107,8 +107,6 @@ const METHODS: ReadonlyArray<readonly [slug: string, phrase: string]> = [
   ["reviewing-the-strategy", "## When a goal reaches its end day"],
   ["reviewing-the-strategy", "`change_scheduled_work`"],
   ["reviewing-the-strategy", "`decide_hypothesis`"],
-  ["reviewing-the-strategy", "## When the north star reaches its done value"],
-  ["reviewing-the-strategy", "raise the done value"],
   ["keeping-hypotheses", "`decide_team_test`"],
   ["keeping-hypotheses", "`otherCausesChecked`"],
   ["keeping-hypotheses", "Look for other causes in the same days"],
