@@ -277,9 +277,11 @@ export async function runUpdate(options: UpdateOptions, given: UpdateDeps = {}):
   const deps = withRestartCommand(paths, options.restartCommand, given);
   const manifest = readManifest(paths);
   const current = manifest?.version ?? VERSION;
-  const config = readConfig(paths);
-  // A channel on the command line is the person's choice from now on. Later updates with no flag follow it.
-  if (options.channel && config && config.release?.channel !== options.channel) writeConfig(paths, { ...config, release: { channel: options.channel } });
+  const onDisk = readConfig(paths);
+  // A channel on the command line is the person's choice from now on. Later updates with no flag follow it. Every
+  // config.json that this update writes later starts from `config`, so `config` holds the channel too.
+  const config = options.channel && onDisk && onDisk.release?.channel !== options.channel ? { ...onDisk, release: { channel: options.channel } } : onDisk;
+  if (config && config !== onDisk) writeConfig(paths, config);
   const channel: Channel = options.channel ?? config?.release?.channel ?? "latest";
   const tarball = options.fromTarball === undefined ? null : resolve(options.fromTarball);
   const local = tarball === null ? null : await readTarball(exec, tarball);

@@ -130,6 +130,42 @@ test("update --channel next reads the next dist-tag and records the channel in c
   assert.deepEqual(later.calls, ["npm view @vectorize-io/hindsight-os@next version"], "a later update with no flag uses the recorded channel");
 });
 
+test("update --channel next keeps the channel in config.json through the install, so the next plain update asks the same channel", async () => {
+  /** The harness with a registry whose next channel has 0.3.0. */
+  const onNext = (id: string, o: Parameters<typeof upgradeHarness>[1] = {}) => {
+    const h = upgradeHarness(id, o);
+    const calls: string[] = [];
+    const exec: Exec = async (file, args, options) => {
+      const key = [file, ...args].join(" ");
+      calls.push(key);
+      return key === VIEW_NEXT ? { code: 0, stdout: "0.3.0\n", stderr: "" } : h.deps.exec(file, args, options);
+    };
+    return { ...h, calls, deps: { ...h.deps, exec } };
+  };
+
+  const service = onNext("channel-service");
+  assert.equal((await runUpdate({ check: false, yes: true, channel: "next" }, service.deps)).installed, "0.3.0");
+  assert.deepEqual(readConfig(service.paths)?.release, { channel: "next" });
+  service.calls.length = 0;
+  await runUpdate({ check: true }, service.deps);
+  assert.deepEqual(service.calls, [VIEW_NEXT], "a later update with no flag asks the next channel");
+
+  const noService = onNext("channel-no-service", { service: "none" });
+  assert.equal((await runUpdate({ check: false, yes: true, channel: "next" }, noService.deps)).installed, "0.3.0");
+  assert.deepEqual(readConfig(noService.paths)?.release, { channel: "next" });
+
+  // The new version does not start and there is no backup, so update writes the old config.json again.
+  const failed = onNext("channel-failed", { healthyStarts: [false, true] });
+  const result = await runUpdate({ check: false, yes: true, channel: "next", skipBackup: true }, failed.deps);
+  assert.equal(result.installed, null);
+  assert.deepEqual(readConfig(failed.paths)?.release, { channel: "next" });
+
+  // With a backup, the restore brings config.json back, and the channel is still the one the person chose.
+  const restored = onNext("channel-restored", { healthyStarts: [false, true] });
+  assert.equal((await runUpdate({ check: false, yes: true, channel: "next" }, restored.deps)).restored, true);
+  assert.deepEqual(readConfig(restored.paths)?.release, { channel: "next" });
+});
+
 test("update never goes backwards, and names rollback for an older version", async () => {
   const paths = instancePaths(home, "older");
   writeConfig(paths, defaultConfig("older"));
