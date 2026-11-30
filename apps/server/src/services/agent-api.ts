@@ -30,6 +30,7 @@ import { CHARTER_NOT_YOURS, isCharter } from "./charter";
 import { isPlan, type DocumentChange, type DocumentService, type DocumentWriteOptions } from "./documents";
 import type { InteractionService } from "./interactions";
 import { assertFixWritten, assertSendBackAnswered, writeCheckFailedHits, type ReviewService } from "./reviews";
+import { activeNorthStarOf } from "./north-stars";
 import { isPlanTask } from "./setup";
 import { identityFieldOf } from "./deliverable-fields";
 import { STARTS_AT_ITS_TIME, type TaskService } from "./tasks";
@@ -169,8 +170,8 @@ export interface WriteDeliverableInput {
   sameFile?: boolean | undefined;
 }
 
-/** Part 4: the refusal a root task nobody asked for gets without `moves`. */
-export const NAME_THE_NUMBER = "Name the number this moves.";
+/** The keys that `moves` takes, as a sentence of a refusal. */
+const movesTakes = (measures: readonly { key: string }[]) => `Give moves one of these keys: ${measures.map((measure) => measure.key).join(", ")}.`;
 /** The refusal a document tool gives for the deliverable of a work product. */
 const DELIVERABLE_HAS_ITS_OWN_TOOLS = "A work product has one document, its deliverable. Read it with read_deliverable and write it with write_deliverable.";
 /** The refusal `edit_document` gives for the plan. */
@@ -230,6 +231,7 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
    * sends `parentTaskId: null`, or its run works a task and the new task has no parent. A run with no task,
    * such as a timer or a check-in, files the work it was woken for, so its tasks need no number. A step of a
    * work product and a child need none. A function that reports no number cannot be named, so a task of it needs none.
+   * A function with no north star has no number that the boss confirmed, so a task of it needs none.
    */
   async function movesOf(p: BoundAgent, input: CreateTaskInput, parentTaskId: string | null): Promise<{ measureId: string; businessFunctionId: string } | null> {
     const startedOnItsOwn = input.parentTaskId === null || (p.taskId !== null && parentTaskId === null);
@@ -238,12 +240,12 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
     const functionId = await functionOfNewTask(p, input, parentTaskId);
     const measures = functionId ? await listMeasures(db, p.companyId, functionId) : [];
     if (!input.moves) {
-      if (measures.length === 0) return null;
-      throw new ValidationError(NAME_THE_NUMBER, { field: "moves", measureKeys: measures.map((measure) => measure.key) });
+      if (measures.length === 0 || !functionId || !(await activeNorthStarOf(db, p.companyId, functionId))) return null;
+      throw new ValidationError(`Name the number this moves. ${movesTakes(measures)}`, { field: "moves", measureKeys: measures.map((measure) => measure.key) });
     }
     if (!functionId) throw new ValidationError("This task has no business function, so it moves no number.", { field: "moves" });
     const measure = measures.find((candidate) => candidate.key === input.moves);
-    if (!measure) throw new ValidationError(`Your function reports no number called ${input.moves}.`, { field: "moves", measureKeys: measures.map((candidate) => candidate.key) });
+    if (!measure) throw new ValidationError([`Your function reports no number called ${input.moves}.`, ...(measures.length > 0 ? [movesTakes(measures)] : [])].join(" "), { field: "moves", measureKeys: measures.map((candidate) => candidate.key) });
     return { measureId: measure.id, businessFunctionId: functionId };
   }
 

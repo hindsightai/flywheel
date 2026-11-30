@@ -874,7 +874,7 @@ describe("work products and their tasks", () => {
     await create.call(z.object(create.input).parse({ title: "Try a new format", parentTaskId: null, moves: "video-views" }), api, env);
     expect(calls).toEqual([{ method: "POST", path: "/api/v1/agents/me/tasks", body: expect.objectContaining({ title: "Try a new format", parentTaskId: null, moves: "video-views" }) }]);
     expect(create.description).toContain("Give moves when you start top-level work nobody asked for");
-    expect(create.description).toContain("Such a task without moves is refused.");
+    expect(create.description).toContain("When your team has a north star, such a task without moves is refused, and the refusal gives the keys. Before the team has a north star, leave moves out.");
   });
 
   it("leaves the inputs of a child to the skill, and says that the plan task is never its parent", () => {

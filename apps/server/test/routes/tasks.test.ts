@@ -1,5 +1,5 @@
 import { asc, eq } from "drizzle-orm";
-import { agents as agentsTable, taskActivity, tasks as tasksTable, workProducts } from "@hindsight-os/db";
+import { agents as agentsTable, northStars as northStarsTable, taskActivity, tasks as tasksTable, workProducts } from "@hindsight-os/db";
 import { MeasureDefine } from "@hindsight-os/shared";
 import { aWorkProduct, boundAgent, createBusinessFunction, createCompany, createProject, createTask, createTeam, hireAgent, stagesForType, startRun, UNKNOWN_ID, wakesFor } from "../support/fixtures";
 import { createTestContext, type TestContext } from "../support/harness";
@@ -829,8 +829,8 @@ describe("a filer creates its team's work product without the delegation claim",
 /**
  * Part 4, Task 4.5: work nobody asked for names its number.
  *
- * An agent that starts a root task on its own names the measure it moves. A child of somebody's task, a
- * deliverable filing and a task from a run with no task need none.
+ * An agent that starts a root task on its own names the measure it moves, once its function has a north star. A
+ * child of somebody's task, a deliverable filing and a task from a run with no task need none.
  */
 describe("a root task an agent starts on its own", () => {
   let lead: { id: string; apiKey: { token: string } };
@@ -851,15 +851,30 @@ describe("a root task an agent starts on its own", () => {
     typeId = fn.deliverableTypes[0]!.id;
     fnId = fn.id;
     measureId = (await ctx.services.facts.define(companyId, fn.id, MeasureDefine.parse({ key: "video-views", name: "Video views", source: "agent", from: "YouTube Studio" }))).id;
+    await ctx.services.facts.define(companyId, fn.id, MeasureDefine.parse({ key: "watch-time", name: "Watch time", source: "agent", from: "YouTube Studio" }));
+    await ctx.services.northStars.set(companyId, fn.id, { statement: "More people watch the channel.", body: null, measureKeys: ["video-views"] }, { kind: "user", id: ctx.operator.id });
     key = boundAgent(lead.apiKey.token, (await startRun(ctx, companyId, lead.id, null)).id);
   });
 
   const create = (body: Record<string, unknown>) => ctx.request("POST", "/api/v1/agents/me/tasks", body, key);
 
-  it("is refused without moves", async () => {
+  it("is refused without moves, and the refusal gives each key that moves takes", async () => {
     const res = await create({ title: "Try a new format", parentTaskId: null });
     expect(res.status).toBe(400);
-    expect((await res.json()).error).toMatchObject({ message: "Name the number this moves.", details: { field: "moves" } });
+    expect((await res.json()).error).toMatchObject({ message: "Name the number this moves. Give moves one of these keys: video-views, watch-time.", details: { field: "moves", measureKeys: ["video-views", "watch-time"] } });
+  });
+
+  it("needs no moves while its function has no north star", async () => {
+    await ctx.db.update(northStarsTable).set({ status: "ended" }).where(eq(northStarsTable.businessFunctionId, fnId));
+    const res = await create({ title: "Research the field", parentTaskId: null });
+    expect(res.status, await res.clone().text()).toBe(201);
+    expect((await res.json()).movesMeasureId).toBeNull();
+  });
+
+  it("is refused with a key its function does not report, and the refusal gives each key that moves takes", async () => {
+    const res = await create({ title: "Try a new format", moves: "subscribers" });
+    expect(res.status).toBe(400);
+    expect((await res.json()).error).toMatchObject({ message: "Your function reports no number called subscribers. Give moves one of these keys: video-views, watch-time.", details: { field: "moves" } });
   });
 
   it("is refused without moves when a run on a task starts a new root task", async () => {
@@ -894,12 +909,6 @@ describe("a root task an agent starts on its own", () => {
     expect(made.movesMeasureId).toBe(measureId);
     const detail = await (await ctx.request("GET", `${base()}/${made.id}`)).json();
     expect(detail.moves).toEqual({ measureId, key: "video-views", name: "Video views" });
-  });
-
-  it("is refused with a key its function does not report", async () => {
-    const res = await create({ title: "Try a new format", moves: "subscribers" });
-    expect(res.status).toBe(400);
-    expect((await res.json()).error.details).toMatchObject({ field: "moves" });
   });
 
   it("needs no moves as a child of the boss's task", async () => {
