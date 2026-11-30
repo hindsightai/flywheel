@@ -1087,7 +1087,7 @@ export function createBrowserService(deps: BrowserServiceDeps) {
   /**
    * A person's sign-in browser: no agent drives it, and it holds a saved login. Its login is saved as the person
    * works, so the person never has to press Save. When the open page looks signed in, a check with the saved login
-   * confirms it, and the check answers the asks that waited on the login.
+   * confirms it.
    *
    * A login already signed in is looked at too. On 2026-11-24 the sign-in browser said "You are signed in to
    * YouTube Channel. You are done." over a blank page, and youtube.com showed a Sign in button. The mark was from
