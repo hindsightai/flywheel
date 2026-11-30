@@ -5111,7 +5111,7 @@ export const northStars = hos.table(
     body: text("body"),
     /**
      * The key of the first measure in `north_star_measures`. A key, so the row survives a measure that is declared
-     * again. The pace, the triggers and the daily rows read this measure.
+     * again. The triggers and the daily rows read this measure.
      */
     measureKey: text("measure_key").notNull(),
     /** A north star has no finish line. The server no longer reads or writes this column. The previous version does. */
@@ -5232,7 +5232,10 @@ export const goals = hos.table(
   ],
 );
 
-/** The pace of a goal on one day. The daily job writes one row each day for each active goal. */
+/**
+ * The pace of a goal on one day, from the time the server judged a goal. No code reads or writes it now. The table
+ * stays, so the version before this one can run on the schema.
+ */
 export const goalPaces = hos.table(
   "goal_paces",
   {

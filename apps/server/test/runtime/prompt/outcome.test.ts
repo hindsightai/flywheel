@@ -12,7 +12,8 @@ describe("the north star and the goals in the prompt", () => {
     endOn: "2026-12-31",
     approach: "Two long pages each week.",
     hypothesis: "Long pages keep readers",
-    pace: { goalId: "goal-1", day: "2026-11-17", current: 120, expectedNow: 130, neededRate: { kind: "linear" as const, rate: 1.82 }, actualRate: { kind: "linear" as const, rate: 0.5 }, projected: 142, status: "behind" as const },
+    current: 120,
+    latestReading: { value: 126, readAt: "2026-11-17T09:00:00.000Z", early: false },
     warnings: ["ends-before-results" as const],
   };
   const outcome = {
@@ -49,11 +50,7 @@ describe("the north star and the goals in the prompt", () => {
       "- Measure: replies. Current: no settled reading yet. Trend: not known.",
       "Goal goal-1",
       "readers from 100 to 200 by 2026-12-31",
-      "Current: 120",
-      "Needed rate: 1.82 a day",
-      "Actual rate: 0.5 a day",
-      "Projected: 142",
-      "Status: behind",
+      "  Current: 120. Latest reading: 126 on 2026-11-17.",
       '"Two long pages each week."',
       'Hypothesis: "Long pages keep readers"',
       "Warning: This goal ends before the results of its work can be read.",

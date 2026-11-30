@@ -3,13 +3,13 @@ import { goals, hypotheses, tasks, type Executor } from "@hindsight-os/db";
 import type { ProgressGoal, ProgressNorthStar, Hypothesis } from "@hindsight-os/shared";
 import type { BusinessFunctionRow } from "../repos/business-functions";
 import { findOpenApproveForEffect } from "../repos/interactions";
-import { goalWarningsOf, paceToday, toGoal } from "./goals";
+import { goalNumbers, goalWarningsOf, NO_NUMBERS, toGoal } from "./goals";
 import { toHypothesis } from "./hypotheses";
 import { activeNorthStarOf, northStarValuesWithin, toNorthStar } from "./north-stars";
 
 /**
  * PRD 5.2: what the team page shows of the function's outcome. The active north star with its values today, the
- * active and proposed goals with their pace, every hypothesis, and the next start of scheduled work. The server
+ * active and proposed goals with the numbers of their measures, every hypothesis, and the next start of scheduled work. The server
  * computes each value now. No row stores it.
  */
 export async function outcomeOfFunction(
@@ -34,7 +34,7 @@ export async function outcomeOfFunction(
     }
     goalsOut.push({
       ...toGoal(row),
-      pace: row.status === "active" ? await paceToday(db, companyId, fn, row, now) : null,
+      ...(row.status === "active" ? await goalNumbers(db, companyId, row, now) : NO_NUMBERS),
       warnings: await goalWarningsOf(db, companyId, row),
       hypothesisTitle: titleOf.get(row.hypothesisId) ?? null,
       request,

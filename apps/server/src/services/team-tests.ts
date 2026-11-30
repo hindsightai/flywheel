@@ -12,7 +12,7 @@ import { addEvidenceWithin, findHypothesis, isOpen } from "./hypotheses";
 import { isSettled, measureValues, type Reading } from "./measure-value";
 import { requireDeclaredMeasure } from "./north-stars";
 import { zoneOf } from "./outcome-loop";
-import { numberWords } from "./pace";
+import { numberWords } from "./number-words";
 import { median } from "./progress";
 import { requireOnTeam } from "./team-lead";
 import type { TaskService } from "./tasks";

@@ -1,16 +1,16 @@
 import { and, asc, count, desc, eq, gt, inArray, isNotNull, isNull, lt, lte, max, notInArray, or } from "drizzle-orm";
-import { businessFunctions, deliverableTypes, facts, goalPaces, goals, measures, northStarDays, routineRuns, routines, runs, tasks, workProducts, type Database, type Executor } from "@hindsight-os/db";
-import { betterOf, findSolution, pacingOf, type Goal, type GoalPace, type GoalStatus, type PacingSettings, type PlanNeeds, type TaskStatus } from "@hindsight-os/shared";
+import { businessFunctions, deliverableTypes, facts, goals, measures, northStarDays, routineRuns, routines, runs, tasks, workProducts, type Database, type Executor } from "@hindsight-os/db";
+import { betterOf, findSolution, pacingOf, type Goal, type GoalRead, type GoalStatus, type PacingSettings, type PlanNeeds, type TaskStatus } from "@hindsight-os/shared";
 import { ConflictError, ForbiddenError, NotFoundError } from "../errors";
 import type { Logger } from "../log";
 import { findFunction, findFunctionForUpdate } from "../repos/business-functions";
 import { findCompanyById } from "../repos/companies";
 import { leadOfFunction } from "../repos/function-of-task";
 import { dayIn } from "./business-functions";
-import { findGoal, paceToday, toGoal, type GoalRow } from "./goals";
+import { findGoal, goalNumbers, toGoal, type GoalRow } from "./goals";
 import { hoursAfterSentOut, isEarly } from "./measure-value";
 import { activeNorthStarOf, northStarValuesWithin } from "./north-stars";
-import { numberWords, paceWords } from "./pace";
+import { numberWords } from "./number-words";
 import { endOfDay, zoneOf } from "./schedule";
 import { requireOnTeam } from "./team-lead";
 import type { TaskService } from "./tasks";
@@ -20,7 +20,8 @@ import type { TaskService } from "./tasks";
  * each function opens the task. It runs once a day, and soon after a goal with scheduled work is declined or dropped.
  * The lead reads the reasons with `read_plan_needs`: an active goal with no work in its cover window, a result check
  * that finished after the lead's last plan run, or a goal that ended with work in backlog. The lead answers each goal
- * with `schedule_work`, or with `hold_plan` and a reason. The daily check writes the values and opens the reviews.
+ * with `schedule_work`, or with `hold_plan` and a reason. The daily check writes the value of the north star and
+ * opens the reviews.
  */
 
 export const PLAN_TITLE = "Plan the schedule";
@@ -107,10 +108,12 @@ type GoalWorkReading = { measureKey: string; value: number; readAt: Date; early:
 /** What the goal review lists for one work product of the goal: its title and its newest reading of each measure. */
 type GoalWorkResult = { workProductId: string; title: string; readings: readonly GoalWorkReading[] };
 
+/** The numbers of a goal in words, as a review task gives them. The lead judges the goal from them. */
+const numbersWords = (numbers: Pick<GoalRead, "current" | "latestReading">): string =>
+  `Value now: ${numbers.current === null ? "no settled reading yet" : numberWords(numbers.current)}. Latest reading: ${numbers.latestReading ? `${numberWords(numbers.latestReading.value)} on ${numbers.latestReading.readAt.slice(0, 10)}${numbers.latestReading.early ? ", an early reading" : ""}` : "none yet"}.`;
+
 /** Why the strategy review opens. */
 export type StrategyTrigger =
-  | { kind: "behind"; goalId: string; days: number }
-  | { kind: "far-behind"; goalId: string }
   | { kind: "missed"; goalId: string }
   | { kind: "met-no-move"; goalIds: string[]; trend: number }
   | { kind: "every"; since: string };
@@ -120,39 +123,21 @@ const daysFrom = (from: string, to: string): number => Math.round((Date.parse(`$
 /**
  * The triggers of the strategy review on `today`. The function is pure.
  *
- * `higherIsBetter` is the direction of the north star's first measure. `paces` holds the pace rows of each active
- * goal, oldest first. `goals` holds the goals that ended, with the day each ended. `northStarDays` holds the north
- * star's rows, oldest first: the first row and the row of today are enough.
- * `lastReviewOn` is the day the last strategy review opened, or null. Within `reviewGapDays` of the last review only a
- * change to `far-behind` counts.
+ * `higherIsBetter` is the direction of the north star's first measure. `goals` holds the goals that ended, with the
+ * day each ended. `northStarDays` holds the north star's rows, oldest first: the first row and the row of today are
+ * enough. `lastReviewOn` is the day the last strategy review opened, or null. Within `reviewGapDays` of the last
+ * review no trigger counts.
  */
 export function strategyTriggers(
   higherIsBetter: boolean,
-  paces: ReadonlyMap<string, ReadonlyArray<{ day: string; status: string }>>,
   goals: ReadonlyArray<{ id: string; status: GoalStatus; endedOn: string | null }>,
   northStarDays: ReadonlyArray<{ day: string; current: number | null; trend: number | null }>,
   lastReviewOn: string | null,
   today: string,
-  settings: Pick<PacingSettings, "behindDays" | "reviewEveryDays" | "reviewGapDays">,
+  settings: Pick<PacingSettings, "reviewEveryDays" | "reviewGapDays">,
 ): StrategyTrigger[] {
+  if (lastReviewOn !== null && daysFrom(lastReviewOn, today) < settings.reviewGapDays) return [];
   const found: StrategyTrigger[] = [];
-  for (const [goalId, rows] of paces) {
-    // The days in a row that end today with the status behind.
-    let streak = 0;
-    let next = today;
-    for (let n = rows.length - 1; n >= 0; n -= 1) {
-      const row = rows[n]!;
-      if (row.day !== next || row.status !== "behind") break;
-      streak += 1;
-      next = addDays(row.day, -1);
-    }
-    if (streak >= settings.behindDays) found.push({ kind: "behind", goalId, days: streak });
-  }
-  for (const [goalId, rows] of paces) {
-    const last = rows.at(-1);
-    const before = rows.at(-2);
-    if (last?.day === today && last.status === "far-behind" && before?.status !== "far-behind") found.push({ kind: "far-behind", goalId });
-  }
   const sinceReview = (day: string | null) => day !== null && (lastReviewOn === null || day > lastReviewOn);
   for (const goal of goals) if (goal.status === "missed" && sinceReview(goal.endedOn)) found.push({ kind: "missed", goalId: goal.id });
   const windowStart = addDays(today, -settings.reviewEveryDays);
@@ -165,17 +150,12 @@ export function strategyTriggers(
   }
   const since = lastReviewOn ?? northStarDays[0]?.day ?? null;
   if (since !== null && daysFrom(since, today) >= settings.reviewEveryDays) found.push({ kind: "every", since });
-  if (lastReviewOn !== null && daysFrom(lastReviewOn, today) < settings.reviewGapDays) return found.filter((trigger) => trigger.kind === "far-behind");
   return found;
 }
 
 /** One trigger in words. */
 function triggerWords(trigger: StrategyTrigger): string {
   switch (trigger.kind) {
-    case "behind":
-      return `Goal ${trigger.goalId} is behind for ${trigger.days} days in a row.`;
-    case "far-behind":
-      return `Goal ${trigger.goalId} became far behind.`;
     case "missed":
       return `Goal ${trigger.goalId} ended missed.`;
     case "met-no-move":
@@ -200,28 +180,21 @@ export function createOutcomeLoop(deps: OutcomeLoopDeps) {
   const clock = deps.now ?? (() => new Date());
 
   /**
-   * The values of the day. One `north_star_days` row for the active north star, one `goal_paces` row
-   * for each active goal. A second run on the same day writes the same rows again. Answers the paces and the north star.
+   * The value of the day: one `north_star_days` row for the active north star. A second run on the same day writes the
+   * same row again. Answers the north star.
    */
-  async function writeValues(tx: Executor, companyId: string, fn: Parameters<typeof paceToday>[2], active: readonly GoalRow[], today: string, now: Date) {
-    const paces = new Map<string, GoalPace>();
-    for (const goal of active) {
-      const pace = { ...(await paceToday(tx, companyId, fn, goal, now)), day: today };
-      paces.set(goal.id, pace);
-      const row = { current: pace.current, expectedNow: pace.expectedNow, neededRate: pace.neededRate?.rate ?? null, neededRateKind: pace.neededRate?.kind ?? null, actualRate: pace.actualRate?.rate ?? null, actualRateKind: pace.actualRate?.kind ?? null, projected: pace.projected, status: pace.status };
-      await tx.insert(goalPaces).values({ goalId: goal.id, day: today, ...row }).onConflictDoUpdate({ target: [goalPaces.goalId, goalPaces.day], set: row });
-    }
+  async function writeValues(tx: Executor, companyId: string, fn: Parameters<typeof northStarValuesWithin>[2], today: string, now: Date) {
     const northStar = await activeNorthStarOf(tx, companyId, fn.id);
-    if (!northStar) return { paces, northStar: null };
+    if (!northStar) return null;
     // The daily row holds the first measure of the north star.
     const read = await northStarValuesWithin(tx, companyId, fn, northStar, now);
     const values = { current: read.measures[0]!.current, trend: read.measures[0]!.trend };
     await tx.insert(northStarDays).values({ northStarId: northStar.id, day: today, ...values }).onConflictDoUpdate({ target: [northStarDays.northStarId, northStarDays.day], set: values });
-    return { paces, northStar };
+    return northStar;
   }
 
   /** On its end day, an active goal opens one "Review the goal" for the lead, with the wake `goal_ended`. */
-  async function reviewEndedGoals(tx: Executor, companyId: string, businessFunctionId: string, leadId: string, active: readonly GoalRow[], paces: ReadonlyMap<string, GoalPace>, today: string, zone: string) {
+  async function reviewEndedGoals(tx: Executor, companyId: string, businessFunctionId: string, leadId: string, active: readonly GoalRow[], today: string, zone: string, now: Date) {
     for (const goal of active) {
       if (goal.endOn > today) continue;
       // A review opened on or after the current endOn covers this end. A goal whose endOn moved later gets a new one.
@@ -241,7 +214,6 @@ export function createOutcomeLoop(deps: OutcomeLoopDeps) {
         return { workProductId: wp.id, title: wp.title, readings: [...newest.values()] };
       });
       const notStarted = await tx.select({ id: tasks.id, title: tasks.title, startsAt: tasks.startsAt }).from(tasks).where(and(eq(tasks.companyId, companyId), eq(tasks.goalId, goal.id), eq(tasks.status, "scheduled"))).orderBy(asc(tasks.startsAt), asc(tasks.id));
-      const pace = paces.get(goal.id)!;
       const review = toGoal(goal);
       const made = await deps.tasks.openTriggered(tx, {
         companyId,
@@ -258,7 +230,7 @@ export function createOutcomeLoop(deps: OutcomeLoopDeps) {
           ["Start day", review.startOn],
           ["End day", review.endOn],
           ["Approach", JSON.stringify(review.approach)],
-          ["Pace today", paceWords(pace)],
+          ["Numbers of the measure", numbersWords(await goalNumbers(tx, companyId, goal, now))],
           [
             "Work products of the goal",
             results.length > 0
@@ -277,12 +249,8 @@ export function createOutcomeLoop(deps: OutcomeLoopDeps) {
    * Opens one "Review the strategy" for the lead, with the wake `strategy_review`, when a trigger holds. A
    * function with no north star has no strategy to review.
    */
-  async function reviewStrategy(tx: Executor, companyId: string, fn: { id: string; solutionKey: string }, leadId: string, northStar: { id: string; statement: string; measureKey: string } | null, settings: PacingSettings, active: readonly GoalRow[], paces: ReadonlyMap<string, GoalPace>, today: string, zone: string, now: Date) {
+  async function reviewStrategy(tx: Executor, companyId: string, fn: { id: string; solutionKey: string }, leadId: string, northStar: { id: string; statement: string; measureKey: string } | null, settings: PacingSettings, active: readonly GoalRow[], today: string, zone: string, now: Date) {
     if (!northStar) return;
-    const from = addDays(today, -(settings.behindDays + 1));
-    const ids = active.map((goal) => goal.id);
-    const rows = ids.length > 0 ? await tx.select({ goalId: goalPaces.goalId, day: goalPaces.day, status: goalPaces.status }).from(goalPaces).where(and(inArray(goalPaces.goalId, ids), gt(goalPaces.day, from))).orderBy(asc(goalPaces.day)) : [];
-    const byGoal = new Map(ids.map((id) => [id, rows.filter((row) => row.goalId === id)]));
     // One more day than the window, so a goal that ended late on a day in any zone is read.
     const ended = await tx
       .select({ id: goals.id, status: goals.status, updatedAt: goals.updatedAt })
@@ -292,7 +260,7 @@ export function createOutcomeLoop(deps: OutcomeLoopDeps) {
     const [latest] = await tx.select().from(northStarDays).where(eq(northStarDays.northStarId, northStar.id)).orderBy(desc(northStarDays.day)).limit(1);
     const [last] = await tx.select({ createdAt: tasks.createdAt }).from(tasks).where(and(eq(tasks.companyId, companyId), eq(tasks.businessFunctionId, fn.id), eq(tasks.openedWith, "strategy_review"))).orderBy(desc(tasks.createdAt)).limit(1);
     const days = [first, latest].filter((row): row is NonNullable<typeof row> => row !== undefined);
-    const triggers = strategyTriggers(betterOf(findSolution(fn.solutionKey), northStar.measureKey) === "higher", byGoal, ended.map((goal) => ({ id: goal.id, status: goal.status, endedOn: dayIn(zone, goal.updatedAt) })), first && latest && first.day === latest.day ? [latest] : days, last ? dayIn(zone, last.createdAt) : null, today, settings);
+    const triggers = strategyTriggers(betterOf(findSolution(fn.solutionKey), northStar.measureKey) === "higher", ended.map((goal) => ({ id: goal.id, status: goal.status, endedOn: dayIn(zone, goal.updatedAt) })), first && latest && first.day === latest.day ? [latest] : days, last ? dayIn(zone, last.createdAt) : null, today, settings);
     if (triggers.length === 0) return;
     const current = latest?.current ?? null;
     const trend = latest?.trend ?? null;
@@ -308,15 +276,7 @@ export function createOutcomeLoop(deps: OutcomeLoopDeps) {
         ["Measure", northStar.measureKey],
         ["Value now", current === null ? "not read yet" : numberWords(current)],
         ["Trend", trend === null ? "not known" : `${numberWords(trend)} a day`],
-        [
-          "Active goals",
-          active.length > 0
-            ? active.map((goal) => {
-                const pace = paces.get(goal.id);
-                return `${goalWords(toGoal(goal))}${pace ? ` ${paceWords(pace)}` : ""}`;
-              })
-            : "none",
-        ],
+        ["Active goals", active.length > 0 ? await Promise.all(active.map(async (goal) => `${goalWords(toGoal(goal))} ${numbersWords(await goalNumbers(tx, companyId, goal, now))}`)) : "none"],
       ],
       skill: "reviewing-the-strategy",
     });
@@ -412,7 +372,7 @@ export function createOutcomeLoop(deps: OutcomeLoopDeps) {
 
   /**
    * The daily check of one function, on the transaction that claimed its day. It clears `planQuietSince` of a goal on
-   * its end day and of a goal with a result check that finished since. Then it writes the values and opens the reviews.
+   * its end day and of a goal with a result check that finished since. Then it writes the value of the north star and opens the reviews.
    * It opens no plan task. The routine "Plan the schedule" reads the reasons with `read_plan_needs`.
    */
   async function checkFunction(tx: Executor, companyId: string, businessFunctionId: string, today: string, now: Date): Promise<void> {
@@ -427,16 +387,16 @@ export function createOutcomeLoop(deps: OutcomeLoopDeps) {
         goal.planQuietReason = null;
       }
     }
-    // In order: the values, the goal ends, the strategy review.
+    // In order: the value of the north star, the goal ends, the strategy review.
     const zone = await zoneOf(tx, fn.id);
-    const written = await writeValues(tx, companyId, fn, active, today, now);
+    const northStar = await writeValues(tx, companyId, fn, today, now);
     const lead = await leadOfFunction(tx, companyId, fn.id);
     if (!lead) {
       log.warn("no task of the loop: the function has no lead", { companyId, businessFunctionId: fn.id });
       return;
     }
-    await reviewEndedGoals(tx, companyId, fn.id, lead, active, written.paces, today, zone);
-    await reviewStrategy(tx, companyId, fn, lead, written.northStar, settings, active, written.paces, today, zone, now);
+    await reviewEndedGoals(tx, companyId, fn.id, lead, active, today, zone, now);
+    await reviewStrategy(tx, companyId, fn, lead, northStar, settings, active, today, zone, now);
   }
 
   return {

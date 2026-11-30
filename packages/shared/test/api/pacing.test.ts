@@ -12,7 +12,7 @@ describe("pacingOf", () => {
     expect(pacingOf({ cleanApprovalsBeforeOffer: 3 }, { cleanApprovalsBeforeOffer: 8 }).cleanApprovalsBeforeOffer).toBe(3);
   });
   it("a stored value out of range falls back to the default", () => {
-    expect(pacingOf({ farBehindShare: 7 }).farBehindShare).toBe(PACING_DEFAULTS.farBehindShare);
+    expect(pacingOf({ planAheadDays: 0 }).planAheadDays).toBe(PACING_DEFAULTS.planAheadDays);
   });
   it("a layer that is not an object gives the defaults", () => {
     expect(pacingOf(null, "x")).toEqual(PACING_DEFAULTS);
@@ -36,7 +36,7 @@ describe("PacingChange", () => {
 
 describe("mergePacing", () => {
   it("lays the change over the stored values, and drops a stored value out of range or a key the schema does not take", () => {
-    expect(mergePacing(PacingChange, { maxActiveGoals: 2, farBehindShare: 7, nonsense: 1 }, { planAheadDays: 21 })).toEqual({ maxActiveGoals: 2, planAheadDays: 21 });
+    expect(mergePacing(PacingChange, { maxActiveGoals: 2, trendDays: 0, nonsense: 1 }, { planAheadDays: 21 })).toEqual({ maxActiveGoals: 2, planAheadDays: 21 });
     expect(mergePacing(OrganizationPacingChange, { cleanApprovalsBeforeOffer: 3, planAheadDays: 21 }, { cleanApprovalsBeforeOffer: 8 })).toEqual({ cleanApprovalsBeforeOffer: 8 });
   });
   it("refuses a change out of range", () => {
@@ -58,8 +58,11 @@ describe("the words of the settings", () => {
     expect(pacingWords({ reviewEveryDays: 14, planAheadDays: 21 })).toBe("Days the team plans ahead to 21, Days between strategy reviews to 14");
   });
 
-  it("give a share as a percent, as the settings of the function show it", () => {
-    expect(pacingWords({ farBehindShare: 0.5 })).toBe("Share of the gap under which a goal is far behind to 50%");
-    expect(pacingWords({ farBehindShare: 0.125 })).toBe("Share of the gap under which a goal is far behind to 12.5%");
+  it("a setting of the time the server judged a goal is no setting now, and a stored value of one is dropped", () => {
+    for (const key of ["minReadingsForPace", "farBehindShare", "behindDays"]) {
+      expect(PacingChange.safeParse({ [key]: 1 }).success, key).toBe(false);
+      expect(pacingOf({ [key]: 5 }), key).not.toHaveProperty(key);
+      expect(mergePacing(PacingChange, { [key]: 5, planAheadDays: 21 }, {}), key).toEqual({ planAheadDays: 21 });
+    }
   });
 });

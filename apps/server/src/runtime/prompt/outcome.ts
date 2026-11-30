@@ -1,5 +1,5 @@
 import { GOAL_WARNING_WORDS } from "@hindsight-os/shared";
-import { numberWords, paceWords } from "../../services/pace";
+import { numberWords } from "../../services/number-words";
 import { hasText, oneLine, safeBody } from "./safe-text";
 import type { OutcomeGoal, OutcomeOfRun, PromptInput } from "./types";
 
@@ -53,7 +53,7 @@ function outcomeLines(o: OutcomeOfRun): string[] {
   };
   list("### Active goals", o.goals, "No active goal.", (goal) => [
     `- ${goalLine(goal)}`,
-    ...(goal.pace ? [`  ${paceWords(goal.pace)}`] : []),
+    `  Current: ${currentWords(goal.current)}. Latest reading: ${goal.latestReading ? `${shown(goal.latestReading.value)} on ${goal.latestReading.readAt.slice(0, 10)}${goal.latestReading.early ? ", an early reading" : ""}` : "none yet"}.`,
     `  Approach: ${JSON.stringify(goal.approach)}`,
     ...(goal.hypothesis ? [`  Hypothesis: ${JSON.stringify(goal.hypothesis)}`] : []),
     ...goal.warnings.map((warning) => `  Warning: ${GOAL_WARNING_WORDS[warning]}`),

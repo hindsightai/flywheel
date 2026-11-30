@@ -305,7 +305,7 @@ describe("GET .../progress, the outcome of the function", () => {
     expect(body).toMatchObject({ northStar: null, goals: [], hypotheses: [], nextStartsAt: null });
   });
 
-  it("gives the north star with its values, each open goal with its pace and hypothesis, the hypotheses, and the next start", async () => {
+  it("gives the north star with its values, each open goal with the numbers of its measure and its hypothesis, the hypotheses, and the next start", async () => {
     const views = await measureOf("count");
     await read(views.id, 500, new Date(Date.now() - 3 * DAY_MS).toISOString());
     expect((await ctx.request("PUT", `/api/v1/companies/${companyId}/business-functions/${functionId}/north-star`, { statement: "The channel earns a living.", measureKeys: [views.key] })).status).toBe(200);
@@ -325,9 +325,9 @@ describe("GET .../progress, the outcome of the function", () => {
     expect(body.northStar!.values).toMatchObject({ measures: [{ measureKey: views.key, current: expect.any(Number) }] });
     expect(body.goals).toHaveLength(2);
     const proposed = body.goals.find((goal) => goal.status === "proposed")!;
-    expect(proposed).toMatchObject({ hypothesisTitle: "Household names", pace: null, request: { id: expect.any(String), taskIdentifier: expect.any(String) } });
+    expect(proposed).toMatchObject({ hypothesisTitle: "Household names", current: null, latestReading: null, request: { id: expect.any(String), taskIdentifier: expect.any(String) } });
     const active = body.goals.find((goal) => goal.status === "active")!;
-    expect(active).toMatchObject({ hypothesisTitle: "Household names", request: null, pace: { status: expect.any(String) } });
+    expect(active).toMatchObject({ hypothesisTitle: "Household names", request: null, current: 500, latestReading: { value: 500, readAt: expect.any(String), early: false } });
     expect(body.hypotheses.map((row) => row.title)).toEqual(["Household names"]);
     expect(body.nextStartsAt).toBe(startsAt.toISOString());
   });

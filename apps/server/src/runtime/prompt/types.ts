@@ -1,4 +1,4 @@
-import type { ActKind, AgentAbilities, GoalPace, GoalWarning, HypothesisStatus, InteractionKind, MeasureUnit, ReachedConnection, RuleEffect, RuleSource, RuleTool, TaskStatus, WakeReason } from "@hindsight-os/shared";
+import type { ActKind, AgentAbilities, GoalReading, GoalWarning, HypothesisStatus, InteractionKind, MeasureUnit, ReachedConnection, RuleEffect, RuleSource, RuleTool, TaskStatus, WakeReason } from "@hindsight-os/shared";
 import type { TaskStage, TeamOpenTask } from "../../repos/function-of-task";
 import type { StageInFull } from "../../repos/stage-definitions";
 
@@ -293,7 +293,7 @@ export interface PromptRule {
   ruleKey?: string | null | undefined;
 }
 
-/** One goal as the prompt shows it. `pace` is null for a goal that is not active. */
+/** One goal as the prompt shows it. `current` and `latestReading` are null for a goal that is not active. */
 export interface OutcomeGoal {
   id: string;
   measureKey: string;
@@ -303,7 +303,10 @@ export interface OutcomeGoal {
   approach: string;
   /** The title of the hypothesis the goal tests. */
   hypothesis: string | null;
-  pace: GoalPace | null;
+  /** The value of the measure now, from settled readings. */
+  current: number | null;
+  /** The newest reading of the measure, settled or not. */
+  latestReading: GoalReading | null;
   warnings: readonly GoalWarning[];
 }
 

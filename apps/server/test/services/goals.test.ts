@@ -3,6 +3,7 @@ import { businessFunctions, facts, goals, hypotheses, newId, rules, taskInteract
 import { EVIDENCE_MAX, MeasureDefine, PACING_LABELS, TAKES_A_CHANGE, type GoalList, type GoalSetResult } from "@hindsight-os/shared";
 import { boundAgent, createBusinessFunction, createCompany, createTeam, hireAgent, startRun } from "../support/fixtures";
 import { createTestContext, silentLog, type TestContext } from "../support/harness";
+import { hasCompoundLine } from "../../src/services/goals";
 
 /** PRD 4.2, 4.12, 5.1 and AC 3 to 6: goals, set by `set_goal` and ended by `decide_goal`, through the rules. */
 
@@ -343,8 +344,16 @@ describe("POST /agents/me/goals/{id}/decide", () => {
   });
 });
 
+describe("hasCompoundLine", () => {
+  it("is true for a compound goal between two values over 0", () => {
+    expect(hasCompoundLine({ startValue: 100, target: 200, shape: "compound" })).toBe(true);
+    expect(hasCompoundLine({ startValue: 0, target: 200, shape: "compound" })).toBe(false);
+    expect(hasCompoundLine({ startValue: 100, target: 200, shape: "linear" })).toBe(false);
+  });
+});
+
 describe("GET /agents/me/goals", () => {
-  it("lists the goals with the pace of an active goal, and no pace for a proposed goal", async () => {
+  it("lists the goals with the numbers of the measure of an active goal, and none for a proposed goal", async () => {
     // A drop of the guardrail lets a proposed goal go ahead, so the active goal comes first.
     const text = (await guardrail())!.text;
     await dropGuardrail();
@@ -355,8 +364,15 @@ describe("GET /agents/me/goals", () => {
     expect(res.status, await res.clone().text()).toBe(200);
     const { items } = (await res.json()) as GoalList;
     expect(items.map((goal) => goal.id)).toEqual([active.id, proposed.id]);
-    expect(items[0]!.pace).toMatchObject({ goalId: active.id, status: "no-data", current: null });
-    expect(items[1]).toMatchObject({ status: "proposed", pace: null });
+    expect(items[0]).toMatchObject({ status: "active", current: null, latestReading: null });
+    expect(items[1]).toMatchObject({ status: "proposed", current: null, latestReading: null });
+    // A reading of the measure shows on the active goal only. The answer gives the numbers and no judgement.
+    const readAt = new Date(Date.now() - 3_600_000).toISOString();
+    await ctx.services.facts.record(companyId, { measureId, taskId: null, value: 130, dimensions: {}, sampleSize: null, readAt }, null, "agent");
+    const read = (await (await ctx.request("GET", `/api/v1/agents/me/goals?businessFunctionId=${functionId}`, undefined, await on(writer))).json()) as GoalList;
+    expect(read.items[0]).toMatchObject({ current: 130, latestReading: { value: 130, readAt, early: false } });
+    expect(read.items[1]).toMatchObject({ current: null, latestReading: null });
+    expect(read.items[0]).not.toHaveProperty("pace");
     const onlyActive = (await (await ctx.request("GET", `/api/v1/agents/me/goals?businessFunctionId=${functionId}&status=active`, undefined, await on(writer))).json()) as GoalList;
     expect(onlyActive.items.map((goal) => goal.id)).toEqual([active.id]);
   });

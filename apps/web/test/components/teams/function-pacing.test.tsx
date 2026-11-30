@@ -34,10 +34,10 @@ describe("The pacing of a function", () => {
     const days = within(group).getByLabelText("Days the team plans ahead");
     expect(days).toHaveValue(21);
     expect(days).toHaveAccessibleDescription("Default: 14");
-    // The share shows as a percent.
-    const share = within(group).getByLabelText("Share of the gap under which a goal is far behind");
-    expect(share).toHaveValue(50);
-    expect(share).toHaveAccessibleDescription("Default: 50%");
+    // The server does not judge a goal, so no setting of the pace shows.
+    for (const gone of ["Readings before a goal has a pace", "Share of the gap under which a goal is far behind", "Days a goal is behind before a strategy review"]) {
+      expect(within(group).queryByLabelText(gone)).toBeNull();
+    }
     expect(within(group).queryByRole("button", { name: "Save" })).toBeNull();
   });
 
@@ -48,11 +48,11 @@ describe("The pacing of a function", () => {
     const days = within(group).getByLabelText("Days the team plans ahead");
     await user.clear(days);
     await user.type(days, "21");
-    const share = within(group).getByLabelText("Share of the gap under which a goal is far behind");
-    await user.clear(share);
-    await user.type(share, "40");
+    const trend = within(group).getByLabelText("Days of the trend");
+    await user.clear(trend);
+    await user.type(trend, "40");
     await user.click(within(group).getByRole("button", { name: "Save" }));
-    await waitFor(() => expect(patchBody(calls)).toEqual({ pacing: { planAheadDays: 21, farBehindShare: 0.4 } }));
+    await waitFor(() => expect(patchBody(calls)).toEqual({ pacing: { planAheadDays: 21, trendDays: 40 } }));
   });
 
   it("sends the default value for a field set back to its default", async () => {
@@ -112,39 +112,6 @@ describe("The pacing of a function", () => {
     expect(within(group).getByRole("combobox", { name: "Who reads results" })).toHaveTextContent("The lead");
     expect(within(group).queryByRole("button", { name: "Save" })).toBeNull();
     expect(calls.some((call) => call.method === "PATCH")).toBe(false);
-  });
-
-  /** The screen shows a share as a percent. A share that the percent cannot show exactly is still no change. */
-  it("keeps a stored share that the percent rounds, and sends the share of a typed percent", async () => {
-    const user = userEvent.setup();
-    const calls = renderPacing(businessFunction({ pacing: { ...PACING_DEFAULTS, farBehindShare: 0.333 } }));
-    const group = await screen.findByRole("region", { name: "Pacing of Example channel" });
-    const share = within(group).getByLabelText("Share of the gap under which a goal is far behind");
-    expect(share).toHaveValue(33.3);
-    expect(share).toHaveAttribute("step", "any");
-    expect(within(group).queryByRole("button", { name: "Save" })).toBeNull();
-    await user.clear(share);
-    await user.type(share, "40.5");
-    await user.click(within(group).getByRole("button", { name: "Save" }));
-    await waitFor(() => expect(patchBody(calls)).toEqual({ pacing: { farBehindShare: 0.405 } }));
-  });
-
-  it("sends 0.333 for a typed 33.3", async () => {
-    const user = userEvent.setup();
-    const calls = renderPacing();
-    const group = await screen.findByRole("region", { name: "Pacing of Example channel" });
-    const share = within(group).getByLabelText("Share of the gap under which a goal is far behind");
-    await user.clear(share);
-    await user.type(share, "33.3");
-    await user.click(within(group).getByRole("button", { name: "Save" }));
-    await waitFor(() => expect(patchBody(calls)).toEqual({ pacing: { farBehindShare: 0.333 } }));
-  });
-
-  it("shows no Save on load for a share with more digits than the percent shows", async () => {
-    renderPacing(businessFunction({ pacing: { ...PACING_DEFAULTS, farBehindShare: 0.12345 } }));
-    const group = await screen.findByRole("region", { name: "Pacing of Example channel" });
-    expect(within(group).getByLabelText("Share of the gap under which a goal is far behind")).toBeInTheDocument();
-    expect(within(group).queryByRole("button", { name: "Save" })).toBeNull();
   });
 
   /** A reader can leave the team after the person chose it. The choice still names it, and says that it left. */

@@ -4,16 +4,16 @@ import { useTranslations } from "next-intl";
 import type { MeasureUnit, ProgressGoal } from "@hindsight-os/shared";
 import { cn } from "@hindsight-os/ui";
 import { Link } from "@/i18n/navigation";
-import { formatCalendarDay, formatMeasureValue } from "@/lib/format";
+import { formatCalendarDay, formatDay, formatMeasureValue } from "@/lib/format";
 import { useCompany } from "@/components/company-context";
 
 /** Written out in full so Tailwind finds each class. */
 const COLUMNS: Record<number, string> = { 1: "sm:grid-cols-1", 2: "sm:grid-cols-2", 3: "sm:grid-cols-3" };
-const STATUS_TONE: Record<string, string> = { "on-pace": "text-success-text", behind: "text-warning-text", "far-behind": "text-danger-text", "no-data": "text-muted-foreground" };
 
 /**
  * PRD 5.2: one tile for each active or proposed goal. A tile shows the measure, the value now against the target, the
- * end day, the pace in words and the goal's hypothesis. A proposed goal links to the request that waits for the person.
+ * end day, the latest reading with its day and the goal's hypothesis. The tile does not judge the goal. A proposed goal
+ * links to the request that waits for the person.
  */
 export function GoalTiles({ goals, measures }: { goals: readonly ProgressGoal[]; measures: ReadonlyMap<string, { name: string; unit: MeasureUnit }> }) {
   const company = useCompany();
@@ -24,7 +24,8 @@ export function GoalTiles({ goals, measures }: { goals: readonly ProgressGoal[];
       {goals.map((goal) => {
         const measure = measures.get(goal.measureKey);
         const unit = measure?.unit ?? "count";
-        const current = goal.pace?.current ?? goal.startValue;
+        const current = goal.current ?? goal.startValue;
+        const latest = goal.latestReading;
         return (
           <div key={goal.id} data-testid="goal-tile" className="flex flex-col gap-1 bg-card p-3">
             <div className="truncate text-[11px] font-medium uppercase tracking-wider text-muted-foreground">{measure?.name ?? goal.measureKey}</div>
@@ -38,12 +39,13 @@ export function GoalTiles({ goals, measures }: { goals: readonly ProgressGoal[];
                 ) : (
                   <span className="font-medium text-warning-text">{t("waits")}</span>
                 )
-              ) : goal.pace ? (
-                <span data-testid="goal-status" className={cn("font-medium", STATUS_TONE[goal.pace.status])}>
-                  {t(`status.${goal.pace.status}`)}
-                </span>
               ) : null}
               <span className="text-muted-foreground">{t("ends", { day: formatCalendarDay(goal.endOn) })}</span>
+              {goal.status === "active" ? (
+                <span data-testid="goal-latest-reading" className="text-muted-foreground">
+                  {latest ? t(latest.early ? "latestEarlyReading" : "latestReading", { value: formatMeasureValue(latest.value, unit), day: formatDay(latest.readAt) }) : t("noReading")}
+                </span>
+              ) : null}
             </div>
             {goal.hypothesisTitle ? <p className="truncate text-[12px] text-muted-foreground">{t("hypothesis", { title: goal.hypothesisTitle })}</p> : null}
           </div>

@@ -1,7 +1,7 @@
 ---
 name: writing-the-north-star
 description: "Open this when you lead a business function and have done enough research to say what the boss wants. Read here how to write the north star, send it to the boss and get it confirmed before you write the plan."
-version: 1
+version: 2
 tags: [doctrine, plan]
 requires: [starting-and-ending-a-task, researching-before-the-plan]
 ---
@@ -41,7 +41,7 @@ Write it in the boss's own words where you can. Keep it to a few lines. The boss
 
 ## Choose the numbers
 
-Pick the numbers that show whether the team is getting closer: at least 1 and at most 5. Put the one that says the most first. The pace and the trend of the team read that one.
+Pick the numbers that show whether the team is getting closer: at least 1 and at most 5. Put the one that says the most first. The trend of the team reads that one.
 
 The function has to declare each number before you can use it. Declare a missing one with `declare_measure`, and say in it what counts and where the team reads it. Choose only numbers that the team can read.
 

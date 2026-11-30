@@ -9,7 +9,7 @@ import { Task, TaskDescription, TaskTitle } from "./tasks";
 import { WorkProductFields } from "./work-products";
 
 /**
- * A team that owns an outcome: the north star, goals and their pace, the schedule, hypotheses, team tests and the
+ * A team that owns an outcome: the north star, goals and their numbers, the schedule, hypotheses, team tests and the
  * record of decisions. The field rules come from PRD sections 4.1, 4.2, 4.9, 4.10 and 5.1.
  */
 
@@ -99,7 +99,7 @@ export const NorthStarRead = z
   .meta({ id: "NorthStarRead" });
 export type NorthStarRead = z.infer<typeof NorthStarRead>;
 
-// ---- Goals and their pace (PRD 4.2, 4.3) ----
+// ---- Goals and their numbers (PRD 4.2) ----
 
 export const GOAL_STATUSES = ["proposed", "active", "declined", "met", "missed", "dropped"] as const;
 export const GoalStatus = z.enum(GOAL_STATUSES);
@@ -137,28 +137,9 @@ export const Goal = z
   .meta({ id: "Goal" });
 export type Goal = z.infer<typeof Goal>;
 
-export const PACE_STATUSES = ["no-data", "on-pace", "behind", "far-behind"] as const;
-export const PaceStatus = z.enum(PACE_STATUSES);
-export type PaceStatus = z.infer<typeof PaceStatus>;
-
-/** A rate: per day for `linear`, the daily growth for `compound`. */
-export const PaceRate = z.object({ kind: GoalShape, rate: z.number() }).meta({ id: "PaceRate" });
-export type PaceRate = z.infer<typeof PaceRate>;
-
-/** The pace of a goal on one day. The server computes it from settled readings. */
-export const GoalPace = z
-  .object({
-    goalId: Id,
-    day: CalendarDate,
-    current: z.number().nullable(),
-    expectedNow: z.number(),
-    neededRate: PaceRate.nullable(),
-    actualRate: PaceRate.nullable(),
-    projected: z.number().nullable(),
-    status: PaceStatus,
-  })
-  .meta({ id: "GoalPace" });
-export type GoalPace = z.infer<typeof GoalPace>;
+/** The newest reading of the measure of a goal. `early` is true for a reading of a work product from before the end of its result wait. */
+export const GoalReading = z.object({ value: z.number(), readAt: z.iso.datetime(), early: z.boolean() }).meta({ id: "GoalReading" });
+export type GoalReading = z.infer<typeof GoalReading>;
 
 /** What an agent sends to set a goal. The act is `set_goal`. */
 export const GoalCreate = z
@@ -249,8 +230,12 @@ export const GoalSetResult = HeldActResult.extend({
 }).meta({ id: "GoalSetResult" });
 export type GoalSetResult = z.infer<typeof GoalSetResult>;
 
-/** A goal with its pace today. The pace is null for a goal that does not run: proposed, declined or ended. */
-export const GoalRead = Goal.extend({ pace: GoalPace.nullable(), warnings: z.array(GoalWarning).default([]) }).meta({ id: "GoalRead" });
+/**
+ * A goal with the numbers of its measure now. The server gives the numbers and does not judge the goal. `current` is
+ * the value of the measure from settled readings, and null when none counts. `latestReading` is the newest reading of
+ * the measure, settled or not. Both are null for a goal that does not run: proposed, declined or ended.
+ */
+export const GoalRead = Goal.extend({ current: z.number().nullable(), latestReading: GoalReading.nullable(), warnings: z.array(GoalWarning).default([]) }).meta({ id: "GoalRead" });
 export type GoalRead = z.infer<typeof GoalRead>;
 
 export const GoalList = z.object({ items: z.array(GoalRead) }).meta({ id: "GoalList" });

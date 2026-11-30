@@ -1,15 +1,13 @@
 import { and, eq, inArray, isNull, or } from "drizzle-orm";
 import { goals, type Database, type Executor } from "@hindsight-os/db";
-import { EVIDENCE_NOTE_MAX, PACING_LABELS, pacingOf, type Goal, type RequestEffect, type GoalCreate, type GoalPace, type GoalRead, type GoalStatus, type GoalWarning } from "@hindsight-os/shared";
+import { EVIDENCE_NOTE_MAX, PACING_LABELS, pacingOf, type Goal, type RequestEffect, type GoalCreate, type GoalRead, type GoalStatus, type GoalWarning } from "@hindsight-os/shared";
 import { toActor } from "../db/actors";
 import type { Logger } from "../log";
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from "../errors";
 import { findFunction, findFunctionForUpdate, type BusinessFunctionRow } from "../repos/business-functions";
 import { findCompanyById } from "../repos/companies";
-import { dayIn } from "./business-functions";
 import { addEvidenceWithin, dayOf, decideHypothesisWithin, findHypothesis, type HypothesisChange } from "./hypotheses";
-import { isSettled, measureValues, seriesOf, valueOn } from "./measure-value";
-import { paceOf } from "./pace";
+import { isEarly, isSettled, measureValues, valueOn } from "./measure-value";
 import type { PlanHook } from "./outcome-loop";
 import { onGoalStatus, scheduleWarningsOf } from "./schedule";
 import { requireOnTeam } from "./team-lead";
@@ -252,18 +250,25 @@ export async function endGoalWithin(tx: Executor, companyId: string, goalId: str
   return toGoal(updated!);
 }
 
-/** The pace of an active goal today, from the settled readings of the last `trendDays`, or since `startOn` when that is shorter. */
-export async function paceToday(db: Executor, companyId: string, fn: Pick<BusinessFunctionRow, "id" | "pacing">, row: GoalRow, now: Date): Promise<GoalPace> {
-  const settings = pacingOf(fn.pacing, (await findCompanyById(db, companyId))?.pacing);
-  const loaded = await measureValues(db, companyId, fn.id, row.measureKey);
-  const today = dayIn(loaded?.timezone ?? "UTC", now);
-  const trendFrom = new Date(now.getTime() - settings.trendDays * DAY_MS);
-  const startAt = new Date(`${row.startOn}T00:00:00Z`);
-  const from = startAt.getTime() > trendFrom.getTime() ? startAt : trendFrom;
-  const points = loaded ? seriesOf(loaded.readings, loaded.combine, from, now, now, loaded.timezone) : [];
-  const pace = paceOf({ startValue: row.startValue, target: row.target, startOn: row.startOn, endOn: row.endOn, shape: row.shape }, points, today, settings);
-  return { goalId: row.id, day: today, ...pace };
+/** True when the goal expects a change of the same percent each day. A compound goal through 0 or a negative value has a linear line. */
+export const hasCompoundLine = (goal: Pick<GoalRow, "startValue" | "target" | "shape">): boolean => goal.shape === "compound" && goal.startValue > 0 && goal.target > 0;
+
+/**
+ * The numbers of the measure of a goal now: its value from settled readings, and its newest reading. The lead and the
+ * boss judge the goal from them. The server does not.
+ */
+export async function goalNumbers(db: Executor, companyId: string, row: Pick<GoalRow, "businessFunctionId" | "measureKey">, now: Date): Promise<Pick<GoalRead, "current" | "latestReading">> {
+  const loaded = await measureValues(db, companyId, row.businessFunctionId, row.measureKey);
+  if (!loaded) return { current: null, latestReading: null };
+  const newest = loaded.readings.filter((reading) => reading.readAt.getTime() <= now.getTime()).reduce<(typeof loaded.readings)[number] | null>((latest, reading) => (latest && latest.readAt >= reading.readAt ? latest : reading), null);
+  return {
+    current: valueOn(loaded.readings, loaded.combine, now, (reading, settleDays) => isSettled(reading, settleDays, now)),
+    latestReading: newest ? { value: newest.value, readAt: newest.readAt.toISOString(), early: isEarly(newest.workProduct, newest.readAt) } : null,
+  };
 }
+
+/** The numbers of a goal that does not run. */
+export const NO_NUMBERS: Pick<GoalRead, "current" | "latestReading"> = { current: null, latestReading: null };
 
 export interface GoalServiceDeps {
   db: Database;
@@ -275,7 +280,7 @@ export function createGoalService(deps: GoalServiceDeps) {
   const clock = deps.now ?? (() => new Date());
 
   return {
-    /** The goals of a function, the oldest first, each with its pace today and its warnings. `status` keeps only that status. An agent of another team gets 403. */
+    /** The goals of a function, the oldest first, each with the numbers of its measure now and its warnings. `status` keeps only that status. An agent of another team gets 403. */
     async listForAgent(companyId: string, agentId: string, businessFunctionId: string, status?: GoalStatus): Promise<GoalRead[]> {
       const fn = await findFunction(db, companyId, businessFunctionId);
       if (!fn) throw new NotFoundError("Business function not found", { companyId, businessFunctionId });
@@ -287,7 +292,7 @@ export function createGoalService(deps: GoalServiceDeps) {
         .orderBy(goals.createdAt, goals.id);
       const now = clock();
       const open = (row: GoalRow) => row.status === "active" || row.status === "proposed";
-      return Promise.all(rows.map(async (row) => ({ ...toGoal(row), pace: row.status === "active" ? await paceToday(db, companyId, fn, row, now) : null, warnings: open(row) ? await goalWarningsOf(db, companyId, row) : [] })));
+      return Promise.all(rows.map(async (row) => ({ ...toGoal(row), ...(row.status === "active" ? await goalNumbers(db, companyId, row, now) : NO_NUMBERS), warnings: open(row) ? await goalWarningsOf(db, companyId, row) : [] })));
     },
   };
 }

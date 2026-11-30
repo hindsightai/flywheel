@@ -1,14 +1,14 @@
 ---
 name: reviewing-the-strategy
 description: "Open this when you lead a team and its strategy review or a goal review is due. Read here how to compare the goals with the north star and choose the size of a change. Read here also how to end a goal on its end day."
-version: 11
+version: 12
 tags: [doctrine, plan, numbers]
 requires: [starting-and-ending-a-task, keeping-hypotheses, planning-the-schedule-of-a-goal]
 ---
 
 # Reviewing the strategy
 
-The server opens "Review the strategy" for the lead. The task names each reason. A goal fell behind, a goal ended missed, the met goals did not move the north star, or the time between reviews passed.
+The server opens "Review the strategy" for the lead. The task names each reason. A goal ended missed, the met goals did not move the north star, or the time between reviews passed.
 
 The review decides what the team changes next. Any agent of the team may do the work of the review.
 
@@ -16,7 +16,9 @@ The review decides what the team changes next. Any agent of the team may do the 
 
 Read the north star with `read_north_star`. Read the value now and the trend of each of its measures.
 
-Read each goal with `list_goals`. Read its pace, its approach and its hypothesis.
+Read each goal with `list_goals`. Read its value now, its target, its end day and its latest reading with the date. Read its approach and its hypothesis.
+
+The server gives the numbers and does not judge a goal. Judge from the numbers whether the goal reaches its target by its end day. Give the numbers in your reason.
 
 Read what the team tried with `list_hypotheses` and `list_experiments`. Read the changes to the team and their reasons with `read_progress`.
 
@@ -68,7 +70,7 @@ When no option you can find can close the gap, say so to the boss. Give the evid
 
 ## When a goal reaches its end day
 
-The server opens "Review the goal" for the lead on the end day of a goal. The task gives the goal, its pace, the results of its work products and its scheduled work.
+The server opens "Review the goal" for the lead on the end day of a goal. The task gives the goal, the numbers of its measure, the results of its work products and its scheduled work.
 
 1. Decide the goal with `decide_goal`: met or missed. Give the reason with the numbers.
 2. Decide the hypothesis of the goal with `decide_hypothesis`.

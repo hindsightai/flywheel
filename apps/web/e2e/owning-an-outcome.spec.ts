@@ -237,7 +237,9 @@ test.describe.serial("a team owns an outcome: north star, goals, schedule and de
       // A goal's end is a calendar day, which the web app writes as "18 Dec 2026".
       const one = tiles.filter({ hasText: `Ends ${calendarDay(goal.endOn)}` });
       await expect(one.getByText(`0 of ${goal.target}`)).toBeVisible();
-      await expect(one.getByTestId("goal-status")).toHaveText("Too few readings");
+      // The tile gives the numbers and does not judge the goal.
+      await expect(one.getByTestId("goal-latest-reading")).toHaveText("No reading yet");
+      await expect(one.getByTestId("goal-status")).toHaveCount(0);
       await expect(one.getByText(`Hypothesis: ${HYPOTHESIS.title}`)).toBeVisible();
     }
 

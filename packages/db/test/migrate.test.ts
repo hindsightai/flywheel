@@ -895,6 +895,41 @@ describe("0039 an open connect task names the kind", () => {
   });
 });
 
+describe("0147 the settings of the pace leave a waiting request", () => {
+  it("0147 takes the 3 settings out of a waiting request to change the pacing, and withdraws a request with no setting left", async () => {
+    await t.reset();
+    const c = { id: newId(), slug: `acme-${newId().slice(-6)}`, name: "Acme", settings: { disposition: { skepticism: 3, literalism: 3, empathy: 3 } }, taskKey: "ACME" };
+    await t.db.insert(companies).values(c);
+    const taskId = newId();
+    await t.db.insert(tasks).values({ id: taskId, companyId: c.id, identifier: "ACME-1", title: "Change the pacing: Site", status: "in_review" });
+    const agentId = newId();
+    const request = async (status: string, change: Record<string, number>, asks: Array<{ change: Record<string, number>; reason: string }>) => {
+      const id = newId();
+      const payload = { effect: { kind: "change_pacing", businessFunctionId: newId(), agentId, reason: asks.at(-1)!.reason, change, asks: asks.map((ask) => ({ agentId, ...ask })) } };
+      await t.sql`
+        insert into hindsight_os.task_interactions (id, company_id, task_id, kind, status, title, payload)
+        values (${id}, ${c.id}, ${taskId}, 'approve', ${status}::hindsight_os.interaction_status, 'Change the pacing: Site', ${JSON.stringify(payload)}::jsonb)`;
+      return id;
+    };
+    const mixed = await request("pending", { planAheadDays: 21, behindDays: 3 }, [{ change: { planAheadDays: 21 }, reason: "The team plans 3 weeks ahead." }, { change: { behindDays: 3 }, reason: "The team reviews sooner." }]);
+    const only = await request("pending", { farBehindShare: 0.4, minReadingsForPace: 5 }, [{ change: { farBehindShare: 0.4, minReadingsForPace: 5 }, reason: "The goals are short." }]);
+    const answered = await request("accepted", { behindDays: 3 }, [{ change: { behindDays: 3 }, reason: "The team reviews sooner." }]);
+
+    const statements = await customStatements("0147_pace_settings_leave_requests.sql");
+    expect(statements).toHaveLength(1);
+    for (let pass = 0; pass < 2; pass++) for (const statement of statements) await t.db.execute(raw.raw(statement));
+
+    const read = async (id: string) => (await t.sql<{ status: string; payload: { effect: { change: Record<string, number>; reason: string; asks: Array<{ change: Record<string, number> }> } } }[]>`select status, payload from hindsight_os.task_interactions where id = ${id}`)[0]!;
+    const kept = await read(mixed);
+    expect(kept.status).toBe("pending");
+    expect(kept.payload.effect).toMatchObject({ change: { planAheadDays: 21 }, reason: "The team plans 3 weeks ahead.", asks: [{ change: { planAheadDays: 21 } }] });
+    expect(kept.payload.effect.change).not.toHaveProperty("behindDays");
+    expect(kept.payload.effect.asks).toHaveLength(1);
+    expect(await read(only)).toMatchObject({ status: "withdrawn", payload: { effect: { change: {} } } });
+    expect(await read(answered)).toMatchObject({ status: "accepted", payload: { effect: { change: { behindDays: 3 } } } });
+  });
+});
+
 describe("0040 a task a delivery home filed is closed", () => {
   it("0040 closes an open task of a slot that became a delivery home, and its pending setup request, once", async () => {
     await t.reset();

@@ -84,8 +84,8 @@
     "sha256": "07fd60b6bcd2f2d0c305e11a47e393bec8889230e51ef608d4bef7cdabeebe15"
   },
   "planning-the-schedule-of-a-goal": {
-    "version": "12",
-    "sha256": "d58862242e5fe039d4bb030e8981d7d14a7e2a6176b3faa45365b229c61076d0"
+    "version": "13",
+    "sha256": "041fbc3f7959b4ee0418344d215d9bf47e0a6b81680f720731143fc808c8736a"
   },
   "publishing-a-search-page": {
     "version": "3",
@@ -100,8 +100,8 @@
     "sha256": "c19824ad7427a80232f416ae1a63e4d66da75b07d8197e54707159576c8e3b8b"
   },
   "reviewing-the-strategy": {
-    "version": "11",
-    "sha256": "12a85333c9a0a6db2504d29c495ea418de8e16c0ab96cc557fe6bdf937926414"
+    "version": "12",
+    "sha256": "0f4a25b222d99a05ed96c1aee9e63a4bce58a3cf923d27fd5a54a355b8a9554f"
   },
   "running-a-test-on-a-page": {
     "version": "3",
@@ -248,7 +248,7 @@
     "sha256": "0c245efea0b4474c72387037df5c4455055a7c427db8e6c812154e3b2e074567"
   },
   "writing-the-north-star": {
-    "version": "1",
-    "sha256": "1bfad438aaec454b78463f37582f7b0998579cc04b72cfc01b23102d12a7ec20"
+    "version": "2",
+    "sha256": "b31a79ab7070e806b5677344b2045783da8030fd9fe85e8de26fabe32f082138"
   }
 }

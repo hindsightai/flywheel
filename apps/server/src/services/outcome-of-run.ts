@@ -6,13 +6,13 @@ import { findCompanyById } from "../repos/companies";
 import { leadOfFunction } from "../repos/function-of-task";
 import type { OutcomeGoal, OutcomeOfRun } from "../runtime/prompt";
 import { dayIn } from "./business-functions";
-import { goalWarningsOf, paceToday, type GoalRow } from "./goals";
+import { goalNumbers, goalWarningsOf, NO_NUMBERS, type GoalRow } from "./goals";
 import { activeNorthStarOf, northStarValuesWithin } from "./north-stars";
 import { zoneOf } from "./outcome-loop";
 
 /**
  * PRD 4.7: what a run of the function sees of its north star and its goals. Null when the function has no active
- * north star. The lead gets the active goals with their pace, the schedule of the next `planAheadDays`, the result
+ * north star. The lead gets the active goals with the numbers of their measures, the schedule of the next `planAheadDays`, the result
  * checks due and the open hypotheses. Another agent gets the north star and the goal its task serves.
  */
 
@@ -62,7 +62,7 @@ export async function outcomeOfRun(
     endOn: row.endOn,
     approach: row.approach,
     hypothesis: hypothesisTitles.get(row.hypothesisId) ?? null,
-    pace: full && row.status === "active" ? await paceToday(db, companyId, fn, row, now) : null,
+    ...(full && row.status === "active" ? await goalNumbers(db, companyId, row, now) : NO_NUMBERS),
     warnings: full ? await goalWarningsOf(db, companyId, row) : [],
   });
 

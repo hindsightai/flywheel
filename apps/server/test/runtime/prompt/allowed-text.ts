@@ -41,7 +41,6 @@ const ACT = `(?:${ActKind.options.join("|")})`;
 /** A word that code writes: a kind, a status of a goal or a hypothesis, a blocked code. It has no space. */
 const WORD = "[a-z][a-z0-9_-]*";
 const LIST = `${V}(?:, ${V})*`;
-const RATE = `(?:not known|${N}% growth a day|${N} a day)`;
 const STAGE = `${V}(?:, key ${V})?, (?:owner ${V}|no owner)`;
 const FIELD = `${V}(?: \\(required\\))?`;
 const VALUE = `(?:${V}|${N}|true|false)`;
@@ -192,7 +191,7 @@ export const FACTS: RegExp[] = [
   line("### (?:Active goals|Result checks due|Open hypotheses|The schedule for the next \\d+ days)"),
   line("No (?:active goal|result check is due|open hypothesis|work is on the schedule in these days)\\."),
   line(`- Goal ${V}: ${V} from ${N} to ${N} by ${V}\\.`),
-  line(`  Current: (?:no settled reading yet|${N})\\. Expected now: ${N}\\. Needed rate: ${RATE}\\. Actual rate: ${RATE}\\. Projected: (?:not known|${N})\\. Status: ${WORD}\\.?`),
+  line(`  Current: (?:no settled reading yet|${N})\\. Latest reading: (?:none yet|${N} on ${V}(?:, an early reading)?)\\.`),
   line(`  (?:Approach|Hypothesis): ${V}`),
   fixed("  Warning: This goal ends before the results of its work can be read."),
   line("- \\d+ more items are not shown\\."),

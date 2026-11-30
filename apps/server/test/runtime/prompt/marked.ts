@@ -7,8 +7,8 @@ import { kinds } from "./fixtures";
  */
 const AS_IS = new Set([
   "wakeReason", // chooses the wake sentence
-  "status", // a task status, and the status of an answer, a goal's pace, a hypothesis or a held call
-  "kind", // the kind of an answer, of what done does, of a rate, and of who stopped the work
+  "status", // a task status, and the status of an answer, a hypothesis or a held call
+  "kind", // the kind of an answer, of what done does, and of who stopped the work
   "effect", // hold or allow
   "source", // who made a rule
   "act", // the server holds some acts and not the others

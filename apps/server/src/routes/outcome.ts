@@ -122,7 +122,7 @@ const r = {
     method: "get",
     path: "/api/v1/agents/me/goals",
     tags: ["Agent (plan)"],
-    summary: "list_goals: the goals of a function, the oldest first, each with its pace today. status keeps only that status",
+    summary: "list_goals: the goals of a function, the oldest first, each with the numbers of its measure now. status keeps only that status",
     request: { query: GoalQuery },
     responses: {
       200: json("The goals", GoalList),

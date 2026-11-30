@@ -191,7 +191,7 @@ export const kinds: Record<string, PromptInput> = {
           { key: "sign-ups", name: "Sign-ups from search", definition: "a count, read in the product", current: null, trend: null },
         ],
       },
-      goals: [{ id: "goal-1", measureKey: "clicks", startValue: 415, target: 480, endOn: "2026-12-20", approach: "Comparison pages.", hypothesis: "Comparison pages win clicks", pace: null, warnings: [] }],
+      goals: [{ id: "goal-1", measureKey: "clicks", startValue: 415, target: 480, endOn: "2026-12-20", approach: "Comparison pages.", hypothesis: "Comparison pages win clicks", current: 431, latestReading: { value: 436, readAt: "2026-11-24T08:00:00.000Z", early: false }, warnings: [] }],
       planAheadDays: 14,
       schedule: [{ day: "2026-11-27", title: "Vector database pricing", assignee: "Researcher", goalId: "goal-1" }],
       resultChecks: [{ day: null, title: "Read the result of Zep alternatives", assignee: "Editor" }],

@@ -375,7 +375,7 @@ export const CATALOG: readonly ToolDescriptor[] = Object.freeze([
     name: "propose_north_star_change",
     title: "Change the north star",
     description:
-      "Propose the north star of your business function: the full picture of what the boss wants from the team. Any agent of the function's team may do this. Give businessFunctionId. Give the statement: the north star in one line. Give the body: the fuller text in a few lines, or null. Give measureKeys: 1 to 5 measures the function declares, the numbers that show whether the team gets closer. The pace and the trend of the team read the first one. A measure the function does not declare is refused: declare it first with declare_measure. Give the reason in 3 sentences at most. The rules decide whether the boss approves first. When the boss must approve, the answer says so, and the north star of today stays until the boss approves. The boss approves it or sends it back with a note. You are woken when the boss decides. After a note, change what the note says and call this tool again. A function with no north star takes no plan: write_plan is refused until the boss confirms one." + personReads("the statement, the body and the reason"),
+      "Propose the north star of your business function: the full picture of what the boss wants from the team. Any agent of the function's team may do this. Give businessFunctionId. Give the statement: the north star in one line. Give the body: the fuller text in a few lines, or null. Give measureKeys: 1 to 5 measures the function declares, the numbers that show whether the team gets closer. The trend of the team reads the first one. A measure the function does not declare is refused: declare it first with declare_measure. Give the reason in 3 sentences at most. The rules decide whether the boss approves first. When the boss must approve, the answer says so, and the north star of today stays until the boss approves. The boss approves it or sends it back with a note. You are woken when the boss decides. After a note, change what the note says and call this tool again. A function with no north star takes no plan: write_plan is refused until the boss confirms one." + personReads("the statement, the body and the reason"),
     input: {
       businessFunctionId: Id,
       statement: z.string().min(1).max(500),
@@ -435,12 +435,12 @@ export const CATALOG: readonly ToolDescriptor[] = Object.freeze([
     sideEffect: "write",
     call: ({ hypothesisId, ...body }, api) => api("PATCH", `/api/v1/agents/me/hypotheses/${encodeURIComponent(hypothesisId)}`, body),
   }),
-  // list_goals: the short targets that move the north star, each with its pace today.
+  // list_goals: the short targets that move the north star, each with the numbers of its measure now.
   define({
     name: "list_goals",
     title: "List the goals",
     description:
-      "List the goals of your business function, the oldest first. Each one gives its hypothesisId, measureKey, startValue, target, startOn, endOn, shape, approach and status. An active goal also gives its pace today from settled readings: current, expectedNow, neededRate, actualRate, projected and the status on-pace, behind, far-behind or no-data. Give status to keep only that status.",
+      "List the goals of your business function, the oldest first. Each one gives its hypothesisId, measureKey, startValue, target, startOn, endOn, shape, approach and status. An active goal also gives the numbers of its measure now. The value of current is the value of the measure from settled readings. The value of latestReading is the newest reading of the measure: its value, readAt and early. A reading with early true is from before the result wait of its work product ended. The server does not judge a goal. You judge it from current, target, endOn and latestReading. Give status to keep only that status.",
     input: { businessFunctionId: Id, status: z.enum(GOAL_STATUSES).optional() },
     claims: [],
     sideEffect: "read",

@@ -4,7 +4,7 @@ import {
   GoalChange,
   GoalCreate,
   GoalDecide,
-  GoalPace,
+  GoalRead,
   HoldPlan,
   HypothesisCreate,
   HypothesisDecide,
@@ -163,10 +163,12 @@ describe("NorthStar writes", () => {
   });
 });
 
-describe("GoalPace", () => {
-  it("holds a rate with its kind, or null", () => {
-    const pace = { goalId: hyp, day: "2026-11-25", current: 104, expectedNow: 103, neededRate: { kind: "compound", rate: 0.006 }, actualRate: null, projected: null, status: "on-pace" };
-    expect(GoalPace.safeParse(pace).success).toBe(true);
-    expect(GoalPace.safeParse({ ...pace, neededRate: { kind: "square", rate: 1 } }).success).toBe(false);
+describe("GoalRead", () => {
+  const goal = { id: hyp, companyId: hyp, businessFunctionId: hyp, hypothesisId: hyp, measureKey: "readers", startValue: 100, target: 200, startOn: "2026-11-01", endOn: "2026-12-01", shape: "linear", approach: "Two long pages each week.", status: "active", decision: null, planQuietSince: null, planQuietReason: null, createdBy: null, createdAt: "2026-11-01T09:00:00.000Z", updatedAt: "2026-11-01T09:00:00.000Z" };
+  it("holds the value now and the latest reading, or null for both, and no judgement of the goal", () => {
+    expect(GoalRead.safeParse({ ...goal, current: 120, latestReading: { value: 126, readAt: "2026-11-17T09:00:00.000Z", early: false } }).success).toBe(true);
+    expect(GoalRead.safeParse({ ...goal, current: null, latestReading: null }).success).toBe(true);
+    expect(GoalRead.safeParse({ ...goal, current: 120, latestReading: { value: 126 } }).success).toBe(false);
+    expect(Object.keys(GoalRead.shape)).not.toContain("pace");
   });
 });

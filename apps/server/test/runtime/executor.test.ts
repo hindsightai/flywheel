@@ -1002,7 +1002,8 @@ describe("the north star and the goals in the run prompt", () => {
     expect(section).toContain("- Measure: readers (Readers: count, read from An agent of the team)");
     expect(section).not.toContain("Done value");
     expect(section).toContain(`Goal ${goalId}: readers from 100 to 200`);
-    expect(section).toContain("Status: no-data");
+    expect(section).toContain("Current: no settled reading yet. Latest reading: none yet.");
+    expect(section).not.toContain("Status:");
     expect(section).toContain('Hypothesis: "Long pages keep readers"');
     expect(section).toContain(`"Write a long page" (Writer), for goal ${goalId}`);
     expect(section).toContain('"Long pages keep readers" (testing)');

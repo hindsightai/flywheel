@@ -12,7 +12,7 @@ import { requireOnTeam } from "./team-lead";
 
 /**
  * The north star of a function (PRD 4.1). A function has at most one active north star. A change ends it and writes a
- * new one. It has a line, a fuller text and 1 to 5 measures in order. The pace, the triggers and the daily rows read
+ * new one. It has a line, a fuller text and 1 to 5 measures in order. The triggers and the daily rows read
  * the first measure, which the row keeps as `measureKey`.
  */
 

@@ -10,7 +10,7 @@ export const NORTH_STAR_MEASURES_MAX = 5;
 export const NorthStarStatement = z.string().trim().min(1).max(500);
 /** The fuller text of a north star, in markdown. */
 export const NorthStarBody = z.string().trim().max(NORTH_STAR_BODY_MAX);
-/** The measures of a north star, in order, each one once. The pace, the triggers and the daily values read the first. */
+/** The measures of a north star, in order, each one once. The triggers and the daily values read the first. */
 export const NorthStarMeasureKeys = z
   .array(Slug)
   .min(1)
