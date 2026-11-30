@@ -6,7 +6,7 @@ import { Solution, type SolutionInput } from "../api/solutions";
  * The function tracks an article and publishes it, so a person watches the draft before it goes out. That is
  * the artifact preset.
  *
- * Two layers, and only the first is here. The solution ships the template; the company adds its own overrides
+ * Two layers, and only the first is here. The solution ships the template; the organization adds its own overrides
  * and the override wins. So the subject, the site and the house style are not in this file.
  */
 /**
@@ -46,7 +46,7 @@ const definition: SolutionInput = {
       { name: "page-kind", kind: "text", choice: true },
     ],
   },
-  /** The same type as TRACKS: the function tracks an article and the article is what leaves the company. */
+  /** The same type as TRACKS: the function tracks an article and the article is what leaves the organization. */
   produces: [{ key: "article", label: "Article", completedBy: "publish", resultAfterHours: 672, resultReadsAtHours: [168, 336, 672] }],
   behavesLike: "artifact",
   steps: [
@@ -75,7 +75,7 @@ const definition: SolutionInput = {
     { name: "Articles published", does: "Agents will pick a term, write the page and publish it.", source: "count", from: "article rows", unit: "count" },
   ],
   /**
-   * The rules this entry starts with. Every team also gets the standard guardrails.
+   * The rules this entry starts with. Every team also gets the standard rules.
    *
    * The rule holds each article at the server. The content plan belongs to the agents, so no rule holds a change to
    * it. What happens to a page the site already has is a choice of the strategy, so no rule decides it.

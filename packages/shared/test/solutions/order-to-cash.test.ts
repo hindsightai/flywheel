@@ -21,7 +21,7 @@ describe("order to cash", () => {
     expect(solutionSummaries().find((entry) => entry.key === "order-to-cash")).toEqual({ key: "order-to-cash", name: "Turn orders into cash", oneLine: ORDER_TO_CASH.identity.oneLine, category: "finance", behavesLike: "case", roleCount: 2, routineCount: 4, measures: ["Invoices approved with no change", "Days from close to cash", "Amount outstanding"], tools: ["hubspot", "salesforce", "pipedrive", "mercury", "attio"] });
   });
 
-  /** The line the plan turns on: a case has no deliverable, so nothing this function makes leaves the company. */
+  /** The line the plan turns on: a case has no deliverable, so nothing this function makes leaves the organization. */
   it("tracks a deal and declares no deliverable type", () => {
     expect(ORDER_TO_CASH.tracks!.key).toBe("deal");
     expect(ORDER_TO_CASH.tracks!.fields.map((field) => field.name)).toEqual(["customer", "amount", "closed-on", "po-number", "ap-contact", "portal", "paid-on"]);

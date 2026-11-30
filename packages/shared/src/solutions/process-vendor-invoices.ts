@@ -8,7 +8,7 @@ import { Solution, type SolutionInput } from "../api/solutions";
  *
  * It is the other half of `order-to-cash`: money leaving rather than money arriving.
  *
- * Two layers, and only the first is here. The solution ships the template; the company adds its own overrides
+ * Two layers, and only the first is here. The solution ships the template; the organization adds its own overrides
  * and the override wins. So the approval limits, the vendors and the payment days are not in this file.
  */
 /** The 1 skill that only the Controller gets. */
@@ -32,7 +32,7 @@ const definition: SolutionInput = {
     variables: ["team_name"],
   },
   /**
-   * The invoice, which never leaves the company.
+   * The invoice, which never leaves the organization.
    *
    * `paid-on` comes from the bank or the accounting system. An agent that writes it itself has recorded a
    * payment nobody made, so the Clerk's charter forbids it.
@@ -88,9 +88,9 @@ const definition: SolutionInput = {
     { name: "Amount approved this month", does: "Agents will approve what matches an order and flag what does not.", source: "count", from: "invoice rows", unit: "money_cents" },
   ],
   /**
-   * The rules this entry starts with. Every team also gets the standard guardrails.
+   * The rules this entry starts with. Every team also gets the standard rules.
    *
-   * The function sends out no deliverable, so each rule is in the prompt only. The spend guardrail is in the prompt
+   * The function sends out no deliverable, so each rule is in the prompt only. The standard spend rule is in the prompt
    * only too, so the agents check a scheduled payment.
    */
   rules: [

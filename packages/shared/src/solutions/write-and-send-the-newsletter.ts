@@ -6,7 +6,7 @@ import { Solution, type SolutionInput } from "../api/solutions";
  * The function tracks an issue and sends it, so a person reads the draft before it reaches the list. That is
  * the artifact preset.
  *
- * Two layers, and only the first is here. The solution ships the template; the company adds its own overrides
+ * Two layers, and only the first is here. The solution ships the template; the organization adds its own overrides
  * and the override wins. So the subject, the list and the sending tool are not in this file.
  */
 /** The 1 skill that every role gets. It is in the general catalog. */
@@ -76,7 +76,7 @@ const definition: SolutionInput = {
     { name: "Open rate", does: "Agents will write subject lines readers open and test each one.", source: "count", from: "issue rows", unit: "percent" },
   ],
   /**
-   * The rules this entry starts with. Every team also gets the standard guardrails.
+   * The rules this entry starts with. Every team also gets the standard rules.
    *
    * The first rule holds each issue at the server. The second is in the prompt only.
    */

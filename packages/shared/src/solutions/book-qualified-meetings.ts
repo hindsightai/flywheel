@@ -6,7 +6,7 @@ import { Solution, type SolutionInput } from "../api/solutions";
  * The function tracks a lead and sends nothing out. One lead is worked until it books or it is dropped, there
  * are hundreds of them alike, and the person on the other end controls the clock. That is the case preset.
  *
- * Two layers, and only the first is here. The solution ships the template; the company adds its own overrides
+ * Two layers, and only the first is here. The solution ships the template; the organization adds its own overrides
  * and the override wins. So who we sell to, what we sell and the words of the first message are not in this file.
  */
 /** The 1 skill that both roles get. It is in the general catalog. */
@@ -79,7 +79,7 @@ const definition: SolutionInput = {
     { name: "Days from first contact to a meeting", does: "Agents will follow up every lead until it books a meeting.", source: "count", from: "lead rows", unit: "count", better: "lower" },
   ],
   /**
-   * The rules this entry starts with. Every team also gets the standard guardrails.
+   * The rules this entry starts with. Every team also gets the standard rules.
    *
    * The function sends out no deliverable, so each rule is in the prompt only.
    */

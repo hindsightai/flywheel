@@ -1,13 +1,13 @@
 ---
 name: working-in-a-browser
 description: "Open this when your task needs a website and you have the `browser_` tools. Read here when to open a browser, how to brief or drive it, how to wait, and what never to ask for."
-version: 3
+version: 4
 tags: [tools]
 ---
 
 # Working a website through a browser
 
-When a job needs a website — a form to fill, a dashboard to read, an account to change — and the company has connected a browser, you have the `browser_*` tools. There are two kinds of browser connection, and the tools tell you which you have:
+When a job needs a website — a form to fill, a dashboard to read, an account to change — and the organization has connected a browser, you have the `browser_*` tools. There are two kinds of browser connection, and the tools tell you which you have:
 
 - **A hosted browser** (Browser Use): you brief it with a goal and it works on its own; you poll. Its tools are `browser_start`, `browser_status`, `browser_continue`, `browser_cancel`, `browser_end`, `browser_sessions`, `browser_profiles`.
 - **A browser this instance runs** (the instance's own browser card): nobody drives it but you, one step at a time, from a snapshot of the page. Its tools add `browser_navigate`, `browser_click`, `browser_type`, `browser_press`, `browser_scroll`, `browser_read` and `browser_screenshot`.
@@ -26,7 +26,7 @@ Open a browser only for the step that needs it. Reading a public page is a fetch
 
 Pass a fresh `requestId` with every intended start and reuse it if you retry an uncertain answer. The same id never starts a second paid run.
 
-If the company allows saved logins, `browser_profiles` lists them by id with whether each still holds. A saved login is a person's sign-in to a site, kept so a browser can open the site as that person; pass its id as `identityId` (self-hosted) or `profileId` (hosted) to `browser_start`, and only when the job needs that account. One marked `needs_sign_in` is for the boss to renew from the connection page: say so in a comment and carry on without it. A login you were not offered cannot be opened.
+If the organization allows saved logins, `browser_profiles` lists them by id with whether each still holds. A saved login is a person's sign-in to a site, kept so a browser can open the site as that person; pass its id as `identityId` (self-hosted) or `profileId` (hosted) to `browser_start`, and only when the job needs that account. One marked `needs_sign_in` is for the boss to renew from the connection page: say so in a comment and carry on without it. A login you were not offered cannot be opened.
 
 ## While it works
 
@@ -48,7 +48,7 @@ Only the public web can be opened: an address inside the machine is refused by n
 
 ## When you are done
 
-`browser_end` closes the browser. Do it when nothing more needs the site: an open browser costs the company, and one nobody watches closes on its own after ten minutes anyway. Ending the browser is not ending your run.
+`browser_end` closes the browser. Do it when nothing more needs the site: an open browser costs the organization money, and one nobody watches closes on its own after ten minutes anyway. Ending the browser is not ending your run.
 
 ## Never
 

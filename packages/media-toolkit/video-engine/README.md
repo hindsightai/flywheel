@@ -192,7 +192,7 @@ normal or accent; `pan`; `gain`; `pitch`; `until` for beds). `render.js` writes 
 `finish.py` mixes it with `engine/sfx/mix.py`. Names come from `engine/sfx/palette.json`.
 
 `examples/kit-tour` shows each look at 16:9, 9:16 and 1:1, one 3 s scene per look (26 looks, 78 s; the look files are
-in `examples/kit-tour/scenes/`). The designing-and-animating-a-video skill's `styles.md` describes each look and names its tour scene. It
+in `examples/kit-tour/scenes/`). The designing-and-animating-a-video skill's `styles.md` says how to choose a look and which `looks-*.md` file describes each family of looks; each look file gives the tour scene of each look. The tour
 demonstrates the API; its drawings are not meant to be reused in videos.
 
 ## Written scores

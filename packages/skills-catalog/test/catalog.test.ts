@@ -73,7 +73,7 @@ describe("the shipped skills", () => {
    */
   it("teach the Editor that only the final MP4 goes over with deliverable: true", () => {
     const playbook = solutionSkills("run-a-youtube-channel").find((skill) => skill.slug === "working-on-the-youtube-channel")!;
-    expect(String(playbook.frontmatter.version)).toBe("23");
+    expect(String(playbook.frontmatter.version)).toBe("24");
     const editor = playbook.files.find((file) => file.path === "references/role-editor.md")!.body;
     expect(editor).toContain("Hand over the final MP4 with `hand_over`, its path in the shared directory and `deliverable: true`.");
     expect(editor).toContain("Hand over a draft, a sample or a seam check without the flag.");
@@ -434,7 +434,7 @@ describe("the shipped skills", () => {
     expect(body).toContain("When the same work runs on several subjects, file 1 task for each subject.");
     expect(body).toContain("When 2 tasks differ only in the name of the subject, write both tasks again.");
     const tasks = shippedSkills().find((candidate) => candidate.slug === "splitting-work-into-tasks")!;
-    expect(String(tasks.frontmatter.version)).toBe("5");
+    expect(String(tasks.frontmatter.version)).toBe("6");
     expect(tasks.files[0]!.body).toContain("what to probe for this subject");
     expect(tasks.files[0]!.body).not.toMatch(/```|example|for instance|such as|e\.g\./im);
   });
@@ -694,7 +694,7 @@ describe("the shipped skills", () => {
   });
 
   /**
-   * `CLAUDE.md`: a general skill names no domain. Every company gets this set, so a trade skill here would
+   * `CLAUDE.md`: a general skill names no domain. Every organization gets this set, so a trade skill here would
    * reach teams that do none of that work. A skill that teaches a trade lives under its solution instead.
    */
   it("name no domain", () => {

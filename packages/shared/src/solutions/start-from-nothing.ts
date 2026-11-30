@@ -3,7 +3,7 @@ import { ANY_WORK_CATEGORY, Solution, type SolutionInput } from "../api/solution
 /**
  * Part 6, Task 6.1: start from nothing.
  *
- * One agent, no plan and the standard guardrails. The person gives a first task.
+ * One agent, no plan and the standard rules. The person gives a first task.
  * Part 9: the lead writes the plan from it. The plan is accepted. Then the lead hires the team it names.
  *
  * The entry declares no deliverable type, no stages, no routine, no number and no rule. The lead declares
@@ -38,7 +38,7 @@ const definition: SolutionInput = {
   },
   // An entry that starts with no type behaves like an artifact team: a type the lead declares later may go out.
   behavesLike: "artifact",
-  // No rules. The install writes the standard guardrails, and a hold on each deliverable (Task 9.6).
+  // No rules. The install writes the standard rules, and a hold on each deliverable (Task 9.6).
   rules: [],
   roles: [
     {

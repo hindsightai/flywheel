@@ -7,7 +7,7 @@ import { Solution, type SolutionInput } from "../api/solutions";
  * told no, there are hundreds of them alike, and the applicant holds the work between our messages. That is
  * the case preset.
  *
- * Two layers, and only the first is here. The solution ships the template; the company adds its own overrides
+ * Two layers, and only the first is here. The solution ships the template; the organization adds its own overrides
  * and the override wins. So the roles being hired, the bar and the interview panel are not in this file.
  */
 
@@ -65,7 +65,7 @@ const definition: SolutionInput = {
    * really call it.
    *
    * The other two are counted from our own rows, and `COUNTS` in `apps/server/src/services/facts.ts` holds
-   * both. No number here reads an applicant tracking system: of the four in the catalogue, none carries a
+   * both. No number here reads an applicant tracking system: of the four in that file, none carries a
    * method, so a connector line for one would be a tile that never reads.
    */
   reports: [
@@ -74,7 +74,7 @@ const definition: SolutionInput = {
     { name: "Days from application to a scheduled interview", does: "Agents will book each interview within a week of the application.", source: "count", from: "applicant rows", unit: "count", better: "lower" },
   ],
   /**
-   * The rules this entry starts with. Every team also gets the standard guardrails.
+   * The rules this entry starts with. Every team also gets the standard rules.
    *
    * The function sends out no deliverable, so each rule is in the prompt only.
    */

@@ -7,7 +7,7 @@ import { Solution, type SolutionInput } from "../api/solutions";
  * preset. The tracked type and the produced type differ here, which is the case `order-to-cash` and the video
  * solution do not cover: a function can follow one thing and hand out another.
  *
- * Two layers, and only the first is here. The solution ships the template; the company adds its own overrides
+ * Two layers, and only the first is here. The solution ships the template; the organization adds its own overrides
  * and the override wins. So the sectors, the cheque size and the rules are not in this file.
  */
 /** The 1 skill that every role gets. It ships with this solution. */
@@ -37,7 +37,7 @@ const definition: SolutionInput = {
     variables: ["team_name"],
   },
   /**
-   * The opportunity, which never leaves the company.
+   * The opportunity, which never leaves the organization.
    *
    * `decided-on` is the day a person said yes or no. An agent that writes it has recorded a decision nobody
    * took, so the Principal's charter forbids it.
@@ -105,10 +105,10 @@ const definition: SolutionInput = {
     { name: "Amount committed", does: "Agents will find the deals worth the money and bring each one to you.", source: "count", from: "opportunity rows", unit: "money_cents" },
   ],
   /**
-   * The rules this entry starts with. Every team also gets the standard guardrails.
+   * The rules this entry starts with. Every team also gets the standard rules.
    *
    * The first rule holds each memo at the server. The second is in the prompt only, and the Principal's charter
-   * carries it in words. The spend guardrail is in the prompt only, so the agents check a commitment of money.
+   * carries it in words. The standard spend rule is in the prompt only, so the agents check a commitment of money.
    */
   rules: [
     { text: "Hold every memo for my approval before it goes out.", act: "send_out_deliverable" },

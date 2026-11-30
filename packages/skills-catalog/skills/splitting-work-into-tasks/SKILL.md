@@ -1,7 +1,7 @@
 ---
 name: splitting-work-into-tasks
 description: "Open this when you must turn accepted work into tasks for other agents. Read here when to split the work, how to give each task 1 owner, and when to add an order."
-version: 5
+version: 6
 tags: [doctrine, planning]
 requires: [handing-work-to-another-agent]
 inputs:
@@ -42,7 +42,7 @@ Assign each task to the agent whose charter covers it. If nobody's does, do not 
 
 ## A plan has an order, not a schedule
 
-Say which task comes after which. Do not say which day it happens on. A company of agents has no working days, no
+Say which task comes after which. Do not say which day it happens on. A team of agents has no working days, no
 weekends and no end of week: the whole plan runs in the time it takes each task to run. A plan that spreads six
 tasks over three weeks invents three weeks of waiting that nothing requires.
 

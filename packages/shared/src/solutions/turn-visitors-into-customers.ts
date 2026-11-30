@@ -4,13 +4,13 @@ import { Solution, type SolutionInput } from "../api/solutions";
  * Turn visitors into customers: run one test at a time on the pages people already land on.
  *
  * The first solution that behaves like an experiment. The work has arms and a window, and nothing it makes
- * leaves the company: a test is a change to a page the company already owns. So `hasArms` and `hasWindow` are
+ * leaves the organization: a test is a change to a page the organization already owns. So `hasArms` and `hasWindow` are
  * yes, `reviewableOutput` is no, and there is no gallery and no review queue.
  *
  * The preset answers `hasStages` no, so no screen draws a board for this function. The three steps below still
  * exist, because a pipeline holds the work and a pipeline has stages.
  *
- * Two layers, and only the first is here. The solution ships the template; the company adds its own overrides
+ * Two layers, and only the first is here. The solution ships the template; the organization adds its own overrides
  * and the override wins. So the pages, the traffic and the signup flow are not in this file.
  */
 /** The 1 skill that every role gets. It ships with this solution. */
@@ -39,7 +39,7 @@ const definition: SolutionInput = {
     variables: ["team_name"],
   },
   /**
-   * The test, which never leaves the company.
+   * The test, which never leaves the organization.
    *
    * `decided-on` is the day a person said which arm wins. An agent that writes it before the window closes has
    * called a test on a number that was still moving, so the Analyst's charter forbids it.
@@ -61,7 +61,7 @@ const definition: SolutionInput = {
   /**
    * No deliverable type.
    *
-   * Nothing this function makes is watched or read before it goes out. A test changes a page the company
+   * Nothing this function makes is watched or read before it goes out. A test changes a page the organization
    * already owns, which is why the first rule below is on any change rather than on a publish.
    */
   produces: [],
@@ -89,7 +89,7 @@ const definition: SolutionInput = {
     { name: "Tests decided", does: "Agents will run each test to a decision and start the next one.", source: "count", from: "test rows", unit: "count" },
   ],
   /**
-   * The rules this entry starts with. Every team also gets the standard guardrails.
+   * The rules this entry starts with. Every team also gets the standard rules.
    *
    * The function sends out no deliverable, so each rule is in the prompt only.
    */

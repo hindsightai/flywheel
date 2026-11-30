@@ -14,7 +14,7 @@ import { Solution, type SolutionInput } from "../api/solutions";
  * The 1 skill that every role gets.
  *
  * `working-on-the-youtube-channel` ships with this solution rather than in the general
- * catalog: it names the trade, and every company gets the general catalog. It carries what the channel
+ * catalog: it names the trade, and every organization gets the general catalog. It carries what the channel
  * registry records, what a channel decides about its own style, how a video is packaged, and the stages
  * one video moves through. The catalog already has a `answering-a-chat-message`, which teaches Slack, Discord,
  * Teams and email. A Producer installed that one would read the wrong skill.
@@ -85,7 +85,7 @@ const definition: SolutionInput = {
     ],
   },
   /**
-   * The same type as TRACKS: the function tracks a video and the video is what leaves the company.
+   * The same type as TRACKS: the function tracks a video and the video is what leaves the organization.
    *
    * No size cap of its own. The product's deliverable ceiling applies, so a long video fits as well as a short one.
    */
@@ -133,7 +133,7 @@ const definition: SolutionInput = {
     { name: "Video engagement", does: "Agents will optimize videos for likes and comments.", source: "browser", from: "YouTube Studio", origin: "https://studio.youtube.com", unit: "count" },
   ],
   /**
-   * The rules this entry starts with. Every team also gets the standard guardrails.
+   * The rules this entry starts with. Every team also gets the standard rules.
    *
    * The rule holds each video at the server. The plan belongs to the lead, so no rule holds a change of
    * strategy. An agent may reply to a comment.

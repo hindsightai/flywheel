@@ -7,8 +7,8 @@ import { Solution, type SolutionInput } from "../api/solutions";
  * hundreds of them alike, and the customer's accounts payable team controls the clock. Every figure here
  * comes from the worked example in `docs/superpowers/archive/specs/2026-10-28-what-the-product-stores.md`.
  *
- * Two layers, and only the first is here. The solution ships the template; the company adds its own overrides
- * and the override wins. So the payment terms, the escalation dates and the portals this company sells into
+ * Two layers, and only the first is here. The solution ships the template; the organization adds its own overrides
+ * and the override wins. So the payment terms, the escalation dates and the portals this organization sells into
  * are not in this file.
  */
 /**
@@ -40,7 +40,7 @@ const definition: SolutionInput = {
     variables: ["team_name"],
   },
   /**
-   * The deal, which never leaves the company.
+   * The deal, which never leaves the organization.
    *
    * `paid-on` comes from the bank. Two of the three numbers under REPORTS are worthless if an agent guesses
    * it. So the solution needs a bank connected before the function reports anything.
@@ -80,7 +80,7 @@ const definition: SolutionInput = {
   /**
    * The three numbers, every one counted from our own deal rows.
    *
-   * `count` and not `connector`: nothing outside this company holds these figures. The server counts them,
+   * `count` and not `connector`: nothing outside this organization holds these figures. The server counts them,
    * which is what `COUNTS` in `apps/server/src/services/facts.ts` serves. The server records an agent's
    * posting as the agent's word, and no count may rest on that.
    */
@@ -90,7 +90,7 @@ const definition: SolutionInput = {
     { name: "Amount outstanding", does: "Agents will chase every unpaid invoice until it is paid.", source: "count", from: "deal rows", unit: "money_cents", better: "lower" },
   ],
   /**
-   * The rules this entry starts with. Every team also gets the standard guardrails.
+   * The rules this entry starts with. Every team also gets the standard rules.
    *
    * Each rule is at an act that reaches a customer or cannot be undone. The function sends out no deliverable, so
    * each rule is in the prompt only.
@@ -122,8 +122,8 @@ const definition: SolutionInput = {
         "The collection policy says when to chase, when to escalate and when to ask about a",
         "write off. The policy overrides anything you remember from another deal.",
         "",
-        "Say who holds each deal. Name the party whenever you hand the work to somebody outside this company, and",
-        "the queue shows how long they have had it. Block a deal only for something this company has not done.",
+        "Say who holds each deal. Name the party whenever you hand the work to somebody outside this organization, and",
+        "the queue shows how long they have had it. Block a deal only for something this organization has not done.",
         "",
         "The rules say which acts wait for the boss. Read them before you send an invoice or a chase email.",
         "",

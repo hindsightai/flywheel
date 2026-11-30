@@ -6,7 +6,7 @@ import { Solution, type SolutionInput } from "../api/solutions";
  * The function tracks a page and publishes it, so a person reads the rewrite before it goes out. That is the
  * artifact preset.
  *
- * Two layers, and only the first is here. The solution ships the template; the company adds its own overrides
+ * Two layers, and only the first is here. The solution ships the template; the organization adds its own overrides
  * and the override wins. So the product, the documentation site and the repository are not in this file.
  */
 /** The 1 skill that only the Lead gets. The Lead decides what gets rewritten. */
@@ -41,7 +41,7 @@ const definition: SolutionInput = {
       { name: "published-on", kind: "date", required: false },
     ],
   },
-  /** The same type as TRACKS: the function tracks a page and the page is what leaves the company. */
+  /** The same type as TRACKS: the function tracks a page and the page is what leaves the organization. */
   produces: [{ key: "page", label: "Page", completedBy: "publish", resultAfterHours: 168 }],
   behavesLike: "artifact",
   steps: [
@@ -67,9 +67,9 @@ const definition: SolutionInput = {
     { name: "Days from flag to published page", does: "Agents will fix a flagged page the week it is flagged.", source: "count", from: "page rows", unit: "count", better: "lower" },
   ],
   /**
-   * The rules this entry starts with. Every team also gets the standard guardrails.
+   * The rules this entry starts with. Every team also gets the standard rules.
    *
-   * The rule holds each page at the server. The delete-outside guardrail holds a deleted page.
+   * The rule holds each page at the server. The standard delete-outside rule holds a deleted page.
    */
   rules: [
     { text: "Hold every page for my approval before it goes out.", act: "send_out_deliverable" },

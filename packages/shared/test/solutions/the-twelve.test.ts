@@ -268,7 +268,7 @@ describe("the twelve solutions", () => {
   });
 
   /**
-   * The rules an entry declares. Every team also starts with the standard guardrails, which the install adds.
+   * The rules an entry declares. Every team also starts with the standard rules, which the install adds.
    *
    * A rule is one sentence a person would write. A rule with an act is one the server holds. A rule with no act
    * is in the prompt only.
@@ -606,7 +606,7 @@ describe("the watch-competitors entry agrees with itself", () => {
 /**
  * Part 6, Task 6.1: start from nothing.
  *
- * One agent, an empty plan and the standard guardrails. The person's first answer is the lead's first task.
+ * One agent, an empty plan and the standard rules. The person's first answer is the lead's first task.
  * The entry declares no type, no routine, no number and no rule. The lead adds each one when the work needs it.
  */
 describe("the entry that starts from nothing", () => {
@@ -626,7 +626,7 @@ describe("the entry that starts from nothing", () => {
     expect(solutionSummaries().find((summary) => summary.key === "start-from-nothing")).toMatchObject({ roleCount: 1, routineCount: 0, measures: [] });
   });
 
-  it("declares no rule, so the install writes the guardrails and the default hold on its deliverables", () => {
+  it("declares no rule, so the install writes the standard rules and the default hold on its deliverables", () => {
     expect(entry().rules).toEqual([]);
   });
 

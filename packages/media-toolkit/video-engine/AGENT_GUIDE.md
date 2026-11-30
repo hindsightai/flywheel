@@ -190,8 +190,8 @@ Workflow:
    (the format's targets, read from the timeline). Then critique
    the sheets against reference frames, fix the three worst problems, and repeat at least twice.
 
-Looks: the designing-and-animating-a-video skill's `styles.md` describes about 25 looks (rubber hose, pixel art, marker comic, linocut,
-scrapbook, isometric, low-poly, soft 3D render and others) with the kit pieces for each; `examples/kit-tour` has a
+Looks: the designing-and-animating-a-video skill's `styles.md` says how to choose a look and which `looks-*.md` file holds each family of looks (rubber hose, pixel art, marker comic, linocut,
+scrapbook, isometric, low-poly, soft 3D render and others). Each look file describes its looks with the kit pieces for each; `examples/kit-tour` has a
 scene for each one. Render the tour scene of a look before choosing it, then draw your own art in it.
 
 Props that point (a scanner, a torch, a pointer) point along the forearm, away from the body. Aim them at the subject

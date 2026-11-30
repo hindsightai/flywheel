@@ -6,7 +6,7 @@ import { Solution, type SolutionInput } from "../api/solutions";
  * The function tracks a post and publishes it, so a person reads the draft before it leaves. That is the
  * artifact preset.
  *
- * Two layers, and only the first is here. The solution ships the template; the company adds its own overrides
+ * Two layers, and only the first is here. The solution ships the template; the organization adds its own overrides
  * and the override wins. So the networks, the handles and the house voice are not in this file.
  */
 /** The 1 skill that every role gets. It is in the general catalog. */
@@ -46,7 +46,7 @@ const definition: SolutionInput = {
       { name: "published-on", kind: "date", required: false },
     ],
   },
-  /** The same type as TRACKS: the function tracks a post and the post is what leaves the company. */
+  /** The same type as TRACKS: the function tracks a post and the post is what leaves the organization. */
   produces: [{ key: "post", label: "Post", completedBy: "publish", resultAfterHours: 48 }],
   behavesLike: "artifact",
   steps: [
@@ -63,7 +63,7 @@ const definition: SolutionInput = {
    * No audience number is declared, and that is deliberate. None of the social networks in
    * `connectors/catalogue.json` carries a non-empty `methods` array, so no connector can read a follower count
    * or an engagement count. A `browser` number has to name one page, and this solution does not know which
-   * networks the company runs. So the function reports what it did, and a company that wants reach adds a
+   * networks the organization runs. So the function reports what it did, and an organization that wants reach adds a
    * number once it has named its network.
    */
   reports: [
@@ -72,7 +72,7 @@ const definition: SolutionInput = {
     { name: "Days from idea to published post", does: "Agents will publish each idea as a post the same week.", source: "count", from: "post rows", unit: "count", better: "lower" },
   ],
   /**
-   * The rules this entry starts with. Every team also gets the standard guardrails.
+   * The rules this entry starts with. Every team also gets the standard rules.
    *
    * The first rule holds each post at the server. The second is in the prompt only. The voice guide belongs
    * to the agents, so no rule holds a change to it.

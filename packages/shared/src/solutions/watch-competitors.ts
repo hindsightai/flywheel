@@ -6,7 +6,7 @@ import { Solution, type SolutionInput } from "../api/solutions";
  * The function tracks a battlecard and publishes it to the people who sell, so a person reads the rewrite
  * before it goes out. That is the artifact preset.
  *
- * Two layers, and only the first is here. The solution ships the template; the company adds its own overrides
+ * Two layers, and only the first is here. The solution ships the template; the organization adds its own overrides
  * and the override wins. So the competitors, our prices and the deals we lost are not in this file.
  */
 /** The 1 skill that every role gets. It ships with this solution. */
@@ -65,7 +65,7 @@ const definition: SolutionInput = {
     { name: "Battlecards published", does: "Agents will keep one current card per competitor and publish each change.", source: "count", from: "battlecard rows", unit: "count" },
   ],
   /**
-   * The rules this entry starts with. Every team also gets the standard guardrails.
+   * The rules this entry starts with. Every team also gets the standard rules.
    *
    * The rule holds each card at the server. The entry declares no rule on an act that no code performs.
    */

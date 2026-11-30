@@ -8,7 +8,7 @@ Never ask the boss how to make, render or narrate a video. The answer is in the 
 
 ## Before the first video: the channel file
 
-Write `videos/channel.json` in the company's shared directory once, before the first build. Write it from the style rules the Producer decided (`style-rules.md`, `channel-file.md`).
+Write `videos/channel.json` in the organization's shared directory once, before the first build. Write it from the style rules the Producer decided (`style-rules.md`, `channel-file.md`).
 
 - `name` and `handle` from the registry.
 - `narration.local.voice`: run `hos-say --list-voices`, and pick the voice that best fits the narrator the style rules describe. Say in your comment why you picked it. Nobody on the team can listen, so the voice is a choice the team tests (`narrator-voice`).

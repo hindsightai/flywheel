@@ -85,7 +85,7 @@ const cachedBySolution = new Map<string, CatalogSkill[]>();
  * The skills one solution ships, under `solutions/<key>/skills`.
  *
  * A skill that teaches a trade names the trade: the video, the invoice, the alert. `CLAUDE.md` forbids that in
- * a general skill, and `installCatalog` puts every general skill in every company, so a trade skill there
+ * a general skill, and `installCatalog` puts every general skill in every organization, so a trade skill there
  * would reach teams that do none of that work. These are read only when somebody picks that solution.
  *
  * A key with no directory answers an empty list, so a solution may declare only general skills.

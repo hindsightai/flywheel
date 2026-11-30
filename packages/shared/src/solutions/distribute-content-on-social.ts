@@ -80,7 +80,7 @@ const definition: SolutionInput = {
     { name: "Social posts published", does: "Agents will make a channel version of each published piece and post one every day.", source: "count", from: "social post rows", unit: "count" },
   ],
   /**
-   * The rules this entry starts with. Every team also gets the standard guardrails.
+   * The rules this entry starts with. Every team also gets the standard rules.
    *
    * The first rule holds each post at the server. The second is in the prompt only. It keeps this function
    * apart from "Run social media".

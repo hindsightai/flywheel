@@ -7,7 +7,7 @@ import { Solution, type SolutionInput } from "../api/solutions";
  * there are hundreds of them alike, and the customer controls the clock between our replies. That is the case
  * preset.
  *
- * Two layers, and only the first is here. The solution ships the template; the company adds its own overrides
+ * Two layers, and only the first is here. The solution ships the template; the organization adds its own overrides
  * and the override wins. So the product, the help desk and the refund rules are not in this file.
  */
 /** The 1 skill that every role gets. It is in the general catalog. */
@@ -65,7 +65,7 @@ const definition: SolutionInput = {
    * Four numbers, and they come from two places.
    *
    * `connector` is honest for the first: Intercom is one of the 44 entries in `connectors/catalogue.json` with
-   * a non-empty `methods` array, counted 28 October 2026, so something can really call it. A company on another
+   * a non-empty `methods` array, counted 28 October 2026, so something can really call it. An organization on another
    * help desk connects that one instead, and the number then reads as the agent's word until a connector
    * serves it.
    *
@@ -79,7 +79,7 @@ const definition: SolutionInput = {
     { name: "Days to resolve a ticket", does: "Agents will answer a ticket the hour it opens and close it the same day.", source: "count", from: "ticket rows", unit: "count", better: "lower" },
   ],
   /**
-   * The rules this entry starts with. Every team also gets the standard guardrails.
+   * The rules this entry starts with. Every team also gets the standard rules.
    *
    * The function sends out no deliverable, so each rule is in the prompt only. The Responder's charter carries the
    * refund rule in words.

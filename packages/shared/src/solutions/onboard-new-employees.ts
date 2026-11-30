@@ -7,7 +7,7 @@ import { Solution, type SolutionInput } from "../api/solutions";
  * of the first week, there are many of them alike, and the manager, the vendor and the new person all hold the
  * work at times. That is the case preset.
  *
- * Two layers, and only the first is here. The solution ships the template; the company adds its own overrides
+ * Two layers, and only the first is here. The solution ships the template; the organization adds its own overrides
  * and the override wins. So the equipment, the accounts and the first week plan are not in this file.
  */
 /** The 1 skill that only the Lead gets. */
@@ -72,9 +72,9 @@ const definition: SolutionInput = {
     { name: "Steps approved with no change", does: "Agents will do each step so that you approve it with no change asked.", source: "count", from: "new hire rows", unit: "percent" },
   ],
   /**
-   * The rules this entry starts with. Every team also gets the standard guardrails.
+   * The rules this entry starts with. Every team also gets the standard rules.
    *
-   * The function sends out no deliverable, so each rule is in the prompt only. The account-change guardrail
+   * The function sends out no deliverable, so each rule is in the prompt only. The standard account-change rule
    * holds a new account or new access.
    */
   rules: [
