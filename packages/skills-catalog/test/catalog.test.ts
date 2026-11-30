@@ -182,42 +182,50 @@ describe("the shipped skills", () => {
     expect(section).not.toMatch(/video|render|channel|subscriber/i);
   });
 
-  /** Plan Task N1, PRD 4.1, 4.2 and 7: the plan names the north star, how the team moves its measure, and the first goals. */
-  describe("writing-the-first-plan and the north star", () => {
-    const body = () => shippedSkills().find((candidate) => candidate.slug === "writing-the-first-plan")!.files[0]!.body;
-    const section = () => body().slice(body().indexOf("## 1. The measure"), body().indexOf("## 2."));
+  /** The install writes no plan. The lead writes it from its research and the confirmed north star, strategy first. */
+  describe("writing-the-first-plan", () => {
+    const skill = () => shippedSkills().find((candidate) => candidate.slug === "writing-the-first-plan")!;
+    const body = () => skill().files[0]!.body;
+    const part = (heading: string) => body().slice(body().indexOf(heading)).split(/\n##+ /)[0]!;
 
-    it("names the north star, asks how the team moves its measure, and asks for the first goals with a hypothesis each", () => {
-      expect(section()).toContain("With a north star, write the north star in the boss's words. Add its measures.");
-      expect(body()).toContain("Write the measure as the product of 2 or 3 measures.");
-      expect(body()).toContain("Set 1 goal for each hypothesis with `set_goal`.");
-      for (const tool of ["propose_north_star_change", "propose_hypothesis", "set_goal", "list_hypotheses", "schedule_work"]) expect(body(), tool).toContain(`\`${tool}\``);
+    it("puts the confirmed north star first, then the strategy, then how the team operates", () => {
+      expect(String(skill().frontmatter.version)).toBe("13");
+      expect(String(skill().frontmatter.description)).toMatch(/^Open this when /);
+      expect(body()).toContain("The plan starts with the confirmed north star, then the strategy, then how the team operates.");
+      expect(body().indexOf("### The north star")).toBeLessThan(body().indexOf("### The strategy"));
+      expect(body().indexOf("### The strategy")).toBeLessThan(body().indexOf("### How the team operates"));
+      expect(part("### The north star")).toContain("Don't write the north star out again, and don't reword it.");
+      for (const tool of ["propose_north_star_change", "propose_hypothesis", "list_hypotheses", "set_goal", "schedule_work", "write_plan"]) expect(body(), tool).toContain(`\`${tool}\``);
     });
 
-    /** A lead wrote a plan of 15,027 characters that read as the notes of the team. The person had to accept that text. */
-    it("says who reads the plan, and asks for a first part from which the boss can decide", () => {
-      const skill = shippedSkills().find((candidate) => candidate.slug === "writing-the-first-plan")!;
-      expect(String(skill.frontmatter.version)).toBe("12");
-      const first = body().slice(body().indexOf("## The first part of the plan"), body().indexOf("## The second part of the plan"));
-      expect(body().indexOf("## What the plan is")).toBeLessThan(body().indexOf("## Before you write the plan"));
-      expect(body()).toContain("Each agent of the function gets the plan in its prompt on each task.");
-      expect(body()).toContain("Write at most 12 sentences in the first part.");
-      expect(body()).toContain("Write no name of a tool, no key of a document and no name of a field. Write no identifier of a task.");
+    it("asks for a strategy the boss can decide from, with each guess marked and how the first work settles it", () => {
+      const strategy = part("### The strategy");
+      expect(strategy).toContain("This is the part the boss decides from.");
+      expect(strategy).toContain("why you expect that to deliver the north star");
+      expect(strategy).toContain("Mark every guess as a guess.");
+      expect(strategy).toContain("how the first few weeks of work will settle each one");
+      expect(strategy).toContain("Don't force it into a fixed set of headings.");
+    });
+
+    /** A lead wrote a plan of 15,027 characters that read as the notes of the team. The boss had to accept that text. */
+    it("says who reads the plan and that it stays short, with the detail in the research documents", () => {
+      expect(body()).toContain("every agent on the team gets the plan in its prompt on every task");
+      const short = part("## Keep it short");
+      expect(short).toContain("The server refuses a plan longer than 20,000 characters.");
+      expect(short).toContain("Detail belongs in your research documents and in the skills of each step.");
+      expect(body()).toContain("Leave out tool names, document keys and task identifiers.");
       // The web app reads the agents to hire from a main heading, so each main heading has the same level.
       expect(body()).toContain("Give each main heading of the plan the same level.");
-      expect(first).toContain("The boss must be able to decide from this part alone.");
-      expect(first.match(/^- .+\?/gm)).toHaveLength(5);
       const change = shippedSkills().find((candidate) => candidate.slug === "changing-the-plan")!.files[0]!.body;
       expect(change).toContain("Write again each sentence of it that is no longer true.");
       expect(change).toContain("The boss reads the reason.");
+      expect(change).not.toMatch(/first part|2 parts/);
     });
 
     it("names no domain and supplies no answer an agent can copy", () => {
       expect(body()).not.toMatch(/```|example|for instance|such as|e\.g\.|https?:/im);
-      expect(body()).not.toMatch(/\b(video|channel|site|audience|profile|subscribers|followers|article|blog|seo|keyword|marketing|views|post|newsletter|competitor|customer)\b/i);
+      expect(body()).not.toMatch(/\b(video|channel|site|audience|profile|subscribers|followers|article|blog|seo|keyword|marketing|views|post|newsletter|competitor|customer|search)\b/i);
       expect(body()).not.toContain("\u2014");
-      const sentences = body().replace(/^---[\s\S]*?\n---\n/, "").replace(/^#.*$/gm, "").split(/(?<=[.!?])\s+/);
-      for (const sentence of sentences) expect(sentence.trim().split(/\s+/).length, sentence).toBeLessThan(20);
     });
   });
 
@@ -327,7 +335,7 @@ describe("the shipped skills", () => {
   /** 2026-11-25: the Analyst wrote 17 plan revisions, 1 for each send-back of a card. The plan doubled in 3 hours. */
   it("teach which events change the plan, and keep a single fault out of the plan", () => {
     const skill = shippedSkills().find((candidate) => candidate.slug === "changing-the-plan")!;
-    expect(String(skill.frontmatter.version)).toBe("13");
+    expect(String(skill.frontmatter.version)).toBe("14");
     expect(String(skill.frontmatter.description)).toMatch(/^Open this when /);
     const body = skill.files[0]!.body;
     expect(body).toContain("For each routine, decide which documents each of its runs needs.");

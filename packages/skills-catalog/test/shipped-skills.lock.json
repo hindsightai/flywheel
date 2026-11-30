@@ -24,8 +24,8 @@
     "sha256": "dc21a30a6802906b3e96f15c644de1d9d9732c9d2089e75a76f60246c6a7d54c"
   },
   "changing-the-plan": {
-    "version": "13",
-    "sha256": "58e2ba4a9c8ab1d49927a31270138d707701456e6824eff74b44762dc88ff2ec"
+    "version": "14",
+    "sha256": "28099df3a182278b1e8fd5253ddfb8777b708b8626dbfecbabbdd060c589ebfe"
   },
   "checking-a-search-page-before-it-goes-out": {
     "version": "3",
@@ -92,8 +92,8 @@
     "sha256": "626e09a33795568dbc89f9cb1f399ab422df561ec8809ffa684e21f47ad63a4f"
   },
   "researching-before-the-plan": {
-    "version": "1",
-    "sha256": "52ec438078f12dd0723de4ef71ce4d490a9f9a8aa32da4b56d53698981351a9d"
+    "version": "2",
+    "sha256": "8799993211574766048c95f0b55ae767f7773259e8de2f49111b8fefdfbc7cbb"
   },
   "reviewing-a-search-page": {
     "version": "3",
@@ -176,8 +176,8 @@
     "sha256": "cab230058b716fa9f9b19ea1583514d022cf62c87e6f33cf240fbee8236aef96"
   },
   "writing-the-first-plan": {
-    "version": "12",
-    "sha256": "f83f34e8c1fc22272d3e3bfc627679d7af8e94a8984da16ec063e5f18b18921f"
+    "version": "13",
+    "sha256": "cf95616ecdc73dd9854b91f01f8334f6b5477b4b896d109ef3b8510b3359a47f"
   },
   "writing-the-north-star": {
     "version": "1",

@@ -1,7 +1,7 @@
 ---
 name: researching-before-the-plan
 description: "Open this when you lead a business function that has no accepted plan yet. Read here how to find out what the boss wants and what already works, before you plan anything."
-version: 1
+version: 2
 tags: [doctrine, plan]
 requires: [starting-and-ending-a-task]
 ---
@@ -50,7 +50,7 @@ For each research task, write a short report as a document on that task with `up
 
 ## Who the team needs
 
-Work out which agents and which steps this strategy needs from the work itself. If your catalog entry suggests a team or a set of steps, treat that as one option and say why you kept or changed it.
+Work out which agents and which steps the work needs from the work itself. Your first task lists the roles, the deliveries and the numbers that your catalog entry offers. Treat them as one option. Keep what fits, change what doesn't, and say why in a line of the plan.
 
 ## When to stop
 

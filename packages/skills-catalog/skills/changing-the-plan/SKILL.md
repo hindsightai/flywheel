@@ -1,7 +1,7 @@
 ---
 name: changing-the-plan
 description: "Open this when you lead a business function and the plan must change: the boss tells the team something new about the work, a rule changes the approach, or a reading comes in on a day that the plan set. Read here which events change the plan, how to change the plan, and how to change the routines with the plan."
-version: 13
+version: 14
 tags: [doctrine, plan]
 requires: [starting-and-ending-a-task]
 ---
@@ -25,7 +25,7 @@ Change the plan for these events only:
 
 ## Who reads a changed plan
 
-The skill `writing-the-first-plan` says who reads the plan and which 2 parts the plan has.
+The skill `writing-the-first-plan` says who reads the plan and what the plan holds.
 
 - Each agent of the function gets the changed plan in its prompt from its next task.
 - The boss sees on the page of the plan that the plan changed. The page shows your reason and each changed line.
@@ -34,8 +34,8 @@ The skill `writing-the-first-plan` says who reads the plan and which 2 parts the
 
 1. Read the current plan.
 2. Change only the part that the event affects. Keep the other parts word for word.
-3. Read the first part of the plan, which is for the boss, against the change. Write again each sentence of it that is no longer true.
-4. When the plan has no first part for the boss, write that part as the skill `writing-the-first-plan` says.
+3. Read the strategy of the plan against the change. Write again each sentence of it that is no longer true.
+4. When the plan has no strategy, write that part as the skill `writing-the-first-plan` says.
 5. Call `write_plan` with the whole plan. Give the event as the reason: what the boss said, or the reading with its day.
 
 The boss reads the reason. Write the reason in 3 sentences at most. Say what changes in the work of the team. Follow the section "Text that the boss reads" of the skill `writing-for-a-reader`. That section applies to the reason and to each changed line.
@@ -46,7 +46,7 @@ Keep a requirement of 1 stage out of the plan. The skill `changing-how-the-team-
 
 A revision of an accepted plan needs no approval. So the reason is how the boss learns of the change. Give the reason for each revision.
 
-Each line of the plan costs on each task of the function. Add a line only when an agent needs it on each task. Keep the first part within the limit that the skill `writing-the-first-plan` sets.
+Each line of the plan costs on each task of the function. Add a line only when an agent needs it on each task. Keep the plan as short as the skill `writing-the-first-plan` says.
 
 The prompt shows the first 20,000 characters of the plan. When the prompt cuts the plan, make it shorter.
 

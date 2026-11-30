@@ -23,7 +23,6 @@ const OTHER_MEANING: Record<string, readonly string[]> = {
   "splitting-work-into-tasks/SKILL.md": ["different people will do different parts"],
   "working-in-a-browser/SKILL.md": ["a person's sign-in to a site", "open the site as that person"],
   "writing-for-a-reader/SKILL.md": ["Make a person, an agent or a program the subject", "a person who reads only this text", "a person who knows nothing of the work of the team", "this person cannot understand", "most people miss something"],
-  "writing-the-first-plan/SKILL.md": ["a person outside the team would count", "the people that the work is for"],
 };
 
 const EARLIER_WORD = /\b(persons?|people)\b/i;
