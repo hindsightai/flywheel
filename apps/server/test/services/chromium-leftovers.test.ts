@@ -91,8 +91,11 @@ describe("the kill of a left-over", () => {
     const dir = mkdtempSync(join(tmpdir(), "leftover-kill-"));
     const written = join(dir, "cookies-written");
     try {
-      const child = spawn("sh", ["-c", `trap 'sleep 0.3; touch "${written}"; exit 0' TERM; while true; do sleep 0.05; done`], { stdio: "ignore" });
-      await new Promise((done) => setTimeout(done, 200));
+      // The shell says when its trap is set. A fixed wait of 200 ms was too short on a busy machine, and SIGTERM ended the shell before the trap.
+      const ready = join(dir, "trap-set");
+      const child = spawn("sh", ["-c", `trap 'sleep 0.3; touch "${written}"; exit 0' TERM; touch "${ready}"; while true; do sleep 0.05; done`], { stdio: "ignore" });
+      for (const until = Date.now() + 10_000; !existsSync(ready) && Date.now() < until; ) await new Promise((done) => setTimeout(done, 20));
+      expect(existsSync(ready)).toBe(true);
       await killProcess(child.pid!);
       expect(existsSync(written)).toBe(true);
     } finally {
