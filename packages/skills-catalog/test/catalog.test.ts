@@ -995,6 +995,17 @@ describe("the skill of each entry that says what is normal in its work", () => {
     expect(body.match(/Where this comes from:/g)!.length).toBeGreaterThan(15);
   });
 
+  /** 2026-11-30: a lead said that the saved login opened a different channel, and asked the boss for a new sign-in. */
+  it("run-a-youtube-channel: the skill says that one sign-in can manage several channels, with a source for each fact", () => {
+    const body = bodyOf("run-a-youtube-channel", "what-is-normal-on-a-youtube-channel");
+    const section = body.slice(body.indexOf("## One sign-in can manage several channels"), body.indexOf("## How to find what works for this boss"));
+    const facts = section.split("\n").filter((line) => line.startsWith("- "));
+    expect(facts.length).toBeGreaterThan(4);
+    for (const fact of facts) expect(fact, fact.slice(0, 80)).toMatch(/Where this comes from: .*https:\/\/(support\.google\.com\/youtube\/answer\/\d+|developers\.google\.com\/youtube\/)/);
+    for (const phrase of ["Switch account", "studio.youtube.com", "`browser_profiles`", "Compare the channel in the top right corner with the handle the boss gave."]) expect(section, phrase).toContain(phrase);
+    expect(section).toContain("Ask the boss about the sign-in only when the list doesn't hold the boss's channel.");
+  });
+
   it("the charter of no lead repeats it", () => {
     for (const solution of entries) for (const role of solution.roles) expect(role.charter, `${solution.key}/${role.key}`).not.toContain("What is normal in this work");
   });

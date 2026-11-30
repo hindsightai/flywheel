@@ -1,7 +1,7 @@
 ---
 name: what-is-normal-on-a-youtube-channel
-description: "Open this when you lead a team that runs a YouTube channel, before you research, write the plan or review it. Read here what usually works on YouTube and why, which numbers are normal and where each comes from, the steps between a video and a returning viewer and where to read each one, and how to find what works for this boss."
-version: 1
+description: "Open this when you lead a team that runs a YouTube channel, before you research, write the plan or review it. Read here what usually works on YouTube and why, which numbers are normal and where each comes from, the steps between a video and a returning viewer and where to read each one, how to reach the boss's own channel when one sign-in manages several channels, and how to find what works for this boss."
+version: 2
 tags: [solution, video, knowledge]
 requires: []
 ---
@@ -113,9 +113,31 @@ How to find how narrow is right for this channel: read what the boss gave first,
 - Comparing one choice at a time. When two videos differ in topic, hook, length and thumbnail, the numbers can't say which difference mattered.
 - Waiting for a video's numbers to settle before you judge it. A young video's rates swing, as the click-through figures above say.
 
+## One sign-in can manage several channels
+
+The channel that a sign-in opens first can be another channel than the one the boss gave. That alone doesn't show that the sign-in is the wrong one.
+
+- One Google Account can manage up to 100 channels. They are its own channel and the channels of the Brand Accounts that it manages. Where this comes from: YouTube Help, https://support.google.com/youtube/answer/3046356 and https://support.google.com/youtube/answer/4642409
+- YouTube uses one channel at a time. The name and the icon in the top right corner show which channel is in use. Where this comes from: https://support.google.com/youtube/answer/3046356
+- To see the channels of a sign-in and switch, click the profile picture in the top right corner of youtube.com, then Switch account, then the channel. Where this comes from: https://support.google.com/youtube/answer/3046356
+- The owner of a channel can also give another Google Account a role on the channel, with channel permissions. When a channel that the sign-in has access to isn't in the list, YouTube says to go to studio.youtube.com and switch there. Where this comes from: https://support.google.com/youtube/answer/9481328 and https://support.google.com/youtube/answer/3046356
+- A data connection reads YouTube through its API. A request for "my channel" returns the channels that the signed-in user of the connection owns. Where this comes from: YouTube Data API reference, https://developers.google.com/youtube/v3/docs/channels/list
+- An account that reaches a channel through channel permissions can't use the YouTube APIs for it. Where this comes from: https://support.google.com/youtube/answer/9481328
+
+So a data connection answers for the channels that its signed-in user owns. A channel that the sign-in manages through channel permissions doesn't answer there, and the sign-in still reaches it in Studio. No source was found that says which channel a data connection answers for when the sign-in also manages the channels of Brand Accounts. Check the channel in Studio.
+
+When the public page of the boss's channel or a data connection gives little, read the channel in Studio:
+
+1. Open studio.youtube.com in the browser with the saved Google login. `browser_profiles` lists the saved logins.
+2. Compare the channel in the top right corner with the handle the boss gave.
+3. When they differ, open Switch account and look for the boss's channel in the list. Switch to it.
+4. Read the numbers of each step above in Studio.
+
+Say in your findings which channel Studio showed first, which channels the list held, and what you read after the switch. Ask the boss about the sign-in only when the list doesn't hold the boss's channel. Give the channels of the list in the question.
+
 ## How to find what works for this boss
 
-Start with what exists. If the boss has a channel, read its numbers in Studio for each step above, and find its best and worst videos. If there is no channel yet, the comparable channels are the evidence.
+Start with what exists. If the boss has a channel, read its numbers in Studio for each step above, and find its best and worst videos. The section "One sign-in can manage several channels" says how to reach the channel. If there is no channel yet, the comparable channels are the evidence.
 
 Then work out which step is the weak one, because the work differs by step:
 
