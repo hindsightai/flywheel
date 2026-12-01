@@ -315,6 +315,11 @@ describe("TaskPage", () => {
       await screen.findByTestId("task-document-panel");
       expect(screen.getByTestId("task-side")).toHaveClass("order-first");
       expect(screen.getByTestId("task-thread")).not.toHaveClass("lg:hidden");
+      // Each column scrolls on its own, at the height of the window under the header.
+      for (const id of ["task-side", "task-thread"]) {
+        expect(screen.getByTestId(id)).toHaveClass("lg:overflow-y-auto", "lg:overscroll-contain", "lg:sticky");
+        expect(screen.getByTestId(id)).toHaveStyle({ top: "56px", maxHeight: "calc(100dvh - 72px)" });
+      }
       await user.click(screen.getByRole("button", { name: "Show the document at full width" }));
       expect(screen.getByTestId("task-thread")).toHaveClass("lg:hidden");
       await user.click(screen.getByRole("button", { name: "Show the thread beside the document" }));

@@ -167,6 +167,45 @@ test.describe.serial("the Start form of a catalog entry", () => {
     await expect.poll(async () => (await json<{ attachedDocuments: { id: string }[] }>(request.get(`${api}/tasks/${made.id}`))).attachedDocuments.map((doc) => doc.id)).toEqual([guide.id]);
   });
 
+  test("an open document and the thread each scroll in their own column, under the pointer", async ({ page, request }) => {
+    const api = `${apiUrl}/api/v1/companies/${companyId}`;
+    const made = await json<{ id: string; identifier: string }>(request.post(`${api}/tasks`, { data: { title: `Two long columns ${stamp}` } }));
+    const body = Array.from({ length: 200 }, (_, line) => `Paragraph ${line + 1} of the long document.`).join("\n\n");
+    const doc = await json<{ id: string }>(request.post(`${api}/documents`, { data: { ownerKind: "task", ownerId: made.id, key: "long-document", title: "Long document", body } }));
+    for (let n = 1; n <= 40; n += 1) await json(request.post(`${api}/tasks/${made.id}/comments`, { data: { body: `Comment ${n} of the long thread.\n\nA second line.\n\nA third line.` } }));
+
+    await page.goto(`/c/${company.slug}/tasks/${made.identifier}?document=${doc.id}`);
+    const side = page.getByTestId("task-side");
+    const thread = page.getByTestId("task-thread");
+    await expect(side.getByText("Paragraph 1 of the long document.")).toBeVisible();
+    await expect(thread.getByText("Comment 40 of the long thread.")).toBeAttached();
+    const tops = async () => ({
+      side: await side.evaluate((element) => element.scrollTop),
+      thread: await thread.evaluate((element) => element.scrollTop),
+      page: await page.locator("main").evaluate((element) => element.scrollTop),
+    });
+    const wheelOver = async (column: typeof side) => {
+      const box = (await column.boundingBox())!;
+      await page.mouse.move(box.x + box.width / 2, box.y + Math.min(box.height, 400) / 2);
+      await page.mouse.wheel(0, 600);
+    };
+    // Each column is taller than the window, and each fits in the window with its own scroll.
+    for (const column of [side, thread]) expect(await column.evaluate((element) => element.scrollHeight > element.clientHeight && element.clientHeight <= window.innerHeight)).toBe(true);
+    const start = await tops();
+
+    await wheelOver(side);
+    await expect.poll(async () => (await tops()).side).toBeGreaterThan(start.side);
+    const afterSide = await tops();
+    expect(afterSide.thread).toBe(start.thread);
+    expect(afterSide.page).toBe(start.page);
+
+    await wheelOver(thread);
+    await expect.poll(async () => (await tops()).thread).toBeGreaterThan(afterSide.thread);
+    const afterThread = await tops();
+    expect(afterThread.side).toBe(afterSide.side);
+    expect(afterThread.page).toBe(start.page);
+  });
+
   test("no channel given: the form asks for the topic, and the lead gets it", async ({ page, request }) => {
     const api = `${apiUrl}/api/v1/companies/${companyId}`;
     await page.goto(`/catalog/${company.slug}/run-a-youtube-channel`);

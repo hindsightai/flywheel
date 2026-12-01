@@ -153,12 +153,13 @@ function TaskPageContent({ task, companyId, slug }: { task: TaskDetail; companyI
     setPanel("documents");
   }, [readFirst, readFirstKey, requestedTab]);
   const [railOpen, setRailOpen] = useState(true);
-  // Each column sticks under the 56 px header, or with its foot at the window's foot when it is taller. One scrollbar.
-  // An open document and the thread both stick, so the shorter one stays in view beside the longer one.
+  // The rail sticks under the 56 px header, or with its foot at the window's foot when it is taller.
   const sideRef = useRef<HTMLDivElement>(null);
-  const sideTop = useStickyTop(sideRef, 56, panel === "documents" && inBar ? 88 : 16);
-  const mainRef = useRef<HTMLDivElement>(null);
-  const mainTop = useStickyTop(mainRef, 56, inBar ? 88 : 16);
+  const sideTop = useStickyTop(sideRef, 56, 16);
+  // An open document and the thread sit side by side, and each one scrolls in its own column. The wheel moves the
+  // column under the pointer. The foot of each column keeps clear of the decision bar.
+  const beside = panel === "documents" ? { top: 56, maxHeight: `calc(100dvh - ${56 + (inBar ? 88 : 16)}px)` } : null;
+  const besideClass = "lg:sticky lg:overflow-y-auto lg:overscroll-contain";
   const [confirmDelete, setConfirmDelete] = useState(false);
   const remove = useDeleteTask(companyId, task.id, task.identifier);
   const { mutate: markRead } = useMarkTaskRead(companyId);
@@ -298,10 +299,9 @@ function TaskPageContent({ task, companyId, slug }: { task: TaskDetail; companyI
           the right. The person came to read the document. The foot keeps clear of the decision bar.
         */}
         <div
-          ref={mainRef}
           data-testid="task-thread"
-          style={panel === "documents" ? { top: mainTop } : undefined}
-          className={cn("flex min-w-0 flex-col gap-6", panel === "documents" ? "lg:sticky lg:w-[380px] lg:shrink-0 xl:w-[420px]" : "flex-1", panel === "documents" && documentWide && "lg:hidden")}
+          style={beside ?? undefined}
+          className={cn("flex min-w-0 flex-col gap-6", beside ? cn(besideClass, "lg:w-[380px] lg:shrink-0 xl:w-[420px]") : "flex-1", beside && documentWide && "lg:hidden")}
         >
           {/* A task that the server opened for the lead shows its reason, and what the team did for it. */}
           {task.reasonKind ? <ReasonCard query={{ taskId: task.id }} leadTaskStamp={task.updatedAt} /> : null}
@@ -321,7 +321,7 @@ function TaskPageContent({ task, companyId, slug }: { task: TaskDetail; companyI
           width. Closing it gives the thread its column back and the rail returns on the right. Below `lg` the columns
           stack, so an open document comes first and the person lands on it.
         */}
-        <div ref={sideRef} data-testid="task-side" style={{ top: sideTop }} className={cn("min-w-0 lg:sticky", panel === "documents" && "order-first flex-1", panel !== "documents" && !railOpen && "lg:hidden")}>
+        <div ref={sideRef} data-testid="task-side" style={beside ?? { top: sideTop }} className={cn("min-w-0", beside ? cn(besideClass, "order-first flex-1") : "lg:sticky", panel !== "documents" && !railOpen && "lg:hidden")}>
         {panel === "documents" ? (
           <aside data-testid="task-document-panel" className="flex w-full min-w-0 flex-col gap-2">
             <div className="flex items-center justify-between gap-2">
