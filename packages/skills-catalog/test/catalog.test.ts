@@ -1084,6 +1084,40 @@ describe("the catalog lines the boss's rules replaced", () => {
     expect(shapes.body).not.toContain("One question for the whole video.");
   });
 
+  /** Plan 2026-12-01, task 1.3: the other three stage skills get the same section, empty until the team writes it. */
+  it.each([
+    ["researching-a-video-topic", "3", "## Write the fact sheet", ["### How deep the research goes", "### The sources the channel trusts", "### How many claims a video carries"], "Do not pick how deep to go yourself."],
+    ["designing-and-animating-a-video", "11", "## The Build stage", ["### The look", "### The voice", "### The pace", "### The captions", "### The sound"], "Do not pick a look yourself."],
+    ["uploading-a-video", "2", "## Upload as Private", ["### The title", "### The description", "### The thumbnail", "### When it goes public"], "Do not pick a title, a description, a thumbnail or a time to go public yourself."],
+  ] as const)("%s: leave the choices of the stage to the channel, in an empty section the team writes", (slug, version, next, headings, ask) => {
+    const skill = solutionSkills("run-a-youtube-channel").find((candidate) => candidate.slug === slug)!;
+    expect(String(skill.frontmatter.version)).toBe(version);
+    const body = skill.files[0]!.body;
+    expect(body.indexOf("## How this channel does it")).toBeGreaterThan(-1);
+    const section = body.slice(body.indexOf("## How this channel does it"), body.indexOf(next));
+    expect(section.match(/^### .*$/gm)).toEqual(headings);
+    for (const [index, heading] of headings.entries()) {
+      const after = section.slice(section.indexOf(heading) + heading.length, index + 1 < headings.length ? section.indexOf(headings[index + 1]!) : undefined);
+      expect(after.trim(), heading).toBe("");
+    }
+    expect(section).toContain("The team writes this section for its channel during setup, from what it learned with the boss.");
+    expect(section).toContain(`Until this section is written, ask the lead. ${ask}`);
+  });
+
+  /** The look files, the pace and the review stay references. The section decides, and wins where they disagree. */
+  it("keep the look files as references the Build section wins over, and give no fixed look or pace", () => {
+    const build = solutionSkills("run-a-youtube-channel").find((candidate) => candidate.slug === "designing-and-animating-a-video")!;
+    const fileOf = (path: string) => build.files.find((file) => file.path === path)!.body;
+    expect(fileOf("SKILL.md")).toContain("When this section and the look files (`styles.md` and the `looks-*.md` files), `motion-and-camera.md` or `sound-and-music.md` disagree, this section wins.");
+    expect(fileOf("SKILL.md")).toContain('2. Take the look from "How this channel does it".');
+    expect(fileOf("SKILL.md")).not.toContain("Something new every 2 to 4 seconds");
+    expect(fileOf("styles.md")).toContain('The look is the channel\'s choice, in "How this channel does it"');
+    expect(fileOf("styles.md")).not.toContain("Change the look between videos");
+    expect(fileOf("motion-and-camera.md")).not.toContain("- Long-form: something new every 2 to 4 s");
+    expect(fileOf("reviewing-the-build.md")).not.toContain("a default voice");
+    expect(fileOf("reviewing-the-build.md")).toContain("Never send a video back for a choice the section leaves open.");
+  });
+
   /** The Editor reads the engine's guide before its first build. It must not hand the Editor a shape either. */
   it("keep the contrast template and the shape list out of the video engine's guide", () => {
     const guide = readFileSync(new URL("../../media-toolkit/video-engine/AGENT_GUIDE.md", import.meta.url), "utf8");

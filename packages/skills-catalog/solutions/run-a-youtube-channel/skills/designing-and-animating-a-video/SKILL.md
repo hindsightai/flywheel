@@ -1,13 +1,33 @@
 ---
 name: designing-and-animating-a-video
 description: "Open this when your task is the Build stage of a video: you design, animate, add sound to, review or sign off a video that code draws. Read here the formats, the steps from brief to handoff, the steps of the stage, and the reference files on looks, motion and sound."
-version: 10
+version: 11
 tags: [solution, youtube, build]
 ---
 
 # Motion design
 
 This skill teaches how to make a video whose every frame code draws. It says what to put on screen, how it moves, how scenes change, how it sounds, and how to check it. It holds for every look and every format. The channel's own identity (its mascot, palette, type, caption style and sound palette) is in the channel's style rules (`working-on-the-youtube-channel`, `references/style-rules.md`). It sits on top of this skill. Follow both.
+
+This skill holds the method that works for any channel. The look, the voice, the pace, the captions and the sound are the channel's choice, made with the boss. They are in the section "How this channel does it".
+
+## How this channel does it
+
+The team writes this section for its channel during setup, from what it learned with the boss.
+
+Until this section is written, ask the lead. Do not pick a look yourself. When this section and the look files (`styles.md` and the `looks-*.md` files), `motion-and-camera.md` or `sound-and-music.md` disagree, this section wins. It may point to a look in those files.
+
+### The look
+
+### The voice
+
+### The pace
+
+### The captions
+
+### The sound
+
+## The Build stage
 
 The Editor builds the video in the Build stage. The Reviewer reviews each draft and the final there, and the Producer signs off the final. Each of them opens the file of its part first: `building-the-video.md` for the Editor, `reviewing-the-build.md` for the Reviewer and the Producer.
 
@@ -74,7 +94,7 @@ What the frame and the length ask of the picture:
 | Kind | Frame | What changes |
 |---|---|---|
 | Short | 9:16 | Fill the tall frame with one large subject. The first word by 0.25 seconds. The last frame runs into the first |
-| Long | 16:9 | Chapters. Each has its own set, or a clear move inside one world. It opens on a signpost of its question and ends on a recap picture. Something new every 2 to 4 seconds, for minutes. Diagrams can be wider and denser. Type can be smaller |
+| Long | 16:9 | Chapters. Each has its own set, or a clear move inside one world. It opens on a signpost of its question and ends on a recap picture. Something new at the channel's pace, for minutes. Diagrams can be wider and denser. Type can be smaller |
 | Product or app | 16:9 or 9:16 | 15 to 60 seconds, often music only. One real interface or object per scene, moves on springs, shapes that hand off from scene to scene, close-ups on the one detail that matters. Real data only. Never repeat the voice as text on screen |
 | Kinetic type | any | Words land on their spoken times with weight (slam, rise, pop). One accent word per line. Type is the subject, so give it a camera and a set |
 | Square cut | 1:1, 1080x1080 | Frame it again. Do not shrink it. Move the camera keys, not the art |
@@ -84,7 +104,7 @@ Lay out with fractions of `W` and `H`, and with `pick(landscape, portrait)`, so 
 ## Workflow
 
 1. Brief. Read the one thing the viewer must understand, the format, the channel's style rules, and the approved script with its beats and visual cues.
-2. Choose the look for this video (`styles.md`, then the file of the look), unless the style rules fix one. Write its rules down: the palette and what each colour means, the line, the texture, the type, the camera and the motion.
+2. Take the look from "How this channel does it". When that section leaves the look to each video, choose one (`styles.md`, then the file of the look). Write its rules down: the palette and what each colour means, the line, the texture, the type, the camera and the motion.
 3. Storyboard before any code. For each beat, write the time range, what the subject does (an action, not a picture), the narration, the camera, the transition into the next beat, and the sounds. Five or six beats suit a video of 35 to 45 seconds. Put `[[cue]]` marks in `script.py` on the words that start events.
 4. Style frames. Draw each set and each character. Render stills with `node $VIDEO_ENGINE/engine/render.js <project> --stills <t1,t2>`. Look at them full size and zoomed (`qc zoom`). Fix the look before you animate.
 5. The hardest moments first: transitions, impacts and close-ups. Then fill in the rest, beat by beat.

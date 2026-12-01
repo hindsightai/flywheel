@@ -78,13 +78,14 @@ reason: something pushed, pulled, fell, or was named.
 
 ## Pace
 
-- Shorts: the pace of change is the channel's, in its style rules. The
-  team sets it from a measurement, not a feeling: run
+- The pace of change is the channel's, in "How this channel does it" in
+  `SKILL.md`. The team sets it from a measurement, not a feeling: run
   `$VIDEO_ENGINE/engine/check_motion.py` on videos of comparable channels
   that do well, and on the channel's own best and worst videos. Fast
   channels change in nearly every half-second. A slow, eerie channel may
   hold longer on purpose. `check_motion.py` measures either way.
-- Long-form: something new every 2 to 4 s, never a static hold longer than
-  about 1.5 beats of the music unless it is a deliberate pause.
+- Long-form channels often show something new every 2 to 4 s. That is one
+  pace among others. Never hold a static frame longer than about 1.5 beats
+  of the music unless it is a deliberate pause.
 - Vary rhythm: a run of quick events, then a hold, then a big move. The same
   interval every time reads as mechanical.

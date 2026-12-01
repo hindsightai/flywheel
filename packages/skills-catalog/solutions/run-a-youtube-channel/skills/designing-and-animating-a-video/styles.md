@@ -24,10 +24,11 @@ reuse; every video draws its own.
 
 - Pick for the job first, then the taste. The table at the end maps
   subjects to looks.
-- The channel's style rules may fix a house look. Without one, give each piece
-  its own identity: a look from the look files, its palette, its type, its
-  texture, its camera and its motion. Change the look between videos
-  rather than settling into one template.
+- The look is the channel's choice, in "How this channel does it" in
+  `SKILL.md`. That section may fix a house look, or leave the look to each
+  video. When it leaves the look open, give each piece its own identity: a
+  look from the look files, its palette, its type, its texture, its camera
+  and its motion.
 - Write the look's rules into the storyboard before any code: the named
   colours and what each means, the line weights, the texture, how things
   move, what is banned. Then draw one style frame of the hardest subject in
@@ -56,7 +57,7 @@ reuse; every video draws its own.
   coloured drop shadows, a lone centred card on an empty field, random
   floating cards, text that moves when nothing caused it, and the engine's
   legacy grid-and-glow background (off by default; `stageOptions({
-  background: 'grid' })` brings it back). The channel's style rules or the section of a look may lift one
+  background: 'grid' })` brings it back). "How this channel does it", the channel's style rules or the section of a look may lift one
   of these on purpose, with a reason (glow-lit flat vector allows glow on
   things that emit light).
 

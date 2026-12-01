@@ -1,7 +1,7 @@
 ---
 name: researching-a-video-topic
 description: "Open this when your task is the Fact sheet stage of a video. Read here what the fact sheet holds, how to check a fact and its source, and what to do when the video makes no claim about the real world."
-version: 2
+version: 3
 tags: [solution, youtube, stage]
 requires: []
 ---
@@ -9,6 +9,20 @@ requires: []
 # Researching a video topic
 
 The fact sheet stage gives you a task on the video's work product. Do all your research in the browser.
+
+This skill holds the method that works for any channel. How deep the research goes, which sources the channel trusts and how many claims a video carries is the channel's choice, made with the boss. It is in the section "How this channel does it".
+
+## How this channel does it
+
+The team writes this section for its channel during setup, from what it learned with the boss.
+
+Until this section is written, ask the lead. Do not pick how deep to go yourself.
+
+### How deep the research goes
+
+### The sources the channel trusts
+
+### How many claims a video carries
 
 ## Write the fact sheet
 

@@ -1,7 +1,7 @@
 ---
 name: uploading-a-video
 description: "Open this when your task is the Upload stage of a video. Read here how to upload the approved file as Private, what to set while it waits, when it goes Public, and what to do after it is public."
-version: 1
+version: 2
 tags: [solution, youtube, stage]
 requires: []
 ---
@@ -12,6 +12,22 @@ The Upload stage puts the approved video on the channel and makes it public at i
 
 Use the business Google sign-in in the browser. The browser rules of your role hold here: look at the page after a failed call before you retry (`working-on-the-youtube-channel`, `references/role-publisher.md`).
 
+This skill holds the method that works for any channel. How the channel writes a title, a description and a thumbnail, and when a video goes public, is the channel's choice, made with the boss. It is in the section "How this channel does it".
+
+## How this channel does it
+
+The team writes this section for its channel during setup, from what it learned with the boss.
+
+Until this section is written, ask the lead. Do not pick a title, a description, a thumbnail or a time to go public yourself.
+
+### The title
+
+### The description
+
+### The thumbnail
+
+### When it goes public
+
 ## Upload as Private
 
 When the channel does not exist yet, create it first (`working-on-the-youtube-channel`, `references/starting-a-channel.md`, Create the channel).
@@ -19,7 +35,7 @@ When the channel does not exist yet, create it first (`working-on-the-youtube-ch
 - Use only reviewed material: the file of the version the boss approved, its thumbnail, and the title, description and hashtags in the approved packaging, posted unchanged. Read `approved` with `get_work_product`. Upload the video with `browser_upload` with `assetId` set to `approved.assetId`, and give no video path. The server puts that file into the page, and refuses any other video. When `approved` is null, the boss has not approved a file: upload nothing, and block the task for the Producer.
 - Upload no caption file. The engine burns the captions into the video, and YouTube adds its automatic captions. The build still makes its SRT for the caption checks.
 - Switch to the channel in YouTube Studio, and check the handle Studio shows before every upload or edit.
-- Upload as Private. Never schedule a video in Studio. An approved video waits Private in its format's queue (short or long, oldest approval first), and goes Public only at a slot. The slots are the cadence in the `targets` document.
+- Upload as Private. Never schedule a video in Studio. An approved video waits Private in its format's queue (short or long, oldest approval first), and goes Public only at a slot. The slots are the cadence in the `targets` document, and the times follow "How this channel does it".
 
 ## While the video is Private
 

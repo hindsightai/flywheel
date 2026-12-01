@@ -40,8 +40,8 @@
     "sha256": "5d20be4a1a5ad90f8b324e3671babd9bcb30b854a2b34884f36f0570411702d0"
   },
   "designing-and-animating-a-video": {
-    "version": "10",
-    "sha256": "51ed705d8fcbdff5fb706b15423282ea6458d61d7007e0ea2870e18ca64cf185"
+    "version": "11",
+    "sha256": "b1459cd556b0bd78ba764f407fb18cd25197e725d0c3c0f1b46ab73296c62452"
   },
   "drafting-a-search-page": {
     "version": "2",
@@ -92,8 +92,8 @@
     "sha256": "626e09a33795568dbc89f9cb1f399ab422df561ec8809ffa684e21f47ad63a4f"
   },
   "researching-a-video-topic": {
-    "version": "2",
-    "sha256": "0b47dc277e594ad560e39b4f8fc760a4379720e800ba6f84b0127efb5376e297"
+    "version": "3",
+    "sha256": "32e4de83189625aecda1e4a226694cc71e771c92d86797179671986aab1b9055"
   },
   "researching-before-the-plan": {
     "version": "7",
@@ -128,8 +128,8 @@
     "sha256": "a3123656f9f79f9639d5800cb1d5a3f200db5eb7a119dc0970defa2716bf1448"
   },
   "uploading-a-video": {
-    "version": "1",
-    "sha256": "1f0e791635b2ef6a35e58b5b405999d6b2792370f418569b6aec551942ecaca1"
+    "version": "2",
+    "sha256": "f700a2f3de68d5602147bf662514e2b9a878f354d5b1420d607bb3ea5629b0f9"
   },
   "what-is-normal-in-a-newsletter": {
     "version": "2",

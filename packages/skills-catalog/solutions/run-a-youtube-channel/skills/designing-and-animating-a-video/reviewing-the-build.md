@@ -38,7 +38,7 @@ Start from the Editor's self-check results in its done comment. When they are mi
 
 ### Judging against the brief
 
-Judge each video against its brief, its `short-facts.txt` and the choices on its work product. Each video has its own look, story format, voice, narration style, humour, pace, length and ending. A house look, a default voice and a default length are defaults. Never send a video back for not using them.
+Judge each video against its brief, its `short-facts.txt` and the choices on its work product. Judge the look, the voice, the pace, the captions and the sound against "How this channel does it" in `SKILL.md`. What that section leaves open is the video's own choice: its look, story format, voice, narration style, humour, pace, length and ending. Never send a video back for a choice the section leaves open.
 
 - **`short-facts.txt`.** Compare its keys with the build. Note any missing or wrong value in your decision. Metadata alone is never a reason to send a video back.
 - **The house look.** Its rules apply only when the video uses it, and then only the parts it uses.
