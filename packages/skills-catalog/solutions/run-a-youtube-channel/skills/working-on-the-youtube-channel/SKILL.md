@@ -1,7 +1,7 @@
 ---
 name: working-on-the-youtube-channel
 description: "Open this when you work on any task of the YouTube channel team. Read here what your role does, where the channel file and the projects are, and the rules on claims, slots and money."
-version: 32
+version: 34
 tags: [solution, youtube]
 ---
 
@@ -21,7 +21,7 @@ Each stage of a video has its own skill, and the method of the stage is there. A
 
 Each stage skill has a section "How this channel does it". It holds what this channel decided about that stage: the shape, the opening and the length of a script, the look, the voice and the sound of a build, the title and the time a video goes public. The `channel-study` document holds the reason behind each line: what the team found about the channels the boss likes, with links and numbers. A choice about one video goes in that video's brief and in the fields of its work product (`references/choices-of-a-video.md`).
 
-Read the file of your role before your first task, and again when your charter points to it. Until the boss accepts the plan, the Producer follows its charter: first the discovery with the boss, then its task "Write the plan". It opens its file after that.
+Read the file of your role before your first task, and again when your charter points to it. Until the boss accepts the plan, the Producer follows its first task, "Write the plan", which starts with the discovery with the boss. It opens its file after that.
 
 | Role | File |
 |---|---|

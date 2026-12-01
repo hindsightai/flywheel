@@ -1,7 +1,7 @@
 ---
 name: writing-and-reviewing-a-video-script
 description: "Open this when your task is the Script stage of a video: you write the narration of a video or review a script. Read here the steps of the stage, how this channel shapes, opens and ends a video, how to write for the ear and a synthetic voice, and how to review line by line."
-version: 11
+version: 12
 tags: [solution, youtube, writing]
 ---
 
@@ -28,6 +28,8 @@ Until this section is written, ask the lead. Do not pick a shape yourself. When 
 ### The words the channel uses and never uses
 
 ### The length
+
+### The humour
 
 ## The Script stage
 
@@ -63,7 +65,7 @@ The house style rules of this organization apply to how this skill is written, a
 - a fragment of two to five words, for punch;
 - a key word said again, on purpose.
 
-The channel's own narrator and its humour come from "How this channel does it". Its mascot is under The look in the same section of `designing-and-animating-a-video`. Where those sections and the rest of this skill differ, follow the sections.
+The channel's humour comes from The humour in "How this channel does it". Its narrator is under The voice, and its mascot under The look, in the same section of `designing-and-animating-a-video`. Read that skill with `get_skill` and its slug. Where those sections and the rest of this skill differ, follow the sections.
 
 ## The test for every line
 
@@ -150,7 +152,7 @@ Why: narration at about 3 words a second, read with no pause, sounded rushed. Th
 
 ## Humour
 
-- "How this channel does it" says how much humour the channel uses. The team tests that choice like any other.
+- The humour in "How this channel does it" says how much humour the channel uses. The team tests that choice like any other.
 - Put a joke right after the fact it comments on. Never put information the viewer needs inside a joke. Never explain a joke.
 - These sources work: understatement; a deadpan verdict; a thing that acts like a person; the narrator noticing the absurd thing the viewer already thinks; a list of three whose third item breaks the pattern; a callback to a line from the first third.
 - When the channel has a mascot, the narrator and the mascot share the work. The line sets the joke up, and the mascot's face lands it. Write the reaction into the visual cue.

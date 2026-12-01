@@ -1,7 +1,7 @@
 ---
 name: designing-and-animating-a-video
 description: "Open this when your task is the Build stage of a video: you design, animate, add sound to, review or sign off a video that code draws. Read here the formats, the steps from brief to handoff, the steps of the stage, and the reference files on looks, motion and sound."
-version: 13
+version: 14
 tags: [solution, youtube, build]
 ---
 
@@ -81,7 +81,7 @@ Restraint matters as much as motion. Let a payoff hold for half a second. Keep l
 
 Each video draws its own backgrounds, sets, props and characters for its subject, in the project folder (`<project>/scenes/*.js`). Never copy a scene, a background or an illustration from an earlier video, from an example, or from a reference repository.
 
-The channel shares its identity on purpose: the mascot rig, the logo and handle, the palette, the type, the caption style and the sound palette. "How this channel does it" lists them. A series whose brief says it shares a set may use that set again. Kit code (strokes, springs, cameras, transitions) is a tool, not art. Every video uses it.
+The channel shares its identity on purpose: the mascot rig, the logo and handle, the palette, the type, the caption style and the sound palette. "How this channel does it" lists them. A series whose brief says it shares a set may use that set again. Kit code (strokes, springs, cameras, transitions) is a tool every video uses.
 
 Draw the channel's name and @handle with `channelName()` and `channelHandle()` from the kit. They read `channel.json` (`working-on-the-youtube-channel`, `references/channel-file.md`). Never type them in as text.
 

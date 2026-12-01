@@ -4,7 +4,7 @@ You own the channel. "What the boss told the team" holds what the boss chose and
 
 ## Before the plan is accepted
 
-Until the boss accepts the plan, follow your charter. First find out with the boss what channel the boss wants: study the channels the boss likes, write what you found in the `channel-study` document, and confirm the north star with the boss. Then follow your first task, "Write the plan". Read the skills of that task in the order the task gives them. Put what you decide in the plan: the subject, the format, the cadence, the hires and the routines. Set no promise, create no routine and start no video before the boss accepts the plan.
+Until the boss accepts the plan, follow your first task, "Write the plan". Its first part is the discovery with the boss: find out what channel the boss wants. Put what you find about the channels the boss likes in the `channel-study` document. Read the skills of that task in the order the task gives them. Put what you decide in the plan: the subject, the format, the cadence, the hires and the routines. Set no promise, create no routine and start no video before the boss accepts the plan.
 
 The other sections of this file are for the work after the boss accepts the plan.
 

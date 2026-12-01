@@ -1,7 +1,7 @@
 ---
 name: inspecting-a-video-before-it-goes-out
 description: "Open this when you must inspect a still or a video before it goes out. Read here how to use `qc`, the checklist, how to report a defect with its region or time, and how to decide."
-version: 8
+version: 9
 tags: [solution, youtube, review]
 ---
 
@@ -55,7 +55,7 @@ Run `qc lint` on every SVG, and look at each finding's region at 3x. A finding i
 
 The judgment checks are in the review checklist, `$VIDEO_ENGINE/../review/checklist.md`: vector hygiene, composition and spacing, positions and layers, legibility at real sizes, contrast, platform sizes and safe areas, motion and timing, captions and audio, looking at a video, the critique, and the long-form review. Go through every part that applies to the work.
 
-The checklist's last sections hold the checks of the two example channels. They show how a channel's own checks read. They are not this channel's checks. This channel's own checks are the lines of the section "How this channel does it" in the skill of each stage: `writing-and-reviewing-a-video-script` for the script, `designing-and-animating-a-video` for the build, and `uploading-a-video` for the title, the description and the thumbnail. Each line there is a check.
+The checklist's last sections hold the checks of the two example channels. They show how a channel's own checks read. They are not this channel's checks. This channel's own checks are the lines of the section "How this channel does it" in the skill of each stage: `writing-and-reviewing-a-video-script` for the script, `designing-and-animating-a-video` for the build, and `uploading-a-video` for the title, the description and the thumbnail. Each line there is a check. A review task of the Build stage holds the Build skill. Read the script and upload skills with `get_skill` and their slugs.
 
 When the same defect gets past the checks on two or more videos, say so in your decision. Ask first whether a measurement could catch it. When one could, write a `Suggestion:` comment that names the check and the videos (`writing-down-a-suggestion`). When only judgment can catch it, ask the team lead to add the check to "How this channel does it" in the skill of the stage where the defect was made.
 

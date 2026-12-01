@@ -80,7 +80,7 @@ describe("the shipped skills", () => {
    */
   it("teach the Editor that only the final MP4 goes over with deliverable: true", () => {
     const playbook = solutionSkills("run-a-youtube-channel").find((skill) => skill.slug === "working-on-the-youtube-channel")!;
-    expect(String(playbook.frontmatter.version)).toBe("32");
+    expect(String(playbook.frontmatter.version)).toBe("34");
     // Plan 2026-12-01, task 1.1: the method of the Build and Upload stages moved from the role files to the skills of those stages.
     const editor = solutionSkills("run-a-youtube-channel").find((skill) => skill.slug === "designing-and-animating-a-video")!.files.find((file) => file.path === "building-the-video.md")!.body;
     expect(editor).toContain("Hand over the final MP4 with `hand_over`, its path in the shared directory and `deliverable: true`.");
@@ -888,7 +888,7 @@ describe("a solution's own skills", () => {
     const playbook = solutionSkills("run-a-youtube-channel").find((skill) => skill.slug === "working-on-the-youtube-channel")!;
     const fileOf = (path: string) => playbook.files.find((file) => file.path === path)!.body;
     // Plan 2026-12-01, task 1.4: the discovery with the boss comes before the plan.
-    expect(fileOf("SKILL.md")).toContain('Until the boss accepts the plan, the Producer follows its charter: first the discovery with the boss, then its task "Write the plan". It opens its file after that.');
+    expect(fileOf("SKILL.md")).toContain('Until the boss accepts the plan, the Producer follows its first task, "Write the plan", which starts with the discovery with the boss. It opens its file after that.');
     expect(fileOf("references/role-producer.md")).toContain("Set no promise, create no routine and start no video before the boss accepts the plan.");
     expect(fileOf("references/starting-a-channel.md")).toContain("The Producer starts the channel after the boss accepts the plan.");
     expect(fileOf("references/starting-a-channel.md")).not.toContain("in the first run");
@@ -1073,10 +1073,10 @@ describe("the catalog lines the boss's rules replaced", () => {
    */
   it("leave the shape, the opening and the ending of a script to the channel, and keep the shapes in a reference file", () => {
     const script = solutionSkills("run-a-youtube-channel").find((skill) => skill.slug === "writing-and-reviewing-a-video-script")!;
-    expect(String(script.frontmatter.version)).toBe("11");
+    expect(String(script.frontmatter.version)).toBe("12");
     const body = script.files[0]!.body;
     const section = body.slice(body.indexOf("## How this channel does it"), body.indexOf("## The Script stage"));
-    const headings = ["### The shape", "### The opening", "### The ending", "### The words the channel uses and never uses", "### The length"];
+    const headings = ["### The shape", "### The opening", "### The ending", "### The words the channel uses and never uses", "### The length", "### The humour"];
     expect(section.match(/^### .*$/gm)).toEqual(headings);
     // Each heading is empty: the team writes it for its channel.
     for (const [index, heading] of headings.entries()) {
@@ -1106,7 +1106,7 @@ describe("the catalog lines the boss's rules replaced", () => {
   /** Plan 2026-12-01, task 1.3: the other three stage skills get the same section, empty until the team writes it. */
   it.each([
     ["researching-a-video-topic", "3", "## Write the fact sheet", ["### How deep the research goes", "### The sources the channel trusts", "### How many claims a video carries"], "Do not pick how deep to go yourself."],
-    ["designing-and-animating-a-video", "13", "## The Build stage", ["### The look", "### The voice", "### The pace", "### The captions", "### The sound"], "Do not pick a look yourself."],
+    ["designing-and-animating-a-video", "14", "## The Build stage", ["### The look", "### The voice", "### The pace", "### The captions", "### The sound"], "Do not pick a look yourself."],
     ["uploading-a-video", "3", "## Upload as Private", ["### The title", "### The description", "### The thumbnail", "### When it goes public"], "Do not pick a time to go public yourself."],
   ] as const)("%s: leave the choices of the stage to the channel, in an empty section the team writes", (slug, version, next, headings, ask) => {
     const skill = solutionSkills("run-a-youtube-channel").find((candidate) => candidate.slug === slug)!;
