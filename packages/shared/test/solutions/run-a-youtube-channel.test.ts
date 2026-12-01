@@ -7,7 +7,7 @@ import { SOLUTIONS, findSolution, solutionSummaries } from "../../src/solutions/
  * The catalog entry, against the schema and against the spec's own figures.
  *
  * The constant parses at import, so a broken entry fails every suite that touches it. These tests say which
- * figure moved when one does: five agents, eighteen skills, seven routines, four documents and the draft plan.
+ * figure moved when one does: five agents, fifteen skills, seven routines, four documents and the draft plan.
  */
 describe("run a YouTube channel", () => {
   it("parses against the schema", () => {
@@ -32,27 +32,34 @@ describe("run a YouTube channel", () => {
     expect(byKey.get("publisher")).toMatchObject({ models: ["sonnet"], effort: "low", count: 1 });
   });
 
-  it("gives four skills to the three roles that make or judge a video, and one to the other two", () => {
+  it("gives two skills to the three roles that make or judge a video, and one to the other two", () => {
     const skillsOf = (role: string) => RUN_A_YOUTUBE_CHANNEL.skills.filter((skill) => skill.roles.includes(role)).map((skill) => skill.slug);
-    // Thirteen declared: working-on-the-youtube-channel for every role, the three video skills, and
+    // Fifteen declared: working-on-the-youtube-channel for every role, inspecting-a-video-before-it-goes-out for the
+    // roles that make or judge a video, the four skills of the stages for no role, and
     // what-is-normal-on-a-youtube-channel, researching-before-the-plan, writing-the-north-star, writing-the-first-plan,
     // changing-the-plan, changing-how-the-team-works, keeping-hypotheses, planning-the-schedule-of-a-goal and
     // reviewing-the-strategy
     // for the Producer, who leads.
-    expect(RUN_A_YOUTUBE_CHANNEL.skills).toHaveLength(13);
-    expect(skillsOf("producer")).toHaveLength(13);
+    expect(RUN_A_YOUTUBE_CHANNEL.skills).toHaveLength(15);
+    expect(skillsOf("producer")).toHaveLength(11);
     expect(skillsOf("producer")[0]).toBe("what-is-normal-on-a-youtube-channel");
     expect(skillsOf("producer")).toContain("keeping-hypotheses");
     expect(skillsOf("producer")).toContain("planning-the-schedule-of-a-goal");
     expect(skillsOf("producer")).toContain("reviewing-the-strategy");
-    expect(skillsOf("editor")).toHaveLength(4);
-    expect(skillsOf("reviewer")).toHaveLength(4);
-    for (const role of ["researcher", "publisher"]) {
-      expect(skillsOf(role)).toEqual(["working-on-the-youtube-channel"]);
-      expect(skillsOf(role)).not.toContain("designing-and-animating-a-video");
-      expect(skillsOf(role)).not.toContain("writing-and-reviewing-a-video-script");
-      expect(skillsOf(role)).not.toContain("inspecting-a-video-before-it-goes-out");
-    }
+    for (const role of ["editor", "reviewer"]) expect(skillsOf(role)).toEqual(["working-on-the-youtube-channel", "inspecting-a-video-before-it-goes-out"]);
+    for (const role of ["researcher", "publisher"]) expect(skillsOf(role)).toEqual(["working-on-the-youtube-channel"]);
+  });
+
+  /** Plan 2026-12-01, task 1.1: each stage has its own skill, and no role holds one. A run of a task of the stage reads it. */
+  it("gives each step a skill of its own, and gives that skill to no role", () => {
+    const stageSkills = ["researching-a-video-topic", "writing-and-reviewing-a-video-script", "designing-and-animating-a-video", "uploading-a-video"];
+    expect(RUN_A_YOUTUBE_CHANNEL.steps.map((step) => [step.key, step.skill])).toEqual([
+      ["fact-sheet", stageSkills[0]],
+      ["script", stageSkills[1]],
+      ["build", stageSkills[2]],
+      ["upload", stageSkills[3]],
+    ]);
+    for (const slug of stageSkills) expect(RUN_A_YOUTUBE_CHANNEL.skills.find((skill) => skill.slug === slug)?.roles, slug).toEqual([]);
   });
 
   /**

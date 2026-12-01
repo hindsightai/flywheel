@@ -1,0 +1,51 @@
+---
+name: uploading-a-video
+description: "Open this when your task is the Upload stage of a video. Read here how to upload the approved file as Private, what to set while it waits, when it goes Public, and what to do after it is public."
+version: 1
+tags: [solution, youtube, stage]
+requires: []
+---
+
+# Uploading a video
+
+The Upload stage puts the approved video on the channel and makes it public at its slot. The stage gives you a task on the work product of the video. The boss approved the video before it reached you.
+
+Use the business Google sign-in in the browser. The browser rules of your role hold here: look at the page after a failed call before you retry (`working-on-the-youtube-channel`, `references/role-publisher.md`).
+
+## Upload as Private
+
+When the channel does not exist yet, create it first (`working-on-the-youtube-channel`, `references/starting-a-channel.md`, Create the channel).
+
+- Use only reviewed material: the file of the version the boss approved, its thumbnail, and the title, description and hashtags in the approved packaging, posted unchanged. Read `approved` with `get_work_product`. Upload the video with `browser_upload` with `assetId` set to `approved.assetId`, and give no video path. The server puts that file into the page, and refuses any other video. When `approved` is null, the boss has not approved a file: upload nothing, and block the task for the Producer.
+- Upload no caption file. The engine burns the captions into the video, and YouTube adds its automatic captions. The build still makes its SRT for the caption checks.
+- Switch to the channel in YouTube Studio, and check the handle Studio shows before every upload or edit.
+- Upload as Private. Never schedule a video in Studio. An approved video waits Private in its format's queue (short or long, oldest approval first), and goes Public only at a slot. The slots are the cadence in the `targets` document.
+
+## While the video is Private
+
+Do these in the same run as the upload:
+
+- Set the altered or synthetic content setting as the platform's rule requires (`working-on-the-youtube-channel`, Disclosure on the platforms). When a required question blocks the upload, answer it truthfully, and say so in your comment.
+- Set the related video. A Short can carry one clickable link, the related video, set in YouTube Studio on the desktop, to a video of the same channel. Set it to the long video the Short was cut from. Otherwise set it to a published video of the channel on the closest subject. Otherwise leave it empty.
+- Set `slot` on the work product with `update_work_product`.
+- Write one line in the `release-record` document: the title, the work product, the video id and the expected slot.
+
+While the video waits, keep the task open. Set a wake for one hour after its expected slot with `schedule_wake`. When the wake comes and the video still waits, set the next wake and stop. End that run with one short line that says why.
+
+## Publishing at the slot
+
+At a slot, publish the head of that format's queue as Public at once. A short video never fills a long slot, nor the reverse.
+
+When the plan sets no slots, publish each approved video when the plan says, and skip the rest of this section. With slots, publish only at a slot. Never publish early, never at once because a video was just approved, and never to make up an earlier slot. When a slot passes with nothing approved for its format, the slot is skipped. A video approved after a slot waits for the next slot of its format.
+
+Keep a `Skipped slots` list at the top of the `release-record` document: the format, the day, the time and the reason. Add a slot the moment it passes empty, and tell the Producer.
+
+## After publishing
+
+When the video is public and plays on the channel:
+
+1. Record it in the registry (`working-on-the-youtube-channel`, `references/channel-registry.md`).
+2. Delete your upload copies, and say what and how much in your done comment.
+3. Create a backup task for the Editor who built it (`working-on-the-youtube-channel`, `references/backing-up-a-published-video.md`).
+4. Post a pinned comment only when the packaging names one.
+5. Mark the upload done.

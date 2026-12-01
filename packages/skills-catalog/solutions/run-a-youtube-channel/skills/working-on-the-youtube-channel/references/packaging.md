@@ -1,8 +1,8 @@
 # Packaging a video
 
-The packaging is the title, the description, the hashtags, the thumbnail and the related video. It decides whether anybody opens the video. The video decides whether they stay.
+The packaging is the title, the description, the hashtags and the thumbnail. It decides whether anybody opens the video. The video decides whether they stay.
 
-The Editor writes the packaging with the script, in `recipe/packaging.md` of the project for a short video and in `recipe/upload-text.md` for a long one. It also goes into the deliverable with the script. The Producer approves it with the script. The Publisher posts it unchanged. The narration rules are in `writing-and-reviewing-a-video-script`.
+The Editor writes the packaging with the script, in `recipe/packaging.md` of the project for a short video and in `recipe/upload-text.md` for a long one. It also goes into the deliverable with the script. The Producer approves it with the script. The Publisher posts it unchanged, and sets the related video when it uploads (`uploading-a-video`). The narration rules are in `writing-and-reviewing-a-video-script`.
 
 ## Why these rules
 
@@ -43,10 +43,6 @@ No citation list and no links. A long video adds its chapters, with the start ti
 
 A few, all about the video. YouTube shows at most three near the title. A common set is one tag specific to the subject, one broad tag, and the channel's own tag when the style rules give one. No `#Shorts`.
 
-## Captions
-
-Captions are burned into the video by the engine. YouTube adds its automatic captions. Upload no caption file. The build still makes its SRT for the caption checks (`qc captions`).
-
 ## The thumbnail
 
 A long video has a thumbnail. Make more than one option, and choose one. YouTube can test up to three against each other.
@@ -56,10 +52,6 @@ A long video has a thumbnail. Make more than one option, and choose one. YouTube
 - Keep the bottom right corner, 180x60 at 1280 wide, free for the duration stamp.
 - The thumbnail and the title say different things. Two copies of the same sentence waste both.
 - Check it with `inspecting-a-video-before-it-goes-out` (the 3x rule).
-
-## The related video
-
-A Short can carry one clickable link, the related video, set in YouTube Studio on the desktop, to a video of the same channel. Set it to the long video the Short was cut from. Otherwise set it to a published video of the channel on the closest subject. Otherwise leave it empty.
 
 ## The pinned comment
 

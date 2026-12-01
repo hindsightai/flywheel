@@ -1,9 +1,10 @@
 import { and, eq, inArray, sql } from "drizzle-orm";
-import { accessRequests, agentSkills, agentWakeupRequests, agents, businessFunctions, deliverableTypes, documents, facts, pipelineStages, pipelineTransitions, pipelines, routineTriggers, routines, skills, taskInteractions, tasks, teams, users } from "@hindsight-os/db";
+import { accessRequests, agentSkills, agentWakeupRequests, agents, businessFunctions, deliverableTypes, documents, facts, pipelineStages, pipelineTransitions, pipelines, routineTriggers, routines, skills, taskInteractions, tasks, teams, users, workProducts } from "@hindsight-os/db";
 import { ORDER_TO_CASH, ORGANIZATION_DEFAULT_RULES, ORGANIZATION_GUARDRAILS, RUN_A_YOUTUBE_CHANNEL, SOLUTIONS, STANDARD_GUARDRAILS, Solution, WATCH_COMPETITORS, findSolution, pacingOf, teamSizeOf, type SolutionInstantiate, type SolutionInstantiated } from "@hindsight-os/shared";
 import { listCommentsForTask } from "../../src/repos/task-comments";
 import { expectFactLines } from "../support/fact-lines";
-import { createCompany } from "../support/fixtures";
+import { FIRST_TASK, createCompany } from "../support/fixtures";
+import { skillOfTask } from "../../src/repos/function-of-task";
 import { createTestContext, silentLog, type TestContext } from "../support/harness";
 import { openThePlan } from "../support/open-the-plan";
 import { answerSetupRequest, isConnectRequest, settleSetup, setupRequestsOf } from "../support/setup-requests";
@@ -285,12 +286,12 @@ describe("picking a solution", () => {
   /**
    * P4.1: the SKILLS lines.
    *
-   * Nine skills. Five come from the general catalog and teach a method. Four ship with this solution and
-   * teach the trade. Every instance of a role that the entry gives a skill to holds the skill. The entry lists no
-   * built-in skill: every agent reads those from the organization.
+   * Fifteen skills. Eight come from the general catalog and teach a method. Seven ship with this solution and
+   * teach the trade. Every instance of a role that the entry gives a skill to holds the skill. The four skills of the
+   * stages go to no role. The entry lists no built-in skill: every agent reads those from the organization.
    */
-  it("installs the thirteen skills it declares and gives each one to every instance of the roles it names", async () => {
-    expect(made.skillIds).toHaveLength(13);
+  it("installs the fifteen skills it declares and gives each one to every instance of the roles it names", async () => {
+    expect(made.skillIds).toHaveLength(15);
     await open(made);
     // The skills of the install. The organization has its built-in skills beside them.
     const held = (await ctx.services.skills.audit(companyId)).filter((row) => made.skillIds.includes(row.skillId));
@@ -300,8 +301,8 @@ describe("picking a solution", () => {
 
     expect([...bySlug.keys()].sort()).toEqual([
       "changing-how-the-team-works", "changing-the-plan", "designing-and-animating-a-video", "inspecting-a-video-before-it-goes-out", "keeping-hypotheses", "planning-the-schedule-of-a-goal",
-      "researching-before-the-plan", "reviewing-the-strategy", "what-is-normal-on-a-youtube-channel", "working-on-the-youtube-channel", "writing-and-reviewing-a-video-script", "writing-the-first-plan",
-      "writing-the-north-star",
+      "researching-a-video-topic", "researching-before-the-plan", "reviewing-the-strategy", "uploading-a-video", "what-is-normal-on-a-youtube-channel", "working-on-the-youtube-channel",
+      "writing-and-reviewing-a-video-script", "writing-the-first-plan", "writing-the-north-star",
     ]);
     expect(holders("what-is-normal-on-a-youtube-channel")).toEqual(["Producer"]);
     // Part 9, Task 9.2: only the lead writes the plan, so only the lead holds the skill that teaches how.
@@ -318,9 +319,32 @@ describe("picking a solution", () => {
     expect(holders("reviewing-the-strategy")).toEqual(["Producer"]);
     // The 1 skill that every role gets: the playbook this solution ships.
     expect(holders("working-on-the-youtube-channel")).toEqual(["Editor", "Producer", "Publisher", "Researcher", "Reviewer"]);
-    // The three only the roles that make or judge a video get. Neither the Researcher nor the Publisher does.
-    for (const slug of ["designing-and-animating-a-video", "writing-and-reviewing-a-video-script", "inspecting-a-video-before-it-goes-out"]) {
-      expect(holders(slug), slug).toEqual(["Editor", "Producer", "Reviewer"]);
+    // The one only the roles that make or judge a video get. Neither the Researcher nor the Publisher does.
+    expect(holders("inspecting-a-video-before-it-goes-out")).toEqual(["Editor", "Producer", "Reviewer"]);
+    // Plan 2026-12-01, task 1.1: the skill of each stage. No agent holds one. A run of a task of the stage reads it.
+    for (const slug of ["researching-a-video-topic", "writing-and-reviewing-a-video-script", "designing-and-animating-a-video", "uploading-a-video"]) expect(holders(slug), slug).toEqual([]);
+  });
+
+  /**
+   * Plan 2026-12-01, task 1.1: the skills of the Script and Build stages belong to no role. The Reviewer reads them
+   * because a review task on a video belongs to the stage the video is in.
+   */
+  it("gives the Reviewer the skill of the stage on a review task of a video in the Script or the Build stage", async () => {
+    await open(made);
+    const [reviewer] = await ctx.db.select().from(agents).where(and(eq(agents.companyId, companyId), eq(agents.solutionRoleKey, "reviewer")));
+    const [type] = await ctx.db.select().from(deliverableTypes).where(eq(deliverableTypes.businessFunctionId, made.businessFunctionId));
+    const stages = await ctx.db.select().from(pipelineStages).where(eq(pipelineStages.pipelineId, made.pipelineId));
+    const stage = (key: string) => stages.find((one) => one.key === key)!;
+    const { workProduct } = await ctx.db.transaction((tx) =>
+      ctx.services.workProducts.createWithin(tx, { companyId, functionId: made.businessFunctionId, typeId: type!.id, title: "Why owls turn their heads", fields: { title: "Why owls turn their heads", "duration-seconds": 40, resolution: "1080x1920", topic: "owls" }, source: "person", by: { kind: "user", id: operatorId }, task: FIRST_TASK, scheduled: null }),
+    );
+    for (const [key, slug] of [["script", "writing-and-reviewing-a-video-script"], ["build", "designing-and-animating-a-video"]] as const) {
+      await ctx.db.update(workProducts).set({ stageId: stage(key).id }).where(eq(workProducts.id, workProduct.id));
+      const review = await ctx.services.tasks.create(companyId, { title: `Review the ${key}`, description: "", status: "todo", priority: 0, assignee: { kind: "agent", id: reviewer!.id }, projectId: null, parentTaskId: null, dueDate: null, workProductId: workProduct.id }, { kind: "user", id: operatorId });
+      const ofTask = await skillOfTask(ctx.db, companyId, review.id);
+      expect(ofTask, key).toEqual({ id: stage(key).skillId, ofStage: true });
+      const held = await ctx.services.skills.forAgent(companyId, reviewer!.id, { stageSkillId: ofTask!.id });
+      expect(held.filter((skill) => skill.ofStage).map((skill) => skill.slug), key).toEqual([slug]);
     }
   });
 

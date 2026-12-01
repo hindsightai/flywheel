@@ -18,19 +18,9 @@ Write these in a document on the routine's task:
 
 For the packaging study, count the title lengths, the title shapes, the description lengths and the hashtags, within each channel (`packaging.md`, Learning what works for this channel).
 
-## The fact sheet
+## The Fact sheet stage
 
-The fact sheet stage gives you a task on the video's work product. Write a `fact-sheet` document on that task. It holds:
-
-- each fact the video may state, with its source (the author or the outlet, the link, the date) and how sure it is;
-- the disputed facts, and the versions in circulation;
-- the dates, names and numbers that matter, checked against two sources;
-- the claims the evidence does not support, written down as cut;
-- real footage, photos and archive material for the story: where to get each, its licence, and its Content ID risk.
-
-You have no shell, so you download nothing. Give the exact link of each item. The Editor downloads it.
-
-When the video makes no claim about the real world, say so in one line. Name the document in your done comment. The Editor's script starts from it.
+The Fact sheet stage gives you a task on the work product of a video. The method of the stage is in its skill, `researching-a-video-topic`. Your run of a fact sheet task holds it.
 
 ## A new channel
 

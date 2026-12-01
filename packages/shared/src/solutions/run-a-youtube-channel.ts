@@ -22,11 +22,18 @@ import { Solution, type SolutionInput } from "../api/solutions";
 const SHARED_SKILLS = ["working-on-the-youtube-channel"] as const;
 
 /**
- * The three skills the roles that make or judge a video get. Neither the Researcher nor the Publisher does.
+ * The skill the roles that make or judge a video get. Neither the Researcher nor the Publisher does.
  *
- * All three ship with this solution, for the same reason the playbook does: they teach a trade and name it.
+ * It ships with this solution, for the same reason the playbook does: it teaches a trade and names it.
  */
-const VIDEO_SKILLS = ["designing-and-animating-a-video", "writing-and-reviewing-a-video-script", "inspecting-a-video-before-it-goes-out"] as const;
+const VIDEO_SKILLS = ["inspecting-a-video-before-it-goes-out"] as const;
+
+/**
+ * Plan 2026-12-01, task 1.1: the skill of each stage, in the order of the steps. No role gets one. A run of a task of
+ * a stage holds the skill of that stage, so the Reviewer and the Producer read the Script and Build skills on their
+ * review tasks there.
+ */
+const STAGE_SKILLS = ["researching-a-video-topic", "writing-and-reviewing-a-video-script", "designing-and-animating-a-video", "uploading-a-video"] as const;
 
 const EVERY_ROLE = ["producer", "researcher", "editor", "reviewer", "publisher"] as const;
 const VIDEO_ROLES = ["producer", "editor", "reviewer"] as const;
@@ -99,10 +106,10 @@ const definition: SolutionInput = {
    * builds, because a problem found after the build costs a full re-render.
    */
   steps: [
-    { key: "fact-sheet", name: "Fact sheet", ownerRole: "researcher", description: "The claims about the real world that the script may use.", next: ["script"] },
-    { key: "script", name: "Script", ownerRole: "editor", description: "The hook and the narration. The Producer reviews it before anybody builds.", next: ["build"] },
-    { key: "build", name: "Build", ownerRole: "editor", description: "Voices, images, animation and the render. The Reviewer watches it, then the Producer.", next: ["upload"] },
-    { key: "upload", name: "Upload", ownerRole: "publisher", description: "The Publisher uploads it to YouTube as Private and makes it public when the plan says.", next: [] },
+    { key: "fact-sheet", name: "Fact sheet", ownerRole: "researcher", description: "The claims about the real world that the script may use.", next: ["script"], skill: "researching-a-video-topic" },
+    { key: "script", name: "Script", ownerRole: "editor", description: "The hook and the narration. The Producer reviews it before anybody builds.", next: ["build"], skill: "writing-and-reviewing-a-video-script" },
+    { key: "build", name: "Build", ownerRole: "editor", description: "Voices, images, animation and the render. The Reviewer watches it, then the Producer.", next: ["upload"], skill: "designing-and-animating-a-video" },
+    { key: "upload", name: "Upload", ownerRole: "publisher", description: "The Publisher uploads it to YouTube as Private and makes it public when the plan says.", next: [], skill: "uploading-a-video" },
   ],
   /*
    * No promise. The Producer proposes the cadence in the plan. After the boss accepts the plan, the Producer sets
@@ -263,6 +270,7 @@ const definition: SolutionInput = {
     { slug: "reviewing-the-strategy", roles: ["producer"] },
     ...SHARED_SKILLS.map((slug) => ({ slug, roles: [...EVERY_ROLE] })),
     ...VIDEO_SKILLS.map((slug) => ({ slug, roles: [...VIDEO_ROLES] })),
+    ...STAGE_SKILLS.map((slug) => ({ slug, roles: [] })),
   ],
   /*
    * The two routines the install creates read the results and learn from them. Each cron is only the first schedule of

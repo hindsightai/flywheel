@@ -7,6 +7,14 @@ import { RUN_A_YOUTUBE_CHANNEL } from "../../src/solutions/run-a-youtube-channel
 /** A solution that parses, used as the base for each refinement test. A deep copy, so one test cannot move another. */
 const base = () => JSON.parse(JSON.stringify(RUN_A_YOUTUBE_CHANNEL)) as Record<string, unknown>;
 
+/** The entry with no skill on any step, and without the skills only a step gives. A test that changes the steps starts here. */
+const withNoStepSkills = () => {
+  const entry = base();
+  for (const step of entry.steps as { skill?: string | null }[]) delete step.skill;
+  entry.skills = (entry.skills as { roles: string[] }[]).filter((skill) => skill.roles.length > 0);
+  return entry;
+};
+
 describe("the presets", () => {
   it("answers the seven traits the spec names, and no others", () => {
     expect(PRESETS.artifact).toEqual({ reviewableOutput: true, owedToAPerson: true, hasStages: true, waitsOutside: false, hasWindow: false, hasArms: false, manyInstances: false });
@@ -57,7 +65,7 @@ describe("the solution schema", () => {
 
   /** Part 6: an entry may start with no deliverable type and no stages. Its lead declares them later. */
   it("parses an entry with no tracked type and no steps", () => {
-    const solution = base();
+    const solution = withNoStepSkills();
     delete solution.tracks;
     delete solution.produces;
     solution.steps = [];
@@ -227,14 +235,14 @@ describe("a slot names a kind", () => {
 describe("the skill of a step", () => {
   /** The entry with a skill on its first step. `listed` says whether the entry also lists that skill, for no role. */
   const withStepSkill = (listed: boolean) => {
-    const entry = base();
+    const entry = withNoStepSkills();
     (entry.steps as { skill?: string }[])[0]!.skill = "drafting-a-page";
     if (listed) (entry.skills as unknown[]).push({ slug: "drafting-a-page", roles: [] });
     return entry;
   };
 
   it("is null when the step gives none", () => {
-    expect(Solution.parse(base()).steps[0]!.skill).toBeNull();
+    expect(Solution.parse(withNoStepSkills()).steps[0]!.skill).toBeNull();
   });
 
   it("parses when the entry lists the skill", () => {

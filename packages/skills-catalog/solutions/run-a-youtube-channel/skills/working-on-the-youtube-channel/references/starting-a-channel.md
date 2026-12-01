@@ -11,7 +11,7 @@ Check that the accepted plan answers each of these. Answer what the plan leaves 
 - **The audience.** Who watches, and what they already watch. When the boss named no subject, the Researcher proposes a few subjects with a growing audience and the evidence for each, and the Producer picks one.
 - **The rules of the platform.** Check the subject against YouTube's Community Guidelines and its advertiser-friendly guidelines. A subject the guidelines limit earns less, or nothing.
 - **How it earns.** YouTube ads through the Partner Program, or another program. Another program means another platform account. An agent creates the account. Only its payout details go to the boss.
-- **Whether the team can make it.** What the video engine, `imagegen`, `pixel-art` and `clip` can build today. A channel of clips cut from long videos uses `clip`. Real footage needs sources whose licence allows it (`role-researcher.md`).
+- **Whether the team can make it.** What the video engine, `imagegen`, `pixel-art` and `clip` can build today. A channel of clips cut from long videos uses `clip`. Real footage needs sources whose licence allows it (`researching-a-video-topic`).
 - **The risk to the account.** YouTube may remove the other channels of a Google account when it ends one for severe or repeated breaches of its rules. Say whether the subject carries that risk.
 
 ## 2. The channel concept

@@ -31,7 +31,7 @@ The measurements, the looking and the critique hold for every video, short or lo
 | Files | `ffprobe` on every output | The right resolution, frame rate and duration. Audio and picture the same length | Short: the last frame runs into the first (the loop seam: picture, captions and music) |
 | Chapters | the upload text against `build/timeline.json` | | Long: the chapter times in the upload text match the video. The first is at 0:00. At least three, each 10 s or longer (YouTube's rule) |
 | Thumbnail | `qc render`, `qc zoom` (`inspecting-a-video-before-it-goes-out`) | | Long: readable at 168x95 and at 3x, one clear subject, a title that matches the video |
-| Packaging | `references/packaging.md` of `working-on-the-youtube-channel` | | Short: the title, the description, the hashtags and the related video, as that file says |
+| Packaging | `references/packaging.md` of `working-on-the-youtube-channel` | | Short: the title, the description and the hashtags, as that file says |
 
 ## Looking and the critique
 

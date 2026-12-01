@@ -1,13 +1,15 @@
 ---
 name: designing-and-animating-a-video
-description: "Open this when you design, animate or add sound to a video that code draws. Read here the formats, the steps from brief to handoff, and the reference files on looks, motion and sound."
-version: 8
+description: "Open this when your task is the Build stage of a video: you design, animate, add sound to, review or sign off a video that code draws. Read here the formats, the steps from brief to handoff, the steps of the stage, and the reference files on looks, motion and sound."
+version: 9
 tags: [solution, youtube, build]
 ---
 
 # Motion design
 
 This skill is the craft of a video whose every frame code draws. It says what to put on screen, how it moves, how scenes change, how it sounds, and how to check it. It holds for every look and every format. The channel's own identity (its mascot, palette, type, caption style and sound palette) is in the channel's style rules (`working-on-the-youtube-channel`, `references/style-rules.md`). It sits on top of this skill. Follow both.
+
+This skill is the skill of the Build stage. The Editor builds the video there, the Reviewer reviews each draft and the final, and the Producer signs off the final. Each of them opens the file of its part first: `building-the-video.md` for the Editor, `reviewing-the-build.md` for the Reviewer and the Producer.
 
 ## The engine
 
@@ -36,6 +38,8 @@ Use `get_skill` only when your prompt gives no file for this skill. Give the slu
 | `transitions.md` | Changing scenes with no crossfade: covered switches, scans, irises, whips, match cuts, shape handoffs |
 | `characters-and-gags.md` | Rigs, faces and expressions, the job of a mascot, visual jokes and their timing |
 | `sound-and-music.md` | Sound effects on motion, the video's own score on its beats, the mix, and what the boss must hear |
+| `building-the-video.md` | The Editor's task in the Build stage: the build, the renders, the drafts and the final, the self-checks and the handover |
+| `reviewing-the-build.md` | The Reviewer's review of a draft or a final, its decision, and the Producer's sign-off |
 | `review-and-checks.md` | The measurements, the critique and the handoff note |
 
 ## What every good video has

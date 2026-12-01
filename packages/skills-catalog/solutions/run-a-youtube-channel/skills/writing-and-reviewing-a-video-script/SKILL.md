@@ -1,13 +1,37 @@
 ---
 name: writing-and-reviewing-a-video-script
-description: "Open this when you write the narration of a video or review a script. Read here how to write the hook, the turn and the ending for a synthetic voice, and how to review line by line."
-version: 6
+description: "Open this when your task is the Script stage of a video: you write the narration of a video or review a script. Read here the steps of the stage, how to write the hook, the turn and the ending for a synthetic voice, and how to review line by line."
+version: 7
 tags: [solution, youtube, writing]
 ---
 
 # Script craft
 
 A viewer hears the narration once, at speed. The viewer did not choose the video and cannot read it again. Write for the ear and for a cold viewer. Think of a person who half watches on a bus with the sound on.
+
+## The Script stage
+
+This skill is the skill of the Script stage. The Editor writes the script there, and the Producer reviews it before anybody builds, because a problem found after the build costs a full render.
+
+### The Editor's task
+
+1. Read the brief in the deliverable (`read_deliverable`), the Researcher's `fact-sheet` document on the fact sheet task (`get_work_product` names the task), the style rules, and the plan.
+2. Write the script by this skill: the planned length, one question and at most two ideas, beats with visual cues, a blank line at each beat break, the ending, and a source for every fact. Check your own facts. Every claim in the narration and the packaging must be in the fact sheet, and say no more than it does, hedges included. Find a source for anything else, or cut it.
+3. Write the packaging by `working-on-the-youtube-channel`, `references/packaging.md`. A short video: the title, the alternates you considered, the choice in one line, the description with its `Sources:` line, and the hashtags. A long video: the upload text (the description with sources and chapters, the tags), and the moments that work as Shorts when the plan calls for them.
+4. Run the flow check (Flow: bridge every jump). List your results in your done comment.
+5. Write the script and the packaging into the deliverable with `write_deliverable`. Set `hook`, `story-format` and the planned `duration-seconds` with `update_work_product` (`working-on-the-youtube-channel`, `references/choices-of-a-video.md`).
+6. Create the Producer's review task on the work product, then mark your task done (`working-on-the-youtube-channel`, `references/stages-of-a-video.md`, Script).
+
+### The Producer's review
+
+Your review task on each script comes before any build. Check:
+
+- the story and its hook against your brief;
+- every claim in the narration and the packaging against the Researcher's `fact-sheet` (a claim it does not support is a defect);
+- the style rules and the packaging;
+- for a long video, the flow of the whole video.
+
+Review line by line (Reviewing a script, at the end of this skill). Decide by `asking-for-and-doing-a-review`. To approve, mark your task done. To ask for changes, create a task for the Editor on the work product with the list, then mark your task done. One round of changes, then approve or drop the video with the reason.
 
 ## Narration is creative writing
 

@@ -51,24 +51,9 @@ For each video, follow `stages-of-a-video.md`, Starting a video. Pick the topic 
 
 Keep the schedule with `schedule_work` and `change_scheduled_work` (`planning-the-schedule-of-a-goal`). Priority follows the slot a task feeds: the highest for a slot within a few hours, high for later today, medium after that. Fill every slot that comes up. Do not put both Editors on long videos while a short slot is close. A slot you cannot fill is skipped: the Publisher publishes only at slots and never makes one up. Say in the plan why a slot will be skipped and what you change so it does not happen again.
 
-## The script review
+## Your reviews in the stages
 
-Your review task on each script comes before any build. Check:
-
-- the story and its hook against your brief;
-- every claim in the narration and the packaging against the Researcher's `fact-sheet` (a claim it does not support is a defect);
-- the style rules and the packaging;
-- for a long video, the flow of the whole video.
-
-Decide by `asking-for-and-doing-a-review`. To approve, mark your task done. To ask for changes, create a task for the Editor on the work product with the list, then mark your task done (`stages-of-a-video.md`, Script). One round of changes, then approve or drop the video with the reason.
-
-## The sign-off
-
-Your sign-off task on each build comes after the Reviewer passes the final. It is a light check of the style, the theme and the channel's goals, from the contact sheets, the stills, the cold viewer's result and the Reviewer's decision. Approve unless the cut misses what the brief asked for. It is not a second technical review.
-
-Before you mark it done, read the work product with `get_work_product`. Check that `file`, `sha256`, `resolution`, `duration-seconds` and the choices are set, and that `file` names a final MP4, never a `-draft.mp4`. A field that is missing goes back to the Editor as a task. A video that went out does not change.
-
-When the Reviewer asks for a plan after open defects, write a clearer plan or a simpler shot for the Editor's next pass, in a task for the Editor. Dropping the video is not an option.
+You review each script in the Script stage and sign off each build in the Build stage. The method of each is in the skill of its stage, and your run of the review task holds it: `writing-and-reviewing-a-video-script` for the script review, `designing-and-animating-a-video` (`reviewing-the-build.md`) for the sign-off.
 
 ## A video the boss sent back
 

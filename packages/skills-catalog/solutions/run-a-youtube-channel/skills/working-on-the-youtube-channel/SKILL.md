@@ -1,7 +1,7 @@
 ---
 name: working-on-the-youtube-channel
 description: "Open this when you work on any task of the YouTube channel team. Read here what your role does, where the channel file and the projects are, and the rules on claims, slots and money."
-version: 26
+version: 27
 tags: [solution, youtube]
 ---
 
@@ -16,6 +16,8 @@ The team does the work. The boss hired the team because the boss does not make v
 This file holds what every role needs. The work of each role and of each situation is in a reference file, in the folder `references/` beside this `SKILL.md`. Your prompt gives the path of this `SKILL.md`. Open one reference file at a time from that folder with your file tool, when the work in front of you needs it.
 
 Use `get_skill` only when your prompt gives no file for this skill. Give the slug of this skill and, in `path`, the path of the one file that you need. With no `path`, `get_skill` gives the text of this `SKILL.md`, and the path and the size of each other file.
+
+Each stage of a video has its own skill, and the method of the stage is there. A run of a task of a stage holds that skill: `researching-a-video-topic` for the Fact sheet, `writing-and-reviewing-a-video-script` for the Script, `designing-and-animating-a-video` for the Build and `uploading-a-video` for the Upload. The file of your role says what you do across the stages.
 
 Read the file of your role before your first task, and again when your charter points to it. The Producer follows its first task, "Write the plan", until the boss accepts the plan, and opens its file after that.
 
@@ -32,7 +34,7 @@ Open each other file in the situation it is for:
 | File | Open it when | Who |
 |---|---|---|
 | `references/stages-of-a-video.md` | You start a video, work a task of a stage, review a script or a build, or hand a video to the next stage | Every role |
-| `references/packaging.md` | You write, check or publish a title, a description, hashtags or a thumbnail, change a published video, or plan a packaging test | Every role |
+| `references/packaging.md` | You write or check a title, a description, hashtags or a thumbnail, change a published video, or plan a packaging test | Every role |
 | `references/style-rules.md` | You decide or change the channel's identity, look, sound or pace, or you check work against them | Producer, Editor, Reviewer |
 | `references/channel-registry.md` | You read or change the `targets` document: the cadence, the slots, the cap, the status or the budget | Producer, Publisher |
 | `references/choices-of-a-video.md` | You set or check the choice fields on the work product of a video, or you compare the numbers by a choice | Producer, Editor, Reviewer, Publisher |

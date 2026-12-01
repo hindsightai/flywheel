@@ -1,6 +1,6 @@
 # The stages one video moves through
 
-One video is one work product. Its type starts with four stages: fact sheet, script, build and upload. The Producer may change the stages: `add_stage` puts a new stage before another one, `remove_stage` takes one out once no open video is in it, and `update_stage` changes what a stage does, who owns it or which skill it uses. `list_stages` gives the stages the channel has now. Each stage has an owner. The owner gets the task that another agent wrote for the stage.
+One video is one work product. Its type starts with four stages: fact sheet, script, build and upload. The Producer may change the stages: `add_stage` puts a new stage before another one, `remove_stage` takes one out once no open video is in it, and `update_stage` changes what a stage does, who owns it or which skill it uses. `list_stages` gives the stages the channel has now. Each stage has an owner. The owner gets the task that another agent wrote for the stage. Each stage has a skill with its method, and every run of a task of the stage holds it, the review tasks included. This file says how a video moves from stage to stage.
 
 A review is a step inside a stage, not a stage of its own. A step is a task on the same work product: `create_task` with `workProductId`, assigned to the agent who does the step. The work product waits for every open task before it moves. The last done of a stage moves the work product to the next stage. An agent that cannot create tasks hands a step back with `move_work_product` to the stage the work product is in. The owner of that stage then gets a new task with the note.
 
@@ -16,7 +16,7 @@ The Producer starts each video. It picks the topic from the top of the Researche
 
 ## Fact sheet
 
-The Researcher owns it. It leaves with the claims the script may use, and with the claims the evidence does not support written down as cut (`role-researcher.md`). The fact sheet is a document on the Researcher's task, named `fact-sheet`, because the viewer never receives it. The resolution names the document.
+The Researcher owns it. It leaves with the claims the script may use, and with the claims the evidence does not support written down as cut (`researching-a-video-topic`). The fact sheet is a document on the Researcher's task, named `fact-sheet`, because the viewer never receives it. The resolution names the document.
 
 When the video makes no claim about the real world, the Researcher says so in one line and marks the task done.
 
@@ -36,8 +36,8 @@ A script that cannot be built as written comes back here. Name the line and the 
 
 The Editor owns it. The build stage holds three kinds of task: the Editor's build, the Reviewer's review, and the Producer's sign-off.
 
-1. The Editor builds the video (`role-editor.md`), first as a draft for the review rounds. It runs the self-checks on the draft. It hands over the draft MP4 without the flag, then writes the version. It creates the Reviewer's review task on the work product. Then it marks its own task done.
-2. The Reviewer reviews it with measurements (`inspecting-a-video-before-it-goes-out`, `role-reviewer.md`). It cannot create tasks. To send a fix back, it moves the work product to the build stage with `move_work_product`. The list of changes is the note, and `task` holds the task of the Editor. When a draft has no open defect, it does the same with the note "Final render". The Editor gets each task. The send-back closes the task of the Reviewer.
+1. The Editor builds the video (`designing-and-animating-a-video`, `building-the-video.md`), first as a draft for the review rounds. It runs the self-checks on the draft. It hands over the draft MP4 without the flag, then writes the version. It creates the Reviewer's review task on the work product. Then it marks its own task done.
+2. The Reviewer reviews it with measurements (`inspecting-a-video-before-it-goes-out`, and `reviewing-the-build.md` of `designing-and-animating-a-video`). It cannot create tasks. To send a fix back, it moves the work product to the build stage with `move_work_product`. The list of changes is the note, and `task` holds the task of the Editor. When a draft has no open defect, it does the same with the note "Final render". The Editor gets each task. The send-back closes the task of the Reviewer.
 3. The Editor fixes, or renders the final, and runs the self-checks again. It hands over a new draft without the flag, or the final with `deliverable: true`, then writes the version. It creates a new review task for the Reviewer, and marks its own task done. With the final, it also creates the Producer's sign-off task, blocked by that review (`blockedByTaskIds`).
 4. When the final passes, the Reviewer marks its own task done. The sign-off task then starts.
 5. The Producer gives a light final sign-off on the style, the theme and the channel's goals. It reads the Reviewer's decision, the contact sheets, the stills and the cold viewer's result. It is not a second technical review. It approves unless the cut misses what the brief asked for. Before it marks its task done, it checks that every field is set (`file`, `sha256`, `slot` and the choices), because a video that went out does not change. The server sets `sha256` when the Editor hands over the final with `deliverable: true`.
@@ -49,7 +49,7 @@ A long video adds its thumbnail options and its titles, made by the Editor in th
 
 ## Upload
 
-The Publisher owns it. The video uploads with the approved packaging and goes public at its slot (`role-publisher.md`).
+The Publisher owns it. The video uploads with the approved packaging and goes public at its slot (`uploading-a-video`).
 
 One line goes in the release record for every publish. A slot that passed with nothing approved goes in the skipped list with its reason.
 

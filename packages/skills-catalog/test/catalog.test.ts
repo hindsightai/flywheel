@@ -80,12 +80,13 @@ describe("the shipped skills", () => {
    */
   it("teach the Editor that only the final MP4 goes over with deliverable: true", () => {
     const playbook = solutionSkills("run-a-youtube-channel").find((skill) => skill.slug === "working-on-the-youtube-channel")!;
-    expect(String(playbook.frontmatter.version)).toBe("26");
-    const editor = playbook.files.find((file) => file.path === "references/role-editor.md")!.body;
+    expect(String(playbook.frontmatter.version)).toBe("27");
+    // Plan 2026-12-01, task 1.1: the method of the Build and Upload stages moved from the role files to the skills of those stages.
+    const editor = solutionSkills("run-a-youtube-channel").find((skill) => skill.slug === "designing-and-animating-a-video")!.files.find((file) => file.path === "building-the-video.md")!.body;
     expect(editor).toContain("Hand over the final MP4 with `hand_over`, its path in the shared directory and `deliverable: true`.");
     expect(editor).toContain("Hand over a draft, a sample or a seam check without the flag.");
     expect(editor).not.toContain("update_work_product`. Do it before");
-    const publisher = playbook.files.find((file) => file.path === "references/role-publisher.md")!.body;
+    const publisher = solutionSkills("run-a-youtube-channel").find((skill) => skill.slug === "uploading-a-video")!.files[0]!.body;
     expect(publisher).toContain("`browser_upload` with `assetId`");
   });
 
@@ -818,9 +819,9 @@ describe("the shipped skills", () => {
  * only when somebody picks that solution.
  */
 describe("a solution's own skills", () => {
-  it("are the five the YouTube solution declares, each parsing and named by its directory", () => {
+  it("are the seven the YouTube solution declares, each parsing and named by its directory", () => {
     const skills = solutionSkills("run-a-youtube-channel");
-    expect(skills.map((skill) => skill.slug)).toEqual(["designing-and-animating-a-video", "inspecting-a-video-before-it-goes-out", "what-is-normal-on-a-youtube-channel", "working-on-the-youtube-channel", "writing-and-reviewing-a-video-script"]);
+    expect(skills.map((skill) => skill.slug)).toEqual(["designing-and-animating-a-video", "inspecting-a-video-before-it-goes-out", "researching-a-video-topic", "uploading-a-video", "what-is-normal-on-a-youtube-channel", "working-on-the-youtube-channel", "writing-and-reviewing-a-video-script"]);
     for (const skill of skills) {
       expect(skill.files[0]?.path).toBe("SKILL.md");
       expect(skill.frontmatter.description.length).toBeGreaterThan(20);
@@ -863,6 +864,26 @@ describe("a solution's own skills", () => {
     for (const role of Object.values(SOLUTIONS).find((solution) => solution.key === "run-a-youtube-channel")!.roles) expect(role.charter, role.key).not.toContain("get_skill");
   });
 
+  /** Plan 2026-12-01, task 1.1: each stage of a video has its own skill. A role file keeps only what the role does across stages. */
+  it("give each stage of a video its own skill, and keep the method of a stage out of the role files", () => {
+    const skills = solutionSkills("run-a-youtube-channel");
+    for (const slug of ["researching-a-video-topic", "writing-and-reviewing-a-video-script", "designing-and-animating-a-video", "uploading-a-video"]) {
+      expect(skills.find((skill) => skill.slug === slug)!.frontmatter.description, slug).toMatch(/^Open this when your task is the (Fact sheet|Script|Build|Upload) stage of a video/);
+    }
+    const playbook = skills.find((skill) => skill.slug === "working-on-the-youtube-channel")!;
+    const roleFile = (role: string) => playbook.files.find((file) => file.path === `references/role-${role}.md`)!.body;
+    expect(roleFile("researcher")).not.toContain("Write a `fact-sheet` document");
+    expect(roleFile("researcher")).toContain("`researching-a-video-topic`");
+    expect(roleFile("publisher")).not.toContain("browser_upload");
+    expect(roleFile("publisher")).toContain("`uploading-a-video`");
+    expect(roleFile("editor")).not.toMatch(/## The (script|build) stage|## Your self-checks/);
+    expect(roleFile("reviewer")).not.toMatch(/## The checks|## The decision/);
+    expect(roleFile("producer")).not.toMatch(/## The script review|## The sign-off/);
+    const build = skills.find((skill) => skill.slug === "designing-and-animating-a-video")!;
+    expect(build.files.map((file) => file.path)).toEqual(expect.arrayContaining(["building-the-video.md", "reviewing-the-build.md"]));
+    expect(build.files[0]!.body).toContain("`building-the-video.md` for the Editor, `reviewing-the-build.md` for the Reviewer and the Producer");
+  });
+
   /** 2026-11-30: the Producer read its role file before its first task, and set up what the plan decides. */
   it("send the Producer to its first task until the plan is accepted", () => {
     const playbook = solutionSkills("run-a-youtube-channel").find((skill) => skill.slug === "working-on-the-youtube-channel")!;
@@ -896,9 +917,9 @@ describe("a solution's own skills", () => {
    * P6.1: the solutions that ship a skill of their own, and the slugs each root holds. On 2026-11-11 the five entries
    * with a Writer and no craft skill got one each.
    */
-  it("are the thirty-nine the seventeen solutions ship, each under its own solution", () => {
+  it("are the forty-one the seventeen solutions ship, each under its own solution", () => {
     const owned = (key: string) => solutionSkills(key).map((skill) => skill.slug);
-    expect(owned("run-a-youtube-channel")).toEqual(["designing-and-animating-a-video", "inspecting-a-video-before-it-goes-out", "what-is-normal-on-a-youtube-channel", "working-on-the-youtube-channel", "writing-and-reviewing-a-video-script"]);
+    expect(owned("run-a-youtube-channel")).toEqual(["designing-and-animating-a-video", "inspecting-a-video-before-it-goes-out", "researching-a-video-topic", "uploading-a-video", "what-is-normal-on-a-youtube-channel", "working-on-the-youtube-channel", "writing-and-reviewing-a-video-script"]);
     expect(owned("automate-seo-strategy")).toEqual(["briefing-a-search-page", "checking-a-search-page-before-it-goes-out", "choosing-search-terms-from-evidence", "content-strategy", "drafting-a-search-page", "outlining-a-search-page", "publishing-a-search-page", "reviewing-a-search-page", "what-is-normal-in-search-traffic", "writing-a-comparison-page", "writing-a-search-page"]);
     expect(owned("turn-visitors-into-customers")).toEqual(["running-a-test-on-a-page", "what-is-normal-in-conversion"]);
     expect(owned("watch-competitors")).toEqual(["what-is-normal-in-watching-competitors", "writing-and-checking-a-battlecard"]);
@@ -1019,7 +1040,7 @@ describe("the catalog lines the boss's rules replaced", () => {
 
   it("set no fixed cap on the narration pace, and let the story set the length", () => {
     const script = solutionSkills("run-a-youtube-channel").find((skill) => skill.slug === "writing-and-reviewing-a-video-script")!;
-    expect(String(script.frontmatter.version)).toBe("6");
+    expect(String(script.frontmatter.version)).toBe("7");
     const body = script.files[0]!.body;
     expect(body).not.toContain("2.6 is the cap");
     expect(body).not.toContain("Count the words from the planned length");
