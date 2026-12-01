@@ -228,7 +228,8 @@ test.describe.serial("a team owns an outcome: north star, goals, schedule and de
     const outcome = page.getByTestId("team-outcome");
     const tile = outcome.getByTestId("north-star-tile");
     await expect(tile.getByText(STATEMENT)).toBeVisible();
-    await expect(tile.getByText(BODY)).toBeVisible();
+    // The tile leaves the body to the settings of the function.
+    await expect(tile.getByText(BODY)).toHaveCount(0);
     // One row for each measure, in order, each with its own value.
     const rows = tile.getByTestId("north-star-measure");
     await expect(rows).toHaveCount(2);
