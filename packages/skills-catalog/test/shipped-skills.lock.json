@@ -48,8 +48,8 @@
     "sha256": "bf5cfec5b8d07d4ce96d96203d137b3841ed5bd14a44d2ab7f71b22a3ef478f9"
   },
   "finding-the-channel-with-the-boss": {
-    "version": "1",
-    "sha256": "7d236986ace13e09cde418189132702731e7245e79b0c4383262440189c46b81"
+    "version": "2",
+    "sha256": "549bab45e1f4164bfdca0e6ba2e5e562de9b25c2b34809b3a886a8a4e4a9489e"
   },
   "getting-stopped-work-moving-again": {
     "version": "3",
@@ -132,8 +132,8 @@
     "sha256": "a3123656f9f79f9639d5800cb1d5a3f200db5eb7a119dc0970defa2716bf1448"
   },
   "uploading-a-video": {
-    "version": "4",
-    "sha256": "8d7c5105a73005eaf7fa7e9b980fe708881166b92e8e89b6a9d911462c0be513"
+    "version": "5",
+    "sha256": "cec2c865c9eee8abcf80cb883843d32a34c799c2a749c25996e1a937fa2d5bd3"
   },
   "what-is-normal-in-a-newsletter": {
     "version": "2",

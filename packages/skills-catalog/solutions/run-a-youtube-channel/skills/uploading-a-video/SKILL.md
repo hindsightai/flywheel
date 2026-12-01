@@ -1,7 +1,7 @@
 ---
 name: uploading-a-video
 description: "Open this when your task is the Upload stage of a video. Read here how to upload the approved file as Private, what to set while it waits, when it goes Public, and what to do after it is public."
-version: 4
+version: 5
 tags: [solution, youtube, stage]
 requires: []
 ---
@@ -70,6 +70,7 @@ When the video is public and plays on the channel:
 
 The channel is created when the boss approves the first video. Creating it, its handle and its verification are your work, never a step for the boss. Only the payout details are the boss's.
 
-1. Create the channel as a Brand Account under the business Google sign-in, with the name and the handle in the `targets` document. Check the handle Studio shows against `targets`. Set up the channel page from the approved text, and verify the channel.
+1. Create the channel as a Brand Account under the business Google sign-in, with the name and the handle that the `targets` document gives. When `targets` gives none, ask the Producer, and create nothing. Check the handle Studio shows against `targets`. Set up the channel page from the approved text, and verify the channel.
 2. For each payout step not done yet (the AdSense payment link), ask the boss once with `request_approval`, and keep working meanwhile.
 3. Tell the Producer that the channel exists, with its handle and the status of each payout step. The Producer writes them in the registry, sets the channel running and starts the cadence.
+4. Each time a payout step changes, tell the Producer. The Producer updates the registry.

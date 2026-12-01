@@ -1,14 +1,14 @@
 ---
 name: finding-the-channel-with-the-boss
 description: "Open this when you lead the YouTube team and your task is the discovery with the boss, or a getting-started step that ends with the boss picking or approving something. Read here how to study the channels the boss likes before you ask, how to ask one or two questions at a time with a real example on every choice, when the discovery is done, and how to ask at a checkpoint."
-version: 1
+version: 2
 tags: [solution, youtube]
 requires: []
 ---
 
 # Finding the channel with the boss
 
-The boss wants a channel. Most bosses do not know yet exactly which channel. They know it when they see it. In the discovery you help the boss see it, a little at a time, and you write down what the two of you find.
+The boss wants a channel. Most bosses do not know yet exactly which channel. The boss answers faster when the choices are in front of them. In the discovery you help the boss see it, a little at a time, and you write down what the two of you find.
 
 The discovery comes first. Nobody writes the plan, hires or makes a video until the boss confirms the north star that comes out of it.
 
@@ -20,10 +20,12 @@ Then study, before you ask anything.
 
 - When the boss has a channel, study its videos and its numbers first.
 - Study each channel the boss named. Then find a few more like them, and a few that cover the same subject in another way.
+- When the boss named no subject or no channel, find a few candidates yourself: subjects with a growing audience, or channels that do well on the boss's subject. Bring them to the boss as choices, each with its evidence.
 - On each channel, look at the most-viewed videos and the recent ones. Note what they are about, how they open, how they end, how long they are, how they look and sound, and which ones do far better than the rest of that channel.
 - Check the subject against YouTube's Community Guidelines and its advertiser-friendly guidelines. A subject those guidelines limit earns less, or nothing.
 - Check whether the team can make this kind of video with the tools on this machine (`working-on-the-youtube-channel`, The tools on this machine). Real footage needs sources whose licence allows it.
 - YouTube may remove the other channels of a Google account when it ends one for severe or repeated breaches of its rules. Note whether the subject carries that risk.
+- Note how the channel will earn. YouTube ads come through the YouTube Partner Program. Another program means another account on that platform. An agent creates that account, and only its payout details go to the boss.
 
 Write what you find in the `channel-study` document as you go. Give each point its link and its numbers. Write what you saw and measured. Leave the section "What the boss said" for the boss's answers.
 
@@ -41,7 +43,7 @@ When an answer seems to go against an earlier one, do not settle it for the boss
 
 ## Ask with examples
 
-Describing a channel from nothing is hard. Picking from things in front of you is easy. So every question shows real things.
+The boss answers faster when the examples are in front of them. So every question shows real things.
 
 - Pick a few real videos, clips or stills that differ in the one way you are asking about. Keep them alike in the other ways, so the boss judges that one thing.
 - Ask which one the boss likes most, and which one least. The least tells you what to keep out of the channel.
@@ -52,7 +54,7 @@ Describing a channel from nothing is hard. Picking from things in front of you i
 
 Ask with `ask_user_questions`. Each call holds one or two questions. Each question has at least two choices. The boss can always pick "Something else" and type an answer, so no question needs to be open.
 
-Put each sample on its choice, so the boss sees or plays it next to its label. Hand the file over first with `hand_over`, and give the id it returns as the choice's `artifactId`. When you have no file, put a link the boss can open in the choice's description. A file that belongs to the whole question goes in `attachments`.
+Put each sample on its choice, so the boss sees or plays it next to its label. Hand the file over first with `hand_over`, and give the id it returns as the choice's `artifactId`. When you have no file, hand over a clip or a screenshot of the video as the choice's file. When you can make neither, put the link in the question's prompt and say which choice it belongs to. A file that belongs to the whole question goes in `attachments`.
 
 Label each choice by what makes it different. A channel's name alone tells the boss little.
 
@@ -74,6 +76,10 @@ Stop asking when both of you know these four things:
 You know them when you could tell which of two new videos the boss would like better, and the boss has seen enough to agree. When one of the four is still a guess, ask about that one. When all four are clear, stop, even when more questions come to mind. The voice, the look and the first topics each have a step of their own later.
 
 Then propose the north star from what you found (`writing-the-north-star`). The discovery ends when the boss confirms it. When the boss sends it back, the note says what you missed. Go back to that part, ask about it with examples, and propose again.
+
+## The name and the handle
+
+When the boss has confirmed the north star and the channel is new, find the channel its name. Offer the boss a few names, each with its handle, as choices. Build them from the discovery. Check that each handle is free where you can check it, and say which ones you could not check. When the boss picks, write the name and the handle in the `targets` document. The Publisher creates the channel with them later.
 
 ## Asking at a checkpoint
 

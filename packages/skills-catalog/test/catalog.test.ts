@@ -900,7 +900,7 @@ describe("a solution's own skills", () => {
     const skills = solutionSkills("run-a-youtube-channel");
     const discovery = skills.find((skill) => skill.slug === "finding-the-channel-with-the-boss")!;
     expect(discovery).toBeDefined();
-    expect(String(discovery.frontmatter.version)).toBe("1");
+    expect(String(discovery.frontmatter.version)).toBe("2");
     expect(discovery.frontmatter.description).toMatch(/^Open this when /);
     expect(discovery.files.map((file) => file.path)).toEqual(["SKILL.md", "references/writing-how-this-channel-does-it.md"]);
     const body = discovery.files[0]!.body;
@@ -908,6 +908,15 @@ describe("a solution's own skills", () => {
     expect(body).toContain("give the id it returns as the choice's `artifactId`");
     expect(body).toContain("The discovery ends when the boss confirms it.");
     expect(body).toContain("set `checkpoint` to the step's key on `ask_user_questions` or `request_approval`");
+    expect(body).not.toContain("choice's description");
+    expect(body).toContain("write the name and the handle in the `targets` document");
+    // Each field the skill names is in the schema of the tool the agent calls. `checkpoint` comes with task 3.5.
+    const tools = readFileSync(new URL("../../agent-mcp/src/catalog.ts", import.meta.url), "utf8");
+    const schemaOf = (name: string) => tools.split("\n").find((line) => line.includes(`define({ name: "${name}"`))!;
+    const ask = schemaOf("ask_user_questions");
+    expect(ask).toMatch(/options: z\.array\(z\.object\(\{[^}]*artifactId: Id\.optional\(\)/);
+    expect(ask).toContain("attachments: Attachments.optional()");
+    expect(schemaOf("request_approval")).toContain("attachments: Attachments.optional()");
     for (const file of discovery.files) expect(file.body, file.path).not.toMatch(/```|e\.g\.|for example|\bcraft\b/i);
     const entry = Object.values(SOLUTIONS).find((solution) => solution.key === "run-a-youtube-channel")!;
     expect(entry.skills.find((skill) => skill.slug === "finding-the-channel-with-the-boss")?.roles).toEqual(["producer"]);
@@ -1135,7 +1144,7 @@ describe("the catalog lines the boss's rules replaced", () => {
   it.each([
     ["researching-a-video-topic", "3", "## Write the fact sheet", ["### How deep the research goes", "### The sources the channel trusts", "### How many claims a video carries"], "Do not pick how deep to go yourself."],
     ["designing-and-animating-a-video", "14", "## The Build stage", ["### The look", "### The voice", "### The pace", "### The captions", "### The sound"], "Do not pick a look yourself."],
-    ["uploading-a-video", "4", "## Upload as Private", ["### The title", "### The description", "### The thumbnail", "### When it goes public"], "Do not pick a time to go public yourself."],
+    ["uploading-a-video", "5", "## Upload as Private", ["### The title", "### The description", "### The thumbnail", "### When it goes public"], "Do not pick a time to go public yourself."],
   ] as const)("%s: leave the choices of the stage to the channel, in an empty section the team writes", (slug, version, next, headings, ask) => {
     const skill = solutionSkills("run-a-youtube-channel").find((candidate) => candidate.slug === slug)!;
     expect(String(skill.frontmatter.version)).toBe(version);

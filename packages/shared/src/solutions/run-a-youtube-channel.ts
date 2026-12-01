@@ -366,7 +366,7 @@ const definition: SolutionInput = {
       key: "targets",
       title: "Targets",
       writtenByTeamLead: true,
-      template: ["# Targets", "", "- Cadence:", "- Slot times:", "- Work in progress cap:", "- Status:", "- Budget:", ""].join("\n"),
+      template: ["# Targets", "", "- Name:", "- Handle:", "- Cadence:", "- Slot times:", "- Work in progress cap:", "- Status:", "- Budget:", ""].join("\n"),
     },
   ],
   /*
