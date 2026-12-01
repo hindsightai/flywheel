@@ -2,7 +2,7 @@ import { existsSync, mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { eq } from "drizzle-orm";
-import { businessFunctions, pipelineStages, skills, tasks, workProducts } from "@hindsight-os/db";
+import { agentSkills, businessFunctions, pipelineStages, pipelineTransitions, skills, tasks, workProducts } from "@hindsight-os/db";
 import { aWorkProduct, createBusinessFunction, createCompany, createTask, createTeam, hireAgent } from "../support/fixtures";
 import { functionOfTask } from "../../src/repos/function-of-task";
 import { createTestContext, type TestContext } from "../support/harness";
@@ -230,7 +230,7 @@ describe("the skill of the next stage", () => {
     expect(workProduct.stageId).toBe(stage("fact-sheet").id);
     // The task of the first stage. Its owner, the lead, runs it.
     expect(task).toMatchObject({ assignee: { kind: "agent", id: lead } });
-    return { lead, stage, workProduct, task: task! };
+    return { made, lead, stage, workProduct, task: task! };
   };
 
   /** The prompt of a run on the task, while the run is live, so the test reads the skill files of the run. */
@@ -269,6 +269,42 @@ describe("the skill of the next stage", () => {
     }
   });
 
+  it("gives a run that chooses between 2 next stages the skill of each, each with its path", async () => {
+    const { made, lead, stage, task } = await aVideo();
+    // Fact sheet goes on to Script or to Build, so its owner chooses.
+    await ctx.db.insert(pipelineTransitions).values({ companyId, pipelineId: made.pipelineId, fromStageId: stage("fact-sheet").id, toStageId: stage("build").id });
+    const BUILD = "designing-and-animating-a-video";
+    const spy = vi.spyOn(ctx.services.skills, "forAgent");
+    try {
+      await liveRun(task.id, ({ prompt, runId }) => {
+        const dir = runSkillsDir({ instanceDir, companyId, runId });
+        expect(prompt).toContain("chooses the next stage: Script or Build.");
+        expect(prompt).toContain(`- Skill of "Script": ${SCRIPT}. File: ${join(dir, SCRIPT, "SKILL.md")}`);
+        expect(prompt).toContain(`- Skill of "Build": ${BUILD}. File: ${join(dir, BUILD, "SKILL.md")}`);
+        expect(readFileSync(join(dir, BUILD, "SKILL.md"), "utf8")).toContain(`name: ${BUILD}`);
+      });
+      expect(spy).toHaveBeenCalledWith(companyId, lead, expect.objectContaining({ nextStageSkillIds: [stage("script").skillId, stage("build").skillId] }));
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it("gives no skill of a next stage to a run whose done waits for another open task", async () => {
+    const { lead, workProduct, task } = await aVideo();
+    // A second open task of the video, for 1 more check. The done of the first task waits for it, so the first does not write the next task.
+    await createTask(ctx, companyId, { title: "Check the owl claims", workProductId: workProduct.id, status: "todo" });
+    const spy = vi.spyOn(ctx.services.skills, "forAgent");
+    try {
+      await liveRun(task.id, ({ prompt }) => {
+        expect(prompt).toContain("so it does not move. Done on the last open task moves it.");
+        expect(prompt).not.toContain(SCRIPT);
+      });
+      expect(spy).toHaveBeenCalledWith(companyId, lead, expect.objectContaining({ nextStageSkillIds: [] }));
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
   it("gives a run in the last stage no skill of a next stage", async () => {
     const { lead, stage, workProduct, task } = await aVideo();
     // The video is in Upload, and the task is of that stage.
@@ -292,6 +328,8 @@ describe("the skill of the next stage", () => {
     // The stage holds the team's copy of the shipped skill.
     const [copy] = await ctx.db.select().from(skills).where(eq(skills.id, skillId));
     expect(copy).toMatchObject({ slug: SCRIPT, teamId: expect.any(String) });
+    // No role holds it. The run gets it because its stage comes next.
+    expect(await ctx.db.select().from(agentSkills).where(eq(agentSkills.skillId, skillId))).toEqual([]);
     const [shipped] = await ctx.services.skills.filesAt(companyId, skillId, 1);
     expect(shipped!.body).not.toContain("Our channel writes the hook last.");
     const edited = await ctx.request("PUT", `/api/v1/companies/${companyId}/skills/${skillId}`, { files: [{ path: "SKILL.md", body: `${shipped!.body.trimEnd()}\n\nOur channel writes the hook last.\n` }] });

@@ -111,8 +111,8 @@ export interface PromptSkill {
   files: { path: string; body: string }[];
   /** True for the skill of the task's stage. The prompt names that skill by this mark, because 2 skills can have 1 slug. */
   ofStage?: true;
-  /** True for the skill of a stage that may follow the stage of the task. The agent writes the task of that stage. */
-  ofNextStage?: true;
+  /** The id of the skill of a next stage whose task this run writes. The prompt finds the file of that stage by it. */
+  nextStageSkillId?: string;
   /** True for a built-in skill: every agent reads it. */
   builtIn?: true;
   /** True when the prompt of every run prints the body of the skill. */
@@ -667,8 +667,8 @@ export function createSkillService(deps: SkillServiceDeps) {
 
     /**
      * The skills in an agent's prompt: the enabled ones it has been given, plus whatever those require,
-     * in a stable order with no repeats. The run of a stage task also gets the skill of its stage, and the run of a
-     * task of a work product gets the skill of each stage that may follow, because its agent writes the task of that stage.
+     * in a stable order with no repeats. The run of a stage task also gets the skill of its stage. A run that writes the
+     * task of a next stage gets the skill of that stage.
      *
      * `requires` is resolved here and not when the skill is given, because the required skill may be
      * installed later or updated to require something new, and a prompt built from a stale resolution is
@@ -698,9 +698,12 @@ export function createSkillService(deps: SkillServiceDeps) {
       // the organization, and the run then has it, whichever team the agent on the task is in.
       const [ofStage] = run?.stageSkillId ? await db.select().from(skills).where(and(eq(skills.id, run.stageSkillId), eq(skills.companyId, companyId), eq(skills.enabled, true))) : [];
       if (ofStage) given.push({ skill: ofStage });
-      // The skills of the stages that may follow. The stage holds 1 row, so a team's edited copy is the one the run reads.
+      // The skills of the next stages whose task this run writes. The stage holds 1 row, so a team's edited copy is the one
+      // the run reads. 2 rows of 1 slug cannot both be files of the run: the first stage keeps the slug.
       const nextIds = [...new Set(run?.nextStageSkillIds ?? [])];
-      const ofNext = nextIds.length > 0 ? await db.select().from(skills).where(and(inArray(skills.id, nextIds), eq(skills.companyId, companyId), eq(skills.enabled, true))) : [];
+      const ofNext = (nextIds.length > 0 ? await db.select().from(skills).where(and(inArray(skills.id, nextIds), eq(skills.companyId, companyId), eq(skills.enabled, true))) : [])
+        .sort((a, b) => nextIds.indexOf(a.id) - nextIds.indexOf(b.id))
+        .filter((row, at, rows) => rows.findIndex((first) => first.slug === row.slug) === at);
       for (const skill of ofNext) given.push({ skill });
       const ofNextIds = new Set(ofNext.map((skill) => skill.id));
       // The skills that every agent reads, beside the skills that this agent holds.
@@ -761,7 +764,7 @@ export function createSkillService(deps: SkillServiceDeps) {
         const body = (await read(row)).body;
         const files = (await filesOf(row.currentVersionId)).filter((file) => file.path !== "SKILL.md");
         const mark = everyById.get(row.id);
-        out.push({ slug: row.slug, description: row.description, body, files, ...(row.id === ofStage?.id ? { ofStage: true as const } : {}), ...(ofNextIds.has(row.id) ? { ofNextStage: true as const } : {}), ...(mark?.builtIn ? { builtIn: true as const } : {}), ...(mark?.always ? { always: true as const } : {}) });
+        out.push({ slug: row.slug, description: row.description, body, files, ...(row.id === ofStage?.id ? { ofStage: true as const } : {}), ...(ofNextIds.has(row.id) ? { nextStageSkillId: row.id } : {}), ...(mark?.builtIn ? { builtIn: true as const } : {}), ...(mark?.always ? { always: true as const } : {}) });
       }
       return out;
     },

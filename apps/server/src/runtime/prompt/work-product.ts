@@ -11,15 +11,17 @@ const stageLine = (stage: StageInFull): string => `- Next stage: ${JSON.stringif
  * a choice prints 2 or more stages. A part that the stage does not have gets no line. The Skills section has the
  * description of a skill that the run holds, so the line of that skill gives the slug only. The run holds the skill of
  * a next stage as a file, so the line gives its path, as "Your stage" gives the path of the skill of the task's stage.
+ * A harness that does not read files has the body in the Skills section, so the line gives no path.
  */
-function partsOfStage(stage: StageInFull, held: PromptInput["skills"]): string[] {
+function partsOfStage(stage: StageInFull, held: PromptInput["skills"], skillId: string | null): string[] {
   const of = JSON.stringify(oneLine(stage.name));
   const lines: string[] = [];
   const description = oneLine(stage.description);
   if (description !== "") lines.push(`- Description of ${of}: ${description}`);
   const { slug, description: when } = stage.skill ?? {};
   const skill = held.some((one) => one.slug === slug && one.description === when) ? "" : oneLine(when ?? "");
-  const file = held.find((one) => one.ofNextStage && one.slug === slug)?.path;
+  // 2 skills can have 1 slug, so the id finds the file. A skill that the run does not hold has no file here.
+  const file = skillId ? held.find((one) => one.nextStageSkillId === skillId)?.path : undefined;
   if (slug) lines.push(`- Skill of ${of}: ${slug}.${skill ? ` ${skill}` : ""}${file ? ` File: ${file}` : ""}`);
   for (const rule of stage.rules) {
     const text = oneLine(rule.text);
@@ -51,7 +53,8 @@ export function workProductSection(input: PromptInput): string[] {
   for (const move of wp.moves ?? []) lines.push(`- ${move.kind === "sent_back" ? "Sent back" : "Moved"} on ${move.on}${move.by ? ` by ${oneLine(move.by)}` : ""}, from ${oneLine(move.from)} to ${oneLine(move.to)}: ${JSON.stringify(oneLine(move.note))}`);
   const done = wp.done;
   // The section "Your stage" has the description, the skill and the rules of the stage of the task.
-  const parts = (stage: StageInFull) => (stage.key === wp.taskStage?.key ? [] : partsOfStage(stage, input.skills));
+  const skillIdOf = (stage: StageInFull) => wp.nextStageSkills?.find((one) => one.stageKey === stage.key)?.skillId ?? null;
+  const parts = (stage: StageInFull) => (stage.key === wp.taskStage?.key ? [] : partsOfStage(stage, input.skills, skillIdOf(stage)));
   if (done.kind === "waits") lines.push(`- When this task is done: ${done.open === 1 ? "1 other task of it is open" : `${done.open} other tasks of it are open`}, so it does not move. Done on the last open task moves it.`);
   if (done.kind === "moves") {
     lines.push(`- When this task is done: it moves to ${JSON.stringify(done.to)}.`);

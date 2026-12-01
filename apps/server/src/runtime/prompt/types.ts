@@ -40,6 +40,8 @@ export interface TaskWorkProduct {
   approved?: { version: number; on: string } | null | undefined;
   /** Each move and each send-back that has a note, oldest first. */
   moves?: WorkProductMoveNote[] | undefined;
+  /** The id of the skill of each next stage that `done` gives in full, by the key of the stage. */
+  nextStageSkills?: Array<{ stageKey: string; skillId: string }> | undefined;
 }
 
 /** 1 move of a work product that has a note: who moved it, the day, both stages and the note. */
@@ -117,7 +119,7 @@ export interface PromptInput {
    * The prompt gives them as instructions, and says so. They say how the organization works. An agent without
    * them does not know it. They sit below the task and the outcome.
    */
-  skills: { slug: string; description: string; body: string; path?: string | undefined; ofStage?: true | undefined; ofNextStage?: true | undefined; builtIn?: true | undefined; always?: true | undefined }[];
+  skills: { slug: string; description: string; body: string; path?: string | undefined; ofStage?: true | undefined; nextStageSkillId?: string | undefined; builtIn?: true | undefined; always?: true | undefined }[];
   /** The connections this agent can reach. Absent when they were not loaded; the prompt then has no tools section. */
   connections?: readonly ReachedConnection[] | undefined;
   /**

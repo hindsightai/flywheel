@@ -13,7 +13,7 @@ import type { Logger } from "../log";
 import { findAgent, listAgents, type AgentRow } from "../repos/agents";
 import { findCompanyById, type CompanyRow } from "../repos/companies";
 import { findRevisionById, listDocumentLinesByOwner, listDocumentsByOwner } from "../repos/documents";
-import { functionOfTask, leadOfPipeline, pipelineOfFunction, scopeOfCall, stagesOfPipeline, teamOpenWork, teamsLedBy, skillOfTask, skillsOfNextStages, workProductOfTask } from "../repos/function-of-task";
+import { functionOfTask, leadOfPipeline, pipelineOfFunction, scopeOfCall, stagesOfPipeline, teamOpenWork, teamsLedBy, skillOfTask, workProductOfTask } from "../repos/function-of-task";
 import { accountAnswersOfTask } from "../services/access-requests";
 import { slotOfTask } from "../services/connect-tasks";
 import { webToolAccessOfAgent } from "../services/web-tools";
@@ -539,9 +539,10 @@ export function createExecutor(deps: ExecutorDeps) {
     // The skill of the task. The run loads it as the stage's skill only when the stage gives it.
     const skillOfRun = task ? await skillOfTask(db, run.companyId, task.id) : null;
     const stageSkillId = skillOfRun?.ofStage ? skillOfRun.id : null;
-    // Plan 2026-12-01, task 1.5: the skill of each stage that may follow. The agent of this task writes the task of that
-    // stage, so it reads the method that the agent of that stage follows.
-    const nextStageSkillIds = task?.workProductId ? await skillsOfNextStages(db, run.companyId, task.id) : [];
+    // Plan 2026-12-01, task 1.5: a run that writes the task of a next stage gets the skill of that stage, so it reads
+    // the method that the agent of that stage follows. They are the next stages that the prompt gives in full.
+    const workProduct = task ? await workProductOfTask(db, run.companyId, task.id) : null;
+    const nextStageSkillIds = (workProduct?.nextStageSkills ?? []).map((one) => one.skillId);
     // Plan 2026-11-24, Part B: the run of a task that a routine made reads the routine's skills with the agent's own.
     const routineOfTask = task?.routineRunId ? await findRoutineOfRun(db, run.companyId, task.routineRunId) : null;
     const routineId = routineOfTask?.id ?? null;
@@ -617,7 +618,6 @@ export function createExecutor(deps: ExecutorDeps) {
           return null;
         })
       : null;
-    const workProduct = task ? await workProductOfTask(db, run.companyId, task.id) : null;
     // The web tools of this run: the setting of the agent's team on the Tools page, read when the run starts.
     const webTools = await webToolAccessOfAgent(db, run.companyId, agent);
     const input: PromptInput = {

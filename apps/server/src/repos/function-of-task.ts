@@ -6,7 +6,6 @@ import { COUNTS } from "./facts";
 import { listActiveRules } from "./rules";
 import { stagesInFullOf, type StageInFull } from "./stage-definitions";
 import { waitingToGoOut } from "./work-product-reads";
-import { forwardOf, graphOfPipeline } from "./work-products";
 
 export interface FunctionOfTask {
   functionId: string;
@@ -186,25 +185,6 @@ export async function skillOfTask(db: Executor, companyId: string, taskId: strin
   return row?.id ? { id: row.id, ofStage: row.ofStage } : null;
 }
 
-/**
- * The skill of each stage that may follow the stage that the task's work product is in now, in the order of the
- * stages. The agent who finishes the stage writes the task of the next one, so the run holds the method of that stage.
- * Empty for a task with no work product, for a work product that is out, and for the last stage.
- */
-export async function skillsOfNextStages(db: Executor, companyId: string, taskId: string): Promise<string[]> {
-  const [row] = await db
-    .select({ pipelineId: deliverableTypes.pipelineId, stageId: workProducts.stageId, out: sql<boolean>`${workProducts.sentOutAt} is not null or ${workProducts.closedAt} is not null` })
-    .from(tasks)
-    .innerJoin(workProducts, eq(workProducts.id, tasks.workProductId))
-    .innerJoin(deliverableTypes, eq(deliverableTypes.id, workProducts.typeId))
-    .where(and(eq(tasks.id, taskId), eq(tasks.companyId, companyId)))
-    .limit(1);
-  if (!row?.pipelineId || !row.stageId || row.out) return [];
-  const graph = await graphOfPipeline(db, row.pipelineId);
-  if (!graph) return [];
-  return forwardOf(graph, row.stageId).flatMap((stage) => (stage.skillId ? [stage.skillId] : []));
-}
-
 export interface WorkProductOfTask {
   id: string;
   title: string;
@@ -227,6 +207,11 @@ export interface WorkProductOfTask {
   approved: { version: number; on: string } | null;
   /** Each move and each send-back that has a note, oldest first, at most `MOVE_NOTES_MAX`. */
   moves: Array<{ kind: "sent_back" | "moved"; on: string; by: string | null; from: string; to: string; note: string }>;
+  /**
+   * The skill of each next stage that `done` gives in full, by the key of the stage. The run writes the task of that
+   * stage, so it holds that skill. Empty when the run writes no task of a next stage.
+   */
+  nextStageSkills: Array<{ stageKey: string; skillId: string }>;
 }
 
 /** How many notes of moves the prompt gives. The newest ones stay. */
@@ -251,7 +236,7 @@ export async function workProductOfTask(db: Executor, companyId: string, taskId:
     .limit(1);
   if (!row) return null;
   const stages = row.pipelineId
-    ? await db.select({ id: pipelineStages.id, key: pipelineStages.key, name: pipelineStages.name, description: pipelineStages.description, isTerminal: pipelineStages.isTerminal, owner: agents.name, skill: skills.slug }).from(pipelineStages).leftJoin(agents, eq(agents.id, pipelineStages.ownerAgentId)).leftJoin(skills, and(eq(skills.id, pipelineStages.skillId), eq(skills.companyId, companyId))).where(eq(pipelineStages.pipelineId, row.pipelineId)).orderBy(asc(pipelineStages.position), asc(pipelineStages.key))
+    ? await db.select({ id: pipelineStages.id, key: pipelineStages.key, name: pipelineStages.name, description: pipelineStages.description, isTerminal: pipelineStages.isTerminal, owner: agents.name, skill: skills.slug, skillId: pipelineStages.skillId }).from(pipelineStages).leftJoin(agents, eq(agents.id, pipelineStages.ownerAgentId)).leftJoin(skills, and(eq(skills.id, pipelineStages.skillId), eq(skills.companyId, companyId))).where(eq(pipelineStages.pipelineId, row.pipelineId)).orderBy(asc(pipelineStages.position), asc(pipelineStages.key))
     : [];
   const edges = row.pipelineId ? await db.select({ fromStageId: pipelineTransitions.fromStageId, toStageId: pipelineTransitions.toStageId }).from(pipelineTransitions).where(eq(pipelineTransitions.pipelineId, row.pipelineId)) : [];
   const at = stages.findIndex((stage) => stage.id === row.stageId);
@@ -290,6 +275,12 @@ export async function workProductOfTask(db: Executor, companyId: string, taskId:
       done = { kind: "moves", to: next.name, toKey: next.key, owner: next.owner ?? null, nextStages: forward.length, written: written?.identifier ?? null, stage: stage ?? null };
     }
   }
+  // The next stages that the prompt gives in full: the run writes the task of 1 of them.
+  const inFullKeys = done.kind === "moves" && done.stage ? [done.stage.key] : done.kind === "choice" ? done.stages.map((stage) => stage.key) : [];
+  const nextStageSkills = inFullKeys.flatMap((key) => {
+    const skillId = stages.find((stage) => stage.key === key)?.skillId;
+    return skillId ? [{ stageKey: key, skillId }] : [];
+  });
   const nameOf = (stageId: string | null) => stages.find((stage) => stage.id === stageId)?.name ?? null;
   const taskStage = stages.find((stage) => stage.id === row.servedStageId);
   const [deliverable] = await db
@@ -337,6 +328,7 @@ export async function workProductOfTask(db: Executor, companyId: string, taskId:
     deliverable: deliverable ? { version: deliverable.version, note: deliverable.note, writer: actorName(deliverable.authorKind, deliverable.authorId), writtenOn: dayOf(deliverable.createdAt) } : null,
     approved: approved?.at ? { version: approved.version, on: dayOf(approved.at) } : null,
     moves: moveRows.reverse().map((move) => ({ kind: move.kind as "sent_back" | "moved", on: dayOf(move.createdAt), by: actorName(move.actorKind, move.actorId), from: stageOfMove(move.fromStageId), to: stageOfMove(move.toStageId), note: move.note ?? "" })),
+    nextStageSkills,
   };
 }
 
