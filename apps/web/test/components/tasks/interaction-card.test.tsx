@@ -457,6 +457,9 @@ describe("files on a request", () => {
     artifact({ id: fileId(n), kind: contentType.startsWith("image/") ? "image" : contentType.startsWith("video/") ? "video" : "file", title, body: null, asset: { id: fileId(n + 50), filename: title, contentType, byteSize: 2048, createdBy: null, createdAt: "2026-12-01T00:00:00.000Z", url: `/api/v1/assets/${fileId(n + 50)}/content` } });
   const routesFor = (...files: ReturnType<typeof artifact>[]): MockRoute[] => [{ path: api("/me"), body: me() }, ...files.map((file) => ({ path: api(`/companies/${ids.company}/artifacts/${file.id}`), body: file }))];
 
+  /** The picture of a captioned file: its caption is the figcaption, so the picture itself has an empty alt. */
+  const pictureOf = (caption: string) => within(screen.getByRole("article")).getByText(caption).closest("figure")!.querySelector("img")!;
+
   it("plays a sound, plays a video and shows a picture attached to a question, each with its caption", async () => {
     const sound = media(1, "audio/mpeg", "voice.mp3");
     const film = media(2, "video/mp4", "clip.mp4");
@@ -465,22 +468,45 @@ describe("files on a request", () => {
       questions({ attachments: [{ artifactId: sound.id, caption: "The voice" }, { artifactId: film.id, caption: "The clip" }, { artifactId: picture.id, caption: "The cover" }] }),
       routesFor(sound, film, picture),
     );
-    const image = await screen.findByRole("img", { name: "The cover" });
-    expect(image).toHaveAttribute("src", picture.asset!.url);
+    await screen.findByText("The cover");
+    expect(pictureOf("The cover")).toHaveAttribute("src", picture.asset!.url);
+    expect(pictureOf("The cover")).toHaveAttribute("alt", "");
     const card = screen.getByRole("article");
     await waitFor(() => expect(card.querySelector("audio")).toHaveAttribute("src", sound.asset!.url));
+    // A player carries the caption as its name.
+    expect(card.querySelector("audio")).toHaveAttribute("aria-label", "The voice");
     expect(card.querySelector("audio")).toHaveAttribute("controls");
     expect(card.querySelector("video")).toHaveAttribute("src", film.asset!.url);
+    expect(card.querySelector("video")).toHaveAttribute("aria-label", "The clip");
     expect(card.querySelector("video")).toHaveAttribute("controls");
-    for (const caption of ["The voice", "The clip", "The cover"]) expect(within(card).getAllByText(caption).length).toBeGreaterThan(0);
   });
 
   it("links a document file and shows an approve request's files", async () => {
     const pdf = media(4, "application/pdf", "brief.pdf");
     const picture = media(5, "image/png", "thumb.png");
-    open(interaction({ kind: "approve", title: "Post the cover", payload: { title: "Post the cover", attachments: [{ artifactId: pdf.id, caption: "" }, { artifactId: picture.id, caption: "The thumbnail" }] } }), routesFor(pdf, picture));
+    const plain = media(9, "image/png", "plain.png");
+    open(
+      interaction({ kind: "approve", title: "Post the cover", payload: { title: "Post the cover", attachments: [{ artifactId: pdf.id, caption: "" }, { artifactId: picture.id, caption: "The thumbnail" }, { artifactId: plain.id, caption: "" }] } }),
+      routesFor(pdf, picture, plain),
+    );
     expect(await screen.findByRole("link", { name: "brief.pdf" })).toHaveAttribute("href", pdf.asset!.url);
-    expect(await screen.findByRole("img", { name: "The thumbnail" })).toHaveAttribute("src", picture.asset!.url);
+    await screen.findByText("The thumbnail");
+    expect(pictureOf("The thumbnail")).toHaveAttribute("src", picture.asset!.url);
+    // A picture with no caption is named by its title.
+    expect(await screen.findByRole("img", { name: "plain.png" })).toHaveAttribute("src", plain.asset!.url);
+  });
+
+  it("says a file is gone only when the server has no such file, and says it could not load on any other error", async () => {
+    const gone = fileId(10);
+    const broken = fileId(11);
+    open(questions({ attachments: [{ artifactId: gone, caption: "" }, { artifactId: broken, caption: "" }] }), [
+      { path: api("/me"), body: me() },
+      { path: api(`/companies/${ids.company}/artifacts/${gone}`), status: 404, body: { error: { code: "not_found", message: "Artifact not found" } } },
+      { path: api(`/companies/${ids.company}/artifacts/${broken}`), status: 500, body: { error: { code: "internal", message: "Boom" } } },
+    ]);
+    expect(await screen.findByText("This file is no longer there.")).toBeInTheDocument();
+    expect(await screen.findByText("This file could not be loaded. Reload the page to try again.", {}, { timeout: 5000 })).toBeInTheDocument();
+    expect(screen.getAllByText("This file is no longer there.")).toHaveLength(1);
   });
 
   it("puts each choice's sound above its label, outside it, and the choice still picks", async () => {
@@ -496,6 +522,8 @@ describe("files on a request", () => {
     await waitFor(() => expect(screen.getByRole("article").querySelectorAll("audio")).toHaveLength(3));
     const players = [...screen.getByRole("article").querySelectorAll("audio")];
     expect(players.map((player) => player.getAttribute("src"))).toEqual(samples.map((sample) => sample.asset!.url));
+    // Each sample is named by its choice.
+    expect(players.map((player) => player.getAttribute("aria-label"))).toEqual(["Calm", "Bright", "Deep"]);
     const calm = screen.getByRole("radio", { name: "Calm" });
     // The player comes before the label, and no label holds it, so a play does not pick the choice.
     const label = calm.closest("label")!;

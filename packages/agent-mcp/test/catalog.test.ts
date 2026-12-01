@@ -801,6 +801,7 @@ describe("tool catalog", () => {
       calls.push({ method, path, body });
       return { id: "in1", status: "pending" };
     }) as Parameters<(typeof CATALOG)[number]["call"]>[1];
+    const file = (n: number) => `019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e${String(n).padStart(4, "0")}`;
     const approval = CATALOG.find((t) => t.name === "request_approval")!;
     const ask = CATALOG.find((t) => t.name === "ask_user_questions")!;
     for (const tool of [approval, ask]) {
@@ -809,15 +810,15 @@ describe("tool catalog", () => {
     }
     expect(ask.description).toContain("Give an option artifactId when the choice is a file");
 
-    await approval.call(z.object(approval.input).parse({ title: "Post the cover", attachments: [{ artifactId: "f1", caption: "The cover" }] }), api, env);
-    expect(calls[0]!.body).toEqual({ title: "Post the cover", rationale: "", attachments: [{ artifactId: "f1", caption: "The cover" }], taskIds: ["t1"] });
+    await approval.call(z.object(approval.input).parse({ title: "Post the cover", attachments: [{ artifactId: file(1), caption: "The cover" }] }), api, env);
+    expect(calls[0]!.body).toEqual({ title: "Post the cover", rationale: "", attachments: [{ artifactId: file(1), caption: "The cover" }], taskIds: ["t1"] });
 
     calls.length = 0;
-    const options = [{ id: "a", label: "Calm", artifactId: "s1" }, { id: "b", label: "Bright", artifactId: "s2" }];
-    await ask.call(z.object(ask.input).parse({ title: "Which voice?", questions: [{ id: "q1", prompt: "Which voice?", options }], attachments: [{ artifactId: "f2" }] }), api, env);
-    expect(calls[0]!.body).toEqual({ kind: "questions", title: "Which voice?", payload: { questions: [{ id: "q1", prompt: "Which voice?", selectionMode: "single", options }], stopsTheTask: false, attachments: [{ artifactId: "f2", caption: "" }] } });
+    const options = [{ id: "a", label: "Calm", artifactId: file(11) }, { id: "b", label: "Bright", artifactId: file(12) }];
+    await ask.call(z.object(ask.input).parse({ title: "Which voice?", questions: [{ id: "q1", prompt: "Which voice?", options }], attachments: [{ artifactId: file(2) }] }), api, env);
+    expect(calls[0]!.body).toEqual({ kind: "questions", title: "Which voice?", payload: { questions: [{ id: "q1", prompt: "Which voice?", selectionMode: "single", options }], stopsTheTask: false, attachments: [{ artifactId: file(2), caption: "" }] } });
 
-    const seven = Array.from({ length: 7 }, (_, index) => ({ artifactId: `f${index}` }));
+    const seven = Array.from({ length: 7 }, (_, index) => ({ artifactId: file(20 + index) }));
     expect(z.object(approval.input).safeParse({ title: "x", attachments: seven }).success).toBe(false);
     expect(z.object(ask.input).safeParse({ title: "x", questions: [{ id: "q1", prompt: "x", options }], attachments: seven }).success).toBe(false);
   });

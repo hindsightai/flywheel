@@ -61,42 +61,59 @@ export function identityFieldIn(fields: readonly DeliverableField[] | null, type
   return undefined;
 }
 
-/**
- * Which business function a task works for.
- *
- * Three paths, tried in order. A task names its own function in `business_function_id`. A routine's task
- * carries `routine_run_id`, and the routine names its function. A task filed by hand for a team agent finds the
- * function its team owns.
- */
-export async function functionOfTask(db: Executor, companyId: string, taskId: string): Promise<FunctionOfTask | null> {
+/** The id of the business function a task works for, by the three paths of `functionOfTask`, and nothing else. */
+export async function functionIdOfTask(db: Executor, companyId: string, taskId: string): Promise<string | null> {
   const [own] = await db
     .select({ functionId: tasks.businessFunctionId })
     .from(tasks)
     .where(and(eq(tasks.id, taskId), eq(tasks.companyId, companyId)))
     .limit(1);
-  const [viaRoutine] = own?.functionId
-    ? []
-    : await db
-        .select({ functionId: routines.businessFunctionId })
-        .from(tasks)
-        .innerJoin(routineRuns, eq(routineRuns.id, tasks.routineRunId))
-        .innerJoin(routines, eq(routines.id, routineRuns.routineId))
-        .where(and(eq(tasks.id, taskId), eq(tasks.companyId, companyId)))
-        .limit(1);
+  if (own?.functionId) return own.functionId;
+  const [viaRoutine] = await db
+    .select({ functionId: routines.businessFunctionId })
+    .from(tasks)
+    .innerJoin(routineRuns, eq(routineRuns.id, tasks.routineRunId))
+    .innerJoin(routines, eq(routines.id, routineRuns.routineId))
+    .where(and(eq(tasks.id, taskId), eq(tasks.companyId, companyId)))
+    .limit(1);
+  if (viaRoutine?.functionId) return viaRoutine.functionId;
   // Third path: a task filed by hand for a team agent. The agent sits on a team, and a team owns its functions.
   // Two functions on one team is a choice this cannot make, so it answers null and the prompt says nothing.
-  const viaTeamRows =
-    own?.functionId || viaRoutine?.functionId
-      ? []
-      : await db
-          .select({ functionId: businessFunctions.id })
-          .from(tasks)
-          .innerJoin(agents, and(eq(agents.id, tasks.assigneeId), eq(tasks.assigneeKind, "agent")))
-          .innerJoin(businessFunctions, eq(businessFunctions.teamId, agents.teamId))
-          .where(and(eq(tasks.id, taskId), eq(tasks.companyId, companyId)))
-          .limit(2);
-  const viaTeam = viaTeamRows.length === 1 ? viaTeamRows[0] : null;
-  const functionId = own?.functionId ?? viaRoutine?.functionId ?? viaTeam?.functionId ?? null;
+  const viaTeam = await db
+    .select({ functionId: businessFunctions.id })
+    .from(tasks)
+    .innerJoin(agents, and(eq(agents.id, tasks.assigneeId), eq(tasks.assigneeKind, "agent")))
+    .innerJoin(businessFunctions, eq(businessFunctions.teamId, agents.teamId))
+    .where(and(eq(tasks.id, taskId), eq(tasks.companyId, companyId)))
+    .limit(2);
+  return viaTeam.length === 1 ? viaTeam[0]!.functionId : null;
+}
+
+/**
+ * The function an agent works for: the one function its team owns. A team with no function, or with two, answers
+ * the function the agent was hired for, which may be null.
+ */
+export async function functionIdOfAgent(db: Executor, companyId: string, agentId: string): Promise<string | null> {
+  const viaTeam = await db
+    .select({ functionId: businessFunctions.id })
+    .from(agents)
+    .innerJoin(businessFunctions, eq(businessFunctions.teamId, agents.teamId))
+    .where(and(eq(agents.id, agentId), eq(agents.companyId, companyId)))
+    .limit(2);
+  if (viaTeam.length === 1) return viaTeam[0]!.functionId;
+  const [own] = await db.select({ functionId: agents.businessFunctionId }).from(agents).where(and(eq(agents.id, agentId), eq(agents.companyId, companyId))).limit(1);
+  return own?.functionId ?? null;
+}
+
+/**
+ * Which business function a task works for, with what an agent reads of it.
+ *
+ * Three paths, tried in order, in `functionIdOfTask`. A task names its own function in `business_function_id`. A
+ * routine's task carries `routine_run_id`, and the routine names its function. A task filed by hand for a team agent
+ * finds the function its team owns.
+ */
+export async function functionOfTask(db: Executor, companyId: string, taskId: string): Promise<FunctionOfTask | null> {
+  const functionId = await functionIdOfTask(db, companyId, taskId);
   if (!functionId) return null;
   const [fn] = await db
     .select({ name: businessFunctions.name, pipelineId: businessFunctions.pipelineId, solutionKey: businessFunctions.solutionKey })

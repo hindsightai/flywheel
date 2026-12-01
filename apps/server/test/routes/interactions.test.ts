@@ -1,4 +1,5 @@
-import { artifacts, newId, taskInteractions } from "@hindsight-os/db";
+import { eq } from "drizzle-orm";
+import { agents, artifacts, newId, taskInteractions } from "@hindsight-os/db";
 import { ASK_AT_MOST_TWO, ASK_WITH_OPTIONS, QuestionsPayload } from "@hindsight-os/shared";
 import { asAgent, boundAgent, createBusinessFunctionWithNoGuardrails, createCompany, createTask, createTeam, finishRun, hireAgent, startRun, wakesFor } from "../support/fixtures";
 import { createTestContext, type TestContext } from "../support/harness";
@@ -278,9 +279,9 @@ describe("the approve request", () => {
 /** Task 2.1: an agent shows the boss files on a request, and on each choice of a question. */
 describe("files on a request", () => {
   /** A text artifact handed over on a task: the cheapest artifact, and its function is its task's. */
-  const fileOn = async (companyId: string, taskId: string, title: string) => {
+  const fileOn = async (companyId: string, taskId: string | null, title: string, producedByAgentId: string | null = null) => {
     const id = newId();
-    await ctx.db.insert(artifacts).values({ id, companyId, kind: "text", title, body: title, taskId });
+    await ctx.db.insert(artifacts).values({ id, companyId, kind: "text", title, body: title, taskId, producedByAgentId });
     return id;
   };
 
@@ -290,12 +291,13 @@ describe("files on a request", () => {
     const two = (await createTeam(ctx, company.id, { name: "Two", slug: "two" })) as { id: string };
     const fn = await createBusinessFunctionWithNoGuardrails(ctx, company.id, { teamId: one.id, name: "Voices", slug: "voices" });
     const otherFn = await createBusinessFunctionWithNoGuardrails(ctx, company.id, { teamId: two.id, name: "Pictures", slug: "pictures" });
+    const teamOfOne = one.id;
     const agent = (await hireAgent(ctx, company.id, { role: "engineer", name: "Writer" })) as { id: string; apiKey: { token: string } };
     const task = (await createTask(ctx, company.id, { title: "Pick a voice", assignee: { kind: "agent", id: agent.id }, businessFunctionId: fn.id })) as { id: string };
     const elsewhere = (await createTask(ctx, company.id, { title: "Pick a picture", businessFunctionId: otherFn.id })) as { id: string };
     await ctx.runtime.tick();
     await ctx.runtime.drain();
-    return { companyId: company.id, agent, task, elsewhere };
+    return { companyId: company.id, agent, task, elsewhere, teamOfOne };
   }
   const question = (options: { id: string; label: string; artifactId?: string }[], attachments: unknown[] = []) => ({
     kind: "questions",
@@ -341,6 +343,36 @@ describe("files on a request", () => {
     const asked = await ctx.request("POST", `/api/v1/agents/me/tasks/${task.id}/interactions`, question([{ id: "a", label: "Mine", artifactId: mine }, { id: "b", label: "Plain" }], [{ artifactId: other }]), asAgent(agent.apiKey.token));
     expect(asked.status).toBe(400);
     expect((await asked.json()).error.message).toBe(`The file ${other} belongs to another business function than this task. Give a file that was handed over in this task's function.`);
+  });
+
+  it("finds the function of a file with no task through the team of the agent that made it", async () => {
+    const { companyId, agent, task, teamOfOne } = await twoFunctions();
+    const teammate = (await hireAgent(ctx, companyId, { role: "designer", name: "Teammate" })) as { id: string };
+    const outsider = (await hireAgent(ctx, companyId, { role: "designer", name: "Outsider" })) as { id: string };
+    await ctx.db.update(agents).set({ teamId: teamOfOne }).where(eq(agents.id, teammate.id));
+    const ours = await fileOn(companyId, null, "Ours", teammate.id);
+    const loose = await fileOn(companyId, null, "Loose", outsider.id);
+    const ask = (artifactId: string) => ctx.request("POST", `/api/v1/agents/me/tasks/${task.id}/interactions`, question([{ id: "a", label: "A", artifactId }, { id: "b", label: "B" }]), asAgent(agent.apiKey.token));
+    const fine = await ask(ours);
+    expect(fine.status, await fine.clone().text()).toBe(201);
+    const refused = await ask(loose);
+    expect(refused.status).toBe(400);
+    expect((await refused.json()).error.message).toContain(loose);
+  });
+
+  it("on a task under no function, takes a file of the same task or of the asking agent, and refuses any other", async () => {
+    const { companyId, agent } = await twoFunctions();
+    const bare = (await createTask(ctx, companyId, { title: "Pick a sound", assignee: { kind: "agent", id: agent.id } })) as { id: string };
+    const otherBare = (await createTask(ctx, companyId, { title: "Another task" })) as { id: string };
+    const sameTask = await fileOn(companyId, bare.id, "Same task");
+    const mine = await fileOn(companyId, otherBare.id, "Mine", agent.id);
+    const stranger = await fileOn(companyId, otherBare.id, "Someone else's");
+    const ask = (artifactId: string) => ctx.request("POST", `/api/v1/agents/me/tasks/${bare.id}/interactions`, question([{ id: "a", label: "A", artifactId }, { id: "b", label: "B" }]), asAgent(agent.apiKey.token));
+    expect((await ask(sameTask)).status).toBe(201);
+    expect((await ask(mine)).status).toBe(201);
+    const refused = await ask(stranger);
+    expect(refused.status).toBe(400);
+    expect((await refused.json()).error.message).toContain(stranger);
   });
 
   it("refuses a question that is not required, and more than 6 files", async () => {

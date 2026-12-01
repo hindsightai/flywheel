@@ -22,9 +22,11 @@ function size(bytes: number): string {
  * An `<audio>`, `<video>` or `<img>` element only decodes media; it runs nothing, not even the script of an SVG, so
  * it does not open the hole the download headers close. Every other file stays a download.
  */
-export function AttachmentPlayer({ asset, alt }: { asset: Pick<TaskAttachment["asset"], "contentType" | "url" | "filename">; alt?: string | undefined }) {
-  if (asset.contentType.startsWith("audio/")) return <audio controls preload="metadata" src={asset.url} className="h-8 w-full max-w-[360px]" />;
-  if (asset.contentType.startsWith("video/")) return <video controls preload="metadata" src={asset.url} className="w-full max-w-[480px] rounded-[8px]" />;
+export function AttachmentPlayer({ asset, alt, label }: { asset: Pick<TaskAttachment["asset"], "contentType" | "url" | "filename">; alt?: string | undefined; label?: string | undefined }) {
+  // A player has no text of its own. Its name is the caption or the choice it plays, else the file's name.
+  const name = label || asset.filename || undefined;
+  if (asset.contentType.startsWith("audio/")) return <audio controls preload="metadata" src={asset.url} aria-label={name} className="h-8 w-full max-w-[360px]" />;
+  if (asset.contentType.startsWith("video/")) return <video controls preload="metadata" src={asset.url} aria-label={name} className="w-full max-w-[480px] rounded-[8px]" />;
   if (asset.contentType.startsWith("image/")) return <img src={asset.url} alt={alt ?? asset.filename ?? ""} className="max-h-[320px] w-auto max-w-full rounded-[8px] border border-border object-contain" />;
   return null;
 }

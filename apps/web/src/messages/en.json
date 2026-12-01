@@ -1118,6 +1118,7 @@
     "otherAnswer": "Your answer",
     "otherPlaceholder": "Type your answer",
     "fileGone": "This file is no longer there.",
+    "fileUnreadable": "This file could not be loaded. Reload the page to try again.",
     "unnamedFile": "Unnamed file",
     "reason": "Why?",
     "reasonFor": "{item}: Why?",

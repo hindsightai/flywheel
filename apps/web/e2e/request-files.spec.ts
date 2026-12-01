@@ -88,11 +88,23 @@ test("a question shows a sample above each choice and a picture, each loads in t
       }
     });
 
-    await test.step("the picture draws", async () => {
-      const image = card.getByRole("img", { name: "The cover the voice goes with" });
+    await test.step("playing a sample plays it and picks no choice", async () => {
+      const first = card.locator("audio").first();
+      await expect(first).toHaveAttribute("aria-label", "Calm");
+      // The play button sits at the left end of the player's controls.
+      await first.click({ position: { x: 16, y: 16 } });
+      await expect.poll(() => first.evaluate((element: HTMLAudioElement) => !element.paused || element.currentTime > 0)).toBe(true);
+      await expect(card.locator('[role="radio"][aria-checked="true"]')).toHaveCount(0);
+    });
+
+    await test.step("the picture draws under its caption", async () => {
+      const figure = card.locator("figure").filter({ hasText: "The cover the voice goes with" });
+      const image = figure.locator("img");
       await expect(image).toHaveAttribute("src", cover.url);
+      // The caption names the picture, so the picture is not read out twice.
+      await expect(image).toHaveAttribute("alt", "");
       await expect.poll(() => image.evaluate((element: HTMLImageElement) => element.naturalWidth)).toBe(24);
-      await expect(card.getByText("The cover the voice goes with", { exact: true })).toBeVisible();
+      await expect(figure.getByText("The cover the voice goes with", { exact: true })).toBeVisible();
     });
 
     await test.step("the boss picks a choice and the answer lands", async () => {
@@ -103,6 +115,17 @@ test("a question shows a sample above each choice and a picture, each loads in t
       expect((await answered).ok()).toBe(true);
       const items = (await json<{ items: Array<{ id: string; status: string; result: { answers: Array<{ optionIds: string[] }> } | null }> }>(request.get(at(`/tasks/${taskId}/interactions`)))).items;
       expect(items.find((item) => item.id === interactionId)).toMatchObject({ status: "answered", result: { answers: [{ optionIds: ["bright"] }] } });
+    });
+
+    await test.step("a request to approve shows its picture", async () => {
+      const approval = await request.post(`${apiUrl}/api/v1/agents/me/approvals`, { headers, data: { title: "Use this cover", taskIds: [taskId], attachments: [{ artifactId: cover.id, caption: "The cover for the post" }] } });
+      expect(approval.status(), await approval.text()).toBe(201);
+      await page.goto(`/c/${company.slug}/tasks/${task.identifier}`);
+      const asking = page.getByRole("article", { name: "Use this cover" });
+      const image = asking.locator("figure").filter({ hasText: "The cover for the post" }).locator("img");
+      await expect(image).toHaveAttribute("src", cover.url);
+      await expect.poll(() => image.evaluate((element: HTMLImageElement) => element.naturalWidth)).toBe(24);
+      await expect(asking.getByRole("button", { name: "Approve" })).toBeVisible();
     });
   } finally {
     if (companyId && producer) await endEveryRun(request, apiUrl, companyId, [producer.id]);

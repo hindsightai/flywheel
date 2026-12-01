@@ -310,11 +310,11 @@ function StoppedAskingLine({ companyId, rule, act, onRestored }: { companyId: st
  * Task 2.1: a choice that is a file, such as one sample of a voice. The player or the picture sits above the label and
  * outside it, so playing the sample does not pick the choice.
  */
-function OptionFile({ companyId, artifactId, children }: { companyId: string; artifactId: string | undefined; children: React.ReactNode }) {
+function OptionFile({ companyId, artifactId, label, children }: { companyId: string; artifactId: string | undefined; label: string; children: React.ReactNode }) {
   if (!artifactId) return <>{children}</>;
   return (
     <div className="flex flex-col gap-1.5 rounded-md border border-border/60 p-2.5">
-      <RequestFile companyId={companyId} artifactId={artifactId} />
+      <RequestFile companyId={companyId} artifactId={artifactId} optionLabel={label} />
       {children}
     </div>
   );
@@ -375,7 +375,7 @@ function QuestionsForm({ interaction, companyId }: { interaction: TaskInteractio
                 }}
               >
                 {[...question.options, ...(question.allowOther ? [{ id: OTHER, label: t("other") }] : [])].map((option) => (
-                  <OptionFile key={option.id} companyId={companyId} artifactId={"artifactId" in option ? option.artifactId : undefined}>
+                  <OptionFile key={option.id} companyId={companyId} artifactId={"artifactId" in option ? option.artifactId : undefined} label={option.label}>
                     <label htmlFor={`${question.id}-${option.id}`} className="flex cursor-pointer items-center gap-2 text-[13px] text-foreground">
                       <RadioGroupItem id={`${question.id}-${option.id}`} value={option.id} aria-labelledby={`${question.id}-${option.id}-label`} />
                       <span id={`${question.id}-${option.id}-label`}>{option.label}</span>
@@ -386,7 +386,7 @@ function QuestionsForm({ interaction, companyId }: { interaction: TaskInteractio
             ) : (
               <>
                 {question.options.map((option) => (
-                  <OptionFile key={option.id} companyId={companyId} artifactId={option.artifactId}>
+                  <OptionFile key={option.id} companyId={companyId} artifactId={option.artifactId} label={option.label}>
                     <label htmlFor={`${question.id}-${option.id}`} className="flex cursor-pointer items-center gap-2 text-[13px] text-foreground">
                       <Checkbox
                         id={`${question.id}-${option.id}`}
