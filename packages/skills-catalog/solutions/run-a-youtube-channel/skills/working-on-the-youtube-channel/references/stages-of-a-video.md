@@ -11,7 +11,7 @@ So one rule holds every hand-on inside a stage: **create the next task before yo
 The Producer starts each video. It picks the topic from the top of the Researcher's ranked list and from the plan, and decides the angle and what the viewer must get in the first seconds.
 
 1. Create the work product with `create_work_product`. Give a title that names the subject, the `topic`, and the other required fields with the values the plan sets: the planned length in `duration-seconds` and the format's `resolution`. Give the planned `hook` when the plan compares hooks. The Editor corrects them at the script and the build. In `task`, write the task of the fact sheet stage for the Researcher.
-2. Write the brief as the first version of the deliverable with `write_deliverable`, with the note "Brief". The brief holds the topic and the angle, the format and the length band, what the viewer must get in the first seconds, the test value when a test runs, and the look and the voice when you want them, or "the Editor's choice". Leave the craft to the Editor.
+2. Write the brief as the first version of the deliverable with `write_deliverable`, with the note "Brief". The brief holds the topic and the angle, the format and the length band, what the viewer must get in the first seconds, the test value when a test runs, and the look and the voice when you want them, or "the Editor's choice". Leave how it is written and built to the Editor.
 3. The Researcher gets the task that you wrote.
 
 ## Fact sheet

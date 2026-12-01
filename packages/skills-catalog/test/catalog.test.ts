@@ -80,7 +80,7 @@ describe("the shipped skills", () => {
    */
   it("teach the Editor that only the final MP4 goes over with deliverable: true", () => {
     const playbook = solutionSkills("run-a-youtube-channel").find((skill) => skill.slug === "working-on-the-youtube-channel")!;
-    expect(String(playbook.frontmatter.version)).toBe("28");
+    expect(String(playbook.frontmatter.version)).toBe("29");
     // Plan 2026-12-01, task 1.1: the method of the Build and Upload stages moved from the role files to the skills of those stages.
     const editor = solutionSkills("run-a-youtube-channel").find((skill) => skill.slug === "designing-and-animating-a-video")!.files.find((file) => file.path === "building-the-video.md")!.body;
     expect(editor).toContain("Hand over the final MP4 with `hand_over`, its path in the shared directory and `deliverable: true`.");
@@ -1040,12 +1040,43 @@ describe("the catalog lines the boss's rules replaced", () => {
 
   it("set no fixed cap on the narration pace, and let the story set the length", () => {
     const script = solutionSkills("run-a-youtube-channel").find((skill) => skill.slug === "writing-and-reviewing-a-video-script")!;
-    expect(String(script.frontmatter.version)).toBe("8");
     const body = script.files[0]!.body;
     expect(body).not.toContain("2.6 is the cap");
     expect(body).not.toContain("Count the words from the planned length");
     expect(body).toContain("The story sets the length.");
     expect(body).toContain("Never swap plain words for jargon to fit a length.");
+  });
+
+  /**
+   * Plan 2026-12-01, task 1.2: the boss sent back about ten scripts. The skill told the Editor that "You'd think X. But Y."
+   * was the strongest shape and listed a twist ending, and the boss's notes were about a twist that never came and an
+   * ending that read as slop. The skill now leaves the shape, the opening and the ending to the channel.
+   */
+  it("leave the shape, the opening and the ending of a script to the channel, and keep the shapes in a reference file", () => {
+    const script = solutionSkills("run-a-youtube-channel").find((skill) => skill.slug === "writing-and-reviewing-a-video-script")!;
+    expect(String(script.frontmatter.version)).toBe("9");
+    const body = script.files[0]!.body;
+    const section = body.slice(body.indexOf("## How this channel does it"), body.indexOf("## The Script stage"));
+    const headings = ["### The shape", "### The opening", "### The ending", "### The words the channel uses and never uses", "### The length"];
+    expect(section.match(/^### .*$/gm)).toEqual(headings);
+    // Each heading is empty: the team writes it for its channel.
+    for (const [index, heading] of headings.entries()) {
+      const after = section.slice(section.indexOf(heading) + heading.length, index + 1 < headings.length ? section.indexOf(headings[index + 1]!) : undefined);
+      expect(after.trim(), heading).toBe("");
+    }
+    expect(section).toContain("The team writes this section for its channel during setup, from what it learned with the boss.");
+    expect(section).toContain("Until this section is written, ask the lead. Do not pick a shape yourself.");
+    expect(section).toContain("When this section and `references/shapes-of-a-video.md` disagree, this section wins.");
+    const shapes = script.files.find((file) => file.path === "references/shapes-of-a-video.md")!;
+    expect(shapes).toBeDefined();
+    for (const [where, text] of [["SKILL.md", body], [shapes.path, shapes.body]] as const) {
+      for (const line of text.split("\n")) {
+        expect(line, `${where}: ${line.slice(0, 80)}`).not.toMatch(/strongest|choose one/i);
+        expect(line, `${where}: ${line.slice(0, 80)}`).not.toMatch(/\bdefault\b.*\b(shape|hook|opening|turn|ending)s?\b|\b(shape|hook|opening|turn|ending)s?\b.*\bdefault\b/i);
+      }
+    }
+    expect(body).not.toContain("You'd think X. But Y.");
+    expect(shapes.body).toContain("How this channel does it");
   });
 
   it("tell a comparison to put our product first and to compare a figure only on the same metric", () => {

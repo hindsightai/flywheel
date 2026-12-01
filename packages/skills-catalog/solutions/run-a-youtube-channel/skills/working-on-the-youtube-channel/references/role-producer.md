@@ -49,7 +49,7 @@ The local voice reads at no cost, and it is the default. Gemini reads when `GEMI
 
 Read `targets` (the status, the cadence, the cap). Start the number of new videos it allows, and none while the status is not "running". Stop starting new videos while finished ones wait.
 
-For each video, follow `stages-of-a-video.md`, Starting a video. Pick the topic from the top of the Researcher's `ranked-topics` list and from the plan. Give the video to the Editor whose turn it is. Write the brief in the deliverable: the topic and the angle, the format and the length band, what the viewer must get in the first seconds, the test value when a test runs, and the look, the voice and the music mood when you want them, or "the Editor's choice". Leave the craft to the Editor.
+For each video, follow `stages-of-a-video.md`, Starting a video. Pick the topic from the top of the Researcher's `ranked-topics` list and from the plan. Give the video to the Editor whose turn it is. Write the brief in the deliverable: the topic and the angle, the format and the length band, what the viewer must get in the first seconds, the test value when a test runs, and the look, the voice and the music mood when you want them, or "the Editor's choice". Leave how it is written and built to the Editor.
 
 ## The schedule
 
