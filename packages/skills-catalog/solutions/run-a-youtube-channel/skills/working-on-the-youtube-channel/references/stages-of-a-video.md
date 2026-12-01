@@ -26,7 +26,7 @@ The Editor owns it.
 
 1. The Editor writes the script (`writing-and-reviewing-a-video-script`) and the packaging (`packaging.md`). It writes both into the deliverable as a new version. It sets `hook`, `story-format` and the planned `duration-seconds`.
 2. Before it marks its task done, it creates the Producer's review task on the work product: "Review the script".
-3. The Producer reviews the script before anybody builds, because a problem found after the build costs a full render. It checks the story and its hook against the brief, every claim in the narration and the packaging against the fact sheet (a claim without a source there is a defect), the style rules, the packaging, and for a long video the flow of the whole video.
+3. The Producer reviews the script before anybody builds, because a problem found after the build costs a full render. It checks the story and its hook against the brief, every claim in the narration and the packaging against the fact sheet (a claim without a source there is a defect), the section "How this channel does it" of the script skill, the packaging, and for a long video the flow of the whole video.
 4. To approve, the Producer marks its review task done. The script stage then moves the work product to the build stage.
 5. To ask for changes, the Producer creates a task for the Editor on the work product with the list of changes, then marks its own task done. The Editor fixes the script, writes a new version, creates a new review task for the Producer, and marks its task done.
 

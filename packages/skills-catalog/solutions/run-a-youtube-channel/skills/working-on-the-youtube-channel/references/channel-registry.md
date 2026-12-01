@@ -8,7 +8,6 @@ One channel, one entry. The registry is the `targets` document of the team. The 
 - The subject: what the channel is about, and who it is for.
 - The format: the lengths it publishes at, and whether long videos are part of it.
 - The voice: the narration engine, the voice and the style of the narration, and where `channel.json` keeps them.
-- The look rules: where the identity and the style rules live.
 - The sound: the music's moods and instruments, the effects, and where they live.
 - The cadence: how many videos a day or a week.
 - The slot times, and the timezone they are in.

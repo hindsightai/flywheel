@@ -80,7 +80,7 @@ describe("the shipped skills", () => {
    */
   it("teach the Editor that only the final MP4 goes over with deliverable: true", () => {
     const playbook = solutionSkills("run-a-youtube-channel").find((skill) => skill.slug === "working-on-the-youtube-channel")!;
-    expect(String(playbook.frontmatter.version)).toBe("31");
+    expect(String(playbook.frontmatter.version)).toBe("32");
     // Plan 2026-12-01, task 1.1: the method of the Build and Upload stages moved from the role files to the skills of those stages.
     const editor = solutionSkills("run-a-youtube-channel").find((skill) => skill.slug === "designing-and-animating-a-video")!.files.find((file) => file.path === "building-the-video.md")!.body;
     expect(editor).toContain("Hand over the final MP4 with `hand_over`, its path in the shared directory and `deliverable: true`.");
@@ -844,7 +844,6 @@ describe("a solution's own skills", () => {
       "references/role-reviewer.md",
       "references/stages-of-a-video.md",
       "references/starting-a-channel.md",
-      "references/style-rules.md",
     ]);
   });
 
@@ -888,7 +887,8 @@ describe("a solution's own skills", () => {
   it("send the Producer to its first task until the plan is accepted", () => {
     const playbook = solutionSkills("run-a-youtube-channel").find((skill) => skill.slug === "working-on-the-youtube-channel")!;
     const fileOf = (path: string) => playbook.files.find((file) => file.path === path)!.body;
-    expect(fileOf("SKILL.md")).toContain('The Producer follows its first task, "Write the plan", until the boss accepts the plan, and opens its file after that.');
+    // Plan 2026-12-01, task 1.4: the discovery with the boss comes before the plan.
+    expect(fileOf("SKILL.md")).toContain('Until the boss accepts the plan, the Producer follows its charter: first the discovery with the boss, then its task "Write the plan". It opens its file after that.');
     expect(fileOf("references/role-producer.md")).toContain("Set no promise, create no routine and start no video before the boss accepts the plan.");
     expect(fileOf("references/starting-a-channel.md")).toContain("The Producer starts the channel after the boss accepts the plan.");
     expect(fileOf("references/starting-a-channel.md")).not.toContain("in the first run");
@@ -1038,6 +1038,25 @@ describe("the catalog lines the boss's rules replaced", () => {
     for (const file of everyFile()) expect(file.body, file.where).not.toMatch(/where (a|the|another) (competitor|other option|option) is stronger/);
   });
 
+  /**
+   * Plan 2026-12-01, task 1.4: the style rules document held every decision of the channel, and every role read all of
+   * it. Each decision now lives in the section "How this channel does it" of the skill of its stage, and the study
+   * behind it in the `channel-study` document. "House style rules" in the script skill means the writing rules of the
+   * organization, so it stays.
+   */
+  it("send no decision of the channel to the style rules", () => {
+    for (const skill of solutionSkills("run-a-youtube-channel")) {
+      for (const file of skill.files) {
+        const text = file.body.replaceAll("house style rules", "");
+        expect(text, `${skill.slug}/${file.path}`).not.toMatch(/style[- ]rules/i);
+      }
+    }
+    const playbook = solutionSkills("run-a-youtube-channel").find((skill) => skill.slug === "working-on-the-youtube-channel")!;
+    expect(playbook.files[0]!.body).toContain("The `channel-study` document holds the reason behind each line");
+    const editor = playbook.files.find((file) => file.path === "references/role-editor.md")!.body;
+    expect(editor).toContain("Write it from the section \"How this channel does it\" of `designing-and-animating-a-video`");
+  });
+
   it("set no fixed cap on the narration pace, and let the story set the length", () => {
     const script = solutionSkills("run-a-youtube-channel").find((skill) => skill.slug === "writing-and-reviewing-a-video-script")!;
     const body = script.files[0]!.body;
@@ -1054,7 +1073,7 @@ describe("the catalog lines the boss's rules replaced", () => {
    */
   it("leave the shape, the opening and the ending of a script to the channel, and keep the shapes in a reference file", () => {
     const script = solutionSkills("run-a-youtube-channel").find((skill) => skill.slug === "writing-and-reviewing-a-video-script")!;
-    expect(String(script.frontmatter.version)).toBe("10");
+    expect(String(script.frontmatter.version)).toBe("11");
     const body = script.files[0]!.body;
     const section = body.slice(body.indexOf("## How this channel does it"), body.indexOf("## The Script stage"));
     const headings = ["### The shape", "### The opening", "### The ending", "### The words the channel uses and never uses", "### The length"];
@@ -1087,7 +1106,7 @@ describe("the catalog lines the boss's rules replaced", () => {
   /** Plan 2026-12-01, task 1.3: the other three stage skills get the same section, empty until the team writes it. */
   it.each([
     ["researching-a-video-topic", "3", "## Write the fact sheet", ["### How deep the research goes", "### The sources the channel trusts", "### How many claims a video carries"], "Do not pick how deep to go yourself."],
-    ["designing-and-animating-a-video", "12", "## The Build stage", ["### The look", "### The voice", "### The pace", "### The captions", "### The sound"], "Do not pick a look yourself."],
+    ["designing-and-animating-a-video", "13", "## The Build stage", ["### The look", "### The voice", "### The pace", "### The captions", "### The sound"], "Do not pick a look yourself."],
     ["uploading-a-video", "3", "## Upload as Private", ["### The title", "### The description", "### The thumbnail", "### When it goes public"], "Do not pick a time to go public yourself."],
   ] as const)("%s: leave the choices of the stage to the channel, in an empty section the team writes", (slug, version, next, headings, ask) => {
     const skill = solutionSkills("run-a-youtube-channel").find((candidate) => candidate.slug === slug)!;

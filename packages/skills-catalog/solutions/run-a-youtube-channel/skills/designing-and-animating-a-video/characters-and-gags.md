@@ -59,8 +59,9 @@ A channel mascot stands in for the viewer. It triggers the breakdown (it
 holds the tool that opens the inside view), reacts with the viewer's
 feeling (curious, shocked, smug), holds signs and counters, and takes the
 hit when things go wrong (splashed, bonked, its hat blown off). Keep it on
-screen in under half the shots so the subject stays the star. The rig and
-its rules live in the channel's style rules; never redraw a mascot per video.
+screen in under half the shots so the subject stays the star. The mascot's
+rules live in "How this channel does it" in `SKILL.md`, under the look.
+Never redraw a mascot per video.
 The engine loads no mascot: a channel's own rig goes in each project's
 `scenes/` folder. `$VIDEO_ENGINE/examples/mascots/` shows how a rig is built.
 It belongs to an example channel, so never use it as this channel's mascot.

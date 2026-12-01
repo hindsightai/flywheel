@@ -8,11 +8,11 @@ Never ask the boss how to make, render or narrate a video. The answer is in the 
 
 ## Before the first video: the channel file
 
-Write `videos/channel.json` in the organization's shared directory once, before the first build. Write it from the style rules the Producer decided (`style-rules.md`, `channel-file.md`).
+Write `videos/channel.json` in the organization's shared directory once, before the first build. Write it from the section "How this channel does it" of `designing-and-animating-a-video` (`channel-file.md`). Your run of a Build task holds that skill. Outside one, read it with `get_skill` and its slug.
 
 - `name` and `handle` from the registry.
-- `narration.local.voice`: run `hos-say --list-voices`, and pick the voice that best fits the narrator the style rules describe. Say in your comment why you picked it. Nobody on the team can listen, so the voice is a choice the team tests (`narrator-voice`).
-- `music.moods` and `music.feel`, from the style rules, using the moods in `MOODS` in `$VIDEO_ENGINE/engine/sounds.py`.
+- `narration.local.voice`: run `hos-say --list-voices`, and pick the voice that best fits The voice in that section. Say in your comment why you picked it. Nobody on the team can listen, so the voice is a choice the team tests (`narrator-voice`).
+- `music.moods` and `music.feel`, from The sound in that section, using the moods in `MOODS` in `$VIDEO_ENGINE/engine/sounds.py`.
 
 Then build `$VIDEO_ENGINE/examples/hello` once as a check of the machine. Copy it with `cp -RL` into `videos/`, build it with `--no-voice`, and then narrated. Read the build's output. Delete the copy when it passes.
 
@@ -28,7 +28,7 @@ When a build is done, delete its frame dumps (`build/footage/` and other dumps),
 
 ## Revisions
 
-The Producer's and the Reviewer's changes come back to you as tasks on the same work product. Fix each item, and answer each in your done comment. A change the boss asked for comes back the same way: fix everything the boss calls broken. Apply the notes of the boss on taste unless one conflicts with the brief or the style rules, and say which you did not apply and why. Hand over the new final MP4 with `deliverable: true`, then write the new version. When the boss asked for a change to the words only and the file stays, write the version with `write_deliverable` and `sameFile: true`. Without a new file or that flag, the server refuses the next request for review. Hand over a draft for a review round without the flag. Before you mark the fix done, create the next review task (`stages-of-a-video.md`). With the final, also create the Producer's sign-off task, blocked by the Reviewer's review task.
+The Producer's and the Reviewer's changes come back to you as tasks on the same work product. Fix each item, and answer each in your done comment. A change the boss asked for comes back the same way: fix everything the boss calls broken. Apply the notes of the boss on taste unless one conflicts with the brief or with "How this channel does it" of the stage, and say which you did not apply and why. Hand over the new final MP4 with `deliverable: true`, then write the new version. When the boss asked for a change to the words only and the file stays, write the version with `write_deliverable` and `sameFile: true`. Without a new file or that flag, the server refuses the next request for review. Hand over a draft for a review round without the flag. Before you mark the fix done, create the next review task (`stages-of-a-video.md`). With the final, also create the Producer's sign-off task, blocked by the Reviewer's review task.
 
 A video you started stays yours to the end.
 

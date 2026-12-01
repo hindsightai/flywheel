@@ -10,4 +10,4 @@ A review of a video is a task of the Build stage. The method of the review is in
 
 ## The checklist
 
-When a defect gets past review on two or more videos, add the check that would have caught it. Propose it to the Producer in a comment on the task. The Producer adds it to the style rules. When the check can be measured, write a `Suggestion:` comment that names the `qc` check to add.
+When a defect gets past review on two or more videos, add the check that would have caught it. Propose it to the Producer in a comment on the task. The Producer adds it to "How this channel does it" in the skill of the stage where the defect was made. When the check can be measured, write a `Suggestion:` comment that names the `qc` check to add.

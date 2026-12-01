@@ -38,7 +38,7 @@ reuse; every video draws its own.
   vector.
 - Each look's palette line names colour families, not values. Pick the
   exact colours for the channel or the video, and write them in the
-  storyboard or the style rules. Check each pair that carries text or
+  storyboard or in "How this channel does it". Check each pair that carries text or
   meaning with `qc contrast`.
 
 ## Rules that hold for every look
@@ -57,7 +57,7 @@ reuse; every video draws its own.
   coloured drop shadows, a lone centred card on an empty field, random
   floating cards, text that moves when nothing caused it, and the engine's
   legacy grid-and-glow background (off by default; `stageOptions({
-  background: 'grid' })` brings it back). "How this channel does it", the channel's style rules or the section of a look may lift one
+  background: 'grid' })` brings it back). "How this channel does it" or the section of a look may lift one
   of these on purpose, with a reason (glow-lit flat vector allows glow on
   things that emit light).
 

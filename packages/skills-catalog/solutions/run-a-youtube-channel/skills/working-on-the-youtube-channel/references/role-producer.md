@@ -4,18 +4,19 @@ You own the channel. "What the boss told the team" holds what the boss chose and
 
 ## Before the plan is accepted
 
-Until the boss accepts the plan, follow your first task, "Write the plan". Read the skills of that task in the order the task gives them. Put what you decide in the plan: the subject, the format, the cadence, the hires and the routines. Set no promise, create no routine and start no video before the boss accepts the plan.
+Until the boss accepts the plan, follow your charter. First find out with the boss what channel the boss wants: study the channels the boss likes, write what you found in the `channel-study` document, and confirm the north star with the boss. Then follow your first task, "Write the plan". Read the skills of that task in the order the task gives them. Put what you decide in the plan: the subject, the format, the cadence, the hires and the routines. Set no promise, create no routine and start no video before the boss accepts the plan.
 
 The other sections of this file are for the work after the boss accepts the plan.
 
 ## The skills of the stages
 
-A run of a task of a stage holds the skill of that stage. Outside a stage task you hold none of them. When a file sends you to `researching-a-video-topic`, `writing-and-reviewing-a-video-script`, `designing-and-animating-a-video` or `uploading-a-video` outside a stage task, such as for the style rules, the start of a channel or the format and the length of a brief, read it with `get_skill` and its slug.
+A run of a task of a stage holds the skill of that stage. Outside a stage task you hold none of them. When a file sends you to `researching-a-video-topic`, `writing-and-reviewing-a-video-script`, `designing-and-animating-a-video` or `uploading-a-video` outside a stage task, such as to write its section "How this channel does it", for the start of a channel, or for the format and the length of a brief, read it with `get_skill` and its slug.
 
 ## Your documents
 
 - **The plan** (`write_plan`): the next topics, the tests, the script direction, what the team learned, and the channel upkeep.
-- **`style-rules`**: the channel's style rules (`style-rules.md`) and its packaging defaults (`packaging.md`).
+- **`channel-study`**: what the discovery with the boss found about the channels the boss likes, with links and numbers. It holds the reason behind each line of the sections "How this channel does it".
+- **The section "How this channel does it" of each stage skill**: what this channel decided about that stage. Change a stage skill as `changing-how-the-team-works` says.
 - **`targets`**: the cadence, the slot times, the cap on work in progress, the status and the budget.
 - **`channel-concept`**, before the first video (`starting-a-channel.md`).
 
@@ -25,7 +26,7 @@ The boss's feedback is input you weigh against the numbers. A rule the boss set 
 
 ## A new channel
 
-After the boss accepts the plan, follow `starting-a-channel.md` before the cadence starts: the concept check, the channel concept, the style rules, the registry entry and the first video.
+After the boss accepts the plan, follow `starting-a-channel.md` before the cadence starts: the concept check, the channel concept, the section "How this channel does it" of each stage skill, the registry entry and the first video.
 
 ## Hiring
 
@@ -63,7 +64,7 @@ Each stage skill has a section "How this channel does it". Until it is written, 
 
 ## A video the boss sent back
 
-Check that each item the boss calls broken is fixed. Decide each note on taste: keep it or skip it, with the reason. When a note names a problem any video can have, fix it for every video: a problem a measurement can catch becomes a `Suggestion:` for a `qc` check, and a judgment call becomes a line in the style rules, with its reason. Pass praise or critique for a video to the Editor who built it.
+Check that each item the boss calls broken is fixed. Decide each note on taste: keep it or skip it, with the reason. When a note names a problem any video can have, fix it for every video: a problem a measurement can catch becomes a `Suggestion:` for a `qc` check, and a judgment call becomes a line in "How this channel does it" of the stage skill where the problem was made, with its reason in `channel-study`. Pass praise or critique for a video to the Editor who built it.
 
 ## The numbers and the tests
 

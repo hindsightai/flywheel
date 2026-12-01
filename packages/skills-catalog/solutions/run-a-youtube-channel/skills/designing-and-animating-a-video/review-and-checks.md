@@ -12,7 +12,7 @@ The measurements, the looking and the critique hold for every video, short or lo
 
 | Check | Command | Target | The format adds |
 |---|---|---|---|
-| Visual change per half second, still stretches, blank frames, contact sheets at phone size | `python3 engine/check_motion.py final.mp4 --sheets <dir> --timeline <project>/build/timeline.json` (the build runs it) | No blank frame and no frozen render (a still stretch nobody planned). The pace of change is the channel's, in its style rules | |
+| Visual change per half second, still stretches, blank frames, contact sheets at phone size | `python3 engine/check_motion.py final.mp4 --sheets <dir> --timeline <project>/build/timeline.json` (the build runs it) | No blank frame and no frozen render (a still stretch nobody planned). The pace of change is the channel's, in "How this channel does it" in `SKILL.md` | |
 | Holds | `qc holds final.mp4 --timeline <project>/build/timeline.json` | No picture on screen longer than the format's hold limit, unless the brief plans it | Long: the longest hold of each chapter |
 | Text layout | `qc layout <project>/build/layout.json` (the build runs it) | No two text items that overlap or nearly touch, no text in the caption band or in the frame's safe margins, no text cropped by the frame, through every camera move. This check is the rule for label placement. The qc README gives the numbers | |
 | Narration pace and pauses | `qc pace <project>/build/timeline.json` | `writing-and-reviewing-a-video-script`, Pace and pauses, with the beat-break limits of the video's format. A run of the Build stage does not hold that skill: read it with `get_skill` and the slug `writing-and-reviewing-a-video-script` | |

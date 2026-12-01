@@ -1,6 +1,6 @@
 # The channel file
 
-The engine reads the channel from `videos/channel.json`. Without it, a video has no channel name, and `channelName()` stops the render. The Editor writes the file once, before the first build, from the style rules the Producer decided. Only the Editor changes it after that, when the Producer changes the style rules.
+The engine reads the channel from `videos/channel.json`. Without it, a video has no channel name, and `channelName()` stops the render. The Editor writes the file once, before the first build, from the section "How this channel does it" of `designing-and-animating-a-video`. Only the Editor changes it after that, when the Producer changes that section.
 
 It holds:
 

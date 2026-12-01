@@ -18,7 +18,7 @@ The title, the description and the thumbnail follow the headings of those names 
 The channel sets its own title length, title shapes and description length. Set them from a study, then test them.
 
 - The Researcher reads the recent videos of comparable channels: the length of each title, whether it holds a number or a question, the length of each description, the hashtags. Compare titles within each channel, not across channels, because the channels differ in size.
-- Write the result as defaults in the style rules, with the study's count of channels and videos.
+- Write the result as defaults under The title and The description in "How this channel does it" of `uploading-a-video`. Write the study, with its count of channels and videos, in `channel-study`.
 - Record the title shape and the thumbnail style on each video's work product, so the numbers can split by them.
 
 ## The title
@@ -43,7 +43,7 @@ No citation list and no links. A long video adds its chapters, with the start ti
 
 ## Hashtags
 
-A few, all about the video. YouTube shows at most three near the title. A common set is one tag specific to the subject, one broad tag, and the channel's own tag when the style rules give one. No `#Shorts`.
+A few, all about the video. YouTube shows at most three near the title. A common set is one tag specific to the subject, one broad tag, and the channel's own tag when "How this channel does it" of `uploading-a-video` gives one. No `#Shorts`.
 
 ## The thumbnail
 

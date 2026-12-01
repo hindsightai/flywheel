@@ -184,7 +184,7 @@ Workflow:
 6. Sound: declare `sfx()` next to the motion it belongs to, in the scene's build function. One sound per visible
    event; whoosh peaks land on arrivals (the palette anchors handle it).
 7. Check: `check_motion.py` on the finished video (no blank frames; the pace of change is the
-   one the channel set in its style rules), contact sheets at phone size, the flicker check, the layout check (`qc layout`,
+   one the channel set), contact sheets at phone size, the flicker check, the layout check (`qc layout`,
    run by the build), `qc pace build/timeline.json`, `qc seams build/timeline.json`, `qc loudness out/<video>.mp4`
    (the format's targets, read from the timeline). Then critique
    the sheets against reference frames, fix the three worst problems, and repeat at least twice.

@@ -554,7 +554,7 @@ describe("picking a solution", () => {
 
   it("keeps the four declared documents and the answers document on the function's own pipeline, each with its starting template", async () => {
     const rows = await ctx.db.select().from(documents).where(and(eq(documents.companyId, companyId), eq(documents.ownerId, made.pipelineId)));
-    expect(rows.map((row) => row.key).sort()).toEqual(["answers", "channel-changes", "release-record", "style-rules", "targets"]);
+    expect(rows.map((row) => row.key).sort()).toEqual(["answers", "channel-changes", "channel-study", "release-record", "targets"]);
     for (const row of rows) expect(row.ownerKind).toBe("pipeline");
     const detail = await ctx.services.documents.get(companyId, made.documentIds[0]!);
     expect(detail.currentRevision.revisionNumber).toBe(1);

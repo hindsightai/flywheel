@@ -150,8 +150,9 @@ describe("run a YouTube channel", () => {
     expect(charter).toMatch(/set_cadence/);
     expect(charter).toMatch(/update_routine/);
     // 2026-11-30: the Producer set a promise and read its role file before the plan. The first task comes first.
+    // Plan 2026-12-01, task 1.4: the discovery with the boss comes before the first task.
     const flat = charter.replace(/\s+/g, " ");
-    expect(flat).toContain('Until the boss accepts the plan, follow your first task, "Write the plan".');
+    expect(flat).toMatch(/^.*Start with the discovery with the boss\..*Then write the plan: follow your first task, "Write the plan"\./);
     expect(flat).toContain("Set no promise and create no routine before the boss accepts the plan.");
     expect(flat).toContain("After the boss accepts the plan, open references/role-producer.md");
     expect(flat).not.toMatch(/before your first task|Before you call request_plan_approval|Start a new channel with/);
@@ -191,12 +192,14 @@ describe("run a YouTube channel", () => {
   });
 
   it("keeps four documents, and says who writes each", () => {
-    expect(RUN_A_YOUTUBE_CHANNEL.documents.map((doc) => doc.key)).toEqual(["release-record", "channel-changes", "style-rules", "targets"]);
+    expect(RUN_A_YOUTUBE_CHANNEL.documents.map((doc) => doc.key)).toEqual(["release-record", "channel-changes", "channel-study", "targets"]);
     const byKey = new Map(RUN_A_YOUTUBE_CHANNEL.documents.map((doc) => [doc.key, doc]));
     expect(byKey.get("release-record")).toMatchObject({ writtenByRoles: ["publisher"] });
     expect(byKey.get("channel-changes")).toMatchObject({ writtenByRoles: ["publisher"] });
     expect(byKey.get("targets")).toMatchObject({ writtenByTeamLead: true, writtenByRoles: [] });
-    expect(byKey.get("style-rules")).toMatchObject({ writtenByTeamLead: true, writtenByRoles: [] });
+    expect(byKey.get("channel-study")).toMatchObject({ writtenByTeamLead: true, writtenByRoles: [] });
+    // The study holds headings and no sample content.
+    expect(byKey.get("channel-study")!.template.split("\n").filter((line) => line.startsWith("## "))).toEqual(["## The channels", "## What their videos do", "## What the boss said", "## What this channel takes from them"]);
   });
 
   /** Each charter points to its role's reference file, because only SKILL.md reaches the prompt. */
@@ -204,7 +207,11 @@ describe("run a YouTube channel", () => {
     for (const role of RUN_A_YOUTUBE_CHANNEL.roles.filter((candidate) => !candidate.lead)) expect(role.charter, role.key).toContain(`references/role-${role.key}.md`);
     const producer = RUN_A_YOUTUBE_CHANNEL.roles.find((role) => role.key === "producer")!.charter;
     expect(producer).toContain("references/role-producer.md");
-    expect(producer).toContain("style-rules");
+    expect(producer).toContain("channel-study");
+    expect(producer).not.toMatch(/style.rules/i);
+    // The charter starts with the discovery with the boss, and the plan comes after it.
+    expect(producer.indexOf("discovery with the boss")).toBeGreaterThan(-1);
+    expect(producer.indexOf("discovery with the boss")).toBeLessThan(producer.indexOf('"Write the plan"'));
     expect(producer).toMatch(/suggest_connection and the kind voice/);
   });
 

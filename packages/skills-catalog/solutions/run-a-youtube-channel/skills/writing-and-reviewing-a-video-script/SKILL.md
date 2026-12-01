@@ -1,7 +1,7 @@
 ---
 name: writing-and-reviewing-a-video-script
 description: "Open this when your task is the Script stage of a video: you write the narration of a video or review a script. Read here the steps of the stage, how this channel shapes, opens and ends a video, how to write for the ear and a synthetic voice, and how to review line by line."
-version: 10
+version: 11
 tags: [solution, youtube, writing]
 ---
 
@@ -35,7 +35,7 @@ The Editor writes the script in the Script stage, and the Producer reviews it be
 
 ### The Editor's task
 
-1. Read the brief in the deliverable (`read_deliverable`), the Researcher's `fact-sheet` document on the fact sheet task (`get_work_product` names the task), the style rules, and the plan.
+1. Read the brief in the deliverable (`read_deliverable`), the Researcher's `fact-sheet` document on the fact sheet task (`get_work_product` names the task), "How this channel does it", and the plan.
 2. Write the script by this skill: the shape, the opening and the ending from "How this channel does it", the planned length, one question with at most two ideas (one question per chapter in a long video), beats with visual cues, a blank line at each beat break, and a source for every fact. Check your own facts. Every claim in the narration and the packaging must be in the fact sheet, and say no more than it does, hedges included. Find a source for anything else, or cut it.
 3. Write the packaging by `working-on-the-youtube-channel`, `references/packaging.md`. A short video: the title, the alternates you considered, the choice in one line, the description with its `Sources:` line, and the hashtags. A long video: the upload text (the description with sources and chapters, the tags), and the moments that work as Shorts when the plan calls for them.
 4. Run the flow check (Flow: bridge every jump). List your results in your done comment.
@@ -49,7 +49,7 @@ Your review task on each script comes before any build. Check:
 - the story and its opening against your brief;
 - the shape, the opening and the ending against "How this channel does it";
 - every claim in the narration and the packaging against the Researcher's `fact-sheet` (a claim it does not support is a defect);
-- the style rules and the packaging;
+- the packaging, against "How this channel does it" of `uploading-a-video` (`working-on-the-youtube-channel`, `references/packaging.md`);
 - for a long video, the flow of the whole video.
 
 Review line by line (Reviewing a script, at the end of this skill). Decide by `asking-for-and-doing-a-review`. To approve, mark your task done. To ask for changes, create a task for the Editor on the work product with the list, then mark your task done (`working-on-the-youtube-channel`, `references/stages-of-a-video.md`, Script). One round of changes, then approve or drop the video with the reason.
@@ -63,7 +63,7 @@ The house style rules of this organization apply to how this skill is written, a
 - a fragment of two to five words, for punch;
 - a key word said again, on purpose.
 
-The channel's own narrator, its humour and its mascot come from the channel's style rules (`working-on-the-youtube-channel`, `references/style-rules.md`). Where they and this skill differ, follow them.
+The channel's own narrator and its humour come from "How this channel does it". Its mascot is under The look in the same section of `designing-and-animating-a-video`. Where those sections and the rest of this skill differ, follow the sections.
 
 ## The test for every line
 
@@ -140,7 +140,7 @@ A synthetic voice reads every line. The engine's local voice reads at no cost. A
 
 This is the one place that sets the narration pace. Other skills point here.
 
-- Pace: measure it. Count the spoken words a second in the channel's best videos and in 3 popular videos of the same format (`working-on-the-youtube-channel`, `references/style-rules.md`, Deciding them). Count from the first spoken word to the last, with the pauses included. Write the measured range in the style rules. The range is a start. No number in it is a limit that a plain line must fit.
+- Pace: measure it. Count the spoken words a second in the channel's best videos and in 3 popular videos of the same format. Count from the first spoken word to the last, with the pauses included. Write the measured range under The length in "How this channel does it", and the measurement behind it in the `channel-study` document. The range is a start. No number in it is a limit that a plain line must fit.
 - The story sets the length. Write the story in plain words first. Then divide the spoken words by the pace to get the length. When the length falls outside the brief's band, cut a beat or write the new length and its reason in `short-facts.txt`. Never swap plain words for jargon to fit a length.
 - Leave air. Each beat is its own scene in `script.py`. The engine puts the format's pause at every beat break and after the hook line: about 0.5 and 0.3 seconds in a short video. `formats.json` in the engine holds the numbers for each format. `BEAT_PAUSE` and `HOOK_PAUSE` in `script.py` override them. Mark the beat breaks in the script with a blank line.
 - Never change the speed of the voice, slower or faster, to fit a length or a pace limit. When the narration runs too fast, let the video run longer, or cut a beat. Keep the words that make each line plain.
@@ -150,7 +150,7 @@ Why: narration at about 3 words a second, read with no pause, sounded rushed. Th
 
 ## Humour
 
-- The channel's style rules say how much humour the channel uses. The team tests that choice like any other.
+- "How this channel does it" says how much humour the channel uses. The team tests that choice like any other.
 - Put a joke right after the fact it comments on. Never put information the viewer needs inside a joke. Never explain a joke.
 - These sources work: understatement; a deadpan verdict; a thing that acts like a person; the narrator noticing the absurd thing the viewer already thinks; a list of three whose third item breaks the pattern; a callback to a line from the first third.
 - When the channel has a mascot, the narrator and the mascot share the work. The line sets the joke up, and the mascot's face lands it. Write the reaction into the visual cue.

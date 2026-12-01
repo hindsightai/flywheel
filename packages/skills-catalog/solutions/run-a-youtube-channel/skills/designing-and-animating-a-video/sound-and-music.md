@@ -50,7 +50,8 @@ scores); the format sets the final loudness. See the engine README.
   this video's. Those scores belong to the example channels: take the
   technique, never the channel or the tune.
 - Match the channel's mood. The moods are in `music.moods` of the
-  channel's `channel.json`, and the style rules say how the music feels.
+  channel's `channel.json`, and "How this channel does it" in `SKILL.md`
+  says how the music feels.
   Name the mood in the score: the build warns when the mood, a section,
   a hit or an instrument does not fit, and when the score is too close to
   the channel's recent videos.

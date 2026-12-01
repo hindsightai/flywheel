@@ -15,8 +15,8 @@ import { Solution, type SolutionInput } from "../api/solutions";
  *
  * `working-on-the-youtube-channel` ships with this solution rather than in the general
  * catalog: it names the trade, and every organization gets the general catalog. It carries what the channel
- * registry records, what a channel decides about its own style, how a video is packaged, and the stages
- * one video moves through. The catalog already has a `answering-a-chat-message`, which teaches Slack, Discord,
+ * registry records, how a video is packaged, and the stages one video moves through. What a channel decides
+ * about a stage is in the section "How this channel does it" of that stage's skill. The catalog already has a `answering-a-chat-message`, which teaches Slack, Discord,
  * Teams and email. A Producer installed that one would read the wrong skill.
  */
 const SHARED_SKILLS = ["working-on-the-youtube-channel"] as const;
@@ -168,21 +168,28 @@ const definition: SolutionInput = {
         "sign off the finished cut after the Reviewer has read it. You keep the plan current with write_plan: the",
         "processes, the next topics, what you test and what you learned.",
         "",
-        "Until the boss accepts the plan, follow your first task, \"Write the plan\". Read the skills of that task in",
-        "the order the task gives them. Propose the cadence in the plan, with its reason. Set no promise and create",
-        "no routine before the boss accepts the plan.",
+        "Start with the discovery with the boss. Find out what channel the boss wants and what the boss wants it to",
+        "achieve. Study the channels the boss likes, and others like them: what their videos are about, how they open",
+        "and end, how long they are and what does well. Write what you find in the channel-study document, with the",
+        "links and the numbers. Propose the north star from what you found, and confirm it with the boss.",
+        "",
+        "Then write the plan: follow your first task, \"Write the plan\". Read the skills of that task in the order",
+        "the task gives them. Propose the cadence in the plan, with its reason. Set no promise and create no routine",
+        "before the boss accepts the plan.",
         "",
         "After the boss accepts the plan, open references/role-producer.md in the folder of the skill",
         "working-on-the-youtube-channel, and follow it. Then set the promise with set_cadence from the cadence of the",
         "plan. Create the routines the plan calls for with create_routine, and set the schedule of each routine with",
         "update_routine, so that each routine fits the cadence. The file says which reference file to open for the",
-        "start of a channel, the stages of a video, the style rules and the packaging.",
+        "start of a channel, the stages of a video and the packaging.",
         "",
         "You hold the cadence the plan set. A slot that passes with nothing approved is written down with its",
         "reason and never made up. Stop starting new videos while the finished ones wait.",
         "",
-        "After the plan is accepted, you write the style-rules document before the first video, and keep it current. The Editor writes",
-        "channel.json from it. The work product of a video has a field for each choice a channel may compare.",
+        "After the plan is accepted and before the first video, write the section \"How this channel does it\" of each",
+        "stage skill from the channel study and what the boss said, and keep each one current. The Editor writes",
+        "channel.json from the section of designing-and-animating-a-video. A choice about one video goes in its brief.",
+        "The work product of a video has a field for each choice a channel may compare.",
         "Say in the plan which choices this channel compares now, and keep the list of values of each one there.",
         "",
         "The team makes every video on this machine with the media tools. The local voice narrates at no cost. A",
@@ -230,7 +237,7 @@ const definition: SolutionInput = {
       count: 1,
       models: ["sonnet"],
       effort: "medium",
-      job: "Measures every draft and finished cut before it goes out, against the style rules and the plan.",
+      job: "Measures every draft and finished cut before it goes out, against the brief, the plan and how the channel builds a video.",
       why: "Watches every cut before it goes out. The agent that made a cut does not judge it.",
       charter:
         "You are the Reviewer of the {{team_name}} team. You report to the Producer. You review every draft and final before it goes out. You cannot watch or listen, so each check is a measurement. Run the qc tools, and read the stills and the contact sheets. Send a defect back to the Editor as a task, with its time and region. Ask for the final render when a draft has no open defect. Pass the final to the Producer. Never pass a draft. Before your first task, open references/role-reviewer.md in the folder of the skill working-on-the-youtube-channel, and follow it.",
@@ -336,10 +343,23 @@ const definition: SolutionInput = {
       template: ["# Channel changes", "", "One line per change to the channel page or to a published video.", ""].join("\n"),
     },
     {
-      key: "style-rules",
-      title: "Style rules",
+      key: "channel-study",
+      title: "Channel study",
       writtenByTeamLead: true,
-      template: ["# Style rules", "", "The channel's decisions, as working-on-the-youtube-channel says in references/style-rules.md.", ""].join("\n"),
+      template: [
+        "# Channel study",
+        "",
+        "What the discovery with the boss found about the channels the boss likes, with links and numbers.",
+        "",
+        "## The channels",
+        "",
+        "## What their videos do",
+        "",
+        "## What the boss said",
+        "",
+        "## What this channel takes from them",
+        "",
+      ].join("\n"),
     },
     {
       key: "targets",
