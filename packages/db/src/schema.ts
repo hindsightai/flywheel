@@ -256,6 +256,8 @@ export const ruleEffect = hos.enum("rule_effect", ["hold", "allow"]);
 export const ruleSource = hos.enum("rule_source", ["entry", "guardrail", "person", "proposed"]);
 /** Kept in step with RULE_STATUSES in packages/shared/src/api/rules.ts. The migrate test checks it. */
 export const ruleStatus = hos.enum("rule_status", ["active", "proposed", "dropped"]);
+/** A getting-started step of a function: its task is open, or the step is done. */
+export const pathStepStatus = hos.enum("path_step_status", ["open", "done"]);
 
 // Builders are functions so every table gets its own instance.
 const tz = (name: string) => timestamp(name, { withTimezone: true, mode: "date" });
@@ -4707,6 +4709,32 @@ export const functionMilestones = hos.table(
     detail: jsonb("detail").$type<Record<string, unknown>>().notNull().default({}),
   },
   (t) => [primaryKey({ columns: [t.businessFunctionId, t.key] })],
+);
+
+/**
+ * Part 3: the getting-started steps of a function, from the entry's path. A row is written when the server opens the
+ * step's task for the lead, and marked done when the step is done.
+ *
+ * One row per function and step key. The task, the boss's checkpoint and the work it showed stay null until they exist,
+ * and go back to null when they are deleted.
+ */
+export const functionPathSteps = hos.table(
+  "function_path_steps",
+  {
+    id: uuid("id").primaryKey(),
+    companyId: companyId(),
+    businessFunctionId: uuid("business_function_id")
+      .notNull()
+      .references(() => businessFunctions.id, { onDelete: "cascade" }),
+    stepKey: text("step_key").notNull(),
+    status: pathStepStatus("status").notNull().default("open"),
+    taskId: uuid("task_id").references((): AnyPgColumn => tasks.id, { onDelete: "set null" }),
+    checkpointInteractionId: uuid("checkpoint_interaction_id").references((): AnyPgColumn => taskInteractions.id, { onDelete: "set null" }),
+    workProductId: uuid("work_product_id").references((): AnyPgColumn => workProducts.id, { onDelete: "set null" }),
+    openedAt: tz("opened_at").notNull().defaultNow(),
+    doneAt: tz("done_at"),
+  },
+  (t) => [uniqueIndex("function_path_steps_function_step_uq").on(t.businessFunctionId, t.stepKey)],
 );
 
 /**

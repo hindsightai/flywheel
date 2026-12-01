@@ -1850,3 +1850,36 @@ describe("0072 the north star, goals, hypotheses and team tests", () => {
     await expect(noPendingMigrations()).resolves.toBe(true);
   });
 });
+
+describe("0151 the getting-started steps of a function", () => {
+  it("0151 adds the table", async () => {
+    expect(await tableNames()).toContain("function_path_steps");
+    expect(await columnNames("function_path_steps")).toEqual(["business_function_id", "checkpoint_interaction_id", "company_id", "done_at", "id", "opened_at", "status", "step_key", "task_id", "work_product_id"]);
+  });
+
+  it("0151 keeps one row per function and step, clears a deleted task, and drops the rows of a deleted function", async () => {
+    await t.reset();
+    const c = { id: newId(), slug: `acme-${newId().slice(-6)}`, name: "Acme", settings: { disposition: { skepticism: 3, literalism: 3, empathy: 3 } }, taskKey: "ACME" };
+    await t.db.insert(companies).values(c);
+    const teamId = newId();
+    const functionId = newId();
+    const taskId = newId();
+    await t.sql`insert into hindsight_os.teams (id, company_id, name, slug) values (${teamId}, ${c.id}, 'Marketing', 'marketing')`;
+    await t.sql`insert into hindsight_os.business_functions (id, company_id, team_id, name, slug) values (${functionId}, ${c.id}, ${teamId}, 'SEO', 'seo')`;
+    await t.sql`insert into hindsight_os.tasks (id, company_id, identifier, title, business_function_id) values (${taskId}, ${c.id}, 'ACME-1', 'Discovery', ${functionId})`;
+    await t.sql`insert into hindsight_os.function_path_steps (id, company_id, business_function_id, step_key, task_id) values (${newId()}, ${c.id}, ${functionId}, 'discovery', ${taskId})`;
+    await expect(t.sql`insert into hindsight_os.function_path_steps (id, company_id, business_function_id, step_key) values (${newId()}, ${c.id}, ${functionId}, 'discovery')`).rejects.toSatisfy((err) => pgCode(err) === "23505");
+    const [row] = await t.sql<{ status: string; done_at: Date | null }[]>`select status, done_at from hindsight_os.function_path_steps where business_function_id = ${functionId}`;
+    expect(row).toEqual({ status: "open", done_at: null });
+    await t.sql`delete from hindsight_os.tasks where id = ${taskId}`;
+    const [cleared] = await t.sql<{ task_id: string | null }[]>`select task_id from hindsight_os.function_path_steps where business_function_id = ${functionId}`;
+    expect(cleared?.task_id).toBeNull();
+    await t.sql`delete from hindsight_os.business_functions where id = ${functionId}`;
+    const [after] = await t.sql<{ n: number }[]>`select count(*)::int as n from hindsight_os.function_path_steps`;
+    expect(after?.n).toBe(0);
+  });
+
+  it("the Drizzle schema and the applied migrations agree (no drift)", async () => {
+    await expect(noPendingMigrations()).resolves.toBe(true);
+  });
+});

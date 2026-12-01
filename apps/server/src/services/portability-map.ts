@@ -81,6 +81,8 @@ export const TABLE_PORTABILITY: Readonly<Record<string, Portability>> = {
   folders: "runtime",
   /** When a function first reached each milestone. A record of what happened here. */
   function_milestones: "runtime",
+  /** Where each function is on its getting-started path. A record of what happened here. */
+  function_path_steps: "runtime",
   /** The daily pace of each goal, from the time the server judged a goal. No code reads or writes it now. Classed as goals are. */
   goal_paces: "exported",
   /** A short target that tests a hypothesis. Part of how the function works, so it travels, as a test does. */

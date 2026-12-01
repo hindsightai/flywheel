@@ -1058,6 +1058,13 @@
       "when": 1796073722920,
       "tag": "0150_access_requests_seen_in_browser",
       "breakpoints": true
+    },
+    {
+      "idx": 151,
+      "version": "7",
+      "when": 1796167641341,
+      "tag": "0151_function_path_steps",
+      "breakpoints": true
     }
   ]
 }
