@@ -330,7 +330,7 @@ describe("the getting-started path", () => {
   it("refuses a second discovery, plan or pilot step", () => {
     for (const kind of ["discovery", "plan", "pilot"]) {
       const steps = [...path(), { key: "again", goal: "Again.", enough: "Done.", kind }];
-      expect(issuesOf(steps).some((message) => message.startsWith(`A path has one ${kind} step at most`))).toBe(true);
+      expect(issuesOf(steps)).toEqual([`A path has one ${kind} step at most`]);
     }
   });
 
@@ -338,7 +338,33 @@ describe("the getting-started path", () => {
     const steps = path();
     steps[0]!.kind = "plan";
     steps[1]!.kind = "discovery";
-    expect(issuesOf(steps).some((message) => message.startsWith("A path has one discovery step at most"))).toBe(true);
+    expect(issuesOf(steps)).toEqual(["The discovery step comes before the plan step, and the plan step before the pilot step"]);
+  });
+
+  it("refuses a step that comes after itself", () => {
+    const steps = path();
+    steps[2]!.after = ["stages"];
+    expect(issuesOf(steps)).toEqual(["No earlier step called stages"]);
+  });
+
+  it("refuses an earlier step named twice in after", () => {
+    const steps = path();
+    steps[3]!.after = ["plan", "plan"];
+    expect(issuesOf(steps)).toEqual(["Name each earlier step once"]);
+  });
+
+  it("refuses a kind of media named twice in a checkpoint", () => {
+    const steps = path();
+    (steps[3] as Record<string, unknown>).checkpoint = { shows: ["video", "video"], asks: "Publish it?" };
+    expect(issuesOf(steps)).toEqual(["Name each kind of media once"]);
+  });
+
+  it("accepts a path with only a plan and a pilot", () => {
+    const steps = [
+      { key: "plan", goal: "Write the plan.", enough: "The boss approved the plan.", kind: "plan" },
+      { key: "pilot", goal: "Make one piece of work.", enough: "The boss approved it.", after: ["plan"], kind: "pilot" },
+    ];
+    expect(issuesOf(steps)).toEqual([]);
   });
 
   it("refuses more than twelve steps", () => {

@@ -802,16 +802,21 @@ export const Solution = z
     const leadKey = solution.roles.find((role) => role.lead)?.key;
     const earlierKeys = new Set<string>();
     let lastKindRank = -1;
+    const seenKinds = new Set<string>();
     solution.gettingStarted.forEach((step, index) => {
       if (earlierKeys.has(step.key)) at(["gettingStarted", index, "key"], `Name each getting-started step once: ${step.key}`);
+      if (new Set(step.after).size !== step.after.length) at(["gettingStarted", index, "after"], "Name each earlier step once");
       for (const key of step.after) if (!earlierKeys.has(key)) at(["gettingStarted", index, "after"], `No earlier step called ${key}`);
+      if (step.checkpoint && new Set(step.checkpoint.shows).size !== step.checkpoint.shows.length) at(["gettingStarted", index, "checkpoint", "shows"], "Name each kind of media once");
       if (step.skill !== undefined) {
         const held = solution.skills.find((skill) => skill.slug === step.skill);
         if (!held || leadKey === undefined || !held.roles.includes(leadKey)) at(["gettingStarted", index, "skill"], `The lead holds no skill called ${step.skill}`);
       }
       if (step.kind !== "step") {
         const rank = GETTING_STARTED_KINDS.indexOf(step.kind);
-        if (rank <= lastKindRank) at(["gettingStarted", index, "kind"], `A path has one ${step.kind} step at most, and discovery, plan and pilot come in that order`);
+        if (seenKinds.has(step.kind)) at(["gettingStarted", index, "kind"], `A path has one ${step.kind} step at most`);
+        else if (rank < lastKindRank) at(["gettingStarted", index, "kind"], "The discovery step comes before the plan step, and the plan step before the pilot step");
+        seenKinds.add(step.kind);
         lastKindRank = Math.max(lastKindRank, rank);
       }
       earlierKeys.add(step.key);

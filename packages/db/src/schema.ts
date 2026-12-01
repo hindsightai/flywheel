@@ -4734,7 +4734,11 @@ export const functionPathSteps = hos.table(
     openedAt: tz("opened_at").notNull().defaultNow(),
     doneAt: tz("done_at"),
   },
-  (t) => [uniqueIndex("function_path_steps_function_step_uq").on(t.businessFunctionId, t.stepKey)],
+  (t) => [
+    uniqueIndex("function_path_steps_function_step_uq").on(t.businessFunctionId, t.stepKey),
+    // The server looks a step up by its task each time a task is done.
+    index("function_path_steps_task_idx").on(t.taskId),
+  ],
 );
 
 /**

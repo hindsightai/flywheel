@@ -1857,6 +1857,12 @@ describe("0151 the getting-started steps of a function", () => {
     expect(await columnNames("function_path_steps")).toEqual(["business_function_id", "checkpoint_interaction_id", "company_id", "done_at", "id", "opened_at", "status", "step_key", "task_id", "work_product_id"]);
   });
 
+  it("0152 indexes a step by its task, and the index is not unique", async () => {
+    const [row] = await t.sql<{ indexdef: string }[]>`select indexdef from pg_indexes where schemaname = 'hindsight_os' and indexname = 'function_path_steps_task_idx'`;
+    expect(row?.indexdef).toContain("(task_id)");
+    expect(row?.indexdef).not.toContain("UNIQUE");
+  });
+
   it("0151 keeps one row per function and step, clears a deleted task, and drops the rows of a deleted function", async () => {
     await t.reset();
     const c = { id: newId(), slug: `acme-${newId().slice(-6)}`, name: "Acme", settings: { disposition: { skepticism: 3, literalism: 3, empathy: 3 } }, taskKey: "ACME" };
