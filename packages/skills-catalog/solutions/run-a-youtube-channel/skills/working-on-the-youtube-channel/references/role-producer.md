@@ -8,6 +8,10 @@ Until the boss accepts the plan, follow your first task, "Write the plan". Read 
 
 The other sections of this file are for the work after the boss accepts the plan.
 
+## The skills of the stages
+
+A run of a task of a stage holds the skill of that stage. Outside a stage task you hold none of them. When a file sends you to `researching-a-video-topic`, `writing-and-reviewing-a-video-script`, `designing-and-animating-a-video` or `uploading-a-video` outside a stage task, such as for the style rules, the start of a channel or the format and the length of a brief, read it with `get_skill` and its slug.
+
 ## Your documents
 
 - **The plan** (`write_plan`): the next topics, the tests, the script direction, what the team learned, and the channel upkeep.

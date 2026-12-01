@@ -1,6 +1,6 @@
 # Packaging a video
 
-The packaging is the title, the description, the hashtags and the thumbnail. It decides whether anybody opens the video. The video decides whether they stay.
+The packaging is the title, the description, the hashtags, the thumbnail and the related video. It decides whether anybody opens the video. The video decides whether they stay.
 
 The Editor writes the packaging with the script, in `recipe/packaging.md` of the project for a short video and in `recipe/upload-text.md` for a long one. It also goes into the deliverable with the script. The Producer approves it with the script. The Publisher posts it unchanged, and sets the related video when it uploads (`uploading-a-video`). The narration rules are in `writing-and-reviewing-a-video-script`.
 

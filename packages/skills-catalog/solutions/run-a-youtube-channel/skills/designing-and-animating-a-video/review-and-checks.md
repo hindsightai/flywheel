@@ -15,7 +15,7 @@ The measurements, the looking and the critique hold for every video, short or lo
 | Visual change per half second, still stretches, blank frames, contact sheets at phone size | `python3 engine/check_motion.py final.mp4 --sheets <dir> --timeline <project>/build/timeline.json` (the build runs it) | No blank frame and no frozen render (a still stretch nobody planned). The pace of change is the channel's, in its style rules | |
 | Holds | `qc holds final.mp4 --timeline <project>/build/timeline.json` | No picture on screen longer than the format's hold limit, unless the brief plans it | Long: the longest hold of each chapter |
 | Text layout | `qc layout <project>/build/layout.json` (the build runs it) | No two text items that overlap or nearly touch, no text in the caption band or in the frame's safe margins, no text cropped by the frame, through every camera move. This check is the rule for label placement. The qc README gives the numbers | |
-| Narration pace and pauses | `qc pace <project>/build/timeline.json` | `writing-and-reviewing-a-video-script`, Pace and pauses, with the beat-break limits of the video's format | |
+| Narration pace and pauses | `qc pace <project>/build/timeline.json` | `writing-and-reviewing-a-video-script`, Pace and pauses, with the beat-break limits of the video's format. A run of the Build stage does not hold that skill: read it with `get_skill` and the slug `writing-and-reviewing-a-video-script` | |
 | Narration joins | `qc seams <project>/build/timeline.json` | No drop-out, digital silence, hard edge or scrap between lines. Fix a take jump it reports: move the take start in `TAKE_STARTS`, or reword the line | |
 | Picture cuts | `qc joins final.mp4 --timeline <project>/build/timeline.json` | Each cut between sentences lands in the pause, 0.25 s or more before the next line's first word | |
 | Speech check | the build runs `engine/stt_check.py`, and prints its result after `stage: speech check` | Each difference it lists is explained. It uses the local recognizer, or ElevenLabs when that key is set | |
@@ -31,7 +31,7 @@ The measurements, the looking and the critique hold for every video, short or lo
 | Files | `ffprobe` on every output | The right resolution, frame rate and duration. Audio and picture the same length | Short: the last frame runs into the first (the loop seam: picture, captions and music) |
 | Chapters | the upload text against `build/timeline.json` | | Long: the chapter times in the upload text match the video. The first is at 0:00. At least three, each 10 s or longer (YouTube's rule) |
 | Thumbnail | `qc render`, `qc zoom` (`inspecting-a-video-before-it-goes-out`) | | Long: readable at 168x95 and at 3x, one clear subject, a title that matches the video |
-| Packaging | `references/packaging.md` of `working-on-the-youtube-channel` | | Short: the title, the description and the hashtags, as that file says |
+| Packaging | `references/packaging.md` of `working-on-the-youtube-channel` | | Short: the title, the description, the hashtags and the related video, as that file says |
 
 ## Looking and the critique
 

@@ -80,7 +80,7 @@ describe("the shipped skills", () => {
    */
   it("teach the Editor that only the final MP4 goes over with deliverable: true", () => {
     const playbook = solutionSkills("run-a-youtube-channel").find((skill) => skill.slug === "working-on-the-youtube-channel")!;
-    expect(String(playbook.frontmatter.version)).toBe("27");
+    expect(String(playbook.frontmatter.version)).toBe("28");
     // Plan 2026-12-01, task 1.1: the method of the Build and Upload stages moved from the role files to the skills of those stages.
     const editor = solutionSkills("run-a-youtube-channel").find((skill) => skill.slug === "designing-and-animating-a-video")!.files.find((file) => file.path === "building-the-video.md")!.body;
     expect(editor).toContain("Hand over the final MP4 with `hand_over`, its path in the shared directory and `deliverable: true`.");
@@ -1040,7 +1040,7 @@ describe("the catalog lines the boss's rules replaced", () => {
 
   it("set no fixed cap on the narration pace, and let the story set the length", () => {
     const script = solutionSkills("run-a-youtube-channel").find((skill) => skill.slug === "writing-and-reviewing-a-video-script")!;
-    expect(String(script.frontmatter.version)).toBe("7");
+    expect(String(script.frontmatter.version)).toBe("8");
     const body = script.files[0]!.body;
     expect(body).not.toContain("2.6 is the cap");
     expect(body).not.toContain("Count the words from the planned length");

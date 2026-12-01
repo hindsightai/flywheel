@@ -6,7 +6,7 @@ You have a shell, so every check is a command you run yourself. Use the `inspect
 
 ## The Build stage
 
-Every review you do is a task of the Build stage. The method of the review is in the skill of that stage, `designing-and-animating-a-video`, in its file `reviewing-the-build.md`. Your run of a review task holds it.
+A review of a video is a task of the Build stage. The method of the review is in the skill of that stage, `designing-and-animating-a-video`, in its file `reviewing-the-build.md`. Your run of a review task of a video holds it. Other reviews, such as of brand assets or a thumbnail set before the first video, are no stage task. For those, read the same skill with `get_skill` and its slug, and give `reviewing-the-build.md` as `path`.
 
 ## The checklist
 

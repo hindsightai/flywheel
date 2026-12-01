@@ -40,7 +40,7 @@ Run these on the MP4 of every build, the draft in a round and the final at the e
 
 - **Words and captions.** `qc transcribe final.mp4 --expect <project>/build/timeline.json`: no dropped, changed or added word, and the last word ends 0.15 s or more before the file ends. `qc captions final.mp4 --srt <project>/out/<name>.srt`: no late, early, overlapping or too fast caption, and the text matches the narration. Read the SRT for phrase breaks and words left alone.
 - **The speech check.** The build prints it after `stage: speech check`. Explain each difference it lists.
-- **Pace and pauses.** `qc pace <project>/build/timeline.json`, against the format's limits (`writing-and-reviewing-a-video-script`, Pace and pauses). The engine lays the beat and hook pauses. Never change the speed of the voice, slower or faster, to fit a length or to pass this check. Cut words, or split a line.
+- **Pace and pauses.** `qc pace <project>/build/timeline.json`, against the format's limits (`writing-and-reviewing-a-video-script`, Pace and pauses). A run of the Build stage does not hold that skill: read it with `get_skill` and the slug `writing-and-reviewing-a-video-script`. The engine lays the beat and hook pauses. Never change the speed of the voice, slower or faster, to fit a length or to pass this check. Cut words, or split a line.
 - **Narration joins.** `qc seams <project>/build/timeline.json`: no drop-out or hard edge. A take jump it reports is heard as a cut, so move the take start or reword the line.
 - **Picture cuts.** `qc joins final.mp4 --timeline <project>/build/timeline.json`.
 - **Loudness.** `qc loudness final.mp4`: the format's targets, read from the build's timeline.

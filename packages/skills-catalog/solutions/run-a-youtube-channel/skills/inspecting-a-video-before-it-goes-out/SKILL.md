@@ -1,7 +1,7 @@
 ---
 name: inspecting-a-video-before-it-goes-out
 description: "Open this when you must inspect a still or a video before it goes out. Read here how to use `qc`, the checklist, how to report a defect with its region or time, and how to decide."
-version: 6
+version: 7
 tags: [solution, youtube, review]
 ---
 
@@ -41,7 +41,7 @@ Run `qc lint` on every SVG, and look at each finding's region at 3x. A finding i
 | `qc transcribe video.mp4 --expect build/timeline.json` | local speech to text (Whisper small.en), the word error rate and each difference with its time |
 | `qc captions video.mp4 --srt out/x.srt` | each caption's timing against the spoken words, the reading speed, text differences |
 | `qc loudness out/video.mp4` | integrated LUFS, loudness range and true peak against the format's targets (read from the build's timeline; `--format` sets it) |
-| `qc pace build/timeline.json` | the narration pace, every beat gap and sentence gap, against `writing-and-reviewing-a-video-script` (Pace and pauses) and the format's limits |
+| `qc pace build/timeline.json` | the narration pace, every beat gap and sentence gap, against `writing-and-reviewing-a-video-script` (Pace and pauses) and the format's limits. A run of the Build stage does not hold that skill: read it with `get_skill` and its slug |
 | `qc seams build/timeline.json` | narration joins a listener hears as cuts: drop-outs, digital silence, hard edges, scraps, level jumps between takes |
 | `qc joins video.mp4 --timeline build/timeline.json` | picture cuts that land on the next word instead of in the pause |
 | `qc holds video.mp4 --timeline build/timeline.json` | one picture on screen too long, pans and zooms included |

@@ -1,15 +1,15 @@
 ---
 name: designing-and-animating-a-video
 description: "Open this when your task is the Build stage of a video: you design, animate, add sound to, review or sign off a video that code draws. Read here the formats, the steps from brief to handoff, the steps of the stage, and the reference files on looks, motion and sound."
-version: 9
+version: 10
 tags: [solution, youtube, build]
 ---
 
 # Motion design
 
-This skill is the craft of a video whose every frame code draws. It says what to put on screen, how it moves, how scenes change, how it sounds, and how to check it. It holds for every look and every format. The channel's own identity (its mascot, palette, type, caption style and sound palette) is in the channel's style rules (`working-on-the-youtube-channel`, `references/style-rules.md`). It sits on top of this skill. Follow both.
+This skill teaches how to make a video whose every frame code draws. It says what to put on screen, how it moves, how scenes change, how it sounds, and how to check it. It holds for every look and every format. The channel's own identity (its mascot, palette, type, caption style and sound palette) is in the channel's style rules (`working-on-the-youtube-channel`, `references/style-rules.md`). It sits on top of this skill. Follow both.
 
-This skill is the skill of the Build stage. The Editor builds the video there, the Reviewer reviews each draft and the final, and the Producer signs off the final. Each of them opens the file of its part first: `building-the-video.md` for the Editor, `reviewing-the-build.md` for the Reviewer and the Producer.
+The Editor builds the video in the Build stage. The Reviewer reviews each draft and the final there, and the Producer signs off the final. Each of them opens the file of its part first: `building-the-video.md` for the Editor, `reviewing-the-build.md` for the Reviewer and the Producer.
 
 ## The engine
 

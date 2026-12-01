@@ -1,17 +1,17 @@
 ---
 name: writing-and-reviewing-a-video-script
 description: "Open this when your task is the Script stage of a video: you write the narration of a video or review a script. Read here the steps of the stage, how to write the hook, the turn and the ending for a synthetic voice, and how to review line by line."
-version: 7
+version: 8
 tags: [solution, youtube, writing]
 ---
 
-# Script craft
+# Writing a video script
 
 A viewer hears the narration once, at speed. The viewer did not choose the video and cannot read it again. Write for the ear and for a cold viewer. Think of a person who half watches on a bus with the sound on.
 
 ## The Script stage
 
-This skill is the skill of the Script stage. The Editor writes the script there, and the Producer reviews it before anybody builds, because a problem found after the build costs a full render.
+The Editor writes the script in the Script stage, and the Producer reviews it before anybody builds, because a problem found after the build costs a full render.
 
 ### The Editor's task
 
@@ -31,7 +31,7 @@ Your review task on each script comes before any build. Check:
 - the style rules and the packaging;
 - for a long video, the flow of the whole video.
 
-Review line by line (Reviewing a script, at the end of this skill). Decide by `asking-for-and-doing-a-review`. To approve, mark your task done. To ask for changes, create a task for the Editor on the work product with the list, then mark your task done. One round of changes, then approve or drop the video with the reason.
+Review line by line (Reviewing a script, at the end of this skill). Decide by `asking-for-and-doing-a-review`. To approve, mark your task done. To ask for changes, create a task for the Editor on the work product with the list, then mark your task done (`working-on-the-youtube-channel`, `references/stages-of-a-video.md`, Script). One round of changes, then approve or drop the video with the reason.
 
 ## Narration is creative writing
 
