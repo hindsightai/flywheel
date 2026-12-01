@@ -117,7 +117,7 @@ export interface PromptInput {
    * The prompt gives them as instructions, and says so. They say how the organization works. An agent without
    * them does not know it. They sit below the task and the outcome.
    */
-  skills: { slug: string; description: string; body: string; path?: string | undefined; ofStage?: true | undefined; builtIn?: true | undefined; always?: true | undefined }[];
+  skills: { slug: string; description: string; body: string; path?: string | undefined; ofStage?: true | undefined; ofNextStage?: true | undefined; builtIn?: true | undefined; always?: true | undefined }[];
   /** The connections this agent can reach. Absent when they were not loaded; the prompt then has no tools section. */
   connections?: readonly ReachedConnection[] | undefined;
   /**

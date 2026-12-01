@@ -174,7 +174,7 @@ export const FACTS: RegExp[] = [
   line(`- When this task is done: it does not move by itself\\. (?:${V} chooses|The stage owner chooses) the next stage: ${V}(?: or ${V})*\\.`),
   fixed("- It is out. Done on this task does not move it."),
   line(`- Description of ${V}: ${M}`),
-  line(`- Skill of ${V}: ${V}\\.(?: ${M})?`),
+  line(`- Skill of ${V}: ${V}\\.(?: ${M})?(?: File: ${V})?`),
   line(`- Rule of ${V}: ${M}(?: Check: ${M})?`),
   // stage.ts
   line(`- Stage: ${V}, key ${V}\\. (?:Owner: ${V}\\.|No owner\\.)`),

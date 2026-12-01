@@ -1,7 +1,7 @@
 ---
 name: handing-work-to-another-agent
 description: "Open this when you give work to another agent with `create_task`, when your task is a stage of a work product, or when another agent gives work to you. Read here when to hand work on, what the task must say, and how to order the steps."
-version: 28
+version: 29
 tags: [doctrine, delegation]
 builtIn: true
 requires: [starting-and-ending-a-task]
@@ -43,19 +43,21 @@ When your stage has 1 next stage, do not move the work product forward with `mov
 Follow this section for each task that you write for a stage. This covers the next stage, a stage that you choose, and a send-back.
 
 1. Read the stage that gets the task. The section "The work product" of your prompt gives the next stage in full. `list_stages` gives any other stage. A send-back needs `list_stages`, because the prompt gives no earlier stage in full.
-2. Read the description of that stage, the description of its skill, and each rule of that stage.
-3. Decide whether the task depends on the skill of that stage. It does when the skill says what the stage needs from you, or what the stage must produce. Then read the skill with `get_skill` and its slug. The answer gives the text of `SKILL.md` and the path of each other file. Give `path` to read a file that the task depends on.
+2. Read the description of that stage and each rule of that stage.
+3. Read the skill of that stage. Your run holds the skill of each next stage as a file. The section "The work product" gives the path of that file. For any other stage, read the skill with `get_skill` and its slug. The answer gives the text of `SKILL.md` and the path of each other file. Give `path` to read a file that the task depends on.
 4. Write the task.
+
+The skill of a stage holds its method. The owner of that stage gets the skill, the description and the rules of the stage in its own run. The task holds what this piece of work needs and the method does not say.
 
 The task says 3 things:
 
-- What that stage must produce.
-- Each requirement of that stage that its owner needs to do the work. A requirement is in the description, in the skill or in a rule of the stage. Write the requirement itself in the task.
-- What the owner must know about this piece of work. Say what you decided, what you did not check, and where the inputs are.
+- The subject of this piece of work, and each fact that the owner needs to start.
+- Each choice that the boss made for this piece of work.
+- What you decided, what you did not check, and where the inputs are.
 
 The task of a send-back also gives each change that the earlier stage must make.
 
-Do not copy the steps of the skill into the task. The owner of the stage reads its skill.
+Do not repeat the method of the skill in the task. Do not write anything in the task that contradicts the skill. When the skill asks for an input from the stage before it, give that input in the task.
 
 ## When to delegate
 

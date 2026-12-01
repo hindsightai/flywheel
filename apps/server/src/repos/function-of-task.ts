@@ -6,6 +6,7 @@ import { COUNTS } from "./facts";
 import { listActiveRules } from "./rules";
 import { stagesInFullOf, type StageInFull } from "./stage-definitions";
 import { waitingToGoOut } from "./work-product-reads";
+import { forwardOf, graphOfPipeline } from "./work-products";
 
 export interface FunctionOfTask {
   functionId: string;
@@ -183,6 +184,25 @@ export async function skillOfTask(db: Executor, companyId: string, taskId: strin
     .where(and(eq(tasks.companyId, companyId), eq(tasks.id, taskId)))
     .limit(1);
   return row?.id ? { id: row.id, ofStage: row.ofStage } : null;
+}
+
+/**
+ * The skill of each stage that may follow the stage that the task's work product is in now, in the order of the
+ * stages. The agent who finishes the stage writes the task of the next one, so the run holds the method of that stage.
+ * Empty for a task with no work product, for a work product that is out, and for the last stage.
+ */
+export async function skillsOfNextStages(db: Executor, companyId: string, taskId: string): Promise<string[]> {
+  const [row] = await db
+    .select({ pipelineId: deliverableTypes.pipelineId, stageId: workProducts.stageId, out: sql<boolean>`${workProducts.sentOutAt} is not null or ${workProducts.closedAt} is not null` })
+    .from(tasks)
+    .innerJoin(workProducts, eq(workProducts.id, tasks.workProductId))
+    .innerJoin(deliverableTypes, eq(deliverableTypes.id, workProducts.typeId))
+    .where(and(eq(tasks.id, taskId), eq(tasks.companyId, companyId)))
+    .limit(1);
+  if (!row?.pipelineId || !row.stageId || row.out) return [];
+  const graph = await graphOfPipeline(db, row.pipelineId);
+  if (!graph) return [];
+  return forwardOf(graph, row.stageId).flatMap((stage) => (stage.skillId ? [stage.skillId] : []));
 }
 
 export interface WorkProductOfTask {

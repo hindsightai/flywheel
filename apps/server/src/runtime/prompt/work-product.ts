@@ -9,7 +9,8 @@ const stageLine = (stage: StageInFull): string => `- Next stage: ${JSON.stringif
 /**
  * The description, the skill and each rule of a stage whose task the agent writes. Each line gives the stage, because
  * a choice prints 2 or more stages. A part that the stage does not have gets no line. The Skills section has the
- * description of a skill that the run holds, so the line of that skill gives the slug only.
+ * description of a skill that the run holds, so the line of that skill gives the slug only. The run holds the skill of
+ * a next stage as a file, so the line gives its path, as "Your stage" gives the path of the skill of the task's stage.
  */
 function partsOfStage(stage: StageInFull, held: PromptInput["skills"]): string[] {
   const of = JSON.stringify(oneLine(stage.name));
@@ -18,7 +19,8 @@ function partsOfStage(stage: StageInFull, held: PromptInput["skills"]): string[]
   if (description !== "") lines.push(`- Description of ${of}: ${description}`);
   const { slug, description: when } = stage.skill ?? {};
   const skill = held.some((one) => one.slug === slug && one.description === when) ? "" : oneLine(when ?? "");
-  if (slug) lines.push(`- Skill of ${of}: ${slug}.${skill ? ` ${skill}` : ""}`);
+  const file = held.find((one) => one.ofNextStage && one.slug === slug)?.path;
+  if (slug) lines.push(`- Skill of ${of}: ${slug}.${skill ? ` ${skill}` : ""}${file ? ` File: ${file}` : ""}`);
   for (const rule of stage.rules) {
     const text = oneLine(rule.text);
     const check = oneLine(rule.checkQuestion ?? "");

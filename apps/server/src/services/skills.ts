@@ -111,6 +111,8 @@ export interface PromptSkill {
   files: { path: string; body: string }[];
   /** True for the skill of the task's stage. The prompt names that skill by this mark, because 2 skills can have 1 slug. */
   ofStage?: true;
+  /** True for the skill of a stage that may follow the stage of the task. The agent writes the task of that stage. */
+  ofNextStage?: true;
   /** True for a built-in skill: every agent reads it. */
   builtIn?: true;
   /** True when the prompt of every run prints the body of the skill. */
@@ -665,13 +667,14 @@ export function createSkillService(deps: SkillServiceDeps) {
 
     /**
      * The skills in an agent's prompt: the enabled ones it has been given, plus whatever those require,
-     * in a stable order with no repeats. The run of a stage task also gets the skill of its stage.
+     * in a stable order with no repeats. The run of a stage task also gets the skill of its stage, and the run of a
+     * task of a work product gets the skill of each stage that may follow, because its agent writes the task of that stage.
      *
      * `requires` is resolved here and not when the skill is given, because the required skill may be
      * installed later or updated to require something new, and a prompt built from a stale resolution is
      * a prompt with a hole in it.
      */
-    async forAgent(companyId: string, agentId: string, run?: { routineId?: string | null; stageSkillId?: string | null }): Promise<PromptSkill[]> {
+    async forAgent(companyId: string, agentId: string, run?: { routineId?: string | null; stageSkillId?: string | null; nextStageSkillIds?: readonly string[] }): Promise<PromptSkill[]> {
       const teamId = await teamOfAgent(db, companyId, agentId);
       // The skills of the agent's team given to the agent, and the organization skills a person gave it.
       const given = await db
@@ -695,6 +698,11 @@ export function createSkillService(deps: SkillServiceDeps) {
       // the organization, and the run then has it, whichever team the agent on the task is in.
       const [ofStage] = run?.stageSkillId ? await db.select().from(skills).where(and(eq(skills.id, run.stageSkillId), eq(skills.companyId, companyId), eq(skills.enabled, true))) : [];
       if (ofStage) given.push({ skill: ofStage });
+      // The skills of the stages that may follow. The stage holds 1 row, so a team's edited copy is the one the run reads.
+      const nextIds = [...new Set(run?.nextStageSkillIds ?? [])];
+      const ofNext = nextIds.length > 0 ? await db.select().from(skills).where(and(inArray(skills.id, nextIds), eq(skills.companyId, companyId), eq(skills.enabled, true))) : [];
+      for (const skill of ofNext) given.push({ skill });
+      const ofNextIds = new Set(ofNext.map((skill) => skill.id));
       // The skills that every agent reads, beside the skills that this agent holds.
       const every = await skillsOfEveryAgent(db, companyId, teamId, catalog, log);
       for (const skill of every) given.push({ skill });
@@ -705,8 +713,9 @@ export function createSkillService(deps: SkillServiceDeps) {
         ? (await db.select({ id: businessFunctions.id }).from(businessFunctions).where(and(eq(businessFunctions.companyId, companyId), eq(businessFunctions.teamId, teamId), eq(businessFunctions.hasArms, true))).limit(1)).length > 0
         : false;
       const all = await db.select().from(skills).where(and(eq(skills.companyId, companyId), eq(skills.enabled, true), readableBy(teamId)));
-      // A skill of the stage's team can require another skill of that team. The agent's own team wins on a slug that both have.
-      if (ofStage?.teamId && ofStage.teamId !== teamId) all.push(...(await db.select().from(skills).where(and(eq(skills.companyId, companyId), eq(skills.enabled, true), eq(skills.teamId, ofStage.teamId)))).filter((row) => !all.some((have) => have.slug === row.slug && have.teamId !== null)));
+      // A skill of a stage's team can require another skill of that team. The agent's own team wins on a slug that both have.
+      const stageTeams = new Set([ofStage, ...ofNext].flatMap((row) => (row?.teamId && row.teamId !== teamId ? [row.teamId] : [])));
+      for (const stageTeam of stageTeams) all.push(...(await db.select().from(skills).where(and(eq(skills.companyId, companyId), eq(skills.enabled, true), eq(skills.teamId, stageTeam)))).filter((row) => !all.some((have) => have.slug === row.slug && have.teamId !== null)));
       const bySlug = bySlugFor(all);
       const ordered: SkillRow[] = [];
       const seen = new Set<string>();
@@ -739,7 +748,9 @@ export function createSkillService(deps: SkillServiceDeps) {
         ordered.push(row);
       };
       const roots = bySlugFor(given.map((entry) => entry.skill));
-      // The stage's skill is the skill of its slug in this run, also when the agent holds another skill of that slug.
+      // A stage's skill is the skill of its slug in this run, also when the agent holds another skill of that slug. The
+      // skill of the task's own stage wins over the skill of a next stage.
+      for (const row of ofNext) roots.set(row.slug, row);
       if (ofStage) roots.set(ofStage.slug, ofStage);
       for (const skill of [...roots.values()].sort((a, b) => a.slug.localeCompare(b.slug))) {
         if (!tests && TESTING_SKILLS.includes(skill.slug)) continue;
@@ -750,7 +761,7 @@ export function createSkillService(deps: SkillServiceDeps) {
         const body = (await read(row)).body;
         const files = (await filesOf(row.currentVersionId)).filter((file) => file.path !== "SKILL.md");
         const mark = everyById.get(row.id);
-        out.push({ slug: row.slug, description: row.description, body, files, ...(row.id === ofStage?.id ? { ofStage: true as const } : {}), ...(mark?.builtIn ? { builtIn: true as const } : {}), ...(mark?.always ? { always: true as const } : {}) });
+        out.push({ slug: row.slug, description: row.description, body, files, ...(row.id === ofStage?.id ? { ofStage: true as const } : {}), ...(ofNextIds.has(row.id) ? { ofNextStage: true as const } : {}), ...(mark?.builtIn ? { builtIn: true as const } : {}), ...(mark?.always ? { always: true as const } : {}) });
       }
       return out;
     },
