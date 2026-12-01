@@ -80,7 +80,7 @@ describe("the shipped skills", () => {
    */
   it("teach the Editor that only the final MP4 goes over with deliverable: true", () => {
     const playbook = solutionSkills("run-a-youtube-channel").find((skill) => skill.slug === "working-on-the-youtube-channel")!;
-    expect(String(playbook.frontmatter.version)).toBe("30");
+    expect(String(playbook.frontmatter.version)).toBe("31");
     // Plan 2026-12-01, task 1.1: the method of the Build and Upload stages moved from the role files to the skills of those stages.
     const editor = solutionSkills("run-a-youtube-channel").find((skill) => skill.slug === "designing-and-animating-a-video")!.files.find((file) => file.path === "building-the-video.md")!.body;
     expect(editor).toContain("Hand over the final MP4 with `hand_over`, its path in the shared directory and `deliverable: true`.");
@@ -1087,8 +1087,8 @@ describe("the catalog lines the boss's rules replaced", () => {
   /** Plan 2026-12-01, task 1.3: the other three stage skills get the same section, empty until the team writes it. */
   it.each([
     ["researching-a-video-topic", "3", "## Write the fact sheet", ["### How deep the research goes", "### The sources the channel trusts", "### How many claims a video carries"], "Do not pick how deep to go yourself."],
-    ["designing-and-animating-a-video", "11", "## The Build stage", ["### The look", "### The voice", "### The pace", "### The captions", "### The sound"], "Do not pick a look yourself."],
-    ["uploading-a-video", "2", "## Upload as Private", ["### The title", "### The description", "### The thumbnail", "### When it goes public"], "Do not pick a title, a description, a thumbnail or a time to go public yourself."],
+    ["designing-and-animating-a-video", "12", "## The Build stage", ["### The look", "### The voice", "### The pace", "### The captions", "### The sound"], "Do not pick a look yourself."],
+    ["uploading-a-video", "3", "## Upload as Private", ["### The title", "### The description", "### The thumbnail", "### When it goes public"], "Do not pick a time to go public yourself."],
   ] as const)("%s: leave the choices of the stage to the channel, in an empty section the team writes", (slug, version, next, headings, ask) => {
     const skill = solutionSkills("run-a-youtube-channel").find((candidate) => candidate.slug === slug)!;
     expect(String(skill.frontmatter.version)).toBe(version);
@@ -1101,14 +1101,35 @@ describe("the catalog lines the boss's rules replaced", () => {
       expect(after.trim(), heading).toBe("");
     }
     expect(section).toContain("The team writes this section for its channel during setup, from what it learned with the boss.");
-    expect(section).toContain(`Until this section is written, ask the lead. ${ask}`);
+    expect(section).toContain(ask);
+    expect(section).toMatch(/Until (this section|"When it goes public") is written, ask the lead\./);
+  });
+
+  /** Review of task 1.3: the Publisher posts the packaging and waits on nobody for it. The Editor writes it by the Upload section. The Producer answers for every stage. */
+  it("send the packaging through the Editor by the Upload section, and let the Producer answer for any stage until its section is written", () => {
+    const skills = solutionSkills("run-a-youtube-channel");
+    const upload = skills.find((candidate) => candidate.slug === "uploading-a-video")!.files[0]!.body;
+    expect(upload).toContain("The title, the description and the thumbnail arrive in the approved packaging.");
+    expect(upload).not.toContain("Do not pick a title");
+    expect(upload).toContain("When the channel's captions are burned into the video, upload no caption file.");
+    const playbook = skills.find((candidate) => candidate.slug === "working-on-the-youtube-channel")!;
+    const fileOf = (path: string) => playbook.files.find((file) => file.path === path)!.body;
+    expect(fileOf("references/packaging.md")).toContain("read it with `get_skill` and the slug `uploading-a-video`");
+    expect(fileOf("references/role-producer.md")).toContain("Until it is written, any role in that stage asks the lead about what the section covers.");
+    const build = skills.find((candidate) => candidate.slug === "designing-and-animating-a-video")!;
+    const buildFile = (path: string) => build.files.find((file) => file.path === path)!.body;
+    expect(buildFile("SKILL.md")).toContain("When this section and the lists in this file,");
+    expect(buildFile("SKILL.md")).not.toContain("Five or six beats suit");
+    expect(buildFile("sound-and-music.md")).not.toContain("Density: in a Short about one cue a second");
+    expect(buildFile("sound-and-music.md")).not.toContain("This is the\n  default");
+    expect(buildFile("reviewing-the-build.md")).toContain("Until the section is written, judge against the brief and what the lead decided.");
   });
 
   /** The look files, the pace and the review stay references. The section decides, and wins where they disagree. */
   it("keep the look files as references the Build section wins over, and give no fixed look or pace", () => {
     const build = solutionSkills("run-a-youtube-channel").find((candidate) => candidate.slug === "designing-and-animating-a-video")!;
     const fileOf = (path: string) => build.files.find((file) => file.path === path)!.body;
-    expect(fileOf("SKILL.md")).toContain("When this section and the look files (`styles.md` and the `looks-*.md` files), `motion-and-camera.md` or `sound-and-music.md` disagree, this section wins.");
+    expect(fileOf("SKILL.md")).toContain("the look files (`styles.md` and the `looks-*.md` files), `motion-and-camera.md` or `sound-and-music.md` disagree, this section wins.");
     expect(fileOf("SKILL.md")).toContain('2. Take the look from "How this channel does it".');
     expect(fileOf("SKILL.md")).not.toContain("Something new every 2 to 4 seconds");
     expect(fileOf("styles.md")).toContain('The look is the channel\'s choice, in "How this channel does it"');

@@ -4,6 +4,8 @@ The packaging is the title, the description, the hashtags, the thumbnail and the
 
 The Editor writes the packaging with the script, in `recipe/packaging.md` of the project for a short video and in `recipe/upload-text.md` for a long one. It also goes into the deliverable with the script. The Producer approves it with the script. The Publisher posts it unchanged, and sets the related video when it uploads (`uploading-a-video`). The narration rules are in `writing-and-reviewing-a-video-script`.
 
+The title, the description and the thumbnail follow the headings of those names in the section "How this channel does it" of `uploading-a-video`. A run of the Script stage does not hold that skill: read it with `get_skill` and the slug `uploading-a-video`. Where that section and this file disagree, the section wins.
+
 ## Why these rules
 
 - Nearly all views of a short video come from the Shorts feed. There a viewer decides from the first frames and the first line, not from the title. The title and the description count mostly in YouTube search and on the home and channel shelves, where YouTube matches them and the video's content against what people search for. So the title and the description carry the searchable name of the subject, and the opening does the work of the feed.

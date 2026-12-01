@@ -1,7 +1,7 @@
 ---
 name: designing-and-animating-a-video
 description: "Open this when your task is the Build stage of a video: you design, animate, add sound to, review or sign off a video that code draws. Read here the formats, the steps from brief to handoff, the steps of the stage, and the reference files on looks, motion and sound."
-version: 11
+version: 12
 tags: [solution, youtube, build]
 ---
 
@@ -15,7 +15,7 @@ This skill holds the method that works for any channel. The look, the voice, the
 
 The team writes this section for its channel during setup, from what it learned with the boss.
 
-Until this section is written, ask the lead. Do not pick a look yourself. When this section and the look files (`styles.md` and the `looks-*.md` files), `motion-and-camera.md` or `sound-and-music.md` disagree, this section wins. It may point to a look in those files.
+Until this section is written, ask the lead. Do not pick a look yourself. When this section and the lists in this file, the look files (`styles.md` and the `looks-*.md` files), `motion-and-camera.md` or `sound-and-music.md` disagree, this section wins. It may point to a look in those files.
 
 ### The look
 
@@ -105,7 +105,7 @@ Lay out with fractions of `W` and `H`, and with `pick(landscape, portrait)`, so 
 
 1. Brief. Read the one thing the viewer must understand, the format, the channel's style rules, and the approved script with its beats and visual cues.
 2. Take the look from "How this channel does it". When that section leaves the look to each video, choose one (`styles.md`, then the file of the look). Write its rules down: the palette and what each colour means, the line, the texture, the type, the camera and the motion.
-3. Storyboard before any code. For each beat, write the time range, what the subject does (an action, not a picture), the narration, the camera, the transition into the next beat, and the sounds. Five or six beats suit a video of 35 to 45 seconds. Put `[[cue]]` marks in `script.py` on the words that start events.
+3. Storyboard before any code. For each beat, write the time range, what the subject does (an action, not a picture), the narration, the camera, the transition into the next beat, and the sounds. The count of beats follows the planned length and the channel's pace. Five or six beats in 35 to 45 seconds is one common choice. Put `[[cue]]` marks in `script.py` on the words that start events.
 4. Style frames. Draw each set and each character. Render stills with `node $VIDEO_ENGINE/engine/render.js <project> --stills <t1,t2>`. Look at them full size and zoomed (`qc zoom`). Fix the look before you animate.
 5. The hardest moments first: transitions, impacts and close-ups. Then fill in the rest, beat by beat.
 6. A silent draft (`$VIDEO_ENGINE/build.sh <project> --no-voice`), then the narrated build. Cues move with the real voice, so check the stills at the cue times again after the narration.

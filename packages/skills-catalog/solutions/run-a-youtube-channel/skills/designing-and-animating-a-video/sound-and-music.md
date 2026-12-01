@@ -23,9 +23,11 @@ scores); the format sets the final loudness. See the engine README.
 - Layer for weight: a whoosh into an impact, a snap over a thud.
 - A continuous bed for the place (underwater room tone, wind, a workshop
   hum) under each set, running to the edges of the video when it loops.
-- Density: in a Short about one cue a second, at most about four in any 2 s
-  window, and no more than three of the same sound in 5 s unless it is a
-  rhythm (a counter ticking). Fewer in long-form. Leave some moves silent.
+- Density follows the channel's sound, in "How this channel does it" in
+  `SKILL.md`. A busy Short often runs about one cue a second, at most about
+  four in any 2 s window, and no more than three of the same sound in 5 s
+  unless it is a rhythm (a counter ticking). Long-form usually runs fewer.
+  Leave some moves silent.
 - One signature sound for the channel's signature move, always the same.
   Variants rotate for everything else (round robin, small pitch and level
   jitter), so repeats do not sound copied.
@@ -38,12 +40,13 @@ scores); the format sets the final loudness. See the engine README.
 
 ## Music
 
-- Write each video's music for that video: a `SCORE` in `script.py` that
-  the engine renders with sampled and synthesized instruments. This is the
-  default because videos that shared a library track kept the same songs,
-  and one track's mood did not fit another channel's video. The engine's library
-  styles (`MUSIC = {'style': ...}`) are only a fallback, and a build that
-  uses one warns. Start from `$VIDEO_ENGINE/examples/scores/` and make it
+- Where the music comes from is the channel's choice, in "How this channel
+  does it" in `SKILL.md`. One option is a score written for each video: a
+  `SCORE` in `script.py` that the engine renders with sampled and
+  synthesized instruments. Videos that shared a library track kept the same
+  songs, and one track's mood did not fit another channel's video. The
+  engine treats its library styles (`MUSIC = {'style': ...}`) as a
+  fallback, and a build that uses one warns. Start from `$VIDEO_ENGINE/examples/scores/` and make it
   this video's. Those scores belong to the example channels: take the
   technique, never the channel or the tune.
 - Match the channel's mood. The moods are in `music.moods` of the
