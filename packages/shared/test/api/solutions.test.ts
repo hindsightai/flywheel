@@ -268,3 +268,81 @@ describe("a skill that no role holds", () => {
     expect(parsed.error?.issues.map((issue) => [issue.path.join("."), issue.message])).toEqual([[`skills.${(entry.skills as unknown[]).length - 1}.roles`, "No role gets drafting-a-page, and no step gives it"]]);
   });
 });
+
+describe("the getting-started path", () => {
+  /** A path that parses: discovery, the plan, a step that writes how each stage is done, the pilot. */
+  const path = () => [
+    { key: "discovery", goal: "Learn what the boss wants.", enough: "The boss answered every open question.", kind: "discovery" },
+    { key: "plan", goal: "Write the plan.", enough: "The boss approved the plan.", after: ["discovery"], kind: "plan", skill: "changing-how-the-team-works", checkpoint: { shows: ["document"], asks: "Approve the plan?" } },
+    { key: "stages", goal: "Write how each stage is done.", enough: "Each stage has its method.", after: ["plan"] },
+    { key: "pilot", goal: "Make one piece of work end to end.", enough: "The boss approved the first piece.", after: ["plan", "stages"], kind: "pilot", checkpoint: { shows: ["video", "text"], asks: "Publish it?" } },
+  ];
+  const withPath = (steps: Record<string, unknown>[]) => ({ ...base(), gettingStarted: steps });
+  const issuesOf = (steps: Record<string, unknown>[]) => {
+    const parsed = Solution.safeParse(withPath(steps));
+    return parsed.success ? [] : parsed.error.issues.map((issue) => issue.message);
+  };
+
+  it("accepts a valid path and fills the defaults", () => {
+    const parsed = Solution.parse(withPath(path()));
+    expect(parsed.gettingStarted.map((step) => step.kind)).toEqual(["discovery", "plan", "step", "pilot"]);
+    expect(parsed.gettingStarted[0]!.after).toEqual([]);
+  });
+
+  it("parses every entry in the catalog, each with an empty path", () => {
+    for (const entry of Object.values(SOLUTIONS)) expect(Solution.parse(entry).gettingStarted, entry.key).toEqual([]);
+  });
+
+  it("refuses two steps with one key", () => {
+    const steps = path();
+    steps[2]!.key = "plan";
+    expect(issuesOf(steps)).toContain("Name each getting-started step once: plan");
+  });
+
+  it("refuses a step that comes after a later step", () => {
+    const steps = path();
+    steps[2]!.after = ["pilot"];
+    expect(issuesOf(steps)).toContain("No earlier step called pilot");
+  });
+
+  it("refuses a step that comes after a step nothing declares", () => {
+    const steps = path();
+    steps[2]!.after = ["nowhere"];
+    expect(issuesOf(steps)).toContain("No earlier step called nowhere");
+  });
+
+  it("refuses a skill the entry does not list", () => {
+    const steps = path();
+    (steps[2] as Record<string, unknown>).skill = "no-such-skill";
+    expect(issuesOf(steps)).toContain("The lead holds no skill called no-such-skill");
+  });
+
+  it("refuses a skill the entry lists that the lead does not hold", () => {
+    const entry = base();
+    const other = (entry.roles as { key: string; lead?: boolean }[]).find((role) => !role.lead)!.key;
+    (entry.skills as { slug: string; roles: string[] }[]).push({ slug: "held-by-another", roles: [other] });
+    const steps = path();
+    (steps[2] as Record<string, unknown>).skill = "held-by-another";
+    const parsed = Solution.safeParse({ ...entry, gettingStarted: steps });
+    expect(parsed.success ? [] : parsed.error.issues.map((issue) => issue.message)).toEqual(["The lead holds no skill called held-by-another"]);
+  });
+
+  it("refuses a second discovery, plan or pilot step", () => {
+    for (const kind of ["discovery", "plan", "pilot"]) {
+      const steps = [...path(), { key: "again", goal: "Again.", enough: "Done.", kind }];
+      expect(issuesOf(steps).some((message) => message.startsWith(`A path has one ${kind} step at most`))).toBe(true);
+    }
+  });
+
+  it("refuses discovery, plan and pilot out of order", () => {
+    const steps = path();
+    steps[0]!.kind = "plan";
+    steps[1]!.kind = "discovery";
+    expect(issuesOf(steps).some((message) => message.startsWith("A path has one discovery step at most"))).toBe(true);
+  });
+
+  it("refuses more than twelve steps", () => {
+    const steps = Array.from({ length: 13 }, (_, index) => ({ key: `step-${index}`, goal: "A step.", enough: "Done." }));
+    expect(Solution.safeParse(withPath(steps)).success).toBe(false);
+  });
+});

@@ -1047,6 +1047,7 @@ describe("OpenAPI document", () => {
       "SolutionConnection",
       "SolutionDelivery",
       "SolutionDocument",
+      "SolutionGettingStartedStep",
       "SolutionIdentity",
       "SolutionInstantiate",
       "SolutionInstantiated",

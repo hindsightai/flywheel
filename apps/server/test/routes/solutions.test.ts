@@ -47,11 +47,11 @@ describe("GET /api/v1/solutions", () => {
     expect(items.at(-1)).toEqual({ key: "start-from-nothing", name: "Build your own", oneLine: expect.any(String), category: "general", behavesLike: "artifact", roleCount: 1, routineCount: 0, measures: [], tools: [] });
   });
 
-  it("reads one entry with all twenty-one parts, and answers 404 for a key nothing declares", async () => {
+  it("reads one entry with all twenty-two parts, and answers 404 for a key nothing declares", async () => {
     const res = await ctx.request("GET", "/api/v1/solutions/run-a-youtube-channel");
     expect(res.status).toBe(200);
     const solution = await res.json();
-    expect(Object.keys(solution).sort()).toEqual(["behavesLike", "deliveries", "documents", "firstOutputWithin", "identity", "key", "knowledge", "northStar", "outputs", "pacing", "produces", "promises", "reports", "roles", "routines", "rules", "skills", "startingWork", "steps", "suggestedRoutines", "tracks"]);
+    expect(Object.keys(solution).sort()).toEqual(["behavesLike", "deliveries", "documents", "firstOutputWithin", "gettingStarted", "identity", "key", "knowledge", "northStar", "outputs", "pacing", "produces", "promises", "reports", "roles", "routines", "rules", "skills", "startingWork", "steps", "suggestedRoutines", "tracks"]);
     expect((await ctx.request("GET", "/api/v1/solutions/run-a-tv-channel")).status).toBe(404);
   });
 });

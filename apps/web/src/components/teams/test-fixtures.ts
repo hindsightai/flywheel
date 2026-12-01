@@ -356,6 +356,7 @@ export const solution = (overrides: Partial<Solution> = {}): Solution =>
     documents: [{ key: "channel-recipe", title: "The channel recipe", writtenByRoles: ["editor"], writtenByTeamLead: false, writtenByThePerson: true, template: "" }],
     northStar: null,
     pacing: null,
+    gettingStarted: [],
     outputs: [],
     firstOutputWithin: "",
     deliveries: [],
