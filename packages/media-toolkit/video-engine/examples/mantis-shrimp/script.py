@@ -39,8 +39,8 @@ SCENES = [
         ('l1', 'This mantis shrimp. It just [[hit1]]punched a snail\'s shell until it [[crack]]cracked.'),
     ]},
     {'id': 'b2', 'visual': V, 'lead': 0.04, 'tail': 0.04, 'lines': [
-        ('l2a', "You'd think that takes huge [[muscles]]muscles.", {'pause': 0.06}),
-        ('l2b', "But muscle alone [[slow]]can't swing its club this fast."),
+        ('l2a', 'That punch needs more than big [[muscles]]muscles.', {'pause': 0.06}),
+        ('l2b', "Muscle alone [[slow]]can't swing its club this fast."),
     ]},
     {'id': 'b3', 'visual': V, 'lead': 0.04, 'tail': 0.04, 'lines': [
         ('l3a', 'So it [[cheats]]cheats.', {'pause': 0.06}),

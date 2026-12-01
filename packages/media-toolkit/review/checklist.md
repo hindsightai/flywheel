@@ -151,7 +151,9 @@ that channel's documents, not here.
 Review as a demanding director who did not make the video. Look at each of
 these:
 
-1. Hook: is the subject clear and doing something in the first second?
+1. Opening: does it match the opening in the section "How this channel does
+   it" of the `writing-and-reviewing-a-video-script` skill, and is the subject
+   clear from it?
 2. Readability on a phone: size of the subject, faces, labels; caption
    band clear.
 3. Motion quality: weight, anticipation, settle, no pops, no frozen

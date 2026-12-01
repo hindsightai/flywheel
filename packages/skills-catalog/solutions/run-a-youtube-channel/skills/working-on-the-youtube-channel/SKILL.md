@@ -1,7 +1,7 @@
 ---
 name: working-on-the-youtube-channel
 description: "Open this when you work on any task of the YouTube channel team. Read here what your role does, where the channel file and the projects are, and the rules on claims, slots and money."
-version: 29
+version: 30
 tags: [solution, youtube]
 ---
 
@@ -88,7 +88,7 @@ Only music the engine makes. No copyrighted track.
 
 ## Exploring while the channel is new
 
-While the channel is new, and until a format shows steady growth, vary on purpose: looks, voices, ways of writing the script (hook, structure, humour, pace), formats and lengths, topics and endings. Keep exploring part of the time after something works, because what works now fades as trends move. The Producer sets how many videos explore, in the plan, from the numbers.
+While the channel is new, and until a format shows steady growth, vary on purpose: looks, voices, ways of writing the script (hook, structure, humour, pace), formats and lengths, topics and endings. Keep exploring part of the time after something works, because what works now fades as trends move. The Producer sets how many videos explore, in the plan, from the numbers. The Producer chooses what a video varies and writes the value under test in that video's brief. For that one video, the brief's value overrides the channel section "How this channel does it" of the stage skill.
 
 - Judge by patterns across many videos, not by one video. Compare groups of videos that share a value, over a period. Say how many videos each number rests on.
 - Change one thing at a time where you can, and say what else differed.

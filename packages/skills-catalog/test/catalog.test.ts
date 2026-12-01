@@ -1,4 +1,4 @@
-import { mkdtempSync, mkdirSync, readdirSync, writeFileSync } from "node:fs";
+import { mkdtempSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { SOLUTIONS } from "@hindsight-os/shared";
@@ -80,7 +80,7 @@ describe("the shipped skills", () => {
    */
   it("teach the Editor that only the final MP4 goes over with deliverable: true", () => {
     const playbook = solutionSkills("run-a-youtube-channel").find((skill) => skill.slug === "working-on-the-youtube-channel")!;
-    expect(String(playbook.frontmatter.version)).toBe("29");
+    expect(String(playbook.frontmatter.version)).toBe("30");
     // Plan 2026-12-01, task 1.1: the method of the Build and Upload stages moved from the role files to the skills of those stages.
     const editor = solutionSkills("run-a-youtube-channel").find((skill) => skill.slug === "designing-and-animating-a-video")!.files.find((file) => file.path === "building-the-video.md")!.body;
     expect(editor).toContain("Hand over the final MP4 with `hand_over`, its path in the shared directory and `deliverable: true`.");
@@ -1054,7 +1054,7 @@ describe("the catalog lines the boss's rules replaced", () => {
    */
   it("leave the shape, the opening and the ending of a script to the channel, and keep the shapes in a reference file", () => {
     const script = solutionSkills("run-a-youtube-channel").find((skill) => skill.slug === "writing-and-reviewing-a-video-script")!;
-    expect(String(script.frontmatter.version)).toBe("9");
+    expect(String(script.frontmatter.version)).toBe("10");
     const body = script.files[0]!.body;
     const section = body.slice(body.indexOf("## How this channel does it"), body.indexOf("## The Script stage"));
     const headings = ["### The shape", "### The opening", "### The ending", "### The words the channel uses and never uses", "### The length"];
@@ -1076,7 +1076,20 @@ describe("the catalog lines the boss's rules replaced", () => {
       }
     }
     expect(body).not.toContain("You'd think X. But Y.");
+    expect(shapes.body).not.toContain("You'd think");
     expect(shapes.body).toContain("How this channel does it");
+    // Scope holds for any channel, so it stays in SKILL.md and is no option in the reference.
+    expect(body).toContain("A short video answers one question with at most two ideas.");
+    expect(body).toContain("A long video gets one question per chapter.");
+    expect(shapes.body).not.toContain("One question for the whole video.");
+  });
+
+  /** The Editor reads the engine's guide before its first build. It must not hand the Editor a shape either. */
+  it("keep the contrast template and the shape list out of the video engine's guide", () => {
+    const guide = readFileSync(new URL("../../media-toolkit/video-engine/AGENT_GUIDE.md", import.meta.url), "utf8");
+    expect(guide).not.toContain("You'd think");
+    expect(guide).not.toMatch(/\bcraft\b/);
+    expect(guide).toContain("How this channel");
   });
 
   it("tell a comparison to put our product first and to compare a figure only on the same metric", () => {

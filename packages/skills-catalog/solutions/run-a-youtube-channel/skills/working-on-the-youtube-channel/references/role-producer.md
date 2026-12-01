@@ -59,6 +59,8 @@ Keep the schedule with `schedule_work` and `change_scheduled_work` (`planning-th
 
 You review each script in the Script stage and sign off each build in the Build stage. The method of each is in the skill of its stage, and your run of the review task holds it: `writing-and-reviewing-a-video-script` for the script review, `designing-and-animating-a-video` (`reviewing-the-build.md`) for the sign-off.
 
+Until the section "How this channel does it" of a stage skill is written, the Editor asks the lead about the shape, the opening and the ending. Answer from the channel study and from what the boss said. Ask the boss when neither settles it.
+
 ## A video the boss sent back
 
 Check that each item the boss calls broken is fixed. Decide each note on taste: keep it or skip it, with the reason. When a note names a problem any video can have, fix it for every video: a problem a measurement can catch becomes a `Suggestion:` for a `qc` check, and a judgment call becomes a line in the style rules, with its reason. Pass praise or critique for a video to the Editor who built it.

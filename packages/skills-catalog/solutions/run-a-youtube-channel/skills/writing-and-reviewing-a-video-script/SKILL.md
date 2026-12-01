@@ -1,7 +1,7 @@
 ---
 name: writing-and-reviewing-a-video-script
 description: "Open this when your task is the Script stage of a video: you write the narration of a video or review a script. Read here the steps of the stage, how this channel shapes, opens and ends a video, how to write for the ear and a synthetic voice, and how to review line by line."
-version: 9
+version: 10
 tags: [solution, youtube, writing]
 ---
 
@@ -36,7 +36,7 @@ The Editor writes the script in the Script stage, and the Producer reviews it be
 ### The Editor's task
 
 1. Read the brief in the deliverable (`read_deliverable`), the Researcher's `fact-sheet` document on the fact sheet task (`get_work_product` names the task), the style rules, and the plan.
-2. Write the script by this skill: the shape, the opening and the ending from "How this channel does it", the planned length, beats with visual cues, a blank line at each beat break, and a source for every fact. Check your own facts. Every claim in the narration and the packaging must be in the fact sheet, and say no more than it does, hedges included. Find a source for anything else, or cut it.
+2. Write the script by this skill: the shape, the opening and the ending from "How this channel does it", the planned length, one question with at most two ideas (one question per chapter in a long video), beats with visual cues, a blank line at each beat break, and a source for every fact. Check your own facts. Every claim in the narration and the packaging must be in the fact sheet, and say no more than it does, hedges included. Find a source for anything else, or cut it.
 3. Write the packaging by `working-on-the-youtube-channel`, `references/packaging.md`. A short video: the title, the alternates you considered, the choice in one line, the description with its `Sources:` line, and the hashtags. A long video: the upload text (the description with sources and chapters, the tags), and the moments that work as Shorts when the plan calls for them.
 4. Run the flow check (Flow: bridge every jump). List your results in your done comment.
 5. Write the script and the packaging into the deliverable with `write_deliverable`. Set `hook`, `story-format` and the planned `duration-seconds` with `update_work_product` (`working-on-the-youtube-channel`, `references/choices-of-a-video.md`).
@@ -69,10 +69,17 @@ The channel's own narrator, its humour and its mascot come from the channel's st
 
 After each sentence, ask what a viewer would answer to "what just happened?". The line fails when the answer needs a word the viewer was not given. It also fails when it points at "that", "it" or "they" and the viewer does not know what those are. Fix those lines first. They cost more viewers than a weak joke.
 
+## Scope: one question, at most two ideas
+
+A short video answers one question with at most two ideas. Pick the ideas that answer it. Cut the rest, even true and interesting facts. A script that tries to explain five features of a thing in 45 seconds explains none of them.
+
+A long video gets one question per chapter.
+
 ## Write for a viewer from the feed
 
 Write for a viewer who found the video in the feed. Nobody searched for the subject. They were scrolling and the video started. Assume they never heard of the thing, the place, the event or the usual explanation.
 
+- The opening names the subject by its everyday name, so a viewer who only hears the audio knows what the video is about.
 - Set the subject up before you explain it. A stranger needs to know what this is before the how makes sense.
 - Never lean on outside knowledge. "You've probably heard", "the famous one", "as everyone knows", and a named effect the viewer was never told about all fail. When a common belief is the turn, state the belief in full first.
 - A name, a date or a place comes with what it is, in the same sentence.
