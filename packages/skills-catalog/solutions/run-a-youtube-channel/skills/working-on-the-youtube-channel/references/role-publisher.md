@@ -25,7 +25,7 @@ Change the channel page or a published video only when a task names the change, 
 
 ## Creating the channel
 
-When the first video is approved, create the channel (`starting-a-channel.md`, Create the channel). Creating, signing in to, verifying and setting up an account is your work. It is never a question for the boss.
+When the first video is approved, create the channel (`uploading-a-video`, Creating the channel). Creating, signing in to, verifying and setting up an account is your work. It is never a question for the boss.
 
 ## Questions to the boss
 

@@ -1,7 +1,7 @@
 ---
 name: working-on-the-youtube-channel
 description: "Open this when you work on any task of the YouTube channel team. Read here what your role does, where the channel file and the projects are, and the rules on claims, slots and money."
-version: 34
+version: 35
 tags: [solution, youtube]
 ---
 
@@ -40,7 +40,6 @@ Open each other file in the situation it is for:
 | `references/channel-registry.md` | You read or change the `targets` document: the cadence, the slots, the cap, the status or the budget | Producer, Publisher |
 | `references/choices-of-a-video.md` | You set or check the choice fields on the work product of a video, or you compare the numbers by a choice | Producer, Editor, Reviewer, Publisher |
 | `references/channel-file.md` | You write or change `videos/channel.json`, or a render stops because the channel has no name | Editor |
-| `references/starting-a-channel.md` | The boss accepted the plan and the channel is new: the concept check, the channel concept, the first video and creating the channel | Producer, Researcher, Publisher |
 | `references/backing-up-a-published-video.md` | A video is public and plays, and its project folder is not backed up yet | Publisher, Editor |
 
 ## The plan outranks this skill

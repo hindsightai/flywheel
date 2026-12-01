@@ -80,7 +80,7 @@ describe("the shipped skills", () => {
    */
   it("teach the Editor that only the final MP4 goes over with deliverable: true", () => {
     const playbook = solutionSkills("run-a-youtube-channel").find((skill) => skill.slug === "working-on-the-youtube-channel")!;
-    expect(String(playbook.frontmatter.version)).toBe("34");
+    expect(String(playbook.frontmatter.version)).toBe("35");
     // Plan 2026-12-01, task 1.1: the method of the Build and Upload stages moved from the role files to the skills of those stages.
     const editor = solutionSkills("run-a-youtube-channel").find((skill) => skill.slug === "designing-and-animating-a-video")!.files.find((file) => file.path === "building-the-video.md")!.body;
     expect(editor).toContain("Hand over the final MP4 with `hand_over`, its path in the shared directory and `deliverable: true`.");
@@ -819,16 +819,16 @@ describe("the shipped skills", () => {
  * only when somebody picks that solution.
  */
 describe("a solution's own skills", () => {
-  it("are the seven the YouTube solution declares, each parsing and named by its directory", () => {
+  it("are the eight the YouTube solution declares, each parsing and named by its directory", () => {
     const skills = solutionSkills("run-a-youtube-channel");
-    expect(skills.map((skill) => skill.slug)).toEqual(["designing-and-animating-a-video", "inspecting-a-video-before-it-goes-out", "researching-a-video-topic", "uploading-a-video", "what-is-normal-on-a-youtube-channel", "working-on-the-youtube-channel", "writing-and-reviewing-a-video-script"]);
+    expect(skills.map((skill) => skill.slug)).toEqual(["designing-and-animating-a-video", "finding-the-channel-with-the-boss", "inspecting-a-video-before-it-goes-out", "researching-a-video-topic", "uploading-a-video", "what-is-normal-on-a-youtube-channel", "working-on-the-youtube-channel", "writing-and-reviewing-a-video-script"]);
     for (const skill of skills) {
       expect(skill.files[0]?.path).toBe("SKILL.md");
       expect(skill.frontmatter.description.length).toBeGreaterThan(20);
       // Nothing outside the general catalog may be required: these are installed on their own.
       expect(skill.frontmatter.requires, skill.slug).toEqual([]);
     }
-    // The playbook carries the four references the solution catalog names, one for each role, and the start of a channel.
+    // The playbook carries a reference for each role and for each situation. The start of a channel moved to finding-the-channel-with-the-boss.
     const playbook = skills.find((skill) => skill.slug === "working-on-the-youtube-channel")!;
     expect(playbook.files.map((file) => file.path)).toEqual([
       "SKILL.md",
@@ -843,7 +843,6 @@ describe("a solution's own skills", () => {
       "references/role-researcher.md",
       "references/role-reviewer.md",
       "references/stages-of-a-video.md",
-      "references/starting-a-channel.md",
     ]);
   });
 
@@ -890,8 +889,37 @@ describe("a solution's own skills", () => {
     // Plan 2026-12-01, task 1.4: the discovery with the boss comes before the plan.
     expect(fileOf("SKILL.md")).toContain('Until the boss accepts the plan, the Producer follows its first task, "Write the plan", which starts with the discovery with the boss. It opens its file after that.');
     expect(fileOf("references/role-producer.md")).toContain("Set no promise, create no routine and start no video before the boss accepts the plan.");
-    expect(fileOf("references/starting-a-channel.md")).toContain("The Producer starts the channel after the boss accepts the plan.");
-    expect(fileOf("references/starting-a-channel.md")).not.toContain("in the first run");
+  });
+
+  /**
+   * Plan 2026-12-01, task 3.3: on a real run the team never found out what channel the boss wanted before it made
+   * videos. The lead now finds the channel with the boss, one or two questions at a time, with a sample on each choice.
+   * The skill replaces `references/starting-a-channel.md` of the playbook.
+   */
+  it("teach the lead to find the channel with the boss a little at a time, and ask at each checkpoint with the thing itself", () => {
+    const skills = solutionSkills("run-a-youtube-channel");
+    const discovery = skills.find((skill) => skill.slug === "finding-the-channel-with-the-boss")!;
+    expect(discovery).toBeDefined();
+    expect(String(discovery.frontmatter.version)).toBe("1");
+    expect(discovery.frontmatter.description).toMatch(/^Open this when /);
+    expect(discovery.files.map((file) => file.path)).toEqual(["SKILL.md", "references/writing-how-this-channel-does-it.md"]);
+    const body = discovery.files[0]!.body;
+    expect(body).toContain("Ask one or two questions at a time. Never send a list of questions.");
+    expect(body).toContain("give the id it returns as the choice's `artifactId`");
+    expect(body).toContain("The discovery ends when the boss confirms it.");
+    expect(body).toContain("set `checkpoint` to the step's key on `ask_user_questions` or `request_approval`");
+    for (const file of discovery.files) expect(file.body, file.path).not.toMatch(/```|e\.g\.|for example|\bcraft\b/i);
+    const entry = Object.values(SOLUTIONS).find((solution) => solution.key === "run-a-youtube-channel")!;
+    expect(entry.skills.find((skill) => skill.slug === "finding-the-channel-with-the-boss")?.roles).toEqual(["producer"]);
+    expect(entry.roles.find((role) => role.key === "producer")!.lead).toBe(true);
+    // The old file is gone, and nothing points to it.
+    const playbook = skills.find((skill) => skill.slug === "working-on-the-youtube-channel")!;
+    expect(playbook.files.map((file) => file.path)).not.toContain("references/starting-a-channel.md");
+    for (const skill of skills) for (const file of skill.files) expect(file.body, `${skill.slug}/${file.path}`).not.toContain("starting-a-channel");
+    expect(JSON.stringify(entry)).not.toContain("starting-a-channel");
+    // Creating the channel is the Publisher's part, in the skill of the Upload stage.
+    expect(skills.find((skill) => skill.slug === "uploading-a-video")!.files[0]!.body).toContain("## Creating the channel");
+    expect(playbook.files.find((file) => file.path === "references/role-publisher.md")!.body).toContain("(`uploading-a-video`, Creating the channel)");
   });
 
   /** The Boss's rule of 2026-11-12: the skills teach how to make a video. They hold no choice of the channel he runs. */
@@ -917,9 +945,9 @@ describe("a solution's own skills", () => {
    * P6.1: the solutions that ship a skill of their own, and the slugs each root holds. On 2026-11-11 the five entries
    * with a Writer and no craft skill got one each.
    */
-  it("are the forty-one the seventeen solutions ship, each under its own solution", () => {
+  it("are the forty-two the seventeen solutions ship, each under its own solution", () => {
     const owned = (key: string) => solutionSkills(key).map((skill) => skill.slug);
-    expect(owned("run-a-youtube-channel")).toEqual(["designing-and-animating-a-video", "inspecting-a-video-before-it-goes-out", "researching-a-video-topic", "uploading-a-video", "what-is-normal-on-a-youtube-channel", "working-on-the-youtube-channel", "writing-and-reviewing-a-video-script"]);
+    expect(owned("run-a-youtube-channel")).toEqual(["designing-and-animating-a-video", "finding-the-channel-with-the-boss", "inspecting-a-video-before-it-goes-out", "researching-a-video-topic", "uploading-a-video", "what-is-normal-on-a-youtube-channel", "working-on-the-youtube-channel", "writing-and-reviewing-a-video-script"]);
     expect(owned("automate-seo-strategy")).toEqual(["briefing-a-search-page", "checking-a-search-page-before-it-goes-out", "choosing-search-terms-from-evidence", "content-strategy", "drafting-a-search-page", "outlining-a-search-page", "publishing-a-search-page", "reviewing-a-search-page", "what-is-normal-in-search-traffic", "writing-a-comparison-page", "writing-a-search-page"]);
     expect(owned("turn-visitors-into-customers")).toEqual(["running-a-test-on-a-page", "what-is-normal-in-conversion"]);
     expect(owned("watch-competitors")).toEqual(["what-is-normal-in-watching-competitors", "writing-and-checking-a-battlecard"]);
@@ -1107,7 +1135,7 @@ describe("the catalog lines the boss's rules replaced", () => {
   it.each([
     ["researching-a-video-topic", "3", "## Write the fact sheet", ["### How deep the research goes", "### The sources the channel trusts", "### How many claims a video carries"], "Do not pick how deep to go yourself."],
     ["designing-and-animating-a-video", "14", "## The Build stage", ["### The look", "### The voice", "### The pace", "### The captions", "### The sound"], "Do not pick a look yourself."],
-    ["uploading-a-video", "3", "## Upload as Private", ["### The title", "### The description", "### The thumbnail", "### When it goes public"], "Do not pick a time to go public yourself."],
+    ["uploading-a-video", "4", "## Upload as Private", ["### The title", "### The description", "### The thumbnail", "### When it goes public"], "Do not pick a time to go public yourself."],
   ] as const)("%s: leave the choices of the stage to the channel, in an empty section the team writes", (slug, version, next, headings, ask) => {
     const skill = solutionSkills("run-a-youtube-channel").find((candidate) => candidate.slug === slug)!;
     expect(String(skill.frontmatter.version)).toBe(version);

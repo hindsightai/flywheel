@@ -7,7 +7,7 @@ import { SOLUTIONS, findSolution, solutionSummaries } from "../../src/solutions/
  * The catalog entry, against the schema and against the spec's own figures.
  *
  * The constant parses at import, so a broken entry fails every suite that touches it. These tests say which
- * figure moved when one does: five agents, fifteen skills, seven routines, four documents and the draft plan.
+ * figure moved when one does: five agents, sixteen skills, seven routines, four documents and the draft plan.
  */
 describe("run a YouTube channel", () => {
   it("parses against the schema", () => {
@@ -34,15 +34,16 @@ describe("run a YouTube channel", () => {
 
   it("gives two skills to the three roles that make or judge a video, and one to the other two", () => {
     const skillsOf = (role: string) => RUN_A_YOUTUBE_CHANNEL.skills.filter((skill) => skill.roles.includes(role)).map((skill) => skill.slug);
-    // Fifteen declared: working-on-the-youtube-channel for every role, inspecting-a-video-before-it-goes-out for the
+    // Sixteen declared: working-on-the-youtube-channel for every role, inspecting-a-video-before-it-goes-out for the
     // roles that make or judge a video, the four skills of the stages for no role, and
-    // what-is-normal-on-a-youtube-channel, researching-before-the-plan, writing-the-north-star, writing-the-first-plan,
+    // what-is-normal-on-a-youtube-channel, finding-the-channel-with-the-boss, researching-before-the-plan, writing-the-north-star, writing-the-first-plan,
     // changing-the-plan, changing-how-the-team-works, keeping-hypotheses, planning-the-schedule-of-a-goal and
     // reviewing-the-strategy
     // for the Producer, who leads.
-    expect(RUN_A_YOUTUBE_CHANNEL.skills).toHaveLength(15);
-    expect(skillsOf("producer")).toHaveLength(11);
+    expect(RUN_A_YOUTUBE_CHANNEL.skills).toHaveLength(16);
+    expect(skillsOf("producer")).toHaveLength(12);
     expect(skillsOf("producer")[0]).toBe("what-is-normal-on-a-youtube-channel");
+    expect(skillsOf("producer")).toContain("finding-the-channel-with-the-boss");
     expect(skillsOf("producer")).toContain("keeping-hypotheses");
     expect(skillsOf("producer")).toContain("planning-the-schedule-of-a-goal");
     expect(skillsOf("producer")).toContain("reviewing-the-strategy");

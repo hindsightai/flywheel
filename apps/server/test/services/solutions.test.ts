@@ -290,8 +290,8 @@ describe("picking a solution", () => {
    * teach the trade. Every instance of a role that the entry gives a skill to holds the skill. The four skills of the
    * stages go to no role. The entry lists no built-in skill: every agent reads those from the organization.
    */
-  it("installs the fifteen skills it declares and gives each one to every instance of the roles it names", async () => {
-    expect(made.skillIds).toHaveLength(15);
+  it("installs the sixteen skills it declares and gives each one to every instance of the roles it names", async () => {
+    expect(made.skillIds).toHaveLength(16);
     await open(made);
     // The skills of the install. The organization has its built-in skills beside them.
     const held = (await ctx.services.skills.audit(companyId)).filter((row) => made.skillIds.includes(row.skillId));
@@ -300,11 +300,13 @@ describe("picking a solution", () => {
     const holders = (slug: string) => (bySlug.get(slug) ?? []).map((id) => names.find((row) => row.id === id)?.name).sort();
 
     expect([...bySlug.keys()].sort()).toEqual([
-      "changing-how-the-team-works", "changing-the-plan", "designing-and-animating-a-video", "inspecting-a-video-before-it-goes-out", "keeping-hypotheses", "planning-the-schedule-of-a-goal",
+      "changing-how-the-team-works", "changing-the-plan", "designing-and-animating-a-video", "finding-the-channel-with-the-boss", "inspecting-a-video-before-it-goes-out", "keeping-hypotheses", "planning-the-schedule-of-a-goal",
       "researching-a-video-topic", "researching-before-the-plan", "reviewing-the-strategy", "uploading-a-video", "what-is-normal-on-a-youtube-channel", "working-on-the-youtube-channel",
       "writing-and-reviewing-a-video-script", "writing-the-first-plan", "writing-the-north-star",
     ]);
     expect(holders("what-is-normal-on-a-youtube-channel")).toEqual(["Producer"]);
+    // Plan 2026-12-01, task 3.3: the lead finds the channel with the boss, so only the lead holds the skill.
+    expect(holders("finding-the-channel-with-the-boss")).toEqual(["Producer"]);
     // Part 9, Task 9.2: only the lead writes the plan, so only the lead holds the skill that teaches how.
     expect(holders("researching-before-the-plan")).toEqual(["Producer"]);
     expect(holders("writing-the-north-star")).toEqual(["Producer"]);

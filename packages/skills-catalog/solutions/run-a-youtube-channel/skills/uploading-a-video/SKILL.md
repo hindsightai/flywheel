@@ -1,7 +1,7 @@
 ---
 name: uploading-a-video
 description: "Open this when your task is the Upload stage of a video. Read here how to upload the approved file as Private, what to set while it waits, when it goes Public, and what to do after it is public."
-version: 3
+version: 4
 tags: [solution, youtube, stage]
 requires: []
 ---
@@ -30,7 +30,7 @@ The title, the description and the thumbnail arrive in the approved packaging. T
 
 ## Upload as Private
 
-When the channel does not exist yet, create it first (`working-on-the-youtube-channel`, `references/starting-a-channel.md`, Create the channel).
+When the channel does not exist yet, create it first (Creating the channel, below).
 
 - Use only reviewed material: the file of the version the boss approved, its thumbnail, and the title, description and hashtags in the approved packaging, posted unchanged. Read `approved` with `get_work_product`. Upload the video with `browser_upload` with `assetId` set to `approved.assetId`, and give no video path. The server puts that file into the page, and refuses any other video. When `approved` is null, the boss has not approved a file: upload nothing, and block the task for the Producer.
 - When the channel's captions are burned into the video, upload no caption file. YouTube adds its automatic captions, and the build still makes its SRT for the caption checks. Otherwise follow The captions in "How this channel does it" of `designing-and-animating-a-video`.
@@ -65,3 +65,11 @@ When the video is public and plays on the channel:
 3. Create a backup task for the Editor who built it (`working-on-the-youtube-channel`, `references/backing-up-a-published-video.md`).
 4. Post a pinned comment only when the packaging names one.
 5. Mark the upload done.
+
+## Creating the channel
+
+The channel is created when the boss approves the first video. Creating it, its handle and its verification are your work, never a step for the boss. Only the payout details are the boss's.
+
+1. Create the channel as a Brand Account under the business Google sign-in, with the name and the handle in the `targets` document. Check the handle Studio shows against `targets`. Set up the channel page from the approved text, and verify the channel.
+2. For each payout step not done yet (the AdSense payment link), ask the boss once with `request_approval`, and keep working meanwhile.
+3. Tell the Producer that the channel exists, with its handle and the status of each payout step. The Producer writes them in the registry, sets the channel running and starts the cadence.

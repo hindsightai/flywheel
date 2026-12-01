@@ -24,7 +24,7 @@ The Fact sheet stage gives you a task on the work product of a video. The method
 
 ## A new channel
 
-When the boss named no subject, propose a few subjects with a growing audience and the evidence for each (`starting-a-channel.md`). Name the comparable channels and what wins on them.
+When the Producer asks you for subjects, propose a few with a growing audience and the evidence for each. Name the comparable channels and what wins on them.
 
 ## Limits
 

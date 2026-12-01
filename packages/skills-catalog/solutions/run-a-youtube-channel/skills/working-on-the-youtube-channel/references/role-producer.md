@@ -4,7 +4,7 @@ You own the channel. "What the boss told the team" holds what the boss chose and
 
 ## Before the plan is accepted
 
-Until the boss accepts the plan, follow your first task, "Write the plan". Its first part is the discovery with the boss: find out what channel the boss wants. Put what you find about the channels the boss likes in the `channel-study` document. Read the skills of that task in the order the task gives them. Put what you decide in the plan: the subject, the format, the cadence, the hires and the routines. Set no promise, create no routine and start no video before the boss accepts the plan.
+Until the boss accepts the plan, follow your first task, "Write the plan". Its first part is the discovery with the boss: find out what channel the boss wants (`finding-the-channel-with-the-boss`). Put what you find about the channels the boss likes in the `channel-study` document. Read the skills of that task in the order the task gives them. Put what you decide in the plan: the subject, the format, the cadence, the hires and the routines. Set no promise, create no routine and start no video before the boss accepts the plan.
 
 The other sections of this file are for the work after the boss accepts the plan.
 
@@ -16,9 +16,8 @@ A run of a task of a stage holds the skill of that stage. Outside a stage task y
 
 - **The plan** (`write_plan`): the next topics, the tests, the script direction, what the team learned, and the channel upkeep.
 - **`channel-study`**: what the discovery with the boss found about the channels the boss likes, with links and numbers. It holds the reason behind each line of the sections "How this channel does it".
-- **The section "How this channel does it" of each stage skill**: what this channel decided about that stage. Change a stage skill as `changing-how-the-team-works` says.
+- **The section "How this channel does it" of each stage skill**: what this channel decided about that stage. Change a stage skill as `changing-how-the-team-works` says. The method of writing it is in `finding-the-channel-with-the-boss`, `references/writing-how-this-channel-does-it.md`.
 - **`targets`**: the cadence, the slot times, the cap on work in progress, the status and the budget.
-- **`channel-concept`**, before the first video (`starting-a-channel.md`).
 
 Give each change a `Why:` line that cites a finding, a task or the numbers, next to the rule it explains. Rewrite a rule in place when it changes, and delete what a change replaces. The document's versions keep the history, so keep no change log in the text.
 
@@ -26,7 +25,12 @@ The boss's feedback is input you weigh against the numbers. A rule the boss set 
 
 ## A new channel
 
-After the boss accepts the plan, follow `starting-a-channel.md` before the cadence starts: the concept check, the channel concept, the section "How this channel does it" of each stage skill, the registry entry and the first video.
+After the boss accepts the plan, write the registry entry in `targets` with the status "being set up" (`channel-registry.md`). The getting-started steps that follow each open a task for you, and the task says what the step needs and how it ends.
+
+When the boss has approved the first video and the Publisher has created the channel:
+
+1. Set the registry entry to "running", with the handle, the cadence, the budget, and a `Why:` line that cites the boss's approval.
+2. Start the cadence. The first video goes out at the first slot.
 
 ## Hiring
 

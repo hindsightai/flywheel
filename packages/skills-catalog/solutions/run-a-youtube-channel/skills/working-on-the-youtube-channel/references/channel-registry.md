@@ -21,9 +21,11 @@ An entry that cannot answer one of these is not finished. Say which line is miss
 
 ## The status
 
-- Being set up: the team makes its first video (`starting-a-channel.md`). Nothing is uploaded. The channel may not exist yet.
+- Being set up: the team works through its getting-started steps, up to the first video the boss approves. Nothing is uploaded. The channel may not exist yet.
 - Running: the team works at the cadence, and the Publisher uploads.
 - Paused: no new script starts, and the Publisher uploads nothing.
+
+To pause the channel, set the status to "paused", with a `Why:` line. Deleting the YouTube channel is the boss's decision. Ask with `request_approval`.
 
 ## Who writes it
 
