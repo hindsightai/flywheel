@@ -876,14 +876,17 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
      * `change_charter`: a new revision of a charter, with the reason.
      *
      * With no `agentId` the charter is the one of the agent of the run. The lead of a team may give the id of an agent
-     * on that team. A change is new text for 1 place, text that goes under the charter, or a whole new charter.
+     * on that team. The lead of a function may give the id of an agent that works for that function. A change is new
+     * text for 1 place, text that goes under the charter, or a whole new charter.
      */
     async changeCharter(p: BoundAgent, agentId: string | undefined, change: DocumentChange | { body: string }, reason: string): Promise<DocumentEdited> {
       const ownerId = agentId ?? p.agentId;
       if (ownerId !== p.agentId) {
         const owner = await findAgent(db, p.companyId, ownerId);
         if (!owner) throw new NotFoundError("Agent not found", { companyId: p.companyId, agentId: ownerId });
-        if (!owner.teamId || !(await teamsLedBy(db, p.companyId, p.agentId)).includes(owner.teamId)) throw new ForbiddenError(CHARTER_NOT_YOURS, { code: "forbidden" });
+        const leadsItsTeam = owner.teamId !== null && (await teamsLedBy(db, p.companyId, p.agentId)).includes(owner.teamId);
+        const leads = leadsItsTeam || (await Promise.all((await functionsOfItsTeam(db, p.companyId, ownerId)).map((id) => leadOfFunction(db, p.companyId, id)))).includes(p.agentId);
+        if (!leads) throw new ForbiddenError(CHARTER_NOT_YOURS, { code: "forbidden" });
       }
       const doc = await ensureCharter(db, p.companyId, ownerId);
       const actor: RequestActor = { kind: "agent", id: p.agentId, runId: p.runId };

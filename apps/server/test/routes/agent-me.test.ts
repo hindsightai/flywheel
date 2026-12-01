@@ -1,6 +1,6 @@
 import { eq } from "drizzle-orm";
 import { generateAgentKey } from "../../src/auth/agent-keys";
-import { agentApiKeys, agents, tasks, teams } from "@hindsight-os/db";
+import { agentApiKeys, agents, businessFunctions, tasks, teams } from "@hindsight-os/db";
 import { asAgent, boundAgent, createBusinessFunction, createCompany, createTask, createTeam, hireAgent, startRun, UNKNOWN_ID, wakesFor } from "../support/fixtures";
 import { createTestContext, type TestContext } from "../support/harness";
 import { confirmNorthStar, seedPlan } from "../support/open-the-plan";
@@ -411,9 +411,9 @@ describe("an agent changes its own charter with change_charter", () => {
       const team = await createTeam(ctx, companyId, { name: "Team One", slug: "team-one", agentIds: [made.writer.id, made.editor.id] });
       await createTeam(ctx, companyId, { name: "Team Two", slug: "team-two", agentIds: [outsider.id] });
       const lead = (agentId: string | null) => ctx.db.update(teams).set({ leadAgentId: agentId }).where(eq(teams.id, team.id));
-      return { ...made, outsider, lead };
+      return { ...made, outsider, lead, teamId: team.id };
     }
-    const NOT_YOURS = "An agent changes its own charter. The lead of a team also changes the charter of an agent on that team.";
+    const NOT_YOURS = "An agent changes its own charter. The lead of a team or of a business function also changes the charter of an agent that works for it.";
 
     it("the lead of a team changes the charter of an agent on that team, and the revision is by the lead", async () => {
       const { writer, editor, change, charterOf, documentOf, lead } = await aTeam();
@@ -426,6 +426,23 @@ describe("an agent changes its own charter with change_charter", () => {
       expect(doc.currentRevision).toMatchObject({ revisionNumber: 2, summary: "The boss asked for softer edits.", author: { kind: "agent", id: writer.id } });
       for (const part of [{ append: "Keep the hook." }, { body: "Edit little." }]) expect((await change({ agentId: editor.id, reason: REASON, ...part })).status).toBe(200);
       expect(await charterOf(editor.id)).toBe("Edit little.");
+    });
+
+    it("the lead of a function changes the charter of an agent that works for it, and not of an agent of another function", async () => {
+      const { writer, editor, change, charterOf, lead, teamId } = await aTeam();
+      await lead(null);
+      const led = await createBusinessFunction(ctx, companyId, { teamId, name: "Work", slug: "work" });
+      const other = await createBusinessFunction(ctx, companyId, { teamId, name: "Other work", slug: "other-work" });
+      await ctx.db.update(businessFunctions).set({ leadAgentId: writer.id }).where(eq(businessFunctions.id, led.id));
+      await ctx.db.update(agents).set({ businessFunctionId: other.id }).where(eq(agents.id, editor.id));
+      const refused = await change({ agentId: editor.id, reason: REASON, body: "Edit nothing." });
+      expect(refused.status).toBe(403);
+      expect(await messageOf(refused)).toBe(NOT_YOURS);
+      expect(await charterOf(editor.id)).toBe("Edit hard.");
+      await ctx.db.update(agents).set({ businessFunctionId: led.id }).where(eq(agents.id, editor.id));
+      const res = await change({ agentId: editor.id, reason: REASON, replace: { find: "hard", with: "with care" } });
+      expect(res.status, await res.clone().text()).toBe(200);
+      expect(await charterOf(editor.id)).toBe("Edit with care.");
     });
 
     it("refuses an agent that does not lead the team, and the charter stays", async () => {

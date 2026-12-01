@@ -15,8 +15,8 @@ import * as repo from "../repos/documents";
 /** The 400 an agent gets when it sends a charter to a document tool or to the agent PATCH route. */
 export const CHARTER_HAS_ITS_OWN_TOOL = "A charter changes with change_charter, and the call gives the reason.";
 
-/** The 403 an agent gets on the charter of an agent that is not on a team it leads. */
-export const CHARTER_NOT_YOURS = "An agent changes its own charter. The lead of a team also changes the charter of an agent on that team.";
+/** The 403 an agent gets on the charter of an agent that it does not lead. */
+export const CHARTER_NOT_YOURS = "An agent changes its own charter. The lead of a team or of a business function also changes the charter of an agent that works for it.";
 
 /** The 400 an agent gets on a charter over the limit. */
 export const CHARTER_TOO_LONG = "The charter is too long. Keep it under 20,000 characters.";
