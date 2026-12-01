@@ -16,15 +16,16 @@ function size(bytes: number): string {
 }
 
 /**
- * A sound or a video plays where it is.
+ * A sound or a video plays where it is, and a picture shows where it is.
  *
  * On 2026-11-19 an agent asked the person to listen to two voice samples, and the person had no way to hear them.
- * An `<audio>` or `<video>` element only decodes media; it runs nothing, so it does not open the hole the
- * download headers close. Every other file stays a download.
+ * An `<audio>`, `<video>` or `<img>` element only decodes media; it runs nothing, not even the script of an SVG, so
+ * it does not open the hole the download headers close. Every other file stays a download.
  */
-export function AttachmentPlayer({ asset }: { asset: TaskAttachment["asset"] }) {
+export function AttachmentPlayer({ asset, alt }: { asset: Pick<TaskAttachment["asset"], "contentType" | "url" | "filename">; alt?: string | undefined }) {
   if (asset.contentType.startsWith("audio/")) return <audio controls preload="metadata" src={asset.url} className="h-8 w-full max-w-[360px]" />;
   if (asset.contentType.startsWith("video/")) return <video controls preload="metadata" src={asset.url} className="w-full max-w-[480px] rounded-[8px]" />;
+  if (asset.contentType.startsWith("image/")) return <img src={asset.url} alt={alt ?? asset.filename ?? ""} className="max-h-[320px] w-auto max-w-full rounded-[8px] border border-border object-contain" />;
   return null;
 }
 
@@ -52,8 +53,8 @@ export function CommentAttachments({ companyId, taskId, commentId }: { companyId
  * What is attached to a task, and how to add one.
  *
  * Every file is a download — the server sends `Content-Disposition: attachment` and a sandbox policy — so
- * the link here does not try to preview anything but sound and video. A preview that worked for a PNG and silently
- * rendered an uploaded page would be the hole those headers exist to close.
+ * the link here previews only sound, video and pictures, in elements that decode media and run nothing. A preview
+ * in a frame that silently rendered an uploaded page would be the hole those headers exist to close.
  */
 export function TaskAttachments({ companyId, taskId }: { companyId: string; taskId: string }) {
   const t = useTranslations("attachments");

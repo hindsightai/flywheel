@@ -80,7 +80,9 @@ describe("the answer to a question of an agent", () => {
   it("writes nothing for a question the boss left without an answer, and nothing for a task under no business function", async () => {
     const before = await answersBody();
     const task = await aTask("Placeholder task");
-    const id = await ask(task.id, [{ id: "q1", prompt: "Which one?", options }, { id: "q2", prompt: "And which other one?", required: false, options }]);
+    // An agent's question always needs an answer (Task 2.1), so the optional question is one the server writes.
+    const question = (id: string, prompt: string, required: boolean) => ({ id, prompt, selectionMode: "single" as const, required, allowOther: true, options });
+    const { id } = await ctx.services.interactions.ask(companyId, agent.id, task.id, null, { kind: "questions", title: "A choice for you", payload: { questions: [question("q1", "Which one?", true), question("q2", "And which other one?", false)] } });
     await respond(id, [{ questionId: "q1", optionIds: ["a"] }]);
     const body = await answersBody();
     expect(body).toContain("## Which one?\nThe first one");

@@ -34,7 +34,19 @@ const Key = z.string().trim().min(1).max(64);
 const Label = z.string().trim().min(1).max(200);
 const Prompt = z.string().trim().min(1).max(4000);
 
-export const QuestionOption = z.object({ id: Key, label: Label, description: z.string().max(1000).optional() });
+/**
+ * A file an agent handed over and shows the boss on a request: a sample to hear, a picture to see, a video, or a
+ * document. `artifactId` is the id `hand_over` returned. The server refuses an artifact of another organization or of
+ * another business function than the task the request is on.
+ */
+export const RequestAttachment = z.object({ artifactId: Id, caption: z.string().trim().max(200).default("") });
+export type RequestAttachment = z.infer<typeof RequestAttachment>;
+/** The most files one request shows. */
+export const REQUEST_ATTACHMENTS_MAX = 6;
+export const RequestAttachments = z.array(RequestAttachment).max(REQUEST_ATTACHMENTS_MAX, `Attach at most ${REQUEST_ATTACHMENTS_MAX} files to one request.`);
+
+/** `artifactId`: the file this choice is, such as one sample of a voice. The card shows it above the label. */
+export const QuestionOption = z.object({ id: Key, label: Label, description: z.string().max(1000).optional(), artifactId: Id.optional() });
 export const Question = z
   .object({
     id: Key,
@@ -51,10 +63,19 @@ export const Question = z
  * `northStar` with the statement and the measure.
  * `blocksTask`: false on a question that does not stop its task. See `interactionHoldsTask`.
  */
-export const QuestionsPayload = z.object({ questions: z.array(Question).min(1).max(10), fromBlock: z.boolean().optional(), northStar: z.boolean().optional(), blocksTask: z.boolean().optional() });
+export const QuestionsPayload = z.object({
+  questions: z.array(Question).min(1).max(10),
+  fromBlock: z.boolean().optional(),
+  northStar: z.boolean().optional(),
+  blocksTask: z.boolean().optional(),
+  /** The files the card shows above the questions. */
+  attachments: RequestAttachments.optional(),
+});
 
 /** What an agent reads when it asks more than 2 questions in one call. */
 export const ASK_AT_MOST_TWO = "Ask 1 or 2 questions in one call. Ask the ones that change what you do next. Ask the others when the work reaches them.";
+/** What an agent reads when it marks a question not required. */
+export const ASK_REQUIRED = "Every question needs an answer. Leave required out. Ask a question only when you need its answer.";
 /** What an agent reads when a question has fewer than 2 options. */
 export const ASK_WITH_OPTIONS = "Give each question at least 2 options. Turn an open question into options that you build from what you found. The boss can pick Something else and write an answer.";
 
@@ -67,14 +88,15 @@ export const AskedQuestion = z.object({
   id: Key,
   prompt: Prompt,
   selectionMode: z.enum(["single", "multi"]).default("single"),
-  required: z.boolean().default(true),
+  /** Every question an agent asks needs an answer. `false` is refused with `ASK_REQUIRED`. */
+  required: z.literal(true, ASK_REQUIRED).default(true),
   options: z.array(QuestionOption).min(2, ASK_WITH_OPTIONS).max(20),
 });
 /**
  * The questions of one ask of an agent: 1 or 2. `stopsTheTask` is true when the task cannot go on without the answer.
  * The task then waits on the boss. With false, the agent goes on with the task and is woken on it with the answer.
  */
-export const AskedQuestionsPayload = z.object({ questions: z.array(AskedQuestion).min(1).max(2, ASK_AT_MOST_TWO), stopsTheTask: z.boolean().default(false) });
+export const AskedQuestionsPayload = z.object({ questions: z.array(AskedQuestion).min(1).max(2, ASK_AT_MOST_TWO), stopsTheTask: z.boolean().default(false), attachments: RequestAttachments.default([]) });
 
 export const ConfirmationPayload = z.object({
   prompt: Prompt,
@@ -402,6 +424,8 @@ export const ApprovePayload = z.object({
   call: HeldCall.optional(),
   /** True when the task exists only for this request. The decision closes it. */
   closesTask: z.boolean().optional(),
+  /** The files the agent shows with the request. */
+  attachments: RequestAttachments.optional(),
 });
 export type ApprovePayload = z.infer<typeof ApprovePayload>;
 
@@ -418,6 +442,8 @@ export const ApproveRequestCreate = z
     /** Omitted means `unrenderable`: the card then says so plainly instead of showing an identifier. */
     subject: ApprovalSubject.default({ kind: "unrenderable" }),
     taskIds: z.array(Id).max(20).default([]),
+    /** The files the boss sees with the request. Hand each one over with `hand_over` first and give its id. */
+    attachments: RequestAttachments.default([]),
   })
   .meta({ id: "ApproveRequestCreate" });
 export type ApproveRequestCreate = z.infer<typeof ApproveRequestCreate>;
@@ -445,8 +471,8 @@ export type InteractionAsk = z.infer<typeof InteractionAsk>;
  */
 export function requestOfAsk(ask: InteractionAsk): InteractionCreate {
   if (ask.kind !== "questions") return ask;
-  const { stopsTheTask, questions } = ask.payload;
-  return { ...ask, payload: { questions: questions.map((question) => ({ ...question, allowOther: true })), blocksTask: stopsTheTask } };
+  const { stopsTheTask, questions, attachments } = ask.payload;
+  return { ...ask, payload: { questions: questions.map((question) => ({ ...question, allowOther: true })), blocksTask: stopsTheTask, ...(attachments.length > 0 ? { attachments } : {}) } };
 }
 
 export const Answer = z.object({ questionId: Key, optionIds: z.array(Key).default([]), otherText: z.string().trim().max(4000).optional() });

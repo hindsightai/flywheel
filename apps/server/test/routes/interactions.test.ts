@@ -1,6 +1,6 @@
-import { newId, taskInteractions } from "@hindsight-os/db";
+import { artifacts, newId, taskInteractions } from "@hindsight-os/db";
 import { ASK_AT_MOST_TWO, ASK_WITH_OPTIONS, QuestionsPayload } from "@hindsight-os/shared";
-import { asAgent, boundAgent, createCompany, createTask, finishRun, hireAgent, startRun, wakesFor } from "../support/fixtures";
+import { asAgent, boundAgent, createBusinessFunctionWithNoGuardrails, createCompany, createTask, createTeam, finishRun, hireAgent, startRun, wakesFor } from "../support/fixtures";
 import { createTestContext, type TestContext } from "../support/harness";
 
 let ctx: TestContext;
@@ -272,5 +272,85 @@ describe("the approve request", () => {
     const { agent, task } = await scene();
     const res = await ctx.request("POST", `/api/v1/agents/me/tasks/${task.id}/interactions`, { kind: "approve", title: "Approve me", payload: { title: "Approve me", effect: { kind: "complete_task", taskId: task.id } } }, asAgent(agent.apiKey.token));
     expect(res.status).toBe(400);
+  });
+});
+
+/** Task 2.1: an agent shows the boss files on a request, and on each choice of a question. */
+describe("files on a request", () => {
+  /** A text artifact handed over on a task: the cheapest artifact, and its function is its task's. */
+  const fileOn = async (companyId: string, taskId: string, title: string) => {
+    const id = newId();
+    await ctx.db.insert(artifacts).values({ id, companyId, kind: "text", title, body: title, taskId });
+    return id;
+  };
+
+  async function twoFunctions() {
+    const company = (await createCompany(ctx)) as { id: string };
+    const one = (await createTeam(ctx, company.id, { name: "One", slug: "one" })) as { id: string };
+    const two = (await createTeam(ctx, company.id, { name: "Two", slug: "two" })) as { id: string };
+    const fn = await createBusinessFunctionWithNoGuardrails(ctx, company.id, { teamId: one.id, name: "Voices", slug: "voices" });
+    const otherFn = await createBusinessFunctionWithNoGuardrails(ctx, company.id, { teamId: two.id, name: "Pictures", slug: "pictures" });
+    const agent = (await hireAgent(ctx, company.id, { role: "engineer", name: "Writer" })) as { id: string; apiKey: { token: string } };
+    const task = (await createTask(ctx, company.id, { title: "Pick a voice", assignee: { kind: "agent", id: agent.id }, businessFunctionId: fn.id })) as { id: string };
+    const elsewhere = (await createTask(ctx, company.id, { title: "Pick a picture", businessFunctionId: otherFn.id })) as { id: string };
+    await ctx.runtime.tick();
+    await ctx.runtime.drain();
+    return { companyId: company.id, agent, task, elsewhere };
+  }
+  const question = (options: { id: string; label: string; artifactId?: string }[], attachments: unknown[] = []) => ({
+    kind: "questions",
+    title: "Which voice do you like?",
+    payload: { questions: [{ id: "voice", prompt: "Which voice do you like?", options }], attachments },
+  });
+
+  it("keeps the attachments and the file of each choice through the ask, and shows them on the request read back", async () => {
+    const { companyId, agent, task } = await twoFunctions();
+    const [calm, bright, deep, cover] = [await fileOn(companyId, task.id, "Calm"), await fileOn(companyId, task.id, "Bright"), await fileOn(companyId, task.id, "Deep"), await fileOn(companyId, task.id, "Cover")];
+    const options = [{ id: "calm", label: "Calm", artifactId: calm }, { id: "bright", label: "Bright", artifactId: bright }, { id: "deep", label: "Deep", artifactId: deep }];
+    const asked = await ctx.request("POST", `/api/v1/agents/me/tasks/${task.id}/interactions`, question(options, [{ artifactId: cover, caption: "The cover" }]), asAgent(agent.apiKey.token));
+    expect(asked.status, await asked.clone().text()).toBe(201);
+    const list = (await (await ctx.request("GET", `/api/v1/companies/${companyId}/tasks/${task.id}/interactions`)).json()) as { items: { id: string; payload: unknown }[] };
+    const read = QuestionsPayload.parse(list.items[0]!.payload);
+    expect(read.attachments).toEqual([{ artifactId: cover, caption: "The cover" }]);
+    expect(read.questions[0]!.options.map((option) => option.artifactId)).toEqual([calm, bright, deep]);
+    expect(read.questions[0]).toMatchObject({ required: true, allowOther: true });
+
+    const approval = await ctx.request("POST", "/api/v1/agents/me/approvals", { title: "Use the calm voice", taskIds: [task.id], attachments: [{ artifactId: calm, caption: "The calm voice" }] }, asAgent(agent.apiKey.token));
+    expect(approval.status, await approval.clone().text()).toBe(201);
+    expect((await approval.json()).payload).toMatchObject({ attachments: [{ artifactId: calm, caption: "The calm voice" }] });
+  });
+
+  it("refuses a file of another organization, and names the id", async () => {
+    const { agent, task } = await twoFunctions();
+    const stranger = await createCompany(ctx, { name: "Stranger", slug: "stranger" });
+    const theirTask = (await createTask(ctx, stranger.id, { title: "Their task" })) as { id: string };
+    const theirs = await fileOn(stranger.id, theirTask.id, "Theirs");
+    const options = [{ id: "a", label: "Mine" }, { id: "b", label: "Theirs", artifactId: theirs }];
+    const asked = await ctx.request("POST", `/api/v1/agents/me/tasks/${task.id}/interactions`, question(options), asAgent(agent.apiKey.token));
+    expect(asked.status).toBe(400);
+    expect((await asked.json()).error.message).toContain(`No file ${theirs} in this organization.`);
+    const approval = await ctx.request("POST", "/api/v1/agents/me/approvals", { title: "Use it", taskIds: [task.id], attachments: [{ artifactId: theirs }] }, asAgent(agent.apiKey.token));
+    expect(approval.status).toBe(400);
+    expect((await approval.json()).error.message).toContain(theirs);
+  });
+
+  it("refuses a file of another business function, and names the id", async () => {
+    const { companyId, agent, task, elsewhere } = await twoFunctions();
+    const mine = await fileOn(companyId, task.id, "Mine");
+    const other = await fileOn(companyId, elsewhere.id, "Other");
+    const asked = await ctx.request("POST", `/api/v1/agents/me/tasks/${task.id}/interactions`, question([{ id: "a", label: "Mine", artifactId: mine }, { id: "b", label: "Plain" }], [{ artifactId: other }]), asAgent(agent.apiKey.token));
+    expect(asked.status).toBe(400);
+    expect((await asked.json()).error.message).toBe(`The file ${other} belongs to another business function than this task. Give a file that was handed over in this task's function.`);
+  });
+
+  it("refuses a question that is not required, and more than 6 files", async () => {
+    const { companyId, agent, task } = await twoFunctions();
+    const options = [{ id: "a", label: "A" }, { id: "b", label: "B" }];
+    const optional = await ctx.request("POST", `/api/v1/agents/me/tasks/${task.id}/interactions`, { kind: "questions", title: "Which?", payload: { questions: [{ id: "q", prompt: "Which?", required: false, options }] } }, asAgent(agent.apiKey.token));
+    expect(optional.status).toBe(400);
+    const file = await fileOn(companyId, task.id, "One");
+    const seven = Array.from({ length: 7 }, () => ({ artifactId: file }));
+    expect((await ctx.request("POST", `/api/v1/agents/me/tasks/${task.id}/interactions`, question(options, seven), asAgent(agent.apiKey.token))).status).toBe(400);
+    expect((await ctx.request("POST", "/api/v1/agents/me/approvals", { title: "Use it", taskIds: [task.id], attachments: seven }, asAgent(agent.apiKey.token))).status).toBe(400);
   });
 });

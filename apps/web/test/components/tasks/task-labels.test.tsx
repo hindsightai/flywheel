@@ -90,8 +90,9 @@ describe("TaskAttachments", () => {
   /**
    * Every file is a download: the server sends `Content-Disposition: attachment` and a sandbox policy, and a
    * preview that worked for a PNG and silently rendered an uploaded page would be the hole those close.
+   * Task 2.1: a picture also draws in an `<img>`, which decodes the bytes and runs nothing. No frame renders a file.
    */
-  it("links each file as a download and never as a preview", async () => {
+  it("links each file as a download, draws a picture in an img, and renders no file as a page", async () => {
     const { TaskAttachments } = await import("../../../src/components/tasks/task-attachments");
     mockFetch([
       {
@@ -112,7 +113,8 @@ describe("TaskAttachments", () => {
     const link = await screen.findByRole("link", { name: "shot.png" });
     expect(link).toHaveAttribute("download");
     expect(link).toHaveAttribute("href", "/api/v1/assets/019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e4f42/content");
-    expect(screen.queryByRole("img")).toBeNull();
+    expect(screen.getByRole("img", { name: "shot.png" })).toHaveAttribute("src", "/api/v1/assets/019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e4f42/content");
+    expect(document.querySelector("iframe, object, embed")).toBeNull();
     expect(within(link.closest("li") as HTMLElement).getByText("2 KB")).toBeInTheDocument();
   });
 });

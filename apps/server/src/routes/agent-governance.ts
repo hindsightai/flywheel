@@ -176,6 +176,7 @@ export function agentGovernanceRoutes(deps: AgentGovernanceRouteDeps) {
       title: body.title,
       ...(body.rationale ? { detail: body.rationale } : {}),
       ...(body.subject.kind !== "unrenderable" ? { subject: body.subject } : {}),
+      ...(body.attachments.length > 0 ? { attachments: body.attachments } : {}),
     });
     return c.json(request, 201);
   });

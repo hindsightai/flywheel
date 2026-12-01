@@ -2,7 +2,7 @@ import { cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { toast } from "sonner";
 import type { Rule, TaskInteraction } from "@hindsight-os/shared";
-import { agent, api, company, ids, interaction, me } from "@test/fixtures";
+import { agent, api, artifact, company, ids, interaction, me } from "@test/fixtures";
 import { mockFetch, type MockRoute, type RecordedCall } from "@test/mock-fetch";
 import { renderWithProviders } from "@test/render";
 import { rule } from "@/components/teams/test-fixtures";
@@ -450,6 +450,64 @@ describe("InteractionCard", () => {
  * asking the question it exists to kill. The fact was already in the response all along: `delivery` is what the
  * server recorded about waking the asking agent, and it was read by nothing.
  */
+/** Task 2.1: an agent shows the boss files on a request and on each choice of a question. */
+describe("files on a request", () => {
+  const fileId = (n: number) => `019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e90${String(n).padStart(2, "0")}`;
+  const media = (n: number, contentType: string, title: string) =>
+    artifact({ id: fileId(n), kind: contentType.startsWith("image/") ? "image" : contentType.startsWith("video/") ? "video" : "file", title, body: null, asset: { id: fileId(n + 50), filename: title, contentType, byteSize: 2048, createdBy: null, createdAt: "2026-12-01T00:00:00.000Z", url: `/api/v1/assets/${fileId(n + 50)}/content` } });
+  const routesFor = (...files: ReturnType<typeof artifact>[]): MockRoute[] => [{ path: api("/me"), body: me() }, ...files.map((file) => ({ path: api(`/companies/${ids.company}/artifacts/${file.id}`), body: file }))];
+
+  it("plays a sound, plays a video and shows a picture attached to a question, each with its caption", async () => {
+    const sound = media(1, "audio/mpeg", "voice.mp3");
+    const film = media(2, "video/mp4", "clip.mp4");
+    const picture = media(3, "image/png", "cover.png");
+    open(
+      questions({ attachments: [{ artifactId: sound.id, caption: "The voice" }, { artifactId: film.id, caption: "The clip" }, { artifactId: picture.id, caption: "The cover" }] }),
+      routesFor(sound, film, picture),
+    );
+    const image = await screen.findByRole("img", { name: "The cover" });
+    expect(image).toHaveAttribute("src", picture.asset!.url);
+    const card = screen.getByRole("article");
+    await waitFor(() => expect(card.querySelector("audio")).toHaveAttribute("src", sound.asset!.url));
+    expect(card.querySelector("audio")).toHaveAttribute("controls");
+    expect(card.querySelector("video")).toHaveAttribute("src", film.asset!.url);
+    expect(card.querySelector("video")).toHaveAttribute("controls");
+    for (const caption of ["The voice", "The clip", "The cover"]) expect(within(card).getAllByText(caption).length).toBeGreaterThan(0);
+  });
+
+  it("links a document file and shows an approve request's files", async () => {
+    const pdf = media(4, "application/pdf", "brief.pdf");
+    const picture = media(5, "image/png", "thumb.png");
+    open(interaction({ kind: "approve", title: "Post the cover", payload: { title: "Post the cover", attachments: [{ artifactId: pdf.id, caption: "" }, { artifactId: picture.id, caption: "The thumbnail" }] } }), routesFor(pdf, picture));
+    expect(await screen.findByRole("link", { name: "brief.pdf" })).toHaveAttribute("href", pdf.asset!.url);
+    expect(await screen.findByRole("img", { name: "The thumbnail" })).toHaveAttribute("src", picture.asset!.url);
+  });
+
+  it("puts each choice's sound above its label, outside it, and the choice still picks", async () => {
+    const samples = [media(6, "audio/mpeg", "calm.mp3"), media(7, "audio/mpeg", "bright.mp3"), media(8, "audio/mpeg", "deep.mp3")];
+    const calls = open(
+      interaction({
+        kind: "questions",
+        title: "Which voice do you like?",
+        payload: { questions: [{ id: "voice", prompt: "Which voice do you like?", selectionMode: "single", required: true, allowOther: true, options: samples.map((sample, index) => ({ id: `v${index}`, label: ["Calm", "Bright", "Deep"][index]!, artifactId: sample.id })) }] },
+      }),
+      routesFor(...samples),
+    );
+    await waitFor(() => expect(screen.getByRole("article").querySelectorAll("audio")).toHaveLength(3));
+    const players = [...screen.getByRole("article").querySelectorAll("audio")];
+    expect(players.map((player) => player.getAttribute("src"))).toEqual(samples.map((sample) => sample.asset!.url));
+    const calm = screen.getByRole("radio", { name: "Calm" });
+    // The player comes before the label, and no label holds it, so a play does not pick the choice.
+    const label = calm.closest("label")!;
+    expect(label.contains(players[0]!)).toBe(false);
+    expect(players[0]!.compareDocumentPosition(label) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(screen.getByRole("radio", { name: "Something else" })).toBeInTheDocument();
+    await userEvent.click(calm);
+    await userEvent.click(screen.getByRole("button", { name: "Submit" }));
+    await waitFor(() => expect(calls.find((c) => c.url === verb("respond"))?.body).toEqual({ answers: [{ questionId: "voice", optionIds: ["v0"] }] }));
+  });
+});
+
 describe("saying whose move it is after an answer", () => {
   const answered = (over: Partial<TaskInteraction> = {}) => interaction({ kind: "confirmation", ...over });
 

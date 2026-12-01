@@ -1117,6 +1117,8 @@
     "other": "Something else",
     "otherAnswer": "Your answer",
     "otherPlaceholder": "Type your answer",
+    "fileGone": "This file is no longer there.",
+    "unnamedFile": "Unnamed file",
     "reason": "Why?",
     "reasonFor": "{item}: Why?",
     "reasonPlaceholder": "One sentence the agent will read",

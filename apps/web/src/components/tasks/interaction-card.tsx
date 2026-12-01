@@ -19,6 +19,7 @@ import { ActAnswers, HeldRequestBody, RuleSection, isYours, stillHolds, useHoldi
 import { ApprovalChain } from "@/components/teams/approval-chain";
 import { StopAskingConfirm, TrustOffer, stoppedAskingKey, type OfferedRule } from "@/components/teams/stop-asking";
 import { BlockedRequest } from "@/components/tasks/blocked-request";
+import { RequestFile, RequestFiles } from "@/components/tasks/request-files";
 
 type Verdict = "approve" | "reject" | "defer";
 
@@ -152,6 +153,7 @@ function ApproveForm({ interaction, companyId, reviewHref }: { interaction: Task
       {parsed.success ? null : <BlockedRequest />}
       {held ? <HeldRequestBody interaction={interaction} facts={held} subject={payload?.subject} agentName={agentName} companyId={companyId} rule={rule} answers={answers} /> : null}
       {detail && !held && !runtimeFix ? <Markdown className="text-[13px] leading-[19px]">{detail}</Markdown> : null}
+      <RequestFiles companyId={companyId} attachments={payload?.attachments} />
       {act && !held ? <RuleSection act={act} text={ruleText} href={rule.href} yours={isYours(rule)} /> : null}
       {effect && !held ? <ActAnswers effect={effect} /> : null}
       {payload?.subject && !held ? <RequestSubject subject={payload.subject} compact tests={payload.effect?.kind === "accept_plan" ? payload.effect.tests : undefined} /> : null}
@@ -304,6 +306,20 @@ function StoppedAskingLine({ companyId, rule, act, onRestored }: { companyId: st
   );
 }
 
+/**
+ * Task 2.1: a choice that is a file, such as one sample of a voice. The player or the picture sits above the label and
+ * outside it, so playing the sample does not pick the choice.
+ */
+function OptionFile({ companyId, artifactId, children }: { companyId: string; artifactId: string | undefined; children: React.ReactNode }) {
+  if (!artifactId) return <>{children}</>;
+  return (
+    <div className="flex flex-col gap-1.5 rounded-md border border-border/60 p-2.5">
+      <RequestFile companyId={companyId} artifactId={artifactId} />
+      {children}
+    </div>
+  );
+}
+
 /** The value "Something else" takes in a radio group. No option id can collide with it: ids are slugs. */
 const OTHER = "__other__";
 
@@ -342,6 +358,7 @@ function QuestionsForm({ interaction, companyId }: { interaction: TaskInteractio
 
   return (
     <Shell title={asHeading ? questions[0]!.prompt : interaction.title}>
+      <RequestFiles companyId={companyId} attachments={parsed.data.attachments} />
       {questions.map((question, index) => {
         const prompt = numbered ? `${index + 1}. ${question.prompt}` : question.prompt;
         const otherId = `${question.id}-${OTHER}`;
@@ -358,31 +375,35 @@ function QuestionsForm({ interaction, companyId }: { interaction: TaskInteractio
                 }}
               >
                 {[...question.options, ...(question.allowOther ? [{ id: OTHER, label: t("other") }] : [])].map((option) => (
-                  <label key={option.id} htmlFor={`${question.id}-${option.id}`} className="flex cursor-pointer items-center gap-2 text-[13px] text-foreground">
-                    <RadioGroupItem id={`${question.id}-${option.id}`} value={option.id} aria-labelledby={`${question.id}-${option.id}-label`} />
-                    <span id={`${question.id}-${option.id}-label`}>{option.label}</span>
-                  </label>
+                  <OptionFile key={option.id} companyId={companyId} artifactId={"artifactId" in option ? option.artifactId : undefined}>
+                    <label htmlFor={`${question.id}-${option.id}`} className="flex cursor-pointer items-center gap-2 text-[13px] text-foreground">
+                      <RadioGroupItem id={`${question.id}-${option.id}`} value={option.id} aria-labelledby={`${question.id}-${option.id}-label`} />
+                      <span id={`${question.id}-${option.id}-label`}>{option.label}</span>
+                    </label>
+                  </OptionFile>
                 ))}
               </RadioGroup>
             ) : (
               <>
                 {question.options.map((option) => (
-                  <label key={option.id} htmlFor={`${question.id}-${option.id}`} className="flex cursor-pointer items-center gap-2 text-[13px] text-foreground">
-                    <Checkbox
-                      id={`${question.id}-${option.id}`}
-                      aria-labelledby={`${question.id}-${option.id}-label`}
-                      checked={(picked[question.id] ?? []).includes(option.id)}
-                      onCheckedChange={(checked) =>
-                        setPicked((current) => {
-                          const selected = new Set(current[question.id] ?? []);
-                          if (checked === true) selected.add(option.id);
-                          else selected.delete(option.id);
-                          return { ...current, [question.id]: question.options.filter((candidate) => selected.has(candidate.id)).map((candidate) => candidate.id) };
-                        })
-                      }
-                    />
-                    <span id={`${question.id}-${option.id}-label`}>{option.label}</span>
-                  </label>
+                  <OptionFile key={option.id} companyId={companyId} artifactId={option.artifactId}>
+                    <label htmlFor={`${question.id}-${option.id}`} className="flex cursor-pointer items-center gap-2 text-[13px] text-foreground">
+                      <Checkbox
+                        id={`${question.id}-${option.id}`}
+                        aria-labelledby={`${question.id}-${option.id}-label`}
+                        checked={(picked[question.id] ?? []).includes(option.id)}
+                        onCheckedChange={(checked) =>
+                          setPicked((current) => {
+                            const selected = new Set(current[question.id] ?? []);
+                            if (checked === true) selected.add(option.id);
+                            else selected.delete(option.id);
+                            return { ...current, [question.id]: question.options.filter((candidate) => selected.has(candidate.id)).map((candidate) => candidate.id) };
+                          })
+                        }
+                      />
+                      <span id={`${question.id}-${option.id}-label`}>{option.label}</span>
+                    </label>
+                  </OptionFile>
                 ))}
                 {question.allowOther ? (
                   <label htmlFor={otherId} className="flex cursor-pointer items-center gap-2 text-[13px] text-foreground">

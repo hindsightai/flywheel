@@ -38,6 +38,7 @@ import { answerOutcomeOf } from "./answer-outcome";
 import type { RecordAnswer } from "./answers-document";
 import type { NoteRouter } from "./feedback-router";
 import { assertChangedFile, assertSignOffMediaWithin, assertVersionMediaWithin } from "./version-media";
+import { assertRequestFilesWithin } from "./request-files";
 
 export interface InteractionServiceDeps {
   db: Database;
@@ -672,6 +673,7 @@ export function createInteractionService(deps: InteractionServiceDeps) {
       const kind = input.effect?.kind;
       if (kind === "complete_task") await assertVersionMediaWithin(db, companyId, taskId);
       if (kind === "send_out") await assertSignOffMediaWithin(db, companyId, taskId);
+      await assertRequestFilesWithin(db, companyId, taskId, input);
       return db.transaction(async (tx) => {
         const open = await repo.findOpenOwnApprove(tx, companyId, taskId, agentId, input.effect?.kind ?? null);
         if (open?.status === "change_requested") {
@@ -711,6 +713,7 @@ export function createInteractionService(deps: InteractionServiceDeps) {
      */
     async ask(companyId: string, agentId: string, taskId: string, runId: string | null, input: InteractionCreate): Promise<TaskInteraction> {
       if (!(await findTask(db, companyId, taskId))) throw new NotFoundError("Task not found", { taskId });
+      await assertRequestFilesWithin(db, companyId, taskId, input.payload);
       return db.transaction(async (tx) => {
         // The agent asks properly now, so the question its own block made on this task goes.
         const fromBlock = (input.payload as { fromBlock?: unknown }).fromBlock === true;
