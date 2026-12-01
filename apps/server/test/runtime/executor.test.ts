@@ -561,11 +561,11 @@ describe("result contract", () => {
     expect(inputs).toContain('Summary: "Twelve sources, ranked by trust."');
     expect(inputs).toContain("(key: sources,");
   });
-  /** Task 2.8: an agent changes its own charter, and its next run reads the new text. */
-  it("the next run's system prompt has the charter the agent wrote with upsert_document", async () => {
+  /** An agent changes its own charter, and its next run reads the new text. */
+  it("the next run's system prompt has the charter the agent wrote with change_charter", async () => {
     const editor = await hireAgent(ctx, companyId, { name: "Editor", title: "E", charter: "Edit hard.", harness: { kind: "fake", config: {} } });
     const first = await startRun(ctx, companyId, editor.id, null);
-    const res = await ctx.request("POST", "/api/v1/agents/me/documents", { ownerKind: "agent", ownerId: editor.id, key: "charter", title: "Charter", body: "Edit hard. Cut every draft by a third.", summary: "Shorter drafts got more replies." }, boundAgent(editor.apiKey.token, first.id));
+    const res = await ctx.request("POST", "/api/v1/agents/me/charter", { body: "Edit hard. Cut every draft by a third.", reason: "Shorter drafts got more replies." }, boundAgent(editor.apiKey.token, first.id));
     expect(res.status, await res.clone().text()).toBe(200);
     await finishRun(ctx, first.id);
     await createTask(ctx, companyId, { title: "Edit the hook", assignee: { kind: "agent", id: editor.id }, status: "todo" });

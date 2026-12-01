@@ -1,7 +1,7 @@
 ---
 name: changing-how-the-team-works
 description: "Open this when you lead a business function and there is a reason to change how the team works: the boss said so in a note, the boss made, changed or removed a rule, or a result of the team's own work shows it. Read here how to read the whole setup, how to find each place that the change affects, where each change goes, how to give 1 function its own version of a skill, and what to write when you close the task."
-version: 3
+version: 4
 tags: [doctrine, plan]
 requires: [starting-and-ending-a-task, asking-the-person-to-answer-or-approve]
 ---
@@ -80,7 +80,7 @@ When earlier wording failed, replace it. For a note or a rule, use the boss's ow
 - How more than 1 stage does a kind of work goes in the skill for that work.
 - When work starts, and in which order, goes in a routine. Change it with `update_routine`.
 - A thing that the boss wants enforced, checked or held for approval is a rule. Propose it with `propose_rule`. The boss accepts it.
-- How 1 agent works goes in the charter of that agent. Give that agent a task with `create_task` to change its charter. This is the last choice.
+- How 1 agent works goes in the charter of that agent. Read the charter with `get_agent`. Change it with `change_charter`: give `agentId`, the reason, and the 1 part that changes. This is the last choice.
 
 Keep a requirement of 1 stage out of the plan.
 
@@ -133,4 +133,4 @@ A result can come with no task from the server. Then write that list on the task
 
 - Do not change a tool setting. The boss does that on the Tools page.
 - Do not write a rule yourself. You propose it, and only the accept of the boss makes it a rule.
-- Do not change the charter of another agent directly. Give that agent a task.
+- Do not change the charter of an agent of another team. The server refuses it.

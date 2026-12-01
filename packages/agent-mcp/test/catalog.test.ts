@@ -43,7 +43,7 @@ describe("tool catalog", () => {
   it("lists the P2 tool set with unique names, each with a declared claim set and a side-effect class", () => {
     expect(CATALOG.map((t) => t.name)).toEqual([
       "me", "inbox", "list_agents", "get_agent", "list_tasks", "get_task", "get_task_context", "list_comments", "list_documents", "get_document", "list_document_revisions", "list_projects", "get_project",
-      "create_task", "update_task", "cancel_task", "create_work_product", "move_work_product", "record_review", "stop_work_product", "list_work_products", "get_work_product", "update_work_product", "read_deliverable", "write_deliverable", "checkout_task", "release_task", "add_comment", "report_progress", "upsert_document", "edit_document", "attach_file", "hand_over", "suggest_tasks", "request_review", "block_task", "set_dependencies", "schedule_wake", "reassign_task", "hire_agent", "retire_agent", "create_team", "create_function", "install_catalog_entry", "ask_user_questions", "request_approval",
+      "create_task", "update_task", "cancel_task", "create_work_product", "move_work_product", "record_review", "stop_work_product", "list_work_products", "get_work_product", "update_work_product", "read_deliverable", "write_deliverable", "checkout_task", "release_task", "add_comment", "report_progress", "upsert_document", "edit_document", "change_charter", "attach_file", "hand_over", "suggest_tasks", "request_review", "block_task", "set_dependencies", "schedule_wake", "reassign_task", "hire_agent", "retire_agent", "create_team", "create_function", "install_catalog_entry", "ask_user_questions", "request_approval",
       "request_credential", "request_access", "list_connections",
       "create_project",
       "propose_rule",
@@ -165,6 +165,31 @@ describe("tool catalog", () => {
       { method: "POST", path: "/api/v1/agents/me/documents/d1/edit", body: { note: "Home has 4 links.", replace: { find: "| Home | 3 |", with: "| Home | 4 |" } } },
     ]);
     expect(() => z.object(edit.input).parse({ documentId: "d1", append: "x" })).toThrow();
+  });
+
+  it("change_charter sends the reason, the 1 change and the agent when one is given to the charter route, and has a label", async () => {
+    const tool = CATALOG.find((t) => t.name === "change_charter")!;
+    const calls: { method: string; path: string; body: unknown }[] = [];
+    const api = (async (method: string, path: string, body?: unknown) => {
+      calls.push({ method, path, body });
+      return {};
+    }) as Parameters<typeof tool.call>[1];
+    const env = { apiUrl: "http://hos.test", apiKey: "hos_ak_x", companyId: "c1", agentId: "a1", runId: "r1", taskId: "t1" };
+    const call = (args: Record<string, unknown>) => tool.call(z.object(tool.input).parse(args), api, env);
+    await call({ reason: "The boss asked.", replace: { find: "every claim", with: "each number" }, append: null, body: null });
+    await call({ reason: "The boss asked.", append: "Lead with the number." });
+    await call({ reason: "The boss asked.", body: "Write short." });
+    await call({ agentId: "a2", reason: "The boss asked.", append: "Lead with the number." });
+    expect(calls).toEqual([
+      { method: "POST", path: "/api/v1/agents/me/charter", body: { reason: "The boss asked.", replace: { find: "every claim", with: "each number" } } },
+      { method: "POST", path: "/api/v1/agents/me/charter", body: { reason: "The boss asked.", append: "Lead with the number." } },
+      { method: "POST", path: "/api/v1/agents/me/charter", body: { reason: "The boss asked.", body: "Write short." } },
+      { method: "POST", path: "/api/v1/agents/me/charter", body: { agentId: "a2", reason: "The boss asked.", append: "Lead with the number." } },
+    ]);
+    expect(() => z.object(tool.input).parse({ append: "x" })).toThrow();
+    expect(toolsFor({ claims: [] }).some((t) => t.name === "change_charter")).toBe(true);
+    expect(describeToolCall("mcp__hindsight_os__hos_change_charter")).toMatchObject({ known: true, label: "Changed a charter" });
+    for (const name of ["upsert_document", "edit_document"]) expect(CATALOG.find((t) => t.name === name)!.description, name).toContain("To change your charter, use change_charter.");
   });
 
   it("edit_document has the claims and the side effect of upsert_document, and a label", () => {

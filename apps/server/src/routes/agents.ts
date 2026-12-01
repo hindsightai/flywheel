@@ -6,7 +6,7 @@ import { ForbiddenError, ValidationError } from "../errors";
 import type { RunService } from "../runtime/runs";
 import type { AgentKeyService } from "../services/agent-keys";
 import type { AgentService } from "../services/agents";
-import { CHARTER_BY_DOCUMENT } from "../services/charter";
+import { CHARTER_HAS_ITS_OWN_TOOL } from "../services/charter";
 import { CompanyIdParam, CompanyScopedIdParam } from "./params";
 import { errorResponse } from "./responses";
 
@@ -227,8 +227,8 @@ export function agentRoutes(deps: AgentRouteDeps) {
     if (patch.harness !== undefined) await requireUser(deps.principal, c);
     const actor = await deps.currentActor(c);
     // The agent surface guard refuses an agent key here first. This check stays in case the allowlist changes.
-    // An agent changes its charter only with upsert_document and a reason, so the history says why.
-    if (patch.charter !== undefined && actor.kind === "agent") throw new ValidationError(CHARTER_BY_DOCUMENT, { fields: [{ path: "charter", message: "use upsert_document" }] });
+    // An agent changes its charter only with change_charter and a reason, so the history says why.
+    if (patch.charter !== undefined && actor.kind === "agent") throw new ValidationError(CHARTER_HAS_ITS_OWN_TOOL, { fields: [{ path: "charter", message: "use change_charter" }] });
     return c.json(await deps.agents.patch(companyId, id, patch, actor), 200);
   });
   app.openapi(retireRoute, async (c) => {

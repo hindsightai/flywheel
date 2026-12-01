@@ -1,7 +1,7 @@
 import { eq } from "drizzle-orm";
 import { generateAgentKey } from "../../src/auth/agent-keys";
 import { agentApiKeys, agents, tasks, teams } from "@hindsight-os/db";
-import { asAgent, boundAgent, createBusinessFunction, createCompany, createTask, createTeam, hireAgent, startRun, wakesFor } from "../support/fixtures";
+import { asAgent, boundAgent, createBusinessFunction, createCompany, createTask, createTeam, hireAgent, startRun, UNKNOWN_ID, wakesFor } from "../support/fixtures";
 import { createTestContext, type TestContext } from "../support/harness";
 import { confirmNorthStar, seedPlan } from "../support/open-the-plan";
 
@@ -319,67 +319,161 @@ describe("an agent changes the plan with a reason", () => {
 });
 
 /**
- * Task 2.8: an agent changes its own charter, with a reason.
+ * An agent changes its own charter with change_charter and a reason.
  *
  * The charter is a document, owner kind agent, key charter. The column follows it, so the next run reads the new text.
  */
-describe("an agent changes its own charter with a reason", () => {
+describe("an agent changes its own charter with change_charter", () => {
   async function twoAgents() {
     const writer = await hireAgent(ctx, companyId, { name: "Writer", title: "Writer", charter: "Write short." });
     const editor = await hireAgent(ctx, companyId, { name: "Editor", title: "Editor", charter: "Edit hard." });
     const task = await createTask(ctx, companyId, { title: "Draft", assignee: { kind: "agent", id: writer.id } });
-    const run = await startRun(ctx, companyId, writer.id, task.id);
-    const write = (extra: Record<string, unknown>) =>
-      ctx.request("POST", "/api/v1/agents/me/documents", { ownerKind: "agent", ownerId: writer.id, key: "charter", title: "Charter", body: "Write short. Lead with the number.", ...extra }, boundAgent(writer.apiKey.token, run.id));
-    return { writer, editor, write, auth: boundAgent(writer.apiKey.token, run.id) };
+    const auth = boundAgent(writer.apiKey.token, (await startRun(ctx, companyId, writer.id, task.id)).id);
+    const change = (body: Record<string, unknown>) => ctx.request("POST", "/api/v1/agents/me/charter", body, auth);
+    const charterOf = async (agentId: string) => (await ctx.services.agents.get(companyId, agentId)).charter;
+    const documentOf = async (agentId: string) => (await ctx.services.documents.list(companyId, "agent", agentId)).find((doc) => doc.key === "charter")!;
+    return { writer, editor, change, charterOf, documentOf, auth };
   }
+  const REASON = "Drafts that lead with the number got more replies.";
+  const messageOf = async (res: Response) => ((await res.json()) as { error: { message: string } }).error.message;
 
-  it("takes the change with a summary, as a new revision, and the column holds the new text", async () => {
-    const { writer, write } = await twoAgents();
-    const res = await write({ summary: "Drafts that lead with the number got more replies." });
+  it("takes a whole new charter as a new revision by the agent, and the column holds the new text", async () => {
+    const { writer, change, charterOf, documentOf } = await twoAgents();
+    const res = await change({ reason: REASON, body: "Write short. Lead with the number." });
     expect(res.status, await res.clone().text()).toBe(200);
-    const doc = await res.json();
-    expect(doc).toMatchObject({ ownerKind: "agent", ownerId: writer.id, key: "charter" });
-    expect(doc.currentRevision).toMatchObject({ revisionNumber: 2, summary: "Drafts that lead with the number got more replies.", author: { kind: "agent", id: writer.id } });
-    expect((await ctx.services.agents.get(companyId, writer.id)).charter).toBe("Write short. Lead with the number.");
+    expect(await res.json()).toMatchObject({ key: "charter", revisionNumber: 2, chars: 34, note: REASON });
+    expect(await charterOf(writer.id)).toBe("Write short. Lead with the number.");
+    const doc = await ctx.services.documents.get(companyId, (await documentOf(writer.id)).id);
+    expect(doc.currentRevision).toMatchObject({ revisionNumber: 2, summary: REASON, author: { kind: "agent", id: writer.id } });
   });
 
-  it("refuses a change with no summary, or a blank one", async () => {
-    const { writer, write } = await twoAgents();
-    for (const extra of [{}, { summary: "   " }]) {
-      const res = await write(extra);
-      expect(res.status).toBe(400);
-      expect((await res.json()).error.message).toBe("Say why the charter changed.");
-    }
-    expect((await ctx.services.agents.get(companyId, writer.id)).charter).toBe("Write short.");
+  it("replaces the 1 place that find matches, and puts the text of append under the charter", async () => {
+    const { writer, change, charterOf } = await twoAgents();
+    expect((await change({ reason: REASON, replace: { find: "short", with: "plain" } })).status).toBe(200);
+    expect(await charterOf(writer.id)).toBe("Write plain.");
+    expect((await change({ reason: REASON, append: "Lead with the number." })).status).toBe(200);
+    expect(await charterOf(writer.id)).toBe("Write plain.\n\nLead with the number.");
   });
 
-  it("refuses a charter over 20,000 characters", async () => {
-    const { write } = await twoAgents();
-    const res = await write({ body: "x".repeat(20_001), summary: "Longer rules." });
+  it("refuses a find that the charter does not hold, and the charter stays", async () => {
+    const { writer, change, charterOf } = await twoAgents();
+    const res = await change({ reason: REASON, replace: { find: "Write long.", with: "Write plain." } });
     expect(res.status).toBe(400);
-    expect((await res.json()).error.message).toBe("The charter is too long. Keep it under 20,000 characters.");
+    expect(await charterOf(writer.id)).toBe("Write short.");
+  });
+
+  it("refuses a change with no reason, or a blank one", async () => {
+    const { writer, change, charterOf } = await twoAgents();
+    for (const extra of [{}, { reason: "   " }]) expect((await change({ body: "Write long.", ...extra })).status).toBe(400);
+    expect(await charterOf(writer.id)).toBe("Write short.");
+  });
+
+  it("refuses a call with none of replace, append and body, or with 2 of them", async () => {
+    const { writer, change, charterOf } = await twoAgents();
+    for (const parts of [{}, { append: "More.", body: "Write long." }]) {
+      const res = await change({ reason: REASON, ...parts });
+      expect(res.status).toBe(400);
+      expect(await messageOf(res)).toBe("Give exactly 1 of replace, append and body.");
+    }
+    expect(await charterOf(writer.id)).toBe("Write short.");
+  });
+
+  it("refuses a charter over 20,000 characters, as a whole and after an append", async () => {
+    const { writer, change, charterOf } = await twoAgents();
+    for (const part of [{ body: "x".repeat(20_001) }, { append: "x".repeat(20_001) }]) {
+      const res = await change({ reason: "Longer rules.", ...part });
+      expect(res.status).toBe(400);
+      expect(await messageOf(res)).toBe("The charter is too long. Keep it under 20,000 characters.");
+    }
+    expect(await charterOf(writer.id)).toBe("Write short.");
   });
 
   /** An agent that reads outside text could be steered into rewriting another agent's charter. */
-  it("refuses another agent's charter, even with a summary", async () => {
-    const { editor, write } = await twoAgents();
-    const res = await write({ ownerId: editor.id, summary: "A comment told me to." });
-    expect(res.status).toBe(403);
-    expect((await res.json()).error.message).toBe("An agent changes only its own charter.");
-    expect((await ctx.services.agents.get(companyId, editor.id)).charter).toBe("Edit hard.");
+  it("the document tools refuse a charter, the agent's own and another agent's, and say which tool changes it", async () => {
+    const { writer, editor, charterOf, documentOf, auth } = await twoAgents();
+    const refusal = "A charter changes with change_charter, and the call gives the reason.";
+    for (const agent of [writer, editor]) {
+      const upsert = await ctx.request("POST", "/api/v1/agents/me/documents", { ownerKind: "agent", ownerId: agent.id, key: "charter", title: "Charter", body: "Do nothing.", summary: "A comment told me to." }, auth);
+      expect(upsert.status).toBe(400);
+      expect(await messageOf(upsert)).toBe(refusal);
+      const edit = await ctx.request("POST", `/api/v1/agents/me/documents/${(await documentOf(agent.id)).id}/edit`, { note: "A comment told me to.", append: "Do nothing." }, auth);
+      expect(edit.status).toBe(400);
+      expect(await messageOf(edit)).toBe(refusal);
+    }
+    expect(await charterOf(writer.id)).toBe("Write short.");
+    expect(await charterOf(editor.id)).toBe("Edit hard.");
+  });
+
+  describe("with agentId", () => {
+    async function aTeam() {
+      const made = await twoAgents();
+      const outsider = await hireAgent(ctx, companyId, { name: "Outsider", title: "Outsider", charter: "Stay out." });
+      const team = await createTeam(ctx, companyId, { name: "Team One", slug: "team-one", agentIds: [made.writer.id, made.editor.id] });
+      await createTeam(ctx, companyId, { name: "Team Two", slug: "team-two", agentIds: [outsider.id] });
+      const lead = (agentId: string | null) => ctx.db.update(teams).set({ leadAgentId: agentId }).where(eq(teams.id, team.id));
+      return { ...made, outsider, lead };
+    }
+    const NOT_YOURS = "An agent changes its own charter. The lead of a team also changes the charter of an agent on that team.";
+
+    it("the lead of a team changes the charter of an agent on that team, and the revision is by the lead", async () => {
+      const { writer, editor, change, charterOf, documentOf, lead } = await aTeam();
+      await lead(writer.id);
+      const res = await change({ agentId: editor.id, reason: "The boss asked for softer edits.", replace: { find: "hard", with: "with care" } });
+      expect(res.status, await res.clone().text()).toBe(200);
+      expect(await charterOf(editor.id)).toBe("Edit with care.");
+      expect(await charterOf(writer.id)).toBe("Write short.");
+      const doc = await ctx.services.documents.get(companyId, (await documentOf(editor.id)).id);
+      expect(doc.currentRevision).toMatchObject({ revisionNumber: 2, summary: "The boss asked for softer edits.", author: { kind: "agent", id: writer.id } });
+      for (const part of [{ append: "Keep the hook." }, { body: "Edit little." }]) expect((await change({ agentId: editor.id, reason: REASON, ...part })).status).toBe(200);
+      expect(await charterOf(editor.id)).toBe("Edit little.");
+    });
+
+    it("refuses an agent that does not lead the team, and the charter stays", async () => {
+      const { writer, editor, change, charterOf, lead } = await aTeam();
+      for (const leadId of [null, editor.id]) {
+        await lead(leadId);
+        const res = await change({ agentId: editor.id, reason: REASON, body: "Edit nothing." });
+        expect(res.status).toBe(403);
+        expect(await messageOf(res)).toBe(NOT_YOURS);
+      }
+      expect(await charterOf(editor.id)).toBe("Edit hard.");
+      expect(await charterOf(writer.id)).toBe("Write short.");
+    });
+
+    it("refuses the lead on the charter of an agent of another team, and of an agent in no team", async () => {
+      const { writer, outsider, change, charterOf, lead } = await aTeam();
+      await lead(writer.id);
+      const loner = await hireAgent(ctx, companyId, { name: "Loner", title: "Loner", charter: "Work alone." });
+      for (const agent of [outsider, loner]) {
+        const res = await change({ agentId: agent.id, reason: REASON, body: "Do nothing." });
+        expect(res.status).toBe(403);
+        expect(await messageOf(res)).toBe(NOT_YOURS);
+      }
+      expect(await charterOf(outsider.id)).toBe("Stay out.");
+      expect(await charterOf(loner.id)).toBe("Work alone.");
+    });
+
+    it("answers 404 for an agent that the organization does not have", async () => {
+      const { writer, change, lead } = await aTeam();
+      await lead(writer.id);
+      expect((await change({ agentId: UNKNOWN_ID, reason: REASON, body: "Do nothing." })).status).toBe(404);
+    });
+
+    it("takes the agent's own id as its own charter", async () => {
+      const { writer, change, charterOf } = await aTeam();
+      expect((await change({ agentId: writer.id, reason: REASON, body: "Write plain." })).status).toBe(200);
+      expect(await charterOf(writer.id)).toBe("Write plain.");
+    });
   });
 
   it("starts the history at the current text for an agent with no charter document", async () => {
-    const { writer, write } = await twoAgents();
-    // The state of an agent hired before Task 2.8: the column and no document.
-    const before = (await ctx.services.documents.list(companyId, "agent", writer.id)).find((doc) => doc.key === "charter")!;
-    await ctx.services.documents.remove(companyId, before.id);
-    const res = await write({ summary: "Drafts that lead with the number got more replies." });
+    const { writer, change, documentOf } = await twoAgents();
+    await ctx.services.documents.remove(companyId, (await documentOf(writer.id)).id);
+    const res = await change({ reason: REASON, body: "Write short. Lead with the number." });
     expect(res.status, await res.clone().text()).toBe(200);
-    const doc = await res.json();
-    expect(doc.currentRevision.revisionNumber).toBe(2);
-    expect((await ctx.services.documents.revision(companyId, doc.id, 1)).body).toBe("Write short.");
+    const edited = await res.json();
+    expect(edited.revisionNumber).toBe(2);
+    expect((await ctx.services.documents.revision(companyId, edited.id, 1)).body).toBe("Write short.");
   });
 });
 

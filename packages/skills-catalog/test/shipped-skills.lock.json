@@ -20,8 +20,8 @@
     "sha256": "e800837ad75e162f1e082375030fabfa1335da7361fa49c6ecfaae83b83b9ce9"
   },
   "changing-how-the-team-works": {
-    "version": "3",
-    "sha256": "4a4f03660c222a5a69e5645bd2bdf7003bc80634db4d07d080a9f7a22695cfa7"
+    "version": "4",
+    "sha256": "60a734d67a21128cda40ced821585122d624643b1301d96073a878027d19bc12"
   },
   "changing-the-plan": {
     "version": "14",
@@ -68,8 +68,8 @@
     "sha256": "5797671213c905ff4a1eedbffb7f74eaf85bd6d335a48d8a611e65e0d0252be8"
   },
   "learning-from-results": {
-    "version": "20",
-    "sha256": "236614329d9b99b04b3c4613c268db2ef5c10b751a6c341b393ccad3d5ffb93a"
+    "version": "21",
+    "sha256": "80ebf37c90aacb4a9a07fbda1f0a6cda8535cb24ebea8843fa5dd1e2dc0341b5"
   },
   "memory-protocol": {
     "version": "15",

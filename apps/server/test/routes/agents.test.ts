@@ -408,7 +408,7 @@ describe("the charter has revisions", () => {
     expect(first).toMatchObject({ body: "Write short.", author: { kind: "system" }, summary: "The charter when its history started." });
   });
 
-  /** The agent PATCH route is the operator's. An agent changes its charter with upsert_document and a reason. */
+  /** The agent PATCH route is the operator's. An agent changes its charter with change_charter and a reason. */
   it("an agent key gets 403 on another agent's charter, and on its own", async () => {
     const { body: one } = await hire({ name: "Juno Hale", title: "Writer", charter: "Write short." });
     const { body: two } = await hire({ name: "Ada Park", title: "Editor", charter: "Edit hard." });

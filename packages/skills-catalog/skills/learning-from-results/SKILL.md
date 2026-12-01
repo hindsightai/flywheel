@@ -1,7 +1,7 @@
 ---
 name: learning-from-results
 description: "Open this when your team reviews the results of the deliverables it sent out, or before it changes how it works. Read here how to read the result of each deliverable, how to find what explains a number far from the median, and how to change the skills, routines or plan from what you find, with the hypothesis, goal or test behind each change."
-version: 20
+version: 21
 tags: [doctrine, numbers, memory]
 builtIn: true
 requires: [starting-and-ending-a-task, memory-protocol, metrics-and-ledger]
@@ -85,7 +85,7 @@ When the team already tried the change and it lost, do not make it again. When a
 
 Your charter is yours. When you learn a better way to do your part, change it and give the reason.
 
-To change it, call `upsert_document` with `ownerKind` "agent", key "charter" and title "Charter". Send the whole new body. Put the reason in the summary.
+To change it, call `change_charter`. Give the reason, and the 1 part that changes.
 
 When the prompt cuts your charter, shorten it.
 

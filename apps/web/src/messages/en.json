@@ -2765,6 +2765,10 @@
         "done": "{agent} changed 1 part of a document",
         "tried": "{agent} tried to change 1 part of a document"
       },
+      "changeCharter": {
+        "done": "{agent} changed a charter",
+        "tried": "{agent} tried to change a charter"
+      },
       "writePlan": {
         "done": "{agent} wrote the plan",
         "tried": "{agent} tried to write the plan"

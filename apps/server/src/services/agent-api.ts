@@ -9,7 +9,7 @@ import type { Logger } from "../log";
 import { findAgent } from "../repos/agents";
 import { findDeliverableType, type DeliverableTypeRow } from "../repos/business-functions";
 import { listMeasures } from "../repos/facts";
-import { functionOfTask, functionsOfItsTeam, leadOfFunction, scopeOfCall } from "../repos/function-of-task";
+import { functionOfTask, functionsOfItsTeam, leadOfFunction, scopeOfCall, teamsLedBy } from "../repos/function-of-task";
 import { findPendingForTask, lastReviewAcceptedAt } from "../repos/interactions";
 import { deleteCheckout, findCheckout, isStaleCheckout, lockCheckout, toTaskCheckout, tryInsertCheckout, updateCheckoutRun } from "../repos/checkouts";
 import { discardQueued, insertQueuedComment, listQueuedForTask, markDelivered, nextPosition, setPositions, toQueuedComment } from "../repos/queued-comments";
@@ -26,7 +26,7 @@ import { resolveHandoverPath } from "../runtime/workdir";
 import type { ArtifactService } from "./artifacts";
 import { CONTENT_TYPE_BY_EXTENSION, type AttachmentService } from "./attachments";
 import type { BlockerService } from "./blockers";
-import { CHARTER_NOT_YOURS, isCharter } from "./charter";
+import { CHARTER_HAS_ITS_OWN_TOOL, CHARTER_NOT_YOURS, ensureCharter, isCharter } from "./charter";
 import { isPlan, type DocumentChange, type DocumentService, type DocumentWriteOptions } from "./documents";
 import type { InteractionService } from "./interactions";
 import { assertFixWritten, assertSendBackAnswered, writeCheckFailedHits, type ReviewService } from "./reviews";
@@ -843,6 +843,7 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
 
     async upsertDocument(p: BoundAgent, input: UpsertDocumentInput, write: Pick<DocumentWriteOptions, "reason"> = {}): Promise<DocumentDetail> {
       if (input.ownerKind === "work_product") throw new ValidationError(DELIVERABLE_HAS_ITS_OWN_TOOLS, { fields: [{ path: "ownerKind", message: "use write_deliverable" }] });
+      if (isCharter(input)) throw new ValidationError(CHARTER_HAS_ITS_OWN_TOOL, { fields: [{ path: "key", message: "use change_charter" }] });
       const actor: RequestActor = { kind: "agent", id: p.agentId, runId: p.runId };
       const ownerId = input.ownerId ?? (input.ownerKind === "task" ? p.taskId : input.ownerKind === "agent" ? p.agentId : input.ownerKind === "company" ? p.companyId : null);
       if (!ownerId) throw new ValidationError("Request validation failed", { fields: [{ path: "ownerId", message: `ownerId is required for a ${input.ownerKind} document${input.ownerKind === "task" ? " when the run has no task" : ""}` }] });
@@ -864,11 +865,34 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
       const doc = await deps.documents.get(p.companyId, id);
       if (doc.ownerKind === "work_product") throw new ValidationError(DELIVERABLE_HAS_ITS_OWN_TOOLS, { fields: [{ path: "documentId", message: "use write_deliverable" }] });
       if (isPlan(doc)) throw new ValidationError(PLAN_HAS_ITS_OWN_TOOL, { fields: [{ path: "documentId", message: "use write_plan" }] });
-      if (isCharter(doc) && doc.ownerId !== p.agentId) throw new ForbiddenError(CHARTER_NOT_YOURS, { code: "forbidden" });
+      if (isCharter(doc)) throw new ValidationError(CHARTER_HAS_ITS_OWN_TOOL, { fields: [{ path: "documentId", message: "use change_charter" }] });
       const options = await trustOfWrite(p, doc.ownerKind, doc.ownerId);
       if (deps.trust.hiddenFromAgent(doc.sourceTrust, p.agentId)) throw new ForbiddenError(HIDDEN_TEXT_IS_NOT_CHANGED_IN_PART, { code: "forbidden" });
       const { key, title, currentRevision } = await deps.documents.edit(p.companyId, id, change, note, { kind: "agent", id: p.agentId, runId: p.runId }, options);
       return { id, key, title, revisionNumber: currentRevision.revisionNumber, chars: currentRevision.body.length, changedOn: currentRevision.createdAt.slice(0, 10), note };
+    },
+
+    /**
+     * `change_charter`: a new revision of a charter, with the reason.
+     *
+     * With no `agentId` the charter is the one of the agent of the run. The lead of a team may give the id of an agent
+     * on that team. A change is new text for 1 place, text that goes under the charter, or a whole new charter.
+     */
+    async changeCharter(p: BoundAgent, agentId: string | undefined, change: DocumentChange | { body: string }, reason: string): Promise<DocumentEdited> {
+      const ownerId = agentId ?? p.agentId;
+      if (ownerId !== p.agentId) {
+        const owner = await findAgent(db, p.companyId, ownerId);
+        if (!owner) throw new NotFoundError("Agent not found", { companyId: p.companyId, agentId: ownerId });
+        if (!owner.teamId || !(await teamsLedBy(db, p.companyId, p.agentId)).includes(owner.teamId)) throw new ForbiddenError(CHARTER_NOT_YOURS, { code: "forbidden" });
+      }
+      const doc = await ensureCharter(db, p.companyId, ownerId);
+      const actor: RequestActor = { kind: "agent", id: p.agentId, runId: p.runId };
+      const options = await trustOfWrite(p, "agent", ownerId);
+      // A change of 1 part keeps the text around it. An agent that may not read the charter may not change 1 part of it.
+      if (!("body" in change) && deps.trust.hiddenFromAgent(doc.sourceTrust, p.agentId)) throw new ForbiddenError(HIDDEN_TEXT_IS_NOT_CHANGED_IN_PART, { code: "forbidden" });
+      const { key, title, currentRevision } =
+        "body" in change ? await deps.documents.revise(p.companyId, doc.id, { body: change.body, summary: reason }, actor, options) : await deps.documents.edit(p.companyId, doc.id, change, reason, actor, options);
+      return { id: doc.id, key, title, revisionNumber: currentRevision.revisionNumber, chars: currentRevision.body.length, changedOn: currentRevision.createdAt.slice(0, 10), note: reason };
     },
     /**
      * Task 3.15: the work is ready for a person.

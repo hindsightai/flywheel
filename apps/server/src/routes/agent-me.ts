@@ -1,5 +1,5 @@
 import { createRoute, OpenAPIHono, z } from "@hono/zod-openapi";
-import { AgentInbox, AgentMe, Artifact, AttachedCount, AttachedDocumentIds, CHARTER_DOCUMENT, CHARTER_MAX_CHARS, DOCUMENT_MAX_CHARS, DocumentDetail, DocumentEdited, DocumentKey, DocumentOwnerKind, Id, PLAN_DOCUMENT, Slug, Task, TaskAttachment, TaskCheckout, TaskDetail, TaskPriority, TaskWritten, WakeupResult, WorkProductDeliverable, WorkProductDetail, WorkProductList } from "@hindsight-os/shared";
+import { AgentInbox, AgentMe, Artifact, AttachedCount, AttachedDocumentIds, DOCUMENT_MAX_CHARS, DocumentDetail, DocumentEdited, DocumentKey, DocumentOwnerKind, Id, PLAN_DOCUMENT, Slug, Task, TaskAttachment, TaskCheckout, TaskDetail, TaskPriority, TaskWritten, WakeupResult, WorkProductDeliverable, WorkProductDetail, WorkProductList } from "@hindsight-os/shared";
 import type { Database } from "@hindsight-os/db";
 import { requireAgentPrincipal, requireRun, type PrincipalResolver } from "../auth/current-actor";
 import type { AppEnv } from "../env";
@@ -8,7 +8,6 @@ import { deliverableTypesOfTeam } from "../repos/function-of-task";
 import { functionOfPipeline, ONLY_THE_LEAD_WRITES_THE_PLAN, type PlanService } from "../services/plans";
 import type { AgentApiService } from "../services/agent-api";
 import { attachedCountOf } from "../services/attached-documents";
-import { CHARTER_NEEDS_REASON, CHARTER_NOT_YOURS, CHARTER_TOO_LONG, ensureCharter } from "../services/charter";
 import type { TrustService } from "../services/trust";
 import { IdParam } from "./params";
 import { errorResponse } from "./responses";
@@ -151,14 +150,23 @@ const DeliverableRead = z.object({ workProductId: Id, workProductTitle: z.string
 const deliverableJson = { "application/json": { schema: DeliverableRead } };
 const readDeliverableRoute = createRoute({ method: "get", path: "/api/v1/agents/me/deliverable", tags: wpTags, summary: "read_deliverable: the work product's own document and its versions, newest first. Omitted workProductId: the work product of the run's task", request: { query: ReadDeliverableQuery }, responses: { 200: { description: "The deliverable, null until the first write", content: deliverableJson }, 400: errorResponse("The task has no work product and none was named"), 401: errorResponse("No agent key"), 404: errorResponse("Work product or revision not found") } });
 const writeDeliverableRoute = createRoute({ method: "put", path: "/api/v1/agents/me/deliverable", tags: wpTags, summary: "write_deliverable: a new version of the work product's own document, with a note of what changed", request: { body: { required: true, content: { "application/json": { schema: WriteDeliverableBody } } } }, responses: { 200: { description: "The deliverable after the write", content: deliverableJson }, 400: errorResponse("No note, or the task has no work product and none was named"), 401: errorResponse("No agent key or no run"), 403: errorResponse("Not the stage owner, the lead, or an agent with an open task of it"), 404: errorResponse("Work product not found") } });
-const upsertDocumentRoute = createRoute({ method: "post", path: "/api/v1/agents/me/documents", tags, summary: "Create or revise a document by owner and key", request: { body: { required: true, content: { "application/json": { schema: UpsertDocumentBody } } } }, responses: { 200: { description: "Current revision", content: { "application/json": { schema: DocumentDetail } } }, 400: errorResponse("A change of the plan or the charter with no reason, or one too long"), 401: errorResponse("No agent key or no run"), 403: errorResponse("The owner is outside the agent's boundary, the plan and not its lead, or another agent's charter"), 404: errorResponse("Owner not found") } });
+const upsertDocumentRoute = createRoute({ method: "post", path: "/api/v1/agents/me/documents", tags, summary: "Create or revise a document by owner and key", request: { body: { required: true, content: { "application/json": { schema: UpsertDocumentBody } } } }, responses: { 200: { description: "Current revision", content: { "application/json": { schema: DocumentDetail } } }, 400: errorResponse("A change of the plan with no reason, a plan too long, or a charter"), 401: errorResponse("No agent key or no run"), 403: errorResponse("The owner is outside the agent's boundary, or the plan and not its lead"), 404: errorResponse("Owner not found") } });
 /** `replace.find` must match exactly 1 place of the current body. `append` goes under the body. A call gives exactly 1 of them. */
 const EditDocumentBody = z.object({
   note: z.string().trim().min(1).max(500),
   replace: unset(z.object({ find: z.string().min(1).max(DOCUMENT_MAX_CHARS), with: z.string().max(DOCUMENT_MAX_CHARS) })),
   append: unset(z.string().min(1).max(DOCUMENT_MAX_CHARS)),
 });
-const editDocumentRoute = createRoute({ method: "post", path: "/api/v1/agents/me/documents/{id}/edit", tags, summary: "edit_document: change 1 part of a document, as a new revision with its note", request: { params: IdParam, body: { required: true, content: { "application/json": { schema: EditDocumentBody } } } }, responses: { 200: { description: "The new revision, with no body", content: { "application/json": { schema: DocumentEdited } } }, 400: errorResponse("Not exactly 1 of replace and append, a find that does not match exactly 1 place, the plan, a deliverable, or a body over its limit"), 401: errorResponse("No agent key or no run"), 403: errorResponse("The owner is outside the agent's boundary, another agent's charter, or a body that the agent may not read"), 404: errorResponse("Document not found") } });
+const editDocumentRoute = createRoute({ method: "post", path: "/api/v1/agents/me/documents/{id}/edit", tags, summary: "edit_document: change 1 part of a document, as a new revision with its note", request: { params: IdParam, body: { required: true, content: { "application/json": { schema: EditDocumentBody } } } }, responses: { 200: { description: "The new revision, with no body", content: { "application/json": { schema: DocumentEdited } } }, 400: errorResponse("Not exactly 1 of replace and append, a find that does not match exactly 1 place, the plan, a charter, a deliverable, or a body over its limit"), 401: errorResponse("No agent key or no run"), 403: errorResponse("The owner is outside the agent's boundary, or a body that the agent may not read"), 404: errorResponse("Document not found") } });
+/** A call gives exactly 1 of `replace`, `append` and `body`. `body` is the whole new charter. With no `agentId`, the charter is the caller's. */
+const ChangeCharterBody = z.object({
+  agentId: unset(Id),
+  reason: z.string().trim().min(1).max(500),
+  replace: unset(z.object({ find: z.string().min(1).max(DOCUMENT_MAX_CHARS), with: z.string().max(DOCUMENT_MAX_CHARS) })),
+  append: unset(z.string().min(1).max(DOCUMENT_MAX_CHARS)),
+  body: unset(z.string().min(1).max(DOCUMENT_MAX_CHARS)),
+});
+const changeCharterRoute = createRoute({ method: "post", path: "/api/v1/agents/me/charter", tags, summary: "change_charter: an agent changes its own charter, or the lead of a team changes the charter of an agent on that team, as a new revision with the reason", request: { body: { required: true, content: { "application/json": { schema: ChangeCharterBody } } } }, responses: { 200: { description: "The new revision, with no body", content: { "application/json": { schema: DocumentEdited } } }, 400: errorResponse("No reason, not exactly 1 of replace, append and body, a find that does not match exactly 1 place, or a charter over its limit"), 401: errorResponse("No agent key or no run"), 403: errorResponse("The charter of an agent that is not on a team the caller leads, or a charter that the caller may not read"), 404: errorResponse("Agent not found") } });
 const AttachFileBody = z.object({ path: z.string().trim().min(1).max(1024), comment: z.string().max(50000).optional() });
 const attachFileRoute = createRoute({ method: "post", path: "/api/v1/agents/me/tasks/{id}/attachments", tags, summary: "Put a file from this run's directories on a task, under an optional comment, where the boss can open it", request: { params: IdParam, body: { required: true, content: { "application/json": { schema: AttachFileBody } } } }, responses: { 201: { description: "Attached", content: { "application/json": { schema: TaskAttachment } } }, 400: errorResponse("A path outside this run's directories, or a file type that is not allowed"), 401: errorResponse("No agent key or no run"), 403: errorResponse("The task is outside the agent's boundary"), 404: errorResponse("No file at that path") } });
 const handOverRoute = createRoute({ method: "post", path: "/api/v1/agents/me/artifacts", tags, summary: "Hand over something the organization made: a file from this run's directories, a document, or a piece of text", request: { body: { required: true, content: { "application/json": { schema: HandOverBody } } } }, responses: { 201: { description: "In the gallery", content: { "application/json": { schema: Artifact } } }, 400: errorResponse("Not exactly one source, or a path outside this run's directories"), 401: errorResponse("No agent key or no run"), 403: errorResponse("The task is outside the agent's boundary"), 404: errorResponse("No file at that path, or the document was not found") } });
@@ -256,17 +264,6 @@ export function agentMeRoutes(deps: AgentMeRouteDeps) {
       if (!businessFunctionId) throw new ForbiddenError(ONLY_THE_LEAD_WRITES_THE_PLAN, { code: "forbidden" });
       return c.json(await deps.plans.write(p, { businessFunctionId, body: body.body, reason: reason ?? "" }), 200);
     }
-    if (body.ownerKind === "agent" && body.key === CHARTER_DOCUMENT.key) {
-      // Task 2.8: an agent changes its own charter. An agent that reads outside text could be steered into rewriting another's.
-      if ((body.ownerId ?? p.agentId) !== p.agentId) throw new ForbiddenError(CHARTER_NOT_YOURS, { code: "forbidden" });
-      if (body.body.length > CHARTER_MAX_CHARS) {
-        throw new ValidationError(CHARTER_TOO_LONG, { fields: [{ path: "body", message: `at most ${CHARTER_MAX_CHARS} characters` }] });
-      }
-      // Every change of the charter is a revision with its reason, so the person can read why the agent works differently.
-      if (!reason) throw new ValidationError(CHARTER_NEEDS_REASON, { fields: [{ path: "summary", message: "required for the charter" }] });
-      // An agent hired before Task 2.8 has no charter document. Revision 1 is then the current text, so the history starts there.
-      await ensureCharter(deps.db, p.companyId, p.agentId);
-    }
     return c.json(await deps.agentApi.upsertDocument(p, { ...body, ...(reason ? { summary: reason } : {}) }), 200);
   });
   app.openapi(editDocumentRoute, async (c) => {
@@ -274,6 +271,12 @@ export function agentMeRoutes(deps: AgentMeRouteDeps) {
     const { note, replace, append } = c.req.valid("json");
     if ((replace === undefined) === (append === undefined)) throw new ValidationError("Give exactly 1 of replace and append.", { fields: [{ path: "replace", message: "exactly 1 of replace and append" }] });
     return c.json(await deps.agentApi.editDocument(p, c.req.valid("param").id, replace ? { replace } : { append: append! }, note), 200);
+  });
+  app.openapi(changeCharterRoute, async (c) => {
+    const p = requireRun(await requireAgentPrincipal(deps.principal, c));
+    const { agentId, reason, replace, append, body } = c.req.valid("json");
+    if ([replace, append, body].filter((part) => part !== undefined).length !== 1) throw new ValidationError("Give exactly 1 of replace, append and body.", { fields: [{ path: "replace", message: "exactly 1 of replace, append and body" }] });
+    return c.json(await deps.agentApi.changeCharter(p, agentId, replace ? { replace } : append !== undefined ? { append } : { body: body! }, reason), 200);
   });
   app.openapi(attachFileRoute, async (c) => {
     const p = requireRun(await requireAgentPrincipal(deps.principal, c));

@@ -655,7 +655,7 @@ describe("the shipped skills", () => {
 
     /** Plan Part F, Task F2: a fault that comes back changes the method that let it through. */
     it("teaches to change the step or the routine that let a fault through again, and to name the line", () => {
-      expect(String(skill().frontmatter.version)).toBe("20");
+      expect(String(skill().frontmatter.version)).toBe("21");
       expect(body()).toContain("When one fault comes back, change the skill step or the routine that let the fault through. Say which line you changed.");
     });
 
@@ -700,7 +700,7 @@ describe("the shipped skills", () => {
     });
 
     it("gives each tool of the method by its name", () => {
-      for (const tool of ["list_notes_of_the_person", "list_stages", "get_skill", "list_skills", "list_rules", "list_routines", "list_documents", "get_document", "get_agent", "edit_document", "write_plan", "update_stage", "write_skill", "update_routine", "propose_rule", "create_task", "list_document_revisions", "update_task"]) expect(body(), tool).toContain(`\`${tool}\``);
+      for (const tool of ["list_notes_of_the_person", "list_stages", "get_skill", "list_skills", "list_rules", "list_routines", "list_documents", "get_document", "get_agent", "edit_document", "write_plan", "update_stage", "write_skill", "update_routine", "propose_rule", "change_charter", "list_document_revisions", "update_task"]) expect(body(), tool).toContain(`\`${tool}\``);
     });
 
     it("teaches each step in its order", () => {

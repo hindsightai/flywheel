@@ -102,7 +102,7 @@ This run has no tool server. Each request to the Hindsight OS HTTP API carries `
 - A new task: POST /api/v1/agents/me/tasks  {"title": "...", "description": "...", "assigneeAgentId": "...", "parentTaskId": "...", "blockedByTaskIds": ["..."], "businessFunctionId": "...", "moves": "<key of the measure>", "workProductId": "...", "stageKey": "<key of the next stage>"}
 - The plan of a function: POST /api/v1/agents/me/plan  {"businessFunctionId": "...", "body": "...", "reason": "..."}
 - A request to accept the plan: POST /api/v1/agents/me/plan/approval  {"businessFunctionId": "..."}
-- Your charter: POST /api/v1/agents/me/documents  {"ownerKind": "agent", "key": "charter", "title": "Charter", "body": "...", "summary": "..."}
+- A change of a charter, as `change_charter` makes it: POST /api/v1/agents/me/charter  {"agentId": "...", "reason": "...", "replace": {"find": "...", "with": "..."}}
 - The deliverable of a work product: GET /api/v1/agents/me/deliverable?workProductId=...&revision=<n>
 - A new version of the deliverable: PUT /api/v1/agents/me/deliverable  {"workProductId": "...", "body": "...", "note": "..."}
 - Each stage of a function in full, as `list_stages` gives it: GET /api/v1/agents/me/stages?businessFunctionId=...
@@ -130,4 +130,4 @@ skill:9d5f701fad843c66
 comment:e447eec4af84a2b6
 document:30b448fe8c875bfd
 === metrics
-{"chars":5501,"sections":{"Rules":144,"Why you run":162,"Your business function":692,"Your task":204,"Parent":28,"Subtasks":49,"What the finished subtasks produced":166,"The work product":414,"Your stage":217,"Plan":114,"Skills":429,"Tools you can reach":332,"The API of this run":1986,"Thread":81,"Documents":148},"comments":1,"documents":1,"skills":2,"skillSlugs":["starting-and-ending-a-task","writing-for-a-reader"],"leftOut":0}
+{"chars":5523,"sections":{"Rules":144,"Why you run":162,"Your business function":692,"Your task":204,"Parent":28,"Subtasks":49,"What the finished subtasks produced":166,"The work product":414,"Your stage":217,"Plan":114,"Skills":429,"Tools you can reach":332,"The API of this run":2008,"Thread":81,"Documents":148},"comments":1,"documents":1,"skills":2,"skillSlugs":["starting-and-ending-a-task","writing-for-a-reader"],"leftOut":0}

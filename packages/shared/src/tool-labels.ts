@@ -89,6 +89,7 @@ const COMPANY: Record<string, string> = {
   report_progress: "Reported progress",
   upsert_document: "Wrote a document",
   edit_document: "Changed 1 part of a document",
+  change_charter: "Changed a charter",
   suggest_tasks: "Suggested tasks",
   request_review: "Asked for a review",
   block_task: "Marked the task blocked",

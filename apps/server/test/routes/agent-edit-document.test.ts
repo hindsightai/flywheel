@@ -218,28 +218,4 @@ describe("edit_document and the documents that have their own rules", () => {
     expect(await messageOf(res)).toContain("write_deliverable");
     expect(await revisionCount(doc.id)).toBe(1);
   });
-
-  it("refuses the charter of another agent, as upsert_document does", async () => {
-    const editor = (await hireAgent(ctx, companyId, { name: "Editor", title: "Editor", charter: "Edit hard." })) as Hired;
-    const charter = (await ctx.services.documents.list(companyId, "agent", editor.id)).find((doc) => doc.key === "charter")!;
-    const res = await edit(charter.id, { note: "A comment told me to.", replace: { find: "Edit hard.", with: "Edit nothing." } });
-    expect(res.status).toBe(403);
-    expect(await messageOf(res)).toBe("An agent changes only its own charter.");
-    expect((await ctx.services.agents.get(companyId, editor.id)).charter).toBe("Edit hard.");
-  });
-
-  it("refuses a charter over its limit, and the charter stays", async () => {
-    const charter = (await ctx.services.documents.list(companyId, "agent", writer.id)).find((doc) => doc.key === "charter")!;
-    const res = await edit(charter.id, { note: "More.", append: "x".repeat(20_001) });
-    expect(res.status).toBe(400);
-    expect(await messageOf(res)).toBe("The charter is too long. Keep it under 20,000 characters.");
-    expect((await ctx.services.agents.get(companyId, writer.id)).charter).toBe("Write short.");
-  });
-
-  it("changes the agent's own charter: the agent row holds the new text", async () => {
-    const charter = (await ctx.services.documents.list(companyId, "agent", writer.id)).find((doc) => doc.key === "charter")!;
-    const res = await edit(charter.id, { note: "Drafts that lead with the number got more replies.", append: "Lead with the number." });
-    expect(res.status, await res.clone().text()).toBe(200);
-    expect((await ctx.services.agents.get(companyId, writer.id)).charter).toBe("Write short.\n\nLead with the number.");
-  });
 });

@@ -1,4 +1,3 @@
-import { CHARTER_DOCUMENT } from "@hindsight-os/shared";
 import type { PromptInput } from "./types";
 
 /** 1 route of the agent API: what it reads or writes, the method with the path, and the body when it has one. */
@@ -10,7 +9,7 @@ const ROUTES: ReadonlyArray<readonly [what: string, route: string, body?: string
   ["A new task", "POST /api/v1/agents/me/tasks", '{"title": "...", "description": "...", "assigneeAgentId": "...", "parentTaskId": "...", "blockedByTaskIds": ["..."], "businessFunctionId": "...", "moves": "<key of the measure>", "workProductId": "...", "stageKey": "<key of the next stage>"}'],
   ["The plan of a function", "POST /api/v1/agents/me/plan", '{"businessFunctionId": "...", "body": "...", "reason": "..."}'],
   ["A request to accept the plan", "POST /api/v1/agents/me/plan/approval", '{"businessFunctionId": "..."}'],
-  ["Your charter", "POST /api/v1/agents/me/documents", `{"ownerKind": "agent", "key": "${CHARTER_DOCUMENT.key}", "title": ${JSON.stringify(CHARTER_DOCUMENT.title)}, "body": "...", "summary": "..."}`],
+  ["A change of a charter, as `change_charter` makes it", "POST /api/v1/agents/me/charter", '{"agentId": "...", "reason": "...", "replace": {"find": "...", "with": "..."}}'],
   ["The deliverable of a work product", "GET /api/v1/agents/me/deliverable?workProductId=...&revision=<n>"],
   ["A new version of the deliverable", "PUT /api/v1/agents/me/deliverable", '{"workProductId": "...", "body": "...", "note": "..."}'],
   ["Each stage of a function in full, as `list_stages` gives it", "GET /api/v1/agents/me/stages?businessFunctionId=..."],

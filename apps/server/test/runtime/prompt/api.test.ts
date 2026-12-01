@@ -9,7 +9,7 @@ const ROUTES = [
   "POST /api/v1/agents/me/tasks",
   "POST /api/v1/agents/me/plan",
   "POST /api/v1/agents/me/plan/approval",
-  "POST /api/v1/agents/me/documents",
+  "POST /api/v1/agents/me/charter",
   "GET /api/v1/agents/me/deliverable",
   "PUT /api/v1/agents/me/deliverable",
   "GET /api/v1/agents/me/stages",
