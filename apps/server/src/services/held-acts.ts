@@ -54,7 +54,7 @@ import { startSectionsOf, type PreparedPick, type SolutionService } from "./solu
 import type { InteractionService } from "./interactions";
 import { decideHypothesisWithin, dayOf, findHypothesis, requireDecisionFits, requireEvidenceRoom, sameDecision, type HypothesisChange } from "./hypotheses";
 import type { PlanHook } from "./outcome-loop";
-import type { GettingStartedService } from "./getting-started";
+import { openDiscoveryWithin, type GettingStartedService } from "./getting-started";
 import { valueWords } from "./number-words";
 import { applyGoalWithin, declineGoalWithin, endGoalWithin, findGoal, goalWarningsOf, hasCompoundLine, mergeFields, requireActive, requireEndAfterStart, requireOpenHypothesis, requireRoomForGoal, sameFields, startValueOf, toGoal, type GoalEnd, type GoalFields, type GoalRow } from "./goals";
 import type { TeamBanks } from "./team-banks";
@@ -801,11 +801,12 @@ export function createHeldActService(deps: HeldActServiceDeps) {
       await requireOnTeam(db, companyId, found.id, agentId, () => new ForbiddenError(NOT_YOUR_TEAM, { businessFunctionId: found.id, agentId }));
       await requireDeclaredMeasures(db, companyId, found.id, change.measureKeys);
       const outcome = await withOpenRequestAndFunction(db, companyId, found.id, "change_north_star", async (tx, fn, open) => {
-        if (!open && sameNorthStar(await activeNorthStarOf(tx, companyId, fn.id), change)) return { kind: "same" as const };
+        // Part 3: while the discovery is open, the same north star still goes to the boss. The boss's yes ends the discovery.
+        if (!open && sameNorthStar(await activeNorthStarOf(tx, companyId, fn.id), change) && !(await openDiscoveryWithin(tx, companyId, fn.id))) return { kind: "same" as const };
         const rule = await actHold(tx, companyId, fn.id, "change_north_star", placeOf(open));
         if (!rule) {
           await setNorthStarWithin(tx, companyId, fn.id, change, { kind: "agent", id: agentId });
-          // No rule asks the boss, so the north star stands as confirmed.
+          // This counts as the boss confirming the north star: the boss turned off the rule that holds it.
           await deps.gettingStarted?.northStarConfirmedWithin(tx, companyId, fn.id, { kind: "agent", id: agentId });
           return { kind: "done" as const };
         }

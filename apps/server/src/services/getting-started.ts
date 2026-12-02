@@ -1,5 +1,5 @@
-import { and, desc, eq, gt, inArray, notInArray } from "drizzle-orm";
-import { documentRevisions, documents, functionPathSteps, newId, type Executor } from "@hindsight-os/db";
+import { and, desc, eq, inArray, notInArray, sql } from "drizzle-orm";
+import { businessFunctions, documentRevisions, documents, functionPathSteps, newId, tasks, type Executor } from "@hindsight-os/db";
 import { ANSWERS_DOCUMENT, PLAN_DOCUMENT, findSolution, type Actor, type Solution, type SolutionGettingStartedStep, type Task } from "@hindsight-os/shared";
 import type { Logger } from "../log";
 import { findFunction, type BusinessFunctionRow } from "../repos/business-functions";
@@ -59,7 +59,7 @@ async function answersBodyWithin(tx: Executor, companyId: string, pipelineId: st
 
 /**
  * What the discovery left for the plan: the north star the boss confirmed, and each document of the function that
- * changed while the discovery was open. The plan and the answers are not listed: the plan task names them already.
+ * was written or revised while the discovery was open. The plan and the answers are not listed: the plan task names them already.
  */
 async function discoveryFactsWithin(tx: Executor, companyId: string, fn: BusinessFunctionRow, discovery: StepRow): Promise<Fact[]> {
   const facts: Fact[] = [];
@@ -76,8 +76,10 @@ async function discoveryFactsWithin(tx: Executor, companyId: string, fn: Busines
           eq(documents.ownerKind, "pipeline"),
           eq(documents.ownerId, fn.pipelineId),
           notInArray(documents.key, [PLAN_DOCUMENT.key, ANSWERS_DOCUMENT.key]),
-          gt(documentRevisions.revisionNumber, 1),
-          gt(documentRevisions.createdAt, discovery.openedAt),
+          // Revised since the discovery opened. A document first written in the discovery counts too.
+          // The time is read in SQL. A JavaScript date drops the microseconds, and the install's own revisions would
+          // then count as later than the step that the same transaction opened.
+          sql`${documentRevisions.createdAt} > (select ${functionPathSteps.openedAt} from ${functionPathSteps} where ${functionPathSteps.id} = ${discovery.id})`,
         ),
       );
     if (written.length > 0) facts.push(["Documents you wrote in the discovery. Read them before you write the plan", written.map((doc) => `${doc.title} (${doc.key})`).sort()]);
@@ -127,6 +129,43 @@ function stepFacts(step: SolutionGettingStartedStep): Fact[] {
   ];
 }
 
+/** The key of the open discovery step of the function, or null when its discovery is done or it has none. */
+export async function openDiscoveryWithin(tx: Executor, companyId: string, businessFunctionId: string): Promise<string | null> {
+  const fn = await findFunction(tx, companyId, businessFunctionId);
+  if (!fn) return null;
+  const keys = pathOf(fn.solutionKey ? findSolution(fn.solutionKey) : null).filter((step) => step.kind === "discovery").map((step) => step.key);
+  if (keys.length === 0) return null;
+  const [row] = await tx
+    .select({ stepKey: functionPathSteps.stepKey })
+    .from(functionPathSteps)
+    .where(and(eq(functionPathSteps.companyId, companyId), eq(functionPathSteps.businessFunctionId, businessFunctionId), inArray(functionPathSteps.stepKey, keys), eq(functionPathSteps.status, "open")))
+    .limit(1);
+  return row?.stepKey ?? null;
+}
+
+/**
+ * The task of the function's plan step. A function from before the steps has no row, so its plan task is found by
+ * its title.
+ */
+export async function planTaskIdWithin(tx: Executor, companyId: string, fn: Pick<BusinessFunctionRow, "id" | "solutionKey">): Promise<string | null> {
+  const plan = pathOf(fn.solutionKey ? findSolution(fn.solutionKey) : null).find((step) => step.kind === "plan");
+  if (plan) {
+    const [row] = await tx
+      .select({ taskId: functionPathSteps.taskId })
+      .from(functionPathSteps)
+      .where(and(eq(functionPathSteps.companyId, companyId), eq(functionPathSteps.businessFunctionId, fn.id), eq(functionPathSteps.stepKey, plan.key)))
+      .limit(1);
+    if (row) return row.taskId;
+  }
+  const [byTitle] = await tx
+    .select({ id: tasks.id })
+    .from(tasks)
+    .where(and(eq(tasks.companyId, companyId), eq(tasks.businessFunctionId, fn.id), eq(tasks.title, PLAN_TASK_TITLE)))
+    .orderBy(desc(tasks.createdAt))
+    .limit(1);
+  return byTitle?.id ?? null;
+}
+
 export interface GettingStartedDeps {
   log: Logger;
   tasks: Pick<TaskService, "openTriggered" | "doneWithin">;
@@ -172,6 +211,9 @@ export function createGettingStartedService(deps: GettingStartedDeps) {
   /**
    * Opens each step whose earlier steps are all done and that has no row yet. It writes the row first, so a second
    * call at the same moment finds it and opens nothing. Returns the first task it opened, or null.
+   *
+   * A function with no lead gets the rows and no task. Setting a lead on its team opens their tasks. A plan step on a
+   * function with no pipeline has no plan document to write, so its row is written done and the later steps open.
    */
   async function openReadyWithin(tx: Executor, companyId: string, businessFunctionId: string): Promise<Task | null> {
     const fn = await findFunction(tx, companyId, businessFunctionId);
@@ -180,7 +222,6 @@ export function createGettingStartedService(deps: GettingStartedDeps) {
     if (!leadAgentId) {
       // Nobody gets the step tasks. The warning names the function, so the person can find the team.
       log.warn("no plan task and no step task: the function has no lead", { companyId, businessFunctionId, leadAgentId: null });
-      return null;
     }
     const solution = fn.solutionKey ? findSolution(fn.solutionKey) : null;
     const path = pathOf(solution);
@@ -191,11 +232,15 @@ export function createGettingStartedService(deps: GettingStartedDeps) {
     for (const step of path) {
       if (has.has(step.key) || !step.after.every((key) => done.has(key))) continue;
       if (step.kind === "plan" && !fn.pipelineId) {
-        log.warn("no plan task: the function has no pipeline", { companyId, businessFunctionId });
+        const [skipped] = await tx.insert(functionPathSteps).values({ id: newId(), companyId, businessFunctionId, stepKey: step.key, status: "done", doneAt: new Date() }).onConflictDoNothing().returning({ id: functionPathSteps.id });
+        if (skipped) {
+          log.warn("no plan task: the function has no pipeline, so the plan step is passed", { companyId, businessFunctionId, stepKey: step.key });
+          done.add(step.key);
+        }
         continue;
       }
       const [row] = await tx.insert(functionPathSteps).values({ id: newId(), companyId, businessFunctionId, stepKey: step.key, status: "open" }).onConflictDoNothing().returning({ id: functionPathSteps.id });
-      if (!row) continue;
+      if (!row || !leadAgentId) continue;
       const task = await openStepTaskWithin(tx, companyId, fn, leadAgentId, solution, path, rows, step, false);
       if (!task) continue;
       await tx.update(functionPathSteps).set({ taskId: task.id }).where(eq(functionPathSteps.id, row.id));
@@ -207,9 +252,10 @@ export function createGettingStartedService(deps: GettingStartedDeps) {
 
   /**
    * A task closed. When it is the task of an open step: done marks the step done and opens the steps after it,
-   * except the discovery and the pilot, which other events close. A cancel opens a new task for the step.
+   * except the discovery and the pilot, which other events close. A cancel opens a new task for the step. A task
+   * that was done before the cancel opens nothing: its step already had its work.
    */
-  async function stepTaskClosedWithin(tx: Executor, companyId: string, closed: { id: string; status: string; businessFunctionId: string | null }): Promise<void> {
+  async function stepTaskClosedWithin(tx: Executor, companyId: string, closed: { id: string; status: string; businessFunctionId: string | null }, before?: string): Promise<void> {
     if (!closed.businessFunctionId) return;
     const [row] = await tx
       .select()
@@ -230,15 +276,47 @@ export function createGettingStartedService(deps: GettingStartedDeps) {
       await openReadyWithin(tx, companyId, fn.id);
       return;
     }
-    if (closed.status !== "cancelled") return;
+    if (closed.status !== "cancelled" || before === "done") return;
     // A function being deleted is paused first. Its steps open nothing.
     if (fn.status === "paused") return;
     const leadAgentId = await leadOfFunction(tx, companyId, fn.id);
+    // With no lead the row keeps the cancelled task. Setting a lead on the team opens the step again.
     if (!leadAgentId) return;
-    const task = await openStepTaskWithin(tx, companyId, fn, leadAgentId, solution, path, await rowsOf(tx, companyId, fn.id), step, true);
+    await reopenWithin(tx, companyId, fn, leadAgentId, solution, path, row, step, closed.id);
+  }
+
+  async function reopenWithin(tx: Executor, companyId: string, fn: BusinessFunctionRow, leadAgentId: string, solution: Solution | null, path: readonly SolutionGettingStartedStep[], row: StepRow, step: SolutionGettingStartedStep, cancelledTaskId: string | null): Promise<void> {
+    const task = await openStepTaskWithin(tx, companyId, fn, leadAgentId, solution, path, await rowsOf(tx, companyId, fn.id), step, cancelledTaskId !== null);
     if (!task) return;
     await tx.update(functionPathSteps).set({ taskId: task.id }).where(eq(functionPathSteps.id, row.id));
-    log.info("a getting-started step opened again after its task was cancelled", { companyId, businessFunctionId: fn.id, stepKey: step.key, cancelledTaskId: closed.id, taskId: task.id });
+    log.info("a getting-started step opened again", { companyId, businessFunctionId: fn.id, stepKey: step.key, cancelledTaskId, taskId: task.id });
+  }
+
+  /**
+   * The team got a lead. Each running function of the team that has getting-started rows gets a task for each open
+   * step with no task or a cancelled one, then the steps that are ready. A step whose task is done waits for its own
+   * event, as the discovery and the pilot do. A function from before the steps has no rows and is left alone.
+   */
+  async function teamLeadSetWithin(tx: Executor, companyId: string, teamId: string): Promise<void> {
+    const functions = await tx.select({ id: businessFunctions.id }).from(businessFunctions).where(and(eq(businessFunctions.companyId, companyId), eq(businessFunctions.teamId, teamId), eq(businessFunctions.status, "running")));
+    for (const { id } of functions) {
+      const rows = await rowsOf(tx, companyId, id);
+      if (rows.length === 0) continue;
+      const fn = await findFunction(tx, companyId, id);
+      const leadAgentId = await leadOfFunction(tx, companyId, id);
+      if (!fn || !leadAgentId) continue;
+      const solution = fn.solutionKey ? findSolution(fn.solutionKey) : null;
+      const path = pathOf(solution);
+      for (const row of rows) {
+        if (row.status !== "open") continue;
+        const step = path.find((candidate) => candidate.key === row.stepKey);
+        if (!step) continue;
+        const [task] = row.taskId ? await tx.select({ status: tasks.status }).from(tasks).where(eq(tasks.id, row.taskId)) : [];
+        if (task && task.status !== "cancelled") continue;
+        await reopenWithin(tx, companyId, fn, leadAgentId, solution, path, row, step, task ? row.taskId : null);
+      }
+      await openReadyWithin(tx, companyId, id);
+    }
   }
 
   /**
@@ -263,7 +341,7 @@ export function createGettingStartedService(deps: GettingStartedDeps) {
     await openReadyWithin(tx, companyId, businessFunctionId);
   }
 
-  return { openReadyWithin, stepTaskClosedWithin, northStarConfirmedWithin };
+  return { openReadyWithin, stepTaskClosedWithin, northStarConfirmedWithin, teamLeadSetWithin };
 }
 
 export type GettingStartedService = ReturnType<typeof createGettingStartedService>;

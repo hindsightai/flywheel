@@ -1,4 +1,5 @@
 import { newId, type Database, type Executor } from "@hindsight-os/db";
+import type { GettingStartedService } from "./getting-started";
 import type { Team, TeamCreate, TeamPatch } from "@hindsight-os/shared";
 import { isUniqueViolation } from "../db/errors";
 import { ConflictError, NotFoundError } from "../errors";
@@ -22,6 +23,8 @@ export interface TeamServiceDeps {
   banks?: OrganizationBanks | undefined;
   /** Part C: a change of the team lead gives the kept routines of each function to the new lead. */
   keptRoutines?: KeptRoutineHook | undefined;
+  /** Part 3: a team that gets a lead gives it the getting-started steps that waited for one. */
+  gettingStarted?: Pick<GettingStartedService, "teamLeadSetWithin"> | undefined;
   now?: () => Date;
 }
 
@@ -102,6 +105,7 @@ export function createTeamService(deps: TeamServiceDeps) {
     await repo.updateTeam(tx, companyId, teamId, { leadAgentId: roster.leadAgentId, updatedAt: now() });
     await repo.setTeamMembers(tx, companyId, teamId, roster.agentIds);
     if (before) await deps.keptRoutines?.syncTeamWithin(tx, companyId, teamId, before);
+    if (roster.leadAgentId) await deps.gettingStarted?.teamLeadSetWithin(tx, companyId, teamId);
   }
 
   /**
@@ -181,6 +185,7 @@ export function createTeamService(deps: TeamServiceDeps) {
           await repo.setTeamMembers(tx, companyId, id, patch.agentIds);
         }
         if (before) await deps.keptRoutines?.syncTeamWithin(tx, companyId, id, before);
+        if (patch.leadAgentId) await deps.gettingStarted?.teamLeadSetWithin(tx, companyId, id);
       });
       return one(companyId, id);
     },

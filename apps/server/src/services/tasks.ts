@@ -128,7 +128,7 @@ export interface TaskStageMoveSeam {
  */
 export interface TaskSetupSeam {
   startFunctionIfNothingOwed(tx: Executor, companyId: string, businessFunctionId: string | null): Promise<boolean>;
-  stepTaskClosedWithin?(tx: Executor, companyId: string, closed: repo.TaskRow): Promise<void>;
+  stepTaskClosedWithin?(tx: Executor, companyId: string, closed: repo.TaskRow, before?: TaskStatus): Promise<void>;
 }
 
 /** The one thing the task service asks of the rule hold service: may this deliverable task go out now. */
@@ -295,7 +295,7 @@ export function createTaskService(deps: TaskServiceDeps) {
    * task this one blocked that now has no other open blocker (clearing its `dependency` reason and `blocked` status).
    * A done task of a work product can move it on (spec 2026-11-03, rule 4).
    */
-  async function onClosed(tx: Executor, companyId: string, closed: repo.TaskRow, actor: RequestActor): Promise<void> {
+  async function onClosed(tx: Executor, companyId: string, closed: repo.TaskRow, actor: RequestActor, before?: TaskStatus): Promise<void> {
     /*
      * The wake detail names this finish, not only the task. A reviewer can reopen a task, and the task can finish again.
      * The speed check of 2026-11-02 (F1) found that the second finish had the key of the first and made no wake.
@@ -358,7 +358,7 @@ export function createTaskService(deps: TaskServiceDeps) {
     }
     if (closed.status === "done") await afterWorkProductTaskDone(tx, companyId, closed, actor);
     // Part 3: the task of a getting-started step. Done moves the step on, and a cancel opens the step again.
-    if (deps.setup?.stepTaskClosedWithin) await deps.setup.stepTaskClosedWithin(tx, companyId, closed);
+    if (deps.setup?.stepTaskClosedWithin) await deps.setup.stepTaskClosedWithin(tx, companyId, closed, before);
   }
 
   /**
@@ -564,7 +564,7 @@ export function createTaskService(deps: TaskServiceDeps) {
     // Part 5: the mark counts the times this task went out.
     await record(tx, companyId, taskId, by, { kind: "status_changed", data: { before: current.status, after: "done", ...(goesOut ? { sentOut: true } : {}) } });
     // Rule 4: the done moves the work product into its terminal stage, which reaches `first_published`.
-    await onClosed(tx, companyId, updated, by);
+    await onClosed(tx, companyId, updated, by, current.status);
     log.info("a deliverable task went out", { companyId, taskId, identifier: updated.identifier });
   }
 
@@ -579,7 +579,7 @@ export function createTaskService(deps: TaskServiceDeps) {
     const updated = await repo.updateTask(tx, companyId, taskId, { status: "done", completedAt: new Date(), resolution: current.resolution ?? resolution, waitingOn: null, waitingSince: null });
     if (!updated) return false;
     await record(tx, companyId, taskId, by, { kind: "status_changed", data: { before: current.status, after: "done" } });
-    await onClosed(tx, companyId, updated, by);
+    await onClosed(tx, companyId, updated, by, current.status);
     return true;
   }
 
@@ -594,7 +594,7 @@ export function createTaskService(deps: TaskServiceDeps) {
     const updated = await repo.updateTask(tx, companyId, taskId, { status: "cancelled", completedAt: null, waitingOn: null, waitingSince: null, ...(resolution ? { resolution } : {}) });
     if (!updated) return false;
     await record(tx, companyId, taskId, by, { kind: "status_changed", data: { before: current.status, after: "cancelled" } });
-    await onClosed(tx, companyId, updated, by);
+    await onClosed(tx, companyId, updated, by, current.status);
     return true;
   }
 
@@ -1181,7 +1181,7 @@ export function createTaskService(deps: TaskServiceDeps) {
         }
         if (changes.status !== undefined && isClosed(updated.status)) {
           cancelled = updated.status === "cancelled";
-          await onClosed(tx, companyId, updated, actor);
+          await onClosed(tx, companyId, updated, actor, current.status);
         }
         return (await repo.findTask(tx, companyId, id)) ?? updated;
       });

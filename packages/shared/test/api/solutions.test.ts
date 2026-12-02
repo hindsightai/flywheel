@@ -334,6 +334,11 @@ describe("the getting-started path", () => {
     }
   });
 
+  it("refuses a path with no plan step", () => {
+    const steps = path().filter((step) => step.kind !== "plan").map((step) => ({ ...step, after: (step.after ?? []).filter((key) => key !== "plan") }));
+    expect(issuesOf(steps)).toEqual(["A getting-started path has a plan step"]);
+  });
+
   it("refuses discovery, plan and pilot out of order", () => {
     const steps = path();
     steps[0]!.kind = "plan";

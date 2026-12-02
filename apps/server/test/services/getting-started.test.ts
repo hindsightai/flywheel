@@ -1,8 +1,9 @@
 import { and, asc, eq } from "drizzle-orm";
-import { agentApiKeys, businessFunctions, functionPathSteps, newId, tasks } from "@hindsight-os/db";
+import { agentApiKeys, businessFunctions, functionPathSteps, newId, tasks, teams } from "@hindsight-os/db";
 import { MeasureDefine, Solution, WATCH_COMPETITORS, type SolutionInstantiated } from "@hindsight-os/shared";
 import { generateAgentKey } from "../../src/auth/agent-keys";
-import { PILOT_COMES_LATER, STEP_TASK_CANCELLED } from "../../src/services/getting-started";
+import { PILOT_COMES_LATER, STEP_TASK_CANCELLED, planTaskIdWithin } from "../../src/services/getting-started";
+import { setNorthStarWithin } from "../../src/services/north-stars";
 import { PLAN_TASK_TITLE } from "../../src/services/setup";
 import { factOf } from "../../src/services/triggered-tasks";
 import { boundAgent, createCompany, startRun } from "../support/fixtures";
@@ -55,6 +56,17 @@ async function confirm(made: SolutionInstantiated) {
   await ctx.services.northStars.set(companyId, made.businessFunctionId, { statement: "Sellers win more deals against the rivals.", body: null, measureKeys: [measureKey] }, boss());
 }
 
+/** The lead proposes a north star through its tool, on a run of the task. */
+async function propose(made: SolutionInstantiated, taskId: string, statement: string) {
+  const [fn] = await ctx.db.select({ leadAgentId: businessFunctions.leadAgentId }).from(businessFunctions).where(eq(businessFunctions.id, made.businessFunctionId));
+  const generated = generateAgentKey();
+  await ctx.db.insert(agentApiKeys).values({ id: newId(), companyId, agentId: fn!.leadAgentId!, name: "run", purpose: "run", keyPrefix: generated.prefix, keyHash: generated.hash, claims: ["*"] });
+  const run = await startRun(ctx, companyId, fn!.leadAgentId!, taskId);
+  return ctx.request("POST", "/api/v1/agents/me/north-star/changes", { businessFunctionId: made.businessFunctionId, statement, body: null, measureKeys: ["cards-read"], reason: "The boss named the rivals." }, boundAgent(generated.token, run.id));
+}
+
+const cardsRead = (made: SolutionInstantiated) => ctx.services.facts.define(companyId, made.businessFunctionId, MeasureDefine.parse({ key: "cards-read", name: "Cards read", source: "agent", from: "An agent of the team" }));
+
 const finish = (taskId: string) => ctx.services.tasks.patch(companyId, taskId, { status: "done", resolution: "Done." }, boss());
 const cancel = (taskId: string) => ctx.services.tasks.patch(companyId, taskId, { status: "cancelled", resolution: "Not needed." }, boss());
 
@@ -101,13 +113,9 @@ describe("the getting-started steps of a function", () => {
   it("opens the plan when the boss approves the north star the lead proposed", () =>
     withEntry(WITH_A_PATH, async () => {
       const made = await install();
-      await ctx.services.facts.define(companyId, made.businessFunctionId, MeasureDefine.parse({ key: "cards-read", name: "Cards read", source: "agent", from: "An agent of the team" }));
+      await cardsRead(made);
       const discovery = (await stepRows(made)).discovery!;
-      const [fn] = await ctx.db.select({ leadAgentId: businessFunctions.leadAgentId }).from(businessFunctions).where(eq(businessFunctions.id, made.businessFunctionId));
-      const generated = generateAgentKey();
-      await ctx.db.insert(agentApiKeys).values({ id: newId(), companyId, agentId: fn!.leadAgentId!, name: "run", purpose: "run", keyPrefix: generated.prefix, keyHash: generated.hash, claims: ["*"] });
-      const run = await startRun(ctx, companyId, fn!.leadAgentId!, discovery.taskId!);
-      const proposed = await ctx.request("POST", "/api/v1/agents/me/north-star/changes", { businessFunctionId: made.businessFunctionId, statement: "Sellers win more deals.", body: null, measureKeys: ["cards-read"], reason: "The boss named the rivals." }, boundAgent(generated.token, run.id));
+      const proposed = await propose(made, discovery.taskId!, "Sellers win more deals.");
       expect(proposed.status, await proposed.clone().text()).toBe(202);
       expect((await stepRows(made)).plan).toBeUndefined();
       const { request } = (await proposed.json()) as { request: { id: string } };
@@ -121,6 +129,8 @@ describe("the getting-started steps of a function", () => {
       const made = await install();
       // The lead writes a document of the function during the discovery.
       await ctx.db.transaction((tx) => ctx.services.documents.upsertWithin(tx, companyId, { ownerKind: "pipeline", ownerId: made.pipelineId, key: "competitor-list", title: "Competitor list", body: "# Competitor list\n\nMem0, Zep and Letta.\n", summary: "The rivals the boss named." }, boss()));
+      // And one it creates for the first time.
+      await ctx.services.documents.create(companyId, { ownerKind: "pipeline", ownerId: made.pipelineId, key: "rival-notes", title: "Rival notes", body: "# Rival notes\n\nWhat the boss said about each rival.\n", summary: "Notes from the discovery." }, boss());
       await confirm(made);
       const plan = await taskOf((await stepRows(made)).plan!.taskId!);
       const description = plan.description ?? "";
@@ -132,7 +142,8 @@ describe("the getting-started steps of a function", () => {
       expect(description.trimEnd().endsWith("- Skill: writing-the-first-plan")).toBe(true);
       expect(factOf(description, "Pilot")).toBe(PILOT_COMES_LATER);
       expect(factOf(description, "The north star the boss confirmed in the discovery")).toBe("Sellers win more deals against the rivals.");
-      expect(description).toContain("- Documents you wrote in the discovery. Read them before you write the plan:\n  - Competitor list (competitor-list)");
+      // The documents the install wrote and nobody revised are not listed.
+      expect(description).toContain("- Documents you wrote in the discovery. Read them before you write the plan:\n  - Competitor list (competitor-list)\n  - Rival notes (rival-notes)\n- ");
     }));
 
   it("opens the steps after a done step once, however many times its task is done", () =>
@@ -178,6 +189,103 @@ describe("the getting-started steps of a function", () => {
       const again = await taskOf(row.taskId!);
       expect(again).toMatchObject({ title: "Find out with the boss which rivals matter", status: "todo" });
       expect(factOf(again.description ?? "", "Earlier task")).toBe(STEP_TASK_CANCELLED);
+    }));
+
+  it("sends the same north star to the boss while the discovery is open, and the boss's yes ends the discovery", () =>
+    withEntry(WITH_A_PATH, async () => {
+      const made = await install();
+      await cardsRead(made);
+      // A north star is active already. That alone does not end the discovery.
+      await ctx.db.transaction((tx) => setNorthStarWithin(tx, companyId, made.businessFunctionId, { statement: "Sellers win more deals.", body: null, measureKeys: ["cards-read"] }, boss()));
+      const discovery = (await stepRows(made)).discovery!;
+      expect(discovery.status).toBe("open");
+      const proposed = await propose(made, discovery.taskId!, "Sellers win more deals.");
+      expect(proposed.status, await proposed.clone().text()).toBe(202);
+      const { request } = (await proposed.json()) as { request: { id: string } };
+      expect((await stepRows(made)).discovery!.status).toBe("open");
+      await ctx.services.interactions.accept(companyId, request.id, {}, boss());
+      expect((await stepRows(made)).discovery!.status).toBe("done");
+      expect((await stepRows(made)).plan).toMatchObject({ status: "open" });
+    }));
+
+  it("opens a new task for a plain step whose task was cancelled", () =>
+    withEntry(WITH_A_PATH, async () => {
+      const made = await install();
+      await confirm(made);
+      await finish((await stepRows(made)).plan!.taskId!);
+      const first = (await stepRows(made))["first-card"]!.taskId!;
+      await cancel(first);
+      const row = (await stepRows(made))["first-card"]!;
+      expect(row.status).toBe("open");
+      expect(row.taskId).not.toBe(first);
+      const again = await taskOf(row.taskId!);
+      expect(again).toMatchObject({ title: "Make one card for the boss to see", status: "todo" });
+      expect(factOf(again.description ?? "", "Earlier task")).toBe(STEP_TASK_CANCELLED);
+    }));
+
+  it("opens no second task when a done discovery or pilot task is cancelled", () =>
+    withEntry(WITH_A_PATH, async () => {
+      const made = await install();
+      const discovery = (await stepRows(made)).discovery!.taskId!;
+      await finish(discovery);
+      await cancel(discovery);
+      expect((await stepRows(made)).discovery).toMatchObject({ status: "open", taskId: discovery });
+      expect((await functionTasks(made)).filter((task) => task.title === "Find out with the boss which rivals matter")).toHaveLength(1);
+
+      await confirm(made);
+      await finish((await stepRows(made)).plan!.taskId!);
+      await finish((await stepRows(made))["first-card"]!.taskId!);
+      const pilot = (await stepRows(made)).pilot!.taskId!;
+      await finish(pilot);
+      await cancel(pilot);
+      expect((await stepRows(made)).pilot).toMatchObject({ status: "open", taskId: pilot });
+      expect((await functionTasks(made)).filter((task) => task.title === "Run the first week of work")).toHaveLength(1);
+    }));
+
+  it("keeps a cancelled step task while the function has no lead, and opens the step when the team gets one", () =>
+    withEntry(WITH_A_PATH, async () => {
+      const made = await install();
+      const [team] = await ctx.db.select({ leadAgentId: teams.leadAgentId }).from(teams).where(eq(teams.id, made.teamId));
+      const lead = team!.leadAgentId!;
+      await ctx.db.update(businessFunctions).set({ leadAgentId: null }).where(eq(businessFunctions.id, made.businessFunctionId));
+      await ctx.db.update(teams).set({ leadAgentId: null }).where(eq(teams.id, made.teamId));
+      const first = (await stepRows(made)).discovery!.taskId!;
+      await cancel(first);
+      expect((await stepRows(made)).discovery!.taskId).toBe(first);
+      expect(await functionTasks(made)).toHaveLength(1);
+
+      await ctx.services.teams.patch(companyId, made.teamId, { leadAgentId: lead });
+      const row = (await stepRows(made)).discovery!;
+      expect(row.taskId).not.toBe(first);
+      const again = await taskOf(row.taskId!);
+      expect(again).toMatchObject({ assigneeId: lead, status: "todo" });
+      expect(factOf(again.description ?? "", "Earlier task")).toBe(STEP_TASK_CANCELLED);
+    }));
+
+  it("passes the plan step of a function with no pipeline, and opens the steps after it", () =>
+    withEntry(WITH_A_PATH, async () => {
+      const made = await install();
+      await ctx.db.update(businessFunctions).set({ pipelineId: null }).where(eq(businessFunctions.id, made.businessFunctionId));
+      await confirm(made);
+      const rows = await stepRows(made);
+      expect(rows.plan).toMatchObject({ status: "done", taskId: null });
+      expect(rows["first-card"]).toMatchObject({ status: "open" });
+      expect((await functionTasks(made)).map((task) => task.title)).not.toContain(PLAN_TASK_TITLE);
+    }));
+
+  it("finds the plan task through its step after the plan task was cancelled and opened again", () =>
+    withEntry(WITH_A_PATH, async () => {
+      const made = await install();
+      await confirm(made);
+      const first = (await stepRows(made)).plan!.taskId!;
+      await cancel(first);
+      const again = (await stepRows(made)).plan!.taskId!;
+      expect(again).not.toBe(first);
+      const [fn] = await ctx.db.select().from(businessFunctions).where(eq(businessFunctions.id, made.businessFunctionId));
+      expect(await planTaskIdWithin(ctx.db, companyId, fn!)).toBe(again);
+      // A function from before the steps has no row, so its plan task is found by its title.
+      await ctx.db.delete(functionPathSteps).where(eq(functionPathSteps.businessFunctionId, made.businessFunctionId));
+      expect(await planTaskIdWithin(ctx.db, companyId, fn!)).toBe(again);
     }));
 
   it("opens the plan task as before for an entry with no path", () =>

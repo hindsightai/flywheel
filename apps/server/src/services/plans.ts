@@ -1,5 +1,5 @@
 import { and, desc, eq, isNotNull, lt, ne, or, sql } from "drizzle-orm";
-import { businessFunctions, newId, taskInteractions, tasks, teams, type Database, type Executor } from "@hindsight-os/db";
+import { businessFunctions, newId, taskInteractions, teams, type Database, type Executor } from "@hindsight-os/db";
 import { ANY_WORK_CATEGORY, PLAN_DOCUMENT, AGENT_ROLES, findSolution, defaultTeamName, PLAN_MAX_CHARS, type ApprovePayload, type BusinessFunctionPlan, type PlanAcceptedNow, type PlanApprovalCreate, type PlanHire, type PlanWrite, type PlanWritten, type RequestEffect, type TaskInteraction } from "@hindsight-os/shared";
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from "../errors";
 import type { Logger } from "../log";
@@ -15,7 +15,7 @@ import { sampleHolds, strictestOf } from "./rule-holds";
 import type { AgentApiService, BoundAgent } from "./agent-api";
 import type { DocumentService } from "./documents";
 import type { InteractionService } from "./interactions";
-import { PLAN_TASK_TITLE } from "./setup";
+import { planTaskIdWithin } from "./getting-started";
 import { linkOf, NO_REASON_LINK, reasonColumnsOf } from "./reason-links";
 import { freeSlug, slugFor, teamSlugFor } from "./solutions";
 
@@ -267,8 +267,9 @@ export function createPlanService(deps: PlanServiceDeps) {
       if (payload.effect?.kind !== "accept_plan") return null;
       await acceptWithin(tx, companyId, payload.effect);
       // The plan task shows the acceptance as it shows a person's yes. No person decided, so the row names no actor.
-      const [planTask] = await tx.select({ id: tasks.id }).from(tasks).where(and(eq(tasks.companyId, companyId), eq(tasks.businessFunctionId, businessFunctionId), eq(tasks.title, PLAN_TASK_TITLE))).limit(1);
-      if (planTask) await insertActivity(tx, { id: newId(), companyId, taskId: planTask.id, actorKind: null, actorId: null, kind: "approval_decided", data: { status: "accepted", note: ACCEPTED_WITH_NO_RULE } });
+      // Part 3: the task of the plan step, which a cancel can replace. An older function has no step, so its title finds it.
+      const planTaskId = await planTaskIdWithin(tx, companyId, fn);
+      if (planTaskId) await insertActivity(tx, { id: newId(), companyId, taskId: planTaskId, actorKind: null, actorId: null, kind: "approval_decided", data: { status: "accepted", note: ACCEPTED_WITH_NO_RULE } });
       const revisionNumber = payload.subject?.kind === "plan" ? payload.subject.revisionNumber : null;
       log.info("no rule held the plan, so the server accepted it", { companyId, businessFunctionId, revisionNumber });
       return revisionNumber;

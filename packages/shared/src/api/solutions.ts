@@ -821,6 +821,8 @@ export const Solution = z
       }
       earlierKeys.add(step.key);
     });
+    // The plan is one of the steps. A path without it would never give the lead the plan task.
+    if (solution.gettingStarted.length > 0 && !solution.gettingStarted.some((step) => step.kind === "plan")) at(["gettingStarted"], "A getting-started path has a plan step");
   })
   .meta({ id: "Solution" });
 export type Solution = z.infer<typeof Solution>;

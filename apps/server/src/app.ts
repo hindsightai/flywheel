@@ -705,7 +705,7 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   // sit beside the pipeline service and own no table of work.
   // Part C: the routines the server keeps for each lead. They need the skill service, which is built below.
   const keptRoutinesRef: KeptRoutineHook = { ensureKeptRoutinesWithin: notBuiltYet, syncKeptRoutinesWithin: notBuiltYet, teamChangedWithin: notBuiltYet, leadsOfTeamWithin: notBuiltYet, syncTeamWithin: notBuiltYet };
-  const companyTeams = createTeamService({ db: deps.db, log: deps.log, banks, keptRoutines: keptRoutinesRef });
+  const companyTeams = createTeamService({ db: deps.db, log: deps.log, banks, keptRoutines: keptRoutinesRef, gettingStarted });
   const businessFunctions = createBusinessFunctionService({ db: deps.db, log: deps.log, rules, teamBanks, keptRoutines: keptRoutinesRef });
   /** Task 3.15: Waiting on you reads the pending requests and the proposed rules. */
   const waiting = createWaitingService({ db: deps.db });
