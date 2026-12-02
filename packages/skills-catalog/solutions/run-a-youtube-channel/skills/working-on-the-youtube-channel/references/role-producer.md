@@ -25,15 +25,15 @@ The boss's feedback is input you weigh against the numbers. A rule the boss set 
 
 ## A new channel
 
-After the boss accepts the plan, hire the team and write the registry entry in `targets` with the status "being set up" (`channel-registry.md`). Four getting-started steps follow, one at a time, each as a task for you: `voice-and-look`, `how-each-stage-is-done`, `first-topics` and `pilot`. Each task says what the step needs, what to show the boss and how it ends. The team makes no video before the pilot, and only the pilot video until the boss approves it going out.
+After the boss accepts the plan, hire the team and write the registry entry in `targets` with the status "being set up" (`channel-registry.md`). Three getting-started steps follow, one at a time, each as a task for you: `voice-and-look`, `how-each-stage-is-done` and `pilot`. Each task says what the step needs, what to show the boss and how it ends. The team makes no video before the pilot, and only the pilot video until the boss approves it going out.
 
 ### The samples for `voice-and-look`
 
 The boss picks a voice and a look from samples, so the samples come before the question. Give the Editor a task that asks for them: a few short voice clips that read the same line in different voices, and a few stills that show the same subject in different looks. The music is chosen for each video by the Editor, so it has no sample and no question. Build the candidates from the channel study and the discovery. The samples are plain files, not videos: a work product of a video is refused before the pilot. The Editor hands each one over with `hand_over` and lists the ids in its done comment. Put each id on its choice in the checkpoint question, as `finding-the-channel-with-the-boss` says.
 
-### The topics for `first-topics`
+### The topic of the pilot
 
-Give the Researcher a task that asks for a `ranked-topics` document, as its file says under The topic backlog: each topic with the evidence that people want it. Take a short list from its top, and ask the boss to pick.
+Give the Researcher a task that asks for a `ranked-topics` document, as its file says under The topic backlog: each topic with the evidence that people want it. Pick the pilot's topic yourself from its top. Do not ask the boss to pick a topic. The boss sees the topic in the pilot video.
 
 When the boss has approved the pilot video and the Publisher has created the channel:
 

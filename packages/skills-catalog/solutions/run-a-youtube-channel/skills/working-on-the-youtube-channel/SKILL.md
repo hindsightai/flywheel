@@ -1,7 +1,7 @@
 ---
 name: working-on-the-youtube-channel
 description: "Open this when you work on any task of the YouTube channel team. Read here what your role does, where the channel file and the projects are, and the rules on claims, slots and money."
-version: 43
+version: 44
 tags: [solution, youtube]
 ---
 

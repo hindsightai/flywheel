@@ -414,8 +414,10 @@ export function createGettingStartedService(deps: GettingStartedDeps) {
 
   /**
    * A task closed. When it is the task of an open step: done marks the step done and opens the steps after it,
-   * except the discovery and the pilot, which other events close. A cancel opens a new task for the step. A task
-   * that was done before the cancel opens nothing: its step already had its work.
+   * except the discovery and the pilot, which other events close. A cancel of an ordinary step skips it: the step is
+   * done and the steps after it open (2 Dec 2026: the boss cancelled first-topics and got the same step back). A cancel
+   * of the discovery, the plan or the pilot opens a new task for it, since the path cannot pass them. A task that was
+   * done before the cancel opens nothing: its step already had its work.
    */
   async function stepTaskClosedWithin(tx: Executor, companyId: string, closed: { id: string; status: string; businessFunctionId: string | null }, before?: string): Promise<void> {
     if (!closed.businessFunctionId) return;
@@ -430,7 +432,14 @@ export function createGettingStartedService(deps: GettingStartedDeps) {
     const solution = fn.solutionKey ? findSolution(fn.solutionKey) : null;
     const path = pathOf(solution);
     const step = path.find((candidate) => candidate.key === row.stepKey);
-    if (!step) return;
+    if (!step) {
+      // The entry no longer has this step, such as first-topics after 2 Dec 2026. Its task closing ends it, and the
+      // steps that no longer wait on it open.
+      await tx.update(functionPathSteps).set({ status: "done", doneAt: new Date() }).where(eq(functionPathSteps.id, row.id));
+      log.info("a getting-started step the entry no longer has is closed", { companyId, businessFunctionId: fn.id, stepKey: row.stepKey, taskId: closed.id });
+      await openReadyWithin(tx, companyId, fn.id);
+      return;
+    }
     if (closed.status === "done") {
       if (step.kind === "discovery" || step.kind === "pilot") return;
       await tx.update(functionPathSteps).set({ status: "done", doneAt: new Date() }).where(eq(functionPathSteps.id, row.id));
@@ -441,6 +450,12 @@ export function createGettingStartedService(deps: GettingStartedDeps) {
     if (closed.status !== "cancelled" || before === "done") return;
     // A function being deleted is paused first. Its steps open nothing.
     if (fn.status === "paused") return;
+    if (step.kind === "step") {
+      await tx.update(functionPathSteps).set({ status: "done", doneAt: new Date() }).where(eq(functionPathSteps.id, row.id));
+      log.info("a getting-started step was skipped: its task was cancelled", { companyId, businessFunctionId: fn.id, stepKey: step.key, taskId: closed.id });
+      await openReadyWithin(tx, companyId, fn.id);
+      return;
+    }
     const leadAgentId = await leadOfFunction(tx, companyId, fn.id);
     // With no lead the row keeps the cancelled task. Setting a lead on the team opens the step again.
     if (!leadAgentId) return;

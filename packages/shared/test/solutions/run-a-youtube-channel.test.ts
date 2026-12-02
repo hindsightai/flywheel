@@ -247,11 +247,10 @@ describe("run a YouTube channel", () => {
       ["plan", "plan", ["discovery"]],
       ["voice-and-look", "step", ["plan"]],
       ["how-each-stage-is-done", "step", ["voice-and-look"]],
-      ["first-topics", "step", ["how-each-stage-is-done"]],
-      ["pilot", "pilot", ["first-topics"]],
+      ["pilot", "pilot", ["how-each-stage-is-done"]],
     ]);
-    expect(path.map((step) => step.skill ?? null)).toEqual(["finding-the-channel-with-the-boss", null, "finding-the-channel-with-the-boss", "changing-how-the-team-works", "finding-the-channel-with-the-boss", null]);
-    expect(path.map((step) => step.checkpoint?.shows ?? null)).toEqual([null, null, ["audio", "image"], ["document"], ["text"], null]);
+    expect(path.map((step) => step.skill ?? null)).toEqual(["finding-the-channel-with-the-boss", null, "finding-the-channel-with-the-boss", "changing-how-the-team-works", null]);
+    expect(path.map((step) => step.checkpoint?.shows ?? null)).toEqual([null, null, ["audio", "image"], ["document"], null]);
     // The Producer holds each skill a step gives.
     const held = new Set(RUN_A_YOUTUBE_CHANNEL.skills.filter((skill) => skill.roles.includes("producer")).map((skill) => skill.slug));
     for (const step of path) if (step.skill) expect(held.has(step.skill), step.key).toBe(true);
@@ -260,12 +259,12 @@ describe("run a YouTube channel", () => {
     expect(path[2]!.checkpoint!.asks).not.toMatch(/least|music/);
     expect(path[2]!.goal).toContain("samples the Editor makes");
     expect(path[3]!.goal).toContain('"How this channel does it"');
-    expect(path[4]!.goal).toContain("Ask the Researcher for a ranked-topics document");
+    expect(path[4]!.goal).toContain("The team picks its topic");
     // The Start form asks what it asked before. The rest comes from these steps.
     expect(RUN_A_YOUTUBE_CHANNEL.startingWork.asks).toHaveLength(5);
     // The charter names the steps after the plan.
     const charter = RUN_A_YOUTUBE_CHANNEL.roles.find((role) => role.key === "producer")!.charter.replace(/\s+/g, " ");
-    expect(charter).toContain("voice-and-look, how-each-stage-is-done, first-topics and the pilot");
+    expect(charter).toContain("voice-and-look, how-each-stage-is-done and the pilot");
     expect(charter).toContain("After the boss approves the pilot, set the promise with set_cadence");
     expect(charter).toContain("Start no video before the pilot step, and no video but the pilot until the boss approves it going out.");
   });

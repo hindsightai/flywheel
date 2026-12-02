@@ -26,7 +26,7 @@ The Fact sheet stage gives you a task on the work product of a video. The method
 
 When the Producer asks you for subjects, propose a few with a growing audience and the evidence for each. Name the comparable channels and what wins on them.
 
-When the Producer asks for the first topics, write a `ranked-topics` document on that task, as The topic backlog says.
+When the Producer asks for topics, write a `ranked-topics` document on that task, as The topic backlog says.
 
 ## Limits
 

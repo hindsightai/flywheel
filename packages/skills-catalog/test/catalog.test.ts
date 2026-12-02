@@ -80,7 +80,7 @@ describe("the shipped skills", () => {
    */
   it("teach the Editor that only the final MP4 goes over with deliverable: true", () => {
     const playbook = solutionSkills("run-a-youtube-channel").find((skill) => skill.slug === "working-on-the-youtube-channel")!;
-    expect(String(playbook.frontmatter.version)).toBe("43");
+    expect(String(playbook.frontmatter.version)).toBe("44");
     // Plan 2026-12-01, task 1.1: the method of the Build and Upload stages moved from the role files to the skills of those stages.
     const editor = solutionSkills("run-a-youtube-channel").find((skill) => skill.slug === "designing-and-animating-a-video")!.files.find((file) => file.path === "building-the-video.md")!.body;
     expect(editor).toContain("Hand over the final MP4 with `hand_over`, its path in the shared directory and `deliverable: true`.");
@@ -913,13 +913,13 @@ describe("a solution's own skills", () => {
     // Plan 2026-12-01, task 1.4: the discovery with the boss comes before the plan.
     expect(fileOf("SKILL.md")).toContain("Until the boss accepts the plan, the Producer works through its getting-started tasks, starting with the discovery with the boss. It opens its file after that.");
     expect(fileOf("references/role-producer.md")).toContain("Set no promise and create no routine before the boss accepts the plan. Start no video before the pilot step, and no video but the pilot until the boss approves it going out.");
-    // The Editor makes the samples of voice-and-look as plain files, and the Researcher the topics of first-topics.
+    // The Editor makes the samples of voice-and-look as plain files, and the Researcher the topics of the pilot.
     expect(fileOf("references/role-producer.md")).toContain("The samples are plain files, not videos: a work product of a video is refused before the pilot.");
     expect(fileOf("references/role-producer.md")).toContain("Give the Researcher a task that asks for a `ranked-topics` document");
     const editor = fileOf("references/role-editor.md");
     expect(editor).toContain("## Samples for the boss");
     for (const tool of ["hos-say --list-voices", "`imagegen`", "--no-voice", "hand_over"]) expect(editor, tool).toContain(tool);
-    expect(fileOf("references/role-researcher.md")).toContain("When the Producer asks for the first topics, write a `ranked-topics` document on that task");
+    expect(fileOf("references/role-researcher.md")).toContain("When the Producer asks for topics, write a `ranked-topics` document on that task");
   });
 
   /**

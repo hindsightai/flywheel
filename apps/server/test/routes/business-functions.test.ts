@@ -151,7 +151,6 @@ describe("GET and PATCH .../business-functions", () => {
       ["plan", "open"],
       ["voice-and-look", "not_started"],
       ["how-each-stage-is-done", "not_started"],
-      ["first-topics", "not_started"],
       ["pilot", "not_started"],
     ]);
     expect(one.gettingStarted[0]).toMatchObject({ taskId: discovery.id, taskIdentifier: discovery.identifier, taskTitle: "Find out who the channel is for", doneAt: doneAt.toISOString() });
@@ -173,7 +172,7 @@ describe("GET and PATCH .../business-functions", () => {
       { id: newId(), companyId: other.id, businessFunctionId: made.id, stepKey: "voice-and-look", status: "done", doneAt: new Date() },
     ]);
     const one = await (await ctx.request("GET", `${base()}/${made.id}`)).json();
-    expect(one.gettingStarted.map((step: { status: string }) => step.status)).toEqual(["not_started", "not_started", "not_started", "not_started", "not_started", "not_started"]);
+    expect(one.gettingStarted.map((step: { status: string }) => step.status)).toEqual(["not_started", "not_started", "not_started", "not_started", "not_started"]);
     const list = await (await ctx.request("GET", base())).json();
     expect(list.items.flatMap((item: { gettingStarted: { status: string }[] }) => item.gettingStarted.map((step) => step.status)).every((status: string) => status === "not_started")).toBe(true);
   });

@@ -1,5 +1,5 @@
 import { and, asc, eq, notInArray } from "drizzle-orm";
-import { businessFunctions, goals, newId, routines, tasks, teams, type Database, type Executor } from "@hindsight-os/db";
+import { businessFunctions, functionPathSteps, goals, newId, routines, tasks, teams, type Database, type Executor } from "@hindsight-os/db";
 import {
   ApprovePayload,
   BusinessFunctionCreate,
@@ -136,10 +136,14 @@ async function functionIdOfTask(db: Executor, companyId: string, task: Pick<Task
 
 /**
  * Part C5: the rule that holds a cancel of this task by this agent, or null. An agent that created the task cancels it
- * with no hold. Every other cancel reads the `cancel_task` rules of the task's function.
+ * with no hold. So does the lead with the task of an open getting-started step: the install created that task for the
+ * lead, and a cancel skips the step (2 Dec 2026, MYORGA-439). Every other cancel reads the `cancel_task` rules of the
+ * task's function.
  */
 export async function cancelHold(db: Executor, companyId: string, task: Pick<TaskRow, "id" | "businessFunctionId" | "createdByKind" | "createdById">, agentId: string, place: SamplePlace, ignore: ReadonlySet<string> = NO_RULES): Promise<SampledRule | null> {
   if (task.createdByKind === "agent" && task.createdById === agentId) return null;
+  const [step] = await db.select({ id: functionPathSteps.id }).from(functionPathSteps).where(and(eq(functionPathSteps.companyId, companyId), eq(functionPathSteps.taskId, task.id), eq(functionPathSteps.status, "open"))).limit(1);
+  if (step) return null;
   return actHold(db, companyId, await functionIdOfTask(db, companyId, task), "cancel_task", place, ignore);
 }
 
@@ -700,7 +704,8 @@ export function createHeldActService(deps: HeldActServiceDeps) {
           tx,
           agent,
           {
-            title: `${action}: ${task.identifier}`,
+            // The boss reads what stops, not a task number (2 Dec 2026, MYORGA-440).
+            title: `Stop the work "${task.title.length > 150 ? `${task.title.slice(0, 149)}…` : task.title}"`,
             detail: `The lead asks to cancel ${task.identifier} "${task.title}". The reason: ${reason}`,
             businessFunctionId: functionId,
             effect: { kind: "cancel_task", taskId, agentId, reason },

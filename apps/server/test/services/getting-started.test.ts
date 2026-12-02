@@ -247,19 +247,46 @@ describe("the getting-started steps of a function", () => {
       expect((await stepRows(made)).plan).toMatchObject({ status: "open" });
     }));
 
-  it("opens a new task for a plain step whose task was cancelled", () =>
+  // 2 Dec 2026, MYORGA-439: the boss cancelled the first-topics step and the server opened the same step again.
+  it("skips a plain step whose task was cancelled, and opens the steps after it", () =>
     withEntry(WITH_A_PATH, async () => {
       const made = await install();
       await confirm(made);
       await finish((await stepRows(made)).plan!.taskId!);
       const first = (await stepRows(made))["first-card"]!.taskId!;
       await cancel(first);
-      const row = (await stepRows(made))["first-card"]!;
-      expect(row.status).toBe("open");
-      expect(row.taskId).not.toBe(first);
-      const again = await taskOf(row.taskId!);
-      expect(again).toMatchObject({ title: "Make one card for the boss to see", status: "todo" });
-      expect(factOf(again.description ?? "", "Earlier task")).toBe(STEP_TASK_CANCELLED);
+      const rows = await stepRows(made);
+      expect(rows["first-card"]).toMatchObject({ status: "done", taskId: first });
+      expect(rows.pilot).toMatchObject({ status: "open" });
+      expect((await functionTasks(made)).filter((task) => task.title === "Make one card for the boss to see")).toHaveLength(1);
+    }));
+
+  it("lets the lead cancel the task of an open step with no request to the boss, and skips the step", () =>
+    withEntry(WITH_A_PATH, async () => {
+      const made = await install();
+      await confirm(made);
+      await finish((await stepRows(made)).plan!.taskId!);
+      const first = (await stepRows(made))["first-card"]!.taskId!;
+      const lead = await leadOf(made);
+      const result = await ctx.services.heldActs.cancelTask({ companyId, agentId: lead, runId: null } as never, first, { reason: "The boss wants one pilot." });
+      expect(result).toMatchObject({ held: false, request: null });
+      expect((await taskOf(first)).status).toBe("cancelled");
+      expect((await stepRows(made))["first-card"]!.status).toBe("done");
+      expect((await stepRows(made)).pilot).toMatchObject({ status: "open" });
+    }));
+
+  it("closes the row of a step the entry no longer has when its task closes, and opens the steps after it", () =>
+    withEntry(WITH_A_PATH, async () => {
+      const made = await install();
+      await confirm(made);
+      await finish((await stepRows(made)).plan!.taskId!);
+      // A function installed when the entry had one more step: its row and task stay after the entry drops the step.
+      const old = (await stepRows(made))["first-card"]!;
+      await ctx.db.update(functionPathSteps).set({ stepKey: "first-topics" }).where(eq(functionPathSteps.id, old.id));
+      await finish(old.taskId!);
+      const rows = await stepRows(made);
+      expect(rows["first-topics"]).toMatchObject({ status: "done" });
+      expect(rows["first-card"]).toMatchObject({ status: "open" });
     }));
 
   it("opens no second task when a done discovery or pilot task is cancelled", () =>
@@ -717,10 +744,8 @@ describe("the getting-started steps of a function", () => {
       expect(await openSteps(made)).toEqual(["how-each-stage-is-done"]);
       expect(factOf((await taskOf((await stepRows(made))["how-each-stage-is-done"]!.taskId!)).description ?? "", "Skill")).toBe("changing-how-the-team-works");
 
+      // The team picks the pilot's topic itself, so no step asks the boss for topics.
       await pass(made, "how-each-stage-is-done");
-      expect(await openSteps(made)).toEqual(["first-topics"]);
-
-      await pass(made, "first-topics");
       expect(await openSteps(made)).toEqual(["pilot"]);
       // The pilot is the first video the team may make.
       const pilot = await video(made);
