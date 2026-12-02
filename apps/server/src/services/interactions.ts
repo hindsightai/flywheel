@@ -635,6 +635,12 @@ export function createInteractionService(deps: InteractionServiceDeps) {
           requestedBy: by,
           payload: { interactionId: id, sentBack: { interactionId: id, taskId: reworkTaskId ?? row.taskId, identifier: moved?.identifier ?? task?.identifier ?? null, note, ...(again ? { again } : {}) } },
         });
+        /*
+         * The note on the work of a stage changes the skill of that stage first. The lead's task opens here, on this
+         * transaction, and blocks the task of the fix before any scheduler reads the wake above. Admission refuses the
+         * fix until the lead closes its task, and the close wakes the fix with the note.
+         */
+        if (reworkTaskId && by.kind === "user" && note.trim() && deps.notes?.holdFixWithin) await deps.notes.holdFixWithin(tx, { companyId, sourceId: `verdict:${row.taskId}:r${after.round}` }, reworkTaskId);
       }
       return repo.toTaskInteraction(updated);
     });

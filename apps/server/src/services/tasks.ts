@@ -1,5 +1,5 @@
-import { decisions, newId, runs, taskComments, tasks as taskRows, type Database, type Executor } from "@hindsight-os/db";
-import { and, desc, eq, inArray, notInArray, sql } from "drizzle-orm";
+import { agentWakeupRequests, decisions, newId, runs, taskComments, tasks as taskRows, type Database, type Executor } from "@hindsight-os/db";
+import { and, desc, eq, gte, inArray, notInArray, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import type {
   Actor,
@@ -358,7 +358,8 @@ export function createTaskService(deps: TaskServiceDeps) {
         await deps.blockers.block(tx, { companyId, taskId: blocked.id, cause: "dependency", params: { agent: owner?.name ?? "The agent", blocker: stillOpen.map((b) => b.identifier).join(", ") } });
         continue;
       }
-      await deps.wakes.enqueue(tx, { companyId, agentId: blocked.assigneeId, taskId: blocked.id, reason: "dependency_cleared", detail: finish, requestedBy: actor, payload: { blockerTaskId: closed.id } });
+      const sentBack = await sentBackHeldBy(tx, companyId, blocked.id, blocked.assigneeId, closed);
+      await deps.wakes.enqueue(tx, { companyId, agentId: blocked.assigneeId, taskId: blocked.id, reason: "dependency_cleared", detail: finish, requestedBy: actor, payload: { blockerTaskId: closed.id, ...(sentBack ? { sentBack } : {}) } });
       // The dependency is what closing this task resolved, and only that: whatever else the task is waiting on is
       // restated by the recompute, so an open approval's sentence is not wiped by a blocker going away.
       await deps.governance.release(tx, { companyId, taskId: blocked.id, codes: ["dependency"], resolvedBy: actor.kind === "user" ? "operator" : "run_advanced" });
@@ -367,6 +368,45 @@ export function createTaskService(deps: TaskServiceDeps) {
     if (closed.status === "done") await afterWorkProductTaskDone(tx, companyId, closed, actor);
     // Part 3: the task of a getting-started step. Done moves the step on, and a cancel opens the step again.
     if (deps.setup?.stepTaskClosedWithin) await deps.setup.stepTaskClosedWithin(tx, companyId, closed, before);
+  }
+
+  /**
+   * The note of a send-back that waited for the closed task. The fix of sent-back work waits for the lead's task about
+   * the stage skill, so admission refused the wake that carried the note. The wake that the close sends carries it
+   * instead. Null when no such wake was refused after the closed task opened. A wake that held the note can be an
+   * earlier wake that the note's wake folded into, so the time of the refusal counts, not the time of the wake.
+   */
+  async function sentBackHeldBy(tx: Executor, companyId: string, taskId: string, agentId: string, closed: repo.TaskRow): Promise<Record<string, unknown> | null> {
+    const [held] = await tx
+      .select({ payload: agentWakeupRequests.payload })
+      .from(agentWakeupRequests)
+      .where(
+        and(
+          eq(agentWakeupRequests.companyId, companyId),
+          eq(agentWakeupRequests.agentId, agentId),
+          eq(agentWakeupRequests.taskId, taskId),
+          eq(agentWakeupRequests.status, "refused"),
+          eq(agentWakeupRequests.refusedCode, "dependency"),
+          gte(agentWakeupRequests.resolvedAt, closed.createdAt),
+          sql`${agentWakeupRequests.payload} ? 'sentBack'`,
+        ),
+      )
+      .orderBy(desc(agentWakeupRequests.resolvedAt))
+      .limit(1);
+    const sentBack = held?.payload.sentBack;
+    return typeof sentBack === "object" && sentBack !== null ? (sentBack as Record<string, unknown>) : null;
+  }
+
+  /**
+   * One task waits for another, on the caller's transaction: `blocker` blocks `blocked`. The relation is written on
+   * both tasks' threads, as `addRelation` writes it. A blocked task with an agent is refused by admission until the
+   * blocker closes. The close wakes its agent with `dependency_cleared`.
+   */
+  async function addBlockerWithin(tx: Executor, companyId: string, blockerId: string, blockedId: string, actor: RequestActor | null): Promise<void> {
+    const inserted = await relations.insertRelation(tx, { id: newId(), companyId, taskId: blockerId, relatedTaskId: blockedId, kind: "blocks" });
+    const event: ActivityEvent = { kind: "relation_added", data: { relationId: inserted.id, kind: inserted.kind, taskId: inserted.taskId, relatedTaskId: inserted.relatedTaskId } };
+    await record(tx, companyId, inserted.taskId, actor, event);
+    await record(tx, companyId, inserted.relatedTaskId, actor, event);
   }
 
   /**
@@ -1225,6 +1265,7 @@ export function createTaskService(deps: TaskServiceDeps) {
     reworkWithin,
     sendBackWithin,
     reworkerOf,
+    addBlockerWithin,
 
     /** Why the task stopped, newest first (P7 slice one). */
     async blockers(companyId: string, taskId: string): Promise<TaskBlockerList> {

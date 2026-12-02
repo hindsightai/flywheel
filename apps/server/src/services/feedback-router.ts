@@ -24,7 +24,8 @@ import type { Fact } from "./triggered-tasks";
  * - The brief of a task that the person opens. The task is the work, so the brief opens a task for the lead only
  *   when D1 decides `general`. Each other result does nothing more.
  * - A note that sends back the work of a stage. It goes to the lead whatever D1 answers, also when the work is the
- *   lead's own: the lead changes the skill of that stage first. The task gives the stage and its skill.
+ *   lead's own: the lead changes the skill of that stage first. The task gives the stage and its skill. The decision
+ *   opens the task on its own transaction, and the fix waits for it (`holdFixWithin`).
  *
  * When a note stays, the row in the table `decisions` is the record. The lead decides what to change. The server
  * writes no rule from a note.
@@ -36,14 +37,19 @@ export { D1_INSTRUCTIONS } from "./decide-instructions";
 /** Every place where the person writes a note hands the note to this seam after the commit. `app.ts` fills it in. */
 export interface NoteRouter {
   route(source: NoteSource): Promise<void>;
+  /**
+   * On the transaction of a decision that sent work back: when the work is of a stage, open the lead's task about the
+   * note and make it block the task that makes the fix. The fix starts when the lead closes that task.
+   */
+  holdFixWithin?(tx: Executor, source: NoteSource, fixTaskId: string): Promise<void>;
 }
 
 export interface FeedbackRouterDeps {
   db: Database;
   log: Logger;
   decide: Pick<DecideService, "decide">;
-  notes: { readNote(source: NoteSource): Promise<ReadNote | null> };
-  tasks: Pick<TaskService, "openTriggered">;
+  notes: { readNote(source: NoteSource): Promise<ReadNote | null>; readNoteWithin(tx: Executor, source: NoteSource): Promise<ReadNote | null> };
+  tasks: Pick<TaskService, "openTriggered" | "addBlockerWithin">;
 }
 
 /** The answer of D1 as the lead reads it. */
@@ -154,6 +160,24 @@ export function createFeedbackRouter(deps: FeedbackRouterDeps) {
     });
   }
 
+  /**
+   * The decision that sent back the work of a stage runs this on its transaction, after it queued the fix. The lead's
+   * task opens and blocks the task that makes the fix, so admission refuses the fix until the lead closes the task.
+   * The run of the fix then reads the stage skill as the lead left it. Nothing happens for work of no stage, or for a
+   * function with no lead: then the fix starts at once.
+   */
+  async function holdFixWithin(tx: Executor, source: NoteSource, fixTaskId: string): Promise<void> {
+    const note = await deps.notes.readNoteWithin(tx, source);
+    if (!note?.sentBack) return;
+    const task = await findTask(tx, note.companyId, note.taskId);
+    const fix = await findTask(tx, note.companyId, fixTaskId);
+    const stageId = fix?.workProductStageId ?? task?.workProductStageId ?? null;
+    if (!task || !fix || !stageId) return;
+    const facts: Fact[] = [...noteFacts(note, task), ...(await stageFacts(tx, note.companyId, stageId)), ["Fix that waits for this task", `${fix.identifier} (${fix.title})`]];
+    const opened = await openLeadTaskWithin(tx, note, facts);
+    if (opened) await deps.tasks.addBlockerWithin(tx, note.companyId, opened.id, fix.id, null);
+  }
+
   /** The routes that run now. A trigger does not wait for its route, so a caller that must, such as a test, waits on `idle`. */
   const running = new Set<Promise<void>>();
 
@@ -188,6 +212,7 @@ export function createFeedbackRouter(deps: FeedbackRouterDeps) {
 
   return {
     route,
+    holdFixWithin,
     /** Resolves when no route runs. A route that starts while it waits is waited on too. */
     async idle(): Promise<void> {
       while (running.size > 0) await Promise.allSettled([...running]);

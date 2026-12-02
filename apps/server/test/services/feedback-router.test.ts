@@ -1,7 +1,7 @@
 import { and, eq } from "drizzle-orm";
-import { decisions, newId, pipelineStages, ruleHits, rules, taskComments, taskInteractions, tasks, teams, agentWakeupRequests } from "@hindsight-os/db";
+import { decisions, newId, pipelineStages, ruleHits, rules, taskComments, taskInteractions, taskRelations, tasks, teams, agentWakeupRequests } from "@hindsight-os/db";
 import { InteractionCreate, TaskCreate, type Task } from "@hindsight-os/shared";
-import { aWorkProduct, createBusinessFunction, createCompany, createTeam, hireAgent, stagesForType } from "../support/fixtures";
+import { aWorkProduct, boundAgent, createBusinessFunction, createCompany, createTeam, hireAgent, stagesForType, startRun } from "../support/fixtures";
 import { createTestContext, silentLog, type TestContext } from "../support/harness";
 import { createDecideService, HOSTED_DECIDE_URL, type DecideService, type ModelAnswer } from "../../src/services/decide";
 import type { HarnessAsk, HarnessDecider } from "../../src/services/decide-harness";
@@ -66,7 +66,7 @@ const recordingLog = () => {
 };
 /** A router of its own, with the notes and the tasks of the test context. */
 const routerWith = (over: { decide?: Pick<DecideService, "decide">; log?: Logger; readNote?: typeof ctx.services.personNotes.readNote } = {}) =>
-  createFeedbackRouter({ db: ctx.db, log: over.log ?? silentLog, decide: over.decide ?? ctx.services.decide, notes: { readNote: over.readNote ?? ctx.services.personNotes.readNote }, tasks: ctx.services.tasks });
+  createFeedbackRouter({ db: ctx.db, log: over.log ?? silentLog, decide: over.decide ?? ctx.services.decide, notes: { readNote: over.readNote ?? ctx.services.personNotes.readNote, readNoteWithin: ctx.services.personNotes.readNoteWithin }, tasks: ctx.services.tasks });
 async function until<T>(read: () => Promise<T>, done: (value: T) => boolean): Promise<T> {
   const deadline = Date.now() + 5000;
   for (;;) {
@@ -528,5 +528,52 @@ describe("a note that sends back the work of a stage", () => {
     // The lead is still woken on its own task with the note, to make the change.
     const wakes = await ctx.db.select().from(agentWakeupRequests).where(and(eq(agentWakeupRequests.agentId, lead.id), eq(agentWakeupRequests.taskId, task.id)));
     expect(wakes.map((wake) => (wake.payload as { sentBack?: { note?: string } }).sentBack?.note)).toContain("Note thirty-one.");
+  });
+
+  it("blocks the fix until the lead closes its task, then wakes the fix with the note, and the fix reads the skill as the lead left it", async () => {
+    answer("this-work", 0.95);
+    const task = await aDraft(writer.id);
+    const sourceId = await sendBack(task, writer.id, "Note thirty-two.");
+    // The decision opened the lead's task and the block on its own transaction, before the router sorted the note.
+    const [leadTask] = await leadTasks(sourceId);
+    expect(leadTask).toBeDefined();
+    expect(leadTask!.description).toContain(`- Fix that waits for this task: ${task.identifier} (${task.title})`);
+    const blocks = await ctx.db.select().from(taskRelations).where(and(eq(taskRelations.companyId, companyId), eq(taskRelations.kind, "blocks")));
+    expect(blocks.map((row) => [row.taskId, row.relatedTaskId])).toEqual([[leadTask!.id, task.id]]);
+    await router().idle();
+    expect(await leadTasks(sourceId)).toHaveLength(1);
+
+    // The scheduler refuses the fix while the lead's task is open.
+    const writerRuns = () => ctx.fakeAdapter.calls.filter((call) => call.prompt.includes("Note thirty-two.") && call.prompt.includes("## The boss asked for a change"));
+    await ctx.runtime.tick();
+    await ctx.runtime.drain();
+    expect(writerRuns()).toEqual([]);
+    expect((await ctx.db.select().from(tasks).where(eq(tasks.id, task.id)))[0]!.status).toBe("blocked");
+
+    // The lead changes the stage skill with its key, then closes its task.
+    const run = await startRun(ctx, companyId, lead.id, leadTask!.id);
+    const written = await ctx.request("POST", "/api/v1/agents/me/skills", { slug: "writing-pieces", files: [{ path: "SKILL.md", body: skillMd("End on the answer to the question.") }], reason: "The boss sent a piece back for its ending." }, boundAgent(lead.apiKey.token, run.id));
+    expect(written.status, await written.clone().text()).toBe(201);
+    const closed = await ctx.request("PATCH", `/api/v1/companies/${companyId}/tasks/${leadTask!.id}`, { status: "done", resolution: "The skill of Draft says how a piece ends." }, boundAgent(lead.apiKey.token, run.id));
+    expect(closed.status, await closed.clone().text()).toBe(200);
+
+    const cleared = await ctx.db.select().from(agentWakeupRequests).where(and(eq(agentWakeupRequests.agentId, writer.id), eq(agentWakeupRequests.taskId, task.id), eq(agentWakeupRequests.reason, "dependency_cleared")));
+    expect(cleared).toHaveLength(1);
+    expect(cleared[0]!.payload).toMatchObject({ blockerTaskId: leadTask!.id, sentBack: { note: "Note thirty-two." } });
+    // The run of the fix reads the stage skill at the version the lead wrote.
+    const read = vi.spyOn(ctx.services.skills, "forAgent");
+    try {
+      await ctx.runtime.tick();
+      await ctx.runtime.drain();
+      const [fix] = writerRuns();
+      expect(fix).toBeDefined();
+      const ofWriter = read.mock.calls.map((call, i) => ({ call, result: read.mock.results[i]!.value as Promise<Array<{ slug: string; body: string }>> })).filter(({ call }) => call[1] === writer.id);
+      expect(ofWriter).toHaveLength(1);
+      const stageSkill = (await ofWriter[0]!.result).find((skill) => skill.slug === "writing-pieces");
+      expect(stageSkill?.body).toContain("End on the answer to the question.");
+      expect(stageSkill?.body).not.toContain("Open with the question.");
+    } finally {
+      read.mockRestore();
+    }
   });
 });

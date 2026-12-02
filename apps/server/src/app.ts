@@ -647,6 +647,7 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   // D1 sorts each note of the person. The note stays on its task, or the team lead gets a task.
   const feedbackRouter = createFeedbackRouter({ db: deps.db, log: deps.log, decide, notes: personNotes, tasks });
   noteRouterRef.route = (source) => feedbackRouter.route(source);
+  noteRouterRef.holdFixWithin = (tx, source, fixTaskId) => feedbackRouter.holdFixWithin(tx, source, fixTaskId);
   // The person's tool settings. One object, so the writers share it and a test can watch the writes.
   const toolPermissions = { setPermission, clearPermission };
   // Task A8: the Tools page lists, sets and clears the settings. An Allow reads each waiting call again through the rules.

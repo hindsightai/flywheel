@@ -59,9 +59,15 @@ function answerHasWords(result: Record<string, unknown>): boolean {
   return arr(result.verdicts).some((verdict) => str((verdict as { reason?: unknown }).reason).trim());
 }
 
-/** The notes of the person. `readNote` reads one note by its source. */
+/**
+ * The notes of the person. `readNote` reads one note by its source. `readNoteWithin` reads it on the caller's
+ * transaction, so it reads a decision that is not committed yet.
+ */
 export function createPersonNotes(deps: { db: Database }) {
-  return { readNote: (source: NoteSource) => notesOn(deps.db).readNote(source) };
+  return {
+    readNote: (source: NoteSource) => notesOn(deps.db).readNote(source),
+    readNoteWithin: (tx: Executor, source: NoteSource) => notesOn(tx).readNote(source),
+  };
 }
 
 function notesOn(db: Executor) {
