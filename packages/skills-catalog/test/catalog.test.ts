@@ -655,13 +655,20 @@ describe("the shipped skills", () => {
     it("asks to link each change to a hypothesis, a goal or a test, with the reason inputs", () => {
       expect(body()).toContain("Link each change to the hypothesis, the goal or the test it comes from.");
       for (const input of ["hypothesisId", "goalId", "experimentId"]) expect(body(), input).toContain(`\`${input}\``);
-      for (const tool of ["write_skill", "update_routine", "write_plan", "hire_agent"]) expect(body(), tool).toContain(`\`${tool}\``);
+      for (const tool of ["write_skill", "edit_skill", "update_routine", "write_plan", "hire_agent"]) expect(body(), tool).toContain(`\`${tool}\``);
       expect(body()).toContain("Decisions from results");
+    });
+
+    /** Plan Part 4, Task 4.4: a finding about how 1 stage works goes in the skill of that stage. */
+    it("puts a finding about how 1 stage works in the skill of that stage, before the next piece goes through it", () => {
+      expect(body()).toContain("A result can show how 1 stage does its work. That finding changes the skill of that stage, in the section for how this team does the stage.");
+      expect(body()).toContain("Change the skill before the next piece goes through the stage. The plan and the reference documents never take it.");
+      expect(body()).toContain("`edit_skill` changes 1 part of 1 file.");
     });
 
     /** Plan Part F, Task F2: a fault that comes back changes the method that let it through. */
     it("teaches to change the step or the routine that let a fault through again, and to name the line", () => {
-      expect(String(skill().frontmatter.version)).toBe("21");
+      expect(String(skill().frontmatter.version)).toBe("22");
       expect(body()).toContain("When one fault comes back, change the skill step or the routine that let the fault through. Say which line you changed.");
     });
 
@@ -706,7 +713,7 @@ describe("the shipped skills", () => {
     });
 
     it("gives each tool of the method by its name", () => {
-      for (const tool of ["list_notes_of_the_person", "list_stages", "get_skill", "list_skills", "list_rules", "list_routines", "list_documents", "get_document", "get_agent", "edit_document", "write_plan", "update_stage", "write_skill", "update_routine", "propose_rule", "change_charter", "list_document_revisions", "update_task"]) expect(body(), tool).toContain(`\`${tool}\``);
+      for (const tool of ["list_notes_of_the_person", "list_stages", "get_skill", "list_skills", "list_rules", "list_routines", "list_documents", "get_document", "get_agent", "edit_document", "write_plan", "update_stage", "write_skill", "edit_skill", "add_comment", "update_routine", "propose_rule", "change_charter", "list_document_revisions", "update_task"]) expect(body(), tool).toContain(`\`${tool}\``);
     });
 
     it("teaches each step in its order", () => {
@@ -718,6 +725,17 @@ describe("the shipped skills", () => {
       expect(text()).toContain("Add no second copy of a line.");
       expect(text()).toContain("Keep a requirement of 1 stage out of the plan.");
       expect(text()).toContain("This is the last choice.");
+    });
+
+    /** Plan Part 4, Task 4.4: feedback on a piece of work changes the skill of the stage that made it, before the fix. */
+    it("puts feedback about how a stage is done in the skill of that stage, before the fix, and closes the task the fix waits for", () => {
+      expect(String(skill().frontmatter.version)).toBe("6");
+      expect(text()).toContain("A note on a piece of work can say how that kind of work is done. That note changes the skill of the stage that made the work. Change the skill before the fix is made. The plan and the reference documents never take it.");
+      expect(text()).toContain("When the boss says a thing again, replace the earlier wording in the skill with the boss's words.");
+      expect(text()).toContain("The fix starts when you close the task. It reads the skill as you left it. So close the task once the skill is changed.");
+      expect(text()).toContain("- How 1 stage is done goes in the skill of that stage. It goes in the section for how this team does the stage. The description of a stage says only what the stage hands over.");
+      expect(text()).not.toContain("the description or the skill");
+      expect(text()).toContain("To change 1 part of 1 file, use `edit_skill`.");
     });
 
     it("teaches the lead to give 1 function its own version of a skill with a new slug and the stages of that function", () => {

@@ -1,7 +1,7 @@
 ---
 name: learning-from-results
 description: "Open this when your team reviews the results of the deliverables it sent out, or before it changes how it works. Read here how to read the result of each deliverable, how to find what explains a number far from the median, and how to change the skills, routines or plan from what you find, with the hypothesis, goal or test behind each change."
-version: 21
+version: 22
 tags: [doctrine, numbers, memory]
 builtIn: true
 requires: [starting-and-ending-a-task, memory-protocol, metrics-and-ledger]
@@ -93,13 +93,15 @@ Change one thing for each finding. Then the next result tells you which change c
 
 When you lead the team, make each other change with the skill `changing-how-the-team-works`.
 
-When you do not lead the team, change only the method of your own work. Change the step that the finding is about, with `write_skill` or `update_routine`. Read `list_skills` and the current version with `get_skill` first. `get_skill` gives `SKILL.md`. Give `path` to read each other file, because `write_skill` takes every file of the skill. Only the lead changes the plan with `write_plan`.
+When you do not lead the team, change only the method of your own work. Change the step that the finding is about, with `edit_skill`, `write_skill` or `update_routine`. Read `list_skills` and the current version with `get_skill` first. `edit_skill` changes 1 part of 1 file. `get_skill` gives `SKILL.md`. Give `path` to read each other file, because `write_skill` takes every file of the skill. Only the lead changes the plan with `write_plan`.
+
+A result can show how 1 stage does its work. That finding changes the skill of that stage, in the section for how this team does the stage. Change the skill before the next piece goes through the stage. The plan and the reference documents never take it. When a finding comes back, replace the earlier wording in the skill.
 
 When one fault comes back, change the skill step or the routine that let the fault through. Say which line you changed.
 
 Give the reason with each change. Cite the deliverables and the figures.
 
-Link each change to the hypothesis, the goal or the test it comes from. `write_skill`, `update_routine`, `write_plan` and `hire_agent` each take `hypothesisId`, `goalId` and `experimentId`. Give the id of each one that is a reason for the change.
+Link each change to the hypothesis, the goal or the test it comes from. `write_skill`, `edit_skill`, `update_routine`, `write_plan` and `hire_agent` each take `hypothesisId`, `goalId` and `experimentId`. Give the id of each one that is a reason for the change.
 
 The boss sees each linked change under "Decisions from results". The change of the north star's measure after it shows there too.
 
