@@ -3020,6 +3020,10 @@
         "done": "{agent} wrote a skill",
         "tried": "{agent} tried to write a skill"
       },
+      "editSkill": {
+        "done": "{agent} changed 1 part of a skill",
+        "tried": "{agent} tried to change 1 part of a skill"
+      },
       "updateStage": {
         "done": "{agent} changed a stage",
         "tried": "{agent} tried to change a stage"

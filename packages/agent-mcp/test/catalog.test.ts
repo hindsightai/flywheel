@@ -85,6 +85,7 @@ describe("tool catalog", () => {
       "list_skills",
       "get_skill",
       "write_skill",
+      "edit_skill",
       "list_stages",
       "update_stage",
       "add_stage",
@@ -1466,6 +1467,32 @@ describe("the skill tools", () => {
     expect(z.object(write.input).safeParse({ slug: "a-skill", files: body.files }).success).toBe(false);
     expect(z.object(write.input).safeParse({ ...body, reason: "" }).success).toBe(false);
     expect(write.description).toContain("Give reason: the findings behind the change");
+  });
+});
+
+describe("edit_skill", () => {
+  const tool = (name: string) => CATALOG.find((t) => t.name === name)!;
+  const callOf = async (name: string, args: Record<string, unknown>) => {
+    const calls: { method: string; path: string; body: unknown }[] = [];
+    const api = (async (method: string, path: string, body?: unknown) => {
+      calls.push({ method, path, body });
+      return {};
+    }) as Parameters<ReturnType<typeof tool>["call"]>[1];
+    await tool(name).call(args as never, api, { apiUrl: "http://hos.test", apiKey: "hos_ak_x", companyId: "c1", agentId: "a1", runId: "r1", taskId: "t1" });
+    return calls;
+  };
+
+  it("posts the change of 1 file to the route of the slug, with no slug in the body, and needs the reason", async () => {
+    const edit = tool("edit_skill");
+    expect(edit.sideEffect).toBe("write");
+    expect(edit.claims).toEqual([]);
+    const change = { file: "SKILL.md", mode: "replace", find: "Open with the question.", text: "Open with the answer.", reason: "The boss sent 3 pieces back for the opening." };
+    expect(await callOf("edit_skill", { slug: "a skill", ...change })).toEqual([{ method: "POST", path: "/api/v1/agents/me/skills/a%20skill/edit", body: change }]);
+    expect(await callOf("edit_skill", { slug: "a-skill", file: "SKILL.md", mode: "append", text: "One more line.", reason: "Why." })).toEqual([{ method: "POST", path: "/api/v1/agents/me/skills/a-skill/edit", body: { file: "SKILL.md", mode: "append", text: "One more line.", reason: "Why." } }]);
+    expect(z.object(edit.input).safeParse({ ...change, slug: "a-skill", reason: "" }).success).toBe(false);
+    expect(z.object(edit.input).safeParse({ ...change, slug: "a-skill", mode: "insert" }).success).toBe(false);
+    expect(edit.description).toContain("A find that matches 0 places, or 2 or more, is refused");
+    expect(describeToolCall("mcp__hindsight_os__hos_edit_skill")).toMatchObject({ known: true, label: "Changed 1 part of a skill" });
   });
 });
 

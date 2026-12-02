@@ -48,6 +48,23 @@ export const AgentSkillWrite = z
   .meta({ id: "AgentSkillWrite" });
 export type AgentSkillWrite = z.infer<typeof AgentSkillWrite>;
 
+/**
+ * An agent changes 1 part of 1 file of a skill of its team, as a new version. `replace` puts `text` in place of
+ * `find`, which must match exactly 1 place in the file, or in place of the whole file when `find` is left out.
+ * `append` puts `text` under the file, after 1 empty line. The reason is the summary of the version.
+ */
+export const AgentSkillEdit = z
+  .object({
+    file: z.string().min(1).max(200),
+    mode: z.enum(["replace", "append"]),
+    find: z.string().min(1).max(200_000).optional(),
+    text: z.string().max(200_000),
+    reason: z.string().trim().min(1).max(500),
+    ...ReasonLinkFields,
+  })
+  .meta({ id: "AgentSkillEdit" });
+export type AgentSkillEdit = z.infer<typeof AgentSkillEdit>;
+
 /** The skill in the answer of `write_skill`: the path and the size of each file, and no text of a file. */
 export const TeamSkillWritten = TeamSkill.extend({ files: z.array(SkillFileSize) }).meta({ id: "TeamSkillWritten" });
 export type TeamSkillWritten = z.infer<typeof TeamSkillWritten>;

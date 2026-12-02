@@ -928,6 +928,24 @@ export const CATALOG: readonly ToolDescriptor[] = Object.freeze([
     sideEffect: "write",
     call: (a, api) => api("POST", "/api/v1/agents/me/skills", a),
   }),
+  define({
+    name: "edit_skill",
+    title: "Change 1 part of a skill",
+    description:
+      "Change 1 part of 1 file of a skill of your team, as a new version. The call sends the part that changes and no other text. Give slug, and file: the path of the file in the skill, such as SKILL.md. Give mode replace or append. In replace, find is text that the file holds in exactly 1 place, and text takes its place. A replace with no find replaces the whole file. A find that matches 0 places, or 2 or more, is refused, and the refusal gives the count. In append, text goes under the file, after 1 empty line. Give reason: what the change is and why, with the note of the boss or the findings behind it. The other files of the skill stay as they are. The first change of a built-in skill makes the copy of your team. A skill of another team is refused. Each agent that has the skill reads the new version in its next run. A rule can hold the change for the boss. When the boss must approve, the answer says so. You are woken when the boss decides." + personReads("the reason when a rule holds the change") + LINK_WORDS,
+    input: {
+      slug: z.string().min(1).max(100),
+      file: z.string().min(1).max(200),
+      mode: z.enum(["replace", "append"]),
+      find: z.string().min(1).max(200_000).optional(),
+      text: z.string().max(200_000),
+      reason: z.string().min(1).max(500),
+      ...ReasonLinkInput,
+    },
+    claims: [],
+    sideEffect: "write",
+    call: ({ slug, ...change }, api) => api("POST", `/api/v1/agents/me/skills/${encodeURIComponent(slug)}/edit`, change),
+  }),
   /*
    * The setup of a team: its stages, its rules and the notes of the person. The lead reads all of it before it changes
    * how the team works.

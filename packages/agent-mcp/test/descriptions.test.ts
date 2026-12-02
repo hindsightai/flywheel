@@ -32,7 +32,7 @@ describe("a tool description says what the call does", () => {
 });
 
 describe("a tool whose text the boss reads", () => {
-  const READ_BY_THE_PERSON = ["cancel_task", "suggest_tasks", "request_review", "block_task", "hire_agent", "retire_agent", "create_team", "create_function", "install_catalog_entry", "ask_user_questions", "request_approval", "propose_rule", "change_testing", "change_pacing", "propose_north_star_change", "propose_hypothesis", "decide_hypothesis", "set_goal", "change_goal", "decide_goal", "schedule_work", "write_skill"];
+  const READ_BY_THE_PERSON = ["cancel_task", "suggest_tasks", "request_review", "block_task", "hire_agent", "retire_agent", "create_team", "create_function", "install_catalog_entry", "ask_user_questions", "request_approval", "propose_rule", "change_testing", "change_pacing", "propose_north_star_change", "propose_hypothesis", "decide_hypothesis", "set_goal", "change_goal", "decide_goal", "schedule_work", "write_skill", "edit_skill"];
 
   /** A limit of 1 sentence made an agent compress the reason, and the person could not read it. */
   it("gives no limit of 1 sentence to a reason that the boss reads", () => {
