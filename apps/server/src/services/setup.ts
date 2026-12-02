@@ -1,17 +1,16 @@
 import { and, eq, notInArray, sql } from "drizzle-orm";
-import { businessFunctions, documentRevisions, documents, routineTriggers, routines, taskInteractions, tasks, type Executor } from "@hindsight-os/db";
+import { businessFunctions, routineTriggers, routines, taskInteractions, tasks, type Executor } from "@hindsight-os/db";
 import type { Actor, InteractionStatus, SetupAsk, Task, TaskComment, TaskCommentCreate } from "@hindsight-os/shared";
-import { ANSWERS_DOCUMENT, InteractionCreate, SYSTEM_ACTOR, findSolution, skippedResolution } from "@hindsight-os/shared";
+import { InteractionCreate, SYSTEM_ACTOR, skippedResolution } from "@hindsight-os/shared";
 import type { RequestActor } from "../auth/current-actor";
 import { ValidationError } from "../errors";
 import type { Logger } from "../log";
 import { decideAccessRequest, lockPendingByTask, type AccessRequestRow } from "../repos/access-requests";
-import { findFunction, updateFunction } from "../repos/business-functions";
-import { leadOfFunction } from "../repos/function-of-task";
+import { updateFunction } from "../repos/business-functions";
 import * as interactionRepo from "../repos/interactions";
 import { findTask, openTasksOfFunction } from "../repos/tasks";
 import type { RecordAnswer } from "./answers-document";
-import type { TaskService } from "./tasks";
+import type { GettingStartedService } from "./getting-started";
 import { waitsForStage } from "./stage-graph";
 import { nextDueAt, oneDayBefore, type RoutineSchedule } from "./routine-schedule";
 
@@ -40,9 +39,6 @@ export const PLAN_TASK_TITLE = "Write the plan";
 export function isPlanTask(task: { title: string; parentTaskId: string | null; createdByKind: string | null }): boolean {
   return task.title === PLAN_TASK_TITLE && task.parentTaskId === null && task.createdByKind === SYSTEM_ACTOR.kind;
 }
-
-/** The most of the person's answers the plan task quotes. The whole document stays on the team. */
-const ANSWERS_QUOTED_MAX_CHARS = 8000;
 
 /**
  * The request a setup job or a connection becomes, on its task.
@@ -95,7 +91,6 @@ export interface SetupAnswerOutcome {
 export interface SetupServiceDeps {
   log: Logger;
   tasks: {
-    openTriggered: TaskService["openTriggered"];
     /** The same comment on the caller's transaction. It wakes the assignee and does not publish. */
     addCommentInTx(tx: Executor, companyId: string, taskId: string, input: TaskCommentCreate, actor: RequestActor | null): Promise<TaskComment>;
     doneWithin(tx: Executor, companyId: string, taskId: string, resolution: string, by: Actor): Promise<boolean>;
@@ -104,6 +99,8 @@ export interface SetupServiceDeps {
   recordAnswerWithin: RecordAnswer;
   /** Closes the setup request a sign-in answered, and lifts the code it put on the task. */
   interactions: { settleWithin(tx: Executor, companyId: string, id: string, status: "accepted" | "rejected", result: Record<string, unknown>, by: Actor): Promise<void> };
+  /** Part 3: opens the getting-started steps of a function that starts. */
+  gettingStarted: Pick<GettingStartedService, "openReadyWithin">;
   now?: () => Date;
 }
 
@@ -158,7 +155,7 @@ export function createSetupService(deps: SetupServiceDeps) {
     return (await startFunctionWithin(tx, companyId, businessFunctionId)) !== false;
   }
 
-  /** The start itself. False when the function does not start; else the plan task it made, or null when it made none. */
+  /** The start itself. False when the function does not start; else the first step task it opened, or null when it opened none. */
   async function startFunctionWithin(tx: Executor, companyId: string, businessFunctionId: string | null): Promise<Task | null | false> {
     if (!businessFunctionId) return false;
     // The lock serializes two last answers. The second reads the first's close, so the function starts once.
@@ -195,68 +192,8 @@ export function createSetupService(deps: SetupServiceDeps) {
       if (waitsForStage(task)) continue;
       await deps.tasks.addCommentInTx(tx, companyId, task.id, { body: SETUP_DONE }, null);
     }
-    return assignPlanWithin(tx, companyId, businessFunctionId);
-  }
-
-  /** The current body of the function's answers document, or null when it has none. */
-  async function answersBodyWithin(tx: Executor, companyId: string, pipelineId: string): Promise<string | null> {
-    const [row] = await tx
-      .select({ body: documentRevisions.body })
-      .from(documents)
-      .innerJoin(documentRevisions, eq(documentRevisions.id, documents.currentRevisionId))
-      .where(and(eq(documents.companyId, companyId), eq(documents.ownerKind, "pipeline"), eq(documents.ownerId, pipelineId), eq(documents.key, ANSWERS_DOCUMENT.key)))
-      .limit(1);
-    return row?.body ?? null;
-  }
-
-  /**
-   * Part 9, Task 9.2: the lead writes the plan, proposes rules and asks to accept the plan.
-   *
-   * It runs once per function. The last answer calls it as the function starts, and a later answer finds the
-   * function running and does not come here. A function that asks the person nothing gets it at install.
-   * A function with no pipeline has no plan document, and a function with no lead has nobody to write it.
-   *
-   * Functional teams, Task 9: the function's lead gets the plan task. In a team with two functions, each function's
-   * lead writes its own plan.
-   */
-  async function assignPlanWithin(tx: Executor, companyId: string, businessFunctionId: string): Promise<Task | null> {
-    const fn = await findFunction(tx, companyId, businessFunctionId);
-    const row = { pipelineId: fn?.pipelineId ?? null, leadAgentId: fn ? await leadOfFunction(tx, companyId, businessFunctionId) : null };
-    if (!row.pipelineId || !row.leadAgentId) {
-      // Nobody gets the plan task. The warning names the function, so the person can find the team.
-      log.warn("no plan task: the function has no pipeline or no lead", { companyId, businessFunctionId, pipelineId: row.pipelineId, leadAgentId: row.leadAgentId });
-      return null;
-    }
-    const answers = await answersBodyWithin(tx, companyId, row.pipelineId);
-    const solution = fn?.solutionKey ? findSolution(fn.solutionKey) : null;
-    const quoted = answers?.trim() ? answers.trim().slice(0, ANSWERS_QUOTED_MAX_CHARS) : null;
-    const deliveries = solution?.deliveries ?? [];
-    // The roles the lead can hire by key.
-    const roles = (solution?.roles ?? []).filter((role) => !role.lead);
-    const suggested = solution?.northStar?.measures ?? [];
-    // The routines the install did not create. The lead creates the ones the plan calls for.
-    const roleName = (key: string) => solution?.roles.find((role) => role.key === key)?.name ?? key;
-    const routines = (solution?.suggestedRoutines ?? []).map((routine) => `${routine.name} (${roleName(routine.ownerRole)}): ${routine.purpose}`);
-    return deps.tasks.openTriggered(tx, {
-      companyId,
-      businessFunctionId,
-      agentId: row.leadAgentId,
-      title: PLAN_TASK_TITLE,
-      start: { wake: "assigned" },
-      facts: [
-        ["Answers document", '"What the boss told the team"'],
-        ...(quoted ? [["What the boss told the team", quoted] as const] : []),
-        ...(deliveries.length > 0 ? [["Deliveries", deliveries.map((delivery) => `${delivery.label} (kind ${delivery.kinds.join(" or ")}): ${delivery.purpose}`)] as const] : []),
-        ...(roles.length > 0 ? [["Roles you can hire with roleKey", roles.map((role) => `${role.key}: ${role.name}${role.count > 1 ? `, ${role.count} agents` : ""}. ${[role.job, role.why].filter(Boolean).join(" ")}`)] as const] : []),
-        ...(suggested.length > 0 ? [["Numbers the entry suggests for the north star", suggested.map((measure) => `${measure.key}: ${measure.definition}`)] as const] : []),
-        ...(routines.length > 0 ? [["Routines the entry suggests and did not create", routines] as const] : []),
-        // The lead researches first, then gets the north star confirmed. The skill of the plan follows as the last fact.
-        ...(solution?.knowledge ? [["Skill", solution.knowledge] as const] : []),
-        ["Skill", "researching-before-the-plan"],
-        ["Skill", "writing-the-north-star"],
-      ],
-      skill: "writing-the-first-plan",
-    });
+    // Part 3: the lead's first getting-started steps. An entry with no steps has one, the plan.
+    return deps.gettingStarted.openReadyWithin(tx, companyId, businessFunctionId);
   }
 
   /**
@@ -317,7 +254,7 @@ export function createSetupService(deps: SetupServiceDeps) {
     await startFunctionIfNothingOwed(tx, companyId, task.businessFunctionId);
   }
 
-  return { startFunctionIfNothingOwed, assignPlanWithin, lockDeclineWithin, answeredWithin, signInDecidedWithin };
+  return { startFunctionIfNothingOwed, lockDeclineWithin, answeredWithin, signInDecidedWithin };
 }
 
 export type SetupService = ReturnType<typeof createSetupService>;

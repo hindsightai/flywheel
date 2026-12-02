@@ -9,6 +9,7 @@ import { measuresByKeys } from "../repos/facts";
 import { dayIn } from "./business-functions";
 import { isSettled, measureValues, seriesOf, valueOn } from "./measure-value";
 import { requireOnTeam } from "./team-lead";
+import type { GettingStartedService } from "./getting-started";
 
 /**
  * The north star of a function (PRD 4.1). A function has at most one active north star. A change ends it and writes a
@@ -141,6 +142,8 @@ export async function northStarValuesWithin(db: Executor, companyId: string, fn:
 export interface NorthStarServiceDeps {
   db: Database;
   log: Logger;
+  /** Part 3: a confirmed north star ends the function's discovery step. */
+  gettingStarted?: Pick<GettingStartedService, "northStarConfirmedWithin"> | undefined;
   now?: () => Date;
 }
 
@@ -173,7 +176,11 @@ export function createNorthStarService(deps: NorthStarServiceDeps) {
     /** The person sets the north star. It takes effect at once, and the person is who confirmed it. */
     async set(companyId: string, businessFunctionId: string, input: NorthStarSet, by: Actor): Promise<NorthStar> {
       await requireFunction(companyId, businessFunctionId);
-      const set = await db.transaction((tx) => setNorthStarWithin(tx, companyId, businessFunctionId, input, by));
+      const set = await db.transaction(async (tx) => {
+        const written = await setNorthStarWithin(tx, companyId, businessFunctionId, input, by);
+        if (written) await deps.gettingStarted?.northStarConfirmedWithin(tx, companyId, businessFunctionId, by);
+        return written;
+      });
       if (!set) throw new NotFoundError("Business function not found", { companyId, businessFunctionId });
       log.info("the person set the north star", { companyId, businessFunctionId, northStarId: set.id, measureKeys: set.measureKeys });
       return set;

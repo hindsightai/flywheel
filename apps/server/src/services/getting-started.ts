@@ -1,0 +1,269 @@
+import { and, desc, eq, gt, inArray, notInArray } from "drizzle-orm";
+import { documentRevisions, documents, functionPathSteps, newId, type Executor } from "@hindsight-os/db";
+import { ANSWERS_DOCUMENT, PLAN_DOCUMENT, findSolution, type Actor, type Solution, type SolutionGettingStartedStep, type Task } from "@hindsight-os/shared";
+import type { Logger } from "../log";
+import { findFunction, type BusinessFunctionRow } from "../repos/business-functions";
+import { leadOfFunction } from "../repos/function-of-task";
+import { activeNorthStarOf } from "./north-stars";
+import { PLAN_TASK_TITLE } from "./setup";
+import type { TaskService } from "./tasks";
+import type { Fact } from "./triggered-tasks";
+
+/**
+ * Part 3: the getting-started steps of a function.
+ *
+ * The function's entry lists the steps from install to the team's first approved work. The server opens a task for
+ * the lead for each step whose earlier steps are done, and keeps one row per step in `function_path_steps`. The
+ * lead does the step, or creates a task for an agent it hired.
+ *
+ * An entry with no steps has one: the plan. So every entry without a path starts as it did before, with the lead's
+ * plan task.
+ */
+
+/** The one step of an entry that declares none. */
+const IMPLICIT_PLAN_STEP: SolutionGettingStartedStep = { key: "plan", goal: "Write the plan", enough: "The boss accepted the plan and the team is hired.", after: [], kind: "plan" };
+
+/** The most of the person's answers the plan task quotes. The whole document stays on the team. */
+const ANSWERS_QUOTED_MAX_CHARS = 8000;
+
+/** The skill of a step task whose step names none. Every agent holds it. */
+const STEP_SKILL_FALLBACK = "starting-and-ending-a-task";
+
+export const PILOT_COMES_LATER = "The pilot comes later in the getting-started steps. Hire the team and close this task. Schedule no work and create no work item.";
+export const STEP_TASK_CANCELLED = "The task of this step was cancelled.";
+const WHO_DOES_IT = "You do this step yourself, or you create a task for an agent you hired.";
+const DISCOVERY_CONFIRMED = "The boss confirmed the north star.";
+
+/** The steps of an entry, in order. An entry with none has the plan step. */
+export function pathOf(solution: Pick<Solution, "gettingStarted"> | null): readonly SolutionGettingStartedStep[] {
+  const steps = solution?.gettingStarted ?? [];
+  return steps.length > 0 ? steps : [IMPLICIT_PLAN_STEP];
+}
+
+type StepRow = typeof functionPathSteps.$inferSelect;
+
+async function rowsOf(tx: Executor, companyId: string, businessFunctionId: string): Promise<StepRow[]> {
+  return tx.select().from(functionPathSteps).where(and(eq(functionPathSteps.companyId, companyId), eq(functionPathSteps.businessFunctionId, businessFunctionId)));
+}
+
+/** The current body of the function's answers document, or null when it has none. */
+async function answersBodyWithin(tx: Executor, companyId: string, pipelineId: string): Promise<string | null> {
+  const [row] = await tx
+    .select({ body: documentRevisions.body })
+    .from(documents)
+    .innerJoin(documentRevisions, eq(documentRevisions.id, documents.currentRevisionId))
+    .where(and(eq(documents.companyId, companyId), eq(documents.ownerKind, "pipeline"), eq(documents.ownerId, pipelineId), eq(documents.key, ANSWERS_DOCUMENT.key)))
+    .limit(1);
+  return row?.body ?? null;
+}
+
+/**
+ * What the discovery left for the plan: the north star the boss confirmed, and each document of the function that
+ * changed while the discovery was open. The plan and the answers are not listed: the plan task names them already.
+ */
+async function discoveryFactsWithin(tx: Executor, companyId: string, fn: BusinessFunctionRow, discovery: StepRow): Promise<Fact[]> {
+  const facts: Fact[] = [];
+  const star = await activeNorthStarOf(tx, companyId, fn.id);
+  if (star) facts.push(["The north star the boss confirmed in the discovery", star.statement]);
+  if (fn.pipelineId) {
+    const written = await tx
+      .selectDistinct({ key: documents.key, title: documents.title })
+      .from(documents)
+      .innerJoin(documentRevisions, eq(documentRevisions.documentId, documents.id))
+      .where(
+        and(
+          eq(documents.companyId, companyId),
+          eq(documents.ownerKind, "pipeline"),
+          eq(documents.ownerId, fn.pipelineId),
+          notInArray(documents.key, [PLAN_DOCUMENT.key, ANSWERS_DOCUMENT.key]),
+          gt(documentRevisions.revisionNumber, 1),
+          gt(documentRevisions.createdAt, discovery.openedAt),
+        ),
+      );
+    if (written.length > 0) facts.push(["Documents you wrote in the discovery. Read them before you write the plan", written.map((doc) => `${doc.title} (${doc.key})`).sort()]);
+  }
+  return facts;
+}
+
+/**
+ * The facts of the plan task. The function's own answers, deliveries, roles, suggested measures and routines, then
+ * the skills to read before the plan. A path with a discovery adds what the discovery found. A path with a pilot
+ * tells the lead to hire and stop.
+ */
+async function planFactsWithin(tx: Executor, companyId: string, fn: BusinessFunctionRow, pipelineId: string, solution: Solution | null, path: readonly SolutionGettingStartedStep[], rows: readonly StepRow[]): Promise<Fact[]> {
+  const answers = await answersBodyWithin(tx, companyId, pipelineId);
+  const quoted = answers?.trim() ? answers.trim().slice(0, ANSWERS_QUOTED_MAX_CHARS) : null;
+  const deliveries = solution?.deliveries ?? [];
+  // The roles the lead can hire by key.
+  const roles = (solution?.roles ?? []).filter((role) => !role.lead);
+  const suggested = solution?.northStar?.measures ?? [];
+  // The routines the install did not create. The lead creates the ones the plan calls for.
+  const roleName = (key: string) => solution?.roles.find((role) => role.key === key)?.name ?? key;
+  const routines = (solution?.suggestedRoutines ?? []).map((routine) => `${routine.name} (${roleName(routine.ownerRole)}): ${routine.purpose}`);
+  const discoveryStep = path.find((step) => step.kind === "discovery");
+  const discoveryRow = discoveryStep ? rows.find((row) => row.stepKey === discoveryStep.key && row.status === "done") : undefined;
+  return [
+    ["Answers document", '"What the boss told the team"'],
+    ...(quoted ? [["What the boss told the team", quoted] as const] : []),
+    ...(discoveryRow ? await discoveryFactsWithin(tx, companyId, fn, discoveryRow) : []),
+    ...(deliveries.length > 0 ? [["Deliveries", deliveries.map((delivery) => `${delivery.label} (kind ${delivery.kinds.join(" or ")}): ${delivery.purpose}`)] as const] : []),
+    ...(roles.length > 0 ? [["Roles you can hire with roleKey", roles.map((role) => `${role.key}: ${role.name}${role.count > 1 ? `, ${role.count} agents` : ""}. ${[role.job, role.why].filter(Boolean).join(" ")}`)] as const] : []),
+    ...(suggested.length > 0 ? [["Numbers the entry suggests for the north star", suggested.map((measure) => `${measure.key}: ${measure.definition}`)] as const] : []),
+    ...(routines.length > 0 ? [["Routines the entry suggests and did not create", routines] as const] : []),
+    ...(path.some((step) => step.kind === "pilot") ? [["Pilot", PILOT_COMES_LATER] as const] : []),
+    // The lead researches first, then gets the north star confirmed. The skill of the plan follows as the last fact.
+    ...(solution?.knowledge ? [["Skill", solution.knowledge] as const] : []),
+    ["Skill", "researching-before-the-plan"],
+    ["Skill", "writing-the-north-star"],
+  ];
+}
+
+/** The facts a declared step gives its task: its goal, when it is enough, and what the boss sees and is asked. */
+function stepFacts(step: SolutionGettingStartedStep): Fact[] {
+  return [
+    ["Goal", step.goal],
+    ["Enough when", step.enough],
+    ...(step.checkpoint ? [["Checkpoint", `show ${step.checkpoint.shows.join(", ")}, ask ${step.checkpoint.asks}`] as const] : []),
+  ];
+}
+
+export interface GettingStartedDeps {
+  log: Logger;
+  tasks: Pick<TaskService, "openTriggered" | "doneWithin">;
+}
+
+export function createGettingStartedService(deps: GettingStartedDeps) {
+  const { log } = deps;
+
+  /**
+   * The task of one step, for the lead. The plan step keeps the plan task's title and facts. A cancelled step's new
+   * task says so first. Null when the function has no pipeline for the plan.
+   */
+  async function openStepTaskWithin(tx: Executor, companyId: string, fn: BusinessFunctionRow, leadAgentId: string, solution: Solution | null, path: readonly SolutionGettingStartedStep[], rows: readonly StepRow[], step: SolutionGettingStartedStep, cancelled: boolean): Promise<Task | null> {
+    const declared = step !== IMPLICIT_PLAN_STEP;
+    const earlier: Fact[] = cancelled ? [["Earlier task", STEP_TASK_CANCELLED]] : [];
+    if (step.kind === "plan") {
+      if (!fn.pipelineId) {
+        log.warn("no plan task: the function has no pipeline", { companyId, businessFunctionId: fn.id });
+        return null;
+      }
+      const facts = await planFactsWithin(tx, companyId, fn, fn.pipelineId, solution, path, rows);
+      return deps.tasks.openTriggered(tx, {
+        companyId,
+        businessFunctionId: fn.id,
+        agentId: leadAgentId,
+        title: PLAN_TASK_TITLE,
+        start: { wake: "assigned" },
+        facts: [...earlier, ...(declared ? stepFacts(step) : []), ...facts, ...(declared && step.skill ? [["Skill", step.skill] as const] : [])],
+        skill: "writing-the-first-plan",
+      });
+    }
+    return deps.tasks.openTriggered(tx, {
+      companyId,
+      businessFunctionId: fn.id,
+      agentId: leadAgentId,
+      title: step.goal,
+      start: { wake: "assigned" },
+      facts: [...earlier, ...stepFacts(step), ["Who does it", WHO_DOES_IT]],
+      skill: step.skill ?? STEP_SKILL_FALLBACK,
+    });
+  }
+
+  /**
+   * Opens each step whose earlier steps are all done and that has no row yet. It writes the row first, so a second
+   * call at the same moment finds it and opens nothing. Returns the first task it opened, or null.
+   */
+  async function openReadyWithin(tx: Executor, companyId: string, businessFunctionId: string): Promise<Task | null> {
+    const fn = await findFunction(tx, companyId, businessFunctionId);
+    if (!fn) return null;
+    const leadAgentId = await leadOfFunction(tx, companyId, businessFunctionId);
+    if (!leadAgentId) {
+      // Nobody gets the step tasks. The warning names the function, so the person can find the team.
+      log.warn("no plan task and no step task: the function has no lead", { companyId, businessFunctionId, leadAgentId: null });
+      return null;
+    }
+    const solution = fn.solutionKey ? findSolution(fn.solutionKey) : null;
+    const path = pathOf(solution);
+    const rows = await rowsOf(tx, companyId, businessFunctionId);
+    const done = new Set(rows.filter((row) => row.status === "done").map((row) => row.stepKey));
+    const has = new Set(rows.map((row) => row.stepKey));
+    let first: Task | null = null;
+    for (const step of path) {
+      if (has.has(step.key) || !step.after.every((key) => done.has(key))) continue;
+      if (step.kind === "plan" && !fn.pipelineId) {
+        log.warn("no plan task: the function has no pipeline", { companyId, businessFunctionId });
+        continue;
+      }
+      const [row] = await tx.insert(functionPathSteps).values({ id: newId(), companyId, businessFunctionId, stepKey: step.key, status: "open" }).onConflictDoNothing().returning({ id: functionPathSteps.id });
+      if (!row) continue;
+      const task = await openStepTaskWithin(tx, companyId, fn, leadAgentId, solution, path, rows, step, false);
+      if (!task) continue;
+      await tx.update(functionPathSteps).set({ taskId: task.id }).where(eq(functionPathSteps.id, row.id));
+      log.info("a getting-started step opened", { companyId, businessFunctionId, stepKey: step.key, taskId: task.id });
+      first ??= task;
+    }
+    return first;
+  }
+
+  /**
+   * A task closed. When it is the task of an open step: done marks the step done and opens the steps after it,
+   * except the discovery and the pilot, which other events close. A cancel opens a new task for the step.
+   */
+  async function stepTaskClosedWithin(tx: Executor, companyId: string, closed: { id: string; status: string; businessFunctionId: string | null }): Promise<void> {
+    if (!closed.businessFunctionId) return;
+    const [row] = await tx
+      .select()
+      .from(functionPathSteps)
+      .where(and(eq(functionPathSteps.companyId, companyId), eq(functionPathSteps.taskId, closed.id), eq(functionPathSteps.status, "open")))
+      .for("update");
+    if (!row) return;
+    const fn = await findFunction(tx, companyId, row.businessFunctionId);
+    if (!fn) return;
+    const solution = fn.solutionKey ? findSolution(fn.solutionKey) : null;
+    const path = pathOf(solution);
+    const step = path.find((candidate) => candidate.key === row.stepKey);
+    if (!step) return;
+    if (closed.status === "done") {
+      if (step.kind === "discovery" || step.kind === "pilot") return;
+      await tx.update(functionPathSteps).set({ status: "done", doneAt: new Date() }).where(eq(functionPathSteps.id, row.id));
+      log.info("a getting-started step is done", { companyId, businessFunctionId: fn.id, stepKey: step.key, taskId: closed.id });
+      await openReadyWithin(tx, companyId, fn.id);
+      return;
+    }
+    if (closed.status !== "cancelled") return;
+    // A function being deleted is paused first. Its steps open nothing.
+    if (fn.status === "paused") return;
+    const leadAgentId = await leadOfFunction(tx, companyId, fn.id);
+    if (!leadAgentId) return;
+    const task = await openStepTaskWithin(tx, companyId, fn, leadAgentId, solution, path, await rowsOf(tx, companyId, fn.id), step, true);
+    if (!task) return;
+    await tx.update(functionPathSteps).set({ taskId: task.id }).where(eq(functionPathSteps.id, row.id));
+    log.info("a getting-started step opened again after its task was cancelled", { companyId, businessFunctionId: fn.id, stepKey: step.key, cancelledTaskId: closed.id, taskId: task.id });
+  }
+
+  /**
+   * The north star was confirmed. The open discovery step is done: its task closes when still open, and the steps
+   * after it open.
+   */
+  async function northStarConfirmedWithin(tx: Executor, companyId: string, businessFunctionId: string, by: Actor): Promise<void> {
+    const fn = await findFunction(tx, companyId, businessFunctionId);
+    if (!fn) return;
+    const discovery = pathOf(fn.solutionKey ? findSolution(fn.solutionKey) : null).filter((step) => step.kind === "discovery").map((step) => step.key);
+    if (discovery.length === 0) return;
+    const [row] = await tx
+      .select()
+      .from(functionPathSteps)
+      .where(and(eq(functionPathSteps.companyId, companyId), eq(functionPathSteps.businessFunctionId, businessFunctionId), inArray(functionPathSteps.stepKey, discovery), eq(functionPathSteps.status, "open")))
+      .orderBy(desc(functionPathSteps.openedAt))
+      .for("update");
+    if (!row) return;
+    await tx.update(functionPathSteps).set({ status: "done", doneAt: new Date() }).where(eq(functionPathSteps.id, row.id));
+    if (row.taskId) await deps.tasks.doneWithin(tx, companyId, row.taskId, DISCOVERY_CONFIRMED, by);
+    log.info("the discovery is done: the north star was confirmed", { companyId, businessFunctionId, stepKey: row.stepKey });
+    await openReadyWithin(tx, companyId, businessFunctionId);
+  }
+
+  return { openReadyWithin, stepTaskClosedWithin, northStarConfirmedWithin };
+}
+
+export type GettingStartedService = ReturnType<typeof createGettingStartedService>;

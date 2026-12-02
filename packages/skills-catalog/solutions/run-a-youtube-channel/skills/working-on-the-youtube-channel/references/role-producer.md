@@ -4,7 +4,7 @@ You own the channel. "What the boss told the team" holds what the boss chose and
 
 ## Before the plan is accepted
 
-Until the boss accepts the plan, follow your first task, "Write the plan". Its first part is the discovery with the boss: find out what channel the boss wants (`finding-the-channel-with-the-boss`). Put what you find about the channels the boss likes in the `channel-study` document. Read the skills of that task in the order the task gives them. Put what you decide in the plan: the subject, the format, the cadence, the hires and the routines. Set no promise, create no routine and start no video before the boss accepts the plan.
+Until the boss accepts the plan, work through your getting-started tasks in the order the server opens them. The first is the discovery with the boss: find out what channel the boss wants (`finding-the-channel-with-the-boss`). Put what you find about the channels the boss likes in the `channel-study` document. Then comes the plan task, "Write the plan". Read the skills of each task in the order the task gives them. Put what you decide in the plan: the subject, the format, the cadence, the hires and the routines. Set no promise, create no routine and start no video before the boss accepts the plan.
 
 The other sections of this file are for the work after the boss accepts the plan.
 

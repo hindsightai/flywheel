@@ -124,7 +124,8 @@ describe("the entries with deliverables and the outcome loop", () => {
       const solution = findSolution(key)!;
       expect(solution.promises, key).toBeNull();
       const charter = solution.roles.find((role) => role.lead)!.charter.replace(/\s+/g, " ");
-      expect(charter, key).toContain('Until the boss accepts the plan, follow your first task, "Write the plan".');
+      // Part 3: the YouTube lead works through its getting-started steps, and the plan task is one of them.
+      expect(charter, key).toContain(key === "run-a-youtube-channel" ? 'Until the boss accepts the plan, work through your getting-started tasks' : 'Until the boss accepts the plan, follow your first task, "Write the plan".');
       expect(charter, key).toContain("Set no promise and create no routine before the boss accepts the plan.");
       expect(charter, key).toMatch(/After the boss accepts the plan, .*set the promise with set_cadence from the (pace|cadence) of the plan\./);
       expect(charter, key).not.toMatch(/You hold the cadence[.:]|\b(one|two|three|four|six|\d+) (post|posts|slots|pieces|issue|issues|source pages|pages|screened|card refreshed|finished ones)\b/i);

@@ -80,7 +80,7 @@ describe("the shipped skills", () => {
    */
   it("teach the Editor that only the final MP4 goes over with deliverable: true", () => {
     const playbook = solutionSkills("run-a-youtube-channel").find((skill) => skill.slug === "working-on-the-youtube-channel")!;
-    expect(String(playbook.frontmatter.version)).toBe("35");
+    expect(String(playbook.frontmatter.version)).toBe("36");
     // Plan 2026-12-01, task 1.1: the method of the Build and Upload stages moved from the role files to the skills of those stages.
     const editor = solutionSkills("run-a-youtube-channel").find((skill) => skill.slug === "designing-and-animating-a-video")!.files.find((file) => file.path === "building-the-video.md")!.body;
     expect(editor).toContain("Hand over the final MP4 with `hand_over`, its path in the shared directory and `deliverable: true`.");
@@ -210,7 +210,7 @@ describe("the shipped skills", () => {
     const part = (heading: string) => body().slice(body().indexOf(heading)).split(/\n##+ /)[0]!;
 
     it("puts the confirmed north star first, then the strategy, then how the team operates", () => {
-      expect(String(skill().frontmatter.version)).toBe("19");
+      expect(String(skill().frontmatter.version)).toBe("20");
       // The first task of the lead no longer starts with the id of the function. The prompt gives it.
       expect(body()).toContain("Give the `businessFunctionId` of your function, and the reason. Your prompt gives it where it says that you lead the function.");
       expect(String(skill().frontmatter.description)).toMatch(/^Open this when /);
@@ -219,6 +219,11 @@ describe("the shipped skills", () => {
       expect(body().indexOf("### The strategy")).toBeLessThan(body().indexOf("### How the team operates"));
       expect(part("### The north star")).toContain("Don't write the north star out again, and don't reword it.");
       for (const tool of ["propose_north_star_change", "propose_hypothesis", "list_hypotheses", "set_goal", "schedule_work", "write_plan"]) expect(body(), tool).toContain(`\`${tool}\``);
+    });
+
+    /** Part 3: an entry with a pilot step starts the work in the pilot, so the plan task only hires. */
+    it("tells the lead to schedule no work when the task says a pilot comes later", () => {
+      expect(part("## After the plan is accepted")).toContain("When your task says that a pilot comes later, do steps 1 to 3 and then mark your task done. Schedule no work and create no work item: the pilot step starts the work.");
     });
 
     it("asks for a strategy the boss can decide from, with each guess marked and how the first work settles it", () => {
@@ -887,7 +892,7 @@ describe("a solution's own skills", () => {
     const playbook = solutionSkills("run-a-youtube-channel").find((skill) => skill.slug === "working-on-the-youtube-channel")!;
     const fileOf = (path: string) => playbook.files.find((file) => file.path === path)!.body;
     // Plan 2026-12-01, task 1.4: the discovery with the boss comes before the plan.
-    expect(fileOf("SKILL.md")).toContain('Until the boss accepts the plan, the Producer follows its first task, "Write the plan", which starts with the discovery with the boss. It opens its file after that.');
+    expect(fileOf("SKILL.md")).toContain("Until the boss accepts the plan, the Producer works through its getting-started tasks, starting with the discovery with the boss. It opens its file after that.");
     expect(fileOf("references/role-producer.md")).toContain("Set no promise, create no routine and start no video before the boss accepts the plan.");
   });
 

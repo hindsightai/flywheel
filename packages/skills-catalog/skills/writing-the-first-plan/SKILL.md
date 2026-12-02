@@ -1,7 +1,7 @@
 ---
 name: writing-the-first-plan
 description: "Open this when you lead a business function, the boss has confirmed the north star, and you work on the \"Write the plan\" task. Read here what the first plan holds, how to write the strategy that opens it, how short to keep it, and what to set up once it is accepted."
-version: 19
+version: 20
 tags: [doctrine, plan]
 requires: [starting-and-ending-a-task]
 ---
@@ -110,6 +110,8 @@ If the boss asks for a change, the note wins. Change the plan and ask again.
 ## After the plan is accepted
 
 Now set up what the plan says.
+
+When your task says that a pilot comes later, do steps 1 to 3 and then mark your task done. Schedule no work and create no work item: the pilot step starts the work.
 
 1. Hire each agent you gave in `hires`, with `hire_agent`. The skill `hiring-an-agent` says how. Give the `roleKey` when a role from your task fits. Hire a role you left for later when what the plan says would bring it in happens.
 2. Make the flow match the plan. Add a step with `add_stage` and take one out with `remove_stage`. Change what a step does, who owns it or which skill it uses with `update_stage`. The server refuses to remove a step while open work is in it, and says what to do first.

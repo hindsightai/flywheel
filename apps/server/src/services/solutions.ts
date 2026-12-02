@@ -58,7 +58,8 @@ import { kpiOf } from "./kpis";
 import type { KpiService } from "./kpis";
 import type { InteractionService } from "./interactions";
 import type { PipelineService, StageToCreate } from "./pipelines";
-import { catchUpRoutines, setupRequestOf, type SetupService } from "./setup";
+import { catchUpRoutines, setupRequestOf } from "./setup";
+import type { GettingStartedService } from "./getting-started";
 import { reach } from "./milestones";
 import type { KeptRoutineHook } from "./kept-routines";
 import type { RoutineService } from "./routines";
@@ -79,8 +80,8 @@ export interface SolutionServiceDeps {
   teams: Pick<TeamService, "createWithin" | "setRosterWithin" | "addMembersWithin">;
   businessFunctions: Pick<BusinessFunctionService, "createWithin">;
   pipelines: Pick<PipelineService, "createPipelineWithin" | "putTransitionsWithin" | "setPipelineFunctionWithin">;
-  /** Part 3: the lead's plan task, written at install when the function asks the person nothing. */
-  setup: Pick<SetupService, "assignPlanWithin">;
+  /** Part 3: the lead's first getting-started steps, opened at install when the function asks the person nothing. */
+  gettingStarted: Pick<GettingStartedService, "openReadyWithin">;
   /** Part 3: the request each setup task carries to the person. */
   interactions: Pick<InteractionService, "raiseSetupWithin">;
   agents: Pick<AgentService, "hireWithin">;
@@ -855,11 +856,11 @@ export function createSolutionService(deps: SolutionServiceDeps) {
     }
 
     // Task 2.5: with nothing that blocks, no answer comes to start the function. So it starts now, and the lead
-    // writes the plan now.
+    // starts on the getting-started steps now.
     if (!owesThePerson) {
       await updateFunction(tx, companyId, businessFunctionId, { status: "running", updatedAt: new Date() });
       await catchUpRoutines(tx, companyId, businessFunctionId);
-      const task = await deps.setup.assignPlanWithin(tx, companyId, businessFunctionId);
+      const task = await deps.gettingStarted.openReadyWithin(tx, companyId, businessFunctionId);
       if (task) taskIds.push(task.id);
     }
 

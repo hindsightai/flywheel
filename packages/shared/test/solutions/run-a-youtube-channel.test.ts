@@ -152,7 +152,7 @@ describe("run a YouTube channel", () => {
     expect(charter).toMatch(/update_routine/);
     // 2026-11-30: the Producer set a promise and read its role file before the plan. The first task comes first.
     const flat = charter.replace(/\s+/g, " ");
-    expect(flat).toContain('Until the boss accepts the plan, follow your first task, "Write the plan".');
+    expect(flat).toContain("Until the boss accepts the plan, work through your getting-started tasks in the order the server opens them.");
     expect(flat).toContain("Set no promise and create no routine before the boss accepts the plan.");
     expect(flat).toContain("After the boss accepts the plan, open references/role-producer.md");
     expect(flat).not.toMatch(/before your first task|Before you call request_plan_approval|Start a new channel with/);
@@ -209,10 +209,11 @@ describe("run a YouTube channel", () => {
     expect(producer).toContain("references/role-producer.md");
     expect(producer).toContain("channel-study");
     expect(producer).not.toMatch(/style.rules/i);
-    // Plan 2026-12-01, task 1.4: the discovery with the boss is the first part of the first task, before the plan.
+    // Plan 2026-12-01, task 3.4: the discovery with the boss is the first getting-started step, before the plan task.
     const flat = producer.replace(/\s+/g, " ");
-    expect(flat.indexOf("Its first part is the discovery with the boss")).toBeGreaterThan(flat.indexOf('"Write the plan"'));
-    expect(flat.indexOf("Its first part is the discovery with the boss")).toBeLessThan(flat.indexOf("Propose the cadence in the plan"));
+    expect(flat.indexOf("The first is the discovery with the boss")).toBeGreaterThan(-1);
+    expect(flat.indexOf("The first is the discovery with the boss")).toBeLessThan(flat.indexOf('the plan task, "Write the plan"'));
+    expect(flat.indexOf("The first is the discovery with the boss")).toBeLessThan(flat.indexOf("Propose the cadence in the plan"));
     expect(producer).toMatch(/suggest_connection and the kind voice/);
   });
 

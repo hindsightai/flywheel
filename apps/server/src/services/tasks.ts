@@ -122,9 +122,13 @@ export interface TaskStageMoveSeam {
   askForNextTaskOfTaskWithin: StageMoves["askForNextTaskOfTaskWithin"];
 }
 
-/** The one thing the task service asks of the setup service: start the function if nothing is owed. */
+/**
+ * What the task service asks of the setup service: start the function if nothing is owed, and (Part 3) move the
+ * getting-started step whose task closed.
+ */
 export interface TaskSetupSeam {
   startFunctionIfNothingOwed(tx: Executor, companyId: string, businessFunctionId: string | null): Promise<boolean>;
+  stepTaskClosedWithin?(tx: Executor, companyId: string, closed: repo.TaskRow): Promise<void>;
 }
 
 /** The one thing the task service asks of the rule hold service: may this deliverable task go out now. */
@@ -353,6 +357,8 @@ export function createTaskService(deps: TaskServiceDeps) {
       await unblockStatus(tx, companyId, blocked.id, actor);
     }
     if (closed.status === "done") await afterWorkProductTaskDone(tx, companyId, closed, actor);
+    // Part 3: the task of a getting-started step. Done moves the step on, and a cancel opens the step again.
+    if (deps.setup?.stepTaskClosedWithin) await deps.setup.stepTaskClosedWithin(tx, companyId, closed);
   }
 
   /**

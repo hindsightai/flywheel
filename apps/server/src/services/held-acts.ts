@@ -54,6 +54,7 @@ import { startSectionsOf, type PreparedPick, type SolutionService } from "./solu
 import type { InteractionService } from "./interactions";
 import { decideHypothesisWithin, dayOf, findHypothesis, requireDecisionFits, requireEvidenceRoom, sameDecision, type HypothesisChange } from "./hypotheses";
 import type { PlanHook } from "./outcome-loop";
+import type { GettingStartedService } from "./getting-started";
 import { valueWords } from "./number-words";
 import { applyGoalWithin, declineGoalWithin, endGoalWithin, findGoal, goalWarningsOf, hasCompoundLine, mergeFields, requireActive, requireEndAfterStart, requireOpenHypothesis, requireRoomForGoal, sameFields, startValueOf, toGoal, type GoalEnd, type GoalFields, type GoalRow } from "./goals";
 import type { TeamBanks } from "./team-banks";
@@ -475,6 +476,8 @@ interface HeldActServiceDeps {
   plan?: PlanHook | undefined;
   /** Built after this service, so it is late-bound in `app.ts`. */
   solutions: { current: Pick<SolutionService, "get" | "prepareInstall" | "installWithin" | "teamOfInstall"> | null };
+  /** Part 3: a confirmed north star ends the function's discovery step. */
+  gettingStarted?: Pick<GettingStartedService, "northStarConfirmedWithin"> | undefined;
 }
 
 /**
@@ -802,6 +805,8 @@ export function createHeldActService(deps: HeldActServiceDeps) {
         const rule = await actHold(tx, companyId, fn.id, "change_north_star", placeOf(open));
         if (!rule) {
           await setNorthStarWithin(tx, companyId, fn.id, change, { kind: "agent", id: agentId });
+          // No rule asks the boss, so the north star stands as confirmed.
+          await deps.gettingStarted?.northStarConfirmedWithin(tx, companyId, fn.id, { kind: "agent", id: agentId });
           return { kind: "done" as const };
         }
         // The boss answered the asks of a request that was sent back, so the next ask starts the list again.
@@ -1131,6 +1136,7 @@ export function createHeldActService(deps: HeldActServiceDeps) {
         case "change_north_star": {
           const set = await setNorthStarWithin(tx, companyId, effect.businessFunctionId, effect.change, by);
           if (!set) throw new Error("That business function no longer exists, so the north star did not change.");
+          await deps.gettingStarted?.northStarConfirmedWithin(tx, companyId, effect.businessFunctionId, by);
           return null;
         }
         case "decide_hypothesis": {

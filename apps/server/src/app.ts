@@ -200,6 +200,7 @@ import { createNorthStarService } from "./services/north-stars";
 import { createHypothesisService } from "./services/hypotheses";
 import { createGoalService } from "./services/goals";
 import { createSetupService } from "./services/setup";
+import { createGettingStartedService } from "./services/getting-started";
 import { createFunctionRemovalService } from "./services/function-removal";
 import { createOverviewService } from "./services/overview";
 import { createProjectService } from "./services/projects";
@@ -487,10 +488,13 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   const recordAnswerWithin = createAnswerRecorder({ log: deps.log, documents });
   const interactions = createInteractionService({ db: deps.db, log: deps.log, plan, wakes, tasks, governance, setup: setupSeam, effects: requestEffectsRef, toolCalls: heldCallsRef, notes: noteRouterRef, recordAnswerWithin });
   // Part 3: the requests an install makes of the person, and the start of a function when the last is answered.
-  const setup = createSetupService({ log: deps.log, tasks, recordAnswerWithin, interactions });
+  // Part 3: the getting-started steps of a function. A step's task that closes moves its step through the task seam.
+  const gettingStarted = createGettingStartedService({ log: deps.log, tasks });
+  const setup = createSetupService({ log: deps.log, tasks, recordAnswerWithin, interactions, gettingStarted });
   setupSeam.lockDeclineWithin = setup.lockDeclineWithin;
   setupSeam.answeredWithin = setup.answeredWithin;
   taskSetupRef.startFunctionIfNothingOwed = setup.startFunctionIfNothingOwed;
+  taskSetupRef.stepTaskClosedWithin = gettingStarted.stepTaskClosedWithin;
   // A budget is the only thing that pauses a project or a company, so those two writes live here rather than in the
   // project and company services, where an operator patch could reach them.
   const budgets = createBudgetService({
@@ -751,8 +755,8 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   // Part C5: the acts a lead asks for. Each waits for a person while a rule of its act holds it.
   // Part C5b: the solution service is built below, so a creation reads it through this reference.
   const heldSolutionsRef: { current: SolutionService | null } = { current: null };
-  const heldActs = createHeldActService({ db: deps.db, log: deps.log, plan, tasks, workProducts, moves: stageMoves, requests: interactions, agents, teams: companyTeams, businessFunctions, rules, teamBanks, solutions: heldSolutionsRef });
-  const northStars = createNorthStarService({ db: deps.db, log: deps.log });
+  const heldActs = createHeldActService({ db: deps.db, log: deps.log, plan, tasks, workProducts, moves: stageMoves, requests: interactions, agents, teams: companyTeams, businessFunctions, rules, teamBanks, solutions: heldSolutionsRef, gettingStarted });
+  const northStars = createNorthStarService({ db: deps.db, log: deps.log, gettingStarted });
   const hypothesesService = createHypothesisService({ db: deps.db, log: deps.log });
   const goalsService = createGoalService({ db: deps.db });
   const schedule = createScheduleService({ db: deps.db, log: deps.log, tasks, blockers });
@@ -771,7 +775,7 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
     teams: companyTeams,
     businessFunctions,
     pipelines,
-    setup,
+    gettingStarted,
     interactions,
     agents,
     tasks,
