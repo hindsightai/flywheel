@@ -29,7 +29,7 @@ After the boss accepts the plan, hire the team and write the registry entry in `
 
 ### The samples for `voice-and-look`
 
-The boss picks a voice, a look and a music mood from samples, so the samples come before the question. Give the Editor a task that asks for them: a few short voice clips that read the same line in different voices, a few stills that show the same subject in different looks, and a few short music clips in different moods. Build the candidates from the channel study and the discovery. The samples are plain files, not videos: a work product of a video is refused before the pilot. The Editor hands each one over with `hand_over` and lists the ids in its done comment. Put each id on its choice in the checkpoint question, as `finding-the-channel-with-the-boss` says.
+The boss picks a voice and a look from samples, so the samples come before the question. Give the Editor a task that asks for them: a few short voice clips that read the same line in different voices, and a few stills that show the same subject in different looks. The music is chosen for each video by the Editor, so it has no sample and no question. Build the candidates from the channel study and the discovery. The samples are plain files, not videos: a work product of a video is refused before the pilot. The Editor hands each one over with `hand_over` and lists the ids in its done comment. Put each id on its choice in the checkpoint question, as `finding-the-channel-with-the-boss` says.
 
 ### The topics for `first-topics`
 

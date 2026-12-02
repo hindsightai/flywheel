@@ -711,7 +711,7 @@ describe("the getting-started steps of a function", () => {
 
       await finish((await stepRows(made)).plan!.taskId!);
       expect(await openSteps(made)).toEqual(["voice-and-look"]);
-      expect(factOf((await taskOf((await stepRows(made))["voice-and-look"]!.taskId!)).description ?? "", "Checkpoint")).toBe("show audio, image, ask Which voice, which look and which music do you like most, and which least?");
+      expect(factOf((await taskOf((await stepRows(made))["voice-and-look"]!.taskId!)).description ?? "", "Checkpoint")).toBe("show audio, image, ask Which voice and which look do you like?");
 
       await pass(made, "voice-and-look");
       expect(await openSteps(made)).toEqual(["how-each-stage-is-done"]);

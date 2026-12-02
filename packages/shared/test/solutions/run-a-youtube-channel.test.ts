@@ -255,8 +255,9 @@ describe("run a YouTube channel", () => {
     // The Producer holds each skill a step gives.
     const held = new Set(RUN_A_YOUTUBE_CHANNEL.skills.filter((skill) => skill.roles.includes("producer")).map((skill) => skill.slug));
     for (const step of path) if (step.skill) expect(held.has(step.skill), step.key).toBe(true);
-    // The sound and the music mood have no other step, so the voice and the look carry them.
-    expect(path[2]!.goal).toMatch(/music/);
+    // The Editor chooses the music of each video, so the boss is asked about the voice and the look only.
+    expect(path[2]!.goal).not.toMatch(/music/);
+    expect(path[2]!.checkpoint!.asks).not.toMatch(/least|music/);
     expect(path[2]!.goal).toContain("samples the Editor makes");
     expect(path[3]!.goal).toContain('"How this channel does it"');
     expect(path[4]!.goal).toContain("Ask the Researcher for a ranked-topics document");

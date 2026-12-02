@@ -1,7 +1,7 @@
 ---
 name: finding-the-channel-with-the-boss
 description: "Open this when you lead the YouTube team and your task is the discovery with the boss, or a getting-started step that ends with the boss picking or approving something. Read here how to study the channels the boss likes before you ask, how to ask one or two questions at a time with a real example on every choice, when the discovery is done, and how to ask at a checkpoint."
-version: 4
+version: 5
 tags: [solution, youtube]
 requires: []
 ---
@@ -46,8 +46,9 @@ When an answer seems to go against an earlier one, do not settle it for the boss
 The boss answers faster when the examples are in front of them. So every question shows real things.
 
 - Pick a few real videos, clips or stills that differ in the one way you are asking about. Keep them alike in the other ways, so the boss judges that one thing.
-- Ask which one the boss likes most, and which one least. The least tells you what to keep out of the channel.
-- Then ask why, with choices. Build the reasons from what you see in the examples.
+- Ask which one the boss likes. That pick settles the choice. Do not follow it with which one the boss likes least, or with why.
+- Ask a question only when the answer changes what the team does, and you cannot decide it yourself from what you found. Before you ask, say to yourself which decision the answer settles. When no decision turns on it, do not ask.
+- How a video is made is the team's work. Ask the boss about taste and the business, never about a choice the team makes for each video.
 - Ask one or two questions at a time. Never send a list of questions.
 
 ## Every question has choices, and each choice carries its sample

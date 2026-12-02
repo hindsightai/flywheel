@@ -418,10 +418,10 @@ const definition: SolutionInput = {
     },
     {
       key: "voice-and-look",
-      goal: "Find the narrator voice, the look, and the sound and music mood the boss likes, from samples the Editor makes.",
-      enough: "The boss played the voice and music samples, saw the look samples, and said which voice, which look and which music they like most and least. The picks and the reasons are in the channel study.",
+      goal: "Find the narrator voice and the look the boss likes, from samples the Editor makes.",
+      enough: "The boss played the voice samples, saw the look samples, and picked a voice and a look. The picks are in the channel study.",
       skill: "finding-the-channel-with-the-boss",
-      checkpoint: { shows: ["audio", "image"], asks: "Which voice, which look and which music do you like most, and which least?" },
+      checkpoint: { shows: ["audio", "image"], asks: "Which voice and which look do you like?" },
       after: ["plan"],
     },
     {

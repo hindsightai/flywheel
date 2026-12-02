@@ -18,13 +18,12 @@ Then build `$VIDEO_ENGINE/examples/hello` once as a check of the machine. Copy i
 
 ## Samples for the boss
 
-Before the first video, the Producer may give you a task that asks for samples: voice clips, look stills and music clips for the boss to choose from. These are plain files, not a video. Create no work product for them: the server refuses a video before the pilot. Make each sample in `videos/_samples/` of the folder of this function.
+Before the first video, the Producer may give you a task that asks for samples: voice clips and look stills for the boss to choose from. These are plain files, not a video. Create no work product for them: the server refuses a video before the pilot. Make each sample in `videos/_samples/` of the folder of this function.
 
 - A voice clip: read the line the task gives in each voice it names with `hos-say`. `hos-say --list-voices` lists the voices, and `hos-say --help` says how to write a line to a WAV file.
 - A look still: draw the subject the task gives in each look with `imagegen`, as its README says, at the aspect ratio the channel publishes at.
-- A music clip: copy `$VIDEO_ENGINE/examples/hello` with `cp -RL` into `videos/`, give it a `SCORE` in the mood the task names (start from one in `$VIDEO_ENGINE/examples/scores/`; `$VIDEO_ENGINE/README.md`, Written scores), and build it with `--no-voice`. That build plays the music alone. The clip is `build/music.wav`. Delete the copy after you hand it over.
 
-Keep each sample short. Hand each one over with `hand_over`, and list in your done comment each id with what it shows. You cannot listen or look, so name each sample by what you set: the voice, the look or the mood.
+Keep each sample short. Hand each one over with `hand_over`, and list in your done comment each id with what it shows. You cannot listen or look, so name each sample by what you set: the voice or the look.
 
 ## The stages you work in
 
