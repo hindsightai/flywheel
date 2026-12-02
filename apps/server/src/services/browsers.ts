@@ -15,6 +15,7 @@ import { BrowserUseError, cdpUrlOf, costCap, createBrowserUseClient, sanitizePro
 import { createDesktopStreams, sendDesktopInput, type DesktopRelay } from "./browser-desktop";
 import { createRelayLauncher, ProfileInUseError, type BrowserEndpoint, type BrowserLauncher, type RelayFetch } from "./browser-launcher";
 import { recordRuntimeFault } from "../repos/runs";
+import { browserScopeOfTask, loginInScope } from "../repos/browser-scope";
 import { assertPublicHttpUrl } from "./browser-local";
 import type { BrowserIdentityInput, LocalBrowserHost, LocalBrowserSession, OpenOptions, PageSnapshot, ScreencastFrame, StorageState } from "./browser-local";
 import { messageOf, type BrowserPlacement, type EnvironmentService } from "./environments";
@@ -217,8 +218,11 @@ const identityKeys = (id: string) => {
   const hex = id.replace(/-/g, "").toUpperCase();
   return { state: `BROWSER_IDENTITY_${hex}_STATE`, proxy: `BROWSER_IDENTITY_${hex}_PROXY` };
 };
-/** The vault key a connection's cookie jar is under: every cookie its browsers held, on every site. */
-const cookieJarKey = (connectionId: string) => `BROWSER_CONNECTION_${connectionId.replace(/-/g, "").toUpperCase()}_COOKIES`;
+/**
+ * The vault key a connection's cookie jar is under: every cookie its browsers held, on every site. A function with
+ * its own saved logins (`browser-scope`) has a jar of its own on the connection, which starts empty.
+ */
+const cookieJarKey = (connectionId: string, scope: string | null = null) => `BROWSER_CONNECTION_${connectionId.replace(/-/g, "").toUpperCase()}${scope ? `_FUNCTION_${scope.replace(/-/g, "").toUpperCase()}` : ""}_COOKIES`;
 /** The vault key the company's egress proxy is under (D6); the settings JSON says only whether it is set. */
 export const EGRESS_PROXY_KEY = "BROWSER_EGRESS_PROXY";
 /** The meter's unit (D7): a self-hosted browser is booked by the whole minute, the last partial one rounded up at close. */
@@ -310,9 +314,9 @@ export function createBrowserService(deps: BrowserServiceDeps) {
    * Part E, Task E5: a row is marked "no longer running", so its Chromium is checked too. A process that still runs on
    * the session's folders is a left-over, and the launcher kills it. Only a Chromium on this instance's own folders.
    */
-  async function reapFor(s: Pick<SessionRow, "id" | "connectionId" | "provider">): Promise<void> {
+  async function reapFor(s: Pick<SessionRow, "id" | "connectionId" | "provider" | "businessFunctionId">): Promise<void> {
     if (s.provider !== "self_hosted") return;
-    const killed = await deps.local?.launcher?.reapLeftovers?.({ profileIds: [`connection-${s.connectionId}`], sessionIds: [s.id] }).catch(() => 0);
+    const killed = await deps.local?.launcher?.reapLeftovers?.({ profileIds: [profileIdFor(s.connectionId, null, s.businessFunctionId)], sessionIds: [s.id] }).catch(() => 0);
     if (killed) log.warn("a browser marked no longer running still ran; the server killed it", { sessionId: s.id, killed });
   }
   /** Part E, Task E5: the run learns of a browser fault the server handles, so it cannot ask the person about it. */
@@ -670,18 +674,19 @@ export function createBrowserService(deps: BrowserServiceDeps) {
   /**
    * The kept profile a browser runs in. A login with a proxy of its own has a profile of its own: a proxy is set for
    * the whole Chromium, and a site that sees its login leave by another address can sign it out. Every other browser
-   * of the connection shares the connection's profile.
+   * of the connection shares the connection's profile, except a browser of a function with its own saved logins
+   * (`browser-scope`), which runs in that function's profile.
    */
-  const profileIdFor = (connectionId: string, identity: Pick<IdentityRow, "id" | "hasProxy"> | null): string => (identity?.hasProxy ? `identity-${identity.id}` : `connection-${connectionId}`);
+  const profileIdFor = (connectionId: string, identity: Pick<IdentityRow, "id" | "hasProxy"> | null, scope: string | null): string => (identity?.hasProxy ? `identity-${identity.id}` : scope ? `function-${scope}` : `connection-${connectionId}`);
   /** True when a live browser of the connection runs in this profile but not in this process. Its Chromium holds the profile. */
   async function heldElsewhere(local: LocalBrowserHost, connectionId: string, profileId: string): Promise<boolean> {
     if (local.runs(profileId)) return false;
     const live = await db
-      .select({ identityId: browserSessions.identityId, hasProxy: browserIdentities.hasProxy })
+      .select({ identityId: browserSessions.identityId, hasProxy: browserIdentities.hasProxy, scope: browserSessions.businessFunctionId })
       .from(browserSessions)
       .leftJoin(browserIdentities, eq(browserIdentities.id, browserSessions.identityId))
       .where(and(eq(browserSessions.connectionId, connectionId), eq(browserSessions.provider, "self_hosted"), inArray(browserSessions.status, LIVE)));
-    return live.some((row) => profileIdFor(connectionId, row.identityId ? { id: row.identityId, hasProxy: row.hasProxy ?? false } : null) === profileId);
+    return live.some((row) => profileIdFor(connectionId, row.identityId ? { id: row.identityId, hasProxy: row.hasProxy ?? false } : null, row.scope) === profileId);
   }
   async function writeBack(s: SessionRow, handle: LocalBrowserSession, identity: IdentityRow): Promise<void> {
     try {
@@ -709,10 +714,10 @@ export function createBrowserService(deps: BrowserServiceDeps) {
   const jarBaselines = new Map<string, Map<string, string>>();
   /** One save at a time per connection in this process, so two browsers that save together keep each other's cookies. */
   const jarSaves = new Map<string, Promise<void>>();
-  async function readJar(companyId: string, connectionId: string): Promise<Cookie[]> {
-    const raw = await deps.secrets.readValue(companyId, cookieJarKey(connectionId)).catch(() => null);
+  async function readJar(companyId: string, connectionId: string, scope: string | null): Promise<Cookie[]> {
+    const raw = await deps.secrets.readValue(companyId, cookieJarKey(connectionId, scope)).catch(() => null);
     const now = Date.now();
-    if (!raw) return (await seedJar(companyId, connectionId)).filter((c) => !expired(c, now));
+    if (!raw) return (await seedJar(companyId, connectionId, scope)).filter((c) => !expired(c, now));
     try {
       return (JSON.parse(raw) as Cookie[]).filter((c) => !expired(c, now));
     } catch {
@@ -720,9 +725,15 @@ export function createBrowserService(deps: BrowserServiceDeps) {
       return [];
     }
   }
-  /** A jar never saved starts with the cookies of every saved login, so the logins made before the jar count too. */
-  async function seedJar(companyId: string, connectionId: string): Promise<Cookie[]> {
-    const rows = await db.select().from(browserIdentities).where(and(eq(browserIdentities.companyId, companyId), eq(browserIdentities.connectionId, connectionId), eq(browserIdentities.hasState, true)));
+  /**
+   * A jar never saved starts with the cookies of every saved login of its scope, so the logins made before the jar
+   * count too. A function's own jar takes only its own logins, so it starts empty until the function signs one in.
+   */
+  async function seedJar(companyId: string, connectionId: string, scope: string | null): Promise<Cookie[]> {
+    const rows = await db
+      .select()
+      .from(browserIdentities)
+      .where(and(eq(browserIdentities.companyId, companyId), eq(browserIdentities.connectionId, connectionId), eq(browserIdentities.hasState, true), scope ? eq(browserIdentities.businessFunctionId, scope) : isNull(browserIdentities.businessFunctionId)));
     const jar = new Map<string, Cookie>();
     for (const row of rows.sort((a, b) => (a.lastSavedAt?.getTime() ?? 0) - (b.lastSavedAt?.getTime() ?? 0))) {
       const state = await deps.secrets.readValue(companyId, identityKeys(row.id).state).catch(() => null);
@@ -736,7 +747,8 @@ export function createBrowserService(deps: BrowserServiceDeps) {
     return [...jar.values()];
   }
   function saveJar(s: SessionRow, handle: LocalBrowserSession): Promise<void> {
-    const save = (jarSaves.get(s.connectionId) ?? Promise.resolve())
+    const jarKey = cookieJarKey(s.connectionId, s.businessFunctionId);
+    const save = (jarSaves.get(jarKey) ?? Promise.resolve())
       .then(async () => {
         const held = await handle.cookies();
         const now = fingerprintOf(held);
@@ -745,14 +757,14 @@ export function createBrowserService(deps: BrowserServiceDeps) {
         const changed = held.filter((c) => before?.get(cookieId(c)) !== now.get(cookieId(c)));
         const removed = before ? [...before.keys()].filter((id) => !now.has(id)) : [];
         if (changed.length === 0 && removed.length === 0) return;
-        const jar = new Map((await readJar(s.companyId, s.connectionId)).map((c) => [cookieId(c), c]));
+        const jar = new Map((await readJar(s.companyId, s.connectionId, s.businessFunctionId)).map((c) => [cookieId(c), c]));
         for (const c of changed) jar.set(cookieId(c), c);
         for (const id of removed) jar.delete(id);
-        await deps.secrets.put(s.companyId, cookieJarKey(s.connectionId), JSON.stringify([...jar.values()]));
+        await deps.secrets.put(s.companyId, jarKey, JSON.stringify([...jar.values()]));
         jarBaselines.set(s.id, now);
       })
       .catch((err: unknown) => log.warn("a browser's cookies could not be saved to the jar; the next save tries again", { sessionId: s.id, message: messageOf(err) }));
-    jarSaves.set(s.connectionId, save);
+    jarSaves.set(jarKey, save);
     return save;
   }
   async function defaultDevice(handle: LocalBrowserSession): Promise<BrowserDevice> {
@@ -768,7 +780,8 @@ export function createBrowserService(deps: BrowserServiceDeps) {
     if (!origin) return;
     const rows = await db.select().from(browserIdentities).where(and(eq(browserIdentities.companyId, s.companyId), eq(browserIdentities.connectionId, s.connectionId), ne(browserIdentities.status, "signed_in")));
     const now = new Date();
-    for (const row of rows.filter((r) => r.origins.some((o) => originOrNull(o) === origin))) {
+    // Only the logins of the browser's own scope: a browser of one function never signs another function's login in.
+    for (const row of rows.filter((r) => loginInScope(r, s.businessFunctionId) && r.origins.some((o) => originOrNull(o) === origin))) {
       await writeBack(s, handle, row);
       await db.update(browserIdentities).set({ status: "signed_in", statusDetail: "A browser of this connection showed the site signed in", lastCheckedAt: now, updatedAt: now }).where(eq(browserIdentities.id, row.id));
       log.info("a saved login holds again: a browser showed its site signed in", { companyId: s.companyId, identityId: row.id, origin });
@@ -790,7 +803,7 @@ export function createBrowserService(deps: BrowserServiceDeps) {
     throw err;
   }
 
-  async function openLocal(connection: ToolConnectionRow, input: { taskId: string; agentId: string | null; identity: IdentityRow | null; url?: string | undefined; runId?: string | null | undefined }): Promise<{ session: SessionRow; handle: LocalBrowserSession; page: PageSnapshot }> {
+  async function openLocal(connection: ToolConnectionRow, input: { taskId: string; agentId: string | null; identity: IdentityRow | null; scope: string | null; url?: string | undefined; runId?: string | null | undefined }): Promise<{ session: SessionRow; handle: LocalBrowserSession; page: PageSnapshot }> {
     /*
      * Part E, Task E5: on 2026-11-19 and 2026-11-21 an agent at the limit asked the person to close a browser or raise
      * the limit. Now the server closes a browser nobody uses and starts this one. With none to close, it waits for one
@@ -813,7 +826,7 @@ export function createBrowserService(deps: BrowserServiceDeps) {
     }
   }
 
-  async function openLocalOnce(connection: ToolConnectionRow, input: { taskId: string; agentId: string | null; identity: IdentityRow | null; url?: string | undefined; runId?: string | null | undefined }): Promise<{ session: SessionRow; handle: LocalBrowserSession; page: PageSnapshot }> {
+  async function openLocalOnce(connection: ToolConnectionRow, input: { taskId: string; agentId: string | null; identity: IdentityRow | null; scope: string | null; url?: string | undefined; runId?: string | null | undefined }): Promise<{ session: SessionRow; handle: LocalBrowserSession; page: PageSnapshot }> {
     const local = requireLocal();
     const id = newId();
     const now = new Date();
@@ -841,7 +854,7 @@ export function createBrowserService(deps: BrowserServiceDeps) {
        * or when the sweep finds the process gone.
        */
       const idleDeadline = input.agentId ? new Date(now.getTime() + BROWSER_IDLE_MS) : null;
-      const [row] = await tx.insert(browserSessions).values({ id, companyId: connection.companyId, taskId: input.taskId, agentId: input.agentId, connectionId: connection.id, identityId: input.identity?.id ?? null, provider: "self_hosted", providerSessionId: null, status: "starting", idleDeadline, nextPollAt: new Date(now.getTime() + STARTING_GRACE_MS) }).returning();
+      const [row] = await tx.insert(browserSessions).values({ id, companyId: connection.companyId, taskId: input.taskId, agentId: input.agentId, connectionId: connection.id, identityId: input.identity?.id ?? null, businessFunctionId: input.scope, provider: "self_hosted", providerSessionId: null, status: "starting", idleDeadline, nextPollAt: new Date(now.getTime() + STARTING_GRACE_MS) }).returning();
       return row ? { row, egress } : null;
     });
     if (!starting) throw new ConflictError("The browser session could not be recorded");
@@ -876,9 +889,9 @@ export function createBrowserService(deps: BrowserServiceDeps) {
        * browser gets a copy. A left-over Chromium on the profile is shut down cleanly and the start tries again. A
        * Chromium another live process runs keeps the profile, and the start fails.
        */
-      const profileId = profileIdFor(connection.id, input.identity);
+      const profileId = profileIdFor(connection.id, input.identity, input.scope);
       const warmProfile = (await local.profiles()).includes(profileId);
-      handle = await local.open(id, { ...DEFAULT_VIEWPORT, launcher: placement.launcher, identity, proxyUrl, cookies: await readJar(connection.companyId, connection.id), profileId, warmProfile });
+      handle = await local.open(id, { ...DEFAULT_VIEWPORT, launcher: placement.launcher, identity, proxyUrl, cookies: await readJar(connection.companyId, connection.id, input.scope), profileId, warmProfile });
       jarBaselines.set(id, fingerprintOf(await handle.cookies().catch(() => [])));
     } catch (err) {
       // A launch that threw has already settled its own row (`failed`, or `pending_cleanup` with the id it got);
@@ -1008,6 +1021,8 @@ export function createBrowserService(deps: BrowserServiceDeps) {
     if (!task) throw new NotFoundError("Task not found", { taskId: caller.taskId });
     const settings = await settingsFor(connection.companyId, connection.id);
     if (args.profileId && !settings.allowedProfileIds.includes(args.profileId)) throw new ForbiddenError("That browser profile is not one this connection allows", { code: "browser_profile_not_allowed" });
+    const scope = await browserScopeOfTask(db, connection.companyId, caller.taskId);
+    if (args.profileId && scope) throw new ForbiddenError("That browser profile belongs to the functions that share the connection's profiles", { code: "browser_profile_not_allowed" });
     // A retry with the same requestId answers the run it already started rather than paying for another.
     if (args.requestId) {
       const [already] = await db
@@ -1028,7 +1043,7 @@ export function createBrowserService(deps: BrowserServiceDeps) {
       const [updated] = await db.update(browserSessions).set(touch({ status: "running", idleDeadline: null, stopRequested: null, nextPollAt: now })).where(eq(browserSessions.id, existing.id)).returning();
       session = updated ?? existing;
     } else {
-      const [inserted] = await db.insert(browserSessions).values({ id: newId(), companyId: connection.companyId, taskId: caller.taskId, agentId: caller.agentId, connectionId: connection.id, provider: "browser_use_cloud", providerSessionId: created.sessionId, status: "running", nextPollAt: now }).returning();
+      const [inserted] = await db.insert(browserSessions).values({ id: newId(), companyId: connection.companyId, taskId: caller.taskId, agentId: caller.agentId, connectionId: connection.id, businessFunctionId: scope, provider: "browser_use_cloud", providerSessionId: created.sessionId, status: "running", nextPollAt: now }).returning();
       if (!inserted) throw new ConflictError("The browser session could not be recorded");
       session = inserted;
       keys.set(session.id, apiKey);
@@ -1405,8 +1420,9 @@ export function createBrowserService(deps: BrowserServiceDeps) {
         }
         case "browser_profiles": {
           const settings = await settingsFor(connection.companyId, connection.id);
+          const scope = await browserScopeOfTask(db, connection.companyId, caller.taskId ?? null);
           const rows = await db.select().from(browserIdentities).where(and(eq(browserIdentities.companyId, connection.companyId), eq(browserIdentities.connectionId, connection.id)));
-          return { profiles: rows.filter((r) => settings.allowedProfileIds.includes(r.id)).map((r) => ({ id: r.id, name: r.name, origins: r.origins, status: r.status })) };
+          return { profiles: rows.filter((r) => settings.allowedProfileIds.includes(r.id) && loginInScope(r, scope)).map((r) => ({ id: r.id, name: r.name, origins: r.origins, status: r.status })) };
         }
         case "browser_start": {
           const args = LocalStartArgs.parse(raw);
@@ -1414,17 +1430,20 @@ export function createBrowserService(deps: BrowserServiceDeps) {
           const [task] = await db.select({ id: tasks.id }).from(tasks).where(and(eq(tasks.companyId, connection.companyId), eq(tasks.id, caller.taskId))).limit(1);
           if (!task) throw new NotFoundError("Task not found", { taskId: caller.taskId });
           const identityId = args.identityId ?? args.profileId;
+          // The browser runs in the profile of the run's function: its own, for a later install of an entry.
+          const scope = await browserScopeOfTask(db, connection.companyId, caller.taskId);
           let identity: IdentityRow | null = null;
           if (identityId) {
             const settings = await settingsFor(connection.companyId, connection.id);
             if (!settings.allowedProfileIds.includes(identityId)) throw new ForbiddenError("That saved login is not one this connection allows", { code: "browser_profile_not_allowed" });
             identity = await requireIdentity(connection.companyId, connection.id, identityId);
+            if (!loginInScope(identity, scope)) throw new ForbiddenError("That saved login belongs to another business function", { code: "browser_profile_not_allowed" });
           }
           // A login that says it needs a sign-in still opens. Its status comes from the last check, and the person
           // may have signed in since in a browser of this connection. The page decides.
           const lapsed = identity !== null && identity.status !== "signed_in";
           const url = args.url ?? (lapsed ? identity!.checkUrl : undefined);
-          const { session, handle, page } = await openLocal(connection, { taskId: caller.taskId, agentId: caller.agentId, identity, url, runId: caller.runId });
+          const { session, handle, page } = await openLocal(connection, { taskId: caller.taskId, agentId: caller.agentId, identity, scope, url, runId: caller.runId });
           if (!lapsed || !page.url || page.url === "about:blank") return pageOf(session, page);
           if (judge(page.url, page.tree).status === "signed_in") {
             await noteSignedInSeen(session, handle, page.url);
@@ -1609,6 +1628,8 @@ export function createBrowserService(deps: BrowserServiceDeps) {
         case "browser_profiles": {
           const settings = await settingsFor(connection.companyId, connection.id);
           if (settings.allowedProfileIds.length === 0) return { profiles: [] };
+          // A hosted profile is the connection's. A function with its own saved logins has none of them.
+          if (await browserScopeOfTask(db, connection.companyId, caller.taskId ?? null)) return { profiles: [] };
           const all = await clientFor(apiKey).profiles();
           return { profiles: all.filter((p) => settings.allowedProfileIds.includes(p.id)) };
         }
@@ -1700,9 +1721,11 @@ export function createBrowserService(deps: BrowserServiceDeps) {
        * blank page, and the person saw a white box and no site to sign in to.
        */
       const url = input.url ?? identity?.checkUrl ?? undefined;
+      // The profile of the saved login, else of the function of the task the person is on.
+      const scope = identity ? identity.businessFunctionId : await browserScopeOfTask(db, companyId, here?.id ?? null);
       // One window: the browser already open goes where they asked, rather than a second one being refused. It
       // moves to the task the person is on.
-      const already = await openBrowserOfPerson(companyId, connection.id, identity);
+      const already = await openBrowserOfPerson(companyId, connection.id, identity, scope);
       if (already) {
         if (here && already.taskId !== here.id) await db.update(browserSessions).set({ taskId: here.id, updatedAt: new Date() }).where(eq(browserSessions.id, already.id));
         const handle = await reach(already);
@@ -1713,7 +1736,7 @@ export function createBrowserService(deps: BrowserServiceDeps) {
         return { taskId, taskIdentifier: where?.identifier ?? "", browserId: open?.id ?? already.id };
       }
       const task = here ?? (await signInTask(companyId, user));
-      const opened = await openLocal(connection, { taskId: task.id, agentId: null, identity, ...(url ? { url } : {}) });
+      const opened = await openLocal(connection, { taskId: task.id, agentId: null, identity, scope, ...(url ? { url } : {}) });
       const instance = await instanceOf(opened.session.id);
       return { taskId: task.id, taskIdentifier: task.identifier, browserId: instance?.id ?? opened.session.id };
     },
@@ -1861,7 +1884,8 @@ export function createBrowserService(deps: BrowserServiceDeps) {
       await connectionRow(companyId, connectionId);
       return (await db.select().from(browserIdentities).where(and(eq(browserIdentities.companyId, companyId), eq(browserIdentities.connectionId, connectionId))).orderBy(asc(browserIdentities.name))).map(identityView);
     },
-    async createIdentity(companyId: string, connectionId: string, input: BrowserIdentityCreate): Promise<BrowserIdentity> {
+    /** `businessFunctionId` gives the login to one function that signs in apart (`browser-scope`). Null shares it. */
+    async createIdentity(companyId: string, connectionId: string, input: BrowserIdentityCreate, businessFunctionId: string | null = null): Promise<BrowserIdentity> {
       await connectionRow(companyId, connectionId);
       // The device is the browser the company's default environment has, so the user agent is a real one and not a guess.
       const device = await throwaway(companyId, "device", DEFAULT_VIEWPORT, async (probe): Promise<BrowserDevice> => {
@@ -1872,7 +1896,7 @@ export function createBrowserService(deps: BrowserServiceDeps) {
       const id = newId();
       const origins = input.origins.map((o) => new URL(o).origin);
       if (input.proxyUrl) await deps.secrets.put(companyId, identityKeys(id).proxy, input.proxyUrl);
-      const [row] = await db.insert(browserIdentities).values({ id, companyId, connectionId, name: input.name, origins, checkUrl: input.checkUrl ?? `${origins[0]}/`, device, hasProxy: Boolean(input.proxyUrl), hasState: false, status: "needs_sign_in", statusDetail: "Not signed in yet" }).returning();
+      const [row] = await db.insert(browserIdentities).values({ id, companyId, connectionId, name: input.name, origins, checkUrl: input.checkUrl ?? `${origins[0]}/`, device, hasProxy: Boolean(input.proxyUrl), hasState: false, status: "needs_sign_in", statusDetail: "Not signed in yet", businessFunctionId }).returning();
       return identityView(row!);
     },
     async patchIdentity(companyId: string, connectionId: string, id: string, patch: BrowserIdentityPatch): Promise<BrowserIdentity> {
@@ -1916,11 +1940,11 @@ export function createBrowserService(deps: BrowserServiceDeps) {
       await connectionRow(companyId, connectionId);
       const row = await requireIdentity(companyId, connectionId, id);
       const local = requireLocal();
-      const profileId = profileIdFor(connectionId, row);
+      const profileId = profileIdFor(connectionId, row, row.businessFunctionId);
       if (await heldElsewhere(local, connectionId, profileId)) throw new ConflictError("Another browser holds this login's profile. The check runs when it closes.", { identityId: id });
       const warmProfile = (await local.profiles()).includes(profileId);
       type Verdict = { status: "signed_in" | "needs_sign_in"; detail: string };
-      const verdict = await throwaway(companyId, "check", { ...DEFAULT_VIEWPORT, identity: await identityInput(row), cookies: await readJar(companyId, connectionId), profileId, warmProfile }, async (handle): Promise<Verdict> => {
+      const verdict = await throwaway(companyId, "check", { ...DEFAULT_VIEWPORT, identity: await identityInput(row), cookies: await readJar(companyId, connectionId, row.businessFunctionId), profileId, warmProfile }, async (handle): Promise<Verdict> => {
         let page: PageSnapshot;
         try {
           page = await handle.navigate(row.checkUrl);
@@ -1948,7 +1972,7 @@ export function createBrowserService(deps: BrowserServiceDeps) {
       const row = await requireIdentity(companyId, connectionId, id);
       const task = await signInTask(companyId, user);
       // One window: a browser this person already has open is sent to the site rather than refused a second one.
-      const already = await openBrowserOfPerson(companyId, connectionId, row);
+      const already = await openBrowserOfPerson(companyId, connectionId, row, row.businessFunctionId);
       if (already) {
         const handle = await reach(already);
         if (handle && row.checkUrl) await handle.navigate(row.checkUrl).catch(() => undefined);
@@ -1958,10 +1982,10 @@ export function createBrowserService(deps: BrowserServiceDeps) {
       }
       let opened: Awaited<ReturnType<typeof openLocal>>;
       try {
-        opened = await openLocal(connection, { taskId: task.id, agentId: null, identity: row, url: row.checkUrl });
+        opened = await openLocal(connection, { taskId: task.id, agentId: null, identity: row, scope: row.businessFunctionId, url: row.checkUrl });
       } catch (err) {
         if (!(err instanceof ValidationError)) throw err;
-        opened = await openLocal(connection, { taskId: task.id, agentId: null, identity: row });
+        opened = await openLocal(connection, { taskId: task.id, agentId: null, identity: row, scope: row.businessFunctionId });
       }
       const instance = await instanceOf(opened.session.id);
       return { taskId: task.id, taskIdentifier: task.identifier, browserId: instance?.id ?? opened.session.id };
@@ -1976,13 +2000,14 @@ export function createBrowserService(deps: BrowserServiceDeps) {
       let identity: IdentityRow;
       if (input.identityId) {
         identity = await requireIdentity(companyId, s.connectionId, input.identityId);
+        if (!loginInScope(identity, s.businessFunctionId)) throw new ConflictError("That saved login belongs to another business function; save this browser's login as a new one");
       } else {
         const current = await handle.currentOrigin();
         const origins = (input.origins?.length ? input.origins : current ? [current] : []).map((o) => new URL(o).origin);
         if (origins.length === 0) throw new ValidationError("Say which site this login is for; the browser is not on one");
         const [existing] = s.identityId ? await db.select().from(browserIdentities).where(eq(browserIdentities.id, s.identityId)).limit(1) : [];
         const device = existing?.device ?? (await defaultDevice(handle));
-        const [row] = await db.insert(browserIdentities).values({ id: newId(), companyId, connectionId: s.connectionId, name: input.name!, origins, checkUrl: `${origins[0]}/`, device, hasProxy: false, hasState: false, status: "unknown" }).returning();
+        const [row] = await db.insert(browserIdentities).values({ id: newId(), companyId, connectionId: s.connectionId, name: input.name!, origins, checkUrl: `${origins[0]}/`, device, hasProxy: false, hasState: false, status: "unknown", businessFunctionId: s.businessFunctionId }).returning();
         identity = row!;
       }
       await writeBack(s, handle, identity);
@@ -2234,11 +2259,12 @@ export function createBrowserService(deps: BrowserServiceDeps) {
    *
    * Anything else gets its own window, and a provider that allows only one says so.
    */
-  async function openBrowserOfPerson(companyId: string, connectionId: string, wanted: IdentityRow | null): Promise<SessionRow | null> {
+  async function openBrowserOfPerson(companyId: string, connectionId: string, wanted: IdentityRow | null, scope: string | null): Promise<SessionRow | null> {
+    // Only a browser in the same profile: a person's browser of one function never opens another function's login.
     const rows = await db
       .select()
       .from(browserSessions)
-      .where(and(eq(browserSessions.companyId, companyId), eq(browserSessions.connectionId, connectionId), isNull(browserSessions.agentId), inArray(browserSessions.status, LIVE)))
+      .where(and(eq(browserSessions.companyId, companyId), eq(browserSessions.connectionId, connectionId), isNull(browserSessions.agentId), inArray(browserSessions.status, LIVE), scope ? eq(browserSessions.businessFunctionId, scope) : isNull(browserSessions.businessFunctionId)))
       .orderBy(desc(browserSessions.createdAt))
       .limit(1);
     const row = rows[0];

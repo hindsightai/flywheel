@@ -1932,3 +1932,16 @@ describe("0154 the folder of a function", () => {
     await expect(noPendingMigrations()).resolves.toBe(true);
   });
 });
+
+describe("0155 the saved logins of a function", () => {
+  it("0155 adds a nullable business_function_id to saved logins, browsers and access requests", async () => {
+    for (const table of ["browser_identities", "browser_sessions", "access_requests"]) {
+      const [column] = await t.sql<{ is_nullable: string; data_type: string }[]>`select is_nullable, data_type from information_schema.columns where table_schema = 'hindsight_os' and table_name = ${table} and column_name = 'business_function_id'`;
+      expect({ ...column }, table).toEqual({ is_nullable: "YES", data_type: "uuid" });
+    }
+  });
+
+  it("the Drizzle schema and the applied migrations agree (no drift)", async () => {
+    await expect(noPendingMigrations()).resolves.toBe(true);
+  });
+});

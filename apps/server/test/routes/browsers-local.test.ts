@@ -2,7 +2,7 @@ import { mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { and, eq, inArray } from "drizzle-orm";
-import { accessRequests, agentWakeupRequests, browserIdentities, browserInstances, browserSessions, costEvents, documentRevisions, environmentLeases, newId, runs, tasks, toolCatalogEntries, workProducts } from "@hindsight-os/db";
+import { accessRequests, agentWakeupRequests, browserIdentities, browserInstances, browserSessions, businessFunctions, costEvents, documentRevisions, environmentLeases, newId, runs, tasks, toolCatalogEntries, workProducts } from "@hindsight-os/db";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { LOCAL_BROWSER_IDENTITY, type TaskBrowser, type ToolConnection } from "@hindsight-os/shared";
 import { ProfileInUseError, type BrowserLauncher, type BrowserLaunchOptions } from "../../src/services/browser-launcher";
@@ -495,6 +495,89 @@ describe("the agent drives it", () => {
     const profile = await call("browser_start", { identityId: "00000000-0000-4000-8000-000000000001" });
     expect(profile.status).toBe("failed");
     expect(profile.message).toContain("not one this connection allows");
+  });
+});
+
+/**
+ * 2026-12-02: one organization ran two YouTube channels from one entry. The second channel's browser opened signed in to
+ * the first channel's Google account, and the second install's sign-in reused the first one's saved login. A later
+ * install of an entry now has its own saved logins, its own profile and its own cookie jar.
+ */
+describe("two installs of one catalog entry", () => {
+  const google = { name: "SID", value: "first-channel", domain: ".google.com", path: "/", expires: 4102444800 };
+  const asks = async () => (await ctx.db.select().from(accessRequests).where(eq(accessRequests.companyId, companyId))).sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime());
+  const callAs = (bound: Record<string, string>) => async (name: string, args: Record<string, unknown> = {}) => (await (await ctx.request("POST", `/api/v1/agents/me/tools/hindsight_browser__${name}/call`, { arguments: args }, bound)).json()) as { status: string; message?: string; result: Record<string, unknown> | null };
+  const runOn = async (businessFunctionId: string, title: string) => {
+    const made = (await createTask(ctx, companyId, { title, businessFunctionId, assignee: { kind: "agent", id: agent.id } })) as { id: string };
+    const run = await startRun(ctx, companyId, agent.id, made.id);
+    return callAs(boundAgent(agent.apiKey.token, run.id));
+  };
+  const profilesOf = async (call: ReturnType<typeof callAs>) => ((await call("browser_profiles")).result as { profiles: Array<{ id: string }> }).profiles.map((p) => p.id);
+
+  it("keeps the shared profile and login for the first install, and gives the later one its own profile, an empty jar and its own sign-in", async () => {
+    const actor = { kind: "user" as const, id: ctx.operator.id };
+    const first = await ctx.services.solutions.instantiate(companyId, "run-a-youtube-channel", { name: "First channel", variables: {}, harness: { kind: "fake", model: null } }, actor);
+    // The first channel was installed before functions had folders, as on the machine of 2026-12-02.
+    await ctx.db.update(businessFunctions).set({ workDir: "." }).where(eq(businessFunctions.id, first.businessFunctionId));
+    const second = await ctx.services.solutions.instantiate(companyId, "run-a-youtube-channel", { name: "Second channel", variables: {}, harness: { kind: "fake", model: null } }, actor);
+
+    // The second install's ask is not dropped while the first one's waits. It names its function, and signs in apart.
+    const [firstAsk, secondAsk] = await asks();
+    expect(firstAsk).toMatchObject({ account: "Google", status: "pending", businessFunctionId: null });
+    expect(secondAsk).toMatchObject({ account: "Google (Second channel)", status: "pending", businessFunctionId: second.businessFunctionId });
+
+    // The boss signs the first channel in. Its login is shared, as every login was, and it closes only the first ask.
+    const firstWhere = await (await ctx.request("POST", `/api/v1/companies/${companyId}/access-requests/${firstAsk!.id}/sign-in`, {})).json();
+    const shared = `connection-${connection.id}`;
+    expect(chromium.state.launches.at(-1)!.profileId).toBe(shared);
+    chromium.state.cookies = [google];
+    expect((await ctx.request("POST", `/api/v1/companies/${companyId}/tasks/${firstWhere.taskId}/browsers/${firstWhere.browserId}/signed-in`)).status).toBe(204);
+    await ctx.request("POST", `/api/v1/companies/${companyId}/tasks/${firstWhere.taskId}/browsers/${firstWhere.browserId}/control`, { action: "end" });
+    const [firstLogin] = await ctx.db.select().from(browserIdentities).where(eq(browserIdentities.companyId, companyId));
+    expect(firstLogin).toMatchObject({ id: firstWhere.identityId, businessFunctionId: null });
+    expect((await asks()).map((ask) => ask.status)).toEqual(["connected", "pending"]);
+
+    // A run of the first channel lists its login and opens it in the shared profile, with the shared jar.
+    const firstCall = await runOn(first.businessFunctionId, "Read the first channel's numbers");
+    expect(await profilesOf(firstCall)).toEqual([firstLogin!.id]);
+    chromium.state.cookies = [];
+    const opened = await firstCall("browser_start", { identityId: firstLogin!.id, url: "https://studio.youtube.com/" });
+    expect(opened.status, opened.message).toBe("ok");
+    expect(chromium.state.launches.at(-1)!.profileId).toBe(shared);
+    expect(chromium.state.cookies.map((c) => c.value)).toContain("first-channel");
+    await firstCall("browser_end", { sessionId: (opened.result as { sessionId: string }).sessionId });
+
+    // A run of the second channel lists no login, may not open the first channel's, and opens its own profile empty.
+    const secondCall = await runOn(second.businessFunctionId, "Read the second channel's numbers");
+    expect(await profilesOf(secondCall)).toEqual([]);
+    const refused = await secondCall("browser_start", { identityId: firstLogin!.id });
+    expect(refused.status).toBe("failed");
+    expect(refused.message).toContain("belongs to another business function");
+    chromium.state.cookies = [];
+    const own = await secondCall("browser_start", { url: "https://studio.youtube.com/" });
+    expect(own.status, own.message).toBe("ok");
+    expect(chromium.state.launches.at(-1)!.profileId).toBe(`function-${second.businessFunctionId}`);
+    expect(chromium.state.cookies).toEqual([]);
+    const [secondSession] = await ctx.db.select().from(browserSessions).where(eq(browserSessions.id, (own.result as { sessionId: string }).sessionId));
+    expect(secondSession!.businessFunctionId).toBe(second.businessFunctionId);
+    await secondCall("browser_end", { sessionId: (own.result as { sessionId: string }).sessionId });
+
+    // The boss signs the second channel in. The sign-in makes a login of its own, in its own profile, bound to it.
+    const secondWhere = await (await ctx.request("POST", `/api/v1/companies/${companyId}/access-requests/${secondAsk!.id}/sign-in`, {})).json();
+    expect(secondWhere.identityId).not.toBe(firstLogin!.id);
+    expect(chromium.state.launches.at(-1)!.profileId).toBe(`function-${second.businessFunctionId}`);
+    chromium.state.cookies = [{ ...google, value: "second-channel" }];
+    expect((await ctx.request("POST", `/api/v1/companies/${companyId}/tasks/${secondWhere.taskId}/browsers/${secondWhere.browserId}/signed-in`)).status).toBe(204);
+    const [secondLogin] = await ctx.db.select().from(browserIdentities).where(eq(browserIdentities.id, secondWhere.identityId));
+    expect(secondLogin).toMatchObject({ name: "Google (Second channel)", businessFunctionId: second.businessFunctionId, status: "signed_in" });
+    expect((await asks()).map((ask) => ask.status)).toEqual(["connected", "connected"]);
+    await ctx.request("POST", `/api/v1/companies/${companyId}/tasks/${secondWhere.taskId}/browsers/${secondWhere.browserId}/control`, { action: "end" });
+
+    // Each run now lists only its own login, and the shared jar never took the second channel's cookie.
+    expect(await profilesOf(secondCall)).toEqual([secondLogin!.id]);
+    expect(await profilesOf(firstCall)).toEqual([firstLogin!.id]);
+    const sharedJar = JSON.parse((await ctx.services.secrets.readValue(companyId, `BROWSER_CONNECTION_${connection.id.replace(/-/g, "").toUpperCase()}_COOKIES`)) ?? "[]") as Array<{ value: string }>;
+    expect(sharedJar.map((c) => c.value)).not.toContain("second-channel");
   });
 });
 

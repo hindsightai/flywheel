@@ -1,6 +1,7 @@
-import { and, eq } from "drizzle-orm";
+import { and, eq, isNull } from "drizzle-orm";
 import {
   browserIdentities,
+  businessFunctions,
   newId,
   tasks,
   toolConnections,
@@ -24,6 +25,7 @@ import {
 import { actorPair } from "../db/actors";
 import { ConflictError, NotFoundError, ValidationError } from "../errors";
 import * as repo from "../repos/access-requests";
+import { browserScopeOfTask, loginInScope } from "../repos/browser-scope";
 import { findCompanyById } from "../repos/companies";
 import { findRun } from "../repos/runs";
 import { findTask } from "../repos/tasks";
@@ -72,13 +74,13 @@ export async function accountAnswersOfTask(db: Executor, companyId: string, task
   const [connections, logins] = await Promise.all([
     db.select({ id: toolConnections.id, name: toolConnections.name }).from(toolConnections).where(eq(toolConnections.companyId, companyId)),
     db
-      .select({ id: browserIdentities.id, name: browserIdentities.name, connectionId: browserIdentities.connectionId, origins: browserIdentities.origins })
+      .select({ id: browserIdentities.id, name: browserIdentities.name, connectionId: browserIdentities.connectionId, origins: browserIdentities.origins, businessFunctionId: browserIdentities.businessFunctionId })
       .from(browserIdentities)
       .innerJoin(toolConnections, eq(toolConnections.id, browserIdentities.connectionId))
       .where(and(eq(browserIdentities.companyId, companyId), eq(toolConnections.enabled, true))),
   ]);
   return rows.map((row) => {
-    const login = row.connectionId ? logins.find((held) => held.connectionId === row.connectionId && loginAnswers(held, row)) : undefined;
+    const login = row.connectionId ? logins.find((held) => held.connectionId === row.connectionId && loginInScope(held, row.businessFunctionId) && loginAnswers(held, row)) : undefined;
     return {
       account: row.account,
       status: row.status === "connected" ? "connected" : "declined",
@@ -110,6 +112,12 @@ export interface AccessRequestDeps {
   wakes: Pick<WakeService, "enqueue">;
 }
 
+/** The account an ask is stored under, and the scope of its saved logins (`browser-scope`). */
+interface Asked {
+  account: string;
+  scope: string | null;
+}
+
 /** An ask as a caller writes it. A solution's ask names no tool and no kind. */
 type AskInput = Omit<AccessRequestCreate, "identity" | "kind" | "seenInBrowser"> & Partial<Pick<AccessRequestCreate, "identity" | "kind" | "seenInBrowser">>;
 
@@ -135,7 +143,7 @@ function accountDomainOf(origin: string): string | null {
 /** The most sites one saved login holds. `BrowserIdentityPatch` in the shared schema has the same limit. */
 const MAX_LOGIN_SITES = 12;
 
-type SavedLogin = { id: string; name: string; connectionId: string; origins: string[]; hasState: boolean; status: string; lastSavedAt: Date | null };
+type SavedLogin = { id: string; name: string; connectionId: string; origins: string[]; hasState: boolean; status: string; lastSavedAt: Date | null; businessFunctionId: string | null };
 
 /** The saved login a person finished a sign-in on. */
 export interface SignedInLogin {
@@ -220,12 +228,14 @@ export function createAccessRequestService(deps: AccessRequestDeps) {
     input: AskInput,
     by: Actor | null,
     answers: AnswersOf,
+    asked: Asked,
   ): Promise<AccessRequest> {
     const requester = actorPair(by);
     const row = await repo.insertAccessRequest(executor, {
       id: newId(),
       companyId,
-      account: input.account,
+      account: asked.account,
+      businessFunctionId: asked.scope,
       purpose: input.purpose,
       origins: input.origins,
       identity: input.identity ?? null,
@@ -238,6 +248,19 @@ export function createAccessRequestService(deps: AccessRequestDeps) {
       sourceRunId: answers.runId ?? null,
     });
     return repo.toAccessRequest(row);
+  }
+
+  /**
+   * The scope of an ask (`browser-scope`): the function of the connect task it answers, else of the task of the run
+   * that asked. The account of an ask of a function with its own saved logins names the function, so the boss tells
+   * its sign-in from the shared one, its saved login gets its own name, and one pending ask per account still holds.
+   */
+  async function askedOf(executor: Executor, companyId: string, account: string, answers: AnswersOf): Promise<Asked> {
+    const run = !answers.taskId && answers.runId ? await findRun(executor, companyId, answers.runId) : null;
+    const scope = await browserScopeOfTask(executor, companyId, answers.taskId ?? run?.taskId ?? null);
+    if (!scope) return { account, scope: null };
+    const [fn] = await executor.select({ name: businessFunctions.name }).from(businessFunctions).where(and(eq(businessFunctions.companyId, companyId), eq(businessFunctions.id, scope))).limit(1);
+    return { account: fn ? `${account} (${fn.name})` : account, scope };
   }
 
   /** The company has no browser yet, so open one: the same connection the catalogue's own card makes. */
@@ -263,6 +286,7 @@ export function createAccessRequestService(deps: AccessRequestDeps) {
         hasState: browserIdentities.hasState,
         status: browserIdentities.status,
         lastSavedAt: browserIdentities.lastSavedAt,
+        businessFunctionId: browserIdentities.businessFunctionId,
       })
       .from(browserIdentities)
       .innerJoin(toolConnections, eq(toolConnections.id, browserIdentities.connectionId))
@@ -279,9 +303,11 @@ export function createAccessRequestService(deps: AccessRequestDeps) {
    */
   async function noteSignedIn(companyId: string, login: SignedInLogin, by: Actor): Promise<AccessRequest[]> {
     const answered: AccessRequest[] = [];
-    if (!(await savedLogins(db, companyId)).some((held) => held.id === login.id)) return answered;
+    const held = (await savedLogins(db, companyId)).find((one) => one.id === login.id);
+    if (!held) return answered;
     for (const row of await repo.listPendingAccessRequests(db, companyId)) {
-      if (!loginAnswers(login, row)) continue;
+      // A login of one function never answers the ask of another, and a shared login never answers a function's own ask.
+      if (!loginInScope(held, row.businessFunctionId) || !loginAnswers(login, row)) continue;
       try {
         answered.push(await decideRequest(companyId, row.id, { status: "connected", connectionId: login.connectionId }, by));
       } catch (err) {
@@ -303,7 +329,7 @@ export function createAccessRequestService(deps: AccessRequestDeps) {
       : request.kind
         ? await deps.waysToConnect.toolsOfKind(row.companyId, request.kind, null)
         : null;
-    const same = row.status === "pending" ? sameLoginOf(row.origins, logins) : null;
+    const same = row.status === "pending" ? sameLoginOf(row.origins, logins.filter((login) => loginInScope(login, row.businessFunctionId))) : null;
     return { ...request, ways, sameLogin: same ? { identityId: same.id, name: same.name } : null };
   }
 
@@ -328,7 +354,8 @@ export function createAccessRequestService(deps: AccessRequestDeps) {
     ): Promise<AccessRequest> {
       await requireCompany(companyId);
       if (asksToReadTheWeb(input)) throw new ConflictError(WEB_IS_A_TOOL, { account: input.account });
-      const logins = (await savedLogins(db, companyId)).filter(loginHolds);
+      const asked = await askedOf(db, companyId, input.account, { runId });
+      const logins = (await savedLogins(db, companyId)).filter((login) => loginHolds(login) && loginInScope(login, asked.scope));
       const wanted = { identityId: null, origins: input.origins, identity: input.identity ?? null };
       const held = logins.find((login) => loginAnswers(login, wanted));
       if (held && !input.seenInBrowser) {
@@ -338,16 +365,18 @@ export function createAccessRequestService(deps: AccessRequestDeps) {
       const existing = await repo.findPendingByAccount(
         db,
         companyId,
-        input.account,
+        asked.account,
       );
       if (existing)
         throw new ConflictError(
           `You have already asked for ${input.account} and nobody has answered yet`,
           { account: input.account, accessRequestId: existing.id },
         );
-      const asked = new Set(input.origins.flatMap((origin) => originOf(origin) ?? []));
-      for (const pending of asked.size > 0 ? await repo.listPendingAccessRequests(db, companyId) : []) {
-        const site = pending.origins.flatMap((origin) => originOf(origin) ?? []).find((origin) => asked.has(origin));
+      const sites = new Set(input.origins.flatMap((origin) => originOf(origin) ?? []));
+      for (const pending of sites.size > 0 ? await repo.listPendingAccessRequests(db, companyId) : []) {
+        // The ask of another scope signs in another profile, so it does not answer this one.
+        if (pending.businessFunctionId !== asked.scope) continue;
+        const site = pending.origins.flatMap((origin) => originOf(origin) ?? []).find((origin) => sites.has(origin));
         if (!site) continue;
         const [task] = pending.taskId ? await db.select({ identifier: tasks.identifier, title: tasks.title }).from(tasks).where(eq(tasks.id, pending.taskId)).limit(1) : [];
         throw new ConflictError(
@@ -355,7 +384,7 @@ export function createAccessRequestService(deps: AccessRequestDeps) {
           { account: input.account, accessRequestId: pending.id, taskId: pending.taskId },
         );
       }
-      return insertWithin(db, companyId, input, by, { runId });
+      return insertWithin(db, companyId, input, by, { runId }, asked);
     },
 
     /**
@@ -373,8 +402,9 @@ export function createAccessRequestService(deps: AccessRequestDeps) {
       by: Actor | null,
       answers: AnswersOf,
     ): Promise<AccessRequest | null> {
-      if (await repo.findPendingByAccount(tx, companyId, input.account)) return null;
-      return insertWithin(tx, companyId, input, by, answers);
+      const asked = await askedOf(tx, companyId, input.account, answers);
+      if (await repo.findPendingByAccount(tx, companyId, asked.account)) return null;
+      return insertWithin(tx, companyId, input, by, answers, asked);
     },
 
     /** Everything this company has asked for and where each stands, oldest first. */
@@ -459,10 +489,16 @@ export function createAccessRequestService(deps: AccessRequestDeps) {
       const connectionId =
         (await browserConnectionId(companyId)) ??
         (await openBrowser(companyId));
-      const identities = await deps.browsers.listIdentities(
-        companyId,
-        connectionId,
+      // Only the saved logins of the ask's scope: a later install of an entry never signs in on another function's login.
+      const ofScope = new Set(
+        (
+          await db
+            .select({ id: browserIdentities.id })
+            .from(browserIdentities)
+            .where(and(eq(browserIdentities.companyId, companyId), eq(browserIdentities.connectionId, connectionId), row.businessFunctionId ? eq(browserIdentities.businessFunctionId, row.businessFunctionId) : isNull(browserIdentities.businessFunctionId)))
+        ).map((login) => login.id),
       );
+      const identities = (await deps.browsers.listIdentities(companyId, connectionId)).filter((identity) => ofScope.has(identity.id));
       /*
        * The saved login this ask used last time, by id. The overlap search is the fallback for the first visit
        * and for an ask raised before P2.5. A person who changed the sites of that login got a second login on
@@ -473,11 +509,16 @@ export function createAccessRequestService(deps: AccessRequestDeps) {
         identities.find((identity) => loginAnswers(identity, { identityId: null, origins: sites, identity: null }));
       const identity =
         existing ??
-        (await deps.browsers.createIdentity(companyId, connectionId, {
-          name: row.account,
-          origins: sites,
-          checkUrl: `${site}/`,
-        }));
+        (await deps.browsers.createIdentity(
+          companyId,
+          connectionId,
+          {
+            name: row.account,
+            origins: sites,
+            checkUrl: `${site}/`,
+          },
+          row.businessFunctionId,
+        ));
       if (row.identityId !== identity.id)
         await repo.updateAccessRequest(db, id, { identityId: identity.id });
       const where = await deps.browsers.signIn(
@@ -507,7 +548,7 @@ export function createAccessRequestService(deps: AccessRequestDeps) {
         const row = await repo.lockAccessRequest(tx, companyId, id);
         if (!row) throw new NotFoundError("Access request not found", { companyId, accessRequestId: id });
         if (row.status !== "pending") throw new ConflictError(`This ask was already ${row.status}`, { status: row.status });
-        const login = sameLoginOf(row.origins, await savedLogins(tx, companyId));
+        const login = sameLoginOf(row.origins, (await savedLogins(tx, companyId)).filter((one) => loginInScope(one, row.businessFunctionId)));
         if (!login || login.id !== input.identityId) throw new ValidationError("Use the saved login the question names", { field: "identityId" });
         // The saved login takes only the http and https sites of its own account. A browser holds no more than
         // 12 sites on one login, the same limit as `patchIdentity`.

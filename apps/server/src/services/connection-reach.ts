@@ -32,6 +32,7 @@ import {
   type ComposioToolkit as ComposioToolkitItem,
 } from "@hindsight-os/shared";
 import { NotFoundError, ValidationError } from "../errors";
+import { browserScopeOfAgent, loginInScope } from "../repos/browser-scope";
 import { toolkitKey } from "./connector-connect";
 import { loginAnswers, loginHolds } from "./saved-login-answers";
 import type { WaysToConnectService } from "./ways-to-connect";
@@ -672,14 +673,16 @@ export function createConnectionReachService(deps: { db: Database; waysToConnect
           .where(and(eq(toolConnections.companyId, companyId), eq(toolConnections.enabled, true)))
           .orderBy(asc(toolConnections.name)),
         db
-          .select({ id: browserIdentities.id, name: browserIdentities.name, connectionId: browserIdentities.connectionId, origins: browserIdentities.origins, hasState: browserIdentities.hasState, status: browserIdentities.status })
+          .select({ id: browserIdentities.id, name: browserIdentities.name, connectionId: browserIdentities.connectionId, origins: browserIdentities.origins, hasState: browserIdentities.hasState, status: browserIdentities.status, businessFunctionId: browserIdentities.businessFunctionId })
           .from(browserIdentities)
           .where(eq(browserIdentities.companyId, companyId))
           .orderBy(asc(browserIdentities.name), asc(browserIdentities.id)),
       ]);
+      // The agent reads only the saved logins of its function's scope: its own, for a later install of an entry.
+      const scope = await browserScopeOfAgent(db, companyId, agentId);
       const reached: ReachedConnection[] = [];
       for (const connection of connections) {
-        const saved = logins.filter((login) => login.connectionId === connection.id);
+        const saved = logins.filter((login) => login.connectionId === connection.id && loginInScope(login, scope));
         const through: ReachedConnection["through"] =
           connection.applicationKey === "composio" || connection.applicationKey === "arcade" ? connection.applicationKey : saved.length > 0 ? "browser" : "direct";
         const tools = (await toolsOf(db, companyId, connection)).filter((tool) => reach.reaches(connection.id, tool.identity));

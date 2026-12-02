@@ -4378,6 +4378,12 @@ export const browserIdentities = hos.table(
     lastCheckedAt: tz("last_checked_at"),
     lastSavedAt: tz("last_saved_at"),
     lastUsedAt: tz("last_used_at"),
+    /**
+     * The function this saved login belongs to. Null: the login is shared by every function that uses the shared
+     * profile. A later install of a catalog entry signs its own logins in, and they carry its id. No foreign key:
+     * a login of a deleted function stays with no function to use it, and never becomes shared.
+     */
+    businessFunctionId: uuid("business_function_id"),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
@@ -4402,6 +4408,8 @@ export const browserSessions = hos.table(
       .references(() => toolConnections.id, { onDelete: "cascade" }),
     /** The saved login this browser was opened with, if any; its state is written back when the browser closes. */
     identityId: uuid("identity_id").references(() => browserIdentities.id, { onDelete: "set null" }),
+    /** The function whose own profile and cookie jar this browser runs in. Null: the connection's shared profile and jar. */
+    businessFunctionId: uuid("business_function_id"),
     /**
      * The lease this browser runs under (P4b D3), kept on the row so every close path — the agent's `browser_end`,
      * the sweep, the idle clock, a connection being removed — releases the same lease the open took, and a
@@ -4568,6 +4576,11 @@ export const accessRequests = hos.table(
      * page showed. The boss reads it on the request. Null for each other request.
      */
     seenInBrowser: text("seen_in_browser"),
+    /**
+     * The function whose own saved logins answer this ask: a later install of a catalog entry, which signs in apart.
+     * Null: the shared saved logins answer it.
+     */
+    businessFunctionId: uuid("business_function_id"),
     decidedByKind: actorKind("decided_by_kind"),
     decidedById: uuid("decided_by_id"),
     decidedAt: tz("decided_at"),

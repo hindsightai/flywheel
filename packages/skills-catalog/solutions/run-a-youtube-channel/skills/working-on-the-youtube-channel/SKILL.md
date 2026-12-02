@@ -1,7 +1,7 @@
 ---
 name: working-on-the-youtube-channel
 description: "Open this when you work on any task of the YouTube channel team. Read here what your role does, where the channel file and the projects are, and the rules on claims, slots and money."
-version: 42
+version: 43
 tags: [solution, youtube]
 ---
 
@@ -50,13 +50,13 @@ The team keeps a plan. Its processes hold the next topics, the script direction 
 
 The media install puts the tools on this machine. `$VIDEO_ENGINE` names the video engine's folder. `qc`, `imagegen`, `pixel-art`, `clip`, `export`, `ad-breaks`, `project-backup`, `hos-say` and `hos-transcribe` are on the PATH of every run with a shell. The toolkit's README is `$VIDEO_ENGINE/../README.md`. Each tool's folder has its own README. Read the README before you use a tool for the first time.
 
-When `$VIDEO_ENGINE` is not set, or `$VIDEO_ENGINE/build.sh` is not there, the media install has not run on this machine. Only the boss can run it. Say so in one comment on your task. Then block the task with `block_task`, and set `needsPerson` to true. In the reason, give the command `hindsight-os media install` in full. Say in the same reason that the boss runs the command once in a terminal on this machine, and that the command installs the tools the team makes videos with. The boss cannot act on a reason that has no command.
+When `$VIDEO_ENGINE` is not set, or `$VIDEO_ENGINE/build.sh` is not there, the media install has not run on this machine. Only the boss can run it. Say so in one comment on your task. Then block the task with `block_task`, and set `needsPerson` to true. In the reason, give the command `hindsight-os media install` in full. Say in the same reason that the boss runs the command once in a terminal on this machine, and that the command installs the tools the team makes videos with. The boss cannot act on a reason that has no command. The machine lacks the tools, so do not ask the boss how to make a video.
 
 Do not edit the installed tools. An update of the install replaces them. When a tool fails or cannot do what a video needs, write a `Suggestion:` comment with the command, its output and the project (`writing-down-a-suggestion`). Then find another way with the tools that work, and say which way you took.
 
 ## The projects folder
 
-Every video project lives in `videos/` in the folder of this function, which your prompt gives. Every role reads it. Each video has its own project folder, `videos/<slug>/`, with a slug of lower-case words joined by dashes. The channel file, `videos/channel.json`, sits at the top of the folder (`references/channel-file.md`).
+Every video project lives in `videos/` in the folder of this function, which your prompt gives. Each video has its own project folder, `videos/<slug>/`, with a slug of lower-case words joined by dashes. The channel file, `videos/channel.json`, sits at the top of the folder (`references/channel-file.md`).
 
 Keep everything a re-render needs in the project folder: `script.py`, `scenes.js` and `scenes/`, `art/` with each generated image and its `.json` record, `footage/`, `build/voice/`, and `recipe/` with the approved script, the brief, the choices and the upload text. A synthetic voice never reads the same text the same way twice, and image generation never draws the same picture twice. So a re-render needs the files, not only the code.
 
@@ -76,7 +76,7 @@ YouTube treats every vertical video of up to 3 minutes as a Short.
 
 ## Narration
 
-Narration costs nothing by default. The engine's `local` engine reads it on this machine with `hos-say` (the Kokoro voice). It needs no account and no network. The faster-whisper recognizer on this machine gives each word its time.
+Narration costs nothing by default. The engine's `local` engine reads it on this machine with `hos-say` (the Kokoro voice). It needs no account and no network.
 
 When `GEMINI_API_KEY` is set, the engine reads with Gemini instead. When Gemini cannot narrate (quota, billing, an outage), the local voice reads the whole narration, and the build facts say why (`narration_fallback`). The engine always has a voice while `hos-say` is installed. Never stop to ask how to narrate.
 
