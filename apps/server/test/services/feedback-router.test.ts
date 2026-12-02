@@ -1,7 +1,7 @@
 import { and, eq } from "drizzle-orm";
-import { decisions, newId, ruleHits, rules, taskComments, taskInteractions, tasks, teams, agentWakeupRequests } from "@hindsight-os/db";
+import { decisions, newId, pipelineStages, ruleHits, rules, taskComments, taskInteractions, tasks, teams, agentWakeupRequests } from "@hindsight-os/db";
 import { InteractionCreate, TaskCreate, type Task } from "@hindsight-os/shared";
-import { createBusinessFunction, createCompany, createTeam, hireAgent } from "../support/fixtures";
+import { aWorkProduct, createBusinessFunction, createCompany, createTeam, hireAgent, stagesForType } from "../support/fixtures";
 import { createTestContext, silentLog, type TestContext } from "../support/harness";
 import { createDecideService, HOSTED_DECIDE_URL, type DecideService, type ModelAnswer } from "../../src/services/decide";
 import type { HarnessAsk, HarnessDecider } from "../../src/services/decide-harness";
@@ -19,8 +19,9 @@ let ctx: TestContext;
 let companyId: string;
 let teamId: string;
 let functionId: string;
-let writer: { id: string };
-let lead: { id: string };
+let pieceTypeId: string;
+let writer: { id: string; apiKey: { token: string } };
+let lead: { id: string; apiKey: { token: string } };
 
 beforeAll(async () => {
   ctx = await createTestContext({}, { runtime: "manual", databaseSuffix: "feedbackrouter" });
@@ -29,12 +30,14 @@ beforeEach(async () => {
   await ctx.reset();
   ctx.services.decide.fake.clear();
   companyId = ((await createCompany(ctx)) as { id: string }).id;
-  const hire = async (name: string) => (await hireAgent(ctx, companyId, { name, title: name, harness: { kind: "fake", config: {} } })) as { id: string };
+  const hire = async (name: string) => (await hireAgent(ctx, companyId, { name, title: name, harness: { kind: "fake", config: {} } })) as { id: string; apiKey: { token: string } };
   writer = await hire("Writer");
   lead = await hire("Lead");
   teamId = (await createTeam(ctx, companyId, { name: "Team One", slug: "team-one", agentIds: [writer.id, lead.id] })).id;
   await ctx.db.update(teams).set({ leadAgentId: lead.id }).where(eq(teams.id, teamId));
-  functionId = (await createBusinessFunction(ctx, companyId, { teamId, name: "Work", slug: "work", deliverableTypes: [{ key: "piece", label: "Piece", isDeliverable: true }] })).id;
+  const made = await createBusinessFunction(ctx, companyId, { teamId, name: "Work", slug: "work", deliverableTypes: [{ key: "piece", label: "Piece", isDeliverable: true }] });
+  functionId = made.id;
+  pieceTypeId = made.deliverableTypes[0]!.id;
 });
 afterAll(() => ctx.close());
 
@@ -479,5 +482,51 @@ describe("the places where the boss writes", () => {
     await router().idle();
     expect(await decisionsOf(`answer:${asked.id}`)).toEqual([]);
     expect(await leadTasks()).toEqual([]);
+  });
+});
+
+describe("a note that sends back the work of a stage", () => {
+  const skillMd = (line: string) => `---\nname: writing-pieces\ndescription: How the team writes a piece.\n---\n\n# Writing a piece\n\n## How this team does it\n\n${line}\n`;
+  /** A piece in the stage Draft, whose skill is writing-pieces of the team. Answers the task of the stage. */
+  async function aDraft(ownerId: string) {
+    const stages = await stagesForType(ctx, companyId, pieceTypeId, [{ key: "draft", name: "Draft", ownerAgentId: ownerId }, { key: "published", name: "Published" }]);
+    const skill = await ctx.services.skills.create(companyId, { files: [{ path: "SKILL.md", body: skillMd("Open with the question.") }] }, { kind: "user", id: ctx.operator.id }, { teamId });
+    await ctx.db.update(pipelineStages).set({ skillId: skill.id }).where(eq(pipelineStages.id, stages.get("draft")!));
+    const { task } = await aWorkProduct(ctx, companyId, { functionId, typeId: pieceTypeId, title: "Piece one" });
+    return task!;
+  }
+  async function sendBack(task: { id: string }, agentId: string, note: string) {
+    const request = await ctx.db.transaction((tx) => ctx.services.interactions.requestApprovalWithin(tx, companyId, task.id, { title: "Look at it", detail: "It is ready." }, { kind: "agent", id: agentId }));
+    const res = await ctx.request("POST", `/api/v1/companies/${companyId}/interactions/${request.id}/request-change`, { note });
+    expect(res.status, await res.clone().text()).toBe(200);
+    return `verdict:${task.id}:r1`;
+  }
+
+  it("goes to the team lead with the stage and its skill when D1 sorts it as only this piece of work", async () => {
+    answer("this-work", 0.95);
+    const task = await aDraft(writer.id);
+    const sourceId = await sendBack(task, writer.id, "Note thirty.");
+    const opened = await until(() => leadTasks(sourceId), (list) => list.length > 0);
+    expect(opened).toHaveLength(1);
+    expect(opened[0]).toMatchObject({ assigneeKind: "agent", assigneeId: lead.id });
+    expectFactLines(opened[0]!.description, "changing-how-the-team-works");
+    expect(opened[0]!.description).toContain("- Note of the boss: Note thirty.");
+    expect(opened[0]!.description).toContain("- Stage of this work: Draft");
+    expect(opened[0]!.description).toContain("- Skill of that stage: writing-pieces, version 1");
+    await router().idle();
+    expect((await decisionsOf(sourceId)).map((row) => row.answer)).toEqual(["this-work"]);
+  });
+
+  it("of the lead's own work still opens a task for the lead about the skill of the stage", async () => {
+    answer("this-work", 0.95);
+    const task = await aDraft(lead.id);
+    const sourceId = await sendBack(task, lead.id, "Note thirty-one.");
+    const opened = await until(() => leadTasks(sourceId), (list) => list.length > 0);
+    expect(opened).toHaveLength(1);
+    expect(opened[0]!.id).not.toBe(task.id);
+    expect(opened[0]!.description).toContain("- Stage of this work: Draft");
+    // The lead is still woken on its own task with the note, to make the change.
+    const wakes = await ctx.db.select().from(agentWakeupRequests).where(and(eq(agentWakeupRequests.agentId, lead.id), eq(agentWakeupRequests.taskId, task.id)));
+    expect(wakes.map((wake) => (wake.payload as { sentBack?: { note?: string } }).sentBack?.note)).toContain("Note thirty-one.");
   });
 });

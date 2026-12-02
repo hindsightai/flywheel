@@ -1,5 +1,5 @@
 import { and, eq, sql } from "drizzle-orm";
-import { deliverableTypes, tasks, teams, workProducts, type Database } from "@hindsight-os/db";
+import { deliverableTypes, pipelineStages, skills, skillVersions, tasks, teams, workProducts, type Database, type Executor } from "@hindsight-os/db";
 import type { Logger } from "../log";
 import { leadOfFunction } from "../repos/function-of-task";
 import { findTask, type TaskRow } from "../repos/tasks";
@@ -23,6 +23,8 @@ import type { Fact } from "./triggered-tasks";
  *   An answer to a question that an agent asked is no note. It goes to the agent that has the task.
  * - The brief of a task that the person opens. The task is the work, so the brief opens a task for the lead only
  *   when D1 decides `general`. Each other result does nothing more.
+ * - A note that sends back the work of a stage. It goes to the lead whatever D1 answers, also when the work is the
+ *   lead's own: the lead changes the skill of that stage first. The task gives the stage and its skill.
  *
  * When a note stays, the row in the table `decisions` is the record. The lead decides what to change. The server
  * writes no rule from a note.
@@ -80,12 +82,65 @@ export function createFeedbackRouter(deps: FeedbackRouterDeps) {
     }
   }
 
+  /** The stage that made the work, and the skill of that stage with its version. Empty for a stage that is gone. */
+  async function stageFacts(exec: Executor, companyId: string, stageId: string): Promise<Fact[]> {
+    const [stage] = await exec.select({ name: pipelineStages.name, skillId: pipelineStages.skillId }).from(pipelineStages).where(and(eq(pipelineStages.companyId, companyId), eq(pipelineStages.id, stageId))).limit(1);
+    if (!stage) return [];
+    const [skill] = stage.skillId
+      ? await exec.select({ slug: skills.slug, versionNumber: skillVersions.versionNumber }).from(skills).leftJoin(skillVersions, eq(skillVersions.id, skills.currentVersionId)).where(and(eq(skills.companyId, companyId), eq(skills.id, stage.skillId))).limit(1)
+      : [];
+    return [
+      ["Stage of this work", stage.name],
+      ["Skill of that stage", skill ? `${skill.slug}, version ${skill.versionNumber ?? 1}` : "The stage has no skill."],
+    ];
+  }
+
+  /**
+   * The stage that made the work of a task that came back. A send-back moves the work product back to that stage, so
+   * it is the stage that the work product is in. A work product with no stage gives the stage of the task.
+   */
+  async function stageOfWork(task: TaskRow): Promise<string | null> {
+    const [row] = task.workProductId ? await db.select({ stageId: workProducts.stageId }).from(workProducts).where(and(eq(workProducts.companyId, task.companyId), eq(workProducts.id, task.workProductId))).limit(1) : [];
+    return row?.stageId ?? task.workProductStageId;
+  }
+
+  /** The facts of every lead task about a note: who wrote it, where, the words, and the version it is about. */
+  function noteFacts(note: ReadNote, task: TaskRow): Fact[] {
+    const about: Fact[] = note.version
+      ? [["Version of the work product", `${note.version.workProductTitle}, version ${note.version.revisionNumber}`], ...(note.version.marked ? [["Passage that the boss marked", note.version.marked] as const] : [])]
+      : [];
+    return [["From", note.speaker], ["Written on", `${task.identifier} (${task.title})`], ["Note of the boss", note.text], ...about];
+  }
+
+  /**
+   * Opens the lead's task about a note on the caller's transaction. Answers the task, or null when the note already
+   * has one, or the function has no lead.
+   */
+  async function openLeadTaskWithin(tx: Executor, note: ReadNote, facts: readonly Fact[]): Promise<{ id: string } | null> {
+    // The lock of the note makes two routes of one note take turns, so the second finds the task of the first.
+    // It locks no row, so it never waits on a transaction that holds the note's task.
+    await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${`note:${note.companyId}:${note.sourceId}`}, 0))`);
+    const [open] = await tx.select({ id: tasks.id }).from(tasks).where(and(eq(tasks.companyId, note.companyId), eq(tasks.noteSourceId, note.sourceId))).limit(1);
+    if (open) return null;
+    const opened = await openTaskForLead(tx, deps, {
+      companyId: note.companyId,
+      businessFunctionId: note.businessFunctionId,
+      title: `Decide what this note changes: ${note.text}`,
+      wake: "setup_change",
+      facts,
+      noteSourceId: note.sourceId,
+    });
+    if (!opened) log.warn("a note of the person has no team lead to go to", { companyId: note.companyId, sourceId: note.sourceId, businessFunctionId: note.businessFunctionId });
+    return opened;
+  }
+
   /**
    * A task for the lead of the note's function, with the words of the person and the answer of D1. A send-back note
-   * also gives the version of the work product, and the passage that the person marked on it. One note opens
-   * at most 1 task: a second route of the note finds the task of the first and opens nothing.
+   * also gives the version of the work product, and the passage that the person marked on it. A send-back of the work
+   * of a stage gives the stage and its skill. One note opens at most 1 task: a second route of the note finds the task
+   * of the first and opens nothing.
    */
-  async function openLeadTask(note: ReadNote, task: TaskRow, d1: DecideResult | null): Promise<void> {
+  async function openLeadTask(note: ReadNote, task: TaskRow, d1: DecideResult | null, stageId: string | null): Promise<void> {
     const answer =
       d1?.answer != null && d1.confidence != null
         ? ([
@@ -93,24 +148,9 @@ export function createFeedbackRouter(deps: FeedbackRouterDeps) {
             ["Confidence of the answer", d1.confidence.toFixed(2)],
           ] as const)
         : ([["Answer of the sorting model", "The model gave no answer."]] as const);
-    const about: Fact[] = note.version
-      ? [["Version of the work product", `${note.version.workProductTitle}, version ${note.version.revisionNumber}`], ...(note.version.marked ? [["Passage that the boss marked", note.version.marked] as const] : [])]
-      : [];
     await db.transaction(async (tx) => {
-      // The lock of the note makes two routes of one note take turns, so the second finds the task of the first.
-      // It locks no row, so it never waits on a transaction that holds the note's task.
-      await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${`note:${note.companyId}:${note.sourceId}`}, 0))`);
-      const [open] = await tx.select({ id: tasks.id }).from(tasks).where(and(eq(tasks.companyId, note.companyId), eq(tasks.noteSourceId, note.sourceId))).limit(1);
-      if (open) return;
-      const opened = await openTaskForLead(tx, deps, {
-        companyId: note.companyId,
-        businessFunctionId: note.businessFunctionId,
-        title: `Decide what this note changes: ${note.text}`,
-        wake: "setup_change",
-        facts: [["From", note.speaker], ["Written on", `${task.identifier} (${task.title})`], ["Note of the boss", note.text], ...about, ...answer],
-        noteSourceId: note.sourceId,
-      });
-      if (!opened) log.warn("a note of the person has no team lead to go to", { companyId: note.companyId, sourceId: note.sourceId, businessFunctionId: note.businessFunctionId });
+      const stage = stageId ? await stageFacts(tx, note.companyId, stageId) : [];
+      await openLeadTaskWithin(tx, note, [...noteFacts(note, task), ...stage, ...answer]);
     });
   }
 
@@ -131,14 +171,16 @@ export function createFeedbackRouter(deps: FeedbackRouterDeps) {
       const task = await findTask(db, note.companyId, note.taskId);
       if (!task) throw new Error("The task of the note is gone.");
       const leadId = await leadOfFunction(db, note.companyId, note.businessFunctionId);
+      // The work of a stage came back. The note says how the stage does its work, so the lead gets it whatever D1 answers.
+      const stageWork = note.sentBack && task.workProductId !== null;
       // The lead already has this note: the server woke the lead with it, to change the request the lead made.
-      if (note.sentBackTo && note.sentBackTo === leadId) return;
+      if (note.sentBackTo && note.sentBackTo === leadId && !stageWork) return;
       // The lead already has this note too: a comment on a task of the lead wakes the lead on that task with the comment.
       if (isComment(note) && leadId && task.assigneeKind === "agent" && task.assigneeId === leadId) return;
       const d1 = await sort(note, task);
       const decided = d1?.outcome === "decided" ? (d1.answer as NoteSort) : null;
-      const toLead = isBrief(note) ? decided === "general" : decided !== "this-work";
-      if (toLead) await openLeadTask(note, task, d1);
+      const toLead = stageWork || (isBrief(note) ? decided === "general" : decided !== "this-work");
+      if (toLead) await openLeadTask(note, task, d1, stageWork ? await stageOfWork(task) : null);
     } catch (err) {
       log.warn("a note of the person was not routed", { companyId: source.companyId, sourceId: source.sourceId, error: errorOf(err) });
     }

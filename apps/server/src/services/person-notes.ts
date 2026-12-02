@@ -1,4 +1,4 @@
-import { businessFunctions, documentAnnotations, taskActivity, taskComments, type Database } from "@hindsight-os/db";
+import { businessFunctions, documentAnnotations, taskActivity, taskComments, type Database, type Executor } from "@hindsight-os/db";
 import { WORK_PRODUCT_DELIVERABLE_KEY, type ApprovalSubject } from "@hindsight-os/shared";
 import { and, asc, desc, eq, isNull } from "drizzle-orm";
 import { findAgent } from "../repos/agents";
@@ -37,6 +37,8 @@ export interface ReadNote extends NoteSource {
    * A held send-out goes back to the agent that holds the task, so it gives null.
    */
   sentBackTo: string | null;
+  /** True for the note of a verdict that sent the work back for a change. */
+  sentBack: boolean;
 }
 
 /** One version of the deliverable of a work product, and the passage that the person marked on it. */
@@ -59,7 +61,10 @@ function answerHasWords(result: Record<string, unknown>): boolean {
 
 /** The notes of the person. `readNote` reads one note by its source. */
 export function createPersonNotes(deps: { db: Database }) {
-  const { db } = deps;
+  return { readNote: (source: NoteSource) => notesOn(deps.db).readNote(source) };
+}
+
+function notesOn(db: Executor) {
 
   /**
    * The function of a note's task. A task with no function, such as a chat thread, takes the function of the agent
@@ -101,7 +106,7 @@ export function createPersonNotes(deps: { db: Database }) {
     const { companyId, sourceId } = source;
     const [prefix, id, round] = sourceId.split(":");
     if (!id) return null;
-    let found: { taskId: string; personId: string; text: string; at: Date; version?: NoteVersion | null; sentBackTo?: string | null } | null = null;
+    let found: { taskId: string; personId: string; text: string; at: Date; version?: NoteVersion | null; sentBackTo?: string | null; sentBack?: boolean } | null = null;
     if (prefix === "comment") {
       const [row] = await db.select().from(taskComments).where(and(eq(taskComments.companyId, companyId), eq(taskComments.id, id))).limit(1);
       if (!row || row.authorKind !== "user" || !row.authorId || row.sourceTrust || !row.body.trim()) return null;
@@ -127,14 +132,14 @@ export function createPersonNotes(deps: { db: Database }) {
       const request = await findInteraction(db, companyId, str(decision.data.interactionId));
       const effect = (request?.payload as { effect?: { kind: string } | null } | undefined)?.effect;
       const sentBackTo = request && decision.data.status === "change_requested" && effect?.kind !== "send_out" ? request.requestedByAgentId : null;
-      found = { taskId: id, personId: decision.actorId, text: note, at: decision.createdAt, version: request ? await versionOf(companyId, request, decision.actorId) : null, sentBackTo };
+      found = { taskId: id, personId: decision.actorId, text: note, at: decision.createdAt, version: request ? await versionOf(companyId, request, decision.actorId) : null, sentBackTo, sentBack: decision.data.status === "change_requested" };
     }
     if (!found) return null;
     const task = await findTask(db, companyId, found.taskId);
     const fn = task ? await functionOf(companyId, task) : null;
     if (!task || !fn) return null;
     const speaker = await speakerOf(db, companyId, { kind: "user", id: found.personId });
-    return { companyId, sourceId, taskId: task.id, personId: found.personId, businessFunctionId: fn.id, teamId: fn.teamId, at: found.at, speaker: speaker.name, text: found.text, version: found.version ?? null, sentBackTo: found.sentBackTo ?? null };
+    return { companyId, sourceId, taskId: task.id, personId: found.personId, businessFunctionId: fn.id, teamId: fn.teamId, at: found.at, speaker: speaker.name, text: found.text, version: found.version ?? null, sentBackTo: found.sentBackTo ?? null, sentBack: found.sentBack ?? false };
   }
 
   return { readNote };
