@@ -184,6 +184,8 @@ export async function planTaskIdWithin(tx: Executor, companyId: string, fn: Pick
 export const CHECKPOINT_NOT_THE_LEAD = "Only the lead of the function asks for a checkpoint of a getting-started step.";
 export const checkpointNoSuchStep = (key: string) => `The function has no open getting-started step called ${key}.`;
 export const checkpointNotThatTask = (key: string) => `Ask for the checkpoint of ${key} on the open task of that step.`;
+export const checkpointForThePerson = (key: string) => `This step ends when you answer the lead's checkpoint request for ${key}.`;
+export const checkpointBeforeReview = (key: string, kinds: readonly string[]) => `This step ends with the boss. Ask with request_approval and checkpoint set to ${key}, show the boss ${kinds.join(", ")}, and wait for the answer.`;
 export const checkpointFirst = (key: string, kinds: readonly string[]) => `This step ends with the boss. Ask with checkpoint set to ${key}, show the boss ${kinds.join(", ")}, and wait for the answer.`;
 
 /**
@@ -213,11 +215,11 @@ export async function recordCheckpointWithin(tx: Executor, companyId: string, ta
 }
 
 /**
- * Why the task of a step may not be done yet, or null. A step whose entry gives it a checkpoint ends only after the
+ * The checkpoint the task of a step still waits for, or null. A step whose entry gives it a checkpoint ends only after the
  * boss answered its checkpoint question or approved its checkpoint request, on this task. The discovery and the
  * pilot end by other events, so they have no checkpoint here.
  */
-export async function stepDoneRefusalWithin(tx: Executor, companyId: string, task: { id: string; businessFunctionId: string | null }): Promise<string | null> {
+export async function checkpointOwedWithin(tx: Executor, companyId: string, task: { id: string; businessFunctionId: string | null }): Promise<{ key: string; shows: readonly string[] } | null> {
   if (!task.businessFunctionId) return null;
   const [row] = await tx
     .select()
@@ -235,7 +237,17 @@ export async function stepDoneRefusalWithin(tx: Executor, companyId: string, tas
     const answered = asked?.taskId === task.id && ((asked.kind === "approve" && asked.status === "accepted") || (asked.kind === "questions" && asked.status === "answered"));
     if (answered) return null;
   }
-  return checkpointFirst(step.key, step.checkpoint.shows);
+  return { key: step.key, shows: step.checkpoint.shows };
+}
+
+/**
+ * Why the task of a step may not be done yet, or null. An agent is told how to ask. A person is told that the step
+ * waits for their answer.
+ */
+export async function stepDoneRefusalWithin(tx: Executor, companyId: string, task: { id: string; businessFunctionId: string | null }, by: { kind: string }): Promise<string | null> {
+  const owed = await checkpointOwedWithin(tx, companyId, task);
+  if (!owed) return null;
+  return by.kind === "user" ? checkpointForThePerson(owed.key) : checkpointFirst(owed.key, owed.shows);
 }
 
 /** Part 3: the noun of the work the function makes, from its entry. */

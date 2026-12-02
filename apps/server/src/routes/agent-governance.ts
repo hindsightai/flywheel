@@ -1,6 +1,6 @@
 import { createRoute, OpenAPIHono } from "@hono/zod-openapi";
 import { and, eq, gt } from "drizzle-orm";
-import { toolActionRequests, toolInvocations, type Database } from "@hindsight-os/db";
+import { toolActionRequests, toolInvocations, type Database, type Executor } from "@hindsight-os/db";
 import {
   AgentHireByAgent,
   AgentHireRequested,
@@ -19,7 +19,7 @@ import { checkpointRefusalWithin, recordCheckpointWithin } from "../services/get
 import { findRunById } from "../repos/runs";
 import type { AppEnv } from "../env";
 import type { AgentService } from "../services/agents";
-import type { InteractionService } from "../services/interactions";
+import type { InteractionService, RequestHooks } from "../services/interactions";
 import type { SecretProposalService } from "../services/secret-proposals";
 import type { SecretsService } from "../services/secrets";
 import type { TrustService } from "../services/trust";
@@ -28,9 +28,19 @@ import { errorResponse } from "./responses";
 
 const tags = ["Agent (governance)"];
 
-/** Part 3: refuses a checkpoint ask that is not the lead's, on the open task of that step. */
-async function refuseCheckpoint(db: Database | undefined, companyId: string, agentId: string, taskId: string, key: string): Promise<void> {
-  if (!db) throw new Error("A checkpoint needs the database");
+/**
+ * Part 3: a checkpoint ask is checked, written and recorded on one transaction. The check refuses an ask that is not
+ * the lead's, on the open task of that step.
+ */
+function checkpointHooks(companyId: string, agentId: string, taskId: string, key: string | undefined): RequestHooks {
+  if (!key) return {};
+  return {
+    before: (tx) => refuseCheckpoint(tx, companyId, agentId, taskId, key),
+    after: (tx, made) => recordCheckpointWithin(tx, companyId, taskId, key, made.id),
+  };
+}
+
+async function refuseCheckpoint(db: Executor, companyId: string, agentId: string, taskId: string, key: string): Promise<void> {
   const refusal = await checkpointRefusalWithin(db, companyId, agentId, taskId, key);
   if (!refusal) return;
   if (refusal.forbidden) throw new ForbiddenError(refusal.message, { code: "checkpoint_not_the_lead", checkpoint: key });
@@ -184,14 +194,19 @@ export function agentGovernanceRoutes(deps: AgentGovernanceRouteDeps) {
     const taskId = body.taskIds[0] ?? p.taskId ?? null;
     if (!taskId) throw new ValidationError("Name the task this approval is for in taskIds, or ask from a run on a task.", { fields: [{ path: "taskIds", message: "Name the task this approval is for" }] });
     await deps.trust.assertInsideBoundary(p, { taskId });
-    if (body.checkpoint) await refuseCheckpoint(deps.db, p.companyId, p.agentId, taskId, body.checkpoint);
-    const request = await deps.interactions.requestFromAgent(p.companyId, p.agentId, taskId, p.runId, {
-      title: body.title,
-      ...(body.rationale ? { detail: body.rationale } : {}),
-      ...(body.subject.kind !== "unrenderable" ? { subject: body.subject } : {}),
-      ...(body.attachments.length > 0 ? { attachments: body.attachments } : {}),
-    });
-    if (body.checkpoint) await recordCheckpointWithin(deps.db!, p.companyId, taskId, body.checkpoint, request.id);
+    const request = await deps.interactions.requestFromAgent(
+      p.companyId,
+      p.agentId,
+      taskId,
+      p.runId,
+      {
+        title: body.title,
+        ...(body.rationale ? { detail: body.rationale } : {}),
+        ...(body.subject.kind !== "unrenderable" ? { subject: body.subject } : {}),
+        ...(body.attachments.length > 0 ? { attachments: body.attachments } : {}),
+      },
+      checkpointHooks(p.companyId, p.agentId, taskId, body.checkpoint),
+    );
     return c.json(request, 201);
   });
   // Asking needs no claim. It is always on.
@@ -204,9 +219,7 @@ export function agentGovernanceRoutes(deps: AgentGovernanceRouteDeps) {
     const checkpoint = body.kind === "questions" ? body.payload.checkpoint : undefined;
     if (!checkpoint) return c.json(await deps.interactions.ask(p.companyId, p.agentId, taskId, p.runId, requestOfAsk(body)), 201);
     // Part 3: a checkpoint is what the step waits for, so the task always waits on the boss's answer.
-    await refuseCheckpoint(deps.db, p.companyId, p.agentId, taskId, checkpoint);
-    const asked = await deps.interactions.ask(p.companyId, p.agentId, taskId, p.runId, requestOfAsk({ ...body, payload: { ...body.payload, stopsTheTask: true } } as typeof body));
-    await recordCheckpointWithin(deps.db!, p.companyId, taskId, checkpoint, asked.id);
+    const asked = await deps.interactions.ask(p.companyId, p.agentId, taskId, p.runId, requestOfAsk({ ...body, payload: { ...body.payload, stopsTheTask: true } } as typeof body), checkpointHooks(p.companyId, p.agentId, taskId, checkpoint));
     return c.json(asked, 201);
   });
   app.openapi(withdrawRoute, async (c) => {

@@ -1,4 +1,5 @@
 import { artifacts, assets, deliverableTypes, documentRevisions, documents, newId, workProducts, type Database, type Executor } from "@hindsight-os/db";
+import { checkpointBeforeReview, checkpointOwedWithin } from "./getting-started";
 import { and, asc, eq } from "drizzle-orm";
 import { WORK_PRODUCT_DELIVERABLE_KEY, type WorkProductDeliverable } from "@hindsight-os/shared";
 import type { Actor, AgentInbox, AgentMe, Artifact, AttachedCount, TaskAttachment, DocumentDetail, DocumentEdited, DocumentOwnerKind, QueuedComment, QueuedCommentCreate, Task, TaskCheckout, TaskComment, TaskDetail, WakeupResult, WorkProductDetail, WorkProductList } from "@hindsight-os/shared";
@@ -925,6 +926,9 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
       // The yes of the person moves the work on. The task of the next stage comes before the request.
       const noNext = asked ? await nextTaskRefusal(db, asked) : null;
       if (noNext) throw new ConflictError(noNext.sentence, { code: "next_task_not_written", taskId, workProductId: noNext.workProductId, stageKey: noNext.stageKey, stageName: noNext.stageName });
+      // Part 3: the yes of a review marks the task done. A step whose checkpoint is owed asks for the checkpoint instead.
+      const owed = asked ? await checkpointOwedWithin(db, p.companyId, asked) : null;
+      if (owed) throw new ConflictError(checkpointBeforeReview(owed.key, owed.shows), { code: "checkpoint_unanswered", taskId, checkpoint: owed.key });
       // The person approved this task while this run was going. The run did not see it, and asks for the same yes.
       const run = await findRunById(db, p.runId);
       const approvedAt = asked?.status === "done" ? await lastReviewAcceptedAt(db, p.companyId, taskId) : null;

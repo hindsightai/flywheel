@@ -1,5 +1,5 @@
 import { and, asc, eq } from "drizzle-orm";
-import { agentApiKeys, businessFunctions, deliverableTypes, functionPathSteps, newId, tasks, teams, workProducts } from "@hindsight-os/db";
+import { agentApiKeys, businessFunctions, deliverableTypes, functionPathSteps, newId, taskInteractions, tasks, teams, workProducts } from "@hindsight-os/db";
 import { MeasureDefine, Solution, WATCH_COMPETITORS, type SolutionInstantiated } from "@hindsight-os/shared";
 import { generateAgentKey } from "../../src/auth/agent-keys";
 import { CHECKPOINT_NOT_THE_LEAD, PILOT_COMES_LATER, STEP_TASK_CANCELLED, planTaskIdWithin } from "../../src/services/getting-started";
@@ -322,11 +322,13 @@ describe("the getting-started steps of a function", () => {
 
   describe("a step with a checkpoint", () => {
     const refusal = `This step ends with the boss. Ask with checkpoint set to first-card, show the boss document, and wait for the answer.`;
+    const forTheBoss = "This step ends when you answer the lead's checkpoint request for first-card.";
     const refused = async (taskId: string) => {
-      await expect(finish(taskId)).rejects.toThrow(refusal);
-      await expect(ctx.db.transaction((tx) => ctx.services.tasks.doneWithin(tx, companyId, taskId, "Done.", boss()))).rejects.toThrow(refusal);
+      await expect(finish(taskId)).rejects.toThrow(forTheBoss);
+      await expect(ctx.db.transaction((tx) => ctx.services.tasks.doneWithin(tx, companyId, taskId, "Done.", boss()))).rejects.toThrow(forTheBoss);
       expect((await taskOf(taskId)).status).not.toBe("done");
     };
+    const approveRequestsOn = async (taskId: string) => (await ctx.db.select().from(taskInteractions).where(and(eq(taskInteractions.taskId, taskId), eq(taskInteractions.kind, "approve"))));
 
     it("refuses done with no checkpoint request, from the boss, the lead and the done path of the server", () =>
       withEntry(WITH_A_PATH, async () => {
@@ -377,6 +379,69 @@ describe("the getting-started steps of a function", () => {
         expect(question.payload.blocksTask).toBe(true);
         await refused(taskId);
         await ctx.services.interactions.respond(companyId, question.id, { answers: [{ questionId: "card", optionIds: ["yes"] }] }, boss());
+        await finish(taskId);
+        expect((await stepRows(made))["first-card"]!.status).toBe("done");
+      }));
+
+    it("refuses the lead's done before a rule's hold asks the boss anything", () =>
+      withEntry(WITH_A_PATH, async () => {
+        const made = await install();
+        const taskId = await atTheFirstCard(made);
+        // The step's task is the review task of a work product, and a rule holds every one that goes out.
+        const type = (await ctx.db.select().from(deliverableTypes).where(eq(deliverableTypes.businessFunctionId, made.businessFunctionId)))[0]!;
+        const wp = await ctx.services.workProducts.create(companyId, { functionId: made.businessFunctionId, typeId: type.id, title: "Card: Zep", fields: { competitor: "Zep" } }, boss());
+        const graph = (await graphOf(ctx.db, await typeOf(ctx.db, companyId, type.id)))!;
+        // The stage before the last: its done sends the card out.
+        const review = graph.stages.find((stage) => stage.key === "review")!;
+        await ctx.db.update(workProducts).set({ stageId: review.id }).where(eq(workProducts.id, wp.id));
+        await ctx.db.update(tasks).set({ workProductId: wp.id, workProductStageId: review.id }).where(eq(tasks.id, taskId));
+        await ctx.services.rules.create(companyId, { businessFunctionId: made.businessFunctionId, text: "Hold every card for me.", act: "send_out_deliverable" }, boss());
+        await expect(ctx.services.tasks.patch(companyId, taskId, { status: "done", resolution: "Done." }, { kind: "agent", id: await leadOf(made) })).rejects.toThrow(refusal);
+        expect(await approveRequestsOn(taskId)).toEqual([]);
+        expect((await taskOf(taskId)).status).not.toBe("in_review");
+        // Once the boss approves the checkpoint, the same done reaches the rule, which holds it for the boss.
+        const asked = (await (await approvalFor(await leadOn(made, taskId), taskId, "first-card")).json()) as { id: string };
+        await ctx.services.interactions.accept(companyId, asked.id, {}, boss());
+        const held = await ctx.services.tasks.patch(companyId, taskId, { status: "done", resolution: "Done." }, { kind: "agent", id: await leadOf(made) }).catch((err: unknown) => err);
+        expect((held as { details?: { code?: string } }).details?.code).toBe("held");
+        expect((await approveRequestsOn(taskId)).filter((row) => (row.payload as { effect?: { kind: string } }).effect?.kind === "send_out")).toHaveLength(1);
+      }));
+
+    it("refuses request_review before the checkpoint, and says to ask with request_approval", () =>
+      withEntry(WITH_A_PATH, async () => {
+        const made = await install();
+        const taskId = await atTheFirstCard(made);
+        const res = await ctx.request("POST", `/api/v1/agents/me/tasks/${taskId}/request-review`, { summary: "The first card is ready." }, await leadOn(made, taskId));
+        expect(res.status).toBe(409);
+        expect(await res.text()).toContain("This step ends with the boss. Ask with request_approval and checkpoint set to first-card, show the boss document, and wait for the answer.");
+        expect(await approveRequestsOn(taskId)).toEqual([]);
+      }));
+
+    it("lets a send-back finish a step's task", () =>
+      withEntry(WITH_A_PATH, async () => {
+        const made = await install();
+        const taskId = await atTheFirstCard(made);
+        expect(await ctx.db.transaction((tx) => ctx.services.tasks.doneWithin(tx, companyId, taskId, "Sent the work back.", boss(), { sentBack: true }))).toBe(true);
+        expect((await taskOf(taskId)).status).toBe("done");
+      }));
+
+    it("does not count a withdrawn checkpoint request", () =>
+      withEntry(WITH_A_PATH, async () => {
+        const made = await install();
+        const taskId = await atTheFirstCard(made);
+        const auth = await leadOn(made, taskId);
+        const asked = (await (await questionsFor(auth, taskId, "first-card")).json()) as { id: string };
+        const withdrawn = await ctx.request("POST", `/api/v1/agents/me/interactions/${asked.id}/withdraw`, undefined, auth);
+        expect(withdrawn.status, await withdrawn.clone().text()).toBe(200);
+        await refused(taskId);
+      }));
+
+    it("counts an answer the boss wrote in their own words", () =>
+      withEntry(WITH_A_PATH, async () => {
+        const made = await install();
+        const taskId = await atTheFirstCard(made);
+        const asked = (await (await questionsFor(await leadOn(made, taskId), taskId, "first-card")).json()) as { id: string };
+        await ctx.services.interactions.respond(companyId, asked.id, { answers: [{ questionId: "card", optionIds: [], otherText: "Close, but name the rival in the title." }] }, boss());
         await finish(taskId);
         expect((await stepRows(made))["first-card"]!.status).toBe("done");
       }));
@@ -450,6 +515,17 @@ describe("the getting-started steps of a function", () => {
         // The boss's own work product is made.
         expect(await codeOf(card(made, boss()))).toBe("made");
         expect((await ctx.db.select().from(workProducts).where(eq(workProducts.businessFunctionId, made.businessFunctionId)))).toHaveLength(1);
+      }));
+
+    it("refuses schedule_work before the pilot even when a rule holds it, so no request reaches the boss", () =>
+      withEntry(WITH_A_PATH, async () => {
+        const made = await install();
+        const lead = await leadOf(made);
+        await ctx.services.rules.create(companyId, { businessFunctionId: made.businessFunctionId, text: "Ask me before an agent changes the schedule.", act: "schedule_work" }, boss());
+        const items = [{ title: "Watch Zep", description: "Read the pages of Zep.", assignee: { kind: "agent", id: lead }, startsAt: new Date(Date.now() + 86_400_000).toISOString() }];
+        expect(await codeOf(ctx.services.heldActs.scheduleWork({ companyId, agentId: lead, runId: null } as never, { businessFunctionId: made.businessFunctionId, items } as never))).toBe("pilot_not_yet");
+        const requests = await ctx.db.select().from(taskInteractions).where(and(eq(taskInteractions.companyId, companyId), eq(taskInteractions.kind, "approve")));
+        expect(requests.filter((row) => (row.payload as { effect?: { kind: string } }).effect?.kind === "schedule_work")).toEqual([]);
       }));
 
     it("takes one work product during the pilot and refuses a second, also when two come at once", () =>

@@ -130,7 +130,7 @@ export interface TaskSetupSeam {
   startFunctionIfNothingOwed(tx: Executor, companyId: string, businessFunctionId: string | null): Promise<boolean>;
   stepTaskClosedWithin?(tx: Executor, companyId: string, closed: repo.TaskRow, before?: TaskStatus): Promise<void>;
   /** Why the task of a getting-started step may not be done yet, or null. */
-  stepDoneRefusalWithin?(tx: Executor, companyId: string, task: repo.TaskRow): Promise<string | null>;
+  stepDoneRefusalWithin?(tx: Executor, companyId: string, task: repo.TaskRow, by: { kind: string }): Promise<string | null>;
 }
 
 /** The one thing the task service asks of the rule hold service: may this deliverable task go out now. */
@@ -293,8 +293,8 @@ export function createTaskService(deps: TaskServiceDeps) {
   }
 
   /** Part 3: the task of a step whose checkpoint the boss has not answered cannot be done. */
-  async function refuseUnansweredCheckpoint(tx: Executor, companyId: string, task: repo.TaskRow): Promise<void> {
-    const refusal = deps.setup?.stepDoneRefusalWithin ? await deps.setup.stepDoneRefusalWithin(tx, companyId, task) : null;
+  async function refuseUnansweredCheckpoint(tx: Executor, companyId: string, task: repo.TaskRow, by: { kind: string }): Promise<void> {
+    const refusal = deps.setup?.stepDoneRefusalWithin ? await deps.setup.stepDoneRefusalWithin(tx, companyId, task, by) : null;
     if (refusal) throw new ConflictError(refusal, { code: "checkpoint_unanswered", taskId: task.id });
   }
 
@@ -566,7 +566,7 @@ export function createTaskService(deps: TaskServiceDeps) {
     if (current.status === "done") throw new ConflictError("That task is already done", { taskId });
     if (current.status === "cancelled") throw new ConflictError("That task was cancelled, so it does not go out", { taskId });
     // An approval on a preview also lands here, and that work has not gone out. So the mark asks where the done leads.
-    await refuseUnansweredCheckpoint(tx, companyId, current);
+    await refuseUnansweredCheckpoint(tx, companyId, current, by);
     const goesOut = await wouldSendOut(tx, current);
     const updated = await repo.updateTask(tx, companyId, taskId, { status: "done", completedAt: new Date(), resolution: current.resolution ?? resolution, waitingOn: null, waitingSince: null });
     if (!updated) throw new NotFoundError("Task not found", { companyId, taskId });
@@ -582,10 +582,11 @@ export function createTaskService(deps: TaskServiceDeps) {
    *
    * A task already done or cancelled is left as it is, and the answer is false.
    */
-  async function doneWithin(tx: Executor, companyId: string, taskId: string, resolution: string, by: Actor): Promise<boolean> {
+  async function doneWithin(tx: Executor, companyId: string, taskId: string, resolution: string, by: Actor, options: { sentBack?: boolean } = {}): Promise<boolean> {
     const current = await repo.findTask(tx, companyId, taskId);
     if (!current || isClosed(current.status)) return false;
-    await refuseUnansweredCheckpoint(tx, companyId, current);
+    // A send-back finishes the task that sent the work back. That is not the end of a step, so no checkpoint is owed.
+    if (!options.sentBack) await refuseUnansweredCheckpoint(tx, companyId, current, by);
     const updated = await repo.updateTask(tx, companyId, taskId, { status: "done", completedAt: new Date(), resolution: current.resolution ?? resolution, waitingOn: null, waitingSince: null });
     if (!updated) return false;
     await record(tx, companyId, taskId, by, { kind: "status_changed", data: { before: current.status, after: "done" } });
@@ -1043,6 +1044,9 @@ export function createTaskService(deps: TaskServiceDeps) {
             patch = { ...patch, status: asked.status };
           }
         }
+        // Part 3: a step whose checkpoint the boss has not answered is not done. This comes before any hold, so the boss
+        // is never asked to approve a done that would then fail.
+        if (patch.status === "done" && asked.status !== "done") await refuseUnansweredCheckpoint(tx, companyId, asked, actor);
         // Plan Part F: a reviewer's done needs a passed answer for each check, and no done moves on a version that failed one.
         const checksPassed = patch.status === "done" && asked.status !== "done" ? await assertDoneAllowed(tx, companyId, asked, actor) : false;
         if (patch.status === "done" && asked.status !== "done" && deps.holds) {
@@ -1064,7 +1068,6 @@ export function createTaskService(deps: TaskServiceDeps) {
           throw new ConflictError("This task waits on the boss. You cannot close it.", { code: "waits_on_person", taskId: id });
         }
         if (agentCancels && !cancelsOwn) throw new ForbiddenError(CANCEL_WITH_THE_TOOL, { code: "cancel_not_allowed", taskId: id });
-        if (patch.status === "done" && current.status !== "done") await refuseUnansweredCheckpoint(tx, companyId, current);
         const changes: repo.TaskChanges = {};
         const events: ActivityEvent[] = [];
         if (patch.title !== undefined && patch.title !== current.title) changes.title = actor.kind === "agent" ? toolNamesInWords(patch.title) : patch.title;

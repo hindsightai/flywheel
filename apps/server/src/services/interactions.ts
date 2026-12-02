@@ -81,6 +81,12 @@ export interface HeldCallSeam {
 /** What the server writes to open an `approve` request. */
 export type ApproveRequestInput = ApprovePayload;
 
+/** Part 3: work on the transaction of an agent's request, before it is written and after. A throw in either undoes the request. */
+export interface RequestHooks {
+  before?: (tx: Executor) => Promise<void>;
+  after?: (tx: Executor, made: TaskInteraction) => Promise<void>;
+}
+
 /** What the setup service does when the person answers one of its requests. */
 export interface SetupAnswerSeam {
   /** Before the request is locked: the sign-in a declined connect task carries. */
@@ -668,24 +674,29 @@ export function createInteractionService(deps: InteractionServiceDeps) {
      * note, so its ask leaves the request with the agent (2026-11-21, MYORGA-646). A second ask on a request still
      * pending writes the new words into it, so the person reads the current version and a retry asks once.
      */
-    async requestFromAgent(companyId: string, agentId: string, taskId: string, runId: string | null, input: ApproveRequestInput): Promise<TaskInteraction> {
+    async requestFromAgent(companyId: string, agentId: string, taskId: string, runId: string | null, input: ApproveRequestInput, hooks: RequestHooks = {}): Promise<TaskInteraction> {
       // A request that finishes or sends out the work shows its file. The file must be the one it names (MYORGA-801).
       const kind = input.effect?.kind;
       if (kind === "complete_task") await assertVersionMediaWithin(db, companyId, taskId);
       if (kind === "send_out") await assertSignOffMediaWithin(db, companyId, taskId);
       await assertRequestFilesWithin(db, companyId, taskId, agentId, input);
       return db.transaction(async (tx) => {
-        const open = await repo.findOpenOwnApprove(tx, companyId, taskId, agentId, input.effect?.kind ?? null);
-        if (open?.status === "change_requested") {
-          const run = runId && open.resolvedAt ? await findRun(tx, companyId, runId) : null;
-          if (run?.startedAt && open.resolvedAt && run.startedAt < open.resolvedAt) return repo.toTaskInteraction(open);
-          return reopenWithin(tx, companyId, open.id, { title: input.title, payload: input });
-        }
-        if (open) {
-          await refreshApprovalWithin(tx, companyId, open.id, input);
-          return repo.toTaskInteraction((await repo.findInteraction(tx, companyId, open.id))!);
-        }
-        return requestApprovalWithin(tx, companyId, taskId, input, { kind: "agent", id: agentId }, runId);
+        await hooks.before?.(tx);
+        const made = await (async () => {
+          const open = await repo.findOpenOwnApprove(tx, companyId, taskId, agentId, input.effect?.kind ?? null);
+          if (open?.status === "change_requested") {
+            const run = runId && open.resolvedAt ? await findRun(tx, companyId, runId) : null;
+            if (run?.startedAt && open.resolvedAt && run.startedAt < open.resolvedAt) return repo.toTaskInteraction(open);
+            return reopenWithin(tx, companyId, open.id, { title: input.title, payload: input });
+          }
+          if (open) {
+            await refreshApprovalWithin(tx, companyId, open.id, input);
+            return repo.toTaskInteraction((await repo.findInteraction(tx, companyId, open.id))!);
+          }
+          return requestApprovalWithin(tx, companyId, taskId, input, { kind: "agent", id: agentId }, runId);
+        })();
+        await hooks.after?.(tx, made);
+        return made;
       });
     },
     /** Approve only when the row is still pending under its lock. Null when it is not, and nothing changes. */
@@ -711,10 +722,11 @@ export function createInteractionService(deps: InteractionServiceDeps) {
      * A question with `blocksTask: false` puts no sentence on the task, so the agent goes on with the work. The boss
      * sees the question in Waiting on you like any other, and the answer wakes the agent on the task.
      */
-    async ask(companyId: string, agentId: string, taskId: string, runId: string | null, input: InteractionCreate): Promise<TaskInteraction> {
+    async ask(companyId: string, agentId: string, taskId: string, runId: string | null, input: InteractionCreate, hooks: RequestHooks = {}): Promise<TaskInteraction> {
       if (!(await findTask(db, companyId, taskId))) throw new NotFoundError("Task not found", { taskId });
       await assertRequestFilesWithin(db, companyId, taskId, agentId, input.payload);
       return db.transaction(async (tx) => {
+        await hooks.before?.(tx);
         // The agent asks properly now, so the question its own block made on this task goes.
         const fromBlock = (input.payload as { fromBlock?: unknown }).fromBlock === true;
         if (!fromBlock) await repo.withdrawBlockQuestion(tx, companyId, taskId, agentId);
@@ -735,7 +747,9 @@ export function createInteractionService(deps: InteractionServiceDeps) {
         // A question that holds a blocked task takes the place of the words of the block: the task waits on the boss now.
         if (interactionHoldsTask(row.payload)) await deps.governance.release(tx, { companyId, taskId, codes: ["agent_blocked"], resolvedBy: "superseded" });
         else await deps.governance.recompute(tx, companyId, taskId);
-        return repo.toTaskInteraction(row);
+        const made = repo.toTaskInteraction(row);
+        await hooks.after?.(tx, made);
+        return made;
       });
     },
 

@@ -197,7 +197,7 @@ export function createStageMoves(deps: StageMoveDeps) {
     const by = input.by ? { kind: input.by.kind, id: input.by.id } : SYSTEM_ACTOR;
     // A done that a rule held left its resolution on the task. That done did not happen, so the send-back replaces it.
     await tx.update(taskTable).set({ resolution: null }).where(and(eq(taskTable.companyId, input.companyId), eq(taskTable.id, taskId)));
-    await deps.tasks.doneWithin(tx, input.companyId, taskId, `Sent the work back to ${to.name}.${note ? ` ${note}` : ""}`, by);
+    await deps.tasks.doneWithin(tx, input.companyId, taskId, `Sent the work back to ${to.name}.${note ? ` ${note}` : ""}`, by, { sentBack: true });
   }
 
   /**
