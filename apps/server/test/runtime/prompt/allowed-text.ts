@@ -142,7 +142,7 @@ export const FACTS: RegExp[] = [
   line(`- Name: ${V}\\.(?: businessFunctionId ${V}\\.)?(?: pipelineId ${V}\\.)?`),
   line(`- Folder of this function: ${V}\\. The files of this function's own work are kept here\\.`),
   line(`- Another function from the same catalog entry: ${V}, businessFunctionId ${V}, folder ${V}\\.`),
-  fixed("- The work, the folders, the files and the accounts of each other function belong to that function. This run works only on its own function."),
+  fixed("- The work, the folders, the files and the accounts of each other function belong to that function. The folder of a function does not include the folders of other functions. This run works only on its own function."),
   line(`- Stages: ${STAGE}(?:; ${STAGE})*`),
   line(`- Type: ${V},(?: typeKey ${V},)? typeId ${V}\\. It (?:is tracked|goes out)\\.(?: Fields: ${FIELD}(?:, ${FIELD})*\\.)?(?: Identity field: ${V}\\.)?`),
   line(`- Counted by the server today: ${V} ${N}%?(?:; ${V} ${N}%?)*\\.`),

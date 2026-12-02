@@ -4690,7 +4690,7 @@ export const businessFunctions = hos.table(
     /**
      * The folder of the function's own work, relative to the organization's shared directory. "." is the shared
      * directory itself: migration 0154 gave it to each function made before functions had folders, so their files
-     * stay where they are. Null is the folder named by the slug.
+     * stay where they are. Null is `functions/<slug>` in the shared directory.
      */
     workDir: text("work_dir"),
     createdAt: createdAt(),

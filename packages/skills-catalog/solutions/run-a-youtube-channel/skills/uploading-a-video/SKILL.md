@@ -1,7 +1,7 @@
 ---
 name: uploading-a-video
 description: "Open this when your task is the Upload stage of a video. Read here how to upload the approved file as Private, what to set while it waits, when it goes Public, and what to do after it is public."
-version: 6
+version: 7
 tags: [solution, youtube, stage]
 requires: []
 ---
@@ -34,7 +34,7 @@ When the channel does not exist yet, create it first (Creating the channel, belo
 
 - Use only reviewed material: the file of the version the boss approved, its thumbnail, and the title, description and hashtags in the approved packaging, posted unchanged. Read `approved` with `get_work_product`. Upload the video with `browser_upload` with `assetId` set to `approved.assetId`, and give no video path. The server puts that file into the page, and refuses any other video. When `approved` is null, the boss has not approved a file: upload nothing, and block the task for the Producer.
 - When the channel's captions are burned into the video, upload no caption file. YouTube adds its automatic captions, and the build still makes its SRT for the caption checks. Otherwise follow The captions in "How this channel does it" of `designing-and-animating-a-video`.
-- Before every upload or edit, switch to the channel of this team in YouTube Studio. Compare the handle Studio shows with the Handle line in the `targets` document. When they differ, stop. Upload nothing and change nothing. Block the task for the Producer, and give both handles in the reason.
+- Before every upload or edit, switch to the channel of this team in YouTube Studio. Compare the handle Studio shows with the handle in the `targets` document. When `targets` has no handle, ask the Producer, and upload nothing. When the handles differ, stop. Upload nothing and change nothing. Block the task for the Producer, and give both handles in the reason.
 - Upload as Private. Never schedule a video in Studio. An approved video waits Private in its format's queue (short or long, oldest approval first), and goes Public only at a slot. The slots are the cadence in the `targets` document, and the times follow "How this channel does it".
 
 ## While the video is Private

@@ -75,17 +75,23 @@ export function ensureCompanySharedDir(input: { instanceDir: string | undefined;
   return dir;
 }
 
+/** The folder inside the shared directory that holds the folder of each function made after functions had folders. */
+export const FUNCTIONS_SEGMENT = "functions";
+
 /**
- * The folder of one business function: `<shared>/<slug>`, or the folder its `work_dir` gives, relative to the shared
+ * The folder of one business function: `<shared>/functions/<slug>`, or the folder its `work_dir` gives, relative to the shared
  * directory. "." is the shared directory itself, which a function made before functions had folders keeps.
  *
  * Two functions installed from one catalog entry follow the same skills, and those skills name the same files. Each
  * function writes them in its own folder, so a second channel never writes over the first channel's files.
  *
+ * The slug folder sits under `functions/`, so a slug such as `videos` never lands in the files of a function that
+ * keeps the shared directory itself.
+ *
  * A `work_dir` that resolves outside the shared directory is not used, and the slug folder is.
  */
 export function functionDir(sharedDir: string, fn: { slug: string; workDir: string | null }): string {
-  const bySlug = join(sharedDir, fn.slug);
+  const bySlug = join(sharedDir, FUNCTIONS_SEGMENT, fn.slug);
   if (fn.workDir === null) return bySlug;
   const dir = resolve(sharedDir, fn.workDir);
   return dir === sharedDir || dir.startsWith(sharedDir + sep) ? dir : bySlug;

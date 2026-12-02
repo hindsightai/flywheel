@@ -41,7 +41,7 @@ describe("the business function in the prompt", () => {
       "- Folder of this function: /shared/seo-content. The files of this function's own work are kept here.",
       '- Another function from the same catalog entry: "SEO for the shop", businessFunctionId fn-2, folder /shared.',
       '- Another function from the same catalog entry: "SEO for the blog", businessFunctionId fn-3, folder /shared/seo-for-the-blog.',
-      "- The work, the folders, the files and the accounts of each other function belong to that function. This run works only on its own function.",
+      "- The work, the folders, the files and the accounts of each other function belong to that function. The folder of a function does not include the folders of other functions. This run works only on its own function.",
     ]);
   });
 

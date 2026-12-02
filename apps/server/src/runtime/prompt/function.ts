@@ -17,7 +17,7 @@ export function functionSection(input: PromptInput): string[] {
   // Two installs of one entry follow the same skills, and those skills name the same files and the same kind of account.
   const others = fn.sameEntry ?? [];
   for (const other of others) lines.push(`- Another function from the same catalog entry: ${JSON.stringify(oneLine(other.name))}, businessFunctionId ${other.functionId}, folder ${other.folder}.`);
-  if (others.length > 0) lines.push("- The work, the folders, the files and the accounts of each other function belong to that function. This run works only on its own function.");
+  if (others.length > 0) lines.push("- The work, the folders, the files and the accounts of each other function belong to that function. The folder of a function does not include the folders of other functions. This run works only on its own function.");
   const stages = fn.stages ?? [];
   if (stages.length > 0) lines.push(`- Stages: ${stages.map((stage) => `${JSON.stringify(oneLine(stage.name))}${stage.key ? `, key ${JSON.stringify(stage.key)}` : ""}, ${stage.owner ? `owner ${oneLine(stage.owner)}` : "no owner"}`).join("; ")}`);
   for (const type of fn.functionId ? (fn.deliverables ?? []) : []) {

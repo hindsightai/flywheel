@@ -595,7 +595,7 @@ describe("result contract", () => {
   });
   /**
    * Two channels from one entry each write `videos/channel.json`. A function installed now gets a folder of its own,
-   * named by its slug. A function made before folders keeps the shared directory, where its files already are.
+   * functions/<slug>. A function made before folders keeps the shared directory, where its files already are.
    */
   it("gives a function installed now the folder of its slug, and a function from before folders the shared directory", async () => {
     const { made, begun } = await anOpenedTeam("One subject, one video each.");
@@ -604,8 +604,8 @@ describe("result contract", () => {
     const [fn] = await ctx.db.select({ slug: businessFunctions.slug, workDir: businessFunctions.workDir }).from(businessFunctions).where(eq(businessFunctions.id, made.businessFunctionId));
     expect(fn!.workDir).toBeNull();
     const folderLine = (taskId: string) => sectionNamed(ctx.fakeAdapter.calls.find((c) => c.env.HOS_TASK_ID === taskId)!.prompt, "## Your business function").split("\n").find((line) => line.startsWith("- Folder of this function: "));
-    expect(folderLine(begun.id)).toBe(`- Folder of this function: ${join(shared, fn!.slug)}. The files of this function's own work are kept here.`);
-    expect(existsSync(join(shared, fn!.slug))).toBe(true);
+    expect(folderLine(begun.id)).toBe(`- Folder of this function: ${join(shared, "functions", fn!.slug)}. The files of this function's own work are kept here.`);
+    expect(existsSync(join(shared, "functions", fn!.slug))).toBe(true);
 
     await ctx.db.update(businessFunctions).set({ workDir: "." }).where(eq(businessFunctions.id, made.businessFunctionId));
     const [editor] = await ctx.db.select().from(agents).where(and(eq(agents.teamId, made.teamId), eq(agents.solutionRoleKey, "editor")));
@@ -629,10 +629,10 @@ describe("result contract", () => {
     const others = (taskId: string) => linesOf(taskId).filter((line) => line.startsWith("- Another function from the same catalog entry: "));
     const one = byId.get(first.businessFunctionId)!;
     const two = byId.get(second.businessFunctionId)!;
-    expect(others(secondTask.id)).toEqual([`- Another function from the same catalog entry: ${JSON.stringify(one.name)}, businessFunctionId ${one.id}, folder ${join(shared, one.slug)}.`]);
-    expect(others(firstTask.id)).toEqual([`- Another function from the same catalog entry: ${JSON.stringify(two.name)}, businessFunctionId ${two.id}, folder ${join(shared, two.slug)}.`]);
-    for (const taskId of [firstTask.id, secondTask.id]) expect(linesOf(taskId)).toContain("- The work, the folders, the files and the accounts of each other function belong to that function. This run works only on its own function.");
-    expect(linesOf(secondTask.id)).toContain(`- Folder of this function: ${join(shared, two.slug)}. The files of this function's own work are kept here.`);
+    expect(others(secondTask.id)).toEqual([`- Another function from the same catalog entry: ${JSON.stringify(one.name)}, businessFunctionId ${one.id}, folder ${join(shared, "functions", one.slug)}.`]);
+    expect(others(firstTask.id)).toEqual([`- Another function from the same catalog entry: ${JSON.stringify(two.name)}, businessFunctionId ${two.id}, folder ${join(shared, "functions", two.slug)}.`]);
+    for (const taskId of [firstTask.id, secondTask.id]) expect(linesOf(taskId)).toContain("- The work, the folders, the files and the accounts of each other function belong to that function. The folder of a function does not include the folders of other functions. This run works only on its own function.");
+    expect(linesOf(secondTask.id)).toContain(`- Folder of this function: ${join(shared, "functions", two.slug)}. The files of this function's own work are kept here.`);
   });
   it("names no other function when the function is the only one from its entry", async () => {
     const { begun } = await anOpenedTeam("One subject, one video each.");
