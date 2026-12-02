@@ -28,7 +28,7 @@ import { findUserById } from "../repos/users";
 import { findPendingWakeForTask, findWake, listDeferredForTask } from "../repos/wakes";
 import { mediaEnv } from "./media-env";
 import { readsSkillFiles, removeSkillFiles, writeSkillFiles } from "./skill-files";
-import { ensureAgentWorkDir, ensureCompanySharedDir, ensureFunctionDir, runSkillsDir } from "./workdir";
+import { ensureAgentWorkDir, ensureCompanySharedDir, ensureFunctionDir, functionDir, runSkillsDir } from "./workdir";
 import { redactSecrets, redactValue, resolveRoleHarness, type RoleConnections } from "./role-harness";
 import type { AgentApiService } from "../services/agent-api";
 import type { AgentKeyService } from "../services/agent-keys";
@@ -651,7 +651,7 @@ export function createExecutor(deps: ExecutorDeps) {
       documents,
       functionDocuments,
       attachedDocuments,
-      businessFunction: fn ? { name: fn.functionName, functionId: fn.functionId, pipelineId: fn.pipelineId, deliverables: fn.deliverables, counts: fn.counts, wipCap: fn.wipCap, waitingToGoOut: fn.waitingToGoOut, measures: fn.measures, stages: fn.pipelineId ? await stagesOfPipeline(db, run.companyId, fn.pipelineId) : [], folder: ensureFunctionDir(sharedDir, fn) } : null,
+      businessFunction: fn ? { name: fn.functionName, functionId: fn.functionId, pipelineId: fn.pipelineId, deliverables: fn.deliverables, counts: fn.counts, wipCap: fn.wipCap, waitingToGoOut: fn.waitingToGoOut, measures: fn.measures, stages: fn.pipelineId ? await stagesOfPipeline(db, run.companyId, fn.pipelineId) : [], folder: ensureFunctionDir(sharedDir, fn), sameEntry: fn.sameEntry.map((other) => ({ name: other.name, functionId: other.functionId, folder: functionDir(sharedDir, other) })) } : null,
       skills,
       connections,
       emptySlots,

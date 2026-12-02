@@ -35,6 +35,20 @@ describe("the business function in the prompt", () => {
     ]);
   });
 
+  it("lists each other function from the same catalog entry with its folder, and says the run works only on its own", () => {
+    const lines = section({ ...fn, folder: "/shared/seo-content", sameEntry: [{ name: "SEO for the shop", functionId: "fn-2", folder: "/shared" }, { name: "SEO for the blog", functionId: "fn-3", folder: "/shared/seo-for-the-blog" }] });
+    expect(lines.slice(2, 6)).toEqual([
+      "- Folder of this function: /shared/seo-content. The files of this function's own work are kept here.",
+      '- Another function from the same catalog entry: "SEO for the shop", businessFunctionId fn-2, folder /shared.',
+      '- Another function from the same catalog entry: "SEO for the blog", businessFunctionId fn-3, folder /shared/seo-for-the-blog.',
+      "- The work, the folders, the files and the accounts of each other function belong to that function. This run works only on its own function.",
+    ]);
+  });
+
+  it("says nothing of other functions when the function is the only one from its entry", () => {
+    expect(section({ ...fn, sameEntry: [] }).join("\n")).not.toMatch(/Another function|each other function/);
+  });
+
   it("gives a document of the task no line", () => {
     expect(section(fn).join("\n")).not.toContain("- Document:");
   });

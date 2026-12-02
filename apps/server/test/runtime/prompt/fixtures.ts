@@ -179,6 +179,7 @@ export const kinds: Record<string, PromptInput> = {
     attachedDocuments: [{ id: "doc-4", key: "brand", title: "Brand", chars: 51000, changedOn: "2026-11-19", note: "New colors.", attached: { by: "Ada", hidden: false } }],
   }),
   "resumed-session": with_({ held: buildRunPrompt(stageTaskRun).held }),
+  "two-functions-of-one-entry": with_({ businessFunction: { ...stageTaskRun.businessFunction!, sameEntry: [{ name: "SEO for the shop", functionId: "fn-2", folder: "/shared/seo-for-the-shop" }] } }),
   "resumed-session-with-a-new-document": with_({ held: buildRunPrompt(stageTaskRun).held, documents: [{ key: "answers", title: "What the boss told the team", body: "# What the boss told the team\nPlain words. Short sentences.", source: "answers" }] }),
   "lead-with-outcome": with_({
     businessFunction: { ...stageTaskRun.businessFunction!, wipCap: 4, waitingToGoOut: 2, measures: [{ key: "clicks", name: "Clicks from search", origin: "https://search.google.com" }, { key: "replies", name: "Replies", origin: null }] },

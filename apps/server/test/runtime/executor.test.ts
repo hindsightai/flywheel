@@ -613,6 +613,32 @@ describe("result contract", () => {
     await run();
     expect(folderLine(next.id)).toBe(`- Folder of this function: ${shared}. The files of this function's own work are kept here.`);
   });
+  /** 2026-12-02: one organization ran two YouTube channels from one entry, and nothing told an agent which was its own. */
+  it("names the other function from the same entry with its folder in each prompt, and says each run works only on its own", async () => {
+    const actor = { kind: "user" as const, id: ctx.operator.id };
+    const { made: first, begun: firstTask } = await anOpenedTeam("One subject, one video each.");
+    const second = await ctx.services.solutions.instantiate(companyId, "run-a-youtube-channel", { name: "Second channel", variables: {}, harness: { kind: "fake", model: null } }, actor);
+    await openThePlan(ctx, companyId, second, "run-a-youtube-channel", "Cartoons about cats.");
+    const [secondEditor] = await ctx.db.select().from(agents).where(and(eq(agents.teamId, second.teamId), eq(agents.solutionRoleKey, "editor")));
+    const secondTask = await ctx.services.tasks.create(companyId, TaskCreate.parse({ title: "Script the first cat video", businessFunctionId: second.businessFunctionId, assignee: { kind: "agent", id: secondEditor!.id } }), actor);
+    await run();
+    const shared = companySharedDir({ instanceDir: undefined, companyId });
+    const rows = await ctx.db.select({ id: businessFunctions.id, name: businessFunctions.name, slug: businessFunctions.slug }).from(businessFunctions).where(eq(businessFunctions.companyId, companyId));
+    const byId = new Map(rows.map((row) => [row.id, row]));
+    const linesOf = (taskId: string) => sectionNamed(ctx.fakeAdapter.calls.find((c) => c.env.HOS_TASK_ID === taskId)!.prompt, "## Your business function").split("\n");
+    const others = (taskId: string) => linesOf(taskId).filter((line) => line.startsWith("- Another function from the same catalog entry: "));
+    const one = byId.get(first.businessFunctionId)!;
+    const two = byId.get(second.businessFunctionId)!;
+    expect(others(secondTask.id)).toEqual([`- Another function from the same catalog entry: ${JSON.stringify(one.name)}, businessFunctionId ${one.id}, folder ${join(shared, one.slug)}.`]);
+    expect(others(firstTask.id)).toEqual([`- Another function from the same catalog entry: ${JSON.stringify(two.name)}, businessFunctionId ${two.id}, folder ${join(shared, two.slug)}.`]);
+    for (const taskId of [firstTask.id, secondTask.id]) expect(linesOf(taskId)).toContain("- The work, the folders, the files and the accounts of each other function belong to that function. This run works only on its own function.");
+    expect(linesOf(secondTask.id)).toContain(`- Folder of this function: ${join(shared, two.slug)}. The files of this function's own work are kept here.`);
+  });
+  it("names no other function when the function is the only one from its entry", async () => {
+    const { begun } = await anOpenedTeam("One subject, one video each.");
+    await run();
+    expect(ctx.fakeAdapter.calls.find((c) => c.env.HOS_TASK_ID === begun.id)!.prompt).not.toMatch(/Another function from the same catalog entry|each other function/);
+  });
   it("the line of the channel study says what the document is for, right after its title", async () => {
     const { begun } = await anOpenedTeam("One subject, one video each.");
     await run();

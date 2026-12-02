@@ -16,6 +16,8 @@ export interface FunctionOfTask {
   /** The slug and the stored folder of the function. `functionDir` in `runtime/workdir` makes the path of them. */
   slug: string;
   workDir: string | null;
+  /** The other functions of the organization from the same catalog entry, oldest first. None for a function made by hand. */
+  sameEntry: FunctionOfSameEntry[];
   /** The types this function sends out, as the solution declared them. An agent files a task of one of these. */
   deliverables: FunctionDeliverable[];
   /** Task 6.6: the function's count reports, as the server counts them now. An agent reads these and counts nothing by hand. */
@@ -26,6 +28,13 @@ export interface FunctionOfTask {
   wipCap: number | null;
   /** How many finished work products wait to go out now. */
   waitingToGoOut: number;
+}
+
+export interface FunctionOfSameEntry {
+  functionId: string;
+  name: string;
+  slug: string;
+  workDir: string | null;
 }
 
 export interface FunctionMeasure {
@@ -124,6 +133,13 @@ export async function functionOfTask(db: Executor, companyId: string, taskId: st
     .where(and(eq(businessFunctions.companyId, companyId), eq(businessFunctions.id, functionId)))
     .limit(1);
   if (!fn) return null;
+  const sameEntry = fn.solutionKey
+    ? await db
+        .select({ functionId: businessFunctions.id, name: businessFunctions.name, slug: businessFunctions.slug, workDir: businessFunctions.workDir })
+        .from(businessFunctions)
+        .where(and(eq(businessFunctions.companyId, companyId), eq(businessFunctions.solutionKey, fn.solutionKey), ne(businessFunctions.id, functionId)))
+        .orderBy(asc(businessFunctions.createdAt), asc(businessFunctions.id))
+    : [];
   const types = await db
     .select({ id: deliverableTypes.id, key: deliverableTypes.key, label: deliverableTypes.label, isDeliverable: deliverableTypes.isDeliverable, fields: deliverableTypes.fields, pipelineId: deliverableTypes.pipelineId })
     .from(deliverableTypes)
@@ -143,7 +159,7 @@ export async function functionOfTask(db: Executor, companyId: string, taskId: st
     .where(and(eq(measures.companyId, companyId), eq(measures.businessFunctionId, functionId), ne(measures.source, "count")))
     .orderBy(asc(measures.key));
   const wipCap = await wipCapOfFunction(db, functionId);
-  return { functionId, functionName: fn.name, pipelineId: fn.pipelineId, solutionKey: fn.solutionKey, slug: fn.slug, workDir: fn.workDir, deliverables, counts, measures: read, wipCap, waitingToGoOut: wipCap === null ? 0 : await waitingToGoOut(db, companyId, functionId) };
+  return { functionId, functionName: fn.name, pipelineId: fn.pipelineId, solutionKey: fn.solutionKey, slug: fn.slug, workDir: fn.workDir, sameEntry, deliverables, counts, measures: read, wipCap, waitingToGoOut: wipCap === null ? 0 : await waitingToGoOut(db, companyId, functionId) };
 }
 
 /**

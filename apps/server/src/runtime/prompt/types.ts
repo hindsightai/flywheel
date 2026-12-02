@@ -203,6 +203,8 @@ export interface PromptInput {
         stages?: Array<{ key?: string | undefined; name: string; owner: string | null }> | undefined;
         /** The folder of the function's own work, inside the shared directory. Absent when the run has none. */
         folder?: string | null | undefined;
+        /** The other functions of the organization from the same catalog entry, each with its folder. */
+        sameEntry?: Array<{ name: string; functionId: string; folder: string }> | undefined;
       }
     | null
     | undefined;
