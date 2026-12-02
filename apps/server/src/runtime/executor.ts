@@ -28,7 +28,7 @@ import { findUserById } from "../repos/users";
 import { findPendingWakeForTask, findWake, listDeferredForTask } from "../repos/wakes";
 import { mediaEnv } from "./media-env";
 import { readsSkillFiles, removeSkillFiles, writeSkillFiles } from "./skill-files";
-import { ensureAgentWorkDir, ensureCompanySharedDir, runSkillsDir } from "./workdir";
+import { ensureAgentWorkDir, ensureCompanySharedDir, ensureFunctionDir, runSkillsDir } from "./workdir";
 import { redactSecrets, redactValue, resolveRoleHarness, type RoleConnections } from "./role-harness";
 import type { AgentApiService } from "../services/agent-api";
 import type { AgentKeyService } from "../services/agent-keys";
@@ -620,6 +620,7 @@ export function createExecutor(deps: ExecutorDeps) {
       : null;
     // The web tools of this run: the setting of the agent's team on the Tools page, read when the run starts.
     const webTools = await webToolAccessOfAgent(db, run.companyId, agent);
+    const sharedDir = ensureCompanySharedDir({ instanceDir: deps.config.instanceDir, companyId: run.companyId });
     const input: PromptInput = {
       agent: { name: agent.name, slug: agent.slug, title: agent.title, charter: agent.charter },
       company: { name: company.name },
@@ -650,7 +651,7 @@ export function createExecutor(deps: ExecutorDeps) {
       documents,
       functionDocuments,
       attachedDocuments,
-      businessFunction: fn ? { name: fn.functionName, functionId: fn.functionId, pipelineId: fn.pipelineId, deliverables: fn.deliverables, counts: fn.counts, wipCap: fn.wipCap, waitingToGoOut: fn.waitingToGoOut, measures: fn.measures, stages: fn.pipelineId ? await stagesOfPipeline(db, run.companyId, fn.pipelineId) : [] } : null,
+      businessFunction: fn ? { name: fn.functionName, functionId: fn.functionId, pipelineId: fn.pipelineId, deliverables: fn.deliverables, counts: fn.counts, wipCap: fn.wipCap, waitingToGoOut: fn.waitingToGoOut, measures: fn.measures, stages: fn.pipelineId ? await stagesOfPipeline(db, run.companyId, fn.pipelineId) : [], folder: ensureFunctionDir(sharedDir, fn) } : null,
       skills,
       connections,
       emptySlots,
@@ -661,7 +662,7 @@ export function createExecutor(deps: ExecutorDeps) {
       tools: kind === "process" || kind === "http" ? "http" : "mcp",
       // Read from the harness and the web tool setting, so the run is told what it can do instead of spending itself finding out.
       abilities: agentAbilities(agent.harness as AgentHarness | null, webTools),
-      sharedDir: ensureCompanySharedDir({ instanceDir: deps.config.instanceDir, companyId: run.companyId }),
+      sharedDir,
       wakePayload: payload as Record<string, unknown>,
       teamWork: task ? null : await teamOpenWork(db, run.companyId, agent.id),
       teamRuntimeFaults: await teamRuntimeFaultsFor(run.companyId, agent.id),

@@ -1902,3 +1902,33 @@ describe("0153 what a document is for, and its cap", () => {
     ]);
   });
 });
+
+describe("0154 the folder of a function", () => {
+  it("0154 gives the shared directory to the first function of each entry and to each hand-made function, and leaves a later function of the same entry to its slug", async () => {
+    await t.reset();
+    const org = newId();
+    const team = newId();
+    await t.sql`insert into hindsight_os.companies (id, slug, name, settings, task_key) values (${org}, 'folders', 'Folders', '{}'::jsonb, 'FOLD')`;
+    await t.sql`insert into hindsight_os.teams (id, company_id, name, slug) values (${team}, ${org}, 'Team', 'team')`;
+    const insert = async (slug: string, solutionKey: string, createdAt: string) => {
+      const id = newId();
+      await t.sql`insert into hindsight_os.business_functions (id, company_id, team_id, name, slug, solution_key, created_at) values (${id}, ${org}, ${team}, ${slug}, ${slug}, ${solutionKey}, ${createdAt}::timestamptz)`;
+      return id;
+    };
+    const first = await insert("first-channel", "run-a-youtube-channel", "2026-11-30T10:00:00Z");
+    const second = await insert("second-channel", "run-a-youtube-channel", "2026-12-02T10:00:00Z");
+    const other = await insert("seo", "run-seo", "2026-12-01T10:00:00Z");
+    const byHand = await insert("by-hand", "", "2026-12-01T11:00:00Z");
+    const byHandToo = await insert("by-hand-too", "", "2026-12-01T12:00:00Z");
+    for (const statement of await fillStatementsOf("0154_function_work_dir.sql")) await t.sql.unsafe(statement);
+    const rows = await t.sql<{ id: string; work_dir: string | null }[]>`select id, work_dir from hindsight_os.business_functions where company_id = ${org}`;
+    const folder = Object.fromEntries(rows.map((row) => [row.id, row.work_dir]));
+    expect(folder).toEqual({ [first]: ".", [second]: null, [other]: ".", [byHand]: ".", [byHandToo]: "." });
+    const [column] = await t.sql<{ is_nullable: string; data_type: string }[]>`select is_nullable, data_type from information_schema.columns where table_schema = 'hindsight_os' and table_name = 'business_functions' and column_name = 'work_dir'`;
+    expect({ ...column }).toEqual({ is_nullable: "YES", data_type: "text" });
+  });
+
+  it("the Drizzle schema and the applied migrations agree (no drift)", async () => {
+    await expect(noPendingMigrations()).resolves.toBe(true);
+  });
+});

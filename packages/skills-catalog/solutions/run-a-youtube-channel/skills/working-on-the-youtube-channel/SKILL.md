@@ -1,7 +1,7 @@
 ---
 name: working-on-the-youtube-channel
 description: "Open this when you work on any task of the YouTube channel team. Read here what your role does, where the channel file and the projects are, and the rules on claims, slots and money."
-version: 38
+version: 39
 tags: [solution, youtube]
 ---
 
@@ -56,7 +56,7 @@ Do not edit the installed tools. An update of the install replaces them. When a 
 
 ## The projects folder
 
-Every video project lives in one folder that every role can read: `videos/` in the organization's shared directory. Your prompt names the shared directory. Each video has its own project folder, `videos/<slug>/`, with a slug of lower-case words joined by dashes. The channel file, `videos/channel.json`, sits at the top of the folder (`references/channel-file.md`).
+Every video project of this team lives in one folder that every role of the team can read: `videos/` in the folder of this function. Your prompt gives that folder in the line "Folder of this function". It is inside the organization's shared directory. Each video has its own project folder, `videos/<slug>/`, with a slug of lower-case words joined by dashes. The channel file, `videos/channel.json`, sits at the top of the folder (`references/channel-file.md`).
 
 Keep everything a re-render needs in the project folder: `script.py`, `scenes.js` and `scenes/`, `art/` with each generated image and its `.json` record, `footage/`, `build/voice/`, and `recipe/` with the approved script, the brief, the choices and the upload text. A synthetic voice never reads the same text the same way twice, and image generation never draws the same picture twice. So a re-render needs the files, not only the code.
 

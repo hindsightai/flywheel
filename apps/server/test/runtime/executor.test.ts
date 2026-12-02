@@ -1,3 +1,5 @@
+import { existsSync } from "node:fs";
+import { join } from "node:path";
 import { and, eq } from "drizzle-orm";
 import { agentApiKeys, agentWakeupRequests, agents, businessFunctions, deliverableTypes, documents, goals, hypotheses, newId, northStars, pipelineStages, rules as ruleRows, runEvents, runs as runRows, tasks, teams } from "@hindsight-os/db";
 import { toolDefinitionChars } from "@hindsight-os/agent-mcp";
@@ -7,6 +9,7 @@ import { openThePlan } from "../support/open-the-plan";
 import { createTestContext, type TestContext } from "../support/harness";
 import { MAX_CARRY_ONS, SESSION_MAX_CONTEXT_TOKENS } from "../../src/runtime/executor";
 import { sectionNamed } from "./prompt/base";
+import { companySharedDir } from "../../src/runtime/workdir";
 
 let ctx: TestContext;
 let companyId: string;
@@ -589,6 +592,26 @@ describe("result contract", () => {
     expect(call!.prompt).toMatch(/- Document: "What the boss told the team", key "[a-z-]+", documentId [0-9a-f-]{36}, [\d,]+ characters, changed \d{4}-\d{2}-\d{2}\./);
     expect(call!.prompt).toContain("One subject, one video each.");
     expect(call!.prompt).not.toMatch(/work item|read_case_context|_case\b/);
+  });
+  /**
+   * Two channels from one entry each write `videos/channel.json`. A function installed now gets a folder of its own,
+   * named by its slug. A function made before folders keeps the shared directory, where its files already are.
+   */
+  it("gives a function installed now the folder of its slug, and a function from before folders the shared directory", async () => {
+    const { made, begun } = await anOpenedTeam("One subject, one video each.");
+    await run();
+    const shared = companySharedDir({ instanceDir: undefined, companyId });
+    const [fn] = await ctx.db.select({ slug: businessFunctions.slug, workDir: businessFunctions.workDir }).from(businessFunctions).where(eq(businessFunctions.id, made.businessFunctionId));
+    expect(fn!.workDir).toBeNull();
+    const folderLine = (taskId: string) => sectionNamed(ctx.fakeAdapter.calls.find((c) => c.env.HOS_TASK_ID === taskId)!.prompt, "## Your business function").split("\n").find((line) => line.startsWith("- Folder of this function: "));
+    expect(folderLine(begun.id)).toBe(`- Folder of this function: ${join(shared, fn!.slug)}. The files of this function's own work are kept here.`);
+    expect(existsSync(join(shared, fn!.slug))).toBe(true);
+
+    await ctx.db.update(businessFunctions).set({ workDir: "." }).where(eq(businessFunctions.id, made.businessFunctionId));
+    const [editor] = await ctx.db.select().from(agents).where(and(eq(agents.teamId, made.teamId), eq(agents.solutionRoleKey, "editor")));
+    const next = await ctx.services.tasks.create(companyId, TaskCreate.parse({ title: "Script the video after", businessFunctionId: made.businessFunctionId, assignee: { kind: "agent", id: editor!.id } }), { kind: "user", id: ctx.operator.id });
+    await run();
+    expect(folderLine(next.id)).toBe(`- Folder of this function: ${shared}. The files of this function's own work are kept here.`);
   });
   it("the line of the channel study says what the document is for, right after its title", async () => {
     const { begun } = await anOpenedTeam("One subject, one video each.");

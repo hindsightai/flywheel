@@ -8,17 +8,17 @@ Never ask the boss how to make, render or narrate a video. The answer is in the 
 
 ## Before the first video: the channel file
 
-Write `videos/channel.json` in the organization's shared directory once, before the first build. Write it from the section "How this channel does it" of `designing-and-animating-a-video` (`channel-file.md`). Your run of a Build task holds that skill. Outside one, read it with `get_skill` and its slug.
+Write `videos/channel.json` in the folder of this function once, before the first build. Your prompt gives the folder. Write it from the section "How this channel does it" of `designing-and-animating-a-video` (`channel-file.md`). Your run of a Build task holds that skill. Outside one, read it with `get_skill` and its slug.
 
 - `name` and `handle` from the registry.
 - `narration.local.voice`: run `hos-say --list-voices`, and pick the voice that best fits The voice in that section. Say in your comment why you picked it. Nobody on the team can listen, so the voice is a choice the team tests (`narrator-voice`).
 - `music.moods` and `music.feel`, from The sound in that section, using the moods in `MOODS` in `$VIDEO_ENGINE/engine/sounds.py`.
 
-Then build `$VIDEO_ENGINE/examples/hello` once as a check of the machine. Copy it with `cp -RL` into `videos/`, build it with `--no-voice`, and then narrated. Read the build's output. Delete the copy when it passes.
+Then build `$VIDEO_ENGINE/examples/hello` once as a check of the machine. Copy it with `cp -RL` into `videos/` of the folder of this function, build it with `--no-voice`, and then narrated. Read the build's output. Delete the copy when it passes.
 
 ## Samples for the boss
 
-Before the first video, the Producer may give you a task that asks for samples: voice clips, look stills and music clips for the boss to choose from. These are plain files, not a video. Create no work product for them: the server refuses a video before the pilot.
+Before the first video, the Producer may give you a task that asks for samples: voice clips, look stills and music clips for the boss to choose from. These are plain files, not a video. Create no work product for them: the server refuses a video before the pilot. Make each sample in `videos/_samples/` of the folder of this function.
 
 - A voice clip: read the line the task gives in each voice it names with `hos-say`. `hos-say --list-voices` lists the voices, and `hos-say --help` says how to write a line to a WAV file.
 - A look still: draw the subject the task gives in each look with `imagegen`, as its README says, at the aspect ratio the channel publishes at.

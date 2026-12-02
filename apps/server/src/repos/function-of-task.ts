@@ -13,6 +13,9 @@ export interface FunctionOfTask {
   pipelineId: string | null;
   /** The key of the catalog entry that the function came from. Null for a function that a person made by hand. */
   solutionKey: string | null;
+  /** The slug and the stored folder of the function. `functionDir` in `runtime/workdir` makes the path of them. */
+  slug: string;
+  workDir: string | null;
   /** The types this function sends out, as the solution declared them. An agent files a task of one of these. */
   deliverables: FunctionDeliverable[];
   /** Task 6.6: the function's count reports, as the server counts them now. An agent reads these and counts nothing by hand. */
@@ -116,7 +119,7 @@ export async function functionOfTask(db: Executor, companyId: string, taskId: st
   const functionId = await functionIdOfTask(db, companyId, taskId);
   if (!functionId) return null;
   const [fn] = await db
-    .select({ name: businessFunctions.name, pipelineId: businessFunctions.pipelineId, solutionKey: businessFunctions.solutionKey })
+    .select({ name: businessFunctions.name, pipelineId: businessFunctions.pipelineId, solutionKey: businessFunctions.solutionKey, slug: businessFunctions.slug, workDir: businessFunctions.workDir })
     .from(businessFunctions)
     .where(and(eq(businessFunctions.companyId, companyId), eq(businessFunctions.id, functionId)))
     .limit(1);
@@ -140,7 +143,7 @@ export async function functionOfTask(db: Executor, companyId: string, taskId: st
     .where(and(eq(measures.companyId, companyId), eq(measures.businessFunctionId, functionId), ne(measures.source, "count")))
     .orderBy(asc(measures.key));
   const wipCap = await wipCapOfFunction(db, functionId);
-  return { functionId, functionName: fn.name, pipelineId: fn.pipelineId, solutionKey: fn.solutionKey, deliverables, counts, measures: read, wipCap, waitingToGoOut: wipCap === null ? 0 : await waitingToGoOut(db, companyId, functionId) };
+  return { functionId, functionName: fn.name, pipelineId: fn.pipelineId, solutionKey: fn.solutionKey, slug: fn.slug, workDir: fn.workDir, deliverables, counts, measures: read, wipCap, waitingToGoOut: wipCap === null ? 0 : await waitingToGoOut(db, companyId, functionId) };
 }
 
 /**

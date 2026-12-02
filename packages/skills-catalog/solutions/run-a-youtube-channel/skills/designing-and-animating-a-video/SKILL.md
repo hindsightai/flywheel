@@ -1,7 +1,7 @@
 ---
 name: designing-and-animating-a-video
 description: "Open this when your task is the Build stage of a video: you design, animate, add sound to, review or sign off a video that code draws. Read here the formats, the steps from brief to handoff, the steps of the stage, and the reference files on looks, motion and sound."
-version: 14
+version: 15
 tags: [solution, youtube, build]
 ---
 

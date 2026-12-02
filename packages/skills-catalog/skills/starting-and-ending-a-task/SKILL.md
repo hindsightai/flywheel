@@ -1,7 +1,7 @@
 ---
 name: starting-and-ending-a-task
 description: "Open this when you start work on a task, before you do the work. Read here what to read first, how to write the steps of the task, which choices you make yourself, which choices only the boss makes, and what to write before your run ends."
-version: 24
+version: 25
 tags: [doctrine]
 builtIn: true
 ---
@@ -67,7 +67,7 @@ Write that the boss approved, accepted, decided or confirmed a thing only when t
 
 The section "This run" of your prompt says what this run can do.
 
-Your own directory is for this task only, and no other agent reads it. Put a file that another agent or a later run needs in the shared directory. Say in your comment what you put there.
+Your own directory is for this task only, and no other agent reads it. Put a file that another agent or a later run needs in the shared directory. When your prompt gives the folder of your business function, put the files of that function's work in that folder. It is inside the shared directory. Say in your comment what you put there.
 
 When the run has no shell, you cannot run a command, download a file or build a thing. Give work that needs a command to an agent that has a shell. Use `reassign_task`, or write the exact commands in a document and file a task with `create_task`. Do not block a task to ask for a shell. Write what you found without one, and which agent runs the rest.
 

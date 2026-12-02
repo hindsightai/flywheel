@@ -79,6 +79,7 @@ const stageTaskRun: PromptInput = {
     name: "SEO",
     functionId: "fn-1",
     pipelineId: "pipe-1",
+    folder: "/shared/seo",
     deliverables: [{ id: "type-1", key: "article", label: "Article", sendsOut: true, identityField: "search-term", fields: [{ name: "search-term", required: true }] }],
     counts: [{ name: "Articles published", value: 3, unit: "count" }],
     stages: [

@@ -1,6 +1,6 @@
 # The channel file
 
-The engine reads the channel from `videos/channel.json`. Without it, a video has no channel name, and `channelName()` stops the render. The Editor writes the file once, before the first build, from the section "How this channel does it" of `designing-and-animating-a-video`. Only the Editor changes it after that, when the Producer changes that section.
+The engine reads the channel from `channel.json` in the folder that holds the project. For this team that is `videos/channel.json` in the folder of this function, which your prompt gives. Without it, a video has no channel name, and `channelName()` stops the render. The Editor writes the file once, before the first build, from the section "How this channel does it" of `designing-and-animating-a-video`. Only the Editor changes it after that, when the Producer changes that section.
 
 It holds:
 

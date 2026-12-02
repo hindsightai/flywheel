@@ -201,6 +201,8 @@ export interface PromptInput {
         measures?: Array<{ key: string; name: string; origin: string | null }> | undefined;
         /** The function's stages in order, each with its key and its owner's name. */
         stages?: Array<{ key?: string | undefined; name: string; owner: string | null }> | undefined;
+        /** The folder of the function's own work, inside the shared directory. Absent when the run has none. */
+        folder?: string | null | undefined;
       }
     | null
     | undefined;

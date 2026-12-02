@@ -27,6 +27,14 @@ describe("the business function in the prompt", () => {
     ]);
   });
 
+  it("gives the folder of the function right after its name", () => {
+    expect(section({ ...fn, folder: "/shared/seo-content" }).slice(0, 3)).toEqual([
+      "## Your business function",
+      '- Name: "SEO content". businessFunctionId fn-1. pipelineId pipe-1.',
+      "- Folder of this function: /shared/seo-content. The files of this function's own work are kept here.",
+    ]);
+  });
+
   it("gives a document of the task no line", () => {
     expect(section(fn).join("\n")).not.toContain("- Document:");
   });

@@ -140,6 +140,7 @@ export const FACTS: RegExp[] = [
   line("(?:The boss typed this instead|The boss wrote|The reason of the boss, in the words of the boss):"),
   // function.ts
   line(`- Name: ${V}\\.(?: businessFunctionId ${V}\\.)?(?: pipelineId ${V}\\.)?`),
+  line(`- Folder of this function: ${V}\\. The files of this function's own work are kept here\\.`),
   line(`- Stages: ${STAGE}(?:; ${STAGE})*`),
   line(`- Type: ${V},(?: typeKey ${V},)? typeId ${V}\\. It (?:is tracked|goes out)\\.(?: Fields: ${FIELD}(?:, ${FIELD})*\\.)?(?: Identity field: ${V}\\.)?`),
   line(`- Counted by the server today: ${V} ${N}%?(?:; ${V} ${N}%?)*\\.`),

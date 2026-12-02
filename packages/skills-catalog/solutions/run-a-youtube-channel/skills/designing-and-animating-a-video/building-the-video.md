@@ -4,7 +4,7 @@ This file is the Editor's part of the Build stage. Read `reviewing-the-build.md`
 
 ## Building
 
-Build in the project folder, `videos/<slug>/` in the shared directory. Run the engine from `$VIDEO_ENGINE/build.sh`. Never copy the engine into the project.
+Build in the project folder, `videos/<slug>/` in the folder of this function. Your prompt gives that folder. Run the engine from `$VIDEO_ENGINE/build.sh`. Never copy the engine into the project.
 
 - **Art.** Draw and animate it in code, as this skill says. Draw this video's own sets, props and characters. Take only the channel's identity from "How this channel does it" in `SKILL.md`.
 - **A subject in every shot.** Every shot shows a subject a viewer can name at phone size: a person, an animal, an object or a place, drawn for this video or made with `imagegen`. A shot of only text, cards, boxes, bars and lines is a placeholder. An idea with no body of its own gets one: draw the person it happens to, the thing it acts on, or the place where it happens.

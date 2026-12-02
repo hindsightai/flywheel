@@ -75,6 +75,29 @@ export function ensureCompanySharedDir(input: { instanceDir: string | undefined;
   return dir;
 }
 
+/**
+ * The folder of one business function: `<shared>/<slug>`, or the folder its `work_dir` gives, relative to the shared
+ * directory. "." is the shared directory itself, which a function made before functions had folders keeps.
+ *
+ * Two functions installed from one catalog entry follow the same skills, and those skills name the same files. Each
+ * function writes them in its own folder, so a second channel never writes over the first channel's files.
+ *
+ * A `work_dir` that resolves outside the shared directory is not used, and the slug folder is.
+ */
+export function functionDir(sharedDir: string, fn: { slug: string; workDir: string | null }): string {
+  const bySlug = join(sharedDir, fn.slug);
+  if (fn.workDir === null) return bySlug;
+  const dir = resolve(sharedDir, fn.workDir);
+  return dir === sharedDir || dir.startsWith(sharedDir + sep) ? dir : bySlug;
+}
+
+/** Made on demand like the shared directory, and owner-only for the same reason. */
+export function ensureFunctionDir(sharedDir: string, fn: { slug: string; workDir: string | null }): string {
+  const dir = functionDir(sharedDir, fn);
+  mkdirSync(dir, { recursive: true, mode: 0o700 });
+  return dir;
+}
+
 /** Made on demand, owner-only. A coding tool that is handed a directory that does not exist fails in its own words. */
 export function ensureAgentWorkDir(input: { instanceDir: string | undefined; companyId: string; taskId: string | null }): string {
   const dir = agentWorkDir(input);

@@ -4687,6 +4687,12 @@ export const businessFunctions = hos.table(
      * these roles gets Bash and the file tools. Null for a function made before the grant, and for one made by hand.
      */
     codeAccessRoles: text("code_access_roles").array(),
+    /**
+     * The folder of the function's own work, relative to the organization's shared directory. "." is the shared
+     * directory itself: migration 0154 gave it to each function made before functions had folders, so their files
+     * stay where they are. Null is the folder named by the slug.
+     */
+    workDir: text("work_dir"),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },

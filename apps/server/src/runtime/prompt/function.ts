@@ -5,7 +5,7 @@ import type { FunctionDocumentLine, PromptInput } from "./types";
 export const DOCUMENT_NOTE_MAX_CHARS = 120;
 
 /**
- * The business function section: rows only. Its name and ids, each stage with its key and its owner, each type with
+ * The business function section: rows only. Its name and ids, its folder, each stage with its key and its owner, each type with
  * its fields, the counts of the server, the work products that wait to go out against the cap, each measure that an agent reads, and each document of the function with its size and its last change. It prints only on a run with a task.
  */
 export function functionSection(input: PromptInput): string[] {
@@ -13,6 +13,7 @@ export function functionSection(input: PromptInput): string[] {
   if (!input.task || !fn) return [];
   const ids = [fn.functionId ? ` businessFunctionId ${fn.functionId}.` : "", fn.pipelineId ? ` pipelineId ${fn.pipelineId}.` : ""].join("");
   const lines = ["", "## Your business function", `- Name: ${JSON.stringify(fn.name)}.${ids}`];
+  if (fn.folder) lines.push(`- Folder of this function: ${fn.folder}. The files of this function's own work are kept here.`);
   const stages = fn.stages ?? [];
   if (stages.length > 0) lines.push(`- Stages: ${stages.map((stage) => `${JSON.stringify(oneLine(stage.name))}${stage.key ? `, key ${JSON.stringify(stage.key)}` : ""}, ${stage.owner ? `owner ${oneLine(stage.owner)}` : "no owner"}`).join("; ")}`);
   for (const type of fn.functionId ? (fn.deliverables ?? []) : []) {

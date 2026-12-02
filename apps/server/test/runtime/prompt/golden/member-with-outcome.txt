@@ -24,6 +24,7 @@ Shorter please
 
 ## Your business function
 - Name: "SEO". businessFunctionId fn-1. pipelineId pipe-1.
+- Folder of this function: /shared/seo. The files of this function's own work are kept here.
 - Stages: "Brief", key "brief", owner Researcher; "Draft", key "draft", owner Writer; "Review", key "review", owner Reviewer; "Published", key "published", owner Editor
 - Type: "Article", typeKey "article", typeId type-1. It goes out. Fields: search-term (required). Identity field: search-term.
 - Counted by the server today: Articles published 3.
@@ -119,4 +120,4 @@ skill:9d5f701fad843c66
 comment:e447eec4af84a2b6
 document:30b448fe8c875bfd
 === metrics
-{"chars":3664,"sections":{"Rules":144,"Why you run":162,"Your business function":692,"Your task":204,"Parent":28,"Subtasks":49,"What the finished subtasks produced":166,"The work product":414,"Your stage":217,"Plan":116,"The north star and the goals":105,"Skills":429,"Tools you can reach":332,"This run":42,"Thread":81,"Documents":148},"comments":1,"documents":1,"skills":2,"skillSlugs":["starting-and-ending-a-task","writing-for-a-reader"],"leftOut":0}
+{"chars":3757,"sections":{"Rules":144,"Why you run":162,"Your business function":785,"Your task":204,"Parent":28,"Subtasks":49,"What the finished subtasks produced":166,"The work product":414,"Your stage":217,"Plan":116,"The north star and the goals":105,"Skills":429,"Tools you can reach":332,"This run":42,"Thread":81,"Documents":148},"comments":1,"documents":1,"skills":2,"skillSlugs":["starting-and-ending-a-task","writing-for-a-reader"],"leftOut":0}

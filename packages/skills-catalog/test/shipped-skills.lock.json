@@ -40,8 +40,8 @@
     "sha256": "5d20be4a1a5ad90f8b324e3671babd9bcb30b854a2b34884f36f0570411702d0"
   },
   "designing-and-animating-a-video": {
-    "version": "14",
-    "sha256": "21a770a91e7cc8ebcd2cbc422279ae1a23a6080e49e476c66dd17f63f95430e6"
+    "version": "15",
+    "sha256": "274da52011c291159dd1a6de3a9b445cb74f9d2d9575a0ee5adc6d366a44df82"
   },
   "drafting-a-search-page": {
     "version": "2",
@@ -124,8 +124,8 @@
     "sha256": "bc84e9a0e49ca077aa3af5f4fe9fc6837da61ddad875ef2f3ceff1f13e25f632"
   },
   "starting-and-ending-a-task": {
-    "version": "24",
-    "sha256": "2902250a0fd0ef88b16db18db4fbd71996345fd3c4a72e18f72d37b10f17d024"
+    "version": "25",
+    "sha256": "e3ce77962356d90fa70508b5001529bbfec6a87c02484bbcbfb3ec1e9c4b2af6"
   },
   "testing-two-values-of-a-choice": {
     "version": "9",
@@ -208,8 +208,8 @@
     "sha256": "bcf169372f0af0866a904a675166722f16d184314216b3a2f757222225bf9fa6"
   },
   "working-on-the-youtube-channel": {
-    "version": "38",
-    "sha256": "8f2f087092de0a1de22d8425ca46b03126adfce276da9c7e64984aaeb00a8fbf"
+    "version": "39",
+    "sha256": "634b368425a7b942b5392720a698902dbd883603cff5bf6f38362bdc85dd932c"
   },
   "writing-a-channel-post-from-a-published-piece": {
     "version": "3",
