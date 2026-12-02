@@ -288,6 +288,20 @@ export async function refuseScheduleBeforePilotWithin(tx: Executor, companyId: s
   if (row?.status !== "done") throw new ConflictError(SCHEDULE_NOT_YET, { code: row ? "pilot_open" : "pilot_not_yet" });
 }
 
+/**
+ * True while the function's entry has a pilot step that is not done. The routines of such a function wait for it, as
+ * its schedule does: a routine that read numbers or made work before the boss approved the pilot had nothing to read.
+ */
+export async function pilotPendingWithin(tx: Executor, companyId: string, businessFunctionId: string, solutionKey: string | null): Promise<boolean> {
+  const pilot = pathOf(solutionKey ? findSolution(solutionKey) : null).find((step) => step.kind === "pilot");
+  if (!pilot) return false;
+  const [row] = await tx
+    .select({ status: functionPathSteps.status })
+    .from(functionPathSteps)
+    .where(and(eq(functionPathSteps.companyId, companyId), eq(functionPathSteps.businessFunctionId, businessFunctionId), eq(functionPathSteps.stepKey, pilot.key)));
+  return row?.status !== "done";
+}
+
 /** A stopped pilot frees the pilot step, so the team makes a new one. */
 export async function pilotStoppedWithin(tx: Executor, companyId: string, workProductId: string): Promise<void> {
   await tx

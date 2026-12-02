@@ -257,13 +257,16 @@ describe("run a YouTube channel", () => {
     for (const step of path) if (step.skill) expect(held.has(step.skill), step.key).toBe(true);
     // The sound and the music mood have no other step, so the voice and the look carry them.
     expect(path[2]!.goal).toMatch(/music/);
+    expect(path[2]!.goal).toContain("samples the Editor makes");
     expect(path[3]!.goal).toContain('"How this channel does it"');
+    expect(path[4]!.goal).toContain("Ask the Researcher for a ranked-topics document");
     // The Start form asks what it asked before. The rest comes from these steps.
     expect(RUN_A_YOUTUBE_CHANNEL.startingWork.asks).toHaveLength(5);
     // The charter names the steps after the plan.
     const charter = RUN_A_YOUTUBE_CHANNEL.roles.find((role) => role.key === "producer")!.charter.replace(/\s+/g, " ");
     expect(charter).toContain("voice-and-look, how-each-stage-is-done, first-topics and the pilot");
     expect(charter).toContain("After the boss approves the pilot, set the promise with set_cadence");
+    expect(charter).toContain("Start no video before the pilot step, and no video but the pilot until the boss approves it going out.");
   });
 
   it("reads three numbers from a page, and holds each video for approval", () => {

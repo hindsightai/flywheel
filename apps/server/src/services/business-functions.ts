@@ -136,7 +136,7 @@ export function createBusinessFunctionService(deps: BusinessFunctionServiceDeps)
     const promises = await repo.commitmentsOfFunctions(db, ids);
     const standing = await standingTasksOf(db, companyId, ids);
     const milestones = await milestonesOf(db, ids);
-    const steps = await gettingStartedOf(db, rows);
+    const steps = await gettingStartedOf(db, companyId, rows);
     const organization = await findCompanyById(db, companyId);
     return rows.map((row) => ({
       id: row.id,

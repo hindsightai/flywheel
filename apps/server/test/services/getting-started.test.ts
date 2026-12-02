@@ -8,6 +8,7 @@ import { insertInteraction } from "../../src/repos/interactions";
 import { isTerminal } from "../../src/repos/work-products";
 import { graphOf, typeOf } from "../../src/services/stage-graph";
 import { PLAN_TASK_TITLE } from "../../src/services/setup";
+import { ROUTINE_WAITS_FOR_PILOT } from "../../src/services/routines";
 import { factOf } from "../../src/services/triggered-tasks";
 import { asAgent, boundAgent, createCompany, hireAgent, startRun } from "../support/fixtures";
 import { createTestContext, type TestContext } from "../support/harness";
@@ -682,8 +683,8 @@ describe("the getting-started steps of a function", () => {
     const installYouTube = () => ctx.services.solutions.instantiate(companyId, "run-a-youtube-channel", { name: "Example channel", variables: { team_name: "Media Network" }, harness: { kind: "fake", model: null } }, boss());
     const openSteps = async (made: SolutionInstantiated) => Object.values(await stepRows(made)).filter((row) => row.status === "open").map((row) => row.stepKey);
     const videoType = async (made: SolutionInstantiated) => (await ctx.db.select().from(deliverableTypes).where(eq(deliverableTypes.businessFunctionId, made.businessFunctionId)))[0]!;
-    const video = async (made: SolutionInstantiated) =>
-      ctx.services.workProducts.create(companyId, { functionId: made.businessFunctionId, typeId: (await videoType(made)).id, title: "Why bees dance", fields: { title: "Why bees dance", "duration-seconds": 60, resolution: "1080x1920", topic: "Bees" } }, { kind: "agent", id: await leadOf(made) });
+    const video = async (made: SolutionInstantiated, topic = "Bees") =>
+      ctx.services.workProducts.create(companyId, { functionId: made.businessFunctionId, typeId: (await videoType(made)).id, title: `Why ${topic} matter`, fields: { title: `Why ${topic} matter`, "duration-seconds": 60, resolution: "1080x1920", topic } }, { kind: "agent", id: await leadOf(made) });
 
     /** The lead asks for the step's checkpoint on its task, the boss says yes, and the task is done. */
     async function pass(made: SolutionInstantiated, key: string) {
@@ -724,6 +725,18 @@ describe("the getting-started steps of a function", () => {
       // The pilot is the first video the team may make.
       const pilot = await video(made);
       expect((await stepRows(made)).pilot!.workProductId).toBe(pilot.id);
+      // One video until the boss approves the pilot.
+      await expect(video(made, "Ants")).rejects.toThrow("The team makes one video until the boss approves the pilot.");
+    });
+
+    it("runs no routine of the install before the boss approves the pilot, and runs them after", async () => {
+      const made = await installYouTube();
+      // The plan is accepted, so only the pilot holds the routines.
+      await ctx.db.update(businessFunctions).set({ planAcceptedAt: new Date() }).where(eq(businessFunctions.id, made.businessFunctionId));
+      const review = (await ctx.services.routines.list(companyId)).find((routine) => routine.name === "Results review")!;
+      expect(await ctx.services.routines.runNow(companyId, review.id, boss())).toMatchObject({ outcome: "skipped", detail: ROUTINE_WAITS_FOR_PILOT("Example channel") });
+      await ctx.db.insert(functionPathSteps).values({ id: newId(), companyId, businessFunctionId: made.businessFunctionId, stepKey: "pilot", status: "done", doneAt: new Date() });
+      expect(await ctx.services.routines.runNow(companyId, review.id, boss())).toMatchObject({ outcome: "materialised" });
     });
 
     it("refuses a video from an agent before the pilot step", async () => {

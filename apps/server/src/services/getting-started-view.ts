@@ -1,4 +1,4 @@
-import { eq, inArray } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 import { functionPathSteps, tasks, type Executor } from "@hindsight-os/db";
 import { findSolution, type FunctionGettingStartedStep } from "@hindsight-os/shared";
 
@@ -9,7 +9,7 @@ import { findSolution, type FunctionGettingStartedStep } from "@hindsight-os/sha
  * An entry that declares no steps gets an empty list. Its implicit plan step is the plan task, which the page shows
  * in its plan block already.
  */
-export async function gettingStartedOf(executor: Executor, functions: readonly { id: string; solutionKey: string }[]): Promise<Map<string, FunctionGettingStartedStep[]>> {
+export async function gettingStartedOf(executor: Executor, companyId: string, functions: readonly { id: string; solutionKey: string }[]): Promise<Map<string, FunctionGettingStartedStep[]>> {
   const byFunction = new Map<string, FunctionGettingStartedStep[]>();
   const declared = functions.map((fn) => ({ id: fn.id, path: findSolution(fn.solutionKey)?.gettingStarted ?? [] })).filter((fn) => fn.path.length > 0);
   if (declared.length === 0) return byFunction;
@@ -24,11 +24,15 @@ export async function gettingStartedOf(executor: Executor, functions: readonly {
       taskTitle: tasks.title,
     })
     .from(functionPathSteps)
-    .leftJoin(tasks, eq(tasks.id, functionPathSteps.taskId))
+    .leftJoin(tasks, and(eq(tasks.id, functionPathSteps.taskId), eq(tasks.companyId, companyId)))
+    // Only this organization's rows: a function id alone does not say whose row it is.
     .where(
-      inArray(
-        functionPathSteps.businessFunctionId,
-        declared.map((fn) => fn.id),
+      and(
+        eq(functionPathSteps.companyId, companyId),
+        inArray(
+          functionPathSteps.businessFunctionId,
+          declared.map((fn) => fn.id),
+        ),
       ),
     );
   for (const fn of declared) {

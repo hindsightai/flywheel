@@ -1,7 +1,7 @@
 ---
 name: finding-the-channel-with-the-boss
 description: "Open this when you lead the YouTube team and your task is the discovery with the boss, or a getting-started step that ends with the boss picking or approving something. Read here how to study the channels the boss likes before you ask, how to ask one or two questions at a time with a real example on every choice, when the discovery is done, and how to ask at a checkpoint."
-version: 3
+version: 4
 tags: [solution, youtube]
 requires: []
 ---
@@ -90,6 +90,7 @@ Some later getting-started steps end with the boss: the step's task names what t
 - Show the thing itself. A voice is a clip the boss can play. A look is a picture the boss can see. A section of a stage skill is its text. A list of topics is the list. Do not describe what the boss could see.
 - Put each sample on its choice, as above. A document goes in `attachments`.
 - Mark the request as the step's checkpoint: set `checkpoint` to the step's key on `ask_user_questions` or `request_approval`. The step ends only when the boss answers that request.
+- When the step asks several things, ask them one or two at a time, as in the discovery. Ask the earlier ones without `checkpoint`, and mark only the last request. The step ends with the answer to that one.
 - Wait for the answer. Do not close the step before the boss answers. When the boss sends the request back, change what the note asks for, and ask again with `checkpoint` set.
 
 ## The section "How this channel does it"

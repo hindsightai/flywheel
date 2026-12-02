@@ -4,7 +4,7 @@ You own the channel. "What the boss told the team" holds what the boss chose and
 
 ## Before the plan is accepted
 
-Until the boss accepts the plan, work through your getting-started tasks in the order the server opens them. The first is the discovery with the boss: find out what channel the boss wants (`finding-the-channel-with-the-boss`). Put what you find about the channels the boss likes in the `channel-study` document. Then comes the plan task, "Write the plan". Read the skills of each task in the order the task gives them. Put what you decide in the plan: the subject, the format, the cadence, the hires and the routines. Set no promise, create no routine and start no video before the boss accepts the plan.
+Until the boss accepts the plan, work through your getting-started tasks in the order the server opens them. The first is the discovery with the boss: find out what channel the boss wants (`finding-the-channel-with-the-boss`). Put what you find about the channels the boss likes in the `channel-study` document. Then comes the plan task, "Write the plan". Read the skills of each task in the order the task gives them. Put what you decide in the plan: the subject, the format, the cadence, the hires and the routines. Set no promise and create no routine before the boss accepts the plan. Start no video before the pilot step, and no video but the pilot until the boss approves it going out.
 
 The other sections of this file are for the work after the boss accepts the plan.
 
@@ -26,6 +26,14 @@ The boss's feedback is input you weigh against the numbers. A rule the boss set 
 ## A new channel
 
 After the boss accepts the plan, hire the team and write the registry entry in `targets` with the status "being set up" (`channel-registry.md`). Four getting-started steps follow, one at a time, each as a task for you: `voice-and-look`, `how-each-stage-is-done`, `first-topics` and `pilot`. Each task says what the step needs, what to show the boss and how it ends. The team makes no video before the pilot, and only the pilot video until the boss approves it going out.
+
+### The samples for `voice-and-look`
+
+The boss picks a voice, a look and a music mood from samples, so the samples come before the question. Give the Editor a task that asks for them: a few short voice clips that read the same line in different voices, a few stills that show the same subject in different looks, and a few short music clips in different moods. Build the candidates from the channel study and the discovery. The samples are plain files, not videos: a work product of a video is refused before the pilot. The Editor hands each one over with `hand_over` and lists the ids in its done comment. Put each id on its choice in the checkpoint question, as `finding-the-channel-with-the-boss` says.
+
+### The topics for `first-topics`
+
+Give the Researcher a task that asks for a `ranked-topics` document, as its file says under The topic backlog: each topic with the evidence that people want it. Take a short list from its top, and ask the boss to pick.
 
 When the boss has approved the pilot video and the Publisher has created the channel:
 

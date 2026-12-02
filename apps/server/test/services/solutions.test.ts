@@ -6,7 +6,7 @@ import { expectFactLines } from "../support/fact-lines";
 import { FIRST_TASK, createCompany } from "../support/fixtures";
 import { skillOfTask } from "../../src/repos/function-of-task";
 import { createTestContext, silentLog, type TestContext } from "../support/harness";
-import { confirmNorthStar, openThePlan } from "../support/open-the-plan";
+import { confirmNorthStar, openThePlan, pilotApproved } from "../support/open-the-plan";
 import { answerSetupRequest, isConnectRequest, settleSetup, setupRequestsOf } from "../support/setup-requests";
 import { instantOf } from "../../src/services/routine-schedule";
 import { HOLDING_JOB, holdTheStart, withEntry } from "../support/held-start";
@@ -273,6 +273,7 @@ describe("picking a solution", () => {
    */
   it("gives every agent of the team no timer and five runs at a time, and a routine still wakes its agent", async () => {
     await open(made);
+    await pilotApproved(ctx, companyId, made.businessFunctionId);
     const team = await ctx.db.select().from(agents).where(eq(agents.companyId, companyId));
     expect(team).toHaveLength(5);
     for (const agent of team) expect(agent.heartbeat, agent.name).toMatchObject({ enabled: false, intervalSec: 0, maxConcurrentRuns: 5 });
@@ -589,8 +590,9 @@ describe("picking a solution", () => {
 
   /** `studio-reading` runs at the times the Producer sets. Its task holds the instruction of the entry, and setup adds no text. */
   it("gives the studio reading routine a task with the instruction of the entry", async () => {
-    // The routines wait for setup and for the plan, so this reads the task one makes once the Publisher is hired.
+    // The routines wait for setup, the plan and the pilot, so this reads the task one makes once the Publisher is hired.
     await open(made);
+    await pilotApproved(ctx, companyId, made.businessFunctionId);
     const built = await ctx.services.routines.list(companyId);
     const studio = built.find((routine) => routine.name === "Studio reading")!;
     const run = await ctx.services.routines.runNow(companyId, studio.id, { kind: "user", id: operatorId });

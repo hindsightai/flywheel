@@ -80,7 +80,7 @@ describe("the shipped skills", () => {
    */
   it("teach the Editor that only the final MP4 goes over with deliverable: true", () => {
     const playbook = solutionSkills("run-a-youtube-channel").find((skill) => skill.slug === "working-on-the-youtube-channel")!;
-    expect(String(playbook.frontmatter.version)).toBe("37");
+    expect(String(playbook.frontmatter.version)).toBe("38");
     // Plan 2026-12-01, task 1.1: the method of the Build and Upload stages moved from the role files to the skills of those stages.
     const editor = solutionSkills("run-a-youtube-channel").find((skill) => skill.slug === "designing-and-animating-a-video")!.files.find((file) => file.path === "building-the-video.md")!.body;
     expect(editor).toContain("Hand over the final MP4 with `hand_over`, its path in the shared directory and `deliverable: true`.");
@@ -911,7 +911,14 @@ describe("a solution's own skills", () => {
     const fileOf = (path: string) => playbook.files.find((file) => file.path === path)!.body;
     // Plan 2026-12-01, task 1.4: the discovery with the boss comes before the plan.
     expect(fileOf("SKILL.md")).toContain("Until the boss accepts the plan, the Producer works through its getting-started tasks, starting with the discovery with the boss. It opens its file after that.");
-    expect(fileOf("references/role-producer.md")).toContain("Set no promise, create no routine and start no video before the boss accepts the plan.");
+    expect(fileOf("references/role-producer.md")).toContain("Set no promise and create no routine before the boss accepts the plan. Start no video before the pilot step, and no video but the pilot until the boss approves it going out.");
+    // The Editor makes the samples of voice-and-look as plain files, and the Researcher the topics of first-topics.
+    expect(fileOf("references/role-producer.md")).toContain("The samples are plain files, not videos: a work product of a video is refused before the pilot.");
+    expect(fileOf("references/role-producer.md")).toContain("Give the Researcher a task that asks for a `ranked-topics` document");
+    const editor = fileOf("references/role-editor.md");
+    expect(editor).toContain("## Samples for the boss");
+    for (const tool of ["hos-say --list-voices", "`imagegen`", "--no-voice", "hand_over"]) expect(editor, tool).toContain(tool);
+    expect(fileOf("references/role-researcher.md")).toContain("When the Producer asks for the first topics, write a `ranked-topics` document on that task");
   });
 
   /**
@@ -923,7 +930,7 @@ describe("a solution's own skills", () => {
     const skills = solutionSkills("run-a-youtube-channel");
     const discovery = skills.find((skill) => skill.slug === "finding-the-channel-with-the-boss")!;
     expect(discovery).toBeDefined();
-    expect(String(discovery.frontmatter.version)).toBe("3");
+    expect(String(discovery.frontmatter.version)).toBe("4");
     expect(discovery.frontmatter.description).toMatch(/^Open this when /);
     expect(discovery.files.map((file) => file.path)).toEqual(["SKILL.md", "references/writing-how-this-channel-does-it.md"]);
     const body = discovery.files[0]!.body;
@@ -931,6 +938,7 @@ describe("a solution's own skills", () => {
     expect(body).toContain("give the id it returns as the choice's `artifactId`");
     expect(body).toContain("The discovery ends when the boss confirms it.");
     expect(body).toContain("set `checkpoint` to the step's key on `ask_user_questions` or `request_approval`");
+    expect(body).toContain("Ask the earlier ones without `checkpoint`, and mark only the last request.");
     expect(body).not.toContain("choice's description");
     expect(body).toContain("write the name and the handle in the `targets` document");
     // The north star ends the discovery, so a new channel's name is picked before the lead proposes it.

@@ -173,12 +173,12 @@ const definition: SolutionInput = {
         "achieve. The skill finding-the-channel-with-the-boss says how. Put what you find about the channels the boss",
         "likes in the channel-study document, with the links and the numbers. Then comes the plan task, \"Write the",
         "plan\". Read the skills of each task in the order the task gives them. Propose the cadence in the plan, with its",
-        "reason. Set no promise and create no routine before the boss accepts the plan.",
+        "reason. Set no promise and create no routine before the boss accepts the plan. Start no video before the pilot",
+        "step, and no video but the pilot until the boss approves it going out.",
         "",
         "After the boss accepts the plan, open references/role-producer.md in the folder of the skill",
         "working-on-the-youtube-channel, and follow it. Hire the team the plan gives. Four more getting-started tasks",
-        "follow, one at a time: voice-and-look, how-each-stage-is-done, first-topics and the pilot. The team makes no",
-        "video before the pilot, and only the pilot video until the boss approves it going out.",
+        "follow, one at a time: voice-and-look, how-each-stage-is-done, first-topics and the pilot.",
         "",
         "After the boss approves the pilot, set the promise with set_cadence from the cadence of the plan. Create the",
         "routines the plan calls for with create_routine, and set the schedule of each routine with update_routine, so",
@@ -286,8 +286,8 @@ const definition: SolutionInput = {
   ],
   /*
    * The two routines the install creates read the results and learn from them. Each cron is only the first schedule of
-   * its routine. It gives no timezone, so the install uses the zone of the boss. No routine runs before the plan is
-   * accepted. The Producer sets each schedule with update_routine.
+   * its routine. It gives no timezone, so the install uses the zone of the boss. No routine runs before the boss
+   * approves the pilot. The Producer sets each schedule with update_routine.
    */
   routines: [
     {
@@ -416,7 +416,7 @@ const definition: SolutionInput = {
     },
     {
       key: "voice-and-look",
-      goal: "Find the narrator voice, the look, and the sound and music mood the boss likes, from samples the team makes.",
+      goal: "Find the narrator voice, the look, and the sound and music mood the boss likes, from samples the Editor makes.",
       enough: "The boss played the voice and music samples, saw the look samples, and said which voice, which look and which music they like most and least. The picks and the reasons are in the channel study.",
       skill: "finding-the-channel-with-the-boss",
       checkpoint: { shows: ["audio", "image"], asks: "Which voice, which look and which music do you like most, and which least?" },
@@ -432,7 +432,7 @@ const definition: SolutionInput = {
     },
     {
       key: "first-topics",
-      goal: "Find the first topics for the channel, and let the boss pick from a short list.",
+      goal: "Ask the Researcher for a ranked-topics document, each topic with the evidence that people want it. Then let the boss pick the first topics from a short list taken from the top.",
       enough: "The boss picked the first topics from a short list. Each topic on the list came with the evidence that people want it.",
       skill: "finding-the-channel-with-the-boss",
       checkpoint: { shows: ["text"], asks: "Which of these topics should the first videos be about?" },

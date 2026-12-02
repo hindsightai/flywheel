@@ -1,5 +1,5 @@
 import { and, eq } from "drizzle-orm";
-import { agentApiKeys, businessFunctions, newId, tasks } from "@hindsight-os/db";
+import { agentApiKeys, businessFunctions, functionPathSteps, newId, tasks } from "@hindsight-os/db";
 import { findSolution, MeasureDefine, teamRolesOf, type SolutionInstantiated } from "@hindsight-os/shared";
 import { generateAgentKey } from "../../src/auth/agent-keys";
 import { PLAN_TASK_TITLE } from "../../src/services/setup";
@@ -74,4 +74,15 @@ export async function openThePlan(ctx: TestContext, companyId: string, made: Sol
   // The lead's run ends, so a scheduler in the test may start the lead again.
   await finishRun(ctx, lead.runId, { status: "completed" });
   return lead;
+}
+
+/**
+ * The boss approved the pilot of the function: its pilot step is done. The routines of an entry with a pilot run only
+ * after that. The getting-started tests walk the real end of a pilot; a test about a routine starts here.
+ */
+export async function pilotApproved(ctx: TestContext, companyId: string, businessFunctionId: string): Promise<void> {
+  await ctx.db
+    .insert(functionPathSteps)
+    .values({ id: newId(), companyId, businessFunctionId, stepKey: "pilot", status: "done", doneAt: new Date() })
+    .onConflictDoUpdate({ target: [functionPathSteps.businessFunctionId, functionPathSteps.stepKey], set: { status: "done", doneAt: new Date() } });
 }

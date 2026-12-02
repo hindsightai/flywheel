@@ -28,6 +28,7 @@ import { ScheduleError, describeSchedule, nextDueAt, nextFires, validateSchedule
 import { hashSecret, mintPublicId, mintSecret, secretMatches } from "./routine-secrets";
 import { ONLY_THE_LEAD, requireLeadWhenAgent, requireOnTeam } from "./team-lead";
 import { linkOf, NO_REASON_LINK, reasonColumnsOf, type ReasonColumns } from "./reason-links";
+import { pilotPendingWithin } from "./getting-started";
 import { bySlugFor, readableBy } from "../repos/skill-scope";
 import { existingDocumentIds, requireAttachable } from "./attached-documents";
 
@@ -166,6 +167,8 @@ const DOCUMENTS_DELETED = (count: number) => (count === 1 ? "1 document of the r
 
 /** Task 9.4: why a routine of a function did not run before its plan was accepted. */
 export const ROUTINE_WAITS_FOR_PLAN = (name: string) => `The plan of ${name} is not accepted yet. Its routines run after that.`;
+/** Plan 2026-12-01: why a routine of a function whose entry has a pilot did not run before the boss approved the pilot. */
+export const ROUTINE_WAITS_FOR_PILOT = (name: string) => `The boss has not approved the pilot of ${name} yet. Its routines run after that.`;
 /** Task 9.4: why a routine of a function did not run before the lead hired the agent that owns it. */
 export const ROUTINE_HAS_NO_OWNER = "Nobody owns this routine yet. The team lead gives it to the agent it hires for the role.";
 
@@ -489,6 +492,10 @@ export function createRoutineService(deps: RoutineServiceDeps) {
       // Part 9, Task 9.4: the work starts when the plan is accepted. A function made by hand starts accepted.
       if (fn && fn.planAcceptedAt === null) {
         return toRun(await record("skipped", ROUTINE_WAITS_FOR_PLAN(fn.name), null), row.name, null);
+      }
+      // Plan 2026-12-01: an entry with a pilot starts its routines when the boss approves the pilot.
+      if (fn && (await pilotPendingWithin(db, companyId, row.businessFunctionId, fn.solutionKey))) {
+        return toRun(await record("skipped", ROUTINE_WAITS_FOR_PILOT(fn.name), null), row.name, null);
       }
       // Task 9.4: the install writes a routine for each role. The lead hires its owner after the plan is accepted.
       // A routine of a function made by hand may have no owner, as before.

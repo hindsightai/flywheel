@@ -1,5 +1,5 @@
 import { and, eq, isNull } from "drizzle-orm";
-import { businessFunctions, routineRuns, routineTriggers, tasks } from "@hindsight-os/db";
+import { businessFunctions, functionPathSteps, newId, routineRuns, routineTriggers, tasks } from "@hindsight-os/db";
 import { RoutineCreate, type RoutineRun } from "@hindsight-os/shared";
 import { createCompany } from "../support/fixtures";
 import { createTestContext, type TestContext } from "../support/harness";
@@ -106,6 +106,8 @@ describe("what a routine does on a quiet day", () => {
   it("skips when no task of the function changed since the last run, and says so", async () => {
     const made = await pick();
     await ctx.db.update(businessFunctions).set({ status: "running", planAcceptedAt: new Date() }).where(eq(businessFunctions.id, made.businessFunctionId));
+    // The entry's routines run after the boss approves the pilot.
+    await ctx.db.insert(functionPathSteps).values({ id: newId(), companyId, businessFunctionId: made.businessFunctionId, stepKey: "pilot", status: "done", doneAt: new Date() });
     const routineId = made.routineIds[0]!;
     await ctx.services.routines.patch(companyId, routineId, { onOverlap: "queue_all", skipWhenQuiet: true }, operator());
 

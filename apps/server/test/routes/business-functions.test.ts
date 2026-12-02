@@ -163,6 +163,21 @@ describe("GET and PATCH .../business-functions", () => {
     expect(list.items[0].gettingStarted).toEqual(one.gettingStarted);
   });
 
+  it("gives no getting-started step row of another organization", async () => {
+    const made = await createBusinessFunction(ctx, companyId, theChannel());
+    const other = await createCompany(ctx, { name: "Other", slug: "other" });
+    const theirs = await createBusinessFunction(ctx, other.id, theChannel({ teamId: (await createTeam(ctx, other.id, { name: "Theirs", slug: "theirs" })).id }));
+    await ctx.db.insert(functionPathSteps).values([
+      // A row of the other organization on its own function, and one that names this function.
+      { id: newId(), companyId: other.id, businessFunctionId: theirs.id, stepKey: "discovery", status: "done", doneAt: new Date() },
+      { id: newId(), companyId: other.id, businessFunctionId: made.id, stepKey: "voice-and-look", status: "done", doneAt: new Date() },
+    ]);
+    const one = await (await ctx.request("GET", `${base()}/${made.id}`)).json();
+    expect(one.gettingStarted.map((step: { status: string }) => step.status)).toEqual(["not_started", "not_started", "not_started", "not_started", "not_started", "not_started"]);
+    const list = await (await ctx.request("GET", base())).json();
+    expect(list.items.flatMap((item: { gettingStarted: { status: string }[] }) => item.gettingStarted.map((step) => step.status)).every((status: string) => status === "not_started")).toBe(true);
+  });
+
   it("gives no getting-started steps for an entry that declares none", async () => {
     const made = await createBusinessFunction(ctx, companyId, theChannel({ solutionKey: "custom" }));
     const one = await (await ctx.request("GET", `${base()}/${made.id}`)).json();

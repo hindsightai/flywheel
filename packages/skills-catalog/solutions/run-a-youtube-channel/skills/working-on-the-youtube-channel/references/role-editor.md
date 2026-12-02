@@ -16,6 +16,16 @@ Write `videos/channel.json` in the organization's shared directory once, before 
 
 Then build `$VIDEO_ENGINE/examples/hello` once as a check of the machine. Copy it with `cp -RL` into `videos/`, build it with `--no-voice`, and then narrated. Read the build's output. Delete the copy when it passes.
 
+## Samples for the boss
+
+Before the first video, the Producer may give you a task that asks for samples: voice clips, look stills and music clips for the boss to choose from. These are plain files, not a video. Create no work product for them: the server refuses a video before the pilot.
+
+- A voice clip: read the line the task gives in each voice it names with `hos-say`. `hos-say --list-voices` lists the voices, and `hos-say --help` says how to write a line to a WAV file.
+- A look still: draw the subject the task gives in each look with `imagegen`, as its README says, at the aspect ratio the channel publishes at.
+- A music clip: copy `$VIDEO_ENGINE/examples/hello` with `cp -RL` into `videos/`, give it a `SCORE` in the mood the task names (start from one in `$VIDEO_ENGINE/examples/scores/`; `$VIDEO_ENGINE/README.md`, Written scores), and build it with `--no-voice`. That build plays the music alone. The clip is `build/music.wav`. Delete the copy after you hand it over.
+
+Keep each sample short. Hand each one over with `hand_over`, and list in your done comment each id with what it shows. You cannot listen or look, so name each sample by what you set: the voice, the look or the mood.
+
 ## The stages you work in
 
 The Script stage and the Build stage each give you a task on the work product of a video. The method of each stage is in its skill, and your run of a task of that stage holds it: `writing-and-reviewing-a-video-script` for the Script stage, `designing-and-animating-a-video` for the Build stage.
