@@ -219,3 +219,50 @@ describe("edit_document and the documents that have their own rules", () => {
     expect(await revisionCount(doc.id)).toBe(1);
   });
 });
+
+describe("a document with a cap", () => {
+  const PURPOSE = "What the first study found, with links and numbers.";
+  const capped = async (body: string, maxChars = 1000, purpose: string | null = PURPOSE) => {
+    const doc = await aDocument(body);
+    await ctx.db.update(documents).set({ maxChars, purpose }).where(eq(documents.id, doc.id));
+    return doc;
+  };
+  const OVER = "This document holds at most 1,000 characters. It is for: What the first study found, with links and numbers. Put how a stage is done in the skill of that stage.";
+
+  it("refuses an edit_document or an upsert_document that takes the body past the cap, says what the document is for, and writes nothing", async () => {
+    const doc = await capped("x".repeat(990));
+    const byEdit = await edit(doc.id, { note: "More.", append: "y".repeat(20) });
+    expect(byEdit.status).toBe(400);
+    expect(await messageOf(byEdit)).toBe(OVER);
+    const byUpsert = await upsert({ ownerKind: "task", ownerId: task.id, key: "link-map", title: "Link map", body: "z".repeat(1001) });
+    expect(byUpsert.status).toBe(400);
+    expect(await messageOf(byUpsert)).toBe(OVER);
+    expect(await revisionCount(doc.id)).toBe(1);
+  });
+
+  it("leaves out what the document is for when it has no purpose", async () => {
+    const doc = await capped("x".repeat(990), 1000, null);
+    const res = await edit(doc.id, { note: "More.", append: "y".repeat(20) });
+    expect(res.status).toBe(400);
+    expect(await messageOf(res)).toBe("This document holds at most 1,000 characters. Put how a stage is done in the skill of that stage.");
+  });
+
+  it("takes a change that shortens a document already over its cap", async () => {
+    const doc = await capped("x".repeat(3000));
+    const res = await edit(doc.id, { note: "Shorter.", replace: { find: "x".repeat(3000), with: "x".repeat(2000) } });
+    expect(res.status, await res.clone().text()).toBe(200);
+    expect((await current(doc.id)).body).toHaveLength(2000);
+  });
+
+  it("takes a write past 1,000 characters on a document that has no cap", async () => {
+    const doc = await aDocument("x".repeat(990));
+    expect((await edit(doc.id, { note: "More.", append: "y".repeat(5000) })).status).toBe(200);
+  });
+
+  it("refuses to restore a version longer than the cap and longer than the current text", async () => {
+    const doc = await capped("x".repeat(3000));
+    expect((await edit(doc.id, { note: "Shorter.", replace: { find: "x".repeat(3000), with: "x".repeat(500) } })).status).toBe(200);
+    await expect(ctx.services.documents.restore(companyId, doc.id, 1, operator())).rejects.toThrow(OVER);
+    expect(await revisionCount(doc.id)).toBe(2);
+  });
+});
