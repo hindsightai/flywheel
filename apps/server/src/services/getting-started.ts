@@ -251,6 +251,19 @@ export const SCHEDULE_NOT_YET = "The team schedules no work before the boss appr
  * pilot. Returns the open pilot row to record the new work product on, or null. A function whose entry has no pilot
  * is left as it was.
  */
+/**
+ * True when the function has started its getting-started path. A function installed before the path existed has no
+ * row of any step. It already makes its work, so the pilot checks below leave it alone.
+ */
+async function onThePathWithin(tx: Executor, companyId: string, businessFunctionId: string): Promise<boolean> {
+  const [row] = await tx
+    .select({ id: functionPathSteps.id })
+    .from(functionPathSteps)
+    .where(and(eq(functionPathSteps.companyId, companyId), eq(functionPathSteps.businessFunctionId, businessFunctionId)))
+    .limit(1);
+  return row !== undefined;
+}
+
 export async function pilotGateWithin(tx: Executor, companyId: string, businessFunctionId: string, type: { label: string; isDeliverable: boolean }, fromThePerson: boolean): Promise<string | null> {
   if (!type.isDeliverable) return null;
   const fn = await findFunction(tx, companyId, businessFunctionId);
@@ -266,7 +279,10 @@ export async function pilotGateWithin(tx: Executor, companyId: string, businessF
   if (row?.status === "done") return null;
   if (fromThePerson) return row && !row.workProductId ? row.id : null;
   const noun = type.label.toLowerCase();
-  if (!row) throw new ConflictError(pilotNotYet(noun), { code: "pilot_not_yet" });
+  if (!row) {
+    if (!(await onThePathWithin(tx, companyId, fn.id))) return null;
+    throw new ConflictError(pilotNotYet(noun), { code: "pilot_not_yet" });
+  }
   if (row.workProductId) throw new ConflictError(pilotOpen(noun), { code: "pilot_open", workProductId: row.workProductId });
   return row.id;
 }
@@ -285,6 +301,7 @@ export async function refuseScheduleBeforePilotWithin(tx: Executor, companyId: s
     .select({ status: functionPathSteps.status })
     .from(functionPathSteps)
     .where(and(eq(functionPathSteps.companyId, companyId), eq(functionPathSteps.businessFunctionId, fn.id), eq(functionPathSteps.stepKey, pilot.key)));
+  if (!row && !(await onThePathWithin(tx, companyId, fn.id))) return;
   if (row?.status !== "done") throw new ConflictError(SCHEDULE_NOT_YET, { code: row ? "pilot_open" : "pilot_not_yet" });
 }
 
@@ -299,7 +316,8 @@ export async function pilotPendingWithin(tx: Executor, companyId: string, busine
     .select({ status: functionPathSteps.status })
     .from(functionPathSteps)
     .where(and(eq(functionPathSteps.companyId, companyId), eq(functionPathSteps.businessFunctionId, businessFunctionId), eq(functionPathSteps.stepKey, pilot.key)));
-  return row?.status !== "done";
+  if (!row) return onThePathWithin(tx, companyId, businessFunctionId);
+  return row.status !== "done";
 }
 
 /** A stopped pilot frees the pilot step, so the team makes a new one. */

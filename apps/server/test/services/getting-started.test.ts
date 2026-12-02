@@ -2,7 +2,7 @@ import { and, asc, eq } from "drizzle-orm";
 import { agentApiKeys, businessFunctions, deliverableTypes, functionPathSteps, newId, rules, taskInteractions, tasks, teams, workProducts } from "@hindsight-os/db";
 import { MeasureDefine, Solution, WATCH_COMPETITORS, type SolutionInstantiated } from "@hindsight-os/shared";
 import { generateAgentKey } from "../../src/auth/agent-keys";
-import { CHECKPOINT_NOT_THE_LEAD, PILOT_COMES_LATER, SCHEDULE_NOT_YET, STEP_TASK_CANCELLED, planTaskIdWithin } from "../../src/services/getting-started";
+import { CHECKPOINT_NOT_THE_LEAD, PILOT_COMES_LATER, SCHEDULE_NOT_YET, STEP_TASK_CANCELLED, planTaskIdWithin, refuseScheduleBeforePilotWithin } from "../../src/services/getting-started";
 import { setNorthStarWithin } from "../../src/services/north-stars";
 import { insertInteraction } from "../../src/repos/interactions";
 import { isTerminal } from "../../src/repos/work-products";
@@ -737,6 +737,20 @@ describe("the getting-started steps of a function", () => {
       expect(await ctx.services.routines.runNow(companyId, review.id, boss())).toMatchObject({ outcome: "skipped", detail: ROUTINE_WAITS_FOR_PILOT("Example channel") });
       await ctx.db.insert(functionPathSteps).values({ id: newId(), companyId, businessFunctionId: made.businessFunctionId, stepKey: "pilot", status: "done", doneAt: new Date() });
       expect(await ctx.services.routines.runNow(companyId, review.id, boss())).toMatchObject({ outcome: "materialised" });
+    });
+
+    it("leaves a channel installed before the path alone: its videos, its schedule and its routines run", async () => {
+      const made = await installYouTube();
+      await ctx.db.update(businessFunctions).set({ planAcceptedAt: new Date() }).where(eq(businessFunctions.id, made.businessFunctionId));
+      // Installed before the getting-started path existed: the function has no row of any step.
+      await ctx.db.delete(functionPathSteps).where(eq(functionPathSteps.businessFunctionId, made.businessFunctionId));
+      await expect(video(made)).resolves.toBeTruthy();
+      await expect(video(made, "Ants")).resolves.toBeTruthy();
+      // schedule_work passes the pilot check.
+      await expect(refuseScheduleBeforePilotWithin(ctx.db, companyId, made.businessFunctionId)).resolves.toBeUndefined();
+      const review = (await ctx.services.routines.list(companyId)).find((routine) => routine.name === "Results review")!;
+      expect(await ctx.services.routines.runNow(companyId, review.id, boss())).toMatchObject({ outcome: "materialised" });
+      expect(await stepRows(made)).toEqual({});
     });
 
     it("refuses a video from an agent before the pilot step", async () => {
