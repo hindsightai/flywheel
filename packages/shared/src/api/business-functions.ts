@@ -268,6 +268,26 @@ export type MilestoneKey = z.infer<typeof MilestoneKey>;
 export const FunctionMilestone = z.object({ key: MilestoneKey, reachedAt: z.iso.datetime() }).meta({ id: "FunctionMilestone" });
 export type FunctionMilestone = z.infer<typeof FunctionMilestone>;
 
+/** Part 3: where a getting-started step stands. A step with no row yet is `not_started`. */
+export const GETTING_STARTED_STEP_STATUSES = ["done", "open", "not_started"] as const;
+export const GettingStartedStepStatus = z.enum(GETTING_STARTED_STEP_STATUSES);
+export type GettingStartedStepStatus = z.infer<typeof GettingStartedStepStatus>;
+
+/** Part 3: one getting-started step of a function, with the task the lead got for it. */
+export const FunctionGettingStartedStep = z
+  .object({
+    key: z.string(),
+    goal: z.string(),
+    status: GettingStartedStepStatus,
+    /** The step's task. Null before the step opens, or when the step opened without one. */
+    taskId: Id.nullable(),
+    taskIdentifier: z.string().nullable(),
+    taskTitle: z.string().nullable(),
+    doneAt: z.iso.datetime().nullable(),
+  })
+  .meta({ id: "FunctionGettingStartedStep" });
+export type FunctionGettingStartedStep = z.infer<typeof FunctionGettingStartedStep>;
+
 export const BusinessFunction = z
   .object({
     id: Id,
@@ -293,6 +313,8 @@ export const BusinessFunction = z
     leadAgentId: z.uuid().nullable(),
     /** Part 1: the milestones the function reached, the first time each, oldest first. */
     milestones: z.array(FunctionMilestone),
+    /** Part 3: the steps the entry declares, in its order. Empty when the entry declares none. */
+    gettingStarted: z.array(FunctionGettingStartedStep),
     /** The pacing settings in effect: the function's values over the organization's over the defaults. */
     pacing: PacingSettings,
     /** The agent that reads the results of the function's work. Null means the lead reads them. */

@@ -100,6 +100,31 @@ test.describe.serial("the Start form of a catalog entry", () => {
     for (const zone of zones) expect(zone).toBe(ZONE);
   });
 
+  test("the page of the function lists its getting-started steps: the discovery open with its task, the others not started, and no plan task", async ({ page, request }) => {
+    const api = `${apiUrl}/api/v1/companies/${companyId}`;
+    const functions = await json<{ items: { id: string; slug: string; solutionKey: string | null }[] }>(request.get(`${api}/business-functions`));
+    const fn = functions.items.find((item) => item.solutionKey === "run-a-youtube-channel")!;
+    const tasks = await json<{ items: { identifier: string; title: string; businessFunctionId: string | null }[] }>(request.get(`${api}/tasks`));
+    const own = tasks.items.filter((task) => task.businessFunctionId === fn.id);
+    expect(own.map((task) => task.title)).not.toContain("Write the plan");
+    const discovery = own.find((task) => task.title === YOUTUBE.gettingStarted[0]!.goal)!;
+
+    await page.goto(`/c/${company.slug}/f/${fn.slug}`);
+    const list = page.getByTestId("getting-started");
+    await expect(list).toBeVisible();
+    const steps = list.getByTestId("getting-started-step");
+    await expect(steps).toHaveCount(YOUTUBE.gettingStarted.length);
+    await expect(list).toContainText(`0 of ${YOUTUBE.gettingStarted.length} done`);
+    for (const [index, step] of YOUTUBE.gettingStarted.entries()) {
+      await expect(steps.nth(index)).toHaveAttribute("data-step", step.key);
+      await expect(steps.nth(index)).toHaveAttribute("data-status", index === 0 ? "open" : "not_started");
+      await expect(steps.nth(index)).toContainText(step.goal);
+    }
+    const link = steps.first().getByRole("link", { name: `Open task ${discovery.identifier}` });
+    await expect(link).toHaveAttribute("href", `/c/${company.slug}/tasks/${discovery.identifier}`);
+    await expect(steps.nth(1).getByRole("link")).toHaveCount(0);
+  });
+
   test("a person gives a document of the function to a routine and to a new task", async ({ page, request }) => {
     const api = `${apiUrl}/api/v1/companies/${companyId}`;
     const functions = await json<{ items: { id: string; teamId: string; pipelineId: string | null; solutionKey: string | null }[] }>(request.get(`${api}/business-functions`));

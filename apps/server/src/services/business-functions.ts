@@ -22,6 +22,7 @@ import { leadOfFunction } from "../repos/function-of-task";
 import { standingTasksOf } from "../repos/tasks";
 import type { RequestActor } from "../auth/current-actor";
 import { writeGuardrailsOfNewFunctionWithin } from "./guardrail-rules";
+import { gettingStartedOf } from "./getting-started-view";
 import { milestonesOf } from "./milestones";
 import type { KeptRoutineHook } from "./kept-routines";
 import type { TeamBanks } from "./team-banks";
@@ -135,6 +136,7 @@ export function createBusinessFunctionService(deps: BusinessFunctionServiceDeps)
     const promises = await repo.commitmentsOfFunctions(db, ids);
     const standing = await standingTasksOf(db, companyId, ids);
     const milestones = await milestonesOf(db, ids);
+    const steps = await gettingStartedOf(db, rows);
     const organization = await findCompanyById(db, companyId);
     return rows.map((row) => ({
       id: row.id,
@@ -151,6 +153,7 @@ export function createBusinessFunctionService(deps: BusinessFunctionServiceDeps)
       standingTaskId: standing.get(row.id) ?? null,
       leadAgentId: row.leadAgentId,
       milestones: milestones.get(row.id) ?? [],
+      gettingStarted: steps.get(row.id) ?? [],
       pacing: pacingOf(row.pacing, organization?.pacing),
       resultReaderAgentId: row.resultReaderAgentId,
       createdAt: row.createdAt.toISOString(),

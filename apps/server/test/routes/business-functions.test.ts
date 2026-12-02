@@ -1,7 +1,7 @@
 import { ORGANIZATION_DEFAULT_RULES, ORGANIZATION_GUARDRAILS, PACING_DEFAULTS, STANDARD_GUARDRAILS, type CommitmentSlotRecord } from "@hindsight-os/shared";
 import { eq } from "drizzle-orm";
-import { agents, businessFunctions, deliverableTypes, pipelineStages, pipelineTransitions, pipelines, taskInteractions, teams } from "@hindsight-os/db";
-import { FIRST_TASK, aWorkProduct, asAgent, createBusinessFunction, createCompany, createTeam, hireAgent, UNKNOWN_ID } from "../support/fixtures";
+import { agents, businessFunctions, deliverableTypes, functionPathSteps, newId, pipelineStages, pipelineTransitions, pipelines, taskInteractions, teams } from "@hindsight-os/db";
+import { FIRST_TASK, aWorkProduct, asAgent, createBusinessFunction, createCompany, createTask, createTeam, hireAgent, UNKNOWN_ID } from "../support/fixtures";
 import { createTestContext, type TestContext } from "../support/harness";
 
 let ctx: TestContext;
@@ -133,6 +133,40 @@ describe("GET and PATCH .../business-functions", () => {
     const other = await createCompany(ctx, { name: "Other", slug: "other" });
     expect((await ctx.request("GET", `/api/v1/companies/${other.id}/business-functions/${made.id}`)).status).toBe(404);
     expect((await ctx.request("GET", `${base()}/${UNKNOWN_ID}`)).status).toBe(404);
+  });
+
+  /** Part 3: each step the entry declares, in its order, with its task. A step with no row is not started. */
+  it("gives the getting-started steps of the entry, each with its status and its task", async () => {
+    const made = await createBusinessFunction(ctx, companyId, theChannel());
+    const discovery = await createTask(ctx, companyId, { title: "Find out who the channel is for", businessFunctionId: made.id });
+    const plan = await createTask(ctx, companyId, { title: "Write the plan", businessFunctionId: made.id });
+    const doneAt = new Date("2026-11-30T09:00:00.000Z");
+    await ctx.db.insert(functionPathSteps).values([
+      { id: newId(), companyId, businessFunctionId: made.id, stepKey: "discovery", status: "done", taskId: discovery.id, doneAt },
+      { id: newId(), companyId, businessFunctionId: made.id, stepKey: "plan", status: "open", taskId: plan.id },
+    ]);
+    const one = await (await ctx.request("GET", `${base()}/${made.id}`)).json();
+    expect(one.gettingStarted.map((step: { key: string; status: string }) => [step.key, step.status])).toEqual([
+      ["discovery", "done"],
+      ["plan", "open"],
+      ["voice-and-look", "not_started"],
+      ["how-each-stage-is-done", "not_started"],
+      ["first-topics", "not_started"],
+      ["pilot", "not_started"],
+    ]);
+    expect(one.gettingStarted[0]).toMatchObject({ taskId: discovery.id, taskIdentifier: discovery.identifier, taskTitle: "Find out who the channel is for", doneAt: doneAt.toISOString() });
+    expect(one.gettingStarted[0].goal).toMatch(/^Find out with the boss/);
+    expect(one.gettingStarted[1]).toMatchObject({ goal: "Write the plan", taskId: plan.id, taskIdentifier: plan.identifier, doneAt: null });
+    expect(one.gettingStarted[2]).toMatchObject({ taskId: null, taskIdentifier: null, taskTitle: null, doneAt: null });
+    // The list carries the same steps.
+    const list = await (await ctx.request("GET", base())).json();
+    expect(list.items[0].gettingStarted).toEqual(one.gettingStarted);
+  });
+
+  it("gives no getting-started steps for an entry that declares none", async () => {
+    const made = await createBusinessFunction(ctx, companyId, theChannel({ solutionKey: "custom" }));
+    const one = await (await ctx.request("GET", `${base()}/${made.id}`)).json();
+    expect(one.gettingStarted).toEqual([]);
   });
 
   it("changes the status, the traits and the promise, and takes the promise away", async () => {

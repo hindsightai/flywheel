@@ -16,6 +16,7 @@ import { listsAsRows, showsGallery } from "@/lib/traits";
 import { useAgentLabel } from "@/components/actor-chip";
 import { PageContainer, PageHeader } from "@/components/app-shell";
 import { DeleteSection } from "@/components/removal/delete-section";
+import { GettingStartedSteps } from "@/components/business-functions/getting-started-steps";
 import { PlanHero } from "@/components/business-functions/plan";
 import { PublishSlots } from "@/components/business-functions/publish-slots";
 import { ExperimentsList } from "@/components/business-functions/experiments-list";
@@ -168,6 +169,9 @@ export function BusinessFunctionPage({ functionSlug }: { functionSlug: string })
           </div>
         </div>
       </header>
+
+      {/* Part 3: while the team sets up, its getting-started steps come first. The list goes once every step is done. */}
+      <GettingStartedSteps fn={fn} slug={company.slug} />
 
       {/* Task 9.5: the page opens with the plan. */}
       <PlanHero fn={fn} />

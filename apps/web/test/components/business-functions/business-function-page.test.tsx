@@ -426,4 +426,45 @@ describe("BusinessFunctionPage", () => {
     await screen.findByRole("heading", { name: "Example channel" });
     expect(screen.queryByTestId("experiments")).toBeNull();
   });
+
+  /** Part 3: the steps the entry declares, before the plan. Done, open with a link to its task, or not started. */
+  it("lists the getting-started steps first, each done, open with its task, or not started", async () => {
+    const at = "2026-11-30T09:00:00.000Z";
+    const fn = businessFunction({
+      gettingStarted: [
+        { key: "discovery", goal: "Agree what the channel is for", status: "done", taskId: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e8a01", taskIdentifier: "HOS-1", taskTitle: "Agree what the channel is for", doneAt: at },
+        { key: "plan", goal: "Write the plan", status: "open", taskId: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e8a02", taskIdentifier: "HOS-2", taskTitle: "Write the first plan", doneAt: null },
+        { key: "pilot", goal: "Make the pilot", status: "not_started", taskId: null, taskIdentifier: null, taskTitle: null, doneAt: null },
+      ],
+    });
+    render("example-channel", { functions: [fn] });
+    const list = await screen.findByTestId("getting-started");
+    expect(within(list).getByText("1 of 3 done")).toBeInTheDocument();
+    const steps = within(list).getAllByTestId("getting-started-step");
+    expect(steps.map((step) => step.getAttribute("data-status"))).toEqual(["done", "open", "not_started"]);
+    expect(within(steps[0]!).getByText("Agree what the channel is for")).toBeInTheDocument();
+    expect(within(steps[0]!).getByText("Done")).toBeInTheDocument();
+    expect(within(steps[0]!).queryByRole("link")).toBeNull();
+    expect(within(steps[1]!).getByText("In progress")).toBeInTheDocument();
+    expect(within(steps[1]!).getByRole("link", { name: "Open task HOS-2" })).toHaveAttribute("href", "/c/acme/tasks/HOS-2");
+    expect(within(steps[2]!).getByText("Make the pilot")).toBeInTheDocument();
+    expect(within(steps[2]!).getByText("Not started")).toBeInTheDocument();
+    expect(within(steps[2]!).queryByRole("link")).toBeNull();
+    // The steps come before the plan.
+    expect(list.compareDocumentPosition(await screen.findByTestId("plan-block")) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it("draws no getting-started list when the entry declares no steps", async () => {
+    render("example-channel");
+    await screen.findByRole("heading", { name: "Example channel" });
+    expect(screen.queryByTestId("getting-started")).toBeNull();
+  });
+
+  it("hides the getting-started list once every step is done", async () => {
+    const at = "2026-11-30T09:00:00.000Z";
+    const fn = businessFunction({ gettingStarted: [{ key: "pilot", goal: "Make the pilot", status: "done", taskId: null, taskIdentifier: null, taskTitle: null, doneAt: at }] });
+    render("example-channel", { functions: [fn] });
+    await screen.findByRole("heading", { name: "Example channel" });
+    expect(screen.queryByTestId("getting-started")).toBeNull();
+  });
 });

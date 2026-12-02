@@ -120,6 +120,7 @@ export const runningFunction = (overrides: Partial<BusinessFunction> = {}): Busi
     standingTaskId: null,
     leadAgentId: null,
     milestones: [],
+    gettingStarted: [],
     pacing: { ...PACING_DEFAULTS },
     resultReaderAgentId: null,
     createdAt: at,

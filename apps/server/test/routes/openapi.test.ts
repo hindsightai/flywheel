@@ -754,6 +754,7 @@ describe("OpenAPI document", () => {
       "FolderCreate",
       "FolderList",
       "FolderPatch",
+      "FunctionGettingStartedStep",
       "FunctionMilestone",
       "FunctionProgress",
       "FunctionTraits",
