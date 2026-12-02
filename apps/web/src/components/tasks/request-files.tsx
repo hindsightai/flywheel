@@ -3,13 +3,15 @@
 import { useTranslations } from "next-intl";
 import type { RequestAttachment } from "@hindsight-os/shared";
 import { useArtifact } from "@/lib/api/artifacts";
+import { useDocument } from "@/lib/api/documents";
 import { isApiError } from "@/lib/api/client";
 import { Markdown } from "@/components/markdown";
 import { AttachmentPlayer } from "@/components/tasks/task-attachments";
 
 /**
  * Task 2.1: one file an agent handed over and shows on a request. A sound and a video play, a picture shows, a
- * document opens under its title, and any other file is a download.
+ * document shows open and whole, and any other file is a download. 2 Dec 2026: the boss approves what is on the card,
+ * so a document is never folded under its title or cut to its preview.
  */
 export function RequestFile({ companyId, artifactId, caption = "", optionLabel = "" }: { companyId: string; artifactId: string; caption?: string; optionLabel?: string }) {
   const t = useTranslations("interactions");
@@ -31,14 +33,22 @@ export function RequestFile({ companyId, artifactId, caption = "", optionLabel =
           {file.title || file.asset.filename || t("unnamedFile")}
         </a>
       ) : null}
-      {!file.asset ? (
-        <details className="min-w-0 text-[13px]">
-          <summary className="cursor-pointer text-primary">{file.title}</summary>
-          <Markdown className="mt-2 min-w-0 break-words text-[13px] leading-[19px]">{file.body ?? file.preview ?? ""}</Markdown>
-        </details>
-      ) : null}
+      {!file.asset ? <RequestDocument companyId={companyId} title={file.title} documentId={file.documentId} body={file.body ?? file.preview} /> : null}
       {caption ? <figcaption className="text-[12px] text-muted-foreground">{caption}</figcaption> : null}
     </figure>
+  );
+}
+
+/** A document on a request, open and whole: the text of its current revision, or the artifact's own text. */
+function RequestDocument({ companyId, title, documentId, body }: { companyId: string; title: string; documentId: string | null; body: string | null }) {
+  const document = useDocument(companyId, documentId);
+  if (documentId && document.isPending) return <div className="h-24 w-full animate-pulse rounded-[8px] bg-muted" aria-hidden />;
+  const text = documentId ? (document.data?.currentRevision.body ?? "") : (body ?? "");
+  return (
+    <section className="min-w-0 rounded-[8px] border border-border bg-background px-4 py-3" data-testid="request-document" aria-label={title}>
+      <h3 className="text-[14px] font-medium text-foreground">{title}</h3>
+      <Markdown className="mt-2 max-h-[70vh] min-w-0 overflow-y-auto break-words text-[13px] leading-[19px]">{text}</Markdown>
+    </section>
   );
 }
 
