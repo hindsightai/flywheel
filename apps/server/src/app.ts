@@ -200,7 +200,7 @@ import { createNorthStarService } from "./services/north-stars";
 import { createHypothesisService } from "./services/hypotheses";
 import { createGoalService } from "./services/goals";
 import { createSetupService } from "./services/setup";
-import { createGettingStartedService, stepDoneRefusalWithin } from "./services/getting-started";
+import { createGettingStartedService, stepDoneRefusalWithin, type GettingStartedService } from "./services/getting-started";
 import { createFunctionRemovalService } from "./services/function-removal";
 import { createOverviewService } from "./services/overview";
 import { createProjectService } from "./services/projects";
@@ -459,7 +459,9 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   const taskSkill = createTaskSkillService({ db: deps.db, log: deps.log, skillCatalog });
   const outcomeLoop = createOutcomeLoop({ db: deps.db, log: deps.log, tasks });
   // Work products carry the stage. A given stage task goes through the task create path.
-  const stageMoves = createStageMoves({ log: deps.log, tasks, wakes, runs });
+  // Part 3: the getting-started steps are built further down. A pilot that goes out ends its step through this.
+  const gettingStartedRef: { current: GettingStartedService | null } = { current: null };
+  const stageMoves = createStageMoves({ log: deps.log, tasks, wakes, runs, gettingStarted: gettingStartedRef });
   const workProducts = createWorkProductService({ db: deps.db, log: deps.log, moves: stageMoves });
   Object.assign(stageMovesRef, { afterTaskDoneWithin: stageMoves.afterTaskDoneWithin, sendBackWithin: stageMoves.sendBackWithin, askForNextTaskOfTaskWithin: stageMoves.askForNextTaskOfTaskWithin });
   tasksRef.current = tasks;
@@ -490,6 +492,7 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   // Part 3: the requests an install makes of the person, and the start of a function when the last is answered.
   // Part 3: the getting-started steps of a function. A step's task that closes moves its step through the task seam.
   const gettingStarted = createGettingStartedService({ log: deps.log, tasks });
+  gettingStartedRef.current = gettingStarted;
   const setup = createSetupService({ log: deps.log, tasks, recordAnswerWithin, interactions, gettingStarted });
   setupSeam.lockDeclineWithin = setup.lockDeclineWithin;
   setupSeam.answeredWithin = setup.answeredWithin;

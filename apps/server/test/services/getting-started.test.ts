@@ -1,8 +1,8 @@
 import { and, asc, eq } from "drizzle-orm";
-import { agentApiKeys, businessFunctions, deliverableTypes, functionPathSteps, newId, taskInteractions, tasks, teams, workProducts } from "@hindsight-os/db";
+import { agentApiKeys, businessFunctions, deliverableTypes, functionPathSteps, newId, rules, taskInteractions, tasks, teams, workProducts } from "@hindsight-os/db";
 import { MeasureDefine, Solution, WATCH_COMPETITORS, type SolutionInstantiated } from "@hindsight-os/shared";
 import { generateAgentKey } from "../../src/auth/agent-keys";
-import { CHECKPOINT_NOT_THE_LEAD, PILOT_COMES_LATER, STEP_TASK_CANCELLED, planTaskIdWithin } from "../../src/services/getting-started";
+import { CHECKPOINT_NOT_THE_LEAD, PILOT_COMES_LATER, SCHEDULE_NOT_YET, STEP_TASK_CANCELLED, planTaskIdWithin } from "../../src/services/getting-started";
 import { setNorthStarWithin } from "../../src/services/north-stars";
 import { insertInteraction } from "../../src/repos/interactions";
 import { isTerminal } from "../../src/repos/work-products";
@@ -44,6 +44,12 @@ const WITH_A_PATH = Solution.parse({
     { key: "first-card", goal: "Make one card for the boss to see", enough: "The boss saw one card and said yes.", after: ["plan"], checkpoint: { shows: ["document"], asks: "Is this the card you want?" } },
     { key: "pilot", goal: "Run the first week of work", enough: "The boss approved the first week.", after: ["first-card"], kind: "pilot" },
   ],
+});
+
+/** The same path with a step after the pilot. */
+const AFTER_THE_PILOT = Solution.parse({
+  ...WITH_A_PATH,
+  gettingStarted: [...WITH_A_PATH.gettingStarted, { key: "second-week", goal: "Run the second week of work", enough: "The boss saw the second week.", after: ["pilot"] }],
 });
 
 const install = () => ctx.services.solutions.instantiate(companyId, WATCH_COMPETITORS.key, { name: "Battlecards", variables: {}, harness: { kind: "fake", model: null } }, boss());
@@ -490,16 +496,21 @@ describe("the getting-started steps of a function", () => {
       await passTheFirstCard(made);
       expect((await stepRows(made)).pilot!.status).toBe("open");
     }
-    /** A boss's request on a task of the work product, in the given stage, that carries the act. */
-    async function approveAct(made: SolutionInstantiated, workProductId: string, kind: "send_out" | "complete_task", last: boolean) {
+    /**
+     * The pilot's work product and its task stand in the stage whose done sends it out. The test puts them there, so
+     * the done that follows is the real send-out.
+     */
+    async function atTheSendOut(made: SolutionInstantiated, workProductId: string) {
       const type = await typeOf(ctx.db, companyId, (await typeOfFunction(made)).id);
       const graph = (await graphOf(ctx.db, type))!;
-      const stage = graph.stages.find((candidate) => isTerminal(graph, candidate) === last)!;
+      const review = graph.stages.find((stage) => stage.key === "review")!;
       const lead = await leadOf(made);
-      const task = await ctx.db.transaction((tx) => ctx.services.tasks.createWithin(tx, companyId, { title: "Publish the card", description: "Send it to the sellers.", status: "in_review", priority: 0, assignee: { kind: "agent", id: lead }, projectId: null, parentTaskId: null, dueDate: null, businessFunctionId: made.businessFunctionId }, null, { silentAssign: true, workProduct: { id: workProductId, stageId: stage.id } }));
-      const request = await insertInteraction(ctx.db, { id: newId(), companyId, taskId: task.id, kind: "approve", status: "pending", title: "Publish the card", payload: { effect: { kind, taskId: task.id } }, requestedByAgentId: lead, sourceRunId: null, idempotencyKey: null, delivery: "not_applicable" });
-      await ctx.services.interactions.accept(companyId, request.id, {}, boss());
+      const task = await ctx.db.transaction((tx) => ctx.services.tasks.createWithin(tx, companyId, { title: "Publish the card", description: "Send it to the sellers.", status: "in_progress", priority: 0, assignee: { kind: "agent", id: lead }, projectId: null, parentTaskId: null, dueDate: null, businessFunctionId: made.businessFunctionId }, null, { silentAssign: true, workProduct: { id: workProductId, stageId: review.id } }));
+      await ctx.db.update(workProducts).set({ stageId: review.id }).where(eq(workProducts.id, workProductId));
+      return task.id;
     }
+    /** The lead marks the task done through its route, on a run of the task. */
+    const leadDone = async (made: SolutionInstantiated, taskId: string) => ctx.request("PATCH", `/api/v1/companies/${companyId}/tasks/${taskId}`, { status: "done", resolution: "The card is ready." }, await leadOn(made, taskId));
 
     it("refuses work before the pilot step from an agent, from schedule_work and from a scheduled create, and takes the boss's", () =>
       withEntry(WITH_A_PATH, async () => {
@@ -540,7 +551,7 @@ describe("the getting-started steps of a function", () => {
         await expect(card(made, { kind: "agent", id: lead }, "Mem0")).rejects.toThrow("The team makes one battlecard until the boss approves the pilot.");
         // schedule_work waits until the boss approves the pilot.
         const items = [{ title: "Watch Zep", description: "Read the pages of Zep.", assignee: { kind: "agent", id: lead }, startsAt: new Date(Date.now() + 86_400_000).toISOString() }];
-        expect(await codeOf(ctx.services.heldActs.scheduleWork({ companyId, agentId: lead, runId: null } as never, { businessFunctionId: made.businessFunctionId, items } as never))).toBe("pilot_not_yet");
+        expect(await codeOf(ctx.services.heldActs.scheduleWork({ companyId, agentId: lead, runId: null } as never, { businessFunctionId: made.businessFunctionId, items } as never))).toBe("pilot_open");
       }));
 
     it("frees the pilot when its work product is stopped", () =>
@@ -555,29 +566,103 @@ describe("the getting-started steps of a function", () => {
         expect((await stepRows(made)).pilot!.workProductId).toBe(second.id);
       }));
 
-    it("ends the pilot when the boss approves its send-out", () =>
-      withEntry(WITH_A_PATH, async () => {
+    it("ends the pilot when the boss approves the send-out a rule held, and opens the step after it", () =>
+      withEntry(AFTER_THE_PILOT, async () => {
         const made = await install();
         await atThePilot(made);
         const pilot = await card(made, { kind: "agent", id: await leadOf(made) });
         const pilotTask = (await stepRows(made)).pilot!.taskId!;
-        await approveAct(made, pilot.id, "send_out", true);
-        const row = (await stepRows(made)).pilot!;
-        expect(row.status).toBe("done");
+        // The entry comes with a rule that holds every card.
+        const taskId = await atTheSendOut(made, pilot.id);
+        const held = await leadDone(made, taskId);
+        expect(held.status).toBe(409);
+        const requestId = String(((await held.json()) as { error: { details: { requestId: string } } }).error.details.requestId);
+        expect((await stepRows(made)).pilot!.status).toBe("open");
+        await ctx.services.interactions.accept(companyId, requestId, {}, boss());
+        const rows = await stepRows(made);
+        expect(rows.pilot!.status).toBe("done");
         expect((await taskOf(pilotTask)).status).toBe("done");
+        expect(rows["second-week"]).toMatchObject({ status: "open" });
+        const opened = rows["second-week"]!.taskId!;
+        // A second accept of the same request changes nothing.
+        await ctx.services.interactions.accept(companyId, requestId, {}, boss()).catch(() => undefined);
+        const again = await stepRows(made);
+        expect(again.pilot!.doneAt).toEqual(rows.pilot!.doneAt);
+        expect(again["second-week"]!.taskId).toBe(opened);
         // After the pilot, the work is no longer held to one.
         expect(await codeOf(card(made, { kind: "agent", id: await leadOf(made) }, "Letta"))).toBe("made");
       }));
 
-    it("ends the pilot when the boss approves the review of its last stage, and not of an earlier stage", () =>
+    it("ends the pilot when its work goes out with no rule to hold it", () =>
+      withEntry(AFTER_THE_PILOT, async () => {
+        const made = await install();
+        await atThePilot(made);
+        const pilot = await card(made, { kind: "agent", id: await leadOf(made) });
+        // The entry comes with a rule that holds every card. The boss took it away.
+        await ctx.db.delete(rules).where(eq(rules.businessFunctionId, made.businessFunctionId));
+        const sent = await leadDone(made, await atTheSendOut(made, pilot.id));
+        expect(sent.status).toBe(200);
+        const rows = await stepRows(made);
+        expect(rows.pilot!.status).toBe("done");
+        expect(rows["second-week"]).toMatchObject({ status: "open" });
+      }));
+
+    it("leaves the pilot open when the boss approves the review of a stage that sends nothing out", () =>
       withEntry(WITH_A_PATH, async () => {
         const made = await install();
         await atThePilot(made);
         const pilot = await card(made, { kind: "agent", id: await leadOf(made) });
-        await approveAct(made, pilot.id, "complete_task", false);
+        const type = await typeOf(ctx.db, companyId, (await typeOfFunction(made)).id);
+        const graph = (await graphOf(ctx.db, type))!;
+        const first = graph.stages.find((stage) => !isTerminal(graph, stage) && stage.key !== "review")!;
+        const lead = await leadOf(made);
+        const task = await ctx.db.transaction((tx) => ctx.services.tasks.createWithin(tx, companyId, { title: "Draft the card", description: "Write it.", status: "in_review", priority: 0, assignee: { kind: "agent", id: lead }, projectId: null, parentTaskId: null, dueDate: null, businessFunctionId: made.businessFunctionId }, null, { silentAssign: true, workProduct: { id: pilot.id, stageId: first.id } }));
+        const request = await insertInteraction(ctx.db, { id: newId(), companyId, taskId: task.id, kind: "approve", status: "pending", title: "Draft the card", payload: { effect: { kind: "complete_task", taskId: task.id } }, requestedByAgentId: lead, sourceRunId: null, idempotencyKey: null, delivery: "not_applicable" });
+        await ctx.services.interactions.accept(companyId, request.id, {}, boss());
         expect((await stepRows(made)).pilot!.status).toBe("open");
-        await approveAct(made, pilot.id, "complete_task", true);
-        expect((await stepRows(made)).pilot!.status).toBe("done");
+      }));
+
+    it("refuses a create from a routine during the pilot once the pilot has its work product", () =>
+      withEntry(WITH_A_PATH, async () => {
+        const made = await install();
+        await atThePilot(made);
+        await card(made, { kind: "agent", id: await leadOf(made) });
+        const type = await typeOfFunction(made);
+        const routine = ctx.db.transaction((tx) => ctx.services.workProducts.createWithin(tx, { companyId, functionId: made.businessFunctionId, typeId: type.id, title: "Card: Letta", fields: { competitor: "Letta" }, source: "routine", by: { kind: "system", id: "routine" } as never, task: null, scheduled: null }));
+        expect(await codeOf(routine)).toBe("pilot_open");
+      }));
+
+    it("records the boss's work product as the pilot when the pilot has none, and takes a later one without recording it", () =>
+      withEntry(WITH_A_PATH, async () => {
+        const made = await install();
+        await atThePilot(made);
+        const first = await card(made, boss(), "Zep");
+        expect((await stepRows(made)).pilot!.workProductId).toBe(first.id);
+        const second = await card(made, boss(), "Letta");
+        expect(second.id).not.toBe(first.id);
+        expect((await stepRows(made)).pilot!.workProductId).toBe(first.id);
+        expect(await codeOf(card(made, { kind: "agent", id: await leadOf(made) }, "Mem0"))).toBe("pilot_open");
+      }));
+
+    it("holds only the types the function sends out", () =>
+      withEntry(WITH_A_PATH, async () => {
+        const made = await install();
+        const type = await typeOfFunction(made);
+        await ctx.db.update(deliverableTypes).set({ isDeliverable: false }).where(eq(deliverableTypes.id, type.id));
+        expect(await codeOf(card(made, { kind: "agent", id: await leadOf(made) }))).toBe("made");
+      }));
+
+    it("refuses on the yes a held schedule that waited while the pilot was open", () =>
+      withEntry(WITH_A_PATH, async () => {
+        const made = await install();
+        await atThePilot(made);
+        const lead = await leadOf(made);
+        const items = [{ title: "Watch Zep", description: "Read the pages of Zep.", assignee: { kind: "agent", id: lead }, startsAt: new Date(Date.now() + 86_400_000).toISOString() }];
+        const task = await ctx.db.transaction((tx) => ctx.services.tasks.createWithin(tx, companyId, { title: "Schedule the cards", description: "Every week.", status: "in_progress", priority: 0, assignee: { kind: "agent", id: lead }, projectId: null, parentTaskId: null, dueDate: null, businessFunctionId: made.businessFunctionId }, null, { silentAssign: true }));
+        const request = await insertInteraction(ctx.db, { id: newId(), companyId, taskId: task.id, kind: "approve", status: "pending", title: "Schedule the cards", payload: { effect: { kind: "schedule_work", businessFunctionId: made.businessFunctionId, asks: [{ items }] } }, requestedByAgentId: lead, sourceRunId: null, idempotencyKey: null, delivery: "not_applicable" });
+        const answered = await ctx.services.interactions.accept(companyId, request.id, {}, boss());
+        expect(answered.result).toMatchObject({ effectState: "failed", effectError: SCHEDULE_NOT_YET });
+        expect(await ctx.db.select().from(workProducts).where(eq(workProducts.businessFunctionId, made.businessFunctionId))).toHaveLength(0);
       }));
 
     it("leaves an entry with no pilot as it was", () =>

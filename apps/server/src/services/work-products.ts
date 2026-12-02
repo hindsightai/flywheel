@@ -332,7 +332,7 @@ export function createWorkProductService(deps: WorkProductServiceDeps) {
       service.checkNew(type, fields);
       // Part 3: a function whose entry has a pilot makes no work before the pilot step, and only the pilot during it.
       // It holds scheduled work too, so it sits outside the cap's check. The boss's own work product is never refused.
-      const pilotRow = await pilotGateWithin(tx, input.companyId, input.functionId, input.source === "person");
+      const pilotRow = await pilotGateWithin(tx, input.companyId, input.functionId, type, input.source === "person");
       // An agent starts no new work product while the cap is full. The person owns the cap, and the start of a scheduled item waits for it.
       if (input.source === "agent" && !input.scheduled) {
         const [waiting, cap] = await Promise.all([reads.waitingToGoOut(tx, input.companyId, input.functionId), wipCapOfFunction(tx, input.functionId)]);

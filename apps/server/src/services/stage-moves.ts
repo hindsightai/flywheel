@@ -1,5 +1,5 @@
 import { tasks as taskTable, workProducts as workProductsTable, type Executor } from "@hindsight-os/db";
-import { pilotStoppedWithin } from "./getting-started";
+import { pilotStoppedWithin, type GettingStartedService } from "./getting-started";
 import { SYSTEM_ACTOR, type Actor, type Task } from "@hindsight-os/shared";
 import { and, eq, inArray } from "drizzle-orm";
 import type { RequestActor } from "../auth/current-actor";
@@ -30,6 +30,8 @@ interface StageMoveDeps {
   wakes: Pick<WakeService, "enqueue">;
   /** The end of each run of a task that a stop closed. */
   runs: Pick<RunService, "cancelActiveForTask">;
+  /** Part 3: the getting-started steps are built after the stage moves, so app.ts fills this in. */
+  gettingStarted?: { current: Pick<GettingStartedService, "pilotWentOutWithin"> | null };
   now?: () => Date;
 }
 
@@ -158,6 +160,8 @@ export function createStageMoves(deps: StageMoveDeps) {
       await putResultCheckWithin(tx, deps.tasks, log, updated, type, taskId);
     }
     log.info(type.isDeliverable ? "a work product went out" : "a work product closed", { companyId: workProduct.companyId, workProductId: workProduct.id });
+    // Part 3: the pilot that goes out ends the pilot step, whether a rule asked the boss first or not.
+    await deps.gettingStarted?.current?.pilotWentOutWithin(tx, workProduct.companyId, workProduct.id, actorOf(by) ?? SYSTEM_ACTOR);
     return { workProduct: updated, openedTask: null };
   }
 

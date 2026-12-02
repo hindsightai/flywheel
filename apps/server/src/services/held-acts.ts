@@ -1160,6 +1160,8 @@ export function createHeldActService(deps: HeldActServiceDeps) {
         case "schedule_work": {
           const fn = await findFunctionForUpdate(tx, companyId, effect.businessFunctionId);
           if (!fn) throw new Error("That business function no longer exists, so the schedule did not change.");
+          // Part 3: a request that waited from before the pilot ended is checked again on the yes, so nothing is scheduled early.
+          await refuseScheduleBeforePilotWithin(tx, companyId, fn.id);
           const touched: string[] = [];
           for (const ask of effect.asks) {
             if ("items" in ask) {

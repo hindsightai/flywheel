@@ -4,8 +4,6 @@ import { ANSWERS_DOCUMENT, PLAN_DOCUMENT, findSolution, type Actor, type Solutio
 import type { Logger } from "../log";
 import { ConflictError } from "../errors";
 import { findFunction, findFunctionForUpdate, type BusinessFunctionRow } from "../repos/business-functions";
-import { isTerminal } from "../repos/work-products";
-import { graphOf, typeOf } from "./stage-graph";
 import { leadOfFunction } from "../repos/function-of-task";
 import { activeNorthStarOf } from "./north-stars";
 import { PLAN_TASK_TITLE } from "./setup";
@@ -36,17 +34,7 @@ export const PILOT_COMES_LATER = "The pilot comes later in the getting-started s
 export const STEP_TASK_CANCELLED = "The task of this step was cancelled.";
 const WHO_DOES_IT = "You do this step yourself, or you create a task for an agent you hired.";
 const DISCOVERY_CONFIRMED = "The boss confirmed the north star.";
-const PILOT_APPROVED = "The boss approved the pilot.";
-
-/** True when the stage is the last stage of the work product's type. */
-async function isLastStageWithin(tx: Executor, companyId: string, workProductId: string, stageId: string | null): Promise<boolean> {
-  if (!stageId) return false;
-  const [wp] = await tx.select({ typeId: workProducts.typeId }).from(workProducts).where(and(eq(workProducts.companyId, companyId), eq(workProducts.id, workProductId)));
-  if (!wp) return false;
-  const graph = await graphOf(tx, await typeOf(tx, companyId, wp.typeId));
-  const stage = graph?.stages.find((candidate) => candidate.id === stageId);
-  return !!graph && !!stage && isTerminal(graph, stage);
-}
+const PILOT_WENT_OUT = "The pilot went out.";
 
 /** The steps of an entry, in order. An entry with none has the plan step. */
 export function pathOf(solution: Pick<Solution, "gettingStarted"> | null): readonly SolutionGettingStartedStep[] {
@@ -250,26 +238,24 @@ export async function stepDoneRefusalWithin(tx: Executor, companyId: string, tas
   return by.kind === "user" ? checkpointForThePerson(owed.key) : checkpointFirst(owed.key, owed.shows);
 }
 
-/** Part 3: the noun of the work the function makes, from its entry. */
-function workNounOf(solution: Solution | null): string {
-  return solution?.tracks?.label.toLowerCase() ?? "work item";
-}
-
 export const pilotNotYet = (noun: string) => `The team makes no ${noun} before the pilot step.`;
 export const pilotOpen = (noun: string) => `The team makes one ${noun} until the boss approves the pilot.`;
 export const SCHEDULE_NOT_YET = "The team schedules no work before the boss approves the pilot.";
 
 /**
- * The pilot holds the work of a function whose entry has a pilot step. Before the pilot step opens, no work product is
- * made. While it is open, one is: the pilot. A work product the boss makes by hand is never refused. It locks the
- * function row, so two creates at once see each other. Returns the open pilot row to record the new work product on,
- * or null. A function whose entry has no pilot is left as it was.
+ * The pilot holds the work of a function whose entry has a pilot step. It holds only the types the function makes
+ * and sends out, not the ones it only tracks. Before the pilot step opens, no such work product is made. While it is
+ * open, one is: the pilot. It locks the function row, so two creates at once see each other.
+ *
+ * The boss's own work product is never refused. Made while the pilot step is open and has no pilot yet, it is the
+ * pilot. Returns the open pilot row to record the new work product on, or null. A function whose entry has no pilot
+ * is left as it was.
  */
-export async function pilotGateWithin(tx: Executor, companyId: string, businessFunctionId: string, fromThePerson: boolean): Promise<string | null> {
+export async function pilotGateWithin(tx: Executor, companyId: string, businessFunctionId: string, type: { label: string; isDeliverable: boolean }, fromThePerson: boolean): Promise<string | null> {
+  if (!type.isDeliverable) return null;
   const fn = await findFunction(tx, companyId, businessFunctionId);
-  const solution = fn?.solutionKey ? findSolution(fn.solutionKey) : null;
-  const pilot = pathOf(solution).find((step) => step.kind === "pilot");
-  if (!fn || !pilot || fromThePerson) return null;
+  const pilot = pathOf(fn?.solutionKey ? findSolution(fn.solutionKey) : null).find((step) => step.kind === "pilot");
+  if (!fn || !pilot) return null;
   // NO KEY UPDATE serializes two creates on the function. It does not conflict with the KEY SHARE that a row which
   // points to the function takes (see `findFunctionForUpdate`).
   await findFunctionForUpdate(tx, companyId, fn.id, "no key update");
@@ -278,7 +264,8 @@ export async function pilotGateWithin(tx: Executor, companyId: string, businessF
     .from(functionPathSteps)
     .where(and(eq(functionPathSteps.companyId, companyId), eq(functionPathSteps.businessFunctionId, fn.id), eq(functionPathSteps.stepKey, pilot.key)));
   if (row?.status === "done") return null;
-  const noun = workNounOf(solution);
+  if (fromThePerson) return row && !row.workProductId ? row.id : null;
+  const noun = type.label.toLowerCase();
   if (!row) throw new ConflictError(pilotNotYet(noun), { code: "pilot_not_yet" });
   if (row.workProductId) throw new ConflictError(pilotOpen(noun), { code: "pilot_open", workProductId: row.workProductId });
   return row.id;
@@ -298,7 +285,7 @@ export async function refuseScheduleBeforePilotWithin(tx: Executor, companyId: s
     .select({ status: functionPathSteps.status })
     .from(functionPathSteps)
     .where(and(eq(functionPathSteps.companyId, companyId), eq(functionPathSteps.businessFunctionId, fn.id), eq(functionPathSteps.stepKey, pilot.key)));
-  if (row?.status !== "done") throw new ConflictError(SCHEDULE_NOT_YET, { code: "pilot_not_yet" });
+  if (row?.status !== "done") throw new ConflictError(SCHEDULE_NOT_YET, { code: row ? "pilot_open" : "pilot_not_yet" });
 }
 
 /** A stopped pilot frees the pilot step, so the team makes a new one. */
@@ -485,29 +472,38 @@ export function createGettingStartedService(deps: GettingStartedDeps) {
   }
 
   /**
-   * The boss approved the send-out of a work product, or the review of its last stage. When it is the pilot, the pilot
-   * step is done: its task closes when still open, and the steps after it open.
+   * The work product went out. When it is the pilot, the pilot step is done: its task closes when still open, and the
+   * steps after it open. The send-out itself calls this, with or without the boss's yes before it.
    */
-  async function pilotApprovedWithin(tx: Executor, companyId: string, taskId: string, kind: "send_out" | "complete_task", by: Actor): Promise<void> {
-    const [task] = await tx.select({ workProductId: tasks.workProductId, stageId: tasks.workProductStageId }).from(tasks).where(and(eq(tasks.companyId, companyId), eq(tasks.id, taskId)));
-    if (!task?.workProductId) return;
+  async function pilotWentOutWithin(tx: Executor, companyId: string, workProductId: string, by: Actor): Promise<void> {
     const [row] = await tx
       .select()
       .from(functionPathSteps)
-      .where(and(eq(functionPathSteps.companyId, companyId), eq(functionPathSteps.workProductId, task.workProductId), eq(functionPathSteps.status, "open")))
+      .where(and(eq(functionPathSteps.companyId, companyId), eq(functionPathSteps.workProductId, workProductId), eq(functionPathSteps.status, "open")))
       .for("update");
     if (!row) return;
     const fn = await findFunction(tx, companyId, row.businessFunctionId);
     const step = pathOf(fn?.solutionKey ? findSolution(fn.solutionKey) : null).find((candidate) => candidate.key === row.stepKey);
     if (!fn || step?.kind !== "pilot") return;
-    if (kind === "complete_task" && !(await isLastStageWithin(tx, companyId, task.workProductId, task.stageId))) return;
     await tx.update(functionPathSteps).set({ status: "done", doneAt: new Date() }).where(eq(functionPathSteps.id, row.id));
-    if (row.taskId) await deps.tasks.doneWithin(tx, companyId, row.taskId, PILOT_APPROVED, by);
-    log.info("the pilot is done: the boss approved it", { companyId, businessFunctionId: fn.id, stepKey: row.stepKey, workProductId: task.workProductId });
+    if (row.taskId) await deps.tasks.doneWithin(tx, companyId, row.taskId, PILOT_WENT_OUT, by);
+    log.info("the pilot is done: it went out", { companyId, businessFunctionId: fn.id, stepKey: row.stepKey, workProductId });
     await openReadyWithin(tx, companyId, fn.id);
   }
 
-  return { openReadyWithin, stepTaskClosedWithin, northStarConfirmedWithin, teamLeadSetWithin, pilotApprovedWithin };
+  /** The boss approved a send-out or a review. It ends the pilot when the approval sent the pilot out. */
+  async function pilotApprovedWithin(tx: Executor, companyId: string, taskId: string, by: Actor): Promise<void> {
+    const [task] = await tx
+      .select({ workProductId: tasks.workProductId, sentOutAt: workProducts.sentOutAt, closedAt: workProducts.closedAt, stopReason: workProducts.stopReason })
+      .from(tasks)
+      .innerJoin(workProducts, eq(workProducts.id, tasks.workProductId))
+      .where(and(eq(tasks.companyId, companyId), eq(tasks.id, taskId)));
+    // Only the end that sends out or completes the type counts: a review of an earlier stage moves nothing out.
+    if (!task?.workProductId || !(task.sentOutAt || (task.closedAt && task.stopReason === null))) return;
+    await pilotWentOutWithin(tx, companyId, task.workProductId, by);
+  }
+
+  return { openReadyWithin, stepTaskClosedWithin, northStarConfirmedWithin, teamLeadSetWithin, pilotApprovedWithin, pilotWentOutWithin };
 }
 
 export type GettingStartedService = ReturnType<typeof createGettingStartedService>;
