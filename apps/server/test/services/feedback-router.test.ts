@@ -1,7 +1,7 @@
 import { and, eq } from "drizzle-orm";
-import { decisions, newId, pipelineStages, ruleHits, rules, taskComments, taskInteractions, taskRelations, tasks, teams, agentWakeupRequests } from "@hindsight-os/db";
+import { agents, decisions, newId, pipelineStages, ruleHits, rules, taskComments, taskInteractions, taskRelations, tasks, teams, agentWakeupRequests } from "@hindsight-os/db";
 import { InteractionCreate, TaskCreate, type Task } from "@hindsight-os/shared";
-import { aWorkProduct, boundAgent, createBusinessFunction, createCompany, createTeam, hireAgent, stagesForType, startRun } from "../support/fixtures";
+import { aWorkProduct, aWrittenTask, boundAgent, createBusinessFunction, createCompany, createTeam, finishRun, hireAgent, stagesForType, startRun } from "../support/fixtures";
 import { createTestContext, silentLog, type TestContext } from "../support/harness";
 import { createDecideService, HOSTED_DECIDE_URL, type DecideService, type ModelAnswer } from "../../src/services/decide";
 import type { HarnessAsk, HarnessDecider } from "../../src/services/decide-harness";
@@ -575,5 +575,108 @@ describe("a note that sends back the work of a stage", () => {
     } finally {
       read.mockRestore();
     }
+  });
+
+  const blocksOn = async (taskId: string) => (await ctx.db.select().from(taskRelations).where(and(eq(taskRelations.companyId, companyId), eq(taskRelations.kind, "blocks"), eq(taskRelations.relatedTaskId, taskId)))).map((row) => row.taskId);
+  const clearedWakes = (agentId: string, taskId: string) => ctx.db.select().from(agentWakeupRequests).where(and(eq(agentWakeupRequests.agentId, agentId), eq(agentWakeupRequests.taskId, taskId), eq(agentWakeupRequests.reason, "dependency_cleared")));
+  const tick = async () => {
+    await ctx.runtime.tick();
+    await ctx.runtime.drain();
+  };
+
+  it("a held send-out sent back blocks the task that the move opened in the earlier stage", async () => {
+    answer("this-work", 0.95);
+    const stages = await stagesForType(ctx, companyId, pieceTypeId, [{ key: "draft", name: "Draft", ownerAgentId: writer.id }, { key: "review", name: "Review", ownerAgentId: lead.id }, { key: "published", name: "Published" }]);
+    await ctx.services.rules.create(companyId, { businessFunctionId: functionId, text: "Hold every piece before it goes out.", act: "send_out_deliverable" }, { kind: "user", id: ctx.operator.id });
+    const { workProduct, task } = await aWorkProduct(ctx, companyId, { functionId, typeId: pieceTypeId, title: "Piece one" });
+    await aWrittenTask(ctx, companyId, workProduct.id, "review");
+    const done = async (agent: { id: string; apiKey: { token: string } }, taskId: string) => {
+      const run = await startRun(ctx, companyId, agent.id, taskId);
+      const res = await ctx.request("PATCH", `/api/v1/companies/${companyId}/tasks/${taskId}`, { status: "done", resolution: "Done." }, boundAgent(agent.apiKey.token, run.id));
+      await finishRun(ctx, run.id);
+      return res;
+    };
+    expect((await done(writer, task!.id)).status).toBe(200);
+    const [review] = await ctx.db.select().from(tasks).where(and(eq(tasks.workProductId, workProduct.id), eq(tasks.workProductStageId, stages.get("review")!), eq(tasks.status, "todo")));
+    const held = await done(lead, review!.id);
+    expect(held.status).toBe(409);
+    const requestId = String((await held.json()).error.details.requestId);
+    const res = await ctx.request("POST", `/api/v1/companies/${companyId}/interactions/${requestId}/request-change`, { note: "Note thirty-three." });
+    expect(res.status, await res.clone().text()).toBe(200);
+    const [rework] = (await ctx.db.select().from(tasks).where(and(eq(tasks.workProductId, workProduct.id), eq(tasks.workProductStageId, stages.get("draft")!)))).filter((row) => row.status !== "done" && row.status !== "cancelled");
+    expect(rework).toBeDefined();
+    const [leadTask] = await leadTasks(`verdict:${review!.id}:r1`);
+    expect(leadTask!.description).toContain("- Stage of this work: Draft");
+    expect(await blocksOn(rework!.id)).toEqual([leadTask!.id]);
+    expect(await blocksOn(review!.id)).toEqual([]);
+  });
+
+  it("a cancelled lead task releases the fix with the note", async () => {
+    answer("this-work", 0.95);
+    const task = await aDraft(writer.id);
+    const sourceId = await sendBack(task, writer.id, "Note thirty-four.");
+    const [leadTask] = await leadTasks(sourceId);
+    await tick();
+    expect((await ctx.request("PATCH", `/api/v1/companies/${companyId}/tasks/${leadTask!.id}`, { status: "cancelled" })).status).toBe(200);
+    const cleared = await clearedWakes(writer.id, task.id);
+    expect(cleared).toHaveLength(1);
+    expect(cleared[0]!.payload).toMatchObject({ sentBack: { note: "Note thirty-four." } });
+  });
+
+  it("a block removed by hand releases the fix with the note", async () => {
+    answer("this-work", 0.95);
+    const task = await aDraft(writer.id);
+    await sendBack(task, writer.id, "Note thirty-five.");
+    await tick();
+    const [relation] = await ctx.db.select().from(taskRelations).where(and(eq(taskRelations.companyId, companyId), eq(taskRelations.relatedTaskId, task.id)));
+    expect((await ctx.request("DELETE", `/api/v1/companies/${companyId}/relations/${relation!.id}`)).status).toBeLessThan(300);
+    const cleared = await clearedWakes(writer.id, task.id);
+    expect(cleared).toHaveLength(1);
+    expect(cleared[0]!.payload).toMatchObject({ sentBack: { note: "Note thirty-five." } });
+  });
+
+  it("with no lead, opens no task and the fix starts at once", async () => {
+    answer("this-work", 0.95);
+    await ctx.db.update(teams).set({ leadAgentId: null }).where(eq(teams.id, teamId));
+    const task = await aDraft(writer.id);
+    await sendBack(task, writer.id, "Note thirty-six.");
+    await router().idle();
+    expect(await leadTasks()).toEqual([]);
+    expect(await blocksOn(task.id)).toEqual([]);
+    await tick();
+    expect(ctx.fakeAdapter.calls.some((call) => call.env.HOS_TASK_ID === task.id && call.prompt.includes("Note thirty-six."))).toBe(true);
+  });
+
+  it.each([["paused"], ["retired"]])("with a %s lead, the lead's task opens and the fix starts at once", async (status) => {
+    answer("this-work", 0.95);
+    const task = await aDraft(writer.id);
+    await ctx.db.update(agents).set({ status: status as "paused" | "retired" }).where(eq(agents.id, lead.id));
+    const sourceId = await sendBack(task, writer.id, "Note thirty-seven.");
+    expect(await leadTasks(sourceId)).toHaveLength(1);
+    expect(await blocksOn(task.id)).toEqual([]);
+    await tick();
+    expect(ctx.fakeAdapter.calls.some((call) => call.env.HOS_TASK_ID === task.id && call.prompt.includes("Note thirty-seven."))).toBe(true);
+  });
+
+  it("two send-backs of one piece open 2 lead tasks, the fix waits for both, and is woken once", async () => {
+    answer("this-work", 0.95);
+    const task = await aDraft(writer.id);
+    const first = await sendBack(task, writer.id, "Note thirty-eight.");
+    await tick();
+    const again = await ctx.db.transaction((tx) => ctx.services.interactions.requestApprovalWithin(tx, companyId, task.id, { title: "Look again", detail: "It is ready." }, { kind: "agent", id: writer.id }));
+    expect((await ctx.request("POST", `/api/v1/companies/${companyId}/interactions/${again.id}/request-change`, { note: "Note thirty-nine." })).status).toBe(200);
+    const second = `verdict:${task.id}:r2`;
+    const [one] = await leadTasks(first);
+    const [two] = await leadTasks(second);
+    expect(new Set(await blocksOn(task.id))).toEqual(new Set([one!.id, two!.id]));
+    await tick();
+    expect((await ctx.request("PATCH", `/api/v1/companies/${companyId}/tasks/${one!.id}`, { status: "done", resolution: "Changed the skill." })).status).toBe(200);
+    expect(await clearedWakes(writer.id, task.id)).toEqual([]);
+    await tick();
+    expect(ctx.fakeAdapter.calls.some((call) => call.env.HOS_TASK_ID === task.id)).toBe(false);
+    expect((await ctx.request("PATCH", `/api/v1/companies/${companyId}/tasks/${two!.id}`, { status: "done", resolution: "Changed the skill." })).status).toBe(200);
+    const cleared = await clearedWakes(writer.id, task.id);
+    expect(cleared).toHaveLength(1);
+    expect(cleared[0]!.payload).toMatchObject({ sentBack: { note: "Note thirty-nine." } });
   });
 });

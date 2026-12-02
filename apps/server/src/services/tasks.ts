@@ -1,5 +1,5 @@
 import { agentWakeupRequests, decisions, newId, runs, taskComments, tasks as taskRows, type Database, type Executor } from "@hindsight-os/db";
-import { and, desc, eq, gte, inArray, notInArray, sql } from "drizzle-orm";
+import { and, desc, eq, gte, inArray, notExists, notInArray, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import type {
   Actor,
@@ -358,7 +358,7 @@ export function createTaskService(deps: TaskServiceDeps) {
         await deps.blockers.block(tx, { companyId, taskId: blocked.id, cause: "dependency", params: { agent: owner?.name ?? "The agent", blocker: stillOpen.map((b) => b.identifier).join(", ") } });
         continue;
       }
-      const sentBack = await sentBackHeldBy(tx, companyId, blocked.id, blocked.assigneeId, closed);
+      const sentBack = await sentBackHeldBy(tx, companyId, blocked.id, blocked.assigneeId);
       await deps.wakes.enqueue(tx, { companyId, agentId: blocked.assigneeId, taskId: blocked.id, reason: "dependency_cleared", detail: finish, requestedBy: actor, payload: { blockerTaskId: closed.id, ...(sentBack ? { sentBack } : {}) } });
       // The dependency is what closing this task resolved, and only that: whatever else the task is waiting on is
       // restated by the recompute, so an open approval's sentence is not wiped by a blocker going away.
@@ -373,10 +373,11 @@ export function createTaskService(deps: TaskServiceDeps) {
   /**
    * The note of a send-back that waited for the closed task. The fix of sent-back work waits for the lead's task about
    * the stage skill, so admission refused the wake that carried the note. The wake that the close sends carries it
-   * instead. Null when no such wake was refused after the closed task opened. A wake that held the note can be an
-   * earlier wake that the note's wake folded into, so the time of the refusal counts, not the time of the wake.
+   * instead. So does the wake of a block that a person or an agent removed. Null when no such wake was refused after
+   * the last run of the task started: that run already read the note. A wake that held the note can be an earlier wake
+   * that the note's wake folded into, so the time of the refusal counts, not the time of the wake.
    */
-  async function sentBackHeldBy(tx: Executor, companyId: string, taskId: string, agentId: string, closed: repo.TaskRow): Promise<Record<string, unknown> | null> {
+  async function sentBackHeldBy(tx: Executor, companyId: string, taskId: string, agentId: string): Promise<Record<string, unknown> | null> {
     const [held] = await tx
       .select({ payload: agentWakeupRequests.payload })
       .from(agentWakeupRequests)
@@ -387,7 +388,7 @@ export function createTaskService(deps: TaskServiceDeps) {
           eq(agentWakeupRequests.taskId, taskId),
           eq(agentWakeupRequests.status, "refused"),
           eq(agentWakeupRequests.refusedCode, "dependency"),
-          gte(agentWakeupRequests.resolvedAt, closed.createdAt),
+          notExists(tx.select({ id: runs.id }).from(runs).where(and(eq(runs.companyId, companyId), eq(runs.taskId, taskId), gte(runs.startedAt, agentWakeupRequests.resolvedAt)))),
           sql`${agentWakeupRequests.payload} ? 'sentBack'`,
         ),
       )
@@ -581,7 +582,8 @@ export function createTaskService(deps: TaskServiceDeps) {
       return;
     }
     if (blocked.assigneeKind === "agent" && blocked.assigneeId) {
-      await deps.wakes.enqueue(tx, { companyId, agentId: blocked.assigneeId, taskId: blocked.id, reason: "dependency_cleared", detail, requestedBy: actor, payload: {} });
+      const sentBack = await sentBackHeldBy(tx, companyId, blocked.id, blocked.assigneeId);
+      await deps.wakes.enqueue(tx, { companyId, agentId: blocked.assigneeId, taskId: blocked.id, reason: "dependency_cleared", detail, requestedBy: actor, payload: sentBack ? { sentBack } : {} });
     }
     await deps.governance.release(tx, { companyId, taskId: blocked.id, codes: ["dependency"], resolvedBy: actor.kind === "user" ? "operator" : "run_advanced" });
     await unblockStatus(tx, companyId, blocked.id, actor);

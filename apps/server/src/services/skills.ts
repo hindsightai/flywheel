@@ -3,6 +3,7 @@ import {
   agentSkills,
   agents,
   businessFunctions,
+  deliverableTypes,
   functionPathSteps,
   newId,
   pipelineStages,
@@ -64,6 +65,7 @@ import type { RequestActor } from "../auth/current-actor";
 import { isUniqueViolation } from "../db/errors";
 import { ConflictError, DomainError, NotFoundError, ValidationError } from "../errors";
 import { findCompanyById, listCompanyIds } from "../repos/companies";
+import { leadOfFunction } from "../repos/function-of-task";
 import { findOpenSkillWrite, findInteraction, toTaskInteraction } from "../repos/interactions";
 import { listHoldingRules, NO_RULES } from "../repos/rules";
 import { NEW_ACT, placeOfRequest, sampledHold, strictestOf, type SamplePlace } from "./rule-holds";
@@ -176,6 +178,12 @@ function checkSummary(summary: string | undefined): void {
  * Its checkpoint shows the boss each section, so no rule holds a change made on its task.
  */
 const STEP_THAT_SHOWS_EACH_SKILL = "how-each-stage-is-done";
+
+/** The tool of an agent's write of a skill. A refusal gives the tool that the agent called. */
+type SkillTool = "write_skill" | "edit_skill";
+
+/** An agent's write. For `edit_skill`, `files` makes the files from the files that the write reads on its transaction. */
+type AgentWriteInput = Omit<AgentSkillWrite, "files"> & { files: SkillFile[] | ((files: SkillFile[]) => SkillFile[]) };
 
 /**
  * The text of 1 file after an `edit_skill` change. `find` must match exactly 1 place, and the refusal gives the count.
@@ -572,9 +580,9 @@ export function createSkillService(deps: SkillServiceDeps) {
   }
 
   /** The team that an agent's write changes. An agent on no team writes no skill. */
-  async function requireTeamOfAgent(companyId: string, agentId: string): Promise<string> {
+  async function requireTeamOfAgent(companyId: string, agentId: string, tool: SkillTool): Promise<string> {
     const teamId = await teamOfKnownAgent(companyId, agentId);
-    if (!teamId) throw new ConflictError("You are on no team. write_skill changes the skill of 1 team, so you cannot write a skill. The boss can change the skill of the organization.", { agentId });
+    if (!teamId) throw new ConflictError(`You are on no team. ${tool} changes the skill of 1 team, so you cannot change a skill. The boss can change the skill of the organization.`, { agentId });
     return teamId;
   }
 
@@ -692,17 +700,23 @@ export function createSkillService(deps: SkillServiceDeps) {
    * organization is refused, so an agent never changes what another team reads. With no rule, the version is
    * written at once. A rule with the act `change_skill` holds the write on an `approve` request, and the yes writes
    * it. A second write while the request waits puts the new files on the same request. The version keeps the task
-   * of the run, also when the yes writes it. With `hold` false no rule holds the write: a checkpoint of a
-   * getting-started step shows the boss the result.
+   * of the run, also when the yes writes it. The lead's change of a stage skill on the task of the step
+   * `how-each-stage-is-done` is not held: the checkpoint of that step shows the boss the result.
+   *
+   * `files` is every file, or for `edit_skill` the change that makes them from the files it reads.
    */
-  async function writeByAgentWith(companyId: string, author: { agentId: string; taskId: string | null; runId: string | null }, input: AgentSkillWrite, options: { hold: boolean }): Promise<{ held: boolean; result: AgentSkillWriteResult }> {
-    const teamId = await requireTeamOfAgent(companyId, author.agentId);
+  async function writeByAgentWith(companyId: string, author: { agentId: string; taskId: string | null; runId: string | null }, input: AgentWriteInput, options: { tool: SkillTool }): Promise<{ held: boolean; result: AgentSkillWriteResult }> {
+    const teamId = await requireTeamOfAgent(companyId, author.agentId, options.tool);
     checkSummary(input.reason);
-    const meta = checkFiles(input.files);
-    if (meta.slug !== input.slug) throw new ValidationError(`The frontmatter names this skill ${meta.slug}. Give the slug ${meta.slug}, or change the name in SKILL.md.`, { field: "SKILL.md.name" });
+    const checkSlug = (files: SkillFile[]) => {
+      const meta = checkFiles(files);
+      if (meta.slug !== input.slug) throw new ValidationError(`The frontmatter names this skill ${meta.slug}. Give the slug ${meta.slug}, or change the name in SKILL.md.`, { field: "SKILL.md.name" });
+    };
+    if (Array.isArray(input.files)) checkSlug(input.files);
     // Each team owns its skills. A slug is free for the team when the team has no skill of that slug. A write of a
     // built-in slug changes the skill that the team reads, so its base is the organization's skill.
     const base = await baseOfAgentWrite(db, companyId, teamId, input.slug);
+    if (!Array.isArray(input.files) && !base) throw new NotFoundError(`Your team has no skill ${input.slug}. edit_skill changes a skill of your team. write_skill adds a skill.`, { slug: input.slug });
     // A new skill goes to the agent that wrote it, unless the agent gives who gets it. A built-in skill gets no
     // holder, because every agent reads it.
     const agentIds = input.agentIds ? [...new Set(input.agentIds)] : base ? null : [author.agentId];
@@ -713,19 +727,33 @@ export function createSkillService(deps: SkillServiceDeps) {
     }
     const link = linkOf(input);
     await reasonColumnsOf(db, companyId, link);
-    const write: HeldSkillWrite = { kind: "write_skill", teamId, slug: input.slug, files: input.files, agentIds, reason: input.reason.trim(), agentId: author.agentId, ...(author.taskId ? { taskId: author.taskId } : {}), ...link };
+    // The checkpoint of a getting-started step shows the boss the stage skills that the lead writes on its task.
+    const mayHold = !(await shownAtStepCheckpoint(companyId, author, input.slug));
 
     const outcome = await db.transaction(async (tx) => {
       // A second ask of the same write keeps the place of the request that waits.
       const waiting = await findOpenSkillWrite(tx, companyId, teamId, input.slug);
-      const hold = options.hold && deps.requests ? await skillChangeRule(tx, companyId, teamId, waiting ? placeOfRequest(waiting.payload) : NEW_ACT) : null;
+      const hold = mayHold && deps.requests ? await skillChangeRule(tx, companyId, teamId, waiting ? placeOfRequest(waiting.payload) : NEW_ACT) : null;
+      /*
+       * An edit reads the files it changes on this transaction, with the skill locked, so 2 edits at once take turns
+       * and neither loses the other. A held edit changes the files of the request that waits. An edit that is not held
+       * changes the current version and leaves a waiting request as it is: the boss has not approved its files.
+       */
+      let files: SkillFile[];
+      if (Array.isArray(input.files)) files = input.files;
+      else {
+        const current = await lockedBaseOfAgentWrite(tx, companyId, teamId, input.slug);
+        files = input.files(hold && waiting ? ((waiting.payload as unknown as ApprovePayload).effect as HeldSkillWrite).files : await filesOf(current.currentVersionId));
+        checkSlug(files);
+      }
+      const write: HeldSkillWrite = { kind: "write_skill", teamId, slug: input.slug, files, agentIds, reason: input.reason.trim(), agentId: author.agentId, ...(author.taskId ? { taskId: author.taskId } : {}), ...link };
       if (!hold || !deps.requests) return { written: await applyAgentWriteWithin(tx, companyId, write), request: null, ruleText: null };
       const [agent] = await tx.select({ name: agents.name }).from(agents).where(eq(agents.id, author.agentId)).limit(1);
       const who = agent?.name ?? "An agent";
       const title = (base ? `${who} wants to change the skill ${input.slug}` : `${who} wants to add the skill ${input.slug}`).slice(0, 200);
       const detail = `${base ? "The change" : "The new skill"}: ${write.reason}\n\nThe rule says: ${hold.rule.text}`;
       const previousBody = base ? filesAsText(await filesOf(base.currentVersionId)) : null;
-      const payload: ApprovePayload = { title, detail, effect: write, ruleId: hold.rule.id, ...(hold.rule.samplePlace !== null ? { samplePlace: hold.rule.samplePlace } : {}), subject: { kind: "document", title: `The skill ${input.slug}`, body: filesAsText(input.files), previousBody, documentId: null } };
+      const payload: ApprovePayload = { title, detail, effect: write, ruleId: hold.rule.id, ...(hold.rule.samplePlace !== null ? { samplePlace: hold.rule.samplePlace } : {}), subject: { kind: "document", title: `The skill ${input.slug}`, body: filesAsText(files), previousBody, documentId: null } };
       const open = waiting;
       let request: TaskInteraction;
       if (open?.status === "change_requested") request = await deps.requests.reopenWithin(tx, companyId, open.id, { title, payload: { ...payload, closesTask: true } });
@@ -748,14 +776,46 @@ export function createSkillService(deps: SkillServiceDeps) {
     return { held: true, result: { skill: base ? await written(companyId, base.id) : null, request: { id, taskId: requestTaskId, status, title }, message } };
   }
 
-  /** True when the task is the task of the open getting-started step with this key. */
-  async function isTaskOfStep(companyId: string, taskId: string, stepKey: string): Promise<boolean> {
-    const [row] = await db
-      .select({ id: functionPathSteps.id })
+  /**
+   * The skill that an agent's write of a slug changes, locked to the end of the transaction. A write that waited on
+   * the lock of the organization's skill can find the team's copy that the other write made, so it reads the base
+   * again after the lock and locks that row too.
+   */
+  async function lockedBaseOfAgentWrite(tx: Executor, companyId: string, teamId: string, slug: string): Promise<SkillRow> {
+    for (;;) {
+      const base = await baseOfAgentWrite(tx, companyId, teamId, slug);
+      if (!base) throw new NotFoundError(`Your team has no skill ${slug}. edit_skill changes a skill of your team. write_skill adds a skill.`, { slug });
+      const [locked] = await tx.select().from(skills).where(eq(skills.id, base.id)).for("update");
+      const again = await baseOfAgentWrite(tx, companyId, teamId, slug);
+      if (locked && again?.id === locked.id) return locked;
+    }
+  }
+
+  /**
+   * True when the write is the lead's change of a stage skill on the task of the getting-started step
+   * `how-each-stage-is-done`. The checkpoint of that step shows the boss each section, so no rule holds the change.
+   * Each other write on that task is held as usual.
+   */
+  async function shownAtStepCheckpoint(companyId: string, author: { agentId: string; taskId: string | null }, slug: string): Promise<boolean> {
+    if (!author.taskId) return false;
+    const [step] = await db
+      .select({ businessFunctionId: functionPathSteps.businessFunctionId })
       .from(functionPathSteps)
-      .where(and(eq(functionPathSteps.companyId, companyId), eq(functionPathSteps.taskId, taskId), eq(functionPathSteps.stepKey, stepKey), eq(functionPathSteps.status, "open")))
+      .where(and(eq(functionPathSteps.companyId, companyId), eq(functionPathSteps.taskId, author.taskId), eq(functionPathSteps.stepKey, STEP_THAT_SHOWS_EACH_SKILL), eq(functionPathSteps.status, "open")))
       .limit(1);
-    return row !== undefined;
+    if (!step) return false;
+    if ((await leadOfFunction(db, companyId, step.businessFunctionId)) !== author.agentId) return false;
+    const [fn] = await db.select({ pipelineId: businessFunctions.pipelineId }).from(businessFunctions).where(and(eq(businessFunctions.companyId, companyId), eq(businessFunctions.id, step.businessFunctionId))).limit(1);
+    const ofTypes = await db.select({ pipelineId: deliverableTypes.pipelineId }).from(deliverableTypes).where(and(eq(deliverableTypes.companyId, companyId), eq(deliverableTypes.businessFunctionId, step.businessFunctionId)));
+    const pipelineIds = [...new Set([fn?.pipelineId, ...ofTypes.map((row) => row.pipelineId)].filter((id): id is string => !!id))];
+    if (pipelineIds.length === 0) return false;
+    const [stage] = await db
+      .select({ id: pipelineStages.id })
+      .from(pipelineStages)
+      .innerJoin(skills, eq(skills.id, pipelineStages.skillId))
+      .where(and(eq(pipelineStages.companyId, companyId), inArray(pipelineStages.pipelineId, pipelineIds), eq(skills.slug, slug)))
+      .limit(1);
+    return stage !== undefined;
   }
 
   const service = {
@@ -903,7 +963,7 @@ export function createSkillService(deps: SkillServiceDeps) {
 
     /** `write_skill`: see `writeByAgentWith`. */
     async writeByAgent(companyId: string, author: { agentId: string; taskId: string | null; runId: string | null }, input: AgentSkillWrite): Promise<{ held: boolean; result: AgentSkillWriteResult }> {
-      return writeByAgentWith(companyId, author, input, { hold: true });
+      return writeByAgentWith(companyId, author, input, { tool: "write_skill" });
     },
 
     /**
@@ -914,17 +974,14 @@ export function createSkillService(deps: SkillServiceDeps) {
      * getting-started step `how-each-stage-is-done` is not held: the checkpoint of that step shows the boss the result.
      */
     async editByAgent(companyId: string, author: { agentId: string; taskId: string | null; runId: string | null }, slug: string, input: AgentSkillEdit): Promise<{ held: boolean; result: AgentSkillWriteResult }> {
-      const teamId = await requireTeamOfAgent(companyId, author.agentId);
-      const base = await baseOfAgentWrite(db, companyId, teamId, slug);
-      if (!base) throw new NotFoundError(`Your team has no skill ${slug}. edit_skill changes a skill of your team. write_skill adds a skill.`, { slug });
-      const waiting = await findOpenSkillWrite(db, companyId, teamId, slug);
-      const files = waiting ? ((waiting.payload as unknown as ApprovePayload).effect as HeldSkillWrite).files : await filesOf(base.currentVersionId);
-      const file = files.find((one) => one.path === input.file);
-      if (!file) throw new NotFoundError(`The skill ${slug} has no file ${input.file}. Its files: ${files.map((one) => one.path).join(", ")}.`, { slug, file: input.file });
-      const body = editedBody(file.body, input);
-      const { file: _file, mode: _mode, find: _find, text: _text, ...rest } = input;
-      const hold = !(author.taskId && (await isTaskOfStep(companyId, author.taskId, STEP_THAT_SHOWS_EACH_SKILL)));
-      return writeByAgentWith(companyId, author, { ...rest, slug, files: files.map((one) => (one === file ? { path: one.path, body } : one)) }, { hold });
+      const { file: path, mode: _mode, find: _find, text: _text, ...rest } = input;
+      const edit = (files: SkillFile[]): SkillFile[] => {
+        const file = files.find((one) => one.path === path);
+        if (!file) throw new NotFoundError(`The skill ${slug} has no file ${path}. Its files: ${files.map((one) => one.path).join(", ")}.`, { slug, file: path });
+        const body = editedBody(file.body, input);
+        return files.map((one) => (one === file ? { path: one.path, body } : one));
+      };
+      return writeByAgentWith(companyId, author, { ...rest, slug, files: edit }, { tool: "edit_skill" });
     },
 
     /** Part C2: the yes to a held skill change writes it, on the deciding transaction. */

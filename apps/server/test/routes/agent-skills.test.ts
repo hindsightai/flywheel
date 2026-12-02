@@ -1,5 +1,5 @@
 import { and, eq } from "drizzle-orm";
-import { functionPathSteps, hypotheses, newId, skills, skillVersions, taskInteractions, tasks } from "@hindsight-os/db";
+import { businessFunctions, functionPathSteps, hypotheses, newId, pipelineStages, skills, skillVersions, taskInteractions, tasks, teams } from "@hindsight-os/db";
 import { asAgent, boundAgent, createBusinessFunction, createCompany, createTask, createTeam, hireAgent, skillAsAnAgentReadsIt, startRun } from "../support/fixtures";
 import { createTestContext, type TestContext } from "../support/harness";
 
@@ -262,8 +262,15 @@ describe("the skill tools of an agent on no team", () => {
     const read = await skillAsAnAgentReadsIt(ctx, companyId, agent.id, SLUG);
     const res = await write(agent, { slug: SLUG, files: read.files, reason: "The results say so." });
     expect(res.status).toBe(409);
-    expect(await res.text()).toContain("You are on no team. write_skill changes the skill of 1 team, so you cannot write a skill. The boss can change the skill of the organization.");
+    expect(await res.text()).toContain("You are on no team. write_skill changes the skill of 1 team, so you cannot change a skill. The boss can change the skill of the organization.");
     expect((await ctx.services.skills.get(companyId, read.id, null)).currentVersion).toBe(read.currentVersion);
+  });
+
+  it("edit_skill refuses, and the sentence gives the tool that the agent called", async () => {
+    const agent = await alone();
+    const res = await ctx.request("POST", `/api/v1/agents/me/skills/${SLUG}/edit`, { file: "SKILL.md", mode: "append", text: "One more line.", reason: "The results say so." }, asAgent(agent.apiKey.token));
+    expect(res.status).toBe(409);
+    expect(await res.text()).toContain("You are on no team. edit_skill changes the skill of 1 team, so you cannot change a skill.");
   });
 });
 
@@ -459,15 +466,63 @@ describe("edit_skill changes 1 part of a skill of the team", () => {
     expect(await mainOf()).toBe(`${skillMd("writing-a-hook", "Open with the answer.").trimEnd()}\n\nEnd on the answer.`);
   });
 
-  it("an edit on the task of the getting-started step how-each-stage-is-done is not held: the checkpoint of the step shows the boss the result", async () => {
+  /** The lead of the function, a stage whose skill is writing-a-hook, and the open task of the step how-each-stage-is-done. */
+  async function onTheStepTask(): Promise<{ taskId: string; key: Record<string, string> }> {
+    await ctx.db.update(teams).set({ leadAgentId: lead.id }).where(eq(teams.id, teamId));
+    const pipeline = await ctx.services.pipelines.createPipeline(companyId, { key: "hooks", name: "Hooks", description: "", intakeForm: [], stages: [{ key: "draft", name: "Draft", description: "", ownerAgentId: writer.id, isTerminal: false, slaMinutes: null, position: 0 }, { key: "done", name: "Done", description: "", ownerAgentId: null, isTerminal: true, slaMinutes: null, position: 1 }] }, person());
+    await ctx.db.update(businessFunctions).set({ pipelineId: pipeline.id }).where(eq(businessFunctions.id, functionId));
+    await ctx.db.update(pipelineStages).set({ skillId }).where(eq(pipelineStages.id, pipeline.stages.find((stage) => stage.key === "draft")!.id));
+    const step = await onATask(lead);
+    await ctx.db.insert(functionPathSteps).values({ id: newId(), companyId, businessFunctionId: functionId, stepKey: "how-each-stage-is-done", status: "open", taskId: step.taskId });
+    return step;
+  }
+
+  it("the lead's change of a stage skill on the task of the step how-each-stage-is-done is not held: the checkpoint of the step shows the boss the result", async () => {
     await holdSkillChanges();
-    const { taskId, key } = await onATask(lead);
-    await ctx.db.insert(functionPathSteps).values({ id: newId(), companyId, businessFunctionId: functionId, stepKey: "how-each-stage-is-done", status: "open", taskId });
+    const { taskId, key } = await onTheStepTask();
     const res = await edit(lead, "writing-a-hook", { file: "SKILL.md", mode: "replace", find: "Open with the question.", text: "Open with the answer.", reason: "From the channel study." }, key);
     expect(res.status, await res.clone().text()).toBe(201);
     expect(await newest()).toMatchObject({ versionNumber: 2, taskId });
+    // write_skill on that task is not held either.
+    const whole = await ctx.request("POST", "/api/v1/agents/me/skills", { slug: "writing-a-hook", files: [{ path: "SKILL.md", body: skillMd("writing-a-hook", "Open with a number.") }], reason: "From the channel study." }, key);
+    expect(whole.status, await whole.clone().text()).toBe(201);
     // The same edit on another task is held.
     const other = await onATask(lead);
     expect((await edit(lead, "writing-a-hook", { file: "SKILL.md", mode: "append", text: "End on the answer.", reason: "r" }, other.key)).status).toBe(202);
+  });
+
+  it("on the step task, a change by an agent that is not the lead, or of a skill of no stage, is held as usual", async () => {
+    await holdSkillChanges();
+    const { taskId } = await onTheStepTask();
+    const run = await startRun(ctx, companyId, writer.id, taskId);
+    expect((await edit(writer, "writing-a-hook", { file: "SKILL.md", mode: "append", text: "End on the answer.", reason: "r" }, boundAgent(writer.apiKey.token, run.id))).status).toBe(202);
+    await ctx.services.skills.create(companyId, { files: [{ path: "SKILL.md", body: skillMd("cutting-the-intro", "Cut the intro.") }] }, person(), { teamId });
+    const leadRun = await startRun(ctx, companyId, lead.id, taskId);
+    expect((await edit(lead, "cutting-the-intro", { file: "SKILL.md", mode: "append", text: "Cut it short.", reason: "r" }, boundAgent(lead.apiKey.token, leadRun.id))).status).toBe(202);
+  });
+
+  it("an edit on the step task that is not held changes the current version and leaves a waiting request as it is", async () => {
+    await holdSkillChanges();
+    const held = (await (await edit(writer, "writing-a-hook", { file: "SKILL.md", mode: "append", text: "A change the boss has not approved.", reason: "r" })).json()) as { request: { id: string } };
+    const before = await payloadOf(held.request.id);
+    const { key } = await onTheStepTask();
+    const res = await edit(lead, "writing-a-hook", { file: "SKILL.md", mode: "replace", find: "Open with the question.", text: "Open with the answer.", reason: "From the channel study." }, key);
+    expect(res.status, await res.clone().text()).toBe(201);
+    expect(await mainOf()).toBe(skillMd("writing-a-hook", "Open with the answer."));
+    expect(await payloadOf(held.request.id)).toEqual(before);
+    const [request] = await ctx.db.select().from(taskInteractions).where(eq(taskInteractions.id, held.request.id));
+    expect(request!.status).toBe("pending");
+  });
+
+  it("two edits at once both land", async () => {
+    const results = await Promise.all([
+      edit(writer, "writing-a-hook", { file: "SKILL.md", mode: "append", text: "Line one.", reason: "r1" }),
+      edit(lead, "writing-a-hook", { file: "SKILL.md", mode: "append", text: "Line two.", reason: "r2" }),
+    ]);
+    expect(results.map((res) => res.status)).toEqual([201, 201]);
+    const body = await mainOf();
+    expect(body).toContain("Line one.");
+    expect(body).toContain("Line two.");
+    expect((await newest()).versionNumber).toBe(3);
   });
 });

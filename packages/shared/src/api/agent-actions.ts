@@ -84,7 +84,7 @@ export const AGENT_ACTION_SENTENCES = Object.freeze({
   "POST /agents/me/experiments": "startExperiment",
   "POST /agents/me/experiments/{id}/decide": "decideExperiment",
   "POST /agents/me/skills": "writeSkill",
-  "POST /agents/me/skills/{id}/edit": "editSkill",
+  "POST /agents/me/skills/{slug}/edit": "editSkill",
   "PATCH /agents/me/stages": "updateStage",
   "POST /agents/me/stages": "addStage",
   "DELETE /agents/me/stages": "removeStage",
@@ -116,11 +116,15 @@ export const AGENT_ACTION_SENTENCES = Object.freeze({
 /** A call to a tool the agent was granted. The shape keeps the tool's name: it is a name, not an id. */
 const TOOL_CALL = /^POST \/agents\/me\/tools\/([^/]+)\/call$/;
 
+/** An `edit_skill` call. The shape keeps the slug of the skill: a slug is no id, so `shapeOf` leaves it. */
+const SKILL_EDIT = /^POST \/agents\/me\/skills\/[^/]+\/edit$/;
+
 export type AgentActionSentenceKey = (typeof AGENT_ACTION_SENTENCES)[keyof typeof AGENT_ACTION_SENTENCES] | "useTool";
 
 /** The sentence key for a stored action (`METHOD /shape`), or null for a shape the map does not know. */
 export function agentActionSentenceKey(action: string): AgentActionSentenceKey | null {
   if (TOOL_CALL.test(action)) return "useTool";
+  if (SKILL_EDIT.test(action)) return "editSkill";
   return (AGENT_ACTION_SENTENCES as Record<string, AgentActionSentenceKey>)[action] ?? null;
 }
 

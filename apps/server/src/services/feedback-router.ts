@@ -1,6 +1,7 @@
 import { and, eq, sql } from "drizzle-orm";
 import { deliverableTypes, pipelineStages, skills, skillVersions, tasks, teams, workProducts, type Database, type Executor } from "@hindsight-os/db";
 import type { Logger } from "../log";
+import { findAgent } from "../repos/agents";
 import { leadOfFunction } from "../repos/function-of-task";
 import { findTask, type TaskRow } from "../repos/tasks";
 import type { DecideResult, DecideService } from "./decide";
@@ -175,7 +176,15 @@ export function createFeedbackRouter(deps: FeedbackRouterDeps) {
     if (!task || !fix || !stageId) return;
     const facts: Fact[] = [...noteFacts(note, task), ...(await stageFacts(tx, note.companyId, stageId)), ["Fix that waits for this task", `${fix.identifier} (${fix.title})`]];
     const opened = await openLeadTaskWithin(tx, note, facts);
-    if (opened) await deps.tasks.addBlockerWithin(tx, note.companyId, opened.id, fix.id, null);
+    // A lead that cannot run would hold the fix for good. Its task still opens, and the fix starts at once.
+    if (opened && (await leadCanRun(tx, note.companyId, note.businessFunctionId))) await deps.tasks.addBlockerWithin(tx, note.companyId, opened.id, fix.id, null);
+  }
+
+  /** True when the lead of the function can run: it is hired, not paused and not retired. */
+  async function leadCanRun(tx: Executor, companyId: string, businessFunctionId: string): Promise<boolean> {
+    const leadId = await leadOfFunction(tx, companyId, businessFunctionId);
+    const lead = leadId ? await findAgent(tx, companyId, leadId) : null;
+    return lead !== null && lead.status !== "paused" && lead.status !== "retired" && lead.status !== "pending_approval" && lead.pausedAt === null;
   }
 
   /** The routes that run now. A trigger does not wait for its route, so a caller that must, such as a test, waits on `idle`. */
@@ -196,7 +205,8 @@ export function createFeedbackRouter(deps: FeedbackRouterDeps) {
       if (!task) throw new Error("The task of the note is gone.");
       const leadId = await leadOfFunction(db, note.companyId, note.businessFunctionId);
       // The work of a stage came back. The note says how the stage does its work, so the lead gets it whatever D1 answers.
-      const stageWork = note.sentBack && task.workProductId !== null;
+      const stageId = note.sentBack && task.workProductId !== null ? await stageOfWork(task) : null;
+      const stageWork = stageId !== null;
       // The lead already has this note: the server woke the lead with it, to change the request the lead made.
       if (note.sentBackTo && note.sentBackTo === leadId && !stageWork) return;
       // The lead already has this note too: a comment on a task of the lead wakes the lead on that task with the comment.
@@ -204,7 +214,7 @@ export function createFeedbackRouter(deps: FeedbackRouterDeps) {
       const d1 = await sort(note, task);
       const decided = d1?.outcome === "decided" ? (d1.answer as NoteSort) : null;
       const toLead = stageWork || (isBrief(note) ? decided === "general" : decided !== "this-work");
-      if (toLead) await openLeadTask(note, task, d1, stageWork ? await stageOfWork(task) : null);
+      if (toLead) await openLeadTask(note, task, d1, stageId);
     } catch (err) {
       log.warn("a note of the person was not routed", { companyId: source.companyId, sourceId: source.sourceId, error: errorOf(err) });
     }
