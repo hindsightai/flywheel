@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { TRAIT_NAMES } from "../../src/api/business-functions";
-import { PRESETS, PRESET_NAMES, Solution, SolutionInstantiate, SolutionRole, SolutionSkill, composeRoleCharter, declaredTypesOf, fillVariables, instanceName, traitsOfPreset } from "../../src/api/solutions";
+import { PRESETS, PRESET_NAMES, Solution, SolutionDocument, SolutionInstantiate, SolutionRole, SolutionSkill, composeRoleCharter, declaredTypesOf, fillVariables, instanceName, traitsOfPreset } from "../../src/api/solutions";
 import { SOLUTIONS, WATCH_COMPETITORS } from "../../src/solutions";
 import { RUN_A_YOUTUBE_CHANNEL } from "../../src/solutions/run-a-youtube-channel";
 
@@ -379,5 +379,37 @@ describe("the getting-started path", () => {
   it("refuses more than twelve steps", () => {
     const steps = Array.from({ length: 13 }, (_, index) => ({ key: `step-${index}`, goal: "A step.", enough: "Done." }));
     expect(Solution.safeParse(withPath(steps)).success).toBe(false);
+  });
+});
+
+describe("what a document is for, and its cap", () => {
+  it("takes a purpose and a cap that the template fits under", () => {
+    const doc = SolutionDocument.parse({ key: "notes", title: "Notes", template: "# Notes", purpose: "What the team found.", maxChars: 1000 });
+    expect(doc.purpose).toBe("What the team found.");
+    expect(doc.maxChars).toBe(1000);
+  });
+
+  it("refuses a template longer than the cap", () => {
+    const result = SolutionDocument.safeParse({ key: "notes", title: "Notes", template: "x".repeat(1001), maxChars: 1000 });
+    expect(result.success).toBe(false);
+    expect(result.error?.issues[0]?.path).toEqual(["template"]);
+  });
+
+  it("refuses a cap under 1,000 or over 50,000, and an empty purpose", () => {
+    expect(SolutionDocument.safeParse({ key: "notes", title: "Notes", maxChars: 999 }).success).toBe(false);
+    expect(SolutionDocument.safeParse({ key: "notes", title: "Notes", maxChars: 50_001 }).success).toBe(false);
+    expect(SolutionDocument.safeParse({ key: "notes", title: "Notes", purpose: "" }).success).toBe(false);
+  });
+
+  it("leaves both unset when the entry gives neither", () => {
+    const doc = SolutionDocument.parse({ key: "notes", title: "Notes" });
+    expect(doc.purpose).toBeUndefined();
+    expect(doc.maxChars).toBeUndefined();
+  });
+
+  it("the channel study of the YouTube entry says what it is for and holds at most 15,000 characters", () => {
+    const study = RUN_A_YOUTUBE_CHANNEL.documents.find((d) => d.key === "channel-study");
+    expect(study?.purpose).toMatch(/^What the discovery found/);
+    expect(study?.maxChars).toBe(15000);
   });
 });

@@ -351,6 +351,8 @@ const definition: SolutionInput = {
       key: "channel-study",
       title: "Channel study",
       writtenByTeamLead: true,
+      purpose: "What the discovery found about the channels the boss likes, with links and numbers. Read it when you need the reason behind a line in a stage skill.",
+      maxChars: 15000,
       template: [
         "# Channel study",
         "",

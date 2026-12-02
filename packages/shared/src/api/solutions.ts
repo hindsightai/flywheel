@@ -448,7 +448,12 @@ export const SolutionDocument = z
     writtenByThePerson: z.boolean().default(false),
     /** What it says on day one. */
     template: z.string().max(50_000).default(""),
+    /** What belongs in it. Each prompt shows it beside the title. */
+    purpose: z.string().min(1).max(300).optional(),
+    /** The most characters its body may hold. A write past it is refused. */
+    maxChars: z.number().int().min(1000).max(50_000).optional(),
   })
+  .refine((doc) => doc.maxChars === undefined || doc.template.length <= doc.maxChars, { message: "The template is longer than maxChars.", path: ["template"] })
   .meta({ id: "SolutionDocument" });
 export type SolutionDocument = z.infer<typeof SolutionDocument>;
 

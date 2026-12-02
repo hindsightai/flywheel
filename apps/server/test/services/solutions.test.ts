@@ -564,6 +564,17 @@ describe("picking a solution", () => {
     expect(detail.currentRevision.body).toContain("# Release record");
   });
 
+  it("stores what the channel study is for and its cap on its row, and nothing on a document whose entry gives neither", async () => {
+    const rows = await ctx.db.select().from(documents).where(and(eq(documents.companyId, companyId), eq(documents.ownerId, made.pipelineId)));
+    const study = rows.find((row) => row.key === "channel-study");
+    const declared = RUN_A_YOUTUBE_CHANNEL.documents.find((doc) => doc.key === "channel-study");
+    expect(study?.purpose).toBe(declared?.purpose);
+    expect(study?.maxChars).toBe(15000);
+    const record = rows.find((row) => row.key === "release-record");
+    expect(record?.purpose).toBeNull();
+    expect(record?.maxChars).toBeNull();
+  });
+
   it("writes no document called Plan: the lead's first write_plan makes it", async () => {
     expect((await ctx.services.documents.list(companyId, "pipeline", made.pipelineId)).map((doc) => doc.key)).not.toContain("plan");
   });

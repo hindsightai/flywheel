@@ -19,6 +19,8 @@ export function toDocument(row: DocumentRow): Document {
     format: row.format,
     currentRevisionId: row.currentRevisionId,
     sourceTrust: row.sourceTrust ?? null,
+    purpose: row.purpose ?? null,
+    maxChars: row.maxChars ?? null,
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
   };

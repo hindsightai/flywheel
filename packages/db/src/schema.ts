@@ -410,6 +410,10 @@ export const documents = hos.table(
     // Nullable: set in the same transaction that inserts revision 1 (spec §5).
     currentRevisionId: uuid("current_revision_id").references((): AnyPgColumn => documentRevisions.id, { onDelete: "set null" }),
     sourceTrust: jsonb("source_trust").$type<SourceTrust>(),
+    /** What belongs in it, from the entry that made it. Null: it says nothing. */
+    purpose: text("purpose"),
+    /** The most characters its body may hold, from the entry that made it. Null: no cap but the general one. */
+    maxChars: integer("max_chars"),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },

@@ -368,6 +368,8 @@ export function documentRow(overrides: Partial<DocumentListItem> = {}): Document
     format: "markdown",
     currentRevisionId: ids.revision1,
     sourceTrust: null,
+    purpose: null,
+    maxChars: null,
     createdAt: at,
     updatedAt: at,
     chars: 36,

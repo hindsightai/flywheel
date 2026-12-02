@@ -801,6 +801,7 @@ export function createSolutionService(deps: SolutionServiceDeps) {
         companyId,
         { ownerKind: "pipeline", ownerId: pipeline.id, key: document.key, title: fillVariables(document.title, values), body: fillVariables(document.template, values), summary: `Started by ${solution.identity.name}` },
         actor,
+        { purpose: document.purpose ?? null, maxChars: document.maxChars ?? null },
       );
       documentIds.push(row.id);
     }

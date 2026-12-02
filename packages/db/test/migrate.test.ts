@@ -1889,3 +1889,16 @@ describe("0151 the getting-started steps of a function", () => {
     await expect(noPendingMigrations()).resolves.toBe(true);
   });
 });
+
+describe("0153 what a document is for, and its cap", () => {
+  it("0153 adds purpose and max_chars to documents, both nullable", async () => {
+    expect(await columnNames("documents")).toEqual(expect.arrayContaining(["purpose", "max_chars"]));
+    const rows = await t.sql<{ column_name: string; is_nullable: string; data_type: string }[]>`
+      select column_name, is_nullable, data_type from information_schema.columns
+      where table_schema = 'hindsight_os' and table_name = 'documents' and column_name in ('purpose', 'max_chars') order by column_name`;
+    expect(rows.map((r) => ({ ...r }))).toEqual([
+      { column_name: "max_chars", is_nullable: "YES", data_type: "integer" },
+      { column_name: "purpose", is_nullable: "YES", data_type: "text" },
+    ]);
+  });
+});

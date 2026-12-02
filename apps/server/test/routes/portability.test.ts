@@ -1,4 +1,5 @@
-import { agentApiKeys } from "@hindsight-os/db";
+import { agentApiKeys, documents } from "@hindsight-os/db";
+import { eq } from "drizzle-orm";
 import type { CompanyBundle, CompanyExport, ExportPreview, FidelityReport, ImportJob, ImportPreview, ImportResult, Skill } from "@hindsight-os/shared";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { createCompany, createProject, createTask, hireAgent } from "../support/fixtures";
@@ -42,7 +43,9 @@ async function richCompany() {
   await ctx.request("PUT", `/api/v1/companies/${companyId}/pipelines/${pipeline.id}/transitions`, { transitions: [{ fromStageId: pipeline.stages[0].id, toStageId: pipeline.stages[1].id }] });
   const staged = await ctx.request("PATCH", `/api/v1/companies/${companyId}/pipelines/${pipeline.id}/stages/${pipeline.stages[0].id}`, { skillId: skill.id });
   expect(staged.status, await staged.clone().text()).toBe(200);
-  await ctx.request("POST", `/api/v1/companies/${companyId}/documents`, { ownerKind: "company", ownerId: companyId, title: "Handbook", body: "Be kind." });
+  const handbook = await (await ctx.request("POST", `/api/v1/companies/${companyId}/documents`, { ownerKind: "company", ownerId: companyId, title: "Handbook", body: "Be kind." })).json();
+  // Only an entry's install sets these. The bundle carries them.
+  await ctx.db.update(documents).set({ purpose: "How the team treats people.", maxChars: 2000 }).where(eq(documents.id, handbook.id));
   // What must not travel: a secret value.
   const secretRes = await ctx.request("PUT", `/api/v1/companies/${companyId}/secrets/API_KEY`, { value: SECRET_VALUE });
   expect(secretRes.status, await secretRes.clone().text()).toBeLessThan(300);
@@ -85,7 +88,7 @@ describe("export", () => {
     expect(bundle.pipelines[0]).toMatchObject({ key: "intake", transitions: [{ fromKey: "new", toKey: "done" }] });
     // A stage gives its skill by slug.
     expect(bundle.pipelines[0]!.stages.map((stage) => [stage.key, stage.skillSlug])).toEqual([["new", "house-style"], ["done", null]]);
-    expect(bundle.documents).toEqual([{ ownerKind: "company", ownerRef: null, key: "handbook", title: "Handbook", body: "Be kind." }]);
+    expect(bundle.documents).toEqual([{ ownerKind: "company", ownerRef: null, key: "handbook", title: "Handbook", body: "Be kind.", purpose: "How the team treats people.", maxChars: 2000 }]);
     expect(bundle.projects[0]).toMatchObject({ key: "OPS", leadSlug: "ada" });
     // Beyond the provenance line, nothing in the bundle is an id of this instance: every reference is a slug or a key.
     expect(bundle.source.companyId).toBe(companyId);
@@ -187,7 +190,7 @@ describe("import", () => {
     // The stage has the skill that the import created, by its id in the new organization.
     expect(pipelines[0].stages.map((stage: { key: string; skillId: string | null }) => [stage.key, stage.skillId])).toEqual([["new", skills.find((s: { slug: string }) => s.slug === "house-style").id], ["done", null]]);
     const docs = await (await ctx.request("GET", `/api/v1/companies/${target}/documents?ownerKind=company&ownerId=${target}`)).json();
-    expect(docs.items.map((d: { title: string }) => d.title)).toEqual(["Handbook"]);
+    expect(docs.items.map((d: { title: string; purpose: string | null; maxChars: number | null }) => [d.title, d.purpose, d.maxChars])).toEqual([["Handbook", "How the team treats people.", 2000]]);
     const recorded: ImportJob = await (await ctx.request("GET", `/api/v1/companies/${companyId}/import-jobs/${result.jobId}`)).json();
     expect(recorded).toMatchObject({ status: "applied", targetCompanyId: target });
     expect(recorded.result?.tasks).toHaveLength(2);

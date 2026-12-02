@@ -303,7 +303,7 @@ export function createPortabilityService(deps: PortabilityDeps) {
           // The agent row carries the charter. The hire on import writes it as the agent's document.
           if (owner.ownerKind === "agent" && doc.key === CHARTER_DOCUMENT.key) continue;
           const detail = await deps.documents.get(companyId, doc.id);
-          documents.push({ ownerKind: owner.ownerKind, ownerRef: owner.ref, key: doc.key, title: doc.title, body: detail.currentRevision.body });
+          documents.push({ ownerKind: owner.ownerKind, ownerRef: owner.ref, key: doc.key, title: doc.title, body: detail.currentRevision.body, purpose: doc.purpose, maxChars: doc.maxChars });
         }
       }
     }
@@ -695,7 +695,7 @@ export function createPortabilityService(deps: PortabilityDeps) {
               continue;
             }
             try {
-              await deps.documents.create(tid, { ownerKind: doc.ownerKind, ownerId, key: doc.key, title: doc.title, body: doc.body }, actor);
+              await deps.documents.create(tid, { ownerKind: doc.ownerKind, ownerId, key: doc.key, title: doc.title, body: doc.body }, actor, { purpose: doc.purpose ?? null, maxChars: doc.maxChars ?? null });
               result.documents.created += 1;
             } catch (err) {
               result.documents.skipped += 1;

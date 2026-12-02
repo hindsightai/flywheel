@@ -123,6 +123,10 @@ export interface DocumentWriteOptions {
   mediaArtifactId?: string | undefined;
   /** True: the writer says this version changes the text only and keeps the file on purpose. */
   sameFile?: boolean | undefined;
+  /** What belongs in the document. Only a create keeps it: an entry's install and an import give it. */
+  purpose?: string | null | undefined;
+  /** The most characters its body may hold. Only a create keeps it. */
+  maxChars?: number | null | undefined;
 }
 
 /** What `upsertWithin` did: the document as it is now, and whether it wrote a revision. */
@@ -207,7 +211,7 @@ export function createDocumentService(deps: DocumentServiceDeps) {
     await validateOwner(tx, companyId, input.ownerKind, input.ownerId);
     const id = newId();
     try {
-      await repo.insertDocument(tx, { id, companyId, ownerKind: input.ownerKind, ownerId: input.ownerId, key, title: input.title, ...(options.sourceTrust ? { sourceTrust: options.sourceTrust } : {}) });
+      await repo.insertDocument(tx, { id, companyId, ownerKind: input.ownerKind, ownerId: input.ownerId, key, title: input.title, purpose: options.purpose ?? null, maxChars: options.maxChars ?? null, ...(options.sourceTrust ? { sourceTrust: options.sourceTrust } : {}) });
     } catch (err) {
       if (isUniqueViolation(err)) throw keyTaken(key);
       throw err;

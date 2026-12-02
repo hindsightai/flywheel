@@ -37,6 +37,10 @@ const documentShape = {
   currentRevisionId: Id.nullable(),
   /** P3: set when a low-trust agent wrote it — quarantined until the operator publishes it. Null for everything else. */
   sourceTrust: SourceTrust.nullable(),
+  /** What belongs in it, from the entry that made it. Null: it says nothing. */
+  purpose: z.string().nullable(),
+  /** The most characters its body may hold. Null: no cap but the general one. */
+  maxChars: z.number().int().nullable(),
   createdAt: z.iso.datetime(),
   updatedAt: z.iso.datetime(),
 };
