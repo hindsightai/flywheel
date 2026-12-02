@@ -761,7 +761,7 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   const hypothesesService = createHypothesisService({ db: deps.db, log: deps.log });
   const goalsService = createGoalService({ db: deps.db });
   const schedule = createScheduleService({ db: deps.db, log: deps.log, tasks, blockers });
-  const approvalEffects = createApprovalEffects({ log: deps.log, tasks, agents, plans, skills: skillsService, heldActs, wakes });
+  const approvalEffects = createApprovalEffects({ log: deps.log, tasks, agents, plans, skills: skillsService, heldActs, wakes, gettingStarted });
   requestEffectsRef.settleRequestWithin = approvalEffects.settleRequestWithin;
   requestEffectsRef.prepareBeforeDecision = approvalEffects.prepareBeforeDecision;
   const keptRoutines = createKeptRoutines({ db: deps.db, log: deps.log, routines, skills: skillsService });

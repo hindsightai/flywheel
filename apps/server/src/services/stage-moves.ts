@@ -1,4 +1,5 @@
 import { tasks as taskTable, workProducts as workProductsTable, type Executor } from "@hindsight-os/db";
+import { pilotStoppedWithin } from "./getting-started";
 import { SYSTEM_ACTOR, type Actor, type Task } from "@hindsight-os/shared";
 import { and, eq, inArray } from "drizzle-orm";
 import type { RequestActor } from "../auth/current-actor";
@@ -298,6 +299,8 @@ export function createStageMoves(deps: StageMoveDeps) {
     const closedTaskIds = (await repo.openTasksOf(tx, input.companyId, workProduct.id)).map((task) => task.id);
     for (const taskId of closedTaskIds) await deps.tasks.cancelWithin(tx, input.companyId, taskId, by);
     const updated = (await repo.updateWorkProduct(tx, input.companyId, workProduct.id, { closedAt: now(), stopReason: reason })) ?? workProduct;
+    // Part 3: a stopped pilot frees the pilot step, so the team makes a new one.
+    await pilotStoppedWithin(tx, input.companyId, workProduct.id);
     await repo.insertWorkProductActivity(tx, { companyId: input.companyId, workProductId: workProduct.id, kind: "closed", fromStageId: workProduct.stageId, actor: actorOf(input.by), taskId: input.taskId, note: reason });
     await recountFunctionWithin(tx, log, input.companyId, workProduct.businessFunctionId);
     log.info("a work product stopped", { companyId: input.companyId, workProductId: workProduct.id });

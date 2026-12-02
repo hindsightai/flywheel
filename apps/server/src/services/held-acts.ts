@@ -54,7 +54,7 @@ import { startSectionsOf, type PreparedPick, type SolutionService } from "./solu
 import type { InteractionService } from "./interactions";
 import { decideHypothesisWithin, dayOf, findHypothesis, requireDecisionFits, requireEvidenceRoom, sameDecision, type HypothesisChange } from "./hypotheses";
 import type { PlanHook } from "./outcome-loop";
-import { openDiscoveryWithin, type GettingStartedService } from "./getting-started";
+import { openDiscoveryWithin, refuseScheduleBeforePilotWithin, type GettingStartedService } from "./getting-started";
 import { valueWords } from "./number-words";
 import { applyGoalWithin, declineGoalWithin, endGoalWithin, findGoal, goalWarningsOf, hasCompoundLine, mergeFields, requireActive, requireEndAfterStart, requireOpenHypothesis, requireRoomForGoal, sameFields, startValueOf, toGoal, type GoalEnd, type GoalFields, type GoalRow } from "./goals";
 import type { TeamBanks } from "./team-banks";
@@ -1006,6 +1006,8 @@ export function createHeldActService(deps: HeldActServiceDeps) {
       const found = await findFunction(db, companyId, input.businessFunctionId);
       if (!found) throw new NotFoundError("Business function not found", { businessFunctionId: input.businessFunctionId });
       await requireOnTeam(db, companyId, found.id, agentId, () => new ForbiddenError(NOT_YOUR_TEAM, { businessFunctionId: found.id, agentId }));
+      // Part 3: the plan's pace starts after the pilot. Until the boss approves it, nothing goes on the schedule.
+      await refuseScheduleBeforePilotWithin(db, companyId, found.id);
       const items = await checkItems(db, companyId, found, input.items, new Date(), deps.workProducts);
       const outcome = await withOpenRequestAndFunction(db, companyId, found.id, "schedule_work", async (tx, fn, open) => {
         const rule = await actHold(tx, companyId, fn.id, "schedule_work", placeOf(open));

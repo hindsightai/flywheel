@@ -24,3 +24,15 @@ describe("a type of a team installed while a type could wait for a document", ()
     expect(made.title).toBe("First");
   });
 });
+
+/** Part 3, Task 3.6: only a function whose entry has a pilot step holds its work to the pilot. */
+describe("a function whose entry has no pilot step", () => {
+  it("takes work products from an agent as before", async () => {
+    await articleStages();
+    const make = (term: string) => ctx.db.transaction((tx) => ctx.services.workProducts.createWithin(tx, { companyId, functionId, typeId: articleTypeId, title: `About ${term}`, fields: { term }, source: "agent", by: by(), task: { title: `Write about ${term}`, description: "Write the article." }, scheduled: null }));
+    await make("a");
+    await make("b");
+    const { items } = await ctx.services.workProducts.list(companyId, { functionId, limit: 50 } as never);
+    expect(items).toHaveLength(2);
+  });
+});

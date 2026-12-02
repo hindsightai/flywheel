@@ -12,6 +12,7 @@ import * as repo from "../repos/work-products";
 import { identityFieldOf, validateTaskFields } from "./deliverable-fields";
 import { hoursAfterSentOut, isEarly, type ReadingWorkProduct } from "./measure-value";
 import { graphOf, typeOf } from "./stage-graph";
+import { pilotGateWithin, recordPilotWithin } from "./getting-started";
 import { actorOf, type ScheduledStart, type StageMoves, type WorkProductOutcome, type WrittenStageTask } from "./stage-moves";
 
 /**
@@ -329,6 +330,9 @@ export function createWorkProductService(deps: WorkProductServiceDeps) {
       if (type.businessFunctionId !== input.functionId) throw new ValidationError("That work product type belongs to another business function", { field: "typeId" });
       const fields = input.fields ?? {};
       service.checkNew(type, fields);
+      // Part 3: a function whose entry has a pilot makes no work before the pilot step, and only the pilot during it.
+      // It holds scheduled work too, so it sits outside the cap's check. The boss's own work product is never refused.
+      const pilotRow = await pilotGateWithin(tx, input.companyId, input.functionId, input.source === "person");
       // An agent starts no new work product while the cap is full. The person owns the cap, and the start of a scheduled item waits for it.
       if (input.source === "agent" && !input.scheduled) {
         const [waiting, cap] = await Promise.all([reads.waitingToGoOut(tx, input.companyId, input.functionId), wipCapOfFunction(tx, input.functionId)]);
@@ -358,6 +362,7 @@ export function createWorkProductService(deps: WorkProductServiceDeps) {
         createdById: by?.id ?? null,
         createdByTaskId: input.createdByTaskId ?? null,
       });
+      if (pilotRow) await recordPilotWithin(tx, pilotRow, workProduct.id);
       await repo.insertWorkProductActivity(tx, { companyId: input.companyId, workProductId: workProduct.id, kind: "created", toStageId: first?.id ?? null, actor: by, taskId: input.createdByTaskId ?? null });
       log.info("work product created", { companyId: input.companyId, workProductId: workProduct.id, typeId: type.id });
       // The work product waits in its first stage until the start of the item. The assignee of the item gets the task.

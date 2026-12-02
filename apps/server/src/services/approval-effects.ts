@@ -1,4 +1,5 @@
 import type { Tx } from "@hindsight-os/db";
+import type { GettingStartedService } from "./getting-started";
 import type { Actor, RequestEffect, RequestEffectState } from "@hindsight-os/shared";
 import { ConflictError } from "../errors";
 import type { Logger } from "../log";
@@ -66,6 +67,8 @@ export interface ApprovalEffectsDeps {
   heldActs: Pick<HeldActService, "applyHeldWithin" | "prepareHeld" | "declineHeldWithin">;
   /** Part E, Task E3b: a yes to a runtime fix starts the stopped task again. Absent in older tests. */
   wakes?: Pick<WakeService, "enqueue">;
+  /** Part 3: the boss's yes to the pilot ends the pilot step. */
+  gettingStarted?: Pick<GettingStartedService, "pilotApprovedWithin">;
 }
 
 /** The effect as a log line reads it. A held skill change carries its files, and the log keeps only the slug. */
@@ -149,9 +152,13 @@ export function createApprovalEffects(deps: ApprovalEffectsDeps) {
         switch (effect.kind) {
           case "send_out":
             await deps.tasks.sendOutWithin(inner, companyId, effect.taskId, resolutionOf(request.action, request.note, by), by);
+            // Part 3: the boss's yes to the pilot's send-out ends the pilot step.
+            await deps.gettingStarted?.pilotApprovedWithin(inner, companyId, effect.taskId, "send_out", by);
             break;
           case "complete_task":
             if (!(await deps.tasks.doneWithin(inner, companyId, effect.taskId, resolutionOf(request.action, request.note, by), by))) throw new Error("That task is already closed, so it was not marked done.");
+            // Part 3: the boss's yes to the review of the pilot's last stage ends the pilot step.
+            await deps.gettingStarted?.pilotApprovedWithin(inner, companyId, effect.taskId, "complete_task", by);
             break;
           case "hire_agent":
             await deps.agents.decideHireWithin(inner, companyId, effect.agentId, "approved", by);
