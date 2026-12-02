@@ -236,6 +236,36 @@ describe("run a YouTube channel", () => {
     expect(connections[0]).toMatchObject({ kind: "video-hosting", suggested: "youtube" });
   });
 
+  /**
+   * Plan 2026-12-01, task 3.7: the steps from install to the first approved video. Each opens after the one before it,
+   * so the Producer has one getting-started task at a time.
+   */
+  it("takes the boss from the discovery to an approved pilot video, one step at a time", () => {
+    const path = RUN_A_YOUTUBE_CHANNEL.gettingStarted;
+    expect(path.map((step) => [step.key, step.kind, step.after])).toEqual([
+      ["discovery", "discovery", []],
+      ["plan", "plan", ["discovery"]],
+      ["voice-and-look", "step", ["plan"]],
+      ["how-each-stage-is-done", "step", ["voice-and-look"]],
+      ["first-topics", "step", ["how-each-stage-is-done"]],
+      ["pilot", "pilot", ["first-topics"]],
+    ]);
+    expect(path.map((step) => step.skill ?? null)).toEqual(["finding-the-channel-with-the-boss", null, "finding-the-channel-with-the-boss", "changing-how-the-team-works", "finding-the-channel-with-the-boss", null]);
+    expect(path.map((step) => step.checkpoint?.shows ?? null)).toEqual([null, null, ["audio", "image"], ["document"], ["text"], null]);
+    // The Producer holds each skill a step gives.
+    const held = new Set(RUN_A_YOUTUBE_CHANNEL.skills.filter((skill) => skill.roles.includes("producer")).map((skill) => skill.slug));
+    for (const step of path) if (step.skill) expect(held.has(step.skill), step.key).toBe(true);
+    // The sound and the music mood have no other step, so the voice and the look carry them.
+    expect(path[2]!.goal).toMatch(/music/);
+    expect(path[3]!.goal).toContain('"How this channel does it"');
+    // The Start form asks what it asked before. The rest comes from these steps.
+    expect(RUN_A_YOUTUBE_CHANNEL.startingWork.asks).toHaveLength(5);
+    // The charter names the steps after the plan.
+    const charter = RUN_A_YOUTUBE_CHANNEL.roles.find((role) => role.key === "producer")!.charter.replace(/\s+/g, " ");
+    expect(charter).toContain("voice-and-look, how-each-stage-is-done, first-topics and the pilot");
+    expect(charter).toContain("After the boss approves the pilot, set the promise with set_cadence");
+  });
+
   it("reads three numbers from a page, and holds each video for approval", () => {
     expect(RUN_A_YOUTUBE_CHANNEL.reports).toHaveLength(3);
     // `browser` and not `connector`: no connector can read a view count, so the solution names what reads it.

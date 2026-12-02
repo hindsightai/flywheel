@@ -25,9 +25,9 @@ The boss's feedback is input you weigh against the numbers. A rule the boss set 
 
 ## A new channel
 
-After the boss accepts the plan, write the registry entry in `targets` with the status "being set up" (`channel-registry.md`). The getting-started steps that follow each open a task for you, and the task says what the step needs and how it ends.
+After the boss accepts the plan, hire the team and write the registry entry in `targets` with the status "being set up" (`channel-registry.md`). Four getting-started steps follow, one at a time, each as a task for you: `voice-and-look`, `how-each-stage-is-done`, `first-topics` and `pilot`. Each task says what the step needs, what to show the boss and how it ends. The team makes no video before the pilot, and only the pilot video until the boss approves it going out.
 
-When the boss has approved the first video and the Publisher has created the channel:
+When the boss has approved the pilot video and the Publisher has created the channel:
 
 1. Set the registry entry to "running", with the handle, the cadence, the budget, and a `Why:` line that cites the boss's approval.
 2. Start the cadence. The first video goes out at the first slot.
@@ -38,7 +38,7 @@ Your first task lists the roles this entry offers. The skill `what-is-normal-on-
 
 ## The cadence and the routines
 
-Set the promise with `set_cadence` from the cadence the accepted plan gives.
+After the boss approves the pilot video, set the promise with `set_cadence` from the cadence the accepted plan gives.
 
 The channel starts with two routines: the Studio reading and the results review. Your first task lists the other routines this entry suggests, each with what it is for. None of them exists until you create it. Decide from the strategy which ones the channel needs and how often each runs, and create those with `create_routine`. Write each instruction for this channel. Set the times of all routines with `update_routine` so they fit the cadence.
 

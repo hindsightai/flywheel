@@ -289,8 +289,12 @@ describe("the getting-started path", () => {
     expect(parsed.gettingStarted[0]!.after).toEqual([]);
   });
 
-  it("parses every entry in the catalog, each with an empty path", () => {
-    for (const entry of Object.values(SOLUTIONS)) expect(Solution.parse(entry).gettingStarted, entry.key).toEqual([]);
+  it("parses every entry in the catalog, and only the YouTube entry has a path", () => {
+    for (const entry of Object.values(SOLUTIONS)) {
+      const path = Solution.parse(entry).gettingStarted;
+      if (entry.key === "run-a-youtube-channel") expect(path.length, entry.key).toBeGreaterThan(0);
+      else expect(path, entry.key).toEqual([]);
+    }
   });
 
   it("refuses two steps with one key", () => {

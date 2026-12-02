@@ -6,7 +6,7 @@ import { expectFactLines } from "../support/fact-lines";
 import { FIRST_TASK, createCompany } from "../support/fixtures";
 import { skillOfTask } from "../../src/repos/function-of-task";
 import { createTestContext, silentLog, type TestContext } from "../support/harness";
-import { openThePlan } from "../support/open-the-plan";
+import { confirmNorthStar, openThePlan } from "../support/open-the-plan";
 import { answerSetupRequest, isConnectRequest, settleSetup, setupRequestsOf } from "../support/setup-requests";
 import { instantOf } from "../../src/services/routine-schedule";
 import { HOLDING_JOB, holdTheStart, withEntry } from "../support/held-start";
@@ -1200,10 +1200,13 @@ describe("the team starts working", () => {
     made = await pick();
   });
 
-  /** Task 9.4: the work starts when the person accepts the plan. The install gives the lead the plan task, and no other agent a task. */
-  it("gives the lead the plan task at install, and no agent any other task", async () => {
+  /**
+   * Task 9.4: the work starts when the person accepts the plan. Plan 2026-12-01, task 3.7: the install gives the lead
+   * the discovery with the boss, the first getting-started step, and no other agent a task.
+   */
+  it("gives the lead the discovery at install, and no agent any other task", async () => {
     const rows = await ctx.db.select().from(tasks).where(and(eq(tasks.companyId, companyId), eq(tasks.assigneeKind, "agent")));
-    expect(rows.map((row) => [row.title, row.assigneeId, row.status])).toEqual([["Write the plan", made.agentIds[0], "todo"]]);
+    expect(rows.map((row) => [row.title, row.assigneeId, row.status])).toEqual([[RUN_A_YOUTUBE_CHANNEL.gettingStarted[0]!.goal, made.agentIds[0], "todo"]]);
   });
 
   /** P24: nobody set a priority on these tasks, so they carry none. Priority 1 is urgent. */
@@ -1516,6 +1519,9 @@ describe("only what is required holds a function in setup", () => {
     expect(await statusOf(made)).toBe("running");
     const owed = await setupRequestsOf(ctx, companyId, made.businessFunctionId);
     expect(owed.map(({ task, request }) => [task.setupSlotKey, request.payload.optional])).toEqual([["google", true]]);
+    // The lead starts on the discovery. The plan task opens when the boss confirms the north star.
+    expect(await planTasks(made)).toEqual([]);
+    await confirmNorthStar(ctx, companyId, made.businessFunctionId);
     const [plan] = await planTasks(made);
     expect(plan).toMatchObject({ assigneeKind: "agent", status: "todo" });
     expect(plan!.description).toContain('  > The boss picked the entry "Run a YouTube channel" from the catalog.\n  >\n  > The catalog describes the entry like this: "Produces videos from scratch. Optimizes content to grow your audience." These are the words of the catalog. The boss did not write them.');

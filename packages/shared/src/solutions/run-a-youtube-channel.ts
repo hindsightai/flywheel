@@ -176,16 +176,20 @@ const definition: SolutionInput = {
         "reason. Set no promise and create no routine before the boss accepts the plan.",
         "",
         "After the boss accepts the plan, open references/role-producer.md in the folder of the skill",
-        "working-on-the-youtube-channel, and follow it. Then set the promise with set_cadence from the cadence of the",
-        "plan. Create the routines the plan calls for with create_routine, and set the schedule of each routine with",
-        "update_routine, so that each routine fits the cadence. The file says which reference file to open for the",
-        "stages of a video and the packaging.",
+        "working-on-the-youtube-channel, and follow it. Hire the team the plan gives. Four more getting-started tasks",
+        "follow, one at a time: voice-and-look, how-each-stage-is-done, first-topics and the pilot. The team makes no",
+        "video before the pilot, and only the pilot video until the boss approves it going out.",
+        "",
+        "After the boss approves the pilot, set the promise with set_cadence from the cadence of the plan. Create the",
+        "routines the plan calls for with create_routine, and set the schedule of each routine with update_routine, so",
+        "that each routine fits the cadence. The file says which reference file to open for the stages of a video and",
+        "the packaging.",
         "",
         "You hold the cadence the plan set. A slot that passes with nothing approved is written down with its",
         "reason and never made up. Stop starting new videos while the finished ones wait.",
         "",
-        "After the plan is accepted and before the first video, write the section \"How this channel does it\" of each",
-        "stage skill from the channel study and what the boss said, and keep each one current. The method is in",
+        "In the step how-each-stage-is-done, write the section \"How this channel does it\" of each stage skill from the",
+        "channel study and what the boss said, and keep each one current after. The method is in",
         "references/writing-how-this-channel-does-it.md of the skill finding-the-channel-with-the-boss. The Editor writes",
         "channel.json from the section of designing-and-animating-a-video. A choice about one video goes in its brief.",
         "The work product of a video has a field for each choice a channel may compare.",
@@ -390,6 +394,58 @@ const definition: SolutionInput = {
   },
   /** PRD 4.12 and 8: the settings where this work differs from the defaults. A video settles 7 days after it goes out. The team plans 7 days ahead and reads its trend over 14 days. */
   pacing: { planAheadDays: 7, trendDays: 14, decisionWindowDays: 14 },
+  /*
+   * Plan 2026-12-01, task 3.7: from install to the first video the boss approved. Each step opens when the one before
+   * it is done, so the Producer has one getting-started task at a time. The Start form asks what it asked before, and
+   * the rest comes from the boss at these steps.
+   */
+  gettingStarted: [
+    {
+      key: "discovery",
+      kind: "discovery",
+      goal: "Find out with the boss who the channel is for, what the boss wants from it, the kind of video it makes and the channels it should feel like.",
+      enough: "The boss confirmed the north star. For a new channel, the boss also picked its name and handle.",
+      skill: "finding-the-channel-with-the-boss",
+    },
+    {
+      key: "plan",
+      kind: "plan",
+      goal: "Write the plan",
+      enough: "The boss accepted the plan and the team is hired.",
+      after: ["discovery"],
+    },
+    {
+      key: "voice-and-look",
+      goal: "Find the narrator voice, the look, and the sound and music mood the boss likes, from samples the team makes.",
+      enough: "The boss played the voice and music samples, saw the look samples, and said which voice, which look and which music they like most and least. The picks and the reasons are in the channel study.",
+      skill: "finding-the-channel-with-the-boss",
+      checkpoint: { shows: ["audio", "image"], asks: "Which voice, which look and which music do you like most, and which least?" },
+      after: ["plan"],
+    },
+    {
+      key: "how-each-stage-is-done",
+      goal: "Write the section \"How this channel does it\" in the skill of each of the four stages, from the channel study, the discovery and the boss's picks.",
+      enough: "The research, script, build and upload skills each have the section written, and the boss approved them.",
+      skill: "changing-how-the-team-works",
+      checkpoint: { shows: ["document"], asks: "Do you approve the section \"How this channel does it\" of each stage skill?" },
+      after: ["voice-and-look"],
+    },
+    {
+      key: "first-topics",
+      goal: "Find the first topics for the channel, and let the boss pick from a short list.",
+      enough: "The boss picked the first topics from a short list. Each topic on the list came with the evidence that people want it.",
+      skill: "finding-the-channel-with-the-boss",
+      checkpoint: { shows: ["text"], asks: "Which of these topics should the first videos be about?" },
+      after: ["how-each-stage-is-done"],
+    },
+    {
+      key: "pilot",
+      kind: "pilot",
+      goal: "Make one video through every stage, from the fact sheet to the upload.",
+      enough: "The boss approved the video going out.",
+      after: ["first-topics"],
+    },
+  ],
   startingWork: {
     asks: [
       {

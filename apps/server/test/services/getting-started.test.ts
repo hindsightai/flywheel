@@ -674,6 +674,68 @@ describe("the getting-started steps of a function", () => {
       }));
   });
 
+  /**
+   * Plan 2026-12-01, task 3.7: the real YouTube entry. The install owes the boss nothing, so the Producer starts on the
+   * discovery at once. Each step opens only when the one before it is done.
+   */
+  describe("the YouTube entry", () => {
+    const installYouTube = () => ctx.services.solutions.instantiate(companyId, "run-a-youtube-channel", { name: "Example channel", variables: { team_name: "Media Network" }, harness: { kind: "fake", model: null } }, boss());
+    const openSteps = async (made: SolutionInstantiated) => Object.values(await stepRows(made)).filter((row) => row.status === "open").map((row) => row.stepKey);
+    const videoType = async (made: SolutionInstantiated) => (await ctx.db.select().from(deliverableTypes).where(eq(deliverableTypes.businessFunctionId, made.businessFunctionId)))[0]!;
+    const video = async (made: SolutionInstantiated) =>
+      ctx.services.workProducts.create(companyId, { functionId: made.businessFunctionId, typeId: (await videoType(made)).id, title: "Why bees dance", fields: { title: "Why bees dance", "duration-seconds": 60, resolution: "1080x1920", topic: "Bees" } }, { kind: "agent", id: await leadOf(made) });
+
+    /** The lead asks for the step's checkpoint on its task, the boss says yes, and the task is done. */
+    async function pass(made: SolutionInstantiated, key: string) {
+      const taskId = (await stepRows(made))[key]!.taskId!;
+      await expect(finish(taskId)).rejects.toThrow(`This step ends when you answer the lead's checkpoint request for ${key}.`);
+      const asked = await approvalFor(await leadOn(made, taskId), taskId, key);
+      expect(asked.status, await asked.clone().text()).toBe(201);
+      await ctx.services.interactions.accept(companyId, ((await asked.json()) as { id: string }).id, {}, boss());
+      await finish(taskId);
+    }
+
+    it("opens the discovery alone at install, then each step after the one before it, up to the pilot", async () => {
+      const made = await installYouTube();
+      expect(await openSteps(made)).toEqual(["discovery"]);
+      const titles = (await functionTasks(made)).map((task) => task.title);
+      expect(titles).not.toContain(PLAN_TASK_TITLE);
+      const discovery = await taskOf((await stepRows(made)).discovery!.taskId!);
+      expect(discovery.title).toBe("Find out with the boss who the channel is for, what the boss wants from it, the kind of video it makes and the channels it should feel like.");
+      expect(factOf(discovery.description ?? "", "Skill")).toBe("finding-the-channel-with-the-boss");
+
+      await confirm(made);
+      expect(await openSteps(made)).toEqual(["plan"]);
+      expect((await taskOf((await stepRows(made)).plan!.taskId!)).title).toBe(PLAN_TASK_TITLE);
+
+      await finish((await stepRows(made)).plan!.taskId!);
+      expect(await openSteps(made)).toEqual(["voice-and-look"]);
+      expect(factOf((await taskOf((await stepRows(made))["voice-and-look"]!.taskId!)).description ?? "", "Checkpoint")).toBe("show audio, image, ask Which voice, which look and which music do you like most, and which least?");
+
+      await pass(made, "voice-and-look");
+      expect(await openSteps(made)).toEqual(["how-each-stage-is-done"]);
+      expect(factOf((await taskOf((await stepRows(made))["how-each-stage-is-done"]!.taskId!)).description ?? "", "Skill")).toBe("changing-how-the-team-works");
+
+      await pass(made, "how-each-stage-is-done");
+      expect(await openSteps(made)).toEqual(["first-topics"]);
+
+      await pass(made, "first-topics");
+      expect(await openSteps(made)).toEqual(["pilot"]);
+      // The pilot is the first video the team may make.
+      const pilot = await video(made);
+      expect((await stepRows(made)).pilot!.workProductId).toBe(pilot.id);
+    });
+
+    it("refuses a video from an agent before the pilot step", async () => {
+      const made = await installYouTube();
+      await expect(video(made)).rejects.toThrow("The team makes no video before the pilot step.");
+      await confirm(made);
+      await finish((await stepRows(made)).plan!.taskId!);
+      await expect(video(made)).rejects.toThrow("The team makes no video before the pilot step.");
+      expect(await ctx.db.select().from(workProducts).where(eq(workProducts.businessFunctionId, made.businessFunctionId))).toHaveLength(0);
+    });
+  });
+
   it("opens the plan task as before for an entry with no path", () =>
     withEntry(Solution.parse({ ...WATCH_COMPETITORS, startingWork: NOTHING_TO_ASK }), async () => {
       const made = await install();

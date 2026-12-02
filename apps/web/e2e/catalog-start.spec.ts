@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { PLAN_DOCUMENT, slugify } from "@hindsight-os/shared";
+import { PLAN_DOCUMENT, RUN_A_YOUTUBE_CHANNEL as YOUTUBE, slugify } from "@hindsight-os/shared";
 import { endEveryRun } from "./live-run";
 
 // The Start form of a catalog entry. The entry's name says what the boss wants, so the form asks only for what the
@@ -40,7 +40,7 @@ test.describe.serial("the Start form of a catalog entry", () => {
     expect.soft([204, 404]).toContain((await request.delete(`${apiUrl}/api/v1/companies/${companyId}?deleteBank=true`)).status());
   });
 
-  test("a handle and one pick, then Build: the lead has its first task with the entry's name, the handle and what to do with it, and the team has no north star yet", async ({ page, request }) => {
+  test("a handle and one pick, then Build: the lead's first task is the discovery, the answers hold the entry's name, the handle and what to do with it, and the team has no north star yet", async ({ page, request }) => {
     const api = `${apiUrl}/api/v1/companies/${companyId}`;
     await page.goto(`/catalog/${company.slug}/run-a-youtube-channel`);
     const form = page.getByTestId("start-form");
@@ -65,21 +65,20 @@ test.describe.serial("the Start form of a catalog entry", () => {
     // No account holds the start.
     expect(fn.status).toBe("running");
 
-    // The lead has its first task within a minute. The task carries the entry's name, the handle and the note for it.
-    const planTask = async () => (await json<{ items: { id: string; title: string; businessFunctionId: string | null; assignee: { kind: string } | null }[] }>(request.get(`${api}/tasks`))).items.find((task) => task.businessFunctionId === fn.id && task.title === "Write the plan");
-    await expect.poll(async () => (await planTask())?.assignee?.kind ?? null, { timeout: 60_000 }).toBe("agent");
+    // The lead has its first task within a minute: the discovery with the boss. The plan task comes after the boss
+    // confirms the north star. Each run of the lead prints the answers document below in full.
+    const functionTasks = async () => (await json<{ items: { id: string; title: string; businessFunctionId: string | null; assignee: { kind: string } | null }[] }>(request.get(`${api}/tasks`))).items.filter((task) => task.businessFunctionId === fn.id);
+    const discovery = async () => (await functionTasks()).find((task) => task.title === YOUTUBE.gettingStarted[0]!.goal);
+    await expect.poll(async () => (await discovery())?.assignee?.kind ?? null, { timeout: 60_000 }).toBe("agent");
     expect(Date.now() - started).toBeLessThan(60_000);
-    const first = await json<{ description: string }>(request.get(`${api}/tasks/${(await planTask())!.id}`));
-    expect(first.description).toContain('The boss picked the entry "Run a YouTube channel" from the catalog.');
-    expect(first.description).toContain("@woodshop");
-    expect(first.description).toContain("What the lead does with the answer: With a channel, the lead studies the boss's own videos and numbers first.");
-    expect(first.description).not.toContain("already have this account");
+    expect((await functionTasks()).map((task) => task.title)).not.toContain("Write the plan");
 
     // The entry and each answer are in the answers document, each answer with what the lead does with it. The topic is not: the form did not ask it.
     const documents = await json<{ items: { id: string; key: string }[] }>(request.get(`${api}/documents?ownerKind=pipeline&ownerId=${fn.pipelineId}`));
     const answers = await json<{ currentRevision: { body: string } }>(request.get(`${api}/documents/${documents.items.find((doc) => doc.key === "answers")!.id}`));
     expect(answers.currentRevision.body).toContain('## What the boss chose\nThe boss picked the entry "Run a YouTube channel" from the catalog.\n\nThe catalog describes the entry like this: "Produces videos from scratch. Optimizes content to grow your audience." These are the words of the catalog. The boss did not write them.');
-    expect(answers.currentRevision.body).toContain("## Your channel, if you have one\n@woodshop\n\nWhat the lead does with the answer: ");
+    expect(answers.currentRevision.body).toContain("## Your channel, if you have one\n@woodshop\n\nWhat the lead does with the answer: With a channel, the lead studies the boss's own videos and numbers first.");
+    expect(answers.currentRevision.body).not.toContain("already have this account");
     expect(answers.currentRevision.body).toContain("## What do you want from it?\nEarn money from the channel");
     expect(answers.currentRevision.body).toContain("## Channels you'd like yours to be like\nThe boss left this empty.");
     expect(answers.currentRevision.body).not.toContain("What will the channel be about?");
