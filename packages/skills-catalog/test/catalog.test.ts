@@ -915,13 +915,14 @@ describe("a solution's own skills", () => {
     expect(body).toContain("set `checkpoint` to the step's key on `ask_user_questions` or `request_approval`");
     expect(body).not.toContain("choice's description");
     expect(body).toContain("write the name and the handle in the `targets` document");
-    // Each field the skill names is in the schema of the tool the agent calls. `checkpoint` comes with task 3.5.
+    // Each field the skill names is in the schema of the tool the agent calls.
     const tools = readFileSync(new URL("../../agent-mcp/src/catalog.ts", import.meta.url), "utf8");
     const schemaOf = (name: string) => tools.split("\n").find((line) => line.includes(`define({ name: "${name}"`))!;
     const ask = schemaOf("ask_user_questions");
     expect(ask).toMatch(/options: z\.array\(z\.object\(\{[^}]*artifactId: Id\.optional\(\)/);
     expect(ask).toContain("attachments: Attachments.optional()");
     expect(schemaOf("request_approval")).toContain("attachments: Attachments.optional()");
+    for (const name of ["ask_user_questions", "request_approval"]) expect(schemaOf(name), name).toContain("checkpoint: Checkpoint");
     for (const file of discovery.files) expect(file.body, file.path).not.toMatch(/```|e\.g\.|for example|\bcraft\b/i);
     const entry = Object.values(SOLUTIONS).find((solution) => solution.key === "run-a-youtube-channel")!;
     expect(entry.skills.find((skill) => skill.slug === "finding-the-channel-with-the-boss")?.roles).toEqual(["producer"]);

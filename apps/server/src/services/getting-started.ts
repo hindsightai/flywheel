@@ -1,5 +1,5 @@
 import { and, desc, eq, inArray, notInArray, sql } from "drizzle-orm";
-import { businessFunctions, documentRevisions, documents, functionPathSteps, newId, tasks, type Executor } from "@hindsight-os/db";
+import { businessFunctions, documentRevisions, documents, functionPathSteps, newId, taskInteractions, tasks, type Executor } from "@hindsight-os/db";
 import { ANSWERS_DOCUMENT, PLAN_DOCUMENT, findSolution, type Actor, type Solution, type SolutionGettingStartedStep, type Task } from "@hindsight-os/shared";
 import type { Logger } from "../log";
 import { findFunction, type BusinessFunctionRow } from "../repos/business-functions";
@@ -164,6 +164,64 @@ export async function planTaskIdWithin(tx: Executor, companyId: string, fn: Pick
     .orderBy(desc(tasks.createdAt))
     .limit(1);
   return byTitle?.id ?? null;
+}
+
+/** Part 3: why the server refuses a checkpoint ask. */
+export const CHECKPOINT_NOT_THE_LEAD = "Only the lead of the function asks for a checkpoint of a getting-started step.";
+export const checkpointNoSuchStep = (key: string) => `The function has no open getting-started step called ${key}.`;
+export const checkpointNotThatTask = (key: string) => `Ask for the checkpoint of ${key} on the open task of that step.`;
+export const checkpointFirst = (key: string, kinds: readonly string[]) => `This step ends with the boss. Ask with checkpoint set to ${key}, show the boss ${kinds.join(", ")}, and wait for the answer.`;
+
+/**
+ * Why an agent may not ask for the checkpoint of this step on this task, or null when it may. Only the function's
+ * lead asks, on the open task of the step.
+ */
+export async function checkpointRefusalWithin(tx: Executor, companyId: string, agentId: string, taskId: string, key: string): Promise<{ message: string; forbidden: boolean } | null> {
+  const [task] = await tx.select({ businessFunctionId: tasks.businessFunctionId }).from(tasks).where(and(eq(tasks.companyId, companyId), eq(tasks.id, taskId)));
+  const businessFunctionId = task?.businessFunctionId ?? null;
+  if (!businessFunctionId) return { message: checkpointNoSuchStep(key), forbidden: false };
+  if ((await leadOfFunction(tx, companyId, businessFunctionId)) !== agentId) return { message: CHECKPOINT_NOT_THE_LEAD, forbidden: true };
+  const [row] = await tx
+    .select({ taskId: functionPathSteps.taskId })
+    .from(functionPathSteps)
+    .where(and(eq(functionPathSteps.companyId, companyId), eq(functionPathSteps.businessFunctionId, businessFunctionId), eq(functionPathSteps.stepKey, key), eq(functionPathSteps.status, "open")));
+  if (!row) return { message: checkpointNoSuchStep(key), forbidden: false };
+  if (row.taskId !== taskId) return { message: checkpointNotThatTask(key), forbidden: false };
+  return null;
+}
+
+/** The request is the step's checkpoint now. A later checkpoint request on the same step takes its place. */
+export async function recordCheckpointWithin(tx: Executor, companyId: string, taskId: string, key: string, interactionId: string): Promise<void> {
+  await tx
+    .update(functionPathSteps)
+    .set({ checkpointInteractionId: interactionId })
+    .where(and(eq(functionPathSteps.companyId, companyId), eq(functionPathSteps.taskId, taskId), eq(functionPathSteps.stepKey, key), eq(functionPathSteps.status, "open")));
+}
+
+/**
+ * Why the task of a step may not be done yet, or null. A step whose entry gives it a checkpoint ends only after the
+ * boss answered its checkpoint question or approved its checkpoint request, on this task. The discovery and the
+ * pilot end by other events, so they have no checkpoint here.
+ */
+export async function stepDoneRefusalWithin(tx: Executor, companyId: string, task: { id: string; businessFunctionId: string | null }): Promise<string | null> {
+  if (!task.businessFunctionId) return null;
+  const [row] = await tx
+    .select()
+    .from(functionPathSteps)
+    .where(and(eq(functionPathSteps.companyId, companyId), eq(functionPathSteps.taskId, task.id), eq(functionPathSteps.status, "open")));
+  if (!row) return null;
+  const fn = await findFunction(tx, companyId, row.businessFunctionId);
+  const step = pathOf(fn?.solutionKey ? findSolution(fn.solutionKey) : null).find((candidate) => candidate.key === row.stepKey);
+  if (!step?.checkpoint || step.kind === "discovery" || step.kind === "pilot") return null;
+  if (row.checkpointInteractionId) {
+    const [asked] = await tx
+      .select({ kind: taskInteractions.kind, status: taskInteractions.status, taskId: taskInteractions.taskId })
+      .from(taskInteractions)
+      .where(eq(taskInteractions.id, row.checkpointInteractionId));
+    const answered = asked?.taskId === task.id && ((asked.kind === "approve" && asked.status === "accepted") || (asked.kind === "questions" && asked.status === "answered"));
+    if (answered) return null;
+  }
+  return checkpointFirst(step.key, step.checkpoint.shows);
 }
 
 export interface GettingStartedDeps {

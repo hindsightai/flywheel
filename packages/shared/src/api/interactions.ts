@@ -96,7 +96,13 @@ export const AskedQuestion = z.object({
  * The questions of one ask of an agent: 1 or 2. `stopsTheTask` is true when the task cannot go on without the answer.
  * The task then waits on the boss. With false, the agent goes on with the task and is woken on it with the answer.
  */
-export const AskedQuestionsPayload = z.object({ questions: z.array(AskedQuestion).min(1).max(2, ASK_AT_MOST_TWO), stopsTheTask: z.boolean().default(false), attachments: RequestAttachments.default([]) });
+export const AskedQuestionsPayload = z.object({
+  questions: z.array(AskedQuestion).min(1).max(2, ASK_AT_MOST_TWO),
+  stopsTheTask: z.boolean().default(false),
+  attachments: RequestAttachments.default([]),
+  /** Part 3: the key of the getting-started step whose checkpoint this answer is. The task then waits for the answer. */
+  checkpoint: Slug.optional(),
+});
 
 export const ConfirmationPayload = z.object({
   prompt: Prompt,
@@ -444,6 +450,8 @@ export const ApproveRequestCreate = z
     taskIds: z.array(Id).max(20).default([]),
     /** The files the boss sees with the request. Hand each one over with `hand_over` first and give its id. */
     attachments: RequestAttachments.default([]),
+    /** Part 3: the key of the getting-started step whose checkpoint this decision is. */
+    checkpoint: Slug.optional(),
   })
   .meta({ id: "ApproveRequestCreate" });
 export type ApproveRequestCreate = z.infer<typeof ApproveRequestCreate>;

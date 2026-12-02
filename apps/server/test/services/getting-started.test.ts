@@ -2,11 +2,11 @@ import { and, asc, eq } from "drizzle-orm";
 import { agentApiKeys, businessFunctions, functionPathSteps, newId, tasks, teams } from "@hindsight-os/db";
 import { MeasureDefine, Solution, WATCH_COMPETITORS, type SolutionInstantiated } from "@hindsight-os/shared";
 import { generateAgentKey } from "../../src/auth/agent-keys";
-import { PILOT_COMES_LATER, STEP_TASK_CANCELLED, planTaskIdWithin } from "../../src/services/getting-started";
+import { CHECKPOINT_NOT_THE_LEAD, PILOT_COMES_LATER, STEP_TASK_CANCELLED, planTaskIdWithin } from "../../src/services/getting-started";
 import { setNorthStarWithin } from "../../src/services/north-stars";
 import { PLAN_TASK_TITLE } from "../../src/services/setup";
 import { factOf } from "../../src/services/triggered-tasks";
-import { boundAgent, createCompany, startRun } from "../support/fixtures";
+import { asAgent, boundAgent, createCompany, hireAgent, startRun } from "../support/fixtures";
 import { createTestContext, type TestContext } from "../support/harness";
 import { withEntry } from "../support/held-start";
 
@@ -58,11 +58,40 @@ async function confirm(made: SolutionInstantiated) {
 
 /** The lead proposes a north star through its tool, on a run of the task. */
 async function propose(made: SolutionInstantiated, taskId: string, statement: string) {
-  const [fn] = await ctx.db.select({ leadAgentId: businessFunctions.leadAgentId }).from(businessFunctions).where(eq(businessFunctions.id, made.businessFunctionId));
+  return ctx.request("POST", "/api/v1/agents/me/north-star/changes", { businessFunctionId: made.businessFunctionId, statement, body: null, measureKeys: ["cards-read"], reason: "The boss named the rivals." }, await leadOn(made, taskId));
+}
+
+const leadOf = async (made: SolutionInstantiated) => (await ctx.db.select({ leadAgentId: businessFunctions.leadAgentId }).from(businessFunctions).where(eq(businessFunctions.id, made.businessFunctionId)))[0]!.leadAgentId!;
+
+/** The lead's key, with a run on the task. */
+async function leadOn(made: SolutionInstantiated, taskId: string) {
+  const lead = await leadOf(made);
   const generated = generateAgentKey();
-  await ctx.db.insert(agentApiKeys).values({ id: newId(), companyId, agentId: fn!.leadAgentId!, name: "run", purpose: "run", keyPrefix: generated.prefix, keyHash: generated.hash, claims: ["*"] });
-  const run = await startRun(ctx, companyId, fn!.leadAgentId!, taskId);
-  return ctx.request("POST", "/api/v1/agents/me/north-star/changes", { businessFunctionId: made.businessFunctionId, statement, body: null, measureKeys: ["cards-read"], reason: "The boss named the rivals." }, boundAgent(generated.token, run.id));
+  await ctx.db.insert(agentApiKeys).values({ id: newId(), companyId, agentId: lead, name: "run", purpose: "run", keyPrefix: generated.prefix, keyHash: generated.hash, claims: ["*"] });
+  const run = await startRun(ctx, companyId, lead, taskId);
+  return boundAgent(generated.token, run.id);
+}
+
+/** request_approval with a checkpoint, on the task. */
+const approvalFor = (auth: Record<string, string>, taskId: string, checkpoint: string) => ctx.request("POST", "/api/v1/agents/me/approvals", { title: "The first card", rationale: "The boss sees one card.", taskIds: [taskId], checkpoint }, auth);
+/** ask_user_questions with a checkpoint, on the task. It does not ask to stop the task. */
+const questionsFor = (auth: Record<string, string>, taskId: string, checkpoint: string) =>
+  ctx.request("POST", `/api/v1/agents/me/tasks/${taskId}/interactions`, { kind: "questions", title: "Is this the card?", payload: { questions: [{ id: "card", prompt: "Is this the card you want?", options: [{ id: "yes", label: "Yes" }, { id: "no", label: "No" }] }], stopsTheTask: false, checkpoint } }, auth);
+
+/** The plan is done, and the first card's task is open. Returns that task. */
+async function atTheFirstCard(made: SolutionInstantiated): Promise<string> {
+  await confirm(made);
+  await finish((await stepRows(made)).plan!.taskId!);
+  return (await stepRows(made))["first-card"]!.taskId!;
+}
+
+/** The lead asks for the first card's checkpoint, the boss approves, and the step's task is done. */
+async function passTheFirstCard(made: SolutionInstantiated) {
+  const taskId = (await stepRows(made))["first-card"]!.taskId!;
+  const asked = await approvalFor(await leadOn(made, taskId), taskId, "first-card");
+  expect(asked.status, await asked.clone().text()).toBe(201);
+  await ctx.services.interactions.accept(companyId, ((await asked.json()) as { id: string }).id, {}, boss());
+  await finish(taskId);
 }
 
 const cardsRead = (made: SolutionInstantiated) => ctx.services.facts.define(companyId, made.businessFunctionId, MeasureDefine.parse({ key: "cards-read", name: "Cards read", source: "agent", from: "An agent of the team" }));
@@ -171,7 +200,7 @@ describe("the getting-started steps of a function", () => {
       const made = await install();
       await confirm(made);
       await finish((await stepRows(made)).plan!.taskId!);
-      await finish((await stepRows(made))["first-card"]!.taskId!);
+      await passTheFirstCard(made);
       const pilot = (await stepRows(made)).pilot!;
       expect(pilot.status).toBe("open");
       await finish(pilot.taskId!);
@@ -234,7 +263,7 @@ describe("the getting-started steps of a function", () => {
 
       await confirm(made);
       await finish((await stepRows(made)).plan!.taskId!);
-      await finish((await stepRows(made))["first-card"]!.taskId!);
+      await passTheFirstCard(made);
       const pilot = (await stepRows(made)).pilot!.taskId!;
       await finish(pilot);
       await cancel(pilot);
@@ -287,6 +316,93 @@ describe("the getting-started steps of a function", () => {
       await ctx.db.delete(functionPathSteps).where(eq(functionPathSteps.businessFunctionId, made.businessFunctionId));
       expect(await planTaskIdWithin(ctx.db, companyId, fn!)).toBe(again);
     }));
+
+  describe("a step with a checkpoint", () => {
+    const refusal = `This step ends with the boss. Ask with checkpoint set to first-card, show the boss document, and wait for the answer.`;
+    const refused = async (taskId: string) => {
+      await expect(finish(taskId)).rejects.toThrow(refusal);
+      await expect(ctx.db.transaction((tx) => ctx.services.tasks.doneWithin(tx, companyId, taskId, "Done.", boss()))).rejects.toThrow(refusal);
+      expect((await taskOf(taskId)).status).not.toBe("done");
+    };
+
+    it("refuses done with no checkpoint request, from the boss, the lead and the done path of the server", () =>
+      withEntry(WITH_A_PATH, async () => {
+        const made = await install();
+        const taskId = await atTheFirstCard(made);
+        await refused(taskId);
+        await expect(ctx.services.tasks.patch(companyId, taskId, { status: "done", resolution: "Done." }, { kind: "agent", id: await leadOf(made) })).rejects.toThrow(refusal);
+        // A step with no checkpoint is done as before.
+        expect((await stepRows(made)).plan!.status).toBe("done");
+      }));
+
+    it("refuses done while the checkpoint waits, after it is sent back, and after it is rejected", () =>
+      withEntry(WITH_A_PATH, async () => {
+        const made = await install();
+        const taskId = await atTheFirstCard(made);
+        const auth = await leadOn(made, taskId);
+        const first = (await (await approvalFor(auth, taskId, "first-card")).json()) as { id: string };
+        expect((await stepRows(made))["first-card"]!.checkpointInteractionId).toBe(first.id);
+        await refused(taskId);
+        await ctx.services.interactions.requestChange(companyId, first.id, { note: "Name the rival in the title." }, boss());
+        await refused(taskId);
+        // A new checkpoint request on the step takes the place of the old one.
+        const second = (await (await questionsFor(auth, taskId, "first-card")).json()) as { id: string };
+        expect((await stepRows(made))["first-card"]!.checkpointInteractionId).toBe(second.id);
+        const third = (await (await approvalFor(await leadOn(made, taskId), taskId, "first-card")).json()) as { id: string };
+        await ctx.services.interactions.reject(companyId, third.id, { reason: "Not this card." }, boss());
+        expect((await stepRows(made))["first-card"]!.checkpointInteractionId).toBe(third.id);
+        await refused(taskId);
+      }));
+
+    it("ends the step after the boss approves the checkpoint", () =>
+      withEntry(WITH_A_PATH, async () => {
+        const made = await install();
+        await atTheFirstCard(made);
+        await passTheFirstCard(made);
+        expect((await stepRows(made))["first-card"]!.status).toBe("done");
+        expect((await stepRows(made)).pilot).toMatchObject({ status: "open" });
+      }));
+
+    it("stops the task on a checkpoint question, and ends the step after the boss answers it", () =>
+      withEntry(WITH_A_PATH, async () => {
+        const made = await install();
+        const taskId = await atTheFirstCard(made);
+        const asked = await questionsFor(await leadOn(made, taskId), taskId, "first-card");
+        expect(asked.status, await asked.clone().text()).toBe(201);
+        const question = (await asked.json()) as { id: string; payload: { blocksTask: boolean } };
+        // The ask said the task goes on. A checkpoint always stops it.
+        expect(question.payload.blocksTask).toBe(true);
+        await refused(taskId);
+        await ctx.services.interactions.respond(companyId, question.id, { answers: [{ questionId: "card", optionIds: ["yes"] }] }, boss());
+        await finish(taskId);
+        expect((await stepRows(made))["first-card"]!.status).toBe("done");
+      }));
+
+    it("refuses a checkpoint from an agent that is not the lead", () =>
+      withEntry(WITH_A_PATH, async () => {
+        const made = await install();
+        const taskId = await atTheFirstCard(made);
+        const other = (await hireAgent(ctx, companyId, { role: "engineer", name: "Writer" })) as { apiKey: { token: string } };
+        const asked = await approvalFor(asAgent(other.apiKey.token), taskId, "first-card");
+        expect(asked.status).toBe(403);
+        expect(await asked.text()).toContain(CHECKPOINT_NOT_THE_LEAD);
+        expect((await stepRows(made))["first-card"]!.checkpointInteractionId).toBeNull();
+      }));
+
+    it("refuses a checkpoint from the lead on another task, and for a step that is not open", () =>
+      withEntry(WITH_A_PATH, async () => {
+        const made = await install();
+        const discovery = (await stepRows(made)).discovery!.taskId!;
+        const early = await approvalFor(await leadOn(made, discovery), discovery, "first-card");
+        expect(early.status).toBe(400);
+        expect(await early.text()).toContain("The function has no open getting-started step called first-card.");
+        await atTheFirstCard(made);
+        const asked = await questionsFor(await leadOn(made, discovery), discovery, "first-card");
+        expect(asked.status).toBe(400);
+        expect(await asked.text()).toContain("Ask for the checkpoint of first-card on the open task of that step.");
+        expect((await stepRows(made))["first-card"]!.checkpointInteractionId).toBeNull();
+      }));
+  });
 
   it("opens the plan task as before for an entry with no path", () =>
     withEntry(Solution.parse({ ...WATCH_COMPETITORS, startingWork: NOTHING_TO_ASK }), async () => {

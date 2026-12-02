@@ -200,7 +200,7 @@ import { createNorthStarService } from "./services/north-stars";
 import { createHypothesisService } from "./services/hypotheses";
 import { createGoalService } from "./services/goals";
 import { createSetupService } from "./services/setup";
-import { createGettingStartedService } from "./services/getting-started";
+import { createGettingStartedService, stepDoneRefusalWithin } from "./services/getting-started";
 import { createFunctionRemovalService } from "./services/function-removal";
 import { createOverviewService } from "./services/overview";
 import { createProjectService } from "./services/projects";
@@ -495,6 +495,7 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   setupSeam.answeredWithin = setup.answeredWithin;
   taskSetupRef.startFunctionIfNothingOwed = setup.startFunctionIfNothingOwed;
   taskSetupRef.stepTaskClosedWithin = gettingStarted.stepTaskClosedWithin;
+  taskSetupRef.stepDoneRefusalWithin = stepDoneRefusalWithin;
   // A budget is the only thing that pauses a project or a company, so those two writes live here rather than in the
   // project and company services, where an operator patch could reach them.
   const budgets = createBudgetService({

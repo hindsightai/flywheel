@@ -14,7 +14,8 @@ import {
   requestOfAsk,
 } from "@hindsight-os/shared";
 import { requireAgentPrincipal, type PrincipalResolver } from "../auth/current-actor";
-import { ConflictError, ValidationError } from "../errors";
+import { ConflictError, ForbiddenError, ValidationError } from "../errors";
+import { checkpointRefusalWithin, recordCheckpointWithin } from "../services/getting-started";
 import { findRunById } from "../repos/runs";
 import type { AppEnv } from "../env";
 import type { AgentService } from "../services/agents";
@@ -26,6 +27,15 @@ import { IdParam } from "./params";
 import { errorResponse } from "./responses";
 
 const tags = ["Agent (governance)"];
+
+/** Part 3: refuses a checkpoint ask that is not the lead's, on the open task of that step. */
+async function refuseCheckpoint(db: Database | undefined, companyId: string, agentId: string, taskId: string, key: string): Promise<void> {
+  if (!db) throw new Error("A checkpoint needs the database");
+  const refusal = await checkpointRefusalWithin(db, companyId, agentId, taskId, key);
+  if (!refusal) return;
+  if (refusal.forbidden) throw new ForbiddenError(refusal.message, { code: "checkpoint_not_the_lead", checkpoint: key });
+  throw new ValidationError(refusal.message, { code: "checkpoint_refused", checkpoint: key, fields: [{ path: "checkpoint", message: refusal.message }] });
+}
 
 const askRoute = createRoute({
   method: "post",
@@ -64,7 +74,9 @@ const askQuestionRoute = createRoute({
   request: { params: IdParam, body: { required: true, content: { "application/json": { schema: InteractionAsk } } } },
   responses: {
     201: { description: "Asked", content: { "application/json": { schema: TaskInteraction } } },
+    400: errorResponse("A checkpoint for a step that is not open, or on another task"),
     401: errorResponse("No agent key"),
+    403: errorResponse("A checkpoint from an agent that is not the lead"),
     404: errorResponse("Task not found"),
     409: errorResponse("The run has a runtime fault, or a held call already asks the boss"),
   },
@@ -172,12 +184,14 @@ export function agentGovernanceRoutes(deps: AgentGovernanceRouteDeps) {
     const taskId = body.taskIds[0] ?? p.taskId ?? null;
     if (!taskId) throw new ValidationError("Name the task this approval is for in taskIds, or ask from a run on a task.", { fields: [{ path: "taskIds", message: "Name the task this approval is for" }] });
     await deps.trust.assertInsideBoundary(p, { taskId });
+    if (body.checkpoint) await refuseCheckpoint(deps.db, p.companyId, p.agentId, taskId, body.checkpoint);
     const request = await deps.interactions.requestFromAgent(p.companyId, p.agentId, taskId, p.runId, {
       title: body.title,
       ...(body.rationale ? { detail: body.rationale } : {}),
       ...(body.subject.kind !== "unrenderable" ? { subject: body.subject } : {}),
       ...(body.attachments.length > 0 ? { attachments: body.attachments } : {}),
     });
+    if (body.checkpoint) await recordCheckpointWithin(deps.db!, p.companyId, taskId, body.checkpoint, request.id);
     return c.json(request, 201);
   });
   // Asking needs no claim. It is always on.
@@ -187,7 +201,13 @@ export function agentGovernanceRoutes(deps: AgentGovernanceRouteDeps) {
     await deps.trust.assertInsideBoundary(p, { taskId });
     const body = c.req.valid("json");
     if (deps.db && ASKING_KINDS.has(body.kind)) await refuseSystemQuestion(deps.db, p.companyId, p.agentId, p.runId, taskId);
-    return c.json(await deps.interactions.ask(p.companyId, p.agentId, taskId, p.runId, requestOfAsk(body)), 201);
+    const checkpoint = body.kind === "questions" ? body.payload.checkpoint : undefined;
+    if (!checkpoint) return c.json(await deps.interactions.ask(p.companyId, p.agentId, taskId, p.runId, requestOfAsk(body)), 201);
+    // Part 3: a checkpoint is what the step waits for, so the task always waits on the boss's answer.
+    await refuseCheckpoint(deps.db, p.companyId, p.agentId, taskId, checkpoint);
+    const asked = await deps.interactions.ask(p.companyId, p.agentId, taskId, p.runId, requestOfAsk({ ...body, payload: { ...body.payload, stopsTheTask: true } } as typeof body));
+    await recordCheckpointWithin(deps.db!, p.companyId, taskId, checkpoint, asked.id);
+    return c.json(asked, 201);
   });
   app.openapi(withdrawRoute, async (c) => {
     const p = await requireAgentPrincipal(deps.principal, c);

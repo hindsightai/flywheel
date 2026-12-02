@@ -822,6 +822,31 @@ describe("tool catalog", () => {
     expect(z.object(approval.input).safeParse({ title: "x", attachments: seven }).success).toBe(false);
     expect(z.object(ask.input).safeParse({ title: "x", questions: [{ id: "q1", prompt: "x", options }], attachments: seven }).success).toBe(false);
   });
+
+  /** Part 3, Task 3.5: a request can be the checkpoint of a getting-started step. */
+  it("request_approval and ask_user_questions take the key of the step whose checkpoint the request is", async () => {
+    const env = { apiUrl: "http://hos.test", apiKey: "hos_ak_x", companyId: "c1", agentId: "a1", runId: "r1", taskId: "t1" };
+    const calls: { body: unknown }[] = [];
+    const api = (async (_method: string, _path: string, body?: unknown) => {
+      calls.push({ body });
+      return { id: "in1", status: "pending" };
+    }) as Parameters<(typeof CATALOG)[number]["call"]>[1];
+    const approval = CATALOG.find((t) => t.name === "request_approval")!;
+    const ask = CATALOG.find((t) => t.name === "ask_user_questions")!;
+    for (const tool of [approval, ask]) {
+      expect(Object.keys(tool.input), tool.name).toContain("checkpoint");
+      expect(tool.description, tool.name).toContain("checkpoint is the key of a getting-started step, on the open task of that step.");
+      expect(tool.description, tool.name).toContain("Only the lead of the function asks for a checkpoint.");
+    }
+    await approval.call(z.object(approval.input).parse({ title: "The first card", checkpoint: "first-card" }), api, env);
+    expect(calls[0]!.body).toMatchObject({ title: "The first card", checkpoint: "first-card", taskIds: ["t1"] });
+    const options = [{ id: "a", label: "Yes" }, { id: "b", label: "No" }];
+    await ask.call(z.object(ask.input).parse({ title: "This card?", questions: [{ id: "q1", prompt: "This card?", options }], checkpoint: "first-card" }), api, env);
+    expect(calls[1]!.body).toMatchObject({ kind: "questions", payload: { checkpoint: "first-card" } });
+    // With no checkpoint, the body carries none.
+    await approval.call(z.object(approval.input).parse({ title: "Post the cover" }), api, env);
+    expect(calls[2]!.body).not.toHaveProperty("checkpoint");
+  });
 });
 
 /**
