@@ -101,7 +101,7 @@ export const BundlePipeline = z
   })
   .meta({ id: "BundlePipeline" });
 export const BundleDocument = z
-  .object({ ownerKind: z.enum(["company", "agent", "routine", "pipeline"]), ownerRef: z.string().nullable(), key: z.string(), title: Name, body: Text, purpose: z.string().nullable().optional(), maxChars: z.number().int().nullable().optional() })
+  .object({ ownerKind: z.enum(["company", "agent", "routine", "pipeline"]), ownerRef: z.string().nullable(), key: z.string(), title: Name, body: Text, purpose: z.string().min(1).max(300).nullable().optional(), maxChars: z.number().int().min(1000).max(50_000).nullable().optional() })
   .meta({ id: "BundleDocument" });
 /** A value the company needed that the bundle does not carry: a vault key, by name, and where it was used. */
 export const BundleEnvInput = z.object({ key: z.string(), kind: z.literal("secret"), requirement: z.enum(["required", "optional"]), usedBy: z.array(z.string()) }).meta({ id: "BundleEnvInput" });

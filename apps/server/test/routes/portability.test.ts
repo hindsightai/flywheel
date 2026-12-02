@@ -225,6 +225,24 @@ describe("import", () => {
     expect((await (await ctx.request("GET", `/api/v1/companies/${companyId}/tasks`)).json()).items).toHaveLength(4);
   });
 
+  it("imports a document whose body is over its own cap, with the cap", async () => {
+    const long = { ...bundle, documents: bundle.documents.map((doc) => ({ ...doc, body: "x".repeat(1500), maxChars: 1000 })) };
+    const applied = await ctx.request("POST", `/api/v1/companies/${companyId}/imports/apply`, { source: { type: "inline", bundle: long }, target: { mode: "new_company", name: "Long Docs", slug: "long-docs" } });
+    expect(applied.status, await applied.clone().text()).toBe(201);
+    const result = (await applied.json()) as ImportResult;
+    expect(result.documents).toEqual({ created: 1, skipped: 0 });
+    const docs = await (await ctx.request("GET", `/api/v1/companies/${result.company.id}/documents?ownerKind=company&ownerId=${result.company.id}`)).json();
+    expect(docs.items.map((d: { chars: number; maxChars: number | null }) => [d.chars, d.maxChars])).toEqual([[1500, 1000]]);
+  });
+
+  it("refuses a bundle whose document has a cap or a purpose out of bounds", async () => {
+    for (const change of [{ maxChars: 999 }, { maxChars: 50_001 }, { purpose: "" }, { purpose: "x".repeat(301) }]) {
+      const bad = { ...bundle, documents: bundle.documents.map((doc) => ({ ...doc, ...change })) };
+      const res = await ctx.request("POST", `/api/v1/companies/${companyId}/imports/preview`, { source: { type: "inline", bundle: bad }, target: { mode: "new_company", name: "Bad Docs", slug: "bad-docs" } });
+      expect(res.status, JSON.stringify(change)).toBe(400);
+    }
+  });
+
   it("gives a routine from a bundle without a delivery policy the defaults", async () => {
     const old = { ...bundle, routines: bundle.routines.map(({ onOverlap: _o, onMissed: _m, skipWhenQuiet: _q, ...rest }) => ({ ...rest, skipWhenOpen: false })) };
     const applied = await ctx.request("POST", `/api/v1/companies/${companyId}/imports/apply`, { source: { type: "inline", bundle: old }, target: { mode: "new_company", name: "Old Bundle", slug: "old-bundle" } });

@@ -73,3 +73,9 @@ export function safeBody(body: string, options: { keepTitle?: boolean; cut?: { m
 
 /** One line of a record. A name or a text with a line break cannot open a section of its own. */
 export const oneLine = (text: string): string => text.replace(/\s+/g, " ").trim();
+
+/** The text on one line, ending in a period unless it ends in a period, an exclamation mark or a question mark. */
+export const oneSentence = (text: string): string => {
+  const line = oneLine(text);
+  return /[.!?]$/.test(line) ? line : `${line}.`;
+}

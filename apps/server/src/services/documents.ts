@@ -27,6 +27,7 @@ import { findCompanyById, lockCompany } from "../repos/companies";
 import * as repo from "../repos/documents";
 import { findTask } from "../repos/tasks";
 import { CHARTER_TOO_LONG, isCharter, keepCharterInStep } from "./charter";
+import { oneSentence } from "../runtime/prompt/safe-text";
 import type { OrganizationBanks } from "../slots/banks";
 import type { ReasonColumns } from "./reason-links";
 import { createTeamBanks } from "./team-banks";
@@ -49,11 +50,12 @@ export const PLAN_OVER_LIMIT = "The plan is too long. Keep it under 20,000 chara
  *
  * The document's own limit is 500,000 characters, and the column and the prompt keep only 20,000.
  */
-function assertWithinLimit(doc: CappedDocument, body: string, before = 0): void {
+function assertWithinLimit(doc: CappedDocument, body: string, cap: { actor: RequestActor; before: number } | null = null): void {
   if (isCharter(doc) && body.length > CHARTER_MAX_CHARS) throw new ValidationError(CHARTER_TOO_LONG, { fields: [{ path: "body", message: `at most ${CHARTER_MAX_CHARS} characters` }] });
   if (isPlan(doc) && body.length > PLAN_MAX_CHARS) throw new ValidationError(PLAN_OVER_LIMIT, { fields: [{ path: "body", message: `at most ${PLAN_MAX_CHARS} characters` }] });
-  // A document already over its cap may still get shorter. Only a write that adds to it is refused.
-  if (doc.maxChars != null && body.length > doc.maxChars && body.length > before) {
+  // The cap holds agents only: a person may write past it. A document already over its cap may still get shorter.
+  // A create gives no `cap`: the install and an import set the cap, and only a later write that adds to the body is refused.
+  if (cap && cap.actor.kind === "agent" && doc.maxChars != null && body.length > doc.maxChars && body.length > cap.before) {
     throw new ValidationError(overCap(doc.maxChars, doc.purpose ?? null), { fields: [{ path: "body", message: `at most ${doc.maxChars} characters` }], maxChars: doc.maxChars, chars: body.length });
   }
 }
@@ -63,7 +65,7 @@ type CappedDocument = { ownerKind: DocumentOwnerKind; key: string; maxChars?: nu
 
 /** What a write past the cap of a document is told. */
 export function overCap(maxChars: number, purpose: string | null): string {
-  const forWhat = purpose ? ` It is for: ${purpose.trim().replace(/\.+$/, "")}.` : "";
+  const forWhat = purpose ? ` It is for: ${oneSentence(purpose)}` : "";
   return `This document holds at most ${maxChars.toLocaleString("en-US")} characters.${forWhat} Put how a stage is done in the skill of that stage.`;
 }
 
@@ -219,7 +221,7 @@ export function createDocumentService(deps: DocumentServiceDeps) {
    */
   async function createWithin(tx: Executor, companyId: string, input: DocumentCreate, actor: RequestActor, options: DocumentWriteOptions = {}): Promise<repo.DocumentRow> {
     const key = keyFor(input);
-    assertWithinLimit({ ownerKind: input.ownerKind, key, maxChars: options.maxChars ?? null, purpose: options.purpose ?? null }, input.body);
+    assertWithinLimit({ ownerKind: input.ownerKind, key }, input.body);
     await requireLockedCompany(tx, companyId);
     await validateOwner(tx, companyId, input.ownerKind, input.ownerId);
     const id = newId();
@@ -264,7 +266,7 @@ export function createDocumentService(deps: DocumentServiceDeps) {
     const doc = await repo.lockDocument(tx, companyId, found.id);
     if (!doc) throw new Error("document vanished under its own lock");
     const current = doc.currentRevisionId ? await repo.findRevisionById(tx, companyId, doc.currentRevisionId) : null;
-    assertWithinLimit(doc, input.body, current?.body.length ?? 0);
+    assertWithinLimit(doc, input.body, { actor, before: current?.body.length ?? 0 });
     if (current && current.body === input.body && options.mediaArtifactId === undefined && !options.sameFile) return { row: doc, revised: false };
     const revision = await repo.insertRevision(tx, {
       id: newId(),
@@ -299,7 +301,7 @@ export function createDocumentService(deps: DocumentServiceDeps) {
       if (!doc) throw new NotFoundError("Document not found", { companyId, documentId: id });
       const before = (doc.currentRevisionId ? await repo.findRevisionById(tx, companyId, doc.currentRevisionId) : null)?.body ?? "";
       const body = typeof next === "string" ? next : next(before);
-      assertWithinLimit(doc, body, before.length);
+      assertWithinLimit(doc, body, { actor, before: before.length });
       const revisionNumber = (await repo.maxRevisionNumber(tx, doc.id)) + 1;
       const revision = await repo.insertRevision(tx, {
         id: newId(),
@@ -384,7 +386,7 @@ export function createDocumentService(deps: DocumentServiceDeps) {
           throw new ValidationError(`Revision ${revisionNumber} is the current text. Pick an earlier revision.`, { field: "n", revisionNumber });
         }
         const now = doc.currentRevisionId ? await repo.findRevisionById(tx, companyId, doc.currentRevisionId) : null;
-        assertWithinLimit(doc, old.body, now?.body.length ?? 0);
+        assertWithinLimit(doc, old.body, { actor, before: now?.body.length ?? 0 });
         const revision = await repo.insertRevision(tx, {
           id: newId(),
           companyId,
@@ -414,6 +416,8 @@ export function createDocumentService(deps: DocumentServiceDeps) {
      * The person's answer to a setup task lands here, in the same transaction that closes the task. So a closed
      * task whose answer never reached the team cannot exist. The company row is locked before the task row, the
      * same order `revise` keeps.
+     *
+     * It stays uncapped on purpose: the boss's answers land here, and an answer of the boss is never refused for its size.
      */
     async appendWithin(tx: Executor, companyId: string, id: string, text: string, summary: string, actor: RequestActor): Promise<void> {
       await requireLockedCompany(tx, companyId);

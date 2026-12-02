@@ -259,10 +259,28 @@ describe("a document with a cap", () => {
     expect((await edit(doc.id, { note: "More.", append: "y".repeat(5000) })).status).toBe(200);
   });
 
-  it("refuses to restore a version longer than the cap and longer than the current text", async () => {
+  it("refuses an agent's restore of a version longer than the cap and longer than the current text, and takes the boss's", async () => {
     const doc = await capped("x".repeat(3000));
     expect((await edit(doc.id, { note: "Shorter.", replace: { find: "x".repeat(3000), with: "x".repeat(500) } })).status).toBe(200);
-    await expect(ctx.services.documents.restore(companyId, doc.id, 1, operator())).rejects.toThrow(OVER);
+    await expect(ctx.services.documents.restore(companyId, doc.id, 1, { kind: "agent", id: writer.id })).rejects.toThrow(OVER);
     expect(await revisionCount(doc.id)).toBe(2);
+    await ctx.services.documents.restore(companyId, doc.id, 1, operator());
+    expect((await current(doc.id)).body).toHaveLength(3000);
+  });
+
+  it("takes the boss's own edit past the cap", async () => {
+    const doc = await capped("x".repeat(990));
+    const res = await ctx.request("PUT", `/api/v1/companies/${companyId}/documents/${doc.id}`, { body: "y".repeat(5000) });
+    expect(res.status, await res.clone().text()).toBe(200);
+    expect((await current(doc.id)).body).toHaveLength(5000);
+  });
+
+  it("ends what the document is for with one period, on one line", async () => {
+    const doc = await capped("x".repeat(990), 1000, "What the study\nfound");
+    const res = await edit(doc.id, { note: "More.", append: "y".repeat(20) });
+    expect(await messageOf(res)).toBe("This document holds at most 1,000 characters. It is for: What the study found. Put how a stage is done in the skill of that stage.");
+    const asked = await ctx.services.documents.create(companyId, { ownerKind: "task", ownerId: task.id, key: "asked", title: "Asked", body: "x".repeat(990) }, operator());
+    await ctx.db.update(documents).set({ maxChars: 1000, purpose: "Why it worked?" }).where(eq(documents.id, asked.id));
+    expect(await messageOf(await edit(asked.id, { note: "More.", append: "y".repeat(20) }))).toBe("This document holds at most 1,000 characters. It is for: Why it worked? Put how a stage is done in the skill of that stage.");
   });
 });
