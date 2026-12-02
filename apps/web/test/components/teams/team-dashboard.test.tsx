@@ -873,6 +873,16 @@ describe("TeamDashboard of a team that makes videos", () => {
     expect(screen.queryByTestId("team-deliverables")).toBeNull();
   });
 
+  /** 2026-12-02: a new YouTube team showed its hypotheses and its north star until its first video existed. */
+  it("draws the video dashboard for a team whose function delivers videos before its first video exists", async () => {
+    render({ functions: [businessFunction({ deliverableTypes: [deliverableType({ isDeliverable: true, deliverableMedia: "video" })] })], workProducts: [], artifacts: [] });
+    expect(await screen.findByTestId("team-progress")).toBeInTheDocument();
+    expect(screen.queryByTestId("team-outcome")).toBeNull();
+    expect(screen.queryByTestId("hypotheses")).toBeNull();
+    expect(screen.queryByTestId("decisions-from-results")).toBeNull();
+    expect(screen.queryByTestId("team-work")).toBeNull();
+  });
+
   it("keeps the dashboard of a team with no video or picture as it was", async () => {
     render({ artifacts: [] });
     expect(await screen.findByTestId("team-work")).toBeInTheDocument();

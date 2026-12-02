@@ -133,8 +133,11 @@ export function TeamDashboard({ teamSlug }: { teamSlug: string }) {
     return team.items.find((item) => item.id === artifact.taskId)?.businessFunctionId ?? null;
   };
   // A team whose work names a video or a picture sees its work playing on the dashboard. Each card plays the file its
-  // newest version names (MYORGA-818).
-  const showsMedia = allWork.some((item) => item.preview?.mediaArtifactId);
+  // newest version names (MYORGA-818). A team whose function delivers a video or a picture gets that dashboard from
+  // its first day, before its first video exists (2 Dec 2026).
+  const showsMedia =
+    allWork.some((item) => item.preview?.mediaArtifactId) ||
+    team.functions.some((fn) => fn.deliverableTypes.some((type) => type.isDeliverable && type.deliverableMedia !== null));
   const tabs = workTabs(team.functions, pipelines.data?.items ?? [], allWork);
   const inProgress = inProgressOrder(inFlight);
   const workHref = teamHref(company.slug, team.team.slug, "work");
