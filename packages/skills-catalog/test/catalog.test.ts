@@ -905,7 +905,7 @@ describe("a solution's own skills", () => {
     const skills = solutionSkills("run-a-youtube-channel");
     const discovery = skills.find((skill) => skill.slug === "finding-the-channel-with-the-boss")!;
     expect(discovery).toBeDefined();
-    expect(String(discovery.frontmatter.version)).toBe("2");
+    expect(String(discovery.frontmatter.version)).toBe("3");
     expect(discovery.frontmatter.description).toMatch(/^Open this when /);
     expect(discovery.files.map((file) => file.path)).toEqual(["SKILL.md", "references/writing-how-this-channel-does-it.md"]);
     const body = discovery.files[0]!.body;
@@ -915,6 +915,10 @@ describe("a solution's own skills", () => {
     expect(body).toContain("set `checkpoint` to the step's key on `ask_user_questions` or `request_approval`");
     expect(body).not.toContain("choice's description");
     expect(body).toContain("write the name and the handle in the `targets` document");
+    // The north star ends the discovery, so a new channel's name is picked before the lead proposes it.
+    expect(body).toContain("When the channel is new, the boss picks its name next, before you propose the north star.");
+    expect(body.indexOf("## The name and the handle")).toBeGreaterThan(-1);
+    expect(body).not.toContain("When the boss has confirmed the north star and the channel is new");
     // Each field the skill names is in the schema of the tool the agent calls.
     const tools = readFileSync(new URL("../../agent-mcp/src/catalog.ts", import.meta.url), "utf8");
     const schemaOf = (name: string) => tools.split("\n").find((line) => line.includes(`define({ name: "${name}"`))!;

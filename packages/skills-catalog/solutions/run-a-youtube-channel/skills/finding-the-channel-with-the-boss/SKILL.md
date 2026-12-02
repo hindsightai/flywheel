@@ -1,7 +1,7 @@
 ---
 name: finding-the-channel-with-the-boss
 description: "Open this when you lead the YouTube team and your task is the discovery with the boss, or a getting-started step that ends with the boss picking or approving something. Read here how to study the channels the boss likes before you ask, how to ask one or two questions at a time with a real example on every choice, when the discovery is done, and how to ask at a checkpoint."
-version: 2
+version: 3
 tags: [solution, youtube]
 requires: []
 ---
@@ -75,11 +75,13 @@ Stop asking when both of you know these four things:
 
 You know them when you could tell which of two new videos the boss would like better, and the boss has seen enough to agree. When one of the four is still a guess, ask about that one. When all four are clear, stop, even when more questions come to mind. The voice, the look and the first topics each have a step of their own later.
 
-Then propose the north star from what you found (`writing-the-north-star`). The discovery ends when the boss confirms it. When the boss sends it back, the note says what you missed. Go back to that part, ask about it with examples, and propose again.
+When the channel is new, the boss picks its name next, before you propose the north star.
+
+Then propose the north star from what you found (`writing-the-north-star`). The discovery ends when the boss confirms it. Ask everything the discovery needs before that. When the boss sends it back, the note says what you missed. Go back to that part, ask about it with examples, and propose again.
 
 ## The name and the handle
 
-When the boss has confirmed the north star and the channel is new, find the channel its name. Offer the boss a few names, each with its handle, as choices. Build them from the discovery. Check that each handle is free where you can check it, and say which ones you could not check. When the boss picks, write the name and the handle in the `targets` document. The Publisher creates the channel with them later.
+When the channel is new, find the channel its name once the four things above are clear, and before you propose the north star. Offer the boss a few names, each with its handle, as choices. Build them from the discovery. Check that each handle is free where you can check it, and say which ones you could not check. When the boss picks, write the name and the handle in the `targets` document. The Publisher creates the channel with them later. A channel the boss already has keeps its name.
 
 ## Asking at a checkpoint
 

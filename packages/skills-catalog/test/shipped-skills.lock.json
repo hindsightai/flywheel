@@ -48,8 +48,8 @@
     "sha256": "bf5cfec5b8d07d4ce96d96203d137b3841ed5bd14a44d2ab7f71b22a3ef478f9"
   },
   "finding-the-channel-with-the-boss": {
-    "version": "2",
-    "sha256": "549bab45e1f4164bfdca0e6ba2e5e562de9b25c2b34809b3a886a8a4e4a9489e"
+    "version": "3",
+    "sha256": "d65a0d18a703846db78cfaaf0bed59783be1eb0fe4b31a1d1ab0bda0604b1bd5"
   },
   "getting-stopped-work-moving-again": {
     "version": "3",
