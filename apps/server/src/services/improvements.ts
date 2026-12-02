@@ -1,4 +1,5 @@
 import { and, desc, eq, gte, isNotNull, notInArray, sql } from "drizzle-orm";
+import { browserScopeOfFunction } from "../repos/browser-scope";
 import { taskInteractions, tasks, type Database, type Executor } from "@hindsight-os/db";
 import { connectionWorkTitle, findKind, findSolution, type ConnectionSuggestion, type Improvement, type SolutionConnection, type TaskCreateArgs } from "@hindsight-os/shared";
 import type { RequestActor } from "../auth/current-actor";
@@ -174,7 +175,7 @@ export function createImprovementService(deps: ImprovementServiceDeps) {
       const fn = await findFunction(db, companyId, input.businessFunctionId);
       if (!fn) throw new NotFoundError("Business function not found", { businessFunctionId: input.businessFunctionId });
       const slot = slotFor(fn.solutionKey, input);
-      const tools = await deps.waysToConnect.toolsOfKind(companyId, slot.kind, slot.suggested);
+      const tools = await deps.waysToConnect.toolsOfKind(companyId, slot.kind, slot.suggested, await browserScopeOfFunction(db, companyId, fn.id));
       const connected = tools.tools.find((tool) => tool.connected);
       if (connected) throw new ConflictError(`The organization already has ${connected.name} connected. Use it with list_connections.`, { code: "already_connected", identity: connected.identity });
       const actor: RequestActor = { kind: "agent", id: agentId };

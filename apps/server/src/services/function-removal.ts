@@ -48,6 +48,11 @@ export interface FunctionRemovalDeps {
   };
   runs: { cancelActiveForAgent(companyId: string, agentId: string, reason: string): Promise<number> };
   tasks: { cancelWithin(tx: Executor, companyId: string, taskId: string, by: Actor): Promise<boolean> };
+  /**
+   * Forgets the saved logins, the browser profile and the cookie jars of a function that signs in apart. The browser
+   * service is built after this one, so the app sets it later. A test may leave it out.
+   */
+  browsers?: { forgetFunction(companyId: string, functionId: string): Promise<void> };
   /** How long the delete waits for a running run to end before it deletes the rows. Tests set it short. */
   runsEndWithinMs?: number;
 }
@@ -61,6 +66,16 @@ const RUN_CANCEL_REASON = "The function was deleted";
 export function createFunctionRemovalService(deps: FunctionRemovalDeps) {
   const { db, log } = deps;
   const teamBanks = createTeamBanks({ db, banks: deps.banks, log });
+
+  /** After the rows go: the browsers of each function that signed in apart. A failure is logged, and the delete stands. */
+  async function forgetBrowsersOf(companyId: string, fns: readonly FunctionRow[]): Promise<void> {
+    for (const fn of fns) {
+      if (!fn.signsInApart) continue;
+      await deps.browsers?.forgetFunction(companyId, fn.id).catch((err: unknown) => {
+        log.warn("the browsers of a deleted function could not be forgotten", { companyId, businessFunctionId: fn.id, message: err instanceof Error ? err.message : String(err) });
+      });
+    }
+  }
 
   async function requireCompany(executor: Executor, companyId: string) {
     const company = await findCompanyById(executor, companyId);
@@ -301,10 +316,13 @@ export function createFunctionRemovalService(deps: FunctionRemovalDeps) {
     async removeFunction(companyId: string, functionId: string, by: Actor): Promise<void> {
       await requireCompany(db, companyId);
       await stopFunction(companyId, functionId);
-      await db.transaction(async (tx) => {
+      const fn = await db.transaction(async (tx) => {
         await lockCompany(tx, companyId);
-        await removeFunctionWithin(tx, companyId, await requireFunction(tx, companyId, functionId), by);
+        const row = await requireFunction(tx, companyId, functionId);
+        await removeFunctionWithin(tx, companyId, row, by);
+        return row;
       });
+      await forgetBrowsersOf(companyId, [fn]);
       log.info("business function deleted", { companyId, businessFunctionId: functionId });
     },
 
@@ -339,7 +357,7 @@ export function createFunctionRemovalService(deps: FunctionRemovalDeps) {
       // The team's bank goes before the rows.
       const company = await requireCompany(db, companyId);
       const bankId = await teamBanks.remove(company, await requireTeam(db, companyId, teamId));
-      await db.transaction(async (tx) => {
+      const removed = await db.transaction(async (tx) => {
         await lockCompany(tx, companyId);
         const team = await requireTeam(tx, companyId, teamId);
         const current = await functionsOf(tx, companyId, teamId);
@@ -354,7 +372,9 @@ export function createFunctionRemovalService(deps: FunctionRemovalDeps) {
         }
         await tx.delete(connectorScopeTeams).where(and(eq(connectorScopeTeams.companyId, companyId), eq(connectorScopeTeams.teamId, teamId)));
         await tx.delete(teams).where(and(eq(teams.companyId, companyId), eq(teams.id, teamId)));
+        return current;
       });
+      await forgetBrowsersOf(companyId, removed);
       log.info("team deleted", { companyId, teamId, functions: fns.length, bankId });
     },
   };

@@ -25,7 +25,8 @@ import {
 import { actorPair } from "../db/actors";
 import { ConflictError, NotFoundError, ValidationError } from "../errors";
 import * as repo from "../repos/access-requests";
-import { browserScopeOfTask, loginInScope } from "../repos/browser-scope";
+import { entryInstalledBefore, loginInScope } from "../repos/browser-scope";
+import { functionIdOfTask } from "../repos/function-of-task";
 import { findCompanyById } from "../repos/companies";
 import { findRun } from "../repos/runs";
 import { findTask } from "../repos/tasks";
@@ -82,7 +83,7 @@ export async function accountAnswersOfTask(db: Executor, companyId: string, task
   return rows.map((row) => {
     const login = row.connectionId ? logins.find((held) => held.connectionId === row.connectionId && loginInScope(held, row.businessFunctionId) && loginAnswers(held, row)) : undefined;
     return {
-      account: row.account,
+      account: repo.shownAccount(row),
       status: row.status === "connected" ? "connected" : "declined",
       answeredBy: row.decidedByKind && row.decidedById ? { kind: row.decidedByKind, id: row.decidedById } : null,
       answeredAt: (row.decidedAt ?? row.createdAt).toISOString(),
@@ -115,6 +116,8 @@ export interface AccessRequestDeps {
 /** The account an ask is stored under, and the scope of its saved logins (`browser-scope`). */
 interface Asked {
   account: string;
+  /** What the boss reads, when it differs from `account`. */
+  shownAs: string | null;
   scope: string | null;
 }
 
@@ -235,6 +238,7 @@ export function createAccessRequestService(deps: AccessRequestDeps) {
       id: newId(),
       companyId,
       account: asked.account,
+      shownAs: asked.shownAs,
       businessFunctionId: asked.scope,
       purpose: input.purpose,
       origins: input.origins,
@@ -257,10 +261,21 @@ export function createAccessRequestService(deps: AccessRequestDeps) {
    */
   async function askedOf(executor: Executor, companyId: string, account: string, answers: AnswersOf): Promise<Asked> {
     const run = !answers.taskId && answers.runId ? await findRun(executor, companyId, answers.runId) : null;
-    const scope = await browserScopeOfTask(executor, companyId, answers.taskId ?? run?.taskId ?? null);
-    if (!scope) return { account, scope: null };
-    const [fn] = await executor.select({ name: businessFunctions.name }).from(businessFunctions).where(and(eq(businessFunctions.companyId, companyId), eq(businessFunctions.id, scope))).limit(1);
-    return { account: fn ? `${account} (${fn.name})` : account, scope };
+    const taskId = answers.taskId ?? run?.taskId ?? null;
+    const functionId = taskId ? await functionIdOfTask(executor, companyId, taskId) : null;
+    const [fn] = functionId
+      ? await executor
+          .select({ name: businessFunctions.name, slug: businessFunctions.slug, solutionKey: businessFunctions.solutionKey, signsInApart: businessFunctions.signsInApart })
+          .from(businessFunctions)
+          .where(and(eq(businessFunctions.companyId, companyId), eq(businessFunctions.id, functionId)))
+          .limit(1)
+      : [];
+    if (!fn || !functionId) return { account, shownAs: null, scope: null };
+    const scope = fn.signsInApart ? functionId : null;
+    // Two functions of one entry ask for the same account. Each ask is keyed by its function's slug, so neither waits
+    // on the other's, and the boss reads the function's name.
+    const shared = fn.signsInApart || (await entryInstalledBefore(executor, companyId, fn.solutionKey, functionId));
+    return shared ? { account: `${account} (${fn.slug})`, shownAs: `${account} (${fn.name})`, scope } : { account, shownAs: null, scope };
   }
 
   /** The company has no browser yet, so open one: the same connection the catalogue's own card makes. */
@@ -321,13 +336,13 @@ export function createAccessRequestService(deps: AccessRequestDeps) {
   async function withWays(row: repo.AccessRequestRow, logins: readonly SavedLogin[]): Promise<AccessRequest> {
     const request = repo.toAccessRequest(row);
     const ways = request.identity
-      ? await deps.waysToConnect.waysFor(row.companyId, request.identity).catch((error: unknown) => {
+      ? await deps.waysToConnect.waysFor(row.companyId, request.identity, row.businessFunctionId).catch((error: unknown) => {
           // An identity the catalogue no longer has lists no ways. The ask still reads as today.
           if (error instanceof NotFoundError) return null;
           throw error;
         })
       : request.kind
-        ? await deps.waysToConnect.toolsOfKind(row.companyId, request.kind, null)
+        ? await deps.waysToConnect.toolsOfKind(row.companyId, request.kind, null, row.businessFunctionId)
         : null;
     const same = row.status === "pending" ? sameLoginOf(row.origins, logins.filter((login) => loginInScope(login, row.businessFunctionId))) : null;
     return { ...request, ways, sameLogin: same ? { identityId: same.id, name: same.name } : null };
@@ -380,7 +395,7 @@ export function createAccessRequestService(deps: AccessRequestDeps) {
         if (!site) continue;
         const [task] = pending.taskId ? await db.select({ identifier: tasks.identifier, title: tasks.title }).from(tasks).where(eq(tasks.id, pending.taskId)).limit(1) : [];
         throw new ConflictError(
-          `The request "${pending.account}" already asks the boss to sign in at ${site}.${task ? ` That request is on the task ${task.identifier}, "${task.title}".` : ""} Do not ask again. Wait for the boss to answer that request.`,
+          `The request "${repo.shownAccount(pending)}" already asks the boss to sign in at ${site}.${task ? ` That request is on the task ${task.identifier}, "${task.title}".` : ""} Do not ask again. Wait for the boss to answer that request.`,
           { account: input.account, accessRequestId: pending.id, taskId: pending.taskId },
         );
       }
@@ -513,7 +528,7 @@ export function createAccessRequestService(deps: AccessRequestDeps) {
           companyId,
           connectionId,
           {
-            name: row.account,
+            name: repo.shownAccount(row),
             origins: sites,
             checkUrl: `${site}/`,
           },
@@ -562,7 +577,7 @@ export function createAccessRequestService(deps: AccessRequestDeps) {
           throw new ValidationError(`${login.name} already holds ${login.origins.length} sites. A saved login holds at most ${MAX_LOGIN_SITES} sites. Remove a site from ${login.name} first.`, { field: "identityId", origins: origins.length });
         await tx.update(browserIdentities).set({ origins, updatedAt: new Date() }).where(and(eq(browserIdentities.id, login.id), eq(browserIdentities.companyId, companyId)));
         const updated = await repo.decideAccessRequest(tx, id, "connected", by, login.connectionId);
-        if (row.taskId) await deps.setup.signInDecidedWithin(tx, companyId, row.taskId, `Connected ${row.account}.`, true, by);
+        if (row.taskId) await deps.setup.signInDecidedWithin(tx, companyId, row.taskId, `Connected ${repo.shownAccount(row)}.`, true, by);
         await wakeTheAskerWithin(tx, row, by);
         return repo.toAccessRequest(updated!);
       });
@@ -601,7 +616,7 @@ export function createAccessRequestService(deps: AccessRequestDeps) {
        * because the team carries on without the account, and the function starts when nothing is owed. A task
        * somebody closed by hand is left as it is.
        */
-      const resolution = input.status === "connected" ? `Connected ${row.account}.` : skippedResolution(`${row.account} is not connected.`);
+      const resolution = input.status === "connected" ? `Connected ${repo.shownAccount(row)}.` : skippedResolution(`${repo.shownAccount(row)} is not connected.`);
       if (row.taskId) await deps.setup.signInDecidedWithin(tx, companyId, row.taskId, resolution, input.status === "connected", by);
       await wakeTheAskerWithin(tx, row, by);
       return repo.toAccessRequest(updated!);

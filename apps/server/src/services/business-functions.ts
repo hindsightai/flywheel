@@ -1,4 +1,5 @@
 import { and, eq } from "drizzle-orm";
+import { entryInstalledBefore } from "../repos/browser-scope";
 import { deliverableTypes, newId, pipelineStages, pipelineTransitions, pipelines, teams, type Database, type Executor } from "@hindsight-os/db";
 import type {
   Actor,
@@ -229,6 +230,8 @@ export function createBusinessFunctionService(deps: BusinessFunctionServiceDeps)
     await requireTeam(tx, companyId, input.teamId);
     if (input.pipelineId) await requirePipeline(tx, companyId, input.pipelineId);
     const id = newId();
+    // A later install of a catalog entry signs in apart from the earlier ones. The lock above orders two installs.
+    const signsInApart = await entryInstalledBefore(tx, companyId, input.solutionKey ?? "");
     try {
       await repo.insertFunction(tx, {
         id,
@@ -244,6 +247,7 @@ export function createBusinessFunctionService(deps: BusinessFunctionServiceDeps)
         planAcceptedAt: options.awaitsPlan ? null : new Date(),
         // The install names the lead it hired. A function made by hand has no lead until somebody names one.
         leadAgentId: options.leadAgentId ?? null,
+        signsInApart,
       });
     } catch (err) {
       if (isUniqueViolation(err)) throw slugTaken(input.slug);

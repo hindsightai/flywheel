@@ -3,7 +3,7 @@ import { isAbsolute } from "node:path";
 import { and, asc, count, desc, eq, inArray, isNull, lt, lte, ne, or, sql } from "drizzle-orm";
 import { agents, browserIdentities, browserInstances, browserRuns, browserSessions, browserSettings, newId, runs, tasks, toolConnections, type Database, type Executor } from "@hindsight-os/db";
 import { BROWSER_IDLE_MS, BROWSER_VIEWPORT_PRESETS, HOSTED_BROWSER_TOOL_NAMES, LOCAL_BROWSER_TOOL_NAMES, type HostedBrowserToolName, type LocalBrowserToolName, type BrowserControl, type CompanyBrowserEgress, type BrowserDevice, type BrowserIdentity, type BrowserIdentityCreate, type BrowserIdentityPatch, type BrowserInputEvent, type BrowserProvider, type BrowserRunStatus, type BrowserSaveLogin, type BrowserSessionStatus, type BrowserSettings, type BrowserSignIn, type BrowserView, type BrowserViewer, type BrowserViewportPreset, type CompanyBrowser, type BrowserOpen, type TaskBrowser } from "@hindsight-os/shared";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { z } from "zod";
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from "../errors";
 import type { Logger } from "../log";
@@ -15,7 +15,7 @@ import { BrowserUseError, cdpUrlOf, costCap, createBrowserUseClient, sanitizePro
 import { createDesktopStreams, sendDesktopInput, type DesktopRelay } from "./browser-desktop";
 import { createRelayLauncher, ProfileInUseError, type BrowserEndpoint, type BrowserLauncher, type RelayFetch } from "./browser-launcher";
 import { recordRuntimeFault } from "../repos/runs";
-import { browserScopeOfTask, loginInScope } from "../repos/browser-scope";
+import { browserScopeOfCaller, browserScopeOfTask, loginInScope } from "../repos/browser-scope";
 import { assertPublicHttpUrl } from "./browser-local";
 import type { BrowserIdentityInput, LocalBrowserHost, LocalBrowserSession, OpenOptions, PageSnapshot, ScreencastFrame, StorageState } from "./browser-local";
 import { messageOf, type BrowserPlacement, type EnvironmentService } from "./environments";
@@ -220,9 +220,11 @@ const identityKeys = (id: string) => {
 };
 /**
  * The vault key a connection's cookie jar is under: every cookie its browsers held, on every site. A function with
- * its own saved logins (`browser-scope`) has a jar of its own on the connection, which starts empty.
+ * its own saved logins (`browser-scope`) has a jar of its own on the connection, which starts empty. A vault key holds
+ * at most 64 characters, and the two ids do not fit, so that jar is keyed by a hash of both.
  */
-const cookieJarKey = (connectionId: string, scope: string | null = null) => `BROWSER_CONNECTION_${connectionId.replace(/-/g, "").toUpperCase()}${scope ? `_FUNCTION_${scope.replace(/-/g, "").toUpperCase()}` : ""}_COOKIES`;
+export const cookieJarKey = (connectionId: string, scope: string | null = null): string =>
+  scope ? `BROWSER_JAR_${createHash("sha256").update(`${connectionId}:${scope}`).digest("hex").slice(0, 40).toUpperCase()}` : `BROWSER_CONNECTION_${connectionId.replace(/-/g, "").toUpperCase()}_COOKIES`;
 /** The vault key the company's egress proxy is under (D6); the settings JSON says only whether it is set. */
 export const EGRESS_PROXY_KEY = "BROWSER_EGRESS_PROXY";
 /** The meter's unit (D7): a self-hosted browser is booked by the whole minute, the last partial one rounded up at close. */
@@ -1021,8 +1023,8 @@ export function createBrowserService(deps: BrowserServiceDeps) {
     if (!task) throw new NotFoundError("Task not found", { taskId: caller.taskId });
     const settings = await settingsFor(connection.companyId, connection.id);
     if (args.profileId && !settings.allowedProfileIds.includes(args.profileId)) throw new ForbiddenError("That browser profile is not one this connection allows", { code: "browser_profile_not_allowed" });
-    const scope = await browserScopeOfTask(db, connection.companyId, caller.taskId);
-    if (args.profileId && scope) throw new ForbiddenError("That browser profile belongs to the functions that share the connection's profiles", { code: "browser_profile_not_allowed" });
+    const scope = await browserScopeOfCaller(db, connection.companyId, caller);
+    if (args.profileId && scope) throw new ForbiddenError("This business function signs in apart, so it opens no hosted browser profile", { code: "browser_profile_not_allowed" });
     // A retry with the same requestId answers the run it already started rather than paying for another.
     if (args.requestId) {
       const [already] = await db
@@ -1420,7 +1422,7 @@ export function createBrowserService(deps: BrowserServiceDeps) {
         }
         case "browser_profiles": {
           const settings = await settingsFor(connection.companyId, connection.id);
-          const scope = await browserScopeOfTask(db, connection.companyId, caller.taskId ?? null);
+          const scope = await browserScopeOfCaller(db, connection.companyId, caller);
           const rows = await db.select().from(browserIdentities).where(and(eq(browserIdentities.companyId, connection.companyId), eq(browserIdentities.connectionId, connection.id)));
           return { profiles: rows.filter((r) => settings.allowedProfileIds.includes(r.id) && loginInScope(r, scope)).map((r) => ({ id: r.id, name: r.name, origins: r.origins, status: r.status })) };
         }
@@ -1431,7 +1433,7 @@ export function createBrowserService(deps: BrowserServiceDeps) {
           if (!task) throw new NotFoundError("Task not found", { taskId: caller.taskId });
           const identityId = args.identityId ?? args.profileId;
           // The browser runs in the profile of the run's function: its own, for a later install of an entry.
-          const scope = await browserScopeOfTask(db, connection.companyId, caller.taskId);
+          const scope = await browserScopeOfCaller(db, connection.companyId, caller);
           let identity: IdentityRow | null = null;
           if (identityId) {
             const settings = await settingsFor(connection.companyId, connection.id);
@@ -1629,7 +1631,7 @@ export function createBrowserService(deps: BrowserServiceDeps) {
           const settings = await settingsFor(connection.companyId, connection.id);
           if (settings.allowedProfileIds.length === 0) return { profiles: [] };
           // A hosted profile is the connection's. A function with its own saved logins has none of them.
-          if (await browserScopeOfTask(db, connection.companyId, caller.taskId ?? null)) return { profiles: [] };
+          if (await browserScopeOfCaller(db, connection.companyId, caller)) return { profiles: [] };
           const all = await clientFor(apiKey).profiles();
           return { profiles: all.filter((p) => settings.allowedProfileIds.includes(p.id)) };
         }
@@ -2161,6 +2163,32 @@ export function createBrowserService(deps: BrowserServiceDeps) {
           await endLease(s);
         }
       }
+    },
+
+    /**
+     * A function that signed in apart was deleted. Its browsers end, and its saved logins, its cookie jar on each
+     * connection and its kept profile go. The shared ones of the connection stay.
+     */
+    async forgetFunction(companyId: string, functionId: string): Promise<void> {
+      for (const s of await db.select().from(browserSessions).where(and(eq(browserSessions.companyId, companyId), eq(browserSessions.businessFunctionId, functionId), inArray(browserSessions.status, LIVE)))) {
+        try {
+          await control(s, "end");
+        } catch (err) {
+          log.warn("browser of a deleted function could not be closed", { sessionId: s.id, message: messageOf(err) });
+          await db.update(browserSessions).set(touch({ status: "closed", error: "Closed when its function was deleted" })).where(eq(browserSessions.id, s.id));
+          await endLease(s);
+        }
+      }
+      const logins = await db.select({ id: browserIdentities.id, connectionId: browserIdentities.connectionId }).from(browserIdentities).where(and(eq(browserIdentities.companyId, companyId), eq(browserIdentities.businessFunctionId, functionId)));
+      for (const login of logins) await this.deleteIdentity(companyId, login.connectionId, login.id);
+      const connections = await db.select({ id: toolConnections.id }).from(toolConnections).where(eq(toolConnections.companyId, companyId));
+      for (const connection of connections) {
+        const jarKey = cookieJarKey(connection.id, functionId);
+        // A browser that just ended may still be writing its jar.
+        await jarSaves.get(jarKey)?.catch(() => undefined);
+        await deps.secrets.remove(companyId, jarKey).catch(() => undefined);
+      }
+      await deps.local?.launcher?.removeProfile?.(`function-${functionId}`);
     },
 
     /**

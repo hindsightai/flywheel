@@ -54,7 +54,7 @@ describe("a connect task", () => {
   });
 
   it("closes the connect task when its tool connects through a connector", async () => {
-    await ctx.services.connectTasks.connectedWithin(ctx.db, companyId, "googleanalytics", actor);
+    await ctx.services.connectTasks.connectedWithin(ctx.db, companyId, "googleanalytics", actor, "organization");
     expect(await statusOf(task.id)).toBe("done");
   });
 
@@ -65,13 +65,13 @@ describe("a connect task", () => {
   it("settles the task's sign-in request when the tool connects another way", async () => {
     const signIn = async () => (await ctx.db.select().from(accessRequests).where(eq(accessRequests.taskId, task.id)))[0];
     expect((await signIn())?.status).toBe("pending");
-    await ctx.services.connectTasks.connectedWithin(ctx.db, companyId, "googleanalytics", actor);
+    await ctx.services.connectTasks.connectedWithin(ctx.db, companyId, "googleanalytics", actor, "organization");
     expect((await signIn())?.status).toBe("connected");
   });
 
   it("leaves the task open when the person picked another tool of the kind", async () => {
     await ctx.services.connectTasks.pick(companyId, task.id, { identity: "plausibleanalytics" }, actor);
-    await ctx.services.connectTasks.connectedWithin(ctx.db, companyId, "googleanalytics", actor);
+    await ctx.services.connectTasks.connectedWithin(ctx.db, companyId, "googleanalytics", actor, "organization");
     expect(await statusOf(task.id)).not.toBe("done");
   });
 });
@@ -144,7 +144,7 @@ describe("the connection the team uses", () => {
   });
 
   it("saves the choice on a closed task", async () => {
-    await ctx.services.connectTasks.connectedWithin(ctx.db, companyId, "googleanalytics", actor);
+    await ctx.services.connectTasks.connectedWithin(ctx.db, companyId, "googleanalytics", actor, "organization");
     expect(await statusOf(task.id)).toBe("done");
     await composioHolds([{ id: "ca_1", alias: "Acme", status: "ACTIVE" }]);
     const view = await ctx.services.connectTasks.useConnection(companyId, task.id, { identity: "googleanalytics", through: "composio", account: "Acme" }, actor);
@@ -200,7 +200,7 @@ describe("a sign-in request for the browser way", () => {
   });
 
   it("raises a new request on a closed task, for the sign-in page of the tool", async () => {
-    await ctx.services.connectTasks.connectedWithin(ctx.db, companyId, "googleanalytics", actor);
+    await ctx.services.connectTasks.connectedWithin(ctx.db, companyId, "googleanalytics", actor, "organization");
     expect(await pendingOf()).toHaveLength(0);
     const request = await ctx.services.connectTasks.signInRequest(companyId, task.id, { identity: "googleanalytics" }, actor);
     expect(request).toMatchObject({ taskId: task.id, status: "pending", origins: ["https://analytics.google.com"] });
@@ -209,7 +209,7 @@ describe("a sign-in request for the browser way", () => {
 
   it("refuses a tool of another kind, and raises it on its route", async () => {
     await expect(ctx.services.connectTasks.signInRequest(companyId, task.id, { identity: "gmail" }, actor)).rejects.toMatchObject({ details: { field: "identity" } });
-    await ctx.services.connectTasks.connectedWithin(ctx.db, companyId, "googleanalytics", actor);
+    await ctx.services.connectTasks.connectedWithin(ctx.db, companyId, "googleanalytics", actor, "organization");
     const res = await ctx.request("POST", `/api/v1/companies/${companyId}/tasks/${task.id}/connect/sign-in-request`, { identity: "googleanalytics" });
     expect(res.status).toBe(200);
     expect(await res.json()).toMatchObject({ taskId: task.id, status: "pending" });

@@ -477,7 +477,8 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   // project service is built after the agents and the tasks rather than before them. Neither depends on it.
   const projects = createProjectService({ db: deps.db, log: deps.log, tenancy: slots.TENANCY, agents, tasks });
   // The delete of a business function and of a team: stop the work, then delete the rows. A team loses its bank too.
-  const functionRemoval = createFunctionRemovalService({ db: deps.db, log: deps.log, banks, agents, runs, tasks });
+  // The browser service is built further down. The delete calls it only after the app is built.
+  const functionRemoval = createFunctionRemovalService({ db: deps.db, log: deps.log, banks, agents, runs, tasks, browsers: { forgetFunction: (companyId, functionId) => browsers.forgetFunction(companyId, functionId) } });
   // One question or confirmation at a time on a task, with its answer carried back to the agent that asked.
   // The setup service is built after the documents. Until then the seam is empty, and answers start nothing.
   const setupSeam: SetupAnswerSeam = { lockDeclineWithin: async () => null, answeredWithin: async () => undefined };

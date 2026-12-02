@@ -174,7 +174,7 @@ describe("suggest_connection", () => {
 
   it("closes the raised task when a tool of the kind connects", async () => {
     const raised = await suggest({ slotKey: "keyword-data" });
-    await ctx.services.connectTasks.connectedWithin(ctx.db, companyId, "semrush", person);
+    await ctx.services.connectTasks.connectedWithin(ctx.db, companyId, "semrush", person, "organization");
     const [task] = await ctx.db.select({ status: tasks.status }).from(tasks).where(eq(tasks.id, raised.taskId));
     expect(task!.status).toBe("done");
   });

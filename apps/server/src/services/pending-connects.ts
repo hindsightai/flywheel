@@ -40,7 +40,7 @@ export function createPendingConnectsService(deps: PendingConnectsServiceDeps) {
   }
 
   const remove = (id: string) => db.delete(pendingConnects).where(eq(pendingConnects.id, id));
-  const closeTasks = (row: Row) => deps.connectTasks.connectedWithin(db, row.companyId, row.identity, { kind: "user", id: row.userId });
+  const closeTasks = (row: Row) => deps.connectTasks.connectedWithin(db, row.companyId, row.identity, { kind: "user", id: row.userId }, "organization");
   const toPending = (row: Row, status: PendingConnect["status"]): PendingConnect => ({ id: row.id, provider: row.provider as ConnectAggregator, identity: row.identity, returnPath: row.returnPath, status });
 
   return {

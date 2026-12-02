@@ -1,9 +1,9 @@
-import { browserSessions } from "@hindsight-os/db";
+import { browserSessions, businessFunctions } from "@hindsight-os/db";
 import type { TaskBrowser, ToolConnection } from "@hindsight-os/shared";
 import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import type { BrowserUseRequest } from "../../src/services/browser-use-cloud";
-import { aProfile, boundAgent, createProject, createTask, hireAgent, startRun } from "../support/fixtures";
+import { aProfile, boundAgent, createBusinessFunction, createProject, createTask, createTeam, hireAgent, startRun } from "../support/fixtures";
 import { createCompany } from "../support/fixtures";
 import { createTestContext, type TestContext } from "../support/harness";
 
@@ -207,6 +207,23 @@ describe("the agent", () => {
     expect([...provider.runs.values()][0]!.body).toMatchObject({ maxCostUsd: 2, browserSettings: { profileId: "profile-work" } });
     const all = await (await ctx.request("GET", `/api/v1/companies/${companyId}/tool-connections/${connection.id}/browser-profiles`)).json();
     expect(all.items.map((p: { id: string }) => p.id)).toEqual(["profile-work", "profile-personal"]);
+  });
+
+  it("lists no hosted profile to a function that signs in apart, refuses one, and opens a browser of its own", async () => {
+    await ctx.request("PUT", `/api/v1/companies/${companyId}/tool-connections/${connection.id}/browser-settings`, { allowedProfileIds: ["profile-work"], maxCostUsd: 2 });
+    // The task names no function. The agent's team has one, and that function signs in apart.
+    const team = await createTeam(ctx, companyId, { name: "Second channel", slug: "second-channel", agentIds: [agent.id] });
+    const fn = await createBusinessFunction(ctx, companyId, { teamId: team.id, name: "Second channel", slug: "second-channel", deliverableTypes: [{ key: "video", label: "Video", isDeliverable: true, fields: [] }] });
+    await ctx.db.update(businessFunctions).set({ signsInApart: true }).where(eq(businessFunctions.id, fn.id));
+    expect((await call("browser_profiles")).result).toEqual({ profiles: [] });
+    const refused = await call("browser_start", { task: "x", profileId: "profile-work" });
+    expect(refused.status).toBe("failed");
+    expect(refused.message).toContain("signs in apart");
+    const ok = await call("browser_start", { task: "x" });
+    expect(ok.status, ok.message).toBe("ok");
+    expect([...provider.runs.values()][0]!.body).not.toHaveProperty("browserSettings.profileId");
+    const [row] = await ctx.db.select().from(browserSessions).where(eq(browserSessions.id, (ok.result as { sessionId: string }).sessionId));
+    expect(row!.businessFunctionId).toBe(fn.id);
   });
 
   it("another agent on the task cannot see or drive the session", async () => {

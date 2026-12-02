@@ -32,7 +32,7 @@ import {
   type ComposioToolkit as ComposioToolkitItem,
 } from "@hindsight-os/shared";
 import { NotFoundError, ValidationError } from "../errors";
-import { browserScopeOfAgent, loginInScope } from "../repos/browser-scope";
+import { browserScopeOfAgent, loginInScope, signInToolsOfScope } from "../repos/browser-scope";
 import { toolkitKey } from "./connector-connect";
 import { loginAnswers, loginHolds } from "./saved-login-answers";
 import type { WaysToConnectService } from "./ways-to-connect";
@@ -680,12 +680,16 @@ export function createConnectionReachService(deps: { db: Database; waysToConnect
       ]);
       // The agent reads only the saved logins of its function's scope: its own, for a later install of an entry.
       const scope = await browserScopeOfAgent(db, companyId, agentId);
+      // Nor does it read an aggregator's connection of a tool its entry signs in to: no aggregator account is bound to
+      // one function yet.
+      const apart = await signInToolsOfScope(db, companyId, scope);
       const reached: ReachedConnection[] = [];
       for (const connection of connections) {
         const saved = logins.filter((login) => login.connectionId === connection.id && loginInScope(login, scope));
         const through: ReachedConnection["through"] =
           connection.applicationKey === "composio" || connection.applicationKey === "arcade" ? connection.applicationKey : saved.length > 0 ? "browser" : "direct";
-        const tools = (await toolsOf(db, companyId, connection)).filter((tool) => reach.reaches(connection.id, tool.identity));
+        const aggregator = through === "composio" || through === "arcade";
+        const tools = (await toolsOf(db, companyId, connection)).filter((tool) => reach.reaches(connection.id, tool.identity) && !(aggregator && apart.has(tool.identity)));
         if (tools.length === 0) continue;
         // A sign-in tool has no scope of its own. The browser connection's own scope fences it: no tool of the
         // connection in reach, no sign-in tool either.
@@ -702,7 +706,7 @@ export function createConnectionReachService(deps: { db: Database; waysToConnect
           notSignedIn: saved.filter((login) => !loginHolds(login)).map(notSignedIn),
         });
       }
-      return { connections: reached, kind: kind ? onlyReached(await deps.waysToConnect.toolsOfKind(companyId, kind, null), reached) : null };
+      return { connections: reached, kind: kind ? onlyReached(await deps.waysToConnect.toolsOfKind(companyId, kind, null, scope), reached) : null };
     },
 
     /** Turn one agent off or on for one tool. The tool's scope does not change. */

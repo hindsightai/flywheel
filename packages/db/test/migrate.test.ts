@@ -1945,3 +1945,49 @@ describe("0155 the saved logins of a function", () => {
     await expect(noPendingMigrations()).resolves.toBe(true);
   });
 });
+
+describe("0156 a function that signs in apart", () => {
+  it("0156 stores signs_in_apart for a later install of an entry, and gives its pending asks to it", async () => {
+    await t.reset();
+    const org = newId();
+    const team = newId();
+    await t.sql`insert into hindsight_os.companies (id, slug, name, settings, task_key) values (${org}, 'apart', 'Apart', '{}'::jsonb, 'APRT')`;
+    await t.sql`insert into hindsight_os.teams (id, company_id, name, slug) values (${team}, ${org}, 'Team', 'team')`;
+    const insert = async (slug: string, solutionKey: string, workDir: string | null, createdAt: string) => {
+      const id = newId();
+      await t.sql`insert into hindsight_os.business_functions (id, company_id, team_id, name, slug, solution_key, work_dir, created_at) values (${id}, ${org}, ${team}, ${`The ${slug}`}, ${slug}, ${solutionKey}, ${workDir}, ${createdAt}::timestamptz)`;
+      return id;
+    };
+    const first = await insert("first-channel", "run-a-youtube-channel", ".", "2026-11-30T10:00:00Z");
+    const second = await insert("second-channel", "run-a-youtube-channel", null, "2026-12-02T10:00:00Z");
+    const alone = await insert("seo", "run-seo", null, "2026-12-01T10:00:00Z");
+    const byHand = await insert("by-hand", "", null, "2026-12-01T11:00:00Z");
+    const task = async (identifier: string, functionId: string) => {
+      const id = newId();
+      await t.sql`insert into hindsight_os.tasks (id, company_id, identifier, title, business_function_id) values (${id}, ${org}, ${identifier}, 'Connect', ${functionId})`;
+      return id;
+    };
+    const secondTask = await task("APRT-1", second);
+    const firstTask = await task("APRT-2", first);
+    const ask = async (account: string, taskId: string, status: string) => {
+      const id = newId();
+      await t.sql`insert into hindsight_os.access_requests (id, company_id, account, purpose, task_id, status) values (${id}, ${org}, ${account}, 'Sign in', ${taskId}, ${status})`;
+      return id;
+    };
+    const ofSecond = await ask("Google", secondTask, "pending");
+    const ofFirst = await ask("YouTube", firstTask, "pending");
+    const decided = await ask("Google again", secondTask, "connected");
+    for (const statement of await fillStatementsOf("0156_function_signs_in_apart.sql")) await t.sql.unsafe(statement);
+    const rows = await t.sql<{ id: string; signs_in_apart: boolean }[]>`select id, signs_in_apart from hindsight_os.business_functions where company_id = ${org}`;
+    expect(Object.fromEntries(rows.map((row) => [row.id, row.signs_in_apart]))).toEqual({ [first]: false, [second]: true, [alone]: false, [byHand]: false });
+    const asks = await t.sql<{ id: string; account: string; shown_as: string | null; business_function_id: string | null }[]>`select id, account, shown_as, business_function_id from hindsight_os.access_requests where company_id = ${org}`;
+    const byId = Object.fromEntries(asks.map((row) => [row.id, { account: row.account, shownAs: row.shown_as, fn: row.business_function_id }]));
+    expect(byId[ofSecond]).toEqual({ account: "Google (second-channel)", shownAs: "Google (The second-channel)", fn: second });
+    expect(byId[ofFirst]).toEqual({ account: "YouTube", shownAs: null, fn: null });
+    expect(byId[decided]).toEqual({ account: "Google again", shownAs: null, fn: null });
+  });
+
+  it("the Drizzle schema and the applied migrations agree (no drift)", async () => {
+    await expect(noPendingMigrations()).resolves.toBe(true);
+  });
+});

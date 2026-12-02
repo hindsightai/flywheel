@@ -6,11 +6,14 @@ import { actorPair, toActor } from "../db/actors";
 export type AccessRequestRow = typeof accessRequests.$inferSelect;
 export type NewAccessRequestRow = typeof accessRequests.$inferInsert;
 
+/** The account as the boss reads it. `account` is the key; an ask of a function that shares its entry shows its name. */
+export const shownAccount = (row: Pick<AccessRequestRow, "account" | "shownAs">): string => row.shownAs ?? row.account;
+
 export function toAccessRequest(row: AccessRequestRow): AccessRequest {
   return {
     id: row.id,
     companyId: row.companyId,
-    account: row.account,
+    account: shownAccount(row),
     purpose: row.purpose,
     origins: row.origins,
     requestedBy: toActor(row.requestedByKind, row.requestedById),

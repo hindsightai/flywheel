@@ -73,6 +73,8 @@ export interface BrowserLauncher {
    * where a launcher's browsers do not run on this machine.
    */
   reapLeftovers?(only?: { profileIds?: readonly string[]; sessionIds?: readonly string[]; startedBefore?: number }): Promise<number>;
+  /** Kill any Chromium left on one kept profile and delete the profile's folder. Absent where a launcher keeps none here. */
+  removeProfile?(profileId: string): Promise<void>;
 }
 
 /**
@@ -152,6 +154,11 @@ export function createLocalChromiumLauncher({ chromium, dataDir, processes, kill
           if (!options.profileId) await rm(userDataDir, { recursive: true, force: true }).catch(() => undefined);
         },
       };
+    },
+    async removeProfile(profileId) {
+      const dir = profileDir(profileId);
+      await reap([dir]);
+      await rm(dir, { recursive: true, force: true });
     },
     async reapLeftovers(only) {
       const dirs = only?.profileIds || only?.sessionIds ? [...(only.profileIds ?? []).map(profileDir), ...(only.sessionIds ?? []).map((id) => join(sessionsDir, id))] : undefined;

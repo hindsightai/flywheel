@@ -2,11 +2,12 @@ import { mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { and, eq, inArray } from "drizzle-orm";
-import { accessRequests, agentWakeupRequests, browserIdentities, browserInstances, browserSessions, businessFunctions, costEvents, documentRevisions, environmentLeases, newId, runs, tasks, toolCatalogEntries, workProducts } from "@hindsight-os/db";
+import { accessRequests, agentWakeupRequests, browserIdentities, browserInstances, browserSessions, businessFunctions, connectorAppSnapshots, costEvents, documentRevisions, environmentLeases, newId, runs, tasks, toolApplications, toolCatalogEntries, toolConnections, workProducts } from "@hindsight-os/db";
+import { browserScopeOfFunction } from "../../src/repos/browser-scope";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { LOCAL_BROWSER_IDENTITY, type TaskBrowser, type ToolConnection } from "@hindsight-os/shared";
 import { ProfileInUseError, type BrowserLauncher, type BrowserLaunchOptions } from "../../src/services/browser-launcher";
-import { BROWSER_LIMIT_REACHED, PERSON_HOLDS_PROFILE, PROFILE_HELD, judge } from "../../src/services/browsers";
+import { BROWSER_LIMIT_REACHED, PERSON_HOLDS_PROFILE, PROFILE_HELD, cookieJarKey, judge } from "../../src/services/browsers";
 import { BROWSER_FAULT_QUESTION } from "../../src/routes/agent-governance";
 import { assertPublicHttpUrl, createLocalBrowserHost, renderAxTree } from "../../src/services/browser-local";
 import type { CdpConnect, CdpEvent } from "../../src/services/cdp";
@@ -51,6 +52,8 @@ function fakeChromium() {
     profileInUse: false,
     /** Part E, Task E5: each call to look for left-over Chromium processes, with the folders it named. */
     reaps: [] as Array<{ profileIds?: readonly string[] | undefined; sessionIds?: readonly string[] | undefined } | null>,
+    /** Each kept profile the server deleted. */
+    removedProfiles: [] as string[],
     /** When set, the page shows an account: an "Account menu" button, as a signed-in site does. */
     account: false,
     /** When set, the page shows a "Sign in" button, as a signed-out site does. */
@@ -82,6 +85,10 @@ function fakeChromium() {
     async reapLeftovers(only) {
       state.reaps.push(only ?? null);
       return 0;
+    },
+    async removeProfile(profileId) {
+      state.removedProfiles.push(profileId);
+      keptCookies.delete(profileId);
     },
     // A kept profile exists once a browser ran in it, as its directory does on disk.
     async profiles() {
@@ -517,14 +524,16 @@ describe("two installs of one catalog entry", () => {
   it("keeps the shared profile and login for the first install, and gives the later one its own profile, an empty jar and its own sign-in", async () => {
     const actor = { kind: "user" as const, id: ctx.operator.id };
     const first = await ctx.services.solutions.instantiate(companyId, "run-a-youtube-channel", { name: "First channel", variables: {}, harness: { kind: "fake", model: null } }, actor);
-    // The first channel was installed before functions had folders, as on the machine of 2026-12-02.
-    await ctx.db.update(businessFunctions).set({ workDir: "." }).where(eq(businessFunctions.id, first.businessFunctionId));
     const second = await ctx.services.solutions.instantiate(companyId, "run-a-youtube-channel", { name: "Second channel", variables: {}, harness: { kind: "fake", model: null } }, actor);
 
-    // The second install's ask is not dropped while the first one's waits. It names its function, and signs in apart.
+    // The second install's ask is not dropped while the first one's waits. Its key is its function's slug, the boss
+    // reads its function's name, and it signs in apart.
     const [firstAsk, secondAsk] = await asks();
-    expect(firstAsk).toMatchObject({ account: "Google", status: "pending", businessFunctionId: null });
-    expect(secondAsk).toMatchObject({ account: "Google (Second channel)", status: "pending", businessFunctionId: second.businessFunctionId });
+    expect(firstAsk).toMatchObject({ account: "Google", shownAs: null, status: "pending", businessFunctionId: null });
+    expect(secondAsk).toMatchObject({ account: `Google (${second.businessFunctionSlug})`, shownAs: "Google (Second channel)", status: "pending", businessFunctionId: second.businessFunctionId });
+    const shown = (await (await ctx.request("GET", `/api/v1/companies/${companyId}/access-requests`)).json()).items as Array<{ id: string; account: string }>;
+    expect(shown.find((ask) => ask.id === secondAsk!.id)!.account).toBe("Google (Second channel)");
+    const connectTool = async (taskId: string) => (await ctx.services.connectTasks.view(companyId, taskId)).tools.tools.find((tool) => tool.identity === "youtube")!;
 
     // The boss signs the first channel in. Its login is shared, as every login was, and it closes only the first ask.
     const firstWhere = await (await ctx.request("POST", `/api/v1/companies/${companyId}/access-requests/${firstAsk!.id}/sign-in`, {})).json();
@@ -536,6 +545,29 @@ describe("two installs of one catalog entry", () => {
     const [firstLogin] = await ctx.db.select().from(browserIdentities).where(eq(browserIdentities.companyId, companyId));
     expect(firstLogin).toMatchObject({ id: firstWhere.identityId, businessFunctionId: null });
     expect((await asks()).map((ask) => ask.status)).toEqual(["connected", "pending"]);
+
+    // The first channel's login connects YouTube for the first channel only. The second channel's connect task stays open.
+    expect((await connectTool(firstAsk!.taskId!)).connected).toBe(true);
+    expect((await connectTool(secondAsk!.taskId!)).connected).toBe(false);
+    const statusOf = async (taskId: string) => (await ctx.db.select({ status: tasks.status }).from(tasks).where(eq(tasks.id, taskId)))[0]!.status;
+    expect(await statusOf(firstAsk!.taskId!)).toBe("done");
+    expect(await statusOf(secondAsk!.taskId!)).not.toBe("done");
+
+    // Composio connects YouTube for the organization. The second channel does not see it, and its task stays open.
+    const applicationId = newId();
+    const composio = newId();
+    await ctx.db.insert(toolApplications).values({ id: applicationId, companyId, key: "composio", name: "Composio", description: "", type: "mcp_http", status: "active" });
+    await ctx.db.insert(toolConnections).values({ id: composio, companyId, applicationId, name: "Composio", transport: "mcp_http", status: "active", enabled: true });
+    await ctx.db.insert(connectorAppSnapshots).values({ id: newId(), companyId, connectionId: composio, userId: ctx.operator.id, credentialKey: "fingerprint", toolkit: "youtube", status: "connected", accounts: [], checkedAt: new Date() });
+    await ctx.services.connectTasks.connectedWithin(ctx.db, companyId, "youtube", actor, "organization");
+    expect(await statusOf(secondAsk!.taskId!)).not.toBe("done");
+    const secondTool = await connectTool(secondAsk!.taskId!);
+    expect(secondTool.connected).toBe(false);
+    expect(secondTool.ways.map((way) => way.kind)).toEqual(["browser"]);
+    const seen = async (agentId: string) => (await ctx.services.connectionReach.listForAgent(companyId, agentId, null)).connections.flatMap((one) => one.tools.map((tool) => `${one.through}:${tool.identity}`));
+    expect(await seen(first.agentIds[0]!)).toEqual(expect.arrayContaining(["composio:youtube", "browser:youtube"]));
+    expect(await seen(second.agentIds[0]!)).not.toEqual(expect.arrayContaining(["composio:youtube"]));
+    expect(await seen(second.agentIds[0]!)).not.toEqual(expect.arrayContaining(["browser:youtube"]));
 
     // A run of the first channel lists its login and opens it in the shared profile, with the shared jar.
     const firstCall = await runOn(first.businessFunctionId, "Read the first channel's numbers");
@@ -571,6 +603,9 @@ describe("two installs of one catalog entry", () => {
     const [secondLogin] = await ctx.db.select().from(browserIdentities).where(eq(browserIdentities.id, secondWhere.identityId));
     expect(secondLogin).toMatchObject({ name: "Google (Second channel)", businessFunctionId: second.businessFunctionId, status: "signed_in" });
     expect((await asks()).map((ask) => ask.status)).toEqual(["connected", "connected"]);
+    // Its own sign-in closes its connect task, and its agents see YouTube through its own login.
+    expect(await statusOf(secondAsk!.taskId!)).toBe("done");
+    expect(await seen(second.agentIds[0]!)).toEqual(expect.arrayContaining(["browser:youtube"]));
     await ctx.request("POST", `/api/v1/companies/${companyId}/tasks/${secondWhere.taskId}/browsers/${secondWhere.browserId}/control`, { action: "end" });
 
     // Each run now lists only its own login, and the shared jar never took the second channel's cookie.
@@ -578,6 +613,30 @@ describe("two installs of one catalog entry", () => {
     expect(await profilesOf(firstCall)).toEqual([firstLogin!.id]);
     const sharedJar = JSON.parse((await ctx.services.secrets.readValue(companyId, `BROWSER_CONNECTION_${connection.id.replace(/-/g, "").toUpperCase()}_COOKIES`)) ?? "[]") as Array<{ value: string }>;
     expect(sharedJar.map((c) => c.value)).not.toContain("second-channel");
+
+    // Deleting the second channel forgets its login, its jar and its profile. The first channel's stay.
+    const secondJar = cookieJarKey(connection.id, second.businessFunctionId);
+    expect(JSON.parse((await ctx.services.secrets.readValue(companyId, secondJar)) ?? "[]")).toEqual([expect.objectContaining({ value: "second-channel" })]);
+    await ctx.services.functionRemoval.removeFunction(companyId, second.businessFunctionId, actor);
+    expect((await ctx.db.select({ id: browserIdentities.id }).from(browserIdentities).where(eq(browserIdentities.companyId, companyId))).map((row) => row.id)).toEqual([firstLogin!.id]);
+    expect(await ctx.services.secrets.readValue(companyId, secondJar).catch(() => null)).toBeNull();
+    expect(chromium.state.removedProfiles).toEqual([`function-${second.businessFunctionId}`]);
+  });
+
+  it("stores whether a function signs in apart, so deleting the first install leaves the later one apart", async () => {
+    const actor = { kind: "user" as const, id: ctx.operator.id };
+    const team = await createTeam(ctx, companyId, { name: "By hand", slug: "by-hand" });
+    const byHand = await createBusinessFunction(ctx, companyId, { teamId: team.id, name: "By hand", slug: "by-hand", deliverableTypes: [{ key: "video", label: "Video", isDeliverable: true, fields: [] }] });
+    const first = await ctx.services.solutions.instantiate(companyId, "run-a-youtube-channel", { name: "First channel", variables: {}, harness: { kind: "fake", model: null } }, actor);
+    const second = await ctx.services.solutions.instantiate(companyId, "run-a-youtube-channel", { name: "Second channel", variables: {}, harness: { kind: "fake", model: null } }, actor);
+    const scopeOf = (id: string) => browserScopeOfFunction(ctx.db, companyId, id);
+    expect(await scopeOf(byHand.id)).toBeNull();
+    expect(await scopeOf(first.businessFunctionId)).toBeNull();
+    expect(await scopeOf(second.businessFunctionId)).toBe(second.businessFunctionId);
+    await ctx.services.functionRemoval.removeFunction(companyId, first.businessFunctionId, actor);
+    expect(await scopeOf(second.businessFunctionId)).toBe(second.businessFunctionId);
+    const [row] = await ctx.db.select({ signsInApart: businessFunctions.signsInApart }).from(businessFunctions).where(eq(businessFunctions.id, second.businessFunctionId));
+    expect(row!.signsInApart).toBe(true);
   });
 });
 

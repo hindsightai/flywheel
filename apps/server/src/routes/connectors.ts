@@ -116,7 +116,7 @@ export function connectorRoutes(deps: { db: Executor; connectTasks: Pick<Connect
     const body = c.req.valid("json");
     const result = "provider" in body ? await deps.connectorConnect.connect(companyId, user.id, identity, body.provider, { another: body.another, alias: body.alias }) : await deps.connectorDirect.connect(companyId, identity, body);
     // §4.3: a connect task closes when the server reads its tool as connected.
-    if (result.status === "connected") await deps.connectTasks.connectedWithin(deps.db, companyId, identity, { kind: "user", id: user.id });
+    if (result.status === "connected") await deps.connectTasks.connectedWithin(deps.db, companyId, identity, { kind: "user", id: user.id }, "organization");
     return c.json(result, 200);
   });
   app.openapi(statusRoute, async (c) => {
@@ -126,7 +126,7 @@ export function connectorRoutes(deps: { db: Executor; connectTasks: Pick<Connect
     if (provider === "direct") return c.json(await deps.connectorDirect.status(companyId, identity), 200);
     const result = await deps.connectorConnect.status(companyId, user.id, identity, provider);
     // A tool authorized while the person was away closes its connect task, as a connect does.
-    if (result.status === "connected") await deps.connectTasks.connectedWithin(deps.db, companyId, identity, { kind: "user", id: user.id });
+    if (result.status === "connected") await deps.connectTasks.connectedWithin(deps.db, companyId, identity, { kind: "user", id: user.id }, "organization");
     return c.json(result, 200);
   });
   app.openapi(appsStateRoute, async (c) => {

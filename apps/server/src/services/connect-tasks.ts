@@ -4,6 +4,7 @@ import { accessRequests, businessFunctions, tasks, type Executor } from "@hindsi
 import { findKind, findSolution, kindToolName, type AccessRequest, type Actor, type ConnectTaskConnection, type ConnectTaskPick, type ConnectTaskView, type SolutionConnection } from "@hindsight-os/shared";
 import { ConflictError, NotFoundError, ValidationError } from "../errors";
 import { toAccessRequest } from "../repos/access-requests";
+import { browserScopeOfTask, signInToolsOfScope } from "../repos/browser-scope";
 import { lockCompany } from "../repos/companies";
 import type { AccessRequestService } from "./access-requests";
 import type { RecordAnswer } from "./answers-document";
@@ -29,6 +30,14 @@ export interface ConnectTasksServiceDeps {
 }
 
 const PROVIDER_NAMES = { composio: "Composio", arcade: "Arcade" } as const;
+
+/**
+ * Where a connection came from, for the connect tasks it closes. `scope` is a connection one function scope sees:
+ * a saved login, or what the task's own panel read. It closes the tasks of that scope only. `organization` is a
+ * connection the whole organization holds: a direct connection or an aggregator account. It closes every task,
+ * except a task of a function that signs in apart whose entry signs in to the tool (see `signInToolsOfScope`).
+ */
+export type ConnectedFrom = { scope: string | null } | "organization";
 
 /** The heading of the section in the answers document that says which account the team uses. */
 export const connectionHeading = (tool: string): string => `Which ${tool} account the team uses`;
@@ -104,9 +113,9 @@ export function createConnectTasksService(deps: ConnectTasksServiceDeps) {
 
   /**
    * A tool connected. Every open connect task whose slot kind lists the tool closes, unless its person picked
-   * another tool of the kind.
+   * another tool of the kind, or the connection does not reach the task's function (see `ConnectedFrom`).
    */
-  async function connectedWithin(executor: Executor, companyId: string, identity: string, by: Actor): Promise<void> {
+  async function connectedWithin(executor: Executor, companyId: string, identity: string, by: Actor, from: ConnectedFrom): Promise<void> {
     const open = await executor
       .select()
       .from(tasks)
@@ -116,6 +125,8 @@ export function createConnectTasksService(deps: ConnectTasksServiceDeps) {
       const slot = await slotOfRow(executor, task);
       if (!slot || !kindLists(slot, identity)) continue;
       if (task.setupToolIdentity !== null && task.setupToolIdentity !== identity) continue;
+      const scope = await browserScopeOfTask(executor, companyId, task.id);
+      if (from === "organization" ? (await signInToolsOfScope(executor, companyId, scope)).has(identity) : from.scope !== scope) continue;
       await deps.setup.signInDecidedWithin(executor, companyId, task.id, `Connected ${name}.`, true, by);
     }
   }
@@ -149,17 +160,19 @@ export function createConnectTasksService(deps: ConnectTasksServiceDeps) {
    */
   async function view(companyId: string, taskId: string, userId?: string): Promise<ConnectTaskView> {
     let { task, slot } = await slotOf(deps.db, companyId, taskId);
-    let tools = await deps.waysToConnect.toolsOfKind(companyId, slot.kind, task.setupToolIdentity ?? slot.suggested);
+    // The task's function sees only its own saved logins when it signs in apart.
+    const scope = await browserScopeOfTask(deps.db, companyId, task.id);
+    let tools = await deps.waysToConnect.toolsOfKind(companyId, slot.kind, task.setupToolIdentity ?? slot.suggested, scope);
     if (userId && deps.connectorApps) {
       const toolkits = deps.waysToConnect.toolkitsOfKind(slot.kind, "composio").map((entry) => entry.toolkit);
       await deps.connectorApps.checkToolkits(companyId, "composio", userId, toolkits);
-      tools = await deps.waysToConnect.toolsOfKind(companyId, slot.kind, task.setupToolIdentity ?? slot.suggested);
+      tools = await deps.waysToConnect.toolsOfKind(companyId, slot.kind, task.setupToolIdentity ?? slot.suggested, scope);
       // An open task whose tool is connected closes now. The person picked no tool, or picked this one.
       // The picked tool answers first, then the suggested one, then any other connected tool of the kind.
       const connected = tools.tools.filter((tool) => tool.connected);
       const answer = task.setupToolIdentity !== null ? connected.find((tool) => tool.identity === task.setupToolIdentity) : (connected.find((tool) => tool.identity === slot.suggested) ?? connected[0]);
       if (answer && task.status !== "done" && task.status !== "cancelled") {
-        await connectedWithin(deps.db, companyId, answer.identity, { kind: "user", id: userId });
+        await connectedWithin(deps.db, companyId, answer.identity, { kind: "user", id: userId }, { scope });
         ({ task, slot } = await slotOf(deps.db, companyId, taskId));
       }
     }
@@ -182,12 +195,13 @@ export function createConnectTasksService(deps: ConnectTasksServiceDeps) {
    * An aggregator account must be active in the aggregator now. A browser login must be saved for the tool's
    * sign-in page. The answer names the account by its alias when it has one, because the agents give the alias.
    */
-  async function checkedConnection(companyId: string, userId: string, input: ConnectTaskConnection, tool: string): Promise<ConnectTaskConnection> {
+  async function checkedConnection(companyId: string, userId: string, input: ConnectTaskConnection, tool: string, scope: string | null): Promise<ConnectTaskConnection> {
     if (input.through === "browser") {
-      const ways = await deps.waysToConnect.waysFor(companyId, input.identity);
+      const ways = await deps.waysToConnect.waysFor(companyId, input.identity, scope);
       if (!ways.ways.some((way) => way.kind === "connected" && way.through === "browser")) throw new ConflictError(`No saved login in the browser signs in to ${tool}`, { identity: input.identity });
       return { identity: input.identity, through: "browser", account: null };
     }
+    if ((await signInToolsOfScope(deps.db, companyId, scope)).has(input.identity)) throw new ConflictError(`This team signs in to ${tool} with its own saved login`, { identity: input.identity, provider: input.through });
     if (!deps.connectorConnect) throw new ConflictError("The server cannot ask the aggregator", { provider: input.through });
     const result = await deps.connectorConnect.status(companyId, userId, input.identity, input.through);
     const provider = PROVIDER_NAMES[input.through];
@@ -214,7 +228,7 @@ export function createConnectTasksService(deps: ConnectTasksServiceDeps) {
       const { task, slot } = await slotOf(deps.db, companyId, taskId);
       if (!kindLists(slot, input.identity)) throw new ValidationError("Pick a tool that does this job", { field: "identity" });
       const tool = kindToolName(input.identity) ?? input.identity;
-      const connection = await checkedConnection(companyId, by.id, input, tool);
+      const connection = await checkedConnection(companyId, by.id, input, tool, await browserScopeOfTask(deps.db, companyId, task.id));
       const before = task.setupConnection;
       if (before && before.identity === connection.identity && before.through === connection.through && before.account === connection.account) return view(companyId, taskId);
       await deps.db.transaction(async (tx) => {

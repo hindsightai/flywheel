@@ -4581,6 +4581,12 @@ export const accessRequests = hos.table(
      * Null: the shared saved logins answer it.
      */
     businessFunctionId: uuid("business_function_id"),
+    /**
+     * What the boss reads as the account, when it differs from `account`. An ask of a function that shares its entry
+     * with another function keys `account` by the function's slug, and shows the function's name here. Null: the
+     * boss reads `account`.
+     */
+    shownAs: text("shown_as"),
     decidedByKind: actorKind("decided_by_kind"),
     decidedById: uuid("decided_by_id"),
     decidedAt: tz("decided_at"),
@@ -4706,6 +4712,12 @@ export const businessFunctions = hos.table(
      * stay where they are. Null is `functions/<slug>` in the shared directory.
      */
     workDir: text("work_dir"),
+    /**
+     * True when the function signs in apart: its own saved logins, browser profile and cookie jar. The install writes
+     * it, true when an earlier function of the same catalog entry is in the organization. It is stored, so deleting
+     * the earlier function does not move this one onto the shared logins. Migration 0156 set it for older rows.
+     */
+    signsInApart: boolean("signs_in_apart").notNull().default(false),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
