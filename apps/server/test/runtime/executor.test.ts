@@ -590,6 +590,18 @@ describe("result contract", () => {
     expect(call!.prompt).toContain("One subject, one video each.");
     expect(call!.prompt).not.toMatch(/work item|read_case_context|_case\b/);
   });
+  it("the line of the channel study says what the document is for, right after its title", async () => {
+    const { begun } = await anOpenedTeam("One subject, one video each.");
+    await run();
+    const call = ctx.fakeAdapter.calls.find((c) => c.env.HOS_TASK_ID === begun.id);
+    expect(call, "a run on the Editor's task").toBeDefined();
+    const purpose = findSolution("run-a-youtube-channel")!.documents.find((d) => d.key === "channel-study")!.purpose!;
+    const study = call!.prompt.split("\n").find((line) => line.startsWith('- Document: "Channel study"'));
+    expect(study?.startsWith(`- Document: "Channel study". For: ${purpose} Key "channel-study", documentId `), study).toBe(true);
+    expect(study).toMatch(/, documentId [0-9a-f-]{36}, [\d,]+ characters, changed \d{4}-\d{2}-\d{2}\./);
+    // A document whose entry gives no purpose keeps the line it had.
+    expect(call!.prompt).toMatch(/- Document: "What the boss told the team", key "answers"/);
+  });
   it("the prompt of a function's task lists its stages in order, each with its key and its owner", async () => {
     const { made, begun } = await anOpenedTeam("One subject, one video each.");
     await run();

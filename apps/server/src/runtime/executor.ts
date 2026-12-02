@@ -443,7 +443,7 @@ export function createExecutor(deps: ExecutorDeps) {
       // Each document of the function is 1 line. Only the person's answers print in full. One function had 21
       // documents of 321,251 characters, and each prompt of its agents held all of them.
       const ofFunction = (fn?.pipelineId ? await listDocumentLinesByOwner(db, run.companyId, "pipeline", fn.pipelineId) : []).filter((d) => d.key !== PLAN_DOCUMENT.key);
-      const lineOf = (d: { id: string; key: string; title: string; chars: number; changedAt: Date; note: string | null; sourceTrust: SourceTrust | null }): FunctionDocumentLine => ({ id: d.id, key: d.key, title: d.title, chars: d.chars, changedOn: d.changedAt.toISOString().slice(0, 10), note: deps.trust.noteForAgent(d.note, d.sourceTrust ?? null, run.agentId) });
+      const lineOf = (d: { id: string; key: string; title: string; purpose: string | null; chars: number; changedAt: Date; note: string | null; sourceTrust: SourceTrust | null }): FunctionDocumentLine => ({ id: d.id, key: d.key, title: d.title, purpose: d.purpose, chars: d.chars, changedOn: d.changedAt.toISOString().slice(0, 10), note: deps.trust.noteForAgent(d.note, d.sourceTrust ?? null, run.agentId) });
       const answersDocument = ofFunction.find((d) => d.key === ANSWERS_DOCUMENT.key);
       const answersRevision = answersDocument ? await findRevisionById(db, run.companyId, answersDocument.revisionId) : null;
       if (answersDocument && answersRevision) documents.push({ key: answersDocument.key, title: answersDocument.title, body: deps.trust.bodyForAgent(answersRevision.body, answersDocument.sourceTrust ?? null, run.agentId), source: "answers" });

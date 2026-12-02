@@ -219,6 +219,8 @@ export interface FunctionDocumentLine {
   id: string;
   key: string;
   title: string;
+  /** What belongs in the document, from the entry that made it. Null or absent: it says nothing. */
+  purpose?: string | null | undefined;
   /** The characters of the current version. */
   chars: number;
   /** The day of the current version, as YYYY-MM-DD. */

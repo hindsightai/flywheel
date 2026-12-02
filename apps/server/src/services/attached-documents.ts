@@ -23,6 +23,7 @@ export async function listAttachedDocuments(db: Executor, companyId: string, tas
       ownerKind: documents.ownerKind,
       ownerId: documents.ownerId,
       sourceTrust: documents.sourceTrust,
+      purpose: documents.purpose,
       revisionId: documentRevisions.id,
       chars: sql<number>`char_length(${documentRevisions.body})`.mapWith(Number),
       changedAt: documentRevisions.createdAt,

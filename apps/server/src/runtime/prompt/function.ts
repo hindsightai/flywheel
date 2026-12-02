@@ -36,5 +36,8 @@ export function documentLine(d: FunctionDocumentLine): string {
   const note = d.note ? oneLine(d.note) : "";
   const lastChange = note ? ` Last change: ${JSON.stringify(note.length > DOCUMENT_NOTE_MAX_CHARS ? `${note.slice(0, DOCUMENT_NOTE_MAX_CHARS - 1)}…` : note)}` : "";
   const attached = d.attached ? ` Attached by ${d.attached.by === null ? "the routine of this task" : JSON.stringify(d.attached.by)}.${d.attached.hidden ? " Not printed: its text is hidden until the boss publishes it." : ""}` : "";
-  return `- Document: ${JSON.stringify(d.title)}, key ${JSON.stringify(d.key)}, documentId ${d.id}, ${d.chars.toLocaleString("en-US")} ${d.chars === 1 ? "character" : "characters"}, changed ${d.changedOn}.${attached}${lastChange}`;
+  // What belongs in the document goes right after its title, so an agent reads it before it writes there.
+  const purpose = d.purpose ? oneLine(d.purpose) : "";
+  const named = purpose ? `${JSON.stringify(d.title)}. For: ${purpose}${/[.!?]$/.test(purpose) ? "" : "."} Key` : `${JSON.stringify(d.title)}, key`;
+  return `- Document: ${named} ${JSON.stringify(d.key)}, documentId ${d.id}, ${d.chars.toLocaleString("en-US")} ${d.chars === 1 ? "character" : "characters"}, changed ${d.changedOn}.${attached}${lastChange}`;
 }
