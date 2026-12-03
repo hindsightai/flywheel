@@ -1,6 +1,7 @@
 import { createRoute, OpenAPIHono, z } from "@hono/zod-openapi";
 import { Asset, Folder, FolderCreate, FolderKind, FolderList, FolderPatch, Label, LabelCreate, LabelList, MoveFolderItems, SetTaskLabels, TaskAttachment, TaskAttachmentList } from "@hindsight-os/shared";
 import type { CurrentActorResolver } from "../auth/current-actor";
+import type { Context } from "hono";
 import type { AppEnv } from "../env";
 import { ValidationError } from "../errors";
 import type { AttachmentService } from "../services/attachments";
@@ -116,34 +117,7 @@ export function attachmentRoutes(deps: AttachmentRouteDeps) {
     return c.json(asset, 201);
   });
 
-  /**
-   * The bytes.
-   *
-   * `Content-Disposition: attachment` on everything, and a `Content-Security-Policy` of `sandbox` beside
-   * it: between them a file served from the product's own origin cannot execute as a page, whatever the
-   * content type says. A browser applies neither to a `<video src>`, so a video still plays. The filename in
-   * the header is quoted and stripped of anything that could end the quoting. A header is parsed, and a name
-   * is a thing somebody chose.
-   *
-   * `Accept-Ranges` and the 206 are what let a player seek. Without them a `<video>` element has to pull the
-   * whole file before it shows a frame, and the scrub bar does nothing.
-   */
-  app.openapi(r.content, async (c) => {
-    const { stream, contentType, filename, totalBytes, range } = await attachments.openContent(c.req.valid("param").assetId, c.req.header("range") ?? null);
-    const safe = (filename ?? "file").replace(/[^\w.\- ]+/g, "_").slice(0, 120);
-    c.header("content-type", contentType);
-    c.header("content-disposition", `attachment; filename="${safe}"`);
-    c.header("content-security-policy", "sandbox; default-src 'none'");
-    c.header("x-content-type-options", "nosniff");
-    c.header("accept-ranges", "bytes");
-    if (!range) {
-      c.header("content-length", String(totalBytes));
-      return c.body(stream, 200);
-    }
-    c.header("content-range", `bytes ${range.start}-${range.end}/${totalBytes}`);
-    c.header("content-length", String(range.end - range.start + 1));
-    return c.body(stream, 206);
-  });
+  app.openapi(r.content, (c) => serveAssetContent(c, attachments, c.req.valid("param").assetId));
 
   app.openapi(r.listAttachments, async (c) => {
     const { companyId, id } = c.req.valid("param");
@@ -179,4 +153,34 @@ export function attachmentRoutes(deps: AttachmentRouteDeps) {
   });
 
   return app;
+}
+
+/**
+ * The bytes.
+ *
+ * `Content-Disposition: attachment` on everything, and a `Content-Security-Policy` of `sandbox` beside
+ * it: between them a file served from the product's own origin cannot execute as a page, whatever the
+ * content type says. A browser applies neither to a `<video src>`, so a video still plays. The filename in
+ * the header is quoted and stripped of anything that could end the quoting. A header is parsed, and a name
+ * is a thing somebody chose.
+ *
+ * `Accept-Ranges` and the 206 are what let a player seek. Without them a `<video>` element has to pull the
+ * whole file before it shows a frame, and the scrub bar does nothing.
+ */
+export async function serveAssetContent(c: Context<AppEnv>, attachments: AttachmentService, assetId: string, requestScoped = false) {
+  if (requestScoped) c.header("cache-control", "private, no-store");
+  const { stream, contentType, filename, totalBytes, range } = await attachments.openContent(assetId, c.req.header("range") ?? null, { requestScoped });
+  const safe = (filename ?? "file").replace(/[^\w.\- ]+/g, "_").slice(0, 120);
+  c.header("content-type", contentType);
+  c.header("content-disposition", `attachment; filename="${safe}"`);
+  c.header("content-security-policy", "sandbox; default-src 'none'");
+  c.header("x-content-type-options", "nosniff");
+  c.header("accept-ranges", "bytes");
+  if (!range) {
+    c.header("content-length", String(totalBytes));
+    return c.body(stream, 200);
+  }
+  c.header("content-range", `bytes ${range.start}-${range.end}/${totalBytes}`);
+  c.header("content-length", String(range.end - range.start + 1));
+  return c.body(stream, 206);
 }

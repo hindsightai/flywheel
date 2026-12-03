@@ -1,7 +1,7 @@
 import type { MemberRole, MailReceipt } from "@hindsight-os/shared";
-import type { createMailboxService } from "../services/mailbox";
+import type { createMailboxConversations, createMailboxService } from "../services/mailbox";
 import { createRoute, OpenAPIHono, z } from "@hono/zod-openapi";
-import { Inbox, InboxView, Mailbox, MailReceipts } from "@hindsight-os/shared";
+import { ConversationList, Inbox, InboxView, Mailbox, MailReceipts } from "@hindsight-os/shared";
 import { requireUser, type PrincipalResolver } from "../auth/current-actor";
 import type { AppEnv } from "../env";
 import type { AttentionService } from "../services/attention";
@@ -14,6 +14,7 @@ import { actingMember, type CapabilityDeps } from "../auth/capabilities";
 export interface InboxRouteDeps {
   history: (companyId: string, userId: string, role: MemberRole) => Promise<MailReceipt[]>;
   mailbox: ReturnType<typeof createMailboxService>;
+  conversations: ReturnType<typeof createMailboxConversations>;
   capabilities: CapabilityDeps;
   inbox: InboxService;
   /** Archiving lives on the attention service because it is a property of the person, not of the task. */
@@ -116,6 +117,20 @@ export function inboxRoutes(deps: InboxRouteDeps) {
       const { companyId } = c.req.valid("param");
       const { user, role } = await actingMember(deps.capabilities, c, companyId);
       return c.json({ items: await deps.history(companyId, user.id, role) }, 200);
+    },
+  );
+  app.openapi(
+    createRoute({
+      method: "get",
+      path: "/api/v1/companies/{companyId}/mailbox/conversations",
+      tags: ["Inbox"],
+      request: { params: CompanyIdParam },
+      responses: { 200: { description: "Conversations", content: { "application/json": { schema: ConversationList } } } },
+    }),
+    async (c) => {
+      const { companyId } = c.req.valid("param");
+      const { user, role } = await actingMember(deps.capabilities, c, companyId);
+      return c.json(await deps.conversations.list({ companyId, userId: user.id, role }), 200);
     },
   );
   app.openapi(listRoute, async (c) =>

@@ -346,9 +346,9 @@ export function createAttachmentService(deps: AttachmentServiceDeps) {
      * and a range is only meaningful against it. One read of the store serves both a whole file and one part of
      * it, so a video that seeks costs the same as a video that plays from the start.
      */
-    async openContent(assetId: string, rangeHeader?: string | null): Promise<AssetContent> {
+    async openContent(assetId: string, rangeHeader?: string | null, options?: { requestScoped: boolean }): Promise<AssetContent> {
       const [row] = await db.select().from(assets).where(eq(assets.id, assetId)).limit(1);
-      if (!row) throw new NotFoundError("File not found", { assetId });
+      if (!row || (row.requestThreadOnly && options?.requestScoped !== true)) throw new NotFoundError("File not found", { assetId });
       const totalBytes = await sizeOf(row);
       const range = parseByteRange(rangeHeader, totalBytes);
       return { stream: openObject(row, range), contentType: row.contentType, filename: row.originalFilename, totalBytes, range };
@@ -363,18 +363,20 @@ export function createAttachmentService(deps: AttachmentServiceDeps) {
     },
 
     async attach(companyId: string, taskId: string, assetId: string, commentId: string | null): Promise<TaskAttachment> {
-      const [task] = await db.select({ id: tasks.id }).from(tasks).where(and(eq(tasks.companyId, companyId), eq(tasks.id, taskId))).limit(1);
-      if (!task) throw new NotFoundError("Task not found", { taskId });
-      const [asset] = await db.select().from(assets).where(and(eq(assets.companyId, companyId), eq(assets.id, assetId))).limit(1);
-      if (!asset) throw new NotFoundError("File not found", { assetId });
-      const id = newId();
-      try {
-        await db.insert(taskAttachments).values({ id, companyId, taskId, assetId, commentId });
-      } catch (err) {
-        if (isUniqueViolation(err)) throw new ConflictError("That file is already attached somewhere");
-        throw err;
-      }
-      return { id, taskId, commentId, asset: toAsset(asset) };
+      return db.transaction(async (tx) => {
+        const [task] = await tx.select({ id: tasks.id }).from(tasks).where(and(eq(tasks.companyId, companyId), eq(tasks.id, taskId))).limit(1);
+        if (!task) throw new NotFoundError("Task not found", { taskId });
+        const [asset] = await tx.select().from(assets).where(and(eq(assets.companyId, companyId), eq(assets.id, assetId))).limit(1).for("update");
+        if (!asset || asset.requestThreadOnly) throw new NotFoundError("File not found", { assetId });
+        const id = newId();
+        try {
+          await tx.insert(taskAttachments).values({ id, companyId, taskId, assetId, commentId });
+        } catch (err) {
+          if (isUniqueViolation(err)) throw new ConflictError("That file is already attached somewhere");
+          throw err;
+        }
+        return { id, taskId, commentId, asset: toAsset(asset) };
+      });
     },
 
     async listAttachments(companyId: string, taskId: string): Promise<TaskAttachment[]> {

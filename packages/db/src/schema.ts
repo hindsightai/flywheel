@@ -6,6 +6,7 @@ import {
   check,
   date,
   doublePrecision,
+  foreignKey,
   index,
   integer,
   jsonb,
@@ -19,7 +20,7 @@ import {
   uuid,
   type AnyPgColumn,
 } from "drizzle-orm/pg-core";
-import type { AgentHarness, AgentPermissions, BlockedReasonParams, ChatCapabilities, CompanySettingsInput, DeliverableField, HeartbeatPolicy, RunEffects, RunMarks, RunUsage, RuleSetting, RuleTool, SolutionConnection, ConnectTaskConnection, SourceTrust } from "@hindsight-os/shared";
+import type { AgentHarness, AgentPermissions, BlockedReasonParams, ChatCapabilities, CompanySettingsInput, DeliverableField, HeartbeatPolicy, RunEffects, RunMarks, RunUsage, RuleSetting, RuleTool, SolutionConnection, ConnectTaskConnection, SourceTrust, Capability, RequestAttemptStatus, RequestMessageSender, RequestThreadAction } from "@hindsight-os/shared";
 
 export const hos = pgSchema("hindsight_os");
 
@@ -2944,6 +2945,8 @@ export const assets = hos.table(
     sha256: text("sha256").notNull(),
     /** What the uploader called it. Rendered as a label, never used to build a path. */
     originalFilename: text("original_filename"),
+    /** Standalone assets added to request mail use its recipient-scoped content URL. */
+    requestThreadOnly: boolean("request_thread_only").notNull().default(false),
     createdByKind: actorKind("created_by_kind"),
     createdById: uuid("created_by_id"),
     createdAt: createdAt(),
@@ -5627,4 +5630,98 @@ export const inboxSubjects = hos.table(
     origin: uuid("origin").notNull(),
   },
   (t) => [unique("inbox_subject_origin_uq").on(t.companyId, t.userId, t.origin)],
+);
+
+export const requestThreads = hos.table(
+  "request_threads",
+  {
+    id: uuid("id").primaryKey(),
+    companyId: companyId(),
+    teamId: uuid("team_id").references(() => teams.id, { onDelete: "set null" }),
+    ownerAgentId: uuid("owner_agent_id").references(() => agents.id, { onDelete: "set null" }),
+    recipientUserId: uuid("recipient_user_id").references(() => users.id, { onDelete: "cascade" }),
+    subject: text("subject").notNull(),
+    sourceTaskId: uuid("source_task_id").references(() => tasks.id, { onDelete: "set null" }),
+    readCapability: text("read_capability").$type<Capability>().notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [unique("request_threads_company_id_uq").on(t.companyId, t.id)],
+);
+
+export const requestThreadMessages = hos.table(
+  "request_thread_messages",
+  {
+    id: uuid("id").primaryKey(),
+    companyId: companyId(),
+    threadId: uuid("thread_id").notNull(),
+    sequence: bigint("sequence", { mode: "number" }).generatedAlwaysAsIdentity(),
+    sender: jsonb("sender").$type<RequestMessageSender>().notNull(),
+    body: text("body").notNull(),
+    deliveryKey: uuid("delivery_key").notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    foreignKey({ columns: [t.companyId, t.threadId], foreignColumns: [requestThreads.companyId, requestThreads.id], name: "request_message_thread_fk" }).onDelete("cascade"),
+    unique("request_message_company_delivery_uq").on(t.companyId, t.deliveryKey),
+    unique("request_message_thread_sequence_uq").on(t.threadId, t.sequence),
+    unique("request_message_thread_id_uq").on(t.threadId, t.id),
+  ],
+);
+
+export const requestThreadAttempts = hos.table(
+  "request_thread_attempts",
+  {
+    id: uuid("id").primaryKey(),
+    threadId: uuid("thread_id").notNull(),
+    messageId: uuid("message_id").notNull().unique(),
+    status: text("status").$type<RequestAttemptStatus>().notNull().default("open"),
+    actions: jsonb("actions").$type<RequestThreadAction[]>().notNull(),
+    outcome: text("outcome"),
+    closedAt: tz("closed_at"),
+  },
+  (t) => [
+    foreignKey({ columns: [t.threadId, t.messageId], foreignColumns: [requestThreadMessages.threadId, requestThreadMessages.id], name: "request_attempt_message_fk" }).onDelete("cascade"),
+    uniqueIndex("request_attempt_open_uq").on(t.threadId).where(sql`${t.status} = 'open'`),
+    check("request_attempt_status", sql`${t.status} in ('open', 'answered', 'accepted', 'refused', 'superseded', 'cancelled')`),
+  ],
+);
+
+export const requestThreadReaders = hos.table(
+  "request_thread_readers",
+  {
+    threadId: uuid("thread_id").notNull(),
+    userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+    sequence: bigint("sequence", { mode: "number" }).notNull(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.threadId, t.userId] }),
+    foreignKey({ columns: [t.threadId, t.sequence], foreignColumns: [requestThreadMessages.threadId, requestThreadMessages.sequence], name: "request_reader_message_fk" }).onDelete("cascade"),
+  ],
+);
+
+export const requestThreadSources = hos.table(
+  "request_thread_sources",
+  {
+    companyId: companyId(),
+    threadId: uuid("thread_id").notNull(),
+    sourceKind: text("source_kind").notNull(),
+    sourceId: text("source_id").notNull(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.companyId, t.sourceKind, t.sourceId] }),
+    foreignKey({ columns: [t.companyId, t.threadId], foreignColumns: [requestThreads.companyId, requestThreads.id], name: "request_source_thread_fk" }).onDelete("cascade"),
+    index("request_source_thread_idx").on(t.threadId),
+  ],
+);
+
+export const requestThreadAttachments = hos.table(
+  "request_thread_attachments",
+  {
+    id: uuid("id").primaryKey(),
+    messageId: uuid("message_id").notNull().references(() => requestThreadMessages.id, { onDelete: "cascade" }),
+    assetId: uuid("asset_id").notNull().references(() => assets.id, { onDelete: "cascade" }),
+  },
+  (t) => [
+    unique("request_attachment_message_asset_uq").on(t.messageId, t.assetId),
+  ],
 );

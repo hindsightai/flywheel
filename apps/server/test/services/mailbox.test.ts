@@ -1,4 +1,9 @@
-import { expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { agents, newId, requestThreadAttempts, requestThreadMessages, requestThreads, users } from "@hindsight-os/db";
+import { eq } from "drizzle-orm";
+import { asAgent, createCompany, createTask, createTeam, hireAgent } from "../support/fixtures";
+import { createTestContext, type TestContext } from "../support/harness";
+import { appendRequestMessage, createRequestThread, createRequestThreadReads } from "../../src/repos/request-threads";
 import { projectMailbox } from "../../src/services/mailbox";
 import type { Inbox, WaitingQueue } from "@hindsight-os/shared";
 
@@ -10,4 +15,162 @@ it("counts distinct decisions, merges a setup sign-in, and separates warnings", 
   expect(result.needsActionCount).toBe(2);
   expect(result.rows.find(row => row.key === "question:one")?.access?.id).toBe("login");
   expect(result.rows.find(row => row.key === "budget_incident:budget")?.view).toBe("updates");
+});
+
+describe("request conversations", () => {
+  let ctx: TestContext;
+  beforeAll(async () => { ctx = await createTestContext({}, { runtime: "manual" }); });
+  afterAll(() => ctx?.close());
+  beforeEach(() => ctx.reset());
+
+  it("deduplicates source retries, advances read cursors, and scopes detail and attachments", async () => {
+    const company = await createCompany(ctx);
+    const other = await createCompany(ctx, { name: "Other", slug: "other" });
+    const agent = await hireAgent(ctx, company.id, { role: "engineer", name: "Editor" });
+    const task = await createTask(ctx, company.id, { title: "Review the cut", assignee: { kind: "agent", id: agent.id } });
+    const askPath = `/api/v1/agents/me/tasks/${task.id}/interactions`;
+    const ask = async (title: string): Promise<string> => {
+      const response = await ctx.request("POST", askPath, {
+        kind: "confirmation", title, payload: { prompt: title },
+      }, asAgent(agent.apiKey.token));
+      expect(response.status).toBe(201);
+      return (await response.json()).id;
+    };
+    const firstSourceId = await ask("Review the cut");
+    const secondSourceId = await ask("Review the music");
+    const sender = { kind: "agent", id: agent.id, role: "Editor", team: null } as const;
+    const message = { sender, body: "Please review the cut.", deliveryKey: newId() };
+    const input = {
+      companyId: company.id, ownerAgentId: agent.id, recipientUserId: null, teamId: null,
+      sourceTaskId: task.id, subject: "Review the cut", readCapability: "decisions:answer",
+      source: { kind: "question", id: firstSourceId }, message,
+      attempt: { actions: [{ key: "accept", label: "Approve the cut", capability: "approvals:decide" }] },
+    } satisfies Parameters<typeof createRequestThread>[1];
+    const [first, retry] = await Promise.all([createRequestThread(ctx.db, input), createRequestThread(ctx.db, input)]);
+    const second = await createRequestThread(ctx.db, {
+      ...input, subject: "Review the music", source: { kind: "question", id: secondSourceId },
+      message: { ...message, deliveryKey: newId() },
+    });
+    expect(retry.id).toBe(first.id);
+    expect(second.id).not.toBe(first.id);
+
+    const base = `/api/v1/companies/${company.id}/mailbox/conversations`;
+    const detailPath = `${base}/${first.id}`;
+    const list = await (await ctx.request("GET", base)).json();
+    expect(list.items).toHaveLength(2);
+    expect(list.items).toEqual(expect.arrayContaining([
+      expect.objectContaining({ id: first.id, kind: "request", unread: true }),
+      expect.objectContaining({ id: second.id, kind: "request", unread: true }),
+    ]));
+    const { messages, currentAttemptId } = await (await ctx.request("GET", detailPath)).json();
+    expect(currentAttemptId).toBeTruthy();
+    expect(messages).toHaveLength(1);
+    const read = { messageId: messages[0].id };
+    expect((await ctx.request("PUT", `${detailPath}/read`, read)).status).toBe(204);
+
+    const readers = createRequestThreadReads(ctx.db);
+    expect(await readers.detail({ companyId: company.id, userId: ctx.operator.id, role: "owner" }, first.id)).toMatchObject({ unread: false });
+    expect(await readers.detail({ companyId: company.id, userId: newId(), role: "owner" }, first.id)).toMatchObject({ unread: true });
+    const form = new FormData();
+    form.set("file", new File(["Cut"], "cut.txt", { type: "text/plain" }));
+    const uploaded = await ctx.app.request(`/api/v1/companies/${company.id}/assets`, { method: "POST", body: form });
+    expect(uploaded.status).toBe(201);
+    const assetId = (await uploaded.json()).id;
+    form.set("file", new File(["Notes"], "notes.txt", { type: "text/plain" }));
+    const reused = await ctx.app.request(`/api/v1/companies/${company.id}/assets`, { method: "POST", body: form });
+    expect(reused.status).toBe(201);
+    const reusedId = (await reused.json()).id;
+    const attached = await ctx.request("POST", `/api/v1/companies/${company.id}/tasks/${task.id}/attachments`, { assetId: reusedId });
+    expect(attached.status).toBe(201);
+    const followUpInput = { ...message, body: "The cut includes a new opening.", deliveryKey: newId(), attachments: [assetId, reusedId] };
+    const followUp = await ctx.db.transaction((tx) => appendRequestMessage(tx, company.id, first.id, followUpInput));
+    const repeated = await ctx.db.transaction((tx) => appendRequestMessage(tx, company.id, first.id, followUpInput));
+    expect(repeated.id).toBe(followUp.id);
+    await expect(ctx.db.transaction((tx) => appendRequestMessage(tx, company.id, second.id, followUpInput))).rejects.toMatchObject({ status: 409 });
+    await ctx.db.update(requestThreadMessages).set({ createdAt: followUp.createdAt }).where(eq(requestThreadMessages.id, messages[0].id));
+    expect(await readers.detail({ companyId: company.id, userId: ctx.operator.id, role: "owner" }, first.id)).toMatchObject({ unread: true });
+    expect((await ctx.request("PUT", `${detailPath}/read`, { messageId: followUp.id })).status).toBe(204);
+    expect((await ctx.request("PUT", `${detailPath}/read`, read)).status).toBe(204);
+    expect(await readers.detail({ companyId: company.id, userId: ctx.operator.id, role: "owner" }, first.id)).toMatchObject({ unread: false });
+
+    const updated = await (await ctx.request("GET", detailPath)).json();
+    expect(updated.messages.map((message: { id: string }) => message.id)).toEqual([messages[0].id, followUp.id]);
+    await expect(ctx.db.insert(requestThreadAttempts).values({
+      id: newId(), threadId: first.id, messageId: followUp.id, actions: input.attempt.actions,
+    })).rejects.toMatchObject({ cause: { code: "23505", constraint_name: "request_attempt_open_uq" } });
+    const attachment = updated.messages[1].attachments.find(({ filename }: { filename: string }) => filename === "cut.txt");
+    const attachmentId = attachment.id;
+    expect((await ctx.request("GET", `${detailPath}/attachments/${attachmentId}`)).status).toBe(200);
+    const wrongPath = `/api/v1/companies/${other.id}/mailbox/conversations/${first.id}`;
+    expect((await ctx.request("GET", wrongPath)).status).toBe(404);
+    expect((await ctx.request("GET", `${wrongPath}/attachments/${attachmentId}`)).status).toBe(404);
+    expect((await ctx.request("GET", `${base}/${second.id}/attachments/${attachmentId}`)).status).toBe(404);
+    expect((await ctx.request("PUT", `${base}/${second.id}/read`, read)).status).toBe(404);
+
+    const contentPath = `/api/v1/assets/${assetId}/content`;
+    const scopedContent = attachment.contentUrl;
+    const content = await ctx.request("GET", scopedContent);
+    expect(content.headers.get("cache-control")).toBe("private, no-store");
+    expect(await content.text()).toBe("Cut");
+    expect((await ctx.request("GET", `${wrongPath}/attachments/${attachmentId}/content`)).status).toBe(404);
+    expect((await ctx.request("GET", contentPath)).status).toBe(404);
+    await expect(ctx.services.attachments.content(assetId)).rejects.toMatchObject({ status: 404 });
+    expect((await ctx.request("POST", `/api/v1/companies/${company.id}/tasks/${task.id}/attachments`, { assetId })).status).toBe(404);
+    expect((await ctx.request("PUT", `${detailPath}/read`)).status).toBe(400);
+
+    const tenancy = vi.spyOn(ctx.slots.TENANCY, "role").mockResolvedValue("viewer");
+    try {
+      expect((await ctx.request("GET", detailPath)).status).toBe(404);
+      expect((await ctx.request("GET", scopedContent)).status).toBe(404);
+      expect((await ctx.request("PUT", `${detailPath}/read`, read)).status).toBe(404);
+    } finally {
+      tenancy.mockRestore();
+    }
+    await ctx.db.delete(requestThreads).where(eq(requestThreads.id, first.id));
+    expect((await ctx.request("GET", contentPath)).status).toBe(404);
+    expect(await (await ctx.request("GET", `/api/v1/assets/${reusedId}/content`)).text()).toBe("Notes");
+  });
+
+  it("uses the source task team and keeps a private source with its original recipient", async () => {
+    const company = await createCompany(ctx);
+    const team = await createTeam(ctx, company.id);
+    const agent = await hireAgent(ctx, company.id, { role: "engineer", name: "Editor" });
+    const guestAgent = await hireAgent(ctx, company.id, { role: "engineer", name: "Writer" });
+    const otherTeam = await createTeam(ctx, company.id, { name: "News", slug: "news" });
+    await ctx.db.update(agents).set({ teamId: team.id }).where(eq(agents.id, agent.id));
+    await ctx.db.update(agents).set({ teamId: otherTeam.id }).where(eq(agents.id, guestAgent.id));
+
+    const response = await ctx.request("POST", `/api/v1/companies/${company.id}/mailbox/threads`, {
+      agentId: agent.id, subject: "Private cut", body: "I have a question", deliveryKey: newId(),
+    });
+    expect(response.status).toBe(200);
+    const privateThread = await response.json();
+    const input = {
+      companyId: company.id, ownerAgentId: agent.id, sourceTaskId: privateThread.id,
+      subject: "Private review", readCapability: "company:read", source: { kind: "question", id: newId() },
+      message: { sender: { kind: "agent", id: agent.id, role: "Editor", team: "Media Network" }, body: "Review the draft", deliveryKey: newId() },
+      attempt: { actions: [{ key: "allow", label: "Allow", capability: "tools:configure" }] },
+    } satisfies Parameters<typeof createRequestThread>[1];
+
+    await expect(createRequestThread(ctx.db, input)).rejects.toMatchObject({ status: 404 });
+    const recipientUserId = ctx.operator.id;
+    await expect(createRequestThread(ctx.db, { ...input, recipientUserId, ownerAgentId: guestAgent.id })).rejects.toMatchObject({ status: 404 });
+    const request = await createRequestThread(ctx.db, { ...input, recipientUserId });
+    const otherUserId = newId();
+    await ctx.db.insert(users).values({ id: otherUserId, slug: "guest", displayName: "Guest", avatarSeed: "guest" });
+    const reader = { companyId: company.id, userId: otherUserId, role: "owner" as const };
+    expect(await ctx.services.mailboxConversations.list(reader)).toEqual({ items: [] });
+    expect(await ctx.services.mailboxConversations.detail(reader, privateThread.id)).toBeNull();
+    expect(await ctx.services.mailboxConversations.detail(reader, request.id)).toBeNull();
+
+    const owner = { ...reader, userId: recipientUserId };
+    const list = await ctx.services.mailboxConversations.list(owner);
+    expect(list.items).toEqual(expect.arrayContaining([
+      expect.objectContaining({ kind: "private", id: privateThread.id }),
+      expect.objectContaining({ kind: "request", id: request.id, teamSlug: team.slug, needsAction: true }),
+    ]));
+    expect(await ctx.services.mailboxConversations.detail({ ...owner, role: "operator" }, request.id)).toMatchObject({
+      actions: [], needsAction: false, sourceTaskId: privateThread.id,
+    });
+  });
 });

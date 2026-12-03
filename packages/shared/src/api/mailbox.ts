@@ -1,3 +1,4 @@
+import { Capability } from "../domain/capabilities";
 import { TaskComment } from "./tasks";
 import { z } from "zod";
 import { AccessRequest } from "./access-requests";
@@ -72,3 +73,67 @@ export const MailReceipt = z.object({
 });
 export type MailReceipt = z.infer<typeof MailReceipt>;
 export const MailReceipts = z.object({ items: z.array(MailReceipt) });
+
+export const RequestMessageSender = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("agent"), id: z.uuid(), role: z.string(), team: z.string().nullable() }),
+  z.object({ kind: z.literal("user"), id: z.uuid(), role: z.string(), team: z.null() }),
+  z.object({ kind: z.literal("system"), id: z.null(), role: z.string(), team: z.string().nullable() }),
+]);
+export type RequestMessageSender = z.infer<typeof RequestMessageSender>;
+
+export const RequestThreadAction = z.object({ key: z.string(), label: z.string(), capability: Capability });
+export type RequestThreadAction = z.infer<typeof RequestThreadAction>;
+export const RequestAttemptStatus = z.enum(["open", "answered", "accepted", "refused", "superseded", "cancelled"]);
+export type RequestAttemptStatus = z.infer<typeof RequestAttemptStatus>;
+
+export const RequestThreadAttachment = z.object({
+  id: z.uuid(),
+  contentUrl: z.string(),
+  filename: z.string().nullable(),
+  contentType: z.string(),
+});
+export type RequestThreadAttachment = z.infer<typeof RequestThreadAttachment>;
+
+export const RequestThreadMessage = z.object({
+  id: z.uuid(),
+  sender: RequestMessageSender,
+  body: z.string(),
+  createdAt: z.iso.datetime(),
+  attachments: z.array(RequestThreadAttachment),
+  attempt: z.object({ id: z.uuid(), status: RequestAttemptStatus, outcome: z.string().nullable() }).nullable(),
+});
+export type RequestThreadMessage = z.infer<typeof RequestThreadMessage>;
+
+export const RequestThreadSummary = z.object({
+  kind: z.literal("request"),
+  id: z.uuid(),
+  subject: z.string(),
+  ownerAgentId: z.uuid().nullable(),
+  sender: RequestMessageSender,
+  teamSlug: z.string().nullable(),
+  sourceTaskId: z.uuid().nullable(),
+  updatedAt: z.iso.datetime(),
+  preview: z.string(),
+  unread: z.boolean(),
+  needsAction: z.boolean(),
+});
+export type RequestThreadSummary = z.infer<typeof RequestThreadSummary>;
+
+export const PrivateConversationSummary = MailThread.extend({ kind: z.literal("private") });
+export const ConversationList = z.object({
+  items: z.array(z.discriminatedUnion("kind", [PrivateConversationSummary, RequestThreadSummary])),
+});
+export type ConversationList = z.infer<typeof ConversationList>;
+
+export const RequestThreadDetail = RequestThreadSummary.extend({
+  messages: z.array(RequestThreadMessage),
+  currentAttemptId: z.uuid().nullable(),
+  actions: z.array(RequestThreadAction),
+});
+export type RequestThreadDetail = z.infer<typeof RequestThreadDetail>;
+export const ConversationDetail = z.discriminatedUnion("kind", [
+  PrivateConversationSummary.extend({ messages: z.array(TaskComment) }),
+  RequestThreadDetail,
+]);
+
+export const RequestThreadRead = z.object({ messageId: z.uuid() });

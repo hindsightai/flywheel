@@ -137,27 +137,29 @@ export function createArtifactService(deps: ArtifactServiceDeps) {
     async create(companyId: string, input: ArtifactCreate & { workProductId?: string | null }, by: { runId: string | null; agentId: string | null }): Promise<Artifact> {
       await requireCompany(companyId);
       validateSource(input);
-      if (input.assetId) {
-        const [asset] = await db.select({ id: assets.id }).from(assets).where(and(eq(assets.companyId, companyId), eq(assets.id, input.assetId))).limit(1);
-        if (!asset) throw new NotFoundError("File not found", { assetId: input.assetId });
-      }
-      if (input.documentId) {
-        const [document] = await db.select({ id: documents.id }).from(documents).where(and(eq(documents.companyId, companyId), eq(documents.id, input.documentId))).limit(1);
-        if (!document) throw new NotFoundError("Document not found", { documentId: input.documentId });
-      }
       const id = newId();
-      await db.insert(artifacts).values({
-        id,
-        companyId,
-        kind: input.kind,
-        title: input.title.trim(),
-        assetId: input.assetId,
-        documentId: input.documentId,
-        body: input.body,
-        taskId: input.taskId,
-        workProductId: input.workProductId ?? null,
-        producedByRunId: by.runId,
-        producedByAgentId: by.agentId,
+      await db.transaction(async (tx) => {
+        if (input.assetId) {
+          const [asset] = await tx.select({ requestThreadOnly: assets.requestThreadOnly }).from(assets).where(and(eq(assets.companyId, companyId), eq(assets.id, input.assetId))).limit(1).for("update");
+          if (!asset || asset.requestThreadOnly) throw new NotFoundError("File not found", { assetId: input.assetId });
+        }
+        if (input.documentId) {
+          const [document] = await tx.select({ id: documents.id }).from(documents).where(and(eq(documents.companyId, companyId), eq(documents.id, input.documentId))).limit(1);
+          if (!document) throw new NotFoundError("Document not found", { documentId: input.documentId });
+        }
+        await tx.insert(artifacts).values({
+          id,
+          companyId,
+          kind: input.kind,
+          title: input.title.trim(),
+          assetId: input.assetId,
+          documentId: input.documentId,
+          body: input.body,
+          taskId: input.taskId,
+          workProductId: input.workProductId ?? null,
+          producedByRunId: by.runId,
+          producedByAgentId: by.agentId,
+        });
       });
       const one = await this.get(companyId, id);
       return one;

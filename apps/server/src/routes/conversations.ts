@@ -1,7 +1,12 @@
+import type { AttachmentService } from "../services/attachments";
+import { serveAssetContent } from "./attachments";
+import { actingMember, type CapabilityDeps } from "../auth/capabilities";
+import type { createRequestThreadReads } from "../repos/request-threads";
+import type { createMailboxConversations } from "../services/mailbox";
 import type { createMailThreads } from "../services/mail-threads";
 import type { createMailFeedback } from "../services/mail-feedback";
 import { createRoute, OpenAPIHono, z } from "@hono/zod-openapi";
-import { ChatList, Task, TaskComment, MailThreadList, FeedbackList, MailCompose, MailReply } from "@hindsight-os/shared";
+import { ConversationDetail, RequestThreadAttachment, RequestThreadRead, ChatList, Task, TaskComment, MailThreadList, FeedbackList, MailCompose, MailReply } from "@hindsight-os/shared";
 import { requireUser, type PrincipalResolver } from "../auth/current-actor";
 import type { AppEnv } from "../env";
 import { NotFoundError } from "../errors";
@@ -10,6 +15,10 @@ import { CompanyIdParam } from "./params";
 import { errorResponse } from "./responses";
 
 export interface ConversationRouteDeps {
+  mailboxConversations: ReturnType<typeof createMailboxConversations>;
+  requests: ReturnType<typeof createRequestThreadReads>;
+  capabilities: CapabilityDeps;
+  attachments: AttachmentService;
   feedback: ReturnType<typeof createMailFeedback>;
   conversations: ConversationService;
   mail: ReturnType<typeof createMailThreads>;
@@ -108,6 +117,62 @@ export function conversationRoutes(deps: ConversationRouteDeps) {
       const user = await requireUser(deps.principal, c);
       const { id, companyId } = c.req.valid("param");
       return c.json(await deps.mail.reply(companyId, user.id, id, c.req.valid("json")), 200);
+    },
+  );
+  const conversationPath = "/api/v1/companies/{companyId}/mailbox/conversations/{id}";
+  app.openapi(
+    createRoute({
+      method: "get", path: conversationPath, tags, request: { params: threadParam },
+      responses: { 200: json("Conversation", ConversationDetail), 404: errorResponse("Conversation not found") },
+    }),
+    async (c) => {
+      const { id, companyId } = c.req.valid("param");
+      const { user, role } = await actingMember(deps.capabilities, c, companyId);
+      const detail = await deps.mailboxConversations.detail({ companyId, userId: user.id, role }, id);
+      if (!detail) throw new NotFoundError("Conversation not found");
+      return c.json(detail, 200);
+    },
+  );
+  app.openapi(
+    createRoute({
+      method: "put", path: conversationPath + "/read", tags,
+      request: { params: threadParam, body: { ...json("Read cursor", RequestThreadRead), required: true } },
+      responses: { 204: { description: "Read" }, 404: errorResponse("Conversation message not found") },
+    }),
+    async (c) => {
+      const { id, companyId } = c.req.valid("param");
+      const { user, role } = await actingMember(deps.capabilities, c, companyId);
+      await deps.requests.markRead({ companyId, userId: user.id, role }, id, c.req.valid("json").messageId);
+      return c.body(null, 204);
+    },
+  );
+  app.openapi(
+    createRoute({
+      method: "get", path: conversationPath + "/attachments/{attachmentId}", tags,
+      request: { params: threadParam.extend({ attachmentId: z.uuid() }) },
+      responses: { 200: json("Attachment", RequestThreadAttachment), 404: errorResponse("Attachment not found") },
+    }),
+    async (c) => {
+      const { id, companyId, attachmentId } = c.req.valid("param");
+      const { user, role } = await actingMember(deps.capabilities, c, companyId);
+      const { metadata } = await deps.requests.attachment({ companyId, userId: user.id, role }, id, attachmentId);
+      return c.json(metadata, 200);
+    },
+  );
+  app.openapi(
+    createRoute({
+      method: "get", path: conversationPath + "/attachments/{attachmentId}/content", tags,
+      request: { params: threadParam.extend({ attachmentId: z.uuid() }) },
+      responses: {
+        200: { description: "Attachment content" }, 206: { description: "Partial content" },
+        404: errorResponse("Attachment not found"), 416: errorResponse("That range does not exist"),
+      },
+    }),
+    async (c) => {
+      const { id, companyId, attachmentId } = c.req.valid("param");
+      const { user, role } = await actingMember(deps.capabilities, c, companyId);
+      const { assetId } = await deps.requests.attachment({ companyId, userId: user.id, role }, id, attachmentId);
+      return serveAssetContent(c, deps.attachments, assetId, true);
     },
   );
   const feedbackPath = "/api/v1/companies/{companyId}/mailbox/feedback";

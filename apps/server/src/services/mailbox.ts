@@ -1,3 +1,6 @@
+import type { ConversationList } from "@hindsight-os/shared";
+import type { createRequestThreadReads, RequestThreadActor } from "../repos/request-threads";
+import type { createMailThreads } from "./mail-threads";
 import { can, type Capability, type MemberRole } from "@hindsight-os/shared";
 import type { Database } from "@hindsight-os/db";
 import { listTeams } from "../repos/teams";
@@ -158,5 +161,28 @@ export function createMailboxService(
     for (const row of rows)
       if (row.teamSlug && row.view === "required") teamNeedsActionCounts[row.teamSlug] = (teamNeedsActionCounts[row.teamSlug] ?? 0) + 1;
     return { teamNeedsActionCounts, rows, needsActionCount: rows.filter((r) => r.view === "required").length };
+  };
+}
+
+/** Keep private root ownership in the private mail service. */
+export function createMailboxConversations(mail: ReturnType<typeof createMailThreads>, requests: ReturnType<typeof createRequestThreadReads>) {
+  return {
+    async list(actor: RequestThreadActor): Promise<ConversationList> {
+      const [privateThreads, requestThreads] = await Promise.all([
+        mail.list(actor.companyId, actor.userId), requests.list(actor),
+      ]);
+      return { items: [
+        ...privateThreads.map((item) => ({ ...item, kind: "private" as const })),
+        ...requestThreads,
+      ].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt) || a.id.localeCompare(b.id)) };
+    },
+    async detail(actor: RequestThreadActor, id: string) {
+      const request = await requests.detail(actor, id);
+      if (request) return request;
+      const thread = (await mail.list(actor.companyId, actor.userId)).find((item) => item.id === id);
+      if (!thread) return null;
+      const messages = await mail.messages(actor.companyId, actor.userId, id);
+      return { ...thread, kind: "private" as const, messages };
+    },
   };
 }
