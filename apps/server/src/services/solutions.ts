@@ -899,14 +899,13 @@ export function createSolutionService(deps: SolutionServiceDeps) {
         taskId: subject.id,
         authorKind: "agent",
         authorId: introductionLeadId,
-        body:
-          "Hi boss, I’m your team lead for " +
-          teamName +
-          ". I’m going to start working on " +
-          intendedWork +
-          ".\n\nI’ll message you here when I need your feedback. " +
-          `If you want to see what I’m working on, you can visit my [agent profile](/c/${organization.slug}/agents/${introductionLeadId}).` +
-          "\n\nIf you have any questions, you can always send me a message or reply to this one.",
+        body: [
+          `Hi boss, I’m your team lead for ${teamName}.`,
+          `I’m going to start working on ${intendedWork}.`,
+          "I’ll send you a message when I need your feedback.",
+          `If you want to see what I’m working on, you can visit my [agent profile](/c/${organization.slug}/agents/${introductionLeadId}).`,
+          "If you have any questions, you can always send me a message or reply to this one.",
+        ].join("\n\n"),
       });
     }
     return { introductionTaskId, teamId, businessFunctionId, organizationSlug: organization.slug, teamSlug: team.slug, businessFunctionSlug: slug, pipelineId: pipeline.id, agentIds, skillIds, routineIds, documentIds, taskIds, measureIds, kpiIds, ruleIds };
