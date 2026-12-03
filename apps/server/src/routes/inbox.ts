@@ -1,5 +1,5 @@
 import { createRoute, OpenAPIHono, z } from "@hono/zod-openapi";
-import { Inbox, InboxView } from "@hindsight-os/shared";
+import { Inbox, InboxView, Mailbox } from "@hindsight-os/shared";
 import { requireUser, type PrincipalResolver } from "../auth/current-actor";
 import type { AppEnv } from "../env";
 import type { AttentionService } from "../services/attention";
@@ -7,7 +7,11 @@ import type { InboxService } from "../services/inbox";
 import { CompanyIdParam, CompanyScopedIdParam } from "./params";
 import { errorResponse } from "./responses";
 
+import { projectMailbox } from "../services/mailbox";
+import type { WaitingService } from "../services/waiting";
+
 export interface InboxRouteDeps {
+  waiting: WaitingService;
   inbox: InboxService;
   /** Archiving lives on the attention service because it is a property of the person, not of the task. */
   attention: Pick<AttentionService, "archive" | "unarchive">;
@@ -82,6 +86,16 @@ const dismissRoute = createRoute({
 
 export function inboxRoutes(deps: InboxRouteDeps) {
   const app = new OpenAPIHono<AppEnv>();
+  app.openapi(createRoute({
+    method: "get", path: "/api/v1/companies/{companyId}/mailbox", tags: ["Inbox"],
+    request: {params: CompanyIdParam},
+    responses: {200: {description: "The boss’s inbox", content: {"application/json": {schema: Mailbox}}}},
+  }), async c => {
+    const {companyId} = c.req.valid("param");
+    const user = await requireUser(deps.principal, c);
+    const [inbox, waiting] = await Promise.all([deps.inbox.list(companyId,user), deps.waiting.list(companyId)]);
+    return c.json(projectMailbox(inbox, waiting),200);
+  });
   app.openapi(listRoute, async (c) => c.json(await deps.inbox.list(c.req.valid("param").companyId, await requireUser(deps.principal, c), c.req.valid("query").view), 200));
   app.openapi(archivedRoute, async (c) => c.json(await deps.inbox.archived(c.req.valid("param").companyId, await requireUser(deps.principal, c)), 200));
   app.openapi(archiveRoute, async (c) => {

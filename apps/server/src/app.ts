@@ -1025,7 +1025,7 @@ export function createApp({ config, deps, services = createServices({ config, de
   app.route("/", documentRoutes({ documents, currentActor, principal, trust }));
   app.route("/", searchRoutes({ search: createSearchService({ db: deps.db }) }));
   app.route("/", environmentRoutes({ environments }));
-  app.route("/", inboxRoutes({ inbox, attention, principal }));
+  app.route("/", inboxRoutes({ inbox, waiting, attention, principal }));
   app.route("/", attentionRoutes({ attention, principal }));
   app.route("/", attachmentRoutes({ attachments, currentActor }));
   app.route("/", artifactRoutes({ artifacts, currentActor }));
