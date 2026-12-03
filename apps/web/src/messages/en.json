@@ -3514,6 +3514,17 @@
       "files": "Files",
       "addFile": "Add a file",
       "filePath": "Path",
+      "edit": "Edit",
+      "cancel": "Cancel",
+      "emptyFile": "This file is empty.",
+      "onThisPage": "On this page",
+      "leaveEdit": "Your changes to this file are not saved. Leave them?",
+      "frontMatter": {
+        "name": "Name",
+        "description": "Description",
+        "version": "Version",
+        "tags": "Tags"
+      },
       "save": "Save a version",
       "saved": "Saved.",
       "summary": "What changed",

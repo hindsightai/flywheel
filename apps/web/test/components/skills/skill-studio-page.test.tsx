@@ -23,17 +23,50 @@ const routes = (current = detail(), extra: MockRoute[] = []): MockRoute[] => [
 ];
 
 describe("SkillStudioPage", () => {
-  it("shows the files as text, SKILL.md first", async () => {
+  /**
+   * The page opens to read: SKILL.md as Markdown, no text box until Edit. Jest stands react-markdown in with a
+   * stub that prints its source, so the test reads what the Markdown component was given.
+   */
+  it("opens SKILL.md in a reading view", async () => {
     mockFetch(routes());
     renderWithProviders(<SkillStudioPage skillId={skillId} />, { company: company() });
-    expect(((await screen.findByLabelText("SKILL.md")) as HTMLTextAreaElement).value).toContain("# Review protocol");
+    const markdown = await screen.findByTestId("markdown");
+    expect(markdown.textContent).toBe("# Review protocol\n\nRead the description first.");
+    expect(screen.queryByRole("textbox", { name: "SKILL.md" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Save a version" })).toBeNull();
+    expect(screen.getByRole("button", { name: "SKILL.md" })).toHaveAttribute("aria-current", "true");
+    expect(screen.getByRole("button", { name: "Edit" })).toBeInTheDocument();
   });
 
-  /** Save is a new version of the whole file set, with the sentence that goes on it. */
-  it("saves an edit as a version with a summary", async () => {
+  it("shows the front matter of SKILL.md as labelled fields", async () => {
+    const body = "---\nname: asking-for-and-doing-a-review\ndescription: >\n  How a review\n  is done here.\nversion: 2\ntags: [doctrine, review]\n---\n\n# Review protocol\n";
+    mockFetch(routes(detail({ files: [{ path: "SKILL.md", body }] })));
+    renderWithProviders(<SkillStudioPage skillId={skillId} />, { company: company() });
+    const fields = await screen.findByTestId("front-matter");
+    const value = (label: string) => within(fields).getByText(label).nextElementSibling?.textContent;
+    expect(value("Name")).toBe("asking-for-and-doing-a-review");
+    expect(value("Description")).toBe("How a review is done here.");
+    expect(value("Version")).toBe("2");
+    expect(value("Tags")).toBe("doctrinereview");
+    expect(screen.queryByText(/^name:/)).toBeNull();
+  });
+
+  it("opens another file from the list", async () => {
+    mockFetch(routes(detail({ files: [...detail().files, { path: "references/steps.md", body: "## Steps\n\n- First\n- Second\n" }] })));
+    renderWithProviders(<SkillStudioPage skillId={skillId} />, { company: company() });
+    await userEvent.click(await screen.findByRole("button", { name: "references/steps.md" }));
+    expect(screen.getByTestId("markdown").textContent).toBe("## Steps\n\n- First\n- Second\n");
+    expect(screen.queryByTestId("front-matter")).toBeNull();
+    expect(screen.getByRole("button", { name: "references/steps.md" })).toHaveAttribute("aria-current", "true");
+  });
+
+  /** Save is a new version of the whole file set, with the sentence that goes on it. Then the file reads again. */
+  it("edits, saves a version with a summary, and goes back to reading", async () => {
     const calls = mockFetch(routes());
     renderWithProviders(<SkillStudioPage skillId={skillId} />, { company: company() });
-    const field = await screen.findByLabelText("SKILL.md");
+    await userEvent.click(await screen.findByRole("button", { name: "Edit" }));
+    const field = screen.getByLabelText("SKILL.md");
+    expect((field as HTMLTextAreaElement).value).toContain("# Review protocol");
     await userEvent.type(field, "\nMore.");
     await userEvent.type(screen.getByLabelText("What changed"), "Added a line");
     await userEvent.click(screen.getByRole("button", { name: "Save a version" }));
@@ -41,22 +74,42 @@ describe("SkillStudioPage", () => {
     const sent = calls.find((call) => call.method === "PUT" && call.url.endsWith(`/skills/${skillId}`))?.body as { files: { path: string; body: string }[]; summary: string };
     expect(sent.summary).toBe("Added a line");
     expect(sent.files[0]?.body).toContain("More.");
+    await waitFor(() => expect(screen.queryByLabelText("SKILL.md")).toBeNull());
+    expect(screen.getByTestId("markdown")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Edit" })).toBeInTheDocument();
+  });
+
+  it("cancels an edit without saving and goes back to reading", async () => {
+    const calls = mockFetch(routes());
+    renderWithProviders(<SkillStudioPage skillId={skillId} />, { company: company() });
+    await userEvent.click(await screen.findByRole("button", { name: "Edit" }));
+    await userEvent.type(screen.getByLabelText("SKILL.md"), "\nThrown away.");
+    await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(screen.queryByLabelText("SKILL.md")).toBeNull();
+    expect(screen.queryByText(/Thrown away/)).toBeNull();
+    expect(calls.some((call) => call.method === "PUT")).toBe(false);
+    await userEvent.click(screen.getByRole("button", { name: "Edit" }));
+    expect((screen.getByLabelText("SKILL.md") as HTMLTextAreaElement).value).not.toContain("Thrown away.");
   });
 
   it("does not offer to save until something has changed", async () => {
     mockFetch(routes());
     renderWithProviders(<SkillStudioPage skillId={skillId} />, { company: company() });
-    await screen.findByLabelText("SKILL.md");
+    await userEvent.click(await screen.findByRole("button", { name: "Edit" }));
     expect(screen.getByRole("button", { name: "Save a version" })).toBeDisabled();
   });
 
   it("adds a file to the set before saving", async () => {
-    mockFetch(routes());
+    const calls = mockFetch(routes());
     renderWithProviders(<SkillStudioPage skillId={skillId} />, { company: company() });
     await userEvent.type(await screen.findByLabelText("Path"), "references/checklist.md");
     await userEvent.click(screen.getByRole("button", { name: "Add a file" }));
     expect(screen.getByLabelText("references/checklist.md")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Save a version" })).toBeEnabled();
+    await userEvent.click(screen.getByRole("button", { name: "Save a version" }));
+    await waitFor(() => expect(calls.some((call) => call.method === "PUT" && call.url.endsWith(`/skills/${skillId}`))).toBe(true));
+    const sent = calls.find((call) => call.method === "PUT" && call.url.endsWith(`/skills/${skillId}`))?.body as { files: { path: string; body: string }[] };
+    expect(sent.files.map((file) => file.path)).toEqual(["SKILL.md", "references/checklist.md"]);
   });
 
   /** The whole set of agents, as a task's labels are sent. */
