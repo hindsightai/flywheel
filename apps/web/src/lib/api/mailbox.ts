@@ -1,6 +1,6 @@
 "use client";
 import { useQuery } from "@tanstack/react-query";
-import { Mailbox, MailThreadList } from "@hindsight-os/shared";
+import { ConversationDetail, ConversationList, Mailbox } from "@hindsight-os/shared";
 import { apiFetch } from "./client";
 
 export function useMailbox(id: string) {
@@ -11,11 +11,22 @@ export function useMailbox(id: string) {
     queryFn: ({ signal }) => apiFetch("/companies/" + id + "/mailbox", { schema: Mailbox, signal }),
   });
 }
-export function useMailThreads(id: string) {
+export const conversationPath = (companyId: string, id?: string) =>
+  `/companies/${companyId}/mailbox/conversations${id ? "/" + id : ""}`;
+
+export function useConversations(companyId: string) {
   return useQuery({
-    queryKey: ["company", id, "mail-threads"],
+    queryKey: ["company", companyId, "mail-conversations"],
+    refetchInterval: 5000,
+    queryFn: ({ signal }) => apiFetch(conversationPath(companyId), { schema: ConversationList, signal }),
+  });
+}
+
+export function useConversation(companyId: string, id: string | undefined) {
+  return useQuery({
+    queryKey: ["company", companyId, "mail-conversations", id],
     enabled: !!id,
     refetchInterval: 5000,
-    queryFn: ({ signal }) => apiFetch("/companies/" + id + "/mailbox/threads", { schema: MailThreadList, signal }),
+    queryFn: ({ signal }) => apiFetch(conversationPath(companyId, id), { schema: ConversationDetail, signal }),
   });
 }

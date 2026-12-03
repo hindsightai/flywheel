@@ -186,7 +186,7 @@ describe("ReviewDeliverablePage", () => {
     mockFetch(routes({}, held(), [review]));
     renderWithProviders(<ReviewDeliverablePage taskId="MEDA-387" requestId={review.id} />, { company: company() });
 
-    expect(await screen.findByRole("button", { name: "Approve", exact: true })).toBeEnabled();
+    expect(await screen.findByRole("button", { name: /^Approve$/ })).toBeEnabled();
     expect(screen.queryByRole("button", { name: "Approve and publish" })).toBeNull();
   });
 

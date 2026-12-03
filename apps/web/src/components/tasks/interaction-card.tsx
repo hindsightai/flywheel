@@ -39,8 +39,8 @@ function Shell({ title, children }: { title: string; children: React.ReactNode }
  * The buttons of a form. They stay at the foot of the scroll area while a long form passes under them, so a person
  * who reads the top of a long plan can still reach the decision. The negative margins take the card's padding.
  */
-export function Actions({ children, className }: { children: React.ReactNode; className?: string }) {
-  return <div data-testid="form-actions" className={cn("sticky bottom-0 z-10 -mx-[21px] -mb-[21px] flex flex-wrap justify-end gap-2 rounded-b-lg border-t border-border bg-card px-[21px] py-3", className)}>{children}</div>;
+export function Actions({ children, className, inline }: { children: React.ReactNode; className?: string; inline?: boolean }) {
+  return <div data-testid="form-actions" className={cn("flex flex-wrap gap-2", inline ? "" : "sticky bottom-0 z-10 -mx-[21px] -mb-[21px] justify-end rounded-b-lg border-t border-border bg-card px-[21px] py-3", className)}>{children}</div>;
 }
 
 /**
@@ -100,6 +100,7 @@ export function InteractionCard({
   hideAccept = false,
   slug = null,
   pageTitle = null,
+  threadMode,
 }: {
   interaction: TaskInteraction;
   companyId: string;
@@ -111,12 +112,13 @@ export function InteractionCard({
   slug?: string | null | undefined;
   /** The title of the page the card is on. The card of a north star reads it. */
   pageTitle?: string | null | undefined;
+  threadMode?: "details" | "native" | undefined;
 }) {
   if (interaction.status !== "pending") return <ResolvedCard interaction={interaction} companyId={companyId} slug={slug} />;
   switch (interaction.kind) {
     case "approve": {
       const northStar = northStarAskOf(interaction);
-      return northStar ? <NorthStarRequest interaction={interaction} companyId={companyId} ask={northStar} pageTitle={pageTitle} /> : <ApproveForm sender={sender} interaction={interaction} companyId={companyId} reviewHref={reviewHref} />;
+      return northStar ? <NorthStarRequest interaction={interaction} companyId={companyId} ask={northStar} pageTitle={pageTitle} detailsOnly={!!threadMode} /> : <ApproveForm sender={sender} interaction={interaction} companyId={companyId} reviewHref={reviewHref} threadMode={threadMode} />;
     }
     case "questions":
       return <QuestionsForm interaction={interaction} companyId={companyId} />;
@@ -136,7 +138,13 @@ export function InteractionCard({
  *
  * The card names the act, shows the thing, and draws the chain. A deliverable it sends out links to its review screen.
  */
-function ApproveForm({ interaction, companyId, reviewHref,sender }: { sender?:string|undefined; interaction: TaskInteraction; companyId: string; reviewHref: string | null }) {
+function ApproveForm({ interaction, companyId, reviewHref, sender, threadMode }: {
+  sender?: string | undefined;
+  interaction: TaskInteraction;
+  companyId: string;
+  reviewHref: string | null;
+  threadMode?: "details" | "native" | undefined;
+}) {
   const t = useTranslations("interactions");
   const accept = useAcceptInteraction(companyId);
   const change = useRequestChange(companyId);
@@ -169,8 +177,8 @@ function ApproveForm({ interaction, companyId, reviewHref,sender }: { sender?:st
   const mayConfigure = useCan(companyId, "agents:configure");
   const fixLocked = runtimeFix !== null && !mayConfigure;
 
-  return (
-    <Shell title={runtimeFix ? t("runtimeFix.title", { agent: runtimeFix.agentName }) : title}>
+  const content = (
+    <>
       {runtimeFix ? (
         <>
           <p className="text-[13px] leading-[19px] text-muted-foreground">{t("runtimeFix.body", { agent: runtimeFix.agentName })}</p>
@@ -183,8 +191,8 @@ function ApproveForm({ interaction, companyId, reviewHref,sender }: { sender?:st
       ) : null}
       {parsed.success ? null : <BlockedRequest />}
       {held ? <HeldRequestBody interaction={interaction} facts={held} subject={payload?.subject} agentName={agentName} companyId={companyId} rule={rule} answers={answers} /> : null}
-      {detail && !held && !runtimeFix ? <Written text={detail} /> : null}
-      <RequestFiles companyId={companyId} attachments={payload?.attachments} />
+      {detail && !held && !runtimeFix && !threadMode ? <Written text={detail} /> : null}
+      {!threadMode && <RequestFiles companyId={companyId} attachments={payload?.attachments} />}
       {act && !held ? <RuleSection act={act} text={ruleText} href={rule.href} yours={isYours(rule)} /> : null}
       {effect && !held ? <ActAnswers effect={effect} /> : null}
       {payload?.subject && !held ? <RequestSubject subject={payload.subject} compact={sender===undefined} tests={payload.effect?.kind === "accept_plan" ? payload.effect.tests : undefined} /> : null}
@@ -198,7 +206,7 @@ function ApproveForm({ interaction, companyId, reviewHref,sender }: { sender?:st
         Every held request can stop its rule here. A held call allows its one tool in the answers below, so it shows the
         stop of the whole rule only once the rule offers it.
       */}
-      {act && payload?.ruleId ? <StopAsking companyId={companyId} ruleId={rule.current?.id ?? payload.ruleId} requestId={interaction.id} act={act} holds={stillHolds(rule)} offered={rule.current} hideAllow={answers?.canAllow === true} onlyOffered={effect?.kind === "run_tool_call"} /> : null}
+      {threadMode !== "details" && act && payload?.ruleId ? <StopAsking companyId={companyId} ruleId={rule.current?.id ?? payload.ruleId} requestId={interaction.id} act={act} holds={stillHolds(rule)} offered={rule.current} hideAllow={answers?.canAllow === true} onlyOffered={effect?.kind === "run_tool_call"} /> : null}
       {note === null ? null : (
         <div className="flex flex-col gap-1.5">
           <Label htmlFor={`interaction-${interaction.id}-note`}>{t("changeNote")}</Label>
@@ -216,18 +224,18 @@ function ApproveForm({ interaction, companyId, reviewHref,sender }: { sender?:st
           onKeep={() => setConfirmEveryTool(false)}
         />
       ) : null}
-      {versionedReview ? null : <Actions>
+      {versionedReview || threadMode === "details" ? null : <Actions inline={threadMode === "native"}>
         {note === null ? (
           <>
             {sealed ? (
               <Button variant="outline" size="sm" disabled={busy} onClick={() => decline.mutate({ interactionId: interaction.id, body: { reason: "" } })}>
                 {t("decline")}
               </Button>
-            ) : (
+            ) : !threadMode ? (
               <Button variant="outline" size="sm" disabled={busy} onClick={() => setNote("")}>
                 {t("askForAChange")}
               </Button>
-            )}
+            ) : null}
             {answers?.canAllow ? (
               <Button variant="outline" size="sm" className="h-auto min-h-8 max-w-full whitespace-normal py-1.5" disabled={busy} onClick={() => (answers.everyTool ? setConfirmEveryTool(true) : accept.mutate({ interactionId: interaction.id, body: { allowTool: true } }))}>
                 {t(answers.everyTool ? "approveAndAllowConnection" : answers.setting ? "approveAndAllowTool" : "approveAndAllow")}
@@ -250,8 +258,10 @@ function ApproveForm({ interaction, companyId, reviewHref,sender }: { sender?:st
           </>
         )}
       </Actions>}
-    </Shell>
+    </>
   );
+  if (threadMode) return <section className="grid gap-3">{content}</section>;
+  return <Shell title={runtimeFix ? t("runtimeFix.title", { agent: runtimeFix.agentName }) : title}>{content}</Shell>;
 }
 
 /**

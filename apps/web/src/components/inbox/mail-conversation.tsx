@@ -1,14 +1,15 @@
 "use client";
 import { useTranslations } from "next-intl";
 import { useEffect, useState } from "react";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { TaskComment, MailThreadId, MailMessageList, type MailThread } from "@hindsight-os/shared";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { TaskComment, MailThreadId, type MailThread } from "@hindsight-os/shared";
 import { Button, Textarea } from "@hindsight-os/ui";
 import { apiFetch } from "@/lib/api/client";
 import { markTaskRead } from "@/lib/api/inbox";
 import { useAgents } from "@/lib/api/agents";
 import { useTeams } from "@/lib/api/teams";
 import { useMe } from "@/lib/api/me";
+import { useConversation } from "@/lib/api/mailbox";
 import { Markdown } from "@/components/markdown";
 
 export function MailConversation({ companyId, thread, onSent }: { companyId: string; thread: MailThread | null; onSent: (id: string) => void }) {
@@ -31,18 +32,14 @@ export function MailConversation({ companyId, thread, onSent }: { companyId: str
     setDeliveryKey(key as ReturnType<typeof crypto.randomUUID>);
   }, [draftKey]);
   const base = "/companies/" + companyId + "/mailbox/threads";
-  const messages = useQuery({
-    queryKey: ["company", companyId, "mail-messages", thread?.id],
-    enabled: !!thread,
-    refetchInterval: 5000,
-    queryFn: ({ signal }) => apiFetch(base + "/" + thread!.id, { schema: MailMessageList, signal }),
-  });
+  const conversation = useConversation(companyId, thread?.id);
+  const messages = conversation.data?.kind === "private" ? conversation.data.messages : undefined;
   useEffect(() => {
-    if (thread?.unread && messages.data)
+    if (thread?.unread && messages)
       void markTaskRead(companyId, thread.id)
-        .then(() => client.invalidateQueries({ queryKey: ["company", companyId, "mail-threads"] }))
+        .then(() => client.invalidateQueries({ queryKey: ["company", companyId, "mail-conversations"] }))
         .catch(() => {});
-  }, [thread?.id, thread?.unread, thread?.updatedAt, companyId, client, messages.data]);
+  }, [thread, companyId, client, messages]);
   const send = useMutation({
     mutationFn: async () => {
       if (thread) {
@@ -68,8 +65,8 @@ export function MailConversation({ companyId, thread, onSent }: { companyId: str
         <>
           <h2 className="text-xl font-semibold">{thread.subject}</h2>
           <p>{[thread.role, thread.team].filter(Boolean).join(" · ")}</p>
-          {messages.error && <p role="alert">{messages.error.message}</p>}
-          {messages.data?.items.map((message) => (
+          {conversation.error && <p role="alert">{conversation.error.message}</p>}
+          {messages?.map((message) => (
             <section key={message.id} className="grid gap-2 border-t border-border pt-3">
               <strong>{message.author?.kind === "user" ? t("you") : thread.role}</strong>
               <Markdown>{message.body}</Markdown>

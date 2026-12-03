@@ -1,0 +1,368 @@
+"use client";
+
+import { useEffect, useRef, useState } from "react";
+import { useTranslations } from "next-intl";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
+import {
+  ApprovePayload, CheckboxPayload, ConfirmationPayload, ItemVerdictsPayload, QuestionsPayload, SuggestedTasksPayload,
+  RequestThreadMutationResult, ReviewPreviewUrl,
+  type AccessRequest, type FeedbackItem, type MailboxRow, type RequestThreadAction, type RequestThreadAttachment, type RequestThreadDetail,
+} from "@hindsight-os/shared";
+import { Button, RelativeTime, Textarea } from "@hindsight-os/ui";
+import { useCompany } from "@/components/company-context";
+import { ErrorState } from "@/components/error-state";
+import { Markdown } from "@/components/markdown";
+import { CardSkeleton } from "@/components/page-skeleton";
+import { InteractionCard } from "@/components/tasks/interaction-card";
+import { RequestFile } from "@/components/tasks/request-files";
+import { AttachmentPlayer } from "@/components/tasks/task-attachments";
+import { DeliverableText } from "@/components/teams/deliverable-media";
+import { workProductPath } from "@/components/work-products/part-of-chip";
+import { Link } from "@/i18n/navigation";
+import { apiFetch, isApiError } from "@/lib/api/client";
+import { conversationPath, useConversation } from "@/lib/api/mailbox";
+import { useCan, useMe } from "@/lib/api/me";
+import { useTask } from "@/lib/api/tasks";
+import { BrowserRequest, MailConnection, MailDecision } from "./mail-decision";
+
+type Act = (action: string, input?: Record<string, unknown>) => void;
+
+export function RequestThread({ id, rows, returnTo, access, feedback }: {
+  id: string;
+  rows: readonly MailboxRow[];
+  returnTo: string;
+  access?: AccessRequest | undefined;
+  feedback?: FeedbackItem | undefined;
+}) {
+  const company = useCompany();
+  const conversation = useConversation(company.id, id);
+  if (conversation.isPending) return <CardSkeleton />;
+  if (conversation.error) return <ErrorState error={conversation.error} onRetry={() => void conversation.refetch()} />;
+  if (conversation.data?.kind !== "request") return null;
+  return <RequestReadingPane thread={conversation.data} rows={rows} returnTo={returnTo} access={access} feedback={feedback} />;
+}
+
+function ThreadFile({ file, label }: { file: RequestThreadAttachment; label: string }) {
+  const t = useTranslations("mailbox");
+  const [unavailable, setUnavailable] = useState(false);
+  if (!/^(audio|video|image)\//.test(file.contentType)) {
+    return <a href={file.contentUrl} download className="justify-self-start text-sm text-primary underline">{label}</a>;
+  }
+  return (
+    <div onErrorCapture={() => setUnavailable(true)}>
+      {unavailable ? <p className="text-sm text-muted-foreground">{t("evidenceUnavailable")}</p> : (
+        <AttachmentPlayer asset={{ url: file.contentUrl, filename: file.filename, contentType: file.contentType }} label={label} alt={label} />
+      )}
+    </div>
+  );
+}
+
+function RequestReadingPane({ thread, rows, returnTo, access, feedback }: {
+  thread: RequestThreadDetail;
+  rows: readonly MailboxRow[];
+  returnTo: string;
+  access?: AccessRequest | undefined;
+  feedback?: FeedbackItem | undefined;
+}) {
+  const t = useTranslations("mailbox");
+  const company = useCompany();
+  const cache = useQueryClient();
+  const base = conversationPath(company.id, thread.id);
+  const last = thread.messages.at(-1)?.id;
+  const read = useRef<string | undefined>(undefined);
+  const viewer = useMe();
+  const boss = viewer.data?.user.id;
+  const canWrite = useCan(company.id, "tasks:write");
+  const canAnswer = useCan(company.id, "decisions:answer");
+  const canReply = canWrite && (thread.currentAttemptId === null || canAnswer);
+  const task = useTask(company.id, thread.sourceTaskId ?? "", { enabled: !!thread.sourceTaskId });
+  const draftKey = boss ? `request-draft:${company.id}:${boss}:${thread.id}` : null;
+  const [body, setBody] = useState("");
+  const [draftAttempt, setDraftAttempt] = useState<string | null>(null);
+  const [deliveryKey, setDeliveryKey] = useState(() => crypto.randomUUID());
+  const actionDelivery = useRef<{ fingerprint: string; key: string } | null>(null);
+  const refresh = () => cache.invalidateQueries({ queryKey: ["company", company.id] });
+  useEffect(() => {
+    if (!thread.unread || !last || read.current === last) return;
+    read.current = last;
+    void apiFetch(base + "/read", { method: "PUT", body: { messageId: last } })
+      .then(() => cache.invalidateQueries({ queryKey: ["company", company.id, "mail-conversations"] }))
+      .catch(() => { read.current = undefined; });
+  }, [base, cache, company.id, last, thread.unread]);
+  useEffect(() => {
+    if (!draftKey) return;
+    const stored = sessionStorage.getItem(draftKey);
+    if (!stored) return;
+    try {
+      const draft = JSON.parse(stored) as { body: string; attempt: string | null; key: ReturnType<typeof crypto.randomUUID> };
+      setBody(draft.body);
+      setDraftAttempt(draft.attempt);
+      setDeliveryKey(draft.key);
+    } catch {
+      sessionStorage.removeItem(draftKey);
+    }
+  }, [draftKey]);
+  const store = (value: string, attempt: string | null, key = deliveryKey) => {
+    setBody(value);
+    setDraftAttempt(attempt);
+    setDeliveryKey(key);
+    if (draftKey) sessionStorage.setItem(draftKey, JSON.stringify({ body: value, attempt, key }));
+  };
+  const reply = useMutation({
+    mutationFn: () => apiFetch(base + "/reply", {
+      method: "POST", body: { body, deliveryKey, expectedAttemptId: draftAttempt }, schema: RequestThreadMutationResult,
+    }),
+    onError: (error) => { if (isApiError(error, "conflict")) return refresh(); },
+    onSuccess: () => {
+      setBody("");
+      setDeliveryKey(crypto.randomUUID());
+      if (draftKey) sessionStorage.removeItem(draftKey);
+      return refresh();
+    },
+  });
+  const dismiss = useMutation({
+    mutationFn: () => apiFetch(`/companies/${company.id}/mailbox/feedback/${feedback?.id}`, { method: "POST", body: { body: null } }),
+    onSuccess: refresh,
+    onError: (error) => { if (isApiError(error, "conflict")) return refresh(); },
+  });
+  const decision = useMutation({
+    mutationFn: ({ action, input }: { action: string; input?: Record<string, unknown> }) => {
+      const fingerprint = JSON.stringify([thread.currentAttemptId, action, input]);
+      if (actionDelivery.current?.fingerprint !== fingerprint) actionDelivery.current = { fingerprint, key: crypto.randomUUID() };
+      return apiFetch(base + "/act", {
+        method: "POST", body: { attemptId: thread.currentAttemptId, deliveryKey: actionDelivery.current.key, action, input },
+        schema: RequestThreadMutationResult,
+      });
+    },
+    onSuccess: refresh,
+    onError: (error) => { if (isApiError(error, "conflict")) return refresh(); },
+  });
+  const act: Act = (action, input) => decision.mutate(input ? { action, input } : { action });
+  const source = thread.source;
+  const sourceKey = source?.kind === "interaction" ? `question:${source.id}` : source ? `${source.kind}:${source.id}` : null;
+  const row = rows.find((item) => item.key === sourceKey);
+  const ask = source?.kind === "access_request" ? (access?.id === source.id ? access : rows.find((item) => item.access?.id === source.id)?.access) : null;
+  const live = thread.currentAttemptId ? thread.actions : [];
+  const sourceAction = live.some((action) => action.mode === "source");
+  const setup = thread.interaction?.payload.setup === true;
+  const slot = setup && task.data?.setupSlotKey;
+  const approval = thread.interaction?.kind === "approve" ? thread.interaction : null;
+  const busy = reply.isPending || decision.isPending || dismiss.isPending;
+  const stale = !!body.trim() && draftAttempt !== thread.currentAttemptId;
+  const recipient = thread.ownerRole ?? thread.messages.findLast((message) => message.sender.kind === "agent" && message.sender.id === thread.ownerAgentId)?.sender.role;
+  const scope = (file: RequestThreadAttachment): RequestThreadAttachment => ({
+    ...file, contentUrl: `/api/v1${base}/attachments/${file.id}/content`,
+  });
+  const activeMessage = thread.messages.find((message) => message.attempt?.id === thread.currentAttemptId);
+  const options = thread.interaction?.kind === "questions"
+    ? QuestionsPayload.safeParse(thread.interaction.payload).data?.questions.flatMap((question) => question.options)
+    : thread.interaction?.kind === "checkbox_confirmation" ? CheckboxPayload.safeParse(thread.interaction.payload).data?.options : undefined;
+  const inlineOptions = new Set(options?.map((option) => option.artifactId));
+  const fileFor = (artifactId: string) => {
+    const example = activeMessage?.examples?.find((item) => item.artifactId === artifactId);
+    const file = activeMessage?.attachments.find(({ id }) => id === example?.attachmentId);
+    return file ? scope(file) : undefined;
+  };
+
+  return (
+    <>
+      {task.data && (
+        <Link className="justify-self-start text-sm text-primary hover:underline" href={`/c/${company.slug}/tasks/${task.data.identifier}`}>
+          {t("sourceTask")} · {task.data.identifier}
+        </Link>
+      )}
+      <ol className="grid min-w-0 gap-5">
+        {thread.messages.map((message) => {
+          const review = message.review;
+          const preview = ReviewPreviewUrl.safeParse(review?.previewUrl).data;
+          const files = message.attachments.map(scope);
+          const inline = message.id === activeMessage?.id && !sourceAction && !!live.length
+            ? message.examples?.filter((example) => inlineOptions.has(example.artifactId)) ?? []
+            : [];
+          return (
+            <li key={message.id} className="grid min-w-0 gap-3 border-t border-border pt-4">
+              <div className="flex flex-wrap items-baseline justify-between gap-x-4 text-sm">
+                <p className="font-medium">{[message.sender.id === boss ? t("you") : message.sender.role, message.sender.team].filter(Boolean).join(" · ")}</p>
+                <span className="text-muted-foreground"><RelativeTime at={message.createdAt} /></span>
+              </div>
+              <Markdown slug={company.slug} topHeading={3} className="text-sm leading-6">{message.body}</Markdown>
+              {files.filter((file) => !inline.some((example) => example.attachmentId === file.id)).map((file) => (
+                <ThreadFile key={file.id} file={file} label={message.examples?.find((example) => example.attachmentId === file.id)?.label || file.filename || t("attachment")} />
+              ))}
+              {review && (
+                <div className="grid min-w-0 gap-3">
+                  <Link className="justify-self-start text-sm text-primary hover:underline" href={workProductPath(company.slug, review.workProductId) + `?revision=${review.revisionId}`}>
+                    {t("deliverableVersion", { version: review.revisionNumber })}
+                  </Link>
+                  {preview && (
+                    <a href={preview} target="_blank" rel="noreferrer noopener" className="min-w-0 break-all text-sm text-primary hover:underline">
+                      {t("openPreview")} · {preview}
+                    </a>
+                  )}
+                  {review.markdown && (
+                    <details>
+                      <summary className="cursor-pointer text-sm font-medium">{t("readDraft")}</summary>
+                      <DeliverableText text={review.markdown} slug={company.slug} className="mt-2" />
+                    </details>
+                  )}
+                  {((review.assetId && !files.some((file) => file.assetId === review.assetId)) || (!review.assetId && !preview && !review.markdown)) && (
+                    <p className="text-sm text-muted-foreground">{t("evidenceUnavailable")}</p>
+                  )}
+                </div>
+              )}
+              {message.attempt && message.attempt.status !== "open" && (
+                <p className="text-sm text-muted-foreground">{t("requestOutcome", { outcome: message.attempt.outcome ?? message.attempt.status, fallback: (message.attempt.outcome ?? message.attempt.status).replaceAll("_", " ") })}</p>
+              )}
+            </li>
+          );
+        })}
+      </ol>
+      {thread.currentAttemptId && !!live.length && (
+        <div key={thread.currentAttemptId} className="grid gap-3">
+          {sourceAction && ask && !ask.verifying && (!ask.expectedAttemptId || ask.expectedAttemptId === thread.currentAttemptId) && <BrowserRequest ask={{ ...ask, requestThreadId: thread.id, expectedAttemptId: thread.currentAttemptId }} returnTo={returnTo} />}
+          {approval && !activeMessage?.review && <InteractionCard interaction={approval} companyId={company.id} threadMode={sourceAction ? "native" : "details"} />}
+          {slot && task.data && canAnswer && !ask && <MailConnection taskId={task.data.id} />}
+          {sourceAction && !ask && !thread.interaction && row && <MailDecision row={row} inThread />}
+          {!sourceAction && <RequestChoices thread={thread} actions={live} busy={busy} act={act} fileFor={fileFor} hideAccept={setup && (!task.data || !!slot)} />}
+        </div>
+      )}
+      {feedback?.outcome ? <p className="text-sm text-muted-foreground">{feedback.outcome}</p> : feedback && (
+        <Button variant="outline" className="justify-self-start" disabled={busy || !canAnswer} onClick={() => dismiss.mutate()}>{t("dismiss")}</Button>
+      )}
+      {(decision.error || dismiss.error) && <p role="alert">{(decision.error ?? dismiss.error)?.message}</p>}
+      {access?.verifying && <p className="text-sm text-muted-foreground">{t("verifyingAccess")}</p>}
+      {thread.ownerAgentId && canReply ? (
+        <form className="grid gap-2 border-t border-border pt-4" onSubmit={(event) => {
+          event.preventDefault();
+          if (stale || !body.trim() || busy || !boss || !canReply) return;
+          reply.mutate();
+        }}>
+          <label className="text-sm font-medium" htmlFor="request-reply">{recipient ? t("replyToRole", { role: recipient }) : t("reply")}</label>
+          <Textarea id="request-reply" value={body} maxLength={4000} rows={4} disabled={reply.isPending} onChange={(event) => store(
+            event.target.value, body.trim() ? draftAttempt : thread.currentAttemptId,
+            reply.isError ? crypto.randomUUID() : deliveryKey,
+          )} />
+          {reply.error && <p role="alert">{reply.error.message}</p>}
+          {stale && (
+            <div className="grid gap-2 text-sm">
+              <p role="status">{t("requestChanged")}</p>
+              <Button type="button" variant="outline" className="justify-self-start" disabled={busy} onClick={() => {
+                store(body, thread.currentAttemptId, crypto.randomUUID());
+                reply.reset();
+              }}>{t("keepReply")}</Button>
+            </div>
+          )}
+          <Button className="justify-self-start" disabled={!boss || busy || stale || !body.trim()}>{t(reply.isPending ? "sending" : "sendReply")}</Button>
+        </form>
+      ) : !viewer.isPending && <p className="text-sm text-muted-foreground">{t(thread.ownerAgentId ? "replyPermissionRequired" : "replyUnavailable")}</p>}
+    </>
+  );
+}
+
+function RequestChoices({ thread, actions, busy, act, fileFor, hideAccept }: {
+  thread: RequestThreadDetail; actions: RequestThreadAction[]; busy: boolean; act: Act;
+  fileFor: (artifactId: string) => RequestThreadAttachment | undefined;
+  hideAccept: boolean;
+}) {
+  const t = useTranslations("mailbox");
+  const { id: companyId } = useCompany();
+  const canConfigure = useCan(companyId, "agents:configure");
+  const interaction = thread.interaction;
+  const payload = interaction?.payload;
+  const questions = interaction?.kind === "questions" ? QuestionsPayload.safeParse(payload).data?.questions : undefined;
+  const checklist = interaction?.kind === "checkbox_confirmation" ? CheckboxPayload.safeParse(payload).data : undefined;
+  const approval = interaction?.kind === "approve" ? ApprovePayload.safeParse(payload).data : undefined;
+  const confirmation = interaction?.kind === "confirmation" ? ConfirmationPayload.safeParse(payload).data : undefined;
+  const suggested = interaction?.kind === "suggested_tasks" ? SuggestedTasksPayload.safeParse(payload).data : undefined;
+  const verdicts = interaction?.kind === "item_verdicts" ? ItemVerdictsPayload.safeParse(payload).data : undefined;
+  const [checks, setChecks] = useState(() => checklist?.defaultSelectedOptionIds ?? suggested?.tasks.map((item) => item.clientKey) ?? []);
+  const [answers, setAnswers] = useState<Record<string, string[]>>({});
+  const [votes, setVotes] = useState<Record<string, { verdict: string; reason: string }>>({});
+  const [reason, setReason] = useState<string | null>(null);
+  const choose = (options: string[], id: string, checked: boolean) => checked ? [...options, id] : options.filter((value) => value !== id);
+  const review = thread.messages.find((message) => message.attempt?.id === thread.currentAttemptId)?.review;
+  const options = checklist?.options ?? suggested?.tasks.map((task) => ({ id: task.clientKey, label: task.title, artifactId: undefined }));
+  const rejectReason = checklist?.rejectRequiresReason || confirmation?.rejectRequiresReason;
+  const sample = (artifactId: string, label: string) => {
+    const file = fileFor(artifactId);
+    return file ? <ThreadFile file={file} label={label} /> : <RequestFile companyId={companyId} artifactId={artifactId} optionLabel={label} />;
+  };
+  return (
+    <>
+      {questions?.filter((question) => question.options.length).map((question) => (
+        <fieldset key={question.id} className="grid gap-2" disabled={busy}>
+          <legend className="mb-2 text-sm font-medium"><Markdown>{question.prompt}</Markdown></legend>
+          {question.options.map((option) => (
+            <div key={option.id} className="grid gap-1">
+              <label className="flex items-center gap-2 text-sm">
+                <input
+                  type={question.selectionMode === "multi" ? "checkbox" : "radio"}
+                  name={`question-${question.id}`}
+                  checked={answers[question.id]?.includes(option.id) ?? false}
+                  onChange={(event) => setAnswers({ ...answers, [question.id]: question.selectionMode === "multi"
+                    ? choose(answers[question.id] ?? [], option.id, event.target.checked) : [option.id] })}
+                />
+                {option.label}
+              </label>
+              {option.description && <p className="text-sm text-muted-foreground">{option.description}</p>}
+              {option.artifactId && sample(option.artifactId, option.label)}
+            </div>
+          ))}
+        </fieldset>
+      ))}
+      {options?.map((option) => (
+        <div key={option.id} className="grid gap-1">
+          <label className="flex items-center gap-2 text-sm">
+            <input type="checkbox" checked={checks.includes(option.id)} onChange={(event) => setChecks(choose(checks, option.id, event.target.checked))} disabled={busy} />
+            {option.label}
+          </label>
+          {option.artifactId && sample(option.artifactId, option.label)}
+        </div>
+      ))}
+      {verdicts?.items.map((item) => (
+        <fieldset key={item.id} className="grid gap-2" disabled={busy}>
+          <legend className="text-sm font-medium">{item.label}</legend>
+          {item.description && <Markdown>{item.description}</Markdown>}
+          {ReviewPreviewUrl.safeParse(item.href).success && <a className="text-sm text-primary hover:underline" href={item.href} target="_blank" rel="noreferrer noopener">{t("readSource")}</a>}
+          <select aria-label={item.label} value={votes[item.id]?.verdict ?? ""} onChange={(event) => setVotes({ ...votes, [item.id]: { verdict: event.target.value, reason: "" } })}>
+            <option value="">{t("chooseVerdict")}</option>
+            {verdicts.verdicts.map((verdict) => <option key={verdict} value={verdict}>{t("verdictLabel", { verdict })}</option>)}
+          </select>
+          {verdicts.requireReasonOn.some((verdict) => verdict === votes[item.id]?.verdict) && (
+            <Textarea aria-label={t("decisionReason")} value={votes[item.id]?.reason ?? ""} maxLength={4000} onChange={(event) => {
+              const vote = votes[item.id];
+              if (vote) setVotes({ ...votes, [item.id]: { ...vote, reason: event.target.value } });
+            }} />
+          )}
+        </fieldset>
+      ))}
+      {reason !== null && <Textarea aria-label={t("decisionReason")} value={reason} maxLength={4000} onChange={(event) => setReason(event.target.value)} />}
+      <div className="flex flex-wrap gap-2">
+        {actions.map(({ key, label }) => {
+          if ((key === "refuse" && review) || (key === "accept" && (confirmation?.inWords || hideAccept)) ||
+            (key === "approve" && approval?.effect?.kind === "turn_on_shell_network" && !canConfigure)) return null;
+          if (key === "respond" && !questions?.some((question) => question.options.length)) return null;
+          const disabled = busy ||
+            (key === "approve" && review?.assetId && !thread.messages.some((message) => message.attempt?.id === thread.currentAttemptId &&
+              message.attachments.some((file) => file.assetId === review.assetId))) ||
+            (key === "respond" && (!Object.values(answers).some((value) => value.length) || questions?.some((question) => question.required && !answers[question.id]?.length))) ||
+            (key === "verdicts" && (!verdicts || verdicts.items.some((item) => !votes[item.id]?.verdict ||
+              (verdicts.requireReasonOn.some((verdict) => verdict === votes[item.id]?.verdict) && !votes[item.id]?.reason.trim())))) ||
+            (key === "accept" && checklist && (checks.length < checklist.minSelected || checks.length > (checklist.maxSelected ?? Infinity))) ||
+            (key === "accept" && suggested && !checks.length) ||
+            (key === "reject" && reason !== null && !reason.trim());
+          return <Button key={key} type="button" variant={key === "reject" || key === "refuse" ? "outline" : "default"} disabled={!!disabled} onClick={() => {
+            if (key === "reject" && rejectReason && reason === null) return setReason("");
+            if (key === "reject") return act(key, { reason: reason ?? "" });
+            if (key === "respond") return act(key, { answers: Object.entries(answers).filter(([, value]) => value.length).map(([questionId, optionIds]) => ({ questionId, optionIds })) });
+            if (key === "verdicts") return act(key, { verdicts: Object.entries(votes).map(([id, vote]) => ({ id, ...vote })) });
+            if (key === "accept" && checklist) return act(key, { selectedOptionIds: checks });
+            if (key === "accept" && suggested) return act(key, { selectedClientKeys: checks });
+            act(key, review ? { shownRevision: review.revisionId } : undefined);
+          }}>{key === "reject" ? confirmation?.rejectLabel ?? checklist?.rejectLabel ?? label :
+            key === "approve" && approval?.effect?.kind === "accept_plan" ? t("acceptPlan") : label}</Button>;
+        })}
+      </div>
+    </>
+  );
+}

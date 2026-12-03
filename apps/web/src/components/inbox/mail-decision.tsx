@@ -223,7 +223,7 @@ function Question({ decision: d, sender }: { sender: string; decision: Extract<I
     </>
   );
 }
-export function MailDecision({ row }: { row: MailboxRow }) {
+export function MailDecision({ row, inThread = false }: { row: MailboxRow; inThread?: boolean }) {
   const t = useTranslations("mailbox");
   const company = useCompany();
   const accept = useAcceptRule(company.id),
@@ -243,7 +243,7 @@ export function MailDecision({ row }: { row: MailboxRow }) {
   if (src.kind === "rule")
     return (
       <>
-        <p>{src.rule.reason}</p>
+        {!inThread && <p>{src.rule.reason}</p>}
         {src.rule.offers.length ? (
           <TrustOffer rule={src.rule} requestId={null} />
         ) : (
@@ -261,7 +261,7 @@ export function MailDecision({ row }: { row: MailboxRow }) {
   if (src.kind === "task")
     return (
       <>
-        <p>{src.item.task.description}</p>
+        {!inThread && <p>{src.item.task.description}</p>}
         <Link href={`/c/${company.slug}/tasks/${src.item.task.identifier}`}>{t("openAssignedWork")}</Link>
       </>
     );
@@ -272,7 +272,7 @@ export function MailDecision({ row }: { row: MailboxRow }) {
   if (d.kind === "secret_proposal")
     return (
       <>
-        <p>{d.proposal.justification}</p>
+        {!inThread && <p>{d.proposal.justification}</p>}
         <p>
           {d.proposal.key} · {d.proposal.targetConnectionName}
         </p>
@@ -303,7 +303,7 @@ export function MailDecision({ row }: { row: MailboxRow }) {
   if (d.kind === "promotion")
     return (
       <>
-        <p>{d.promotion.title}</p>
+        {!inThread && <p>{d.promotion.title}</p>}
         {d.task && <Link href={`/c/${company.slug}/tasks/${d.task.identifier}`}>{t("readSource")}</Link>}
         <div className="flex gap-2">
           {(["publish", "keep_hidden"] as const).map((action) => (

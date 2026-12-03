@@ -53,7 +53,7 @@ const taskHref = (slug: string, identifier: string): string => `/c/${slug}/tasks
  * the right holds its stage, the type's fields, its newest facts and where it came from. A person can move it to
  * any stage; a move back asks why.
  */
-export function WorkProductPage({ workProductId }: { workProductId: string }) {
+export function WorkProductPage({ workProductId, initialRevisionId }: { workProductId: string; initialRevisionId?: string | undefined }) {
   const company = useCompany();
   const t = useTranslations("workProduct");
   const query = useWorkProduct(company.id, workProductId);
@@ -96,11 +96,11 @@ export function WorkProductPage({ workProductId }: { workProductId: string }) {
 
       <StageBar item={item} />
 
-      <DecisionBar item={item} companyId={company.id} slug={company.slug} onScreenRevisionId={onScreen} />
+      {!initialRevisionId && <DecisionBar item={item} companyId={company.id} slug={company.slug} onScreenRevisionId={onScreen} />}
 
       <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_280px]">
         <div className="flex min-w-0 flex-col gap-4">
-          <Deliverable key={item.id} item={item} companyId={company.id} slug={company.slug} onShown={setOnScreen} />
+          <Deliverable key={`${item.id}:${initialRevisionId ?? ""}`} initialRevisionId={initialRevisionId} item={item} companyId={company.id} slug={company.slug} onShown={setOnScreen} />
           <NowBox item={item} slug={company.slug} />
           <Tasks item={item} slug={company.slug} />
           <WhatHappened item={item} slug={company.slug} />

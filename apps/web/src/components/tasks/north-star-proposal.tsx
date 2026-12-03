@@ -41,7 +41,13 @@ interface NorthStarChange {
  * `pageTitle` is the title of the page the card is on. When the header of the page shows the same title, the card shows
  * its title only on a narrow window, where the header cuts the title of the page.
  */
-export function NorthStarRequest({ interaction, companyId, ask, pageTitle }: { interaction: TaskInteraction; companyId: string; ask: NorthStarAsk; pageTitle: string | null | undefined }) {
+export function NorthStarRequest({ interaction, companyId, ask, pageTitle, detailsOnly }: {
+  interaction: TaskInteraction;
+  companyId: string;
+  ask: NorthStarAsk;
+  pageTitle: string | null | undefined;
+  detailsOnly?: boolean;
+}) {
   const t = useTranslations("interactions");
   const accept = useAcceptInteraction(companyId);
   const change = useRequestChange(companyId);
@@ -52,6 +58,7 @@ export function NorthStarRequest({ interaction, companyId, ask, pageTitle }: { i
   // The proposal changed when a later one replaced it while it waited, or when the team proposed again on a note.
   const changed = changedBy && (ask.effect.asks.length > 1 || interaction.changesRequested > 0) ? { agent: changedBy, afterNote: interaction.changesRequested > 0 } : null;
   const title = interaction.title;
+  if (detailsOnly) return <NorthStarProposal subject={ask.subject} reason={ask.effect.reason} change={changed} />;
 
   return (
     <article aria-label={title} className="flex flex-col gap-3 rounded-lg border border-border bg-card p-[21px]">

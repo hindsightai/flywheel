@@ -218,8 +218,12 @@ export function useDeliverableSource(companyId: string, item: WorkProductDetail 
  * before that document existed has none (`deliverable` is null). Only then does the page guess the versions from the
  * documents its tasks wrote and from its artifacts.
  */
-export function Deliverable({ item, companyId, slug, onShown }: { item: WorkProductDetail; companyId: string; slug: string; onShown?: ((revisionId: string | null) => void) | undefined }) {
-  if (item.deliverable) return <DeliverableDocument item={item} deliverable={item.deliverable} companyId={companyId} slug={slug} onShown={onShown} />;
+export function Deliverable({ item, companyId, slug, onShown, initialRevisionId }: { item: WorkProductDetail; companyId: string; slug: string; initialRevisionId?: string | undefined; onShown?: ((revisionId: string | null) => void) | undefined }) {
+  const t = useTranslations("workProduct.deliverable");
+  if (initialRevisionId && !item.deliverable?.revisions.some((revision) => revision.id === initialRevisionId)) {
+    return <p className="text-sm text-muted-foreground">{t("versionUnavailable")}</p>;
+  }
+  if (item.deliverable) return <DeliverableDocument item={item} deliverable={item.deliverable} companyId={companyId} slug={slug} onShown={onShown} initialRevisionId={initialRevisionId} />;
   return <GuessedDeliverable item={item} companyId={companyId} slug={slug} />;
 }
 
@@ -231,12 +235,11 @@ export function Deliverable({ item, companyId, slug, onShown }: { item: WorkProd
  * hand-over with `deliverable: true`. A version that names none says so where the player would be. On 2026-11-22 the
  * page of Short 6 played the newest video, a 10 s working clip, for approval (MYORGA-818).
  */
-function DeliverableDocument({ item, deliverable, companyId, slug, onShown }: { item: WorkProductDetail; deliverable: NonNullable<WorkProductDetail["deliverable"]>; companyId: string; slug: string; onShown?: ((revisionId: string | null) => void) | undefined }) {
+function DeliverableDocument({ item, deliverable, companyId, slug, onShown, initialRevisionId }: { item: WorkProductDetail; deliverable: NonNullable<WorkProductDetail["deliverable"]>; companyId: string; slug: string; initialRevisionId?: string | undefined; onShown?: ((revisionId: string | null) => void) | undefined }) {
   const t = useTranslations("workProduct.deliverable");
-  // Index 0 is the newest version.
-  const [index, setIndex] = useState(0);
   const revisions = deliverable.revisions;
-  const at = Math.min(index, Math.max(revisions.length - 1, 0));
+  const [selected, setSelected] = useState(initialRevisionId);
+  const at = Math.max(0, revisions.findIndex((revision) => revision.id === selected));
   const shown = revisions[at] ?? null;
   // The page tells the decision which version is on screen, so a yes approves what the person sees.
   const shownId = shown?.id ?? null;
@@ -282,13 +285,13 @@ function DeliverableDocument({ item, deliverable, companyId, slug, onShown }: { 
         </div>
         {total > 1 ? (
           <div className="flex items-center gap-1 text-[12.5px] text-muted-foreground">
-            <IconButton aria-label={t("older")} variant="outline" disabled={at >= total - 1} onClick={() => setIndex(at + 1)}>
+            <IconButton aria-label={t("older")} variant="outline" disabled={at >= total - 1} onClick={() => setSelected(revisions[at + 1]?.id)}>
               <ChevronLeft aria-hidden />
             </IconButton>
             <span data-testid="deliverable-version" className="tabular-nums">
               {t("version", { number: total - at, total })}
             </span>
-            <IconButton aria-label={t("newer")} variant="outline" disabled={at === 0} onClick={() => setIndex(at - 1)}>
+            <IconButton aria-label={t("newer")} variant="outline" disabled={at === 0} onClick={() => setSelected(revisions[at - 1]?.id)}>
               <ChevronRight aria-hidden />
             </IconButton>
           </div>
