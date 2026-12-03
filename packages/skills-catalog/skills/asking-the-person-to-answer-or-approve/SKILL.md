@@ -1,7 +1,7 @@
 ---
 name: asking-the-person-to-answer-or-approve
 description: "Open this when your work reaches a point that only the boss can settle, or before you do an act that a rule in your Rules section tells you to ask about first, or when you propose a rule. Read here when to ask, how to ask a question, which tool to call and what to do while you wait."
-version: 22
+version: 23
 tags: [doctrine]
 builtIn: true
 ---
@@ -13,6 +13,8 @@ builtIn: true
 Read the thread of the task. When the thread has the answer, do not ask.
 
 Read the document "What the boss told the team" of your business function. The section "Your business function" of your prompt lists the documents. When the document has the answer, do not ask.
+
+Read what the boss wrote: the setup answers, the comments and the messages to the team. When they already settle a choice, use that and do not ask. A choice can be settled by how the boss writes as well as by what the boss says. Say in your work which of the boss's words you took it from.
 
 The section "The work product" of your prompt gives the version that the boss approved. When that version is the current version, do the stage. Do not ask the boss to approve, upload or publish it again. When a rule still holds an act, the server asks the boss itself.
 
