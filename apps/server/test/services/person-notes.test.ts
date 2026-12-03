@@ -71,7 +71,14 @@ describe("a note of the person", () => {
     const asWriter = boundAgent(writer.apiKey.token, (await startRun(ctx, companyId, writer.id, task!.id)).id);
     for (const body of ["Mem0 is a memory layer.", "Mem0 is a memory layer.\n\nPricing: call us."]) expect((await ctx.request("PUT", "/api/v1/agents/me/deliverable", { body, note: "A version." }, asWriter)).status).toBe(200);
     const held = async () => String((await (await ctx.request("PATCH", `${base()}/tasks/${task!.id}`, { status: "done" }, asWriter)).json()).error.details.requestId);
-    const sendBack = async (note: string) => expect((await ctx.request("POST", `${base()}/interactions/${await held()}/request-change`, { note })).status).toBe(200);
+    const sendBack = async (note: string) => {
+      const requestId = await held();
+      const response = await ctx.request("GET", `${base()}/tasks/${task!.id}/interactions`);
+      const { items } = await response.json();
+      const shownAttemptId = items.find((item: { id: string }) => item.id === requestId).payload.requestAttemptId;
+      const result = await ctx.request("POST", `${base()}/interactions/${requestId}/request-change`, { note, shownAttemptId });
+      expect(result.status, await result.clone().text()).toBe(200);
+    };
 
     await sendBack("Make it shorter.");
     expect((await readNote(`verdict:${task!.id}:r1`))?.version).toEqual({ workProductTitle: "Mem0 video", revisionNumber: 2, marked: null });
