@@ -6,7 +6,7 @@ import type { Logger } from "../log";
 import { findAgent } from "../repos/agents";
 import { listHeldForTerminalRuns, releaseForRun } from "../repos/budget-reservations";
 import { findRunById } from "../repos/runs";
-import { lastReviewReply, reviewRecoveryAttempts, scanStalledReviews, stalledReviews } from "../repos/stalled-reviews";
+import { failedReviewPage, lastReviewReply, reviewEscalations, reviewRecoveryAttempts, scanStalledReviews, stalledReviews } from "../repos/stalled-reviews";
 import * as repo from "../repos/supervisor-actions";
 import { currentDeliverableRevisionOfTask } from "../repos/work-product-reads";
 import { insertActivity } from "../repos/task-activity";
@@ -126,15 +126,16 @@ export function createSupervisorService(deps: SupervisorServiceDeps) {
     const outcome = await deps.wakes.enqueue(tx, {
       companyId: lead.companyId, agentId: lead.id, taskId: null, reason: "supervision", detail, requestedBy: null, payload,
     });
-    if (outcome.kind !== "enqueued") {
-      if (outcome.kind === "refused") deps.log.info("supervisor could not page a lead", { companyId: lead.companyId, lead: lead.id, code: outcome.code });
-      return false;
-    }
+    if (outcome.kind === "refused") {
+      deps.log.info("supervisor could not page a lead", { companyId: lead.companyId, lead: lead.id, code: outcome.code });
+      if (!taskId) return false;
+    } else if (outcome.kind !== "enqueued") return false;
     await repo.insertAction(tx, {
       id: newId(), companyId: lead.companyId, taskId, runId: null, agentId: lead.id, cause: "supervisor_judgement",
-      action: "paged", code: "supervisor_paged", params, createdAt: now,
+      action: "paged", code: outcome.kind === "enqueued" ? "supervisor_paged" : "supervisor_retried_failed",
+      params: { ...params, ...(taskId && outcome.wake ? { pageWakeId: outcome.wake.id } : {}) }, createdAt: now,
     });
-    return true;
+    return outcome.kind === "enqueued";
   }
 
   async function recoverStalledReviews(now: Date): Promise<number> {
@@ -160,11 +161,16 @@ export function createSupervisorService(deps: SupervisorServiceDeps) {
 
         if (attempts > MAX_RETRIES_PER_RUN) {
           if (!review.teamId) return 0;
+          const pages = await reviewEscalations(tx, review.companyId, review.taskId, review.episode);
+          if (pages.length > MAX_RETRIES_PER_RUN) return 0;
+          const [lastPage] = pages;
+          if (lastPage && lastPage.code !== "supervisor_retried_failed" &&
+            (!lastPage.wakeId || !(await failedReviewPage(tx, review.companyId, lastPage.wakeId)))) return 0;
           const [lead] = await tx.select({ id: agents.id, companyId: agents.companyId, name: agents.name }).from(teams)
             .innerJoin(agents, and(eq(agents.id, teams.leadAgentId), eq(agents.companyId, teams.companyId), eq(agents.status, "active")))
             .where(and(eq(teams.companyId, review.companyId), eq(teams.id, review.teamId)));
           if (!lead) return 0;
-          return Number(await pageLead(tx, lead, now, `review:${review.threadId}:${review.episode}`, {
+          return Number(await pageLead(tx, lead, now, `review:${review.threadId}:${review.episode}:page:${pages.length + 1}`, {
             stalls: [{ taskIdentifier: review.identifier, cause: "missing_review_approval" }],
             reviewRecovery: { ...context, subject: review.recipientUserId ? null : review.subject, escalated: true },
           }, { ...params, agent: lead.name, count: 1, taskIds: review.taskId }, review.taskId));

@@ -806,10 +806,16 @@ export function createInteractionService(deps: InteractionServiceDeps) {
       const kind = input.effect?.kind;
       const command = hooks.command ?? { input, checkpoint: hooks.checkpoint };
       return retryOnLockConflict(() => db.transaction(async (tx) => {
-        if (kind === "complete_task" || kind === "send_out") {
-          const pending = await repo.findOpenOwnApprove(tx, companyId, taskId, agentId, kind);
+        const isReview = kind === "complete_task" || kind === "send_out";
+        const threadId = hooks.draft?.threadId;
+        let revision = isReview && threadId ? await currentDeliverableRevisionOfTask(tx, companyId, taskId) : null;
+        const findPending = () => threadId && revision && kind
+          ? repo.findApprovalForReviewThread(tx, companyId, taskId, agentId, kind, threadId, revision.revisionId)
+          : repo.findOpenOwnApprove(tx, companyId, taskId, agentId, kind ?? null);
+        if (isReview) {
+          const pending = await findPending();
           if (pending) await repo.lockInteraction(tx, companyId, pending.id);
-          await currentDeliverableRevisionOfTask(tx, companyId, taskId, { lock: true });
+          revision = await currentDeliverableRevisionOfTask(tx, companyId, taskId, { lock: true });
         }
         const prior = await priorInteraction(tx, companyId, agentId, taskId, hooks.draft, command);
         if (prior) return prior;
@@ -818,7 +824,7 @@ export function createInteractionService(deps: InteractionServiceDeps) {
         await assertRequestFilesWithin(tx, companyId, taskId, agentId, input);
         await hooks.before?.(tx);
         const made = await (async () => {
-          const pending = await repo.findOpenOwnApprove(tx, companyId, taskId, agentId, input.effect?.kind ?? null);
+          const pending = await findPending();
           const mapping = pending && hooks.draft ? await findRequestThreadBySource(tx, companyId, { kind: "interaction", id: pending.id }) : null;
           const open = !hooks.draft || input.effect || (mapping && mapping.id === hooks.draft.threadId) ? pending : null;
           if (open?.status === "change_requested") {

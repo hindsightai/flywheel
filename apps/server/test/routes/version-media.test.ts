@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { newId, requestReviewObligations } from "@hindsight-os/db";
+import { agentWakeupRequests, newId, requestReviewObligations, requestThreadAttempts, taskInteractions } from "@hindsight-os/db";
 import { readFileSync } from "node:fs";
 import { mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -595,6 +595,86 @@ describe("the version shown in an inbox publishing review", () => {
     }, actor)).toMatchObject({ status: "accepted" });
   }, 15_000);
 
+  it("lets delayed and taskless reply deliveries finish before restoring an approval", async () => {
+    const short = await aShort({ rule: true });
+    const actor = { companyId, userId: ctx.operator.id, role: "owner" as const };
+    await short.final("review.mp4", "The cut.");
+    await ctx.request("PATCH", `${base()}/tasks/${short.task.id}`, { status: "done" }, short.key);
+    await finishRun(ctx, short.runId);
+    ctx.fakeAdapter.behave({ noComment: true });
+    await ctx.runtime.tick();
+    await ctx.runtime.drain();
+    const [review] = await ctx.services.requestThreadReads.list(actor);
+    const thread = (await ctx.services.requestThreadReads.detail(actor, review!.id))!;
+    const voiceQuestion = "Which voice is this?";
+    await ctx.services.requestThreadMutations.replyToRequest(thread.id, {
+      deliveryKey: newId(), body: voiceQuestion, expectedAttemptId: thread.currentAttemptId,
+    }, actor);
+    const agentWakes = () => wakesFor(ctx, companyId, short.editorId);
+    const original = (await agentWakes()).find(({ status, payload }) => status === "pending" && payload.requestThreadReplies)!;
+    await ctx.db.update(agentWakeupRequests).set({ status: "refused" }).where(eq(agentWakeupRequests.id, original.id));
+    const repairWakes = async () => (await agentWakes()).filter(({ payload }) => payload.reviewRecovery);
+    await ctx.runtime.supervisor.sweep();
+    expect(await repairWakes()).toHaveLength(0);
+
+    await ctx.services.requestThreadMutations.retryDeliveries(new Date(Date.now() + 120_000));
+    expect((await agentWakes()).find(({ status, payload }) => status === "pending" && payload.requestThreadReplies))
+      .toMatchObject({ taskId: null });
+    await ctx.runtime.supervisor.sweep();
+    expect(await repairWakes()).toHaveLength(0);
+    ctx.fakeAdapter.behave({ sleepMs: 60_000, noComment: true });
+    await ctx.runtime.tick();
+    try {
+      await expect.poll(() => ctx.fakeAdapter.calls.some(({ prompt }) => prompt.includes(voiceQuestion))).toBe(true);
+      await ctx.runtime.supervisor.sweep();
+      expect(await repairWakes()).toHaveLength(0);
+    } finally {
+      await ctx.fakeAdapter.releaseAll();
+      await ctx.runtime.drain();
+    }
+    await ctx.runtime.supervisor.sweep();
+    expect(await repairWakes()).toHaveLength(1);
+  }, 15_000);
+
+  it("adopts the current pending source when the thread has only a stale approval", async () => {
+    const short = await aShort({ rule: true });
+    const actor = { companyId, userId: ctx.operator.id, role: "owner" as const };
+    await short.final("review.mp4", "The cut.");
+    await ctx.request("PATCH", `${base()}/tasks/${short.task.id}`, { status: "done" }, short.key);
+    const [review] = await ctx.services.requestThreadReads.list(actor);
+    const thread = (await ctx.services.requestThreadReads.detail(actor, review!.id))!;
+    await finishRun(ctx, short.runId);
+    await ctx.services.requestThreadMutations.replyToRequest(thread.id, {
+      deliveryKey: newId(), body: "Which voice is this?", expectedAttemptId: thread.currentAttemptId,
+    }, actor);
+    const orphan = await ctx.services.interactions.requestFromAgent(companyId, short.editorId, short.task.id, short.runId, {
+      title: "Publish the cut", effect: { kind: "send_out", taskId: short.task.id },
+    });
+    // An older attempt still marked live cannot approve the current revision.
+    const staleRevision = newId();
+    await ctx.db.update(taskInteractions).set({
+      status: "pending", payload: sql`jsonb_set(${taskInteractions.payload}, '{revisionId}', to_jsonb(${staleRevision}::text))`,
+    }).where(eq(taskInteractions.id, thread.source!.id));
+    await ctx.db.update(requestThreadAttempts).set({
+      status: "open", review: sql`jsonb_set(${requestThreadAttempts.review}, '{revisionId}', to_jsonb(${staleRevision}::text))`,
+    }).where(eq(requestThreadAttempts.id, thread.currentAttemptId!));
+    ctx.fakeAdapter.behave({ noComment: true });
+    await ctx.runtime.tick();
+    await ctx.runtime.drain();
+    await ctx.runtime.supervisor.sweep();
+    expect((await wakesFor(ctx, companyId, short.editorId)).filter(({ payload }) => payload.reviewRecovery)).toHaveLength(1);
+    const repair = await startRun(ctx, companyId, short.editorId, short.task.id);
+    const draft = { threadId: thread.id, subject: thread.subject, body: "Please approve the same cut.", deliveryKey: newId() };
+    const restored = await ctx.request("POST", `/api/v1/agents/me/tasks/${short.task.id}/request-review`, { summary: draft.body, draft }, boundAgent(short.token, repair.id));
+    expect(restored.status, await restored.clone().text()).toBe(200);
+    expect(await ctx.services.requestThreadReads.detail(actor, thread.id)).toMatchObject({ needsAction: true, source: { id: orphan.id } });
+    expect((await ctx.db.select().from(taskInteractions).where(eq(taskInteractions.taskId, short.task.id)))
+      .filter(({ payload, status }) => status === "pending" && payload.revisionId === orphan.payload.revisionId)
+      .map(({ id }) => id)).toEqual([orphan.id]);
+    const [superseded] = await ctx.db.select().from(requestThreadAttempts).where(eq(requestThreadAttempts.id, thread.currentAttemptId!));
+    expect(superseded?.status).toBe("superseded");
+  }, 15_000);
+
   it("retries a missing approval once before escalating to the team lead", async () => {
     const short = await aShort({ rule: true });
     const actor = { companyId, userId: ctx.operator.id, role: "owner" as const };
@@ -623,11 +703,20 @@ describe("the version shown in an inbox publishing review", () => {
     const pageAt = new Date(now.getTime() + 22 * 60_000);
     await Promise.all([ctx.runtime.supervisor.sweep(pageAt), ctx.runtime.supervisor.sweep(pageAt)]);
     await ctx.runtime.supervisor.sweep(new Date(now.getTime() + 60 * 60_000));
-    expect(await recoveryWakes()).toEqual([
-      expect.objectContaining({ reason: "supervision", payload: expect.objectContaining({ reviewRecovery: expect.objectContaining({ threadId: thread.id, escalated: true }) }) }),
-      expect.objectContaining({ reason: "continuation" }),
-      expect.objectContaining({ reason: "continuation" }),
+    const pages = async () => (await recoveryWakes()).filter(({ reason }) => reason === "supervision");
+    expect(await pages()).toEqual([
+      expect.objectContaining({ payload: expect.objectContaining({ reviewRecovery: expect.objectContaining({ threadId: thread.id, escalated: true }) }) }),
     ]);
+    const [firstPage] = await pages();
+    await ctx.db.update(agentWakeupRequests).set({ status: "refused" }).where(eq(agentWakeupRequests.id, firstPage!.id));
+    const retryAt = new Date(now.getTime() + 80 * 60_000);
+    await Promise.all([ctx.runtime.supervisor.sweep(retryAt), ctx.runtime.supervisor.sweep(retryAt)]);
+    expect(await pages()).toHaveLength(2);
+    const [secondPage] = await pages();
+    await ctx.db.update(agentWakeupRequests).set({ status: "refused" }).where(eq(agentWakeupRequests.id, secondPage!.id));
+    await ctx.runtime.supervisor.sweep(new Date(now.getTime() + 120 * 60_000));
+    expect(await pages()).toHaveLength(2);
+    expect((await recoveryWakes()).filter(({ reason }) => reason === "continuation")).toHaveLength(2);
     expect(await ctx.services.requestThreadReads.detail(actor, thread.id)).toMatchObject({ currentAttemptId: null });
     expect((await detailOf(short.workProduct.id)).approved).toBeNull();
 
@@ -642,7 +731,7 @@ describe("the version shown in an inbox publishing review", () => {
     }, actor);
     await run();
     await ctx.runtime.supervisor.sweep();
-    expect(await recoveryWakes()).toHaveLength(4);
+    expect(await recoveryWakes()).toHaveLength(5);
   }, 15_000);
 
   it.each(["revising", "stopped", "approved"] as const)("leaves a %s review out of recovery", async (state) => {

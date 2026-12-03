@@ -9,7 +9,7 @@ import { findLiveCheckout } from "../repos/checkouts";
 import { countActiveForAgent, countRunsStartedInWindow, findRunningRunForTask, listDueRetries, listRecentRunsForTask } from "../repos/runs";
 import { listOpenBlockersForTask } from "../repos/task-relations";
 import { countActionableTasksForAgent, countOpenChildren, findTask } from "../repos/tasks";
-import { claimDueWakes, claimDueWakesById, refuseWake, updateWake, type WakeRow } from "../repos/wakes";
+import { claimDueWakes, claimDueWakesById, findWake, refuseWake, updateWake, type WakeRow } from "../repos/wakes";
 import type { BlockerService } from "../services/blockers";
 import type { BudgetService } from "../services/budgets";
 import type { CostService } from "../services/costs";
@@ -114,7 +114,13 @@ export function createScheduler(deps: SchedulerDeps) {
   async function promoteRetries(now: Date): Promise<number> {
     let n = 0;
     for (const run of await listDueRetries(db, now)) {
-      await deps.wakes.enqueue(null, { companyId: run.companyId, agentId: run.agentId, taskId: run.taskId, reason: "retry", detail: run.id, requestedBy: null, payload: { retryOfRunId: run.id, attempt: run.attempt + 1, ...(run.failureCode === "runtime_fault" ? { forceFreshSession: true } : {}) } });
+      const previous = run.wakeId ? (await findWake(db, run.wakeId))?.payload : null;
+      await deps.wakes.enqueue(null, { companyId: run.companyId, agentId: run.agentId, taskId: run.taskId, reason: "retry", detail: run.id, requestedBy: null, payload: {
+        retryOfRunId: run.id, attempt: run.attempt + 1,
+        ...(previous?.requestThreadReplies ? { requestThreadReplies: previous.requestThreadReplies } : {}),
+        ...(previous?.reviewRecovery ? { reviewRecovery: previous.reviewRecovery } : {}),
+        ...(run.failureCode === "runtime_fault" ? { forceFreshSession: true } : {}),
+      } });
       await deps.runs.finish(run.id, { status: "failed", exitCode: run.exitCode, signal: run.signal, usage: run.usage, costCents: run.costCents, summary: run.summary, outcome: "failed", effects: run.effects, failureCode: run.failureCode as never, failureMessage: run.failureMessage, result: { ...(run.result ?? {}), retried: true } });
       n += 1;
     }

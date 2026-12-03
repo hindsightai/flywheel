@@ -5,6 +5,7 @@ import { and, eq } from "drizzle-orm";
 import { ConflictError, NotFoundError } from "../errors";
 import { lockCompany } from "../repos/companies";
 import { leadOfFunction } from "../repos/function-of-task";
+import { findInteraction } from "../repos/interactions";
 import { reviewForThread } from "../repos/request-reviews";
 import { mailRecipient } from "../repos/mail-recipient";
 import {
@@ -113,7 +114,17 @@ export async function publishAuthoredRequest(tx: Tx, author: RequestAuthor, draf
       if (!request.review && await reviewForThread(tx, companyId, threadId)) throw new ConflictError("This conversation belongs to a deliverable review");
       const open = await getOpenRequestAttempt(tx, threadId);
       if (open) {
-        if (open.sourceKind !== source.kind || open.sourceId !== source.id) throw new ConflictError("This conversation already has an open request");
+        if (open.sourceKind !== source.kind || open.sourceId !== source.id) {
+          const shown = request.review;
+          const previous = shown && open.sourceKind === "interaction" && open.sourceId
+            ? await findInteraction(tx, companyId, open.sourceId) : null;
+          const effect = previous?.payload.effect as { kind?: string; taskId?: string } | undefined;
+          const staleReview = shown && previous?.kind === "approve" &&
+            (previous.status !== "pending" || previous.payload.revisionId !== shown.revisionId ||
+              effect?.kind !== shown.effectKind || effect.taskId !== author.taskId || open.review?.revisionId !== shown.revisionId ||
+              open.review.effectKind !== shown.effectKind || !open.actions.some(({ key }) => key === "approve"));
+          if (!staleReview) throw new ConflictError("This conversation already has an open request");
+        }
         await tx.update(requestThreadAttempts).set({ status: "superseded", outcome: "replaced", closedAt: new Date() })
           .where(eq(requestThreadAttempts.id, open.id));
       }

@@ -1,5 +1,5 @@
-import { and, asc, eq, exists, inArray, isNotNull, lt, not, notInArray, or, sql } from "drizzle-orm";
-import { artifacts, documentRevisions, documents, rules, runs, taskInteractions, tasks, type Executor } from "@hindsight-os/db";
+import { and, asc, eq, exists, inArray, isNotNull, isNull, lt, not, notInArray, or, sql } from "drizzle-orm";
+import { artifacts, documentRevisions, documents, requestThreadSources, rules, runs, taskInteractions, tasks, type Executor } from "@hindsight-os/db";
 import { interactionHoldsTask, WORK_PRODUCT_DELIVERABLE_KEY, type DeliveryStatus, type InteractionKind, type InteractionStatus, type RequestEffect, type TaskInteraction } from "@hindsight-os/shared";
 import { closeRequestAttemptForSource } from "./request-threads";
 import { toActor } from "../db/actors";
@@ -442,6 +442,23 @@ export async function findOpenOwnApprove(db: Executor, companyId: string, taskId
     .orderBy(asc(taskInteractions.createdAt), asc(taskInteractions.id))
     .limit(1);
   return row ?? null;
+}
+
+/** Prefer the source already in the thread, then a matching pending source created without a draft. */
+export async function findApprovalForReviewThread(
+  db: Executor, companyId: string, taskId: string, agentId: string, effectKind: string, threadId: string, revisionId: string,
+): Promise<InteractionRow | null> {
+  const [match] = await db.select({ interaction: taskInteractions }).from(taskInteractions)
+    .leftJoin(requestThreadSources, and(eq(requestThreadSources.companyId, companyId), eq(requestThreadSources.sourceKind, "interaction"),
+      sql`${requestThreadSources.sourceId} = ${taskInteractions.id}::text`))
+    .where(and(eq(taskInteractions.companyId, companyId), eq(taskInteractions.taskId, taskId), eq(taskInteractions.kind, "approve"),
+      eq(taskInteractions.requestedByAgentId, agentId), inArray(taskInteractions.status, [...OPEN_APPROVE_STATUSES]),
+      sql`${taskInteractions.payload}->'effect'->>'kind' = ${effectKind}`,
+      or(eq(requestThreadSources.threadId, threadId), and(isNull(requestThreadSources.threadId),
+        eq(taskInteractions.status, "pending"), sql`${taskInteractions.payload}->>'revisionId' = ${revisionId}`)),
+    )).orderBy(sql`(${taskInteractions.status} = 'pending' and ${taskInteractions.payload}->>'revisionId' = ${revisionId}) is not true`,
+      sql`${requestThreadSources.threadId} is null`, asc(taskInteractions.createdAt), asc(taskInteractions.id)).limit(1);
+  return match?.interaction ?? null;
 }
 
 /**
