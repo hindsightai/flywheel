@@ -4,6 +4,9 @@ import type { RequestThreadDetail, RequestThreadMessage } from "@hindsight-os/sh
 import { accessRequest, company, ids, me, taskDetail } from "@test/fixtures";
 import { apiError, mockFetch, type MockRoute } from "@test/mock-fetch";
 import { renderWithProviders } from "@test/render";
+import { useRouter } from "@/i18n/navigation";
+import { rememberLastTeam } from "@/lib/last-team";
+import { team } from "@/components/teams/test-fixtures";
 import { MailboxPage } from "@/components/inbox/mailbox-page";
 
 jest.mock("react-markdown", () => jest.requireActual("react-markdown/actual"));
@@ -43,6 +46,7 @@ const settings = {
 function routes(getThread: () => RequestThreadDetail, extra: MockRoute[] = []) {
   return [
     ...extra,
+    { path: `/api/v1/companies/${ids.company}/teams`, body: { items: [team({ slug: "video", name: "Video team" })] } },
     { path: root, body: { rows: [], needsActionCount: 0 } },
     { path: root + "/conversations", body: () => ({ items: [settings, getThread()], aliases: { [`question:${uid(32)}`]: uid(1) } }) },
     { path: root + "/feedback", body: { items: [] } },
@@ -57,8 +61,51 @@ function routes(getThread: () => RequestThreadDetail, extra: MockRoute[] = []) {
 beforeEach(() => {
   globalThis.__hosTestSearch = "";
   sessionStorage.clear();
+  localStorage.clear();
 });
 afterEach(() => { globalThis.__hosTestSearch = ""; });
+
+it("opens on the current team and lets the boss switch teams or see all teams in the same view", async () => {
+  const support = { ...settings, teamSlug: "support", subject: "Choose a support policy" };
+  mockFetch(routes(review, [
+    { path: `/api/v1/companies/${ids.company}/teams`, body: { items: [
+      team({ slug: "video", name: "Video team" }), team({ id: uid(98), slug: "support", name: "Support" }),
+    ] } },
+    { path: root + "/conversations", body: { items: [review(), support], aliases: {} } },
+  ]));
+  rememberLastTeam("acme", "support");
+  const user = userEvent.setup();
+  const { rerender } = renderWithProviders(<MailboxPage />, { company: company() });
+  await screen.findByRole("button", { name: /Choose a support policy/ });
+  const filter = screen.getByRole("combobox", { name: "Team" });
+  expect(filter).toHaveValue("support");
+  expect(screen.queryByRole("button", { name: /Review the Gopher trailer/ })).toBeNull();
+  expect(screen.getByRole("button", { name: "Needs action · 1" })).toBeVisible();
+
+  globalThis.__hosTestSearch = "view=required&team=support";
+  rerender(<MailboxPage />);
+  await user.selectOptions(filter, "video");
+  expect(useRouter().push).toHaveBeenLastCalledWith("/c/acme/inbox?view=required&team=video", { scroll: false });
+  globalThis.__hosTestSearch = "view=required&team=video";
+  rerender(<MailboxPage />);
+  expect(screen.getByRole("button", { name: /Review the Gopher trailer/ })).toBeVisible();
+  expect(screen.queryByRole("button", { name: /Choose a support policy/ })).toBeNull();
+  await user.selectOptions(filter, "All teams");
+  expect(useRouter().push).toHaveBeenLastCalledWith("/c/acme/inbox?view=required&team=", { scroll: false });
+  globalThis.__hosTestSearch = "view=required&team=";
+  rerender(<MailboxPage />);
+  expect(screen.getByRole("button", { name: "Needs action · 2" })).toBeVisible();
+  await user.click(screen.getByRole("button", { name: /Review the Gopher trailer/ }));
+  expect(useRouter().push).toHaveBeenLastCalledWith(`/c/acme/inbox?view=required&team=&item=${uid(1)}`, { scroll: false });
+  globalThis.__hosTestSearch = "";
+  rerender(<MailboxPage />);
+  expect(filter).toHaveValue("support");
+
+  globalThis.__hosTestSearch = `item=${review().id}`;
+  rerender(<MailboxPage />);
+  expect(filter).toHaveValue("video");
+  expect(await screen.findByRole("textbox", { name: "Reply to Publisher" })).toBeVisible();
+});
 
 it("keeps the two asks separate and opens the mapped thread with scoped evidence and a single reply", async () => {
   const calls = mockFetch(routes(review, [

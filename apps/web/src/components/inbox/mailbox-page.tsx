@@ -1,6 +1,8 @@
 "use client";
-import { MailOpen, SquarePen } from "lucide-react";
+import { ChevronDown, MailOpen, SquarePen } from "lucide-react";
 import { useTranslations } from "next-intl";
+import { useTeams } from "@/lib/api/teams";
+import { readLastTeam } from "@/lib/last-team";
 import { useMe } from "@/lib/api/me";
 import { useEffect, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
@@ -118,18 +120,28 @@ export function MailboxPage() {
     enabled: view === "all" || view === "resolved" || !!rawItem,
     queryFn: ({ signal }) => apiFetch(`/companies/${company.id}/mailbox/history`, { schema: MailReceipts, signal }),
   });
-  const team = params.get("team");
+  const teams = useTeams(company.id);
   const rows = mailbox.data?.rows ?? [];
   const items = conversations.data?.items ?? [];
   const aliases = conversations.data?.aliases ?? {};
   const selected = rawItem && (aliases[rawItem] ?? rows.find((row) => rawItem === "access_request:" + row.access?.id)?.key ?? rawItem);
   const selectedThread = items.find((item) => item.id === selected);
+  const availableTeams = teams.data?.items ?? [];
+  const lastTeam = readLastTeam(company.slug);
+  const currentTeam = availableTeams.find((entry) => entry.slug === lastTeam) ?? availableTeams[0];
+  const linkedItem = selectedThread ?? rows.find((row) => row.key === selected)
+    ?? feedback.data?.items.find((item) => item.id === selected)
+    ?? history.data?.items.find((item) => selected === item.id || selected?.endsWith(":" + item.id));
+  // A bare item link from a notification or a freshly sent message opens in its own team.
+  const defaultTeam = rawItem && rawItem !== "compose" ? linkedItem?.teamSlug : currentTeam?.slug;
+  const requestedTeam = params.get("team");
+  const team = requestedTeam === "" ? "" : availableTeams.find((entry) => entry.slug === requestedTeam)?.slug ?? defaultTeam ?? "";
   const hasAccessThreads = Object.keys(aliases).some((key) => key.startsWith("access_request:"));
   const showAccessState = (view === "resolved" && hasAccessThreads) || selectedThread?.kind === "request";
   const accesses = useAccessRequests(company.id, { enabled: showAccessState, poll: true });
-  const href = (v: View, id?: string) => {
+  const href = (v: View, id?: string, scope: string | null = team) => {
     const search = new URLSearchParams({ view: v });
-    if (team) search.set("team", team);
+    if (scope !== null) search.set("team", scope);
     if (id) search.set("item", id);
     return `/c/${company.slug}/inbox?${search}`;
   };
@@ -216,9 +228,9 @@ export function MailboxPage() {
   const visible = list.filter((item) => item.visible).sort((a, b) => b.time.localeCompare(a.time) || a.id.localeCompare(b.id));
   const active = selected ? list.find((row) => row.id === selected) : undefined;
   const compose = selected === "compose";
-  const receipt = selected && history.data?.items.find((r) => selected.endsWith(":" + r.id));
-  const fetching = mailbox.isPending || conversations.isPending || feedback.isPending || (view === "resolved" && accesses.isLoading);
-  const error = mailbox.error ?? conversations.error ?? feedback.error ?? (view === "resolved" ? history.error ?? accesses.error : null);
+  const receipt = selected && history.data?.items.find((r) => (!team || r.teamSlug === team) && selected.endsWith(":" + r.id));
+  const fetching = teams.isPending || mailbox.isPending || conversations.isPending || feedback.isPending || (view === "resolved" && accesses.isLoading);
+  const error = teams.error ?? mailbox.error ?? conversations.error ?? feedback.error ?? (view === "resolved" ? history.error ?? accesses.error : null);
   const heading = useRef<HTMLDivElement>(null);
   const rowButtons = useRef(new Map<string, HTMLButtonElement>());
   const returnFocus = useRef<string | null>(null);
@@ -235,26 +247,40 @@ export function MailboxPage() {
       <PageHeader title={t("inbox")} actions={
         <Button size="sm" onClick={() => go(view, "compose")}><SquarePen aria-hidden className="size-4" />{t("newMessage")}</Button>
       } />
-      <nav className={cn("flex min-w-0 gap-4 overflow-x-auto border-b border-border md:gap-6", selected && "hidden md:flex")} aria-label={t("inboxViews")}>
-        {Object.entries(views).map(([key, label]) => (
-          <button type="button" key={key} aria-pressed={view === key} onClick={() => go(key as View)}
-            className={cn("flex shrink-0 items-center gap-1.5 border-b-2 border-transparent px-1 py-3 text-sm font-medium text-muted-foreground hover:text-foreground focus-visible:outline-offset-[-3px]",
-              view === key && "border-foreground text-foreground")}>
-            {t(label)}
-            {key === "required" || (key === "all" && unreadCount > 0) ? (
-              <span className="rounded bg-muted px-1.5 py-0.5 text-xs tabular-nums">
-                <span className="sr-only"> · </span>{key === "required" ? needsActionCount : t("unreadCount", { count: unreadCount })}
-              </span>
-            ) : null}
-          </button>
-        ))}
-      </nav>
+      <div className={cn("flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b border-border", selected && "hidden md:flex")}>
+        <nav className="flex min-w-0 gap-4 overflow-x-auto md:gap-6" aria-label={t("inboxViews")}>
+          {Object.entries(views).map(([key, label]) => (
+            <button type="button" key={key} aria-pressed={view === key} onClick={() => go(key as View)}
+              className={cn("flex shrink-0 items-center gap-1.5 border-b-2 border-transparent px-1 py-3 text-sm font-medium text-muted-foreground hover:text-foreground focus-visible:outline-offset-[-3px]",
+                view === key && "border-foreground text-foreground")}>
+              {t(label)}
+              {!teams.isPending && (key === "required" || (key === "all" && unreadCount > 0)) ? (
+                <span className="rounded bg-muted px-1.5 py-0.5 text-xs tabular-nums">
+                  <span className="sr-only"> · </span>{key === "required" ? needsActionCount : t("unreadCount", { count: unreadCount })}
+                </span>
+              ) : null}
+            </button>
+          ))}
+        </nav>
+        <label className="flex items-center gap-2 text-sm">
+          <span>{t("team")}</span>
+          <span className="relative">
+            <select value={team} disabled={teams.isPending} onChange={(event) => router.push(href(view, undefined, event.target.value), { scroll: false })}
+              className="h-9 max-w-40 appearance-none truncate rounded-md border border-input bg-card pl-3 pr-8 text-sm">
+              <option value="">{t("allTeams")}</option>
+              {availableTeams.map((entry) => <option key={entry.id} value={entry.slug}>{entry.name}</option>)}
+            </select>
+            <ChevronDown aria-hidden className="pointer-events-none absolute right-2.5 top-1/2 size-4 -translate-y-1/2" />
+          </span>
+        </label>
+      </div>
       {fetching ? (
         <CardSkeleton />
       ) : error ? (
         <ErrorState
           error={error}
           onRetry={() => {
+            void teams.refetch();
             void mailbox.refetch();
             void conversations.refetch();
             void feedback.refetch();
@@ -299,7 +325,7 @@ export function MailboxPage() {
               {t("backToInbox")}
             </Button>
             {compose ? (
-              <MailConversation companyId={company.id} thread={null} onSent={(id) => go(view, id)} />
+              <MailConversation companyId={company.id} thread={null} onSent={(id) => router.push(href(view, id, team ? null : ""), { scroll: false })} />
             ) : active ? (
               <>
                 {selectedThread?.kind !== "private" && (

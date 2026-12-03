@@ -1,5 +1,7 @@
 {
   "mailbox": {
+    "team": "Team",
+    "allTeams": "All teams",
     "readingPane": "Inbox message",
     "allConversations": "All",
     "unread": "Unread",

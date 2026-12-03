@@ -84,7 +84,7 @@ export function Sidebar({ slug, runningCount = 0, drawer = false }: { slug: stri
   const homeHref = shown ? teamHref(slug, shown.team.slug) : companyHref(slug, "");
   const waitingHref = companyHref(slug, "inbox");
   // The count is the team's, from the same groups as the list the row opens and the badge beside the team's name.
-  const needsYou = organizationWaiting;
+  const needsYou = shown?.waitingCount ?? organizationWaiting;
   useEffect(() => {
     if (!detail) rememberRailOrigin(slug, pathname);
   }, [detail, slug, pathname]);
@@ -107,7 +107,7 @@ export function Sidebar({ slug, runningCount = 0, drawer = false }: { slug: stri
     return (
       <li key={item.id}>
         <Link
-          href={href}
+          href={item.id === "needsYou" && shown ? `${href}?team=${encodeURIComponent(shown.team.slug)}` : href}
           aria-current={page ? "page" : location ? "location" : undefined}
           // The count has its own words in the name, so the name never reads "Waiting on you3".
           aria-label={waitingRow ? t("countRow", { label, count: needsYou }) : undefined}
