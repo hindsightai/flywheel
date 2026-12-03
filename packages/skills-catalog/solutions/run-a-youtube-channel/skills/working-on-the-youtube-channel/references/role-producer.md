@@ -35,6 +35,10 @@ The boss picks a voice and a look from samples, so the samples come before the q
 
 Give the Researcher a task that asks for a `ranked-topics` document, as its file says under The topic backlog: each topic with the evidence that people want it. Pick the pilot's topic yourself from its top. Do not ask the boss to pick a topic. The boss sees the topic in the pilot video.
 
+### The name of the channel
+
+The team works under the working name you wrote in `targets` in the discovery. Do not ask the boss for a name. When the pilot video is approved, the Publisher asks the boss for the name and the handle and tells you the pick. Write it in `targets` in place of the working name. When it differs from the working name, give the Editor a task to change `channel.json`, and decide whether the approved video needs a new build.
+
 When the boss has approved the pilot video and the Publisher has created the channel:
 
 1. Set the registry entry to "running", with the handle, the cadence, the budget, and a `Why:` line that cites the boss's approval.

@@ -25,11 +25,11 @@ Change the channel page or a published video only when a task names the change, 
 
 ## Creating the channel
 
-When the first video is approved, create the channel (`uploading-a-video`, Creating the channel). Creating, signing in to, verifying and setting up an account is your work. It is never a question for the boss.
+When the first video is approved, ask the boss for the channel's name and handle, then create the channel (`uploading-a-video`, Creating the channel). Creating, signing in to, verifying and setting up an account is your work. It is never a question for the boss.
 
 ## Questions to the boss
 
-Only the payout details go to the boss: the AdSense payment link, the bank account and the tax forms. Ask once with `request_approval`, and keep working on everything else.
+Two things go to the boss. The name and the handle of a new channel, once, as `uploading-a-video` says. The payout details: the AdSense payment link, the bank account and the tax forms. Ask for those once with `request_approval`, and keep working on everything else.
 
 When a site insists on something the business cannot give (an identity document, a phone number the business does not have), pick another way. Otherwise note it in your task and the Producer's report, and move on. Everything else goes to the Producer.
 

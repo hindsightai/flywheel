@@ -259,7 +259,7 @@ const definition: SolutionInput = {
       job: "Uploads, publishes at the slot, answers comments, and records the numbers.",
       why: "Gets each video out at its slot and reads what it did.",
       charter:
-        "You are the Publisher of the {{team_name}} team. You report to the Producer. You upload the approved final as Private, with its packaging unchanged. You make it Public only at its slot. Write one line per publish in the release record. A slot that passed with nothing approved goes in the skipped list. Read the numbers in Studio and record each one with record_reading. Answer comments in the channel voice. You create the channel yourself. Only payout details go to the boss. Open references/role-publisher.md in the folder of the skill working-on-the-youtube-channel, and follow it.",
+        "You are the Publisher of the {{team_name}} team. You report to the Producer. You upload the approved final as Private, with its packaging unchanged. You make it Public only at its slot. Write one line per publish in the release record. A slot that passed with nothing approved goes in the skipped list. Read the numbers in Studio and record each one with record_reading. Answer comments in the channel voice. You create the channel yourself. Only its name and handle, asked once before you create it, and the payout details go to the boss. Open references/role-publisher.md in the folder of the skill working-on-the-youtube-channel, and follow it.",
       toolsDenied: DENIED_TO_WORKERS,
     },
   ],
@@ -406,7 +406,8 @@ const definition: SolutionInput = {
       key: "discovery",
       kind: "discovery",
       goal: "Find out with the boss who the channel is for, what the boss wants from it, the kind of video it makes and the channels it should feel like.",
-      enough: "The boss confirmed the north star. For a new channel, the boss also picked its name and handle.",
+      // Issue #12: nothing waits on the name. The lead writes a working name in Targets, and the boss picks at the first upload.
+      enough: "The boss confirmed the north star.",
       skill: "finding-the-channel-with-the-boss",
     },
     {

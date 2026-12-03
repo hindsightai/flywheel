@@ -260,6 +260,11 @@ describe("run a YouTube channel", () => {
     expect(path[2]!.goal).toContain("samples the Editor makes");
     expect(path[3]!.goal).toContain('"How this channel does it"');
     expect(path[4]!.goal).toContain("The team picks its topic");
+    // Issue #12: nothing waits on the channel's name before the first upload.
+    expect(path[0]!.enough).toBe("The boss confirmed the north star.");
+    for (const step of path) expect(`${step.goal} ${step.enough}`, step.key).not.toMatch(/\bname\b|handle/i);
+    const publisher = RUN_A_YOUTUBE_CHANNEL.roles.find((role) => role.key === "publisher")!.charter;
+    expect(publisher).toContain("Only its name and handle, asked once before you create it, and the payout details go to the boss.");
     // The Start form asks what it asked before. The rest comes from these steps.
     expect(RUN_A_YOUTUBE_CHANNEL.startingWork.asks).toHaveLength(5);
     // The charter names the steps after the plan.

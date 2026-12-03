@@ -1,7 +1,7 @@
 ---
 name: uploading-a-video
 description: "Open this when your task is the Upload stage of a video. Read here how to upload the approved file as Private, what to set while it waits, when it goes Public, and what to do after it is public."
-version: 7
+version: 8
 tags: [solution, youtube, stage]
 requires: []
 ---
@@ -68,9 +68,17 @@ When the video is public and plays on the channel:
 
 ## Creating the channel
 
-The channel is created when the boss approves the first video. Creating it, its handle and its verification are your work, never a step for the boss. Only the payout details are the boss's.
+The channel is created when the boss approves the first video. Creating it and its verification are your work, never a step for the boss. The boss picks the name and the handle, once, and gives the payout details. Nothing else about the channel goes to the boss.
 
-1. Create the channel as a Brand Account under the business Google sign-in, with the name and the handle that the `targets` document gives. When `targets` gives none, ask the Producer, and create nothing. Check the handle Studio shows against `targets`. Set up the channel page from the approved text, and verify the channel.
+Until then the team works under a working name that the Producer wrote in the `targets` document. Ask the boss for the name before you create the channel:
+
+- Find three or four names that fit the channel, each with a handle. Build them from `channel-study` and the plan, and put the working name among them. Check in YouTube that each handle is free, and drop any that is taken.
+- Ask with `ask_user_questions`: one question, one choice per name, each labelled with the name and its handle. The prompt is one line. Follow `asking-the-person-to-answer-or-approve`.
+- When the boss picks, tell the Producer the name and the handle. The Producer writes them in `targets` in place of the working name. When the name differs from the working name, say so: the video may show the working name, and the Producer decides what changes.
+
+Then:
+
+1. Create the channel as a Brand Account under the business Google sign-in, with the name and the handle that the `targets` document gives. When `targets` gives none, or still gives the working name, ask the Producer, and create nothing. Check the handle Studio shows against `targets`. Set up the channel page from the approved text, and verify the channel.
 2. For each payout step not done yet (the AdSense payment link), ask the boss once with `request_approval`, and keep working meanwhile.
 3. Tell the Producer that the channel exists, with its handle and the status of each payout step. The Producer writes them in the registry, sets the channel running and starts the cadence.
 4. Each time a payout step changes, tell the Producer. The Producer updates the registry.

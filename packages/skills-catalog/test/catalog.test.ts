@@ -80,7 +80,7 @@ describe("the shipped skills", () => {
    */
   it("teach the Editor that only the final MP4 goes over with deliverable: true", () => {
     const playbook = solutionSkills("run-a-youtube-channel").find((skill) => skill.slug === "working-on-the-youtube-channel")!;
-    expect(String(playbook.frontmatter.version)).toBe("44");
+    expect(String(playbook.frontmatter.version)).toBe("45");
     // Plan 2026-12-01, task 1.1: the method of the Build and Upload stages moved from the role files to the skills of those stages.
     const editor = solutionSkills("run-a-youtube-channel").find((skill) => skill.slug === "designing-and-animating-a-video")!.files.find((file) => file.path === "building-the-video.md")!.body;
     expect(editor).toContain("Hand over the final MP4 with `hand_over`, its path in the shared directory and `deliverable: true`.");
@@ -956,7 +956,7 @@ describe("a solution's own skills", () => {
     const skills = solutionSkills("run-a-youtube-channel");
     const discovery = skills.find((skill) => skill.slug === "finding-the-channel-with-the-boss")!;
     expect(discovery).toBeDefined();
-    expect(String(discovery.frontmatter.version)).toBe("7");
+    expect(String(discovery.frontmatter.version)).toBe("8");
     expect(discovery.frontmatter.description).toMatch(/^Open this when /);
     expect(discovery.files[0]!.body).toContain("That pick settles the choice. Do not follow it with which one the boss likes least, or with why.");
     expect(discovery.files[0]!.body).not.toContain("which one least");
@@ -968,11 +968,16 @@ describe("a solution's own skills", () => {
     expect(body).toContain("set `checkpoint` to the step's key on `ask_user_questions` or `request_approval`");
     expect(body).toContain("Ask the earlier ones without `checkpoint`, and mark only the last request.");
     expect(body).not.toContain("choice's description");
-    expect(body).toContain("write the name and the handle in the `targets` document");
-    // The north star ends the discovery, so a new channel's name is picked before the lead proposes it.
-    expect(body).toContain("When the channel is new, the boss picks its name next, before you propose the north star.");
+    // Issue #12: nothing waits on the name until the first upload. The lead picks a working name, and the Publisher asks the boss.
+    expect(body).toContain("pick a working name and a handle yourself");
+    expect(body).toContain("Do not ask the boss for a name in the discovery or before the north star.");
+    expect(body).not.toContain("the boss picks its name next");
+    expect(body).not.toMatch(/Offer the boss a few names/);
     expect(body.indexOf("## The name and the handle")).toBeGreaterThan(-1);
-    expect(body).not.toContain("When the boss has confirmed the north star and the channel is new");
+    const upload = skills.find((skill) => skill.slug === "uploading-a-video")!.files[0]!.body;
+    const creating = upload.slice(upload.indexOf("## Creating the channel"));
+    expect(creating).toContain("Ask the boss for the name before you create the channel");
+    expect(creating).toContain("Ask with `ask_user_questions`: one question, one choice per name, each labelled with the name and its handle. The prompt is one line.");
     // Each field the skill names is in the schema of the tool the agent calls.
     const tools = readFileSync(new URL("../../agent-mcp/src/catalog.ts", import.meta.url), "utf8");
     const schemaOf = (name: string) => tools.split("\n").find((line) => line.includes(`define({ name: "${name}"`))!;
@@ -1208,7 +1213,7 @@ describe("the catalog lines the boss's rules replaced", () => {
   it.each([
     ["researching-a-video-topic", "3", "## Write the fact sheet", ["### How deep the research goes", "### The sources the channel trusts", "### How many claims a video carries"], "Do not pick how deep to go yourself."],
     ["designing-and-animating-a-video", "15", "## The Build stage", ["### The look", "### The voice", "### The pace", "### The captions", "### The sound"], "Do not pick a look yourself."],
-    ["uploading-a-video", "7", "## Upload as Private", ["### The title", "### The description", "### The thumbnail", "### When it goes public"], "Do not pick a time to go public yourself."],
+    ["uploading-a-video", "8", "## Upload as Private", ["### The title", "### The description", "### The thumbnail", "### When it goes public"], "Do not pick a time to go public yourself."],
   ] as const)("%s: leave the choices of the stage to the channel, in an empty section the team writes", (slug, version, next, headings, ask) => {
     const skill = solutionSkills("run-a-youtube-channel").find((candidate) => candidate.slug === slug)!;
     expect(String(skill.frontmatter.version)).toBe(version);
