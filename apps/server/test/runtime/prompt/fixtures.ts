@@ -144,8 +144,8 @@ export const kinds: Record<string, PromptInput> = {
   "answered-questions": with_({ wakeReason: "question_answered", answers: [{ kind: "questions", status: "answered", title: "The tone", payload: { questions: [{ id: "q1", prompt: "Which tone?", options: [{ id: "a", label: "Plain" }, { id: "b", label: "Warm" }] }, { id: "q2", prompt: "Which length?", options: [] }] }, result: { answers: [{ questionId: "q1", optionIds: ["a"] }, { questionId: "q2", optionIds: [], otherText: "Under 800 words." }] }, answeredBy: "Operator", answeredAt: "2026-11-26T11:00:00.000Z" }] }),
   "open-questions": with_({
     openQuestions: [
-      { title: "The tone", askedBy: null, askedAt: "2026-11-26T09:30:00.000Z", stopsTheTask: false, questions: [{ prompt: "Which tone?", options: ["Plain", "Formal"] }] },
-      { title: "The price", askedBy: "Wren", askedAt: "2026-11-26T09:40:00.000Z", stopsTheTask: true, questions: [{ prompt: "Which price do we give?", options: [] }] },
+      { id: "int-7", title: "The tone", askedBy: null, askedAt: "2026-11-26T09:30:00.000Z", stopsTheTask: false, questions: [{ prompt: "Which tone?", options: ["Plain", "Formal"] }] },
+      { id: "int-8", title: "The price", askedBy: "Wren", askedAt: "2026-11-26T09:40:00.000Z", stopsTheTask: true, questions: [{ prompt: "Which price do we give?", options: [] }] },
     ],
   }),
   "answered-after-the-task-was-done": with_({

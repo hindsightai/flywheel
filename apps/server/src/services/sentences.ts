@@ -21,6 +21,11 @@ export const sentences = {
   assignmentBlocked: (agent: string) => `${agent} does not take work assigned from outside.`,
   notRequester: () => "Only whoever asked for this can send it back for a decision.",
   notTheAsker: (agent: string) => `Only ${agent} can take its own question back.`,
+  /** The agent tried to withdraw a question that is closed. The reader is the agent, so say what to do instead. */
+  notOpenAnyMore: (status: string) =>
+    status === "withdrawn"
+      ? "This question is already withdrawn. Nothing waits on it."
+      : "The boss already answered this question, so it cannot be withdrawn. Read the answer and work from it.",
   /** A reviewed agent reached for a credential its boundary does not list. The reader is an agent, so name the key. */
   secretNotBound: (agent: string, key: string) => `${agent} is not allowed to use ${key}.`,
   /** One plain sentence, no sandbox mentioned: the operator is told what is refused, not what does not exist yet. */

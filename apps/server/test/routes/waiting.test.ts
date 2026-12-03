@@ -139,6 +139,32 @@ describe("waiting on you", () => {
     expect(await queue()).toEqual({ groups: [], changeRequestedTaskIds: [two.task.id] });
   });
 
+  // Issue #9: an agent that replaced a question withdraws the old one, so the boss is not asked twice.
+  it("drops a question its agent withdrew, and refuses to withdraw one the boss answered or another agent asked", async () => {
+    const fn = await makeFunction("Watch competitors", "watch-competitors");
+    const one = await anAgentOnATask(fn.id, "One");
+    const other = await anAgentOnATask(fn.id, "Two");
+    const replaced = await askOne(one.agent.id, one.task.id, "Which competitors?");
+    const answered = await askOne(one.agent.id, one.task.id, "Which market?");
+    expect((await queue()).groups[0]!.questions.map((q) => q.id).sort()).toEqual([replaced.id, answered.id].sort());
+
+    const refused = await ctx.request("POST", `/api/v1/agents/me/interactions/${replaced.id}/withdraw`, {}, other.key);
+    expect(refused.status).toBe(403);
+    expect((await refused.json()).error.message).toBe("Only Writer can take its own question back.");
+
+    const withdrawn = await ctx.request("POST", `/api/v1/agents/me/interactions/${replaced.id}/withdraw`, {}, one.key);
+    expect(await withdrawn.json()).toMatchObject({ id: replaced.id, status: "withdrawn" });
+    expect((await queue()).groups[0]!.questions.map((q) => q.id)).toEqual([answered.id]);
+
+    expect((await ctx.request("POST", `${base()}/interactions/${answered.id}/respond`, { answers: [{ questionId: "who", optionIds: [], otherText: "Europe" }] })).status).toBe(200);
+    const late = await ctx.request("POST", `/api/v1/agents/me/interactions/${answered.id}/withdraw`, {}, one.key);
+    expect(late.status).toBe(409);
+    expect((await late.json()).error.message).toBe("The boss already answered this question, so it cannot be withdrawn. Read the answer and work from it.");
+    const twice = await ctx.request("POST", `/api/v1/agents/me/interactions/${replaced.id}/withdraw`, {}, one.key);
+    expect((await twice.json()).error.message).toBe("This question is already withdrawn. Nothing waits on it.");
+    expect(await queue()).toEqual({ groups: [], changeRequestedTaskIds: [] });
+  });
+
   it("puts a request on a task under no function in a group of its own, last", async () => {
     const fn = await makeFunction("Watch competitors", "watch-competitors");
     const inside = await anAgentOnATask(fn.id, "Inside");

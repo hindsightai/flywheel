@@ -41,7 +41,9 @@ describe("what the boss answered, in the prompt", () => {
     const section = sectionNamed(prompt, "## What the boss has not answered yet");
     expect(section.split("\n")[1]).toBe("These questions are open on this task. The boss sees each one. No answer has come yet.");
     expect(section).toContain('### "The tone": asked by you (2026-11-26T09:30:00.000Z), no answer yet');
-    expect(section).toContain('The question: "Which tone?"\nThe options: "Plain", "Formal"\n\nThis task does not wait for the answer.');
+    expect(section).toContain('The question: "Which tone?"\nThe options: "Plain", "Formal"\n\nThis task does not wait for the answer.\nIts id for withdraw_question: "int-7"');
+    // Only the asker can withdraw, so another agent's question carries no id.
+    expect(section).not.toContain("int-8");
     expect(section).toContain('### "The price": asked by "Wren" (2026-11-26T09:40:00.000Z), no answer yet');
     expect(section).toContain('The question: "Which price do we give?"\n\nThis task waits for the answer.');
     expect(prompt.indexOf("## What the boss has not answered yet")).toBeLessThan(prompt.indexOf("## Your task"));

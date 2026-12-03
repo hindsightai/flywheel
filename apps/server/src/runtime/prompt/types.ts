@@ -294,6 +294,8 @@ export interface AnsweredAccount {
 
 /** One ask of an agent on the task that still waits for the boss: 1 or 2 questions under one title. */
 export interface OpenQuestion {
+  /** The request's id, which withdraw_question takes. */
+  id: string;
   title: string;
   /** The name of the agent that asked, or null when the agent of this run asked. */
   askedBy: string | null;

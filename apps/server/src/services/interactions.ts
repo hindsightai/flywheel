@@ -836,11 +836,14 @@ export function createInteractionService(deps: InteractionServiceDeps) {
     /** The asking agent takes its own question back; nobody else can, and the operator cannot cancel it at all. */
     async withdraw(companyId: string, id: string, agentId: string): Promise<TaskInteraction> {
       return db.transaction(async (tx) => {
-        const row = await load(tx, companyId, id);
+        const row = await repo.lockInteraction(tx, companyId, id);
+        if (!row) throw new NotFoundError("Interaction not found", { interactionId: id });
         if (row.requestedByAgentId !== agentId) {
           const asker = row.requestedByAgentId ? await findAgent(tx, companyId, row.requestedByAgentId) : null;
           throw new ForbiddenError(sentences.notTheAsker(asker?.name ?? "the agent that asked"), { code: "not_the_asker" });
         }
+        // Issue #9: an agent withdraws a question it thinks is still open. Say what happened to it instead.
+        if (row.status !== "pending") throw new ConflictError(sentences.notOpenAnyMore(row.status), { status: row.status, code: "not_open" });
         const updated = (await repo.updateInteraction(tx, id, { status: "withdrawn", resolvedByKind: "agent", resolvedById: agentId, resolvedAt: new Date(), delivery: "not_applicable" }))!;
         await deps.governance.release(tx, { companyId, taskId: row.taskId, codes: REQUEST_CODES, resolvedBy: "run_advanced" });
         // PRD 4.2: a withdrawn request for a new goal declines the goal, as a person's no does.

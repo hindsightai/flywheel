@@ -97,6 +97,8 @@ function renderOpenQuestion(open: OpenQuestion): string[] {
     if (question.options.length > 0) out.push(`The options: ${question.options.map((label) => JSON.stringify(label)).join(", ")}`);
   }
   out.push("", open.stopsTheTask ? "This task waits for the answer." : "This task does not wait for the answer.");
+  // Issue #9: the asker can take its own question back, so it needs the id.
+  if (open.askedBy === null) out.push(`Its id for withdraw_question: ${JSON.stringify(open.id)}`);
   return out;
 }
 

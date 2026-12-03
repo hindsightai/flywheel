@@ -129,6 +129,7 @@ export const FACTS: RegExp[] = [
   line(`The question: ${V}`),
   line(`The options: ${LIST}`),
   line("This task (?:waits|does not wait) for the answer\\."),
+  line(`Its id for withdraw_question: ${V}`),
   line(`You asked: ${V}`),
   line(`You asked for approval: ${V}`),
   line(`The boss (?:chose|ticked): ${LIST}`),

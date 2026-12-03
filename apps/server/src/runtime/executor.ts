@@ -484,6 +484,7 @@ export function createExecutor(deps: ExecutorDeps) {
         if (i.status === "pending" && i.kind === "questions" && row.requestedByAgentId) {
           const asked = Array.isArray(i.payload.questions) ? (i.payload.questions as Array<{ prompt?: unknown; options?: unknown }>) : [];
           openQuestions.push({
+            id: i.id,
             title: i.title,
             askedBy: row.requestedByAgentId === run.agentId ? null : await label("agent", row.requestedByAgentId),
             askedAt: i.createdAt,

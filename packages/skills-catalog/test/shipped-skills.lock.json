@@ -8,8 +8,8 @@
     "sha256": "c87d2f5d6ec89261cd1fc21a3e490e2f36945e0620d907156034f5fbc53ceed5"
   },
   "asking-the-person-to-answer-or-approve": {
-    "version": "20",
-    "sha256": "f63cdfe36a7a315d9273b126db5f9144ca700176f5c0707048435ade162cfb9f"
+    "version": "21",
+    "sha256": "29d8337f601ce491e031160dcfaea0b7e837c4ef0531916515908e505fd9976b"
   },
   "asking-the-person-to-connect-a-tool": {
     "version": "9",
@@ -48,8 +48,8 @@
     "sha256": "bf5cfec5b8d07d4ce96d96203d137b3841ed5bd14a44d2ab7f71b22a3ef478f9"
   },
   "finding-the-channel-with-the-boss": {
-    "version": "5",
-    "sha256": "c06f41ca5b7453daaf052e70aa4552b1e5b8c1a46fe48133c0da63f1649c2e0e"
+    "version": "6",
+    "sha256": "adc67d2af9f31bc8c99619e7cc88325860f2e4151de9bb65f1e652f9cc8cbcec"
   },
   "getting-stopped-work-moving-again": {
     "version": "3",

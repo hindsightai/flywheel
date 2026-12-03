@@ -540,7 +540,7 @@ describe("the shipped skills", () => {
    */
   it("teach the agent to read the thread first, pick the tool by what it needs, and ask before an act a rule asks about", () => {
     const asking = shippedSkills().find((candidate) => candidate.slug === "asking-the-person-to-answer-or-approve")!;
-    expect(String(asking.frontmatter.version)).toBe("20");
+    expect(String(asking.frontmatter.version)).toBe("21");
     expect(String(asking.frontmatter.description)).toMatch(/^Open this when /);
     const body = asking.files[0]!.body;
     expect(body).toContain("When no decision turns on it, do not ask.");
@@ -922,6 +922,17 @@ describe("a solution's own skills", () => {
     expect(fileOf("references/role-researcher.md")).toContain("When the Producer asks for topics, write a `ranked-topics` document on that task");
   });
 
+  // Issue #9: on MYORGA-2 the lead sent a new question and left the replaced one open, and the boss answered it anyway.
+  it("teach the agent to withdraw an open question that a new one replaces, or that a comment settles", () => {
+    const asking = shippedSkills().find((candidate) => candidate.slug === "asking-the-person-to-answer-or-approve")!.files[0]!.body;
+    expect(asking).toContain("Before you ask a question that replaces an open one, withdraw the open one with `withdraw_question`.");
+    expect(asking).toContain("Withdraw each one that the comment answers or makes moot, and work from the comment.");
+    const discovery = solutionSkills("run-a-youtube-channel").find((skill) => skill.slug === "finding-the-channel-with-the-boss")!.files[0]!.body;
+    expect(discovery).toContain("Withdraw it with `withdraw_question` before you ask the next one");
+    const tools = readFileSync(new URL("../../agent-mcp/src/catalog.ts", import.meta.url), "utf8");
+    expect(tools).toContain('define({ name: "withdraw_question"');
+  });
+
   /**
    * Plan 2026-12-01, task 3.3: on a real run the team never found out what channel the boss wanted before it made
    * videos. The lead now finds the channel with the boss, one or two questions at a time, with a sample on each choice.
@@ -931,7 +942,7 @@ describe("a solution's own skills", () => {
     const skills = solutionSkills("run-a-youtube-channel");
     const discovery = skills.find((skill) => skill.slug === "finding-the-channel-with-the-boss")!;
     expect(discovery).toBeDefined();
-    expect(String(discovery.frontmatter.version)).toBe("5");
+    expect(String(discovery.frontmatter.version)).toBe("6");
     expect(discovery.frontmatter.description).toMatch(/^Open this when /);
     expect(discovery.files[0]!.body).toContain("That pick settles the choice. Do not follow it with which one the boss likes least, or with why.");
     expect(discovery.files[0]!.body).not.toContain("which one least");

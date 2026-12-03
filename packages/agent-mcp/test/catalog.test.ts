@@ -13,6 +13,21 @@ describe("tool catalog", () => {
     expect(description).not.toMatch(/Never ask|Ask in words/);
   });
 
+  it("withdraw_question closes the agent's own open question by its id", async () => {
+    const tool = CATALOG.find((t) => t.name === "withdraw_question")!;
+    expect(tool.claims).toEqual([]);
+    expect(tool.sideEffect).toBe("write");
+    expect(tool.description).toContain("You can withdraw only your own question, and only while the boss has not answered it.");
+    const calls: { method: string; path: string; body: unknown }[] = [];
+    const api = (async (method: string, path: string, body?: unknown) => {
+      calls.push({ method, path, body });
+      return { id: "in1", status: "withdrawn" };
+    }) as Parameters<typeof tool.call>[1];
+    const env = { apiUrl: "http://hos.test", apiKey: "hos_ak_x", companyId: "c1", agentId: "a1", runId: "r1", taskId: "t1" };
+    await tool.call(z.object(tool.input).parse({ interactionId: "in1" }), api, env);
+    expect(calls).toEqual([{ method: "POST", path: "/api/v1/agents/me/interactions/in1/withdraw", body: {} }]);
+  });
+
   it("lists create_task for an agent with no delegation claim", () => {
     expect(toolsFor({ claims: [] }).map((entry) => entry.name)).toContain("create_task");
   });
@@ -43,7 +58,7 @@ describe("tool catalog", () => {
   it("lists the P2 tool set with unique names, each with a declared claim set and a side-effect class", () => {
     expect(CATALOG.map((t) => t.name)).toEqual([
       "me", "inbox", "list_agents", "get_agent", "list_tasks", "get_task", "get_task_context", "list_comments", "list_documents", "get_document", "list_document_revisions", "list_projects", "get_project",
-      "create_task", "update_task", "cancel_task", "create_work_product", "move_work_product", "record_review", "stop_work_product", "list_work_products", "get_work_product", "update_work_product", "read_deliverable", "write_deliverable", "checkout_task", "release_task", "add_comment", "report_progress", "upsert_document", "edit_document", "change_charter", "attach_file", "hand_over", "suggest_tasks", "request_review", "block_task", "set_dependencies", "schedule_wake", "reassign_task", "hire_agent", "retire_agent", "create_team", "create_function", "install_catalog_entry", "ask_user_questions", "request_approval",
+      "create_task", "update_task", "cancel_task", "create_work_product", "move_work_product", "record_review", "stop_work_product", "list_work_products", "get_work_product", "update_work_product", "read_deliverable", "write_deliverable", "checkout_task", "release_task", "add_comment", "report_progress", "upsert_document", "edit_document", "change_charter", "attach_file", "hand_over", "suggest_tasks", "request_review", "block_task", "set_dependencies", "schedule_wake", "reassign_task", "hire_agent", "retire_agent", "create_team", "create_function", "install_catalog_entry", "ask_user_questions", "withdraw_question", "request_approval",
       "request_credential", "request_access", "list_connections",
       "create_project",
       "propose_rule",

@@ -1,7 +1,7 @@
 ---
 name: asking-the-person-to-answer-or-approve
 description: "Open this when your work reaches a point that only the boss can settle, or before you do an act that a rule in your Rules section tells you to ask about first, or when you propose a rule. Read here when to ask, how to ask a question, which tool to call and what to do while you wait."
-version: 20
+version: 21
 tags: [doctrine]
 builtIn: true
 ---
@@ -63,6 +63,14 @@ Keep working. Pick the answer you think is most likely, say in your work that it
 The boss can answer after the task is done. You're then woken on the done task with the answer. When the answer changes the work, open a new task for the change and say in it what the boss answered. When the answer matches your guess, end the run.
 
 Set `stopsTheTask` to true only when the work truly can't go on without the answer. The task then waits until the boss answers.
+
+## When an open question is no longer needed
+
+A question you asked stays in the boss's Waiting list until the boss answers it or you withdraw it. The section "What the boss has not answered yet" of your prompt gives the id of each question you asked that is still open.
+
+- Before you ask a question that replaces an open one, withdraw the open one with `withdraw_question`.
+- When the boss writes a comment instead of answering, read the comment against each open question. Withdraw each one that the comment answers or makes moot, and work from the comment.
+- Do not leave a question open and write that it needs no answer. The boss still sees it.
 
 ## Which tool to call
 

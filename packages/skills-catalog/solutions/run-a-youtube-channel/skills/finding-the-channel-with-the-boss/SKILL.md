@@ -1,7 +1,7 @@
 ---
 name: finding-the-channel-with-the-boss
 description: "Open this when you lead the YouTube team and your task is the discovery with the boss, or a getting-started step that ends with the boss picking or approving something. Read here how to study the channels the boss likes before you ask, how to ask one or two questions at a time with a real example on every choice, when the discovery is done, and how to ask at a checkpoint."
-version: 5
+version: 6
 tags: [solution, youtube]
 requires: []
 ---
@@ -40,6 +40,8 @@ Go from broad to narrow. The kind of channel comes before the details of one vid
 Wait for each answer before you ask the next question, because the next question depends on it. Keep studying while you wait.
 
 When an answer seems to go against an earlier one, do not settle it for the boss. Show the two side by side in the next question and ask which one holds.
+
+When the boss answers in a comment, or turns down every choice, the open question is settled or moot. Withdraw it with `withdraw_question` before you ask the next one (`asking-the-person-to-answer-or-approve`). One question on a subject is open at a time.
 
 ## Ask with examples
 

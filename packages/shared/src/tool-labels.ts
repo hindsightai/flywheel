@@ -99,6 +99,7 @@ const COMPANY: Record<string, string> = {
   reassign_task: "Reassigned a task",
   hire_agent: "Hired an agent",
   ask_user_questions: "Asked the boss a question",
+  withdraw_question: "Withdrew a question to the boss",
   request_approval: "Asked for approval",
   request_credential: "Asked for a credential",
   request_access: "Asked for access to an account",
