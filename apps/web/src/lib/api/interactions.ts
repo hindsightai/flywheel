@@ -1,4 +1,4 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useMutationState, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
 import { toast } from "sonner";
 import { AnswerOutcome, TaskInteraction, TaskInteractionList, type InteractionAccept, type InteractionReject, type InteractionRequestChange, type InteractionRespond, type InteractionVerdicts } from "@hindsight-os/shared";
@@ -9,6 +9,9 @@ import { queryKeys } from "./keys";
 export async function fetchTaskInteractions(companyId: string, taskId: string, signal?: AbortSignal): Promise<TaskInteraction[]> {
   return (await apiFetch(`/companies/${companyId}/tasks/${taskId}/interactions`, { schema: TaskInteractionList, ...(signal ? { signal } : {}) })).items;
 }
+
+/** Every answer to a request is one mutation under this key, so a page can tell its own answers from others. */
+const answerKey = (companyId: string) => ["answer-interaction", companyId] as const;
 
 type AnswerVerb = "respond" | "accept" | "reject" | "verdicts" | "request-change";
 
@@ -64,6 +67,7 @@ function useAnswer<T>(companyId: string, verb: AnswerVerb) {
   const toastError = useErrorToast();
   const t = useTranslations("interactions.handoff");
   return useMutation({
+    mutationKey: answerKey(companyId),
     mutationFn: ({ interactionId, body }: { interactionId: string; body: T }) => answer(companyId, interactionId, verb, body),
     onSuccess: (interaction) => {
       void queryClient.invalidateQueries({ queryKey: queryKeys.company(companyId) });
@@ -84,6 +88,19 @@ function useAnswer<T>(companyId: string, verb: AnswerVerb) {
     },
     onError: (err) => toastError(err),
   });
+}
+
+/**
+ * The requests the person answers or has answered in this tab, while the answer is sent and for a few minutes after.
+ * A page that keeps a request in place when someone else answers it reads this, so the person's own answer is not
+ * taken for someone else's. An answer that failed is left out.
+ */
+export function useAnsweredHere(companyId: string): ReadonlySet<string> {
+  const ids = useMutationState({
+    filters: { mutationKey: answerKey(companyId), predicate: (mutation) => mutation.state.status !== "error" },
+    select: (mutation) => (mutation.state.variables as { interactionId?: string } | undefined)?.interactionId ?? null,
+  });
+  return new Set(ids.filter((id): id is string => id !== null));
 }
 
 export const useRespondToInteraction = (companyId: string) => useAnswer<InteractionRespond>(companyId, "respond");

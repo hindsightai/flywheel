@@ -161,13 +161,13 @@ export function TaskConversation({
   const projectKeys = useProjectKeys(companyId);
   const label = useActorLabel(companyId);
   const requests = useTaskInteractions(companyId, task.id);
-  const inPlace = useRequestsInPlace(requests.data, requestInBar);
-  // A withdrawn form the person had open stays below, so its record in the thread waits until he dismisses it.
-  const keptInPlace = new Set(inPlace.shown.filter((request) => request.withdrawn).map((request) => request.interaction.id));
+  const inPlace = useRequestsInPlace(companyId, requests.data, requestInBar);
+  // A form the person had open that stopped waiting stays below, so its record in the thread waits until he dismisses it.
+  const keptInPlace = new Set(inPlace.shown.filter((request) => request.gone !== null).map((request) => request.id));
   // This reads the query, and the prop follows a render later. The scroll needs the answer on the first render.
   // A request that the person decided in the bar stays in the bar, and the page stays where the person reads.
   const readsDocument = requestToReadFirst(requests.data ?? []) !== null || requestInBar !== null;
-  const formWaits = inPlace.shown.some((request) => !request.withdrawn);
+  const formWaits = inPlace.shown.some((request) => request.gone === null);
   const formShown = inPlace.shown.length > 0;
   const runItems = runs.data?.items ?? [];
   const entries = thread.data
@@ -260,8 +260,8 @@ export function TaskConversation({
       <div ref={reading.endRef} data-testid="thread-end" aria-hidden />
       {/*
         The composer is pinned when no form shows. Sticky rather than fixed so it never covers the rail. While a form
-        shows it stays in the flow, because the buttons of the form or the bar hold the foot of the window. A form the
-        agent withdrew still shows, so the composer does not cover the text the person reads.
+        shows it stays in the flow, because the buttons of the form or the bar hold the foot of the window. A form kept
+        in place after it stopped waiting still shows, so the composer does not cover the text the person reads.
       */}
       <div className={cn("relative z-10 -mx-1 flex flex-col gap-3 bg-background/95 px-1 pb-1 pt-3 backdrop-blur supports-[backdrop-filter]:bg-background/80", !formShown && "sticky bottom-0")}>
         {/* Something new arrived out of view. The page says so above the pinned composer, and moves only on a click. */}

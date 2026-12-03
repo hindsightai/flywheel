@@ -1,7 +1,7 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { TaskComment, TaskInteraction } from "@hindsight-os/shared";
-import { api, cmo, comment, company, ids, inbox, interaction, me, project, taskDetail, writer } from "@test/fixtures";
+import { api, cmo, comment, company, documentDetail, ids, inbox, interaction, me, project, revision, taskDetail, writer } from "@test/fixtures";
 import { mockFetch, type MockRoute } from "@test/mock-fetch";
 import { renderWithProviders } from "@test/render";
 import { TaskPage } from "../../../src/components/tasks/task-page";
@@ -9,11 +9,13 @@ import { TaskPage } from "../../../src/components/tasks/task-page";
 /**
  * Issue 4: a person read a long request on a task page while agents kept working on the task, and the page moved
  * under him. The page scrolls by itself once, when it opens. After that new entries keep the text he reads where it
- * is, a notice says what arrived out of view, and a request the agent withdraws stays where he reads it.
+ * is, a notice says what arrived out of view, and a request the agent withdraws, or someone else answers, stays where
+ * he reads it.
  */
 
 const base = api(`/companies/${ids.company}`);
 const newId = "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e9c01";
+const otherPerson = "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e9c0f";
 const at = (minute: number) => new Date(Date.UTC(2026, 9, 18, 12, minute)).toISOString();
 
 function page(state: { comments: TaskComment[]; requests: TaskInteraction[] }): MockRoute[] {
@@ -157,7 +159,7 @@ describe("where the person reads on a task page", () => {
     expect(await screen.findByText("I took the script back.")).toBeInTheDocument();
 
     const move = screen.getByTestId("task-next-move");
-    const kept = within(move).getByTestId("withdrawn-request");
+    const kept = within(move).getByTestId("kept-request");
     expect(within(kept).getByRole("status")).toHaveTextContent("The agent took this back. Nothing waits on you here.");
     expect(within(kept).getByText("Scene one. A card stops a thief.")).toBeInTheDocument();
     expect(within(kept).getByRole("button", { name: "Approve it" })).toBeDisabled();
@@ -167,8 +169,142 @@ describe("where the person reads on a task page", () => {
     expect(scroll).toHaveBeenCalledTimes(1);
 
     await userEvent.click(within(kept).getByRole("button", { name: "Dismiss" }));
-    expect(screen.queryByTestId("withdrawn-request")).toBeNull();
+    expect(screen.queryByTestId("kept-request")).toBeNull();
     expect(screen.getByRole("article", { name: "Approve the script" })).toHaveTextContent("The agent took this back.");
     expect(scroll).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps a request someone else answers where the person reads it, says so, until he dismisses it", async () => {
+    const scroll = jest.spyOn(Element.prototype, "scrollIntoView").mockImplementation(() => {});
+    const state = { comments: [agentSays(ids.comment, "Here is the script.", 1)], requests: [script("pending")] };
+    mockFetch(page(state));
+    const { client } = renderWithProviders(<TaskPage identifier="ACME-1" />, { company: company() });
+    expect(await screen.findByRole("button", { name: "Approve it" })).toBeEnabled();
+    await waitFor(() => expect(scroll).toHaveBeenCalledTimes(1));
+    await userEvent.click(screen.getByRole("button", { name: "Details" }));
+
+    // Another person approves the script while this one reads it.
+    state.requests = [{ ...script("accepted"), resolvedBy: { kind: "user", id: otherPerson } }];
+    await client.invalidateQueries();
+
+    const move = screen.getByTestId("task-next-move");
+    const kept = await within(move).findByTestId("kept-request");
+    expect(within(kept).getByRole("status")).toHaveTextContent("Someone else answered this. Nothing waits on you here.");
+    expect(within(kept).getByText("Scene one. A card stops a thief.")).toBeInTheDocument();
+    expect(within(kept).getByRole("button", { name: "Approve it" })).toBeDisabled();
+    expect(within(move).getByRole("heading", { name: "Answered" })).toBeInTheDocument();
+    expect(screen.getAllByRole("article", { name: "Approve the script" })).toHaveLength(1);
+    expect(scroll).toHaveBeenCalledTimes(1);
+
+    await userEvent.click(within(kept).getByRole("button", { name: "Dismiss" }));
+    expect(screen.queryByTestId("kept-request")).toBeNull();
+    expect(screen.getAllByRole("article", { name: "Approve the script" })).toHaveLength(1);
+    expect(scroll).toHaveBeenCalledTimes(1);
+  });
+
+  it("names who answered when the page knows: the person himself in another tab, or an agent", async () => {
+    jest.spyOn(Element.prototype, "scrollIntoView").mockImplementation(() => {});
+    const state = { comments: [agentSays(ids.comment, "Here is the script.", 1)], requests: [script("pending")] };
+    mockFetch(page(state));
+    const { client } = renderWithProviders(<TaskPage identifier="ACME-1" />, { company: company() });
+    await screen.findByRole("button", { name: "Approve it" });
+
+    state.requests = [{ ...script("accepted"), resolvedBy: { kind: "user", id: ids.operator } }];
+    await client.invalidateQueries();
+    expect(await screen.findByRole("status")).toHaveTextContent("You answered this somewhere else. Nothing waits on you here.");
+
+    state.requests = [{ ...script("accepted"), resolvedBy: { kind: "agent", id: ids.cmo } }];
+    await client.invalidateQueries();
+    await waitFor(() => expect(screen.getByRole("status")).toHaveTextContent(/^Answered by .+\. Nothing waits on you here\./));
+    expect(screen.getByRole("status")).not.toHaveTextContent("Answered by . ");
+  });
+
+  it("lets the person's own answer leave the page as before", async () => {
+    jest.spyOn(Element.prototype, "scrollIntoView").mockImplementation(() => {});
+    const state = { comments: [agentSays(ids.comment, "Here is the script.", 1)], requests: [script("pending")] };
+    const answered = { ...script("accepted"), resolvedBy: { kind: "user" as const, id: ids.operator } };
+    mockFetch([
+      ...page(state),
+      {
+        method: "POST",
+        path: `${base}/interactions/${ids.interaction}/accept`,
+        body: () => {
+          state.requests = [answered];
+          return answered;
+        },
+      },
+    ]);
+    renderWithProviders(<TaskPage identifier="ACME-1" />, { company: company() });
+    await userEvent.click(await screen.findByRole("button", { name: "Approve it" }));
+
+    await waitFor(() => expect(within(screen.getByTestId("task-next-move")).queryByRole("button", { name: "Approve it" })).toBeNull());
+    expect(screen.queryByTestId("kept-request")).toBeNull();
+    expect(screen.queryByRole("status", { name: /Nothing waits on you here/ })).toBeNull();
+    expect(screen.queryByText(/Nothing waits on you here/)).toBeNull();
+  });
+
+  describe("a request in the document decision bar", () => {
+    const plan = (status: TaskInteraction["status"], resolvedBy: TaskInteraction["resolvedBy"] = null) =>
+      interaction({
+        kind: "approve",
+        status,
+        resolvedBy,
+        resolvedAt: status === "pending" ? null : at(30),
+        title: "Accept the plan of SEO content",
+        payload: {
+          title: "Accept the plan of SEO content",
+          effect: { kind: "accept_plan", businessFunctionId: ids.task2, documentId: ids.document2, revisionId: ids.revision2 },
+          subject: { kind: "plan", businessFunctionId: ids.task2, documentId: ids.document2, revisionNumber: 1, title: "Plan", body: "# The plan\n\nThe first line.", previousBody: null, previousRevisionNumber: null, northStar: null, hires: [] },
+        },
+      });
+    const routes = (state: { comments: TaskComment[]; requests: TaskInteraction[] }): MockRoute[] => [
+      ...page(state),
+      { path: `${base}/documents?ownerKind=task&ownerId=${ids.task1}`, body: { items: [] } },
+      { path: `${base}/documents/${ids.document2}`, body: documentDetail({ id: ids.document2, title: "Plan", currentRevision: revision({ documentId: ids.document2 }) }) },
+      { path: `${base}/rules?businessFunctionId=${ids.task2}`, body: { items: [] } },
+    ];
+
+    it.each([
+      ["the agent withdraws it", plan("withdrawn"), "The agent took this back. Nothing waits on you here."],
+      ["the person answers it in another tab", plan("accepted", { kind: "user", id: ids.operator }), "You answered this somewhere else. Nothing waits on you here."],
+    ])("keeps the bar in place when %s, until the person dismisses it", async (_, gone, notice) => {
+      const state = { comments: [agentSays(ids.comment, "The plan is ready.", 1)], requests: [plan("pending")] };
+      mockFetch(routes(state));
+      const { client } = renderWithProviders(<TaskPage identifier="ACME-1" />, { company: company() });
+      const bar = await screen.findByTestId("decision-bar");
+      expect(within(bar).getByRole("button", { name: "Accept the plan" })).toBeEnabled();
+
+      state.requests = [gone];
+      await client.invalidateQueries();
+      expect(await within(bar).findByRole("status")).toHaveTextContent(notice);
+      expect(screen.getByTestId("decision-bar")).toBe(bar);
+      expect(within(bar).getByText("Accept the plan of SEO content")).toBeInTheDocument();
+      expect(within(bar).getByRole("button", { name: "Accept the plan" })).toBeDisabled();
+      expect(within(bar).getByRole("button", { name: "Ask for a change" })).toBeDisabled();
+
+      await userEvent.click(within(bar).getByRole("button", { name: "Dismiss" }));
+      expect(screen.queryByTestId("decision-bar")).toBeNull();
+    });
+
+    it("lets the person's own decision in the bar say what he did, as before", async () => {
+      const state = { comments: [agentSays(ids.comment, "The plan is ready.", 1)], requests: [plan("pending")] };
+      const accepted = plan("accepted", { kind: "user", id: ids.operator });
+      mockFetch([
+        ...routes(state),
+        {
+          method: "POST",
+          path: `${base}/interactions/${ids.interaction}/accept`,
+          body: () => {
+            state.requests = [accepted];
+            return accepted;
+          },
+        },
+      ]);
+      renderWithProviders(<TaskPage identifier="ACME-1" />, { company: company() });
+      const bar = await screen.findByTestId("decision-bar");
+      await userEvent.click(within(bar).getByRole("button", { name: "Accept the plan" }));
+      expect(await screen.findByTestId("decided-bar")).toBeInTheDocument();
+      expect(screen.queryByText(/Nothing waits on you here/)).toBeNull();
+    });
   });
 });

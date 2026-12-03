@@ -1,6 +1,7 @@
 "use client";
 
 import { useLocale, useTranslations } from "next-intl";
+import type { TaskInteraction } from "@hindsight-os/shared";
 import { Button } from "@hindsight-os/ui";
 import { useAcceptInteraction, useRequestChange } from "@/lib/api/interactions";
 import { useApiErrorMessage } from "@/lib/api/errors";
@@ -8,6 +9,7 @@ import { useRules } from "@/lib/api/rules";
 import type { RequestedDocument } from "@/lib/requested-documents";
 import { DecisionBar } from "@/components/review/decision-bar";
 import { DecidedBar, useAfterDecision } from "@/components/teams/use-after-decision";
+import { KeptNotice } from "@/components/tasks/task-requests";
 
 /**
  * What accepting a plan starts, in one or two sentences: the revision, the agents the team lead hires next, and
@@ -45,6 +47,8 @@ export function DocumentDecisionBar({
   reading,
   onRead,
   onDecided,
+  gone = null,
+  onDismiss,
 }: {
   requested: RequestedDocument;
   companyId: string;
@@ -54,6 +58,10 @@ export function DocumentDecisionBar({
   onRead: () => void;
   /** The person approved the request or asked for a change. The page keeps the bar, which now says what they did. */
   onDecided: () => void;
+  /** The request as it is now, when it stopped waiting while the bar showed it and the person did not answer it here. */
+  gone?: TaskInteraction | null;
+  /** The person dismissed the notice of a request that stopped waiting. */
+  onDismiss?: () => void;
 }) {
   const t = useTranslations("review");
   const ti = useTranslations("interactions");
@@ -77,6 +85,7 @@ export function DocumentDecisionBar({
       approveLabel={isPlan ? t("acceptThePlan") : t("approve")}
       approveId={DECISION_APPROVE_ID}
       busy={accept.isPending || change.isPending}
+      closed={gone ? <KeptNotice gone={gone} companyId={companyId} onDismiss={() => onDismiss?.()} /> : undefined}
       onApprove={() => accept.mutate({ interactionId: request.id, body: {} }, { onSuccess: () => said(t("approvedToast", { title: request.title })) })}
       onAskForAChange={(note) => change.mutate({ interactionId: request.id, body: { note } }, { onSuccess: () => said(t("changeToast", { title: request.title })) })}
     >

@@ -103,8 +103,12 @@ export function useReadingPosition(entryKeys: readonly string[], { requestWaits,
   const hold = useCallback(() => {
     const element = scroller();
     if (!opened.current || !element || !place.current) return;
-    // A scroll the person made since the last record moved every block by the same amount. That part stays.
-    const scrolled = element.scrollTop - place.current.scrollTop;
+    // A scroll the person made since the last record moved every block by the same amount. That part stays. At the
+    // foot of the page, something above that gets shorter makes the browser lower the scroll by itself. The person did
+    // not make that scroll, so it does not count as his.
+    const lowest = element.scrollHeight - element.clientHeight;
+    const clamped = element.scrollHeight > 0 && place.current.scrollTop > lowest && element.scrollTop >= lowest - 1;
+    const scrolled = clamped ? 0 : element.scrollTop - place.current.scrollTop;
     for (const [block, top] of place.current.blocks) {
       if (!block.isConnected) continue;
       const moved = block.getBoundingClientRect().top - (top - scrolled);

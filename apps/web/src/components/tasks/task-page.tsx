@@ -56,6 +56,7 @@ import { TaskAttachments } from "@/components/tasks/task-attachments";
 import { DECISION_APPROVE_ID, DocumentDecisionBar } from "@/components/tasks/document-decision-bar";
 import { TaskBrowserPanel } from "@/components/tasks/task-browser-panel";
 import { TaskConversation } from "@/components/tasks/task-conversation";
+import { useKeptInPlace } from "@/components/tasks/task-requests";
 import { SubtasksTab } from "@/components/tasks/subtasks-tab";
 import { PartOfCard } from "@/components/tasks/task-part-of";
 import { TaskRail } from "@/components/tasks/task-rail";
@@ -142,8 +143,12 @@ function TaskPageContent({ task, companyId, slug }: { task: TaskDetail; companyI
   // The request that the person decided in the bar. It waits no more, so no read of the requests gives it. The bar
   // keeps it until another request takes the bar, so the bar says what the person did and the page does not move.
   const [decidedInBar, setDecidedInBar] = useState<{ key: string; requested: RequestedDocument } | null>(null);
-  const inBar = readFirst ?? decidedInBar?.requested ?? null;
-  const inBarKey = readFirstKey ?? decidedInBar?.key ?? null;
+  // Issue 4: a request in the bar that the agent withdraws, or that someone else answers, while the person reads it
+  // stays in the bar as he last saw it, with its buttons off, until he dismisses it. The bar does not leave the page.
+  const barInPlace = useKeptInPlace(companyId, requests.data, (request) => (readFirst && request.id === readFirst.request.id ? readFirst : null));
+  const keptInBar = barInPlace.shown.find((entry) => entry.gone !== null) ?? null;
+  const inBar = keptInBar?.drawn ?? readFirst ?? decidedInBar?.requested ?? null;
+  const inBarKey = keptInBar ? `${keptInBar.drawn.request.id}:${keptInBar.drawn.request.pendingSince}` : (readFirstKey ?? decidedInBar?.key ?? null);
   const openedFor = useRef<string | null>(null);
   useEffect(() => {
     if (!readFirst || openedFor.current === readFirstKey) return;
@@ -188,7 +193,7 @@ function TaskPageContent({ task, companyId, slug }: { task: TaskDetail; companyI
   const panelLabel = { documents: t("tabDocuments"), files: t("tabFiles"), browser: t("tabBrowser") } as const;
 
   return (
-    <PageContainer className={readFirst ? "min-h-full" : undefined}>
+    <PageContainer className={readFirst || keptInBar ? "min-h-full" : undefined}>
       {/* The decision bar is last on the page. A keyboard reaches it from here in one step. */}
       {readFirst ? (
         <button type="button" onClick={() => document.getElementById(DECISION_APPROVE_ID)?.focus()} className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-2 focus:z-50 focus:rounded-md focus:bg-card focus:px-3 focus:py-2 focus:text-[13px] focus:font-medium focus:shadow-md">
@@ -314,7 +319,7 @@ function TaskPageContent({ task, companyId, slug }: { task: TaskDetail; companyI
               <SubtasksTab items={task.children} companyId={companyId} slug={slug} />
             </section>
           ) : null}
-          <TaskConversation companyId={companyId} task={task} slug={slug} onOpenDocument={openDocument} requestInBar={inBar?.request.id ?? null} />
+          <TaskConversation companyId={companyId} task={task} slug={slug} onOpenDocument={openDocument} requestInBar={readFirst?.request.id ?? inBar?.request.id ?? null} />
         </div>
         {/*
           A deliverable is read beside the work that made it. The document comes first, on the left, and takes the
@@ -386,6 +391,8 @@ function TaskPageContent({ task, companyId, slug }: { task: TaskDetail; companyI
           reading={panel === "documents"}
           onRead={() => openDocument(inBar.documentId)}
           onDecided={() => setDecidedInBar({ key: inBarKey, requested: inBar })}
+          gone={keptInBar?.gone ?? null}
+          onDismiss={() => (keptInBar ? barInPlace.dismiss(keptInBar.id) : undefined)}
         />
       ) : null}
     </PageContainer>
