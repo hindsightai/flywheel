@@ -8,7 +8,7 @@ coverage/
 .env.*
 !.env.example
 .superpowers/
-docs/superpowers/
+/docs/
 .worktrees/
 .DS_Store
 playwright-report/
@@ -29,6 +29,3 @@ apps/server/eval/memory-parts/
 .github/skills/
 .impeccable/
 PRODUCT.md
-
-# Architecture diagrams and the script that exports them
-docs/images/
