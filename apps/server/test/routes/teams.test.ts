@@ -79,8 +79,58 @@ describe("GET and PATCH .../teams", () => {
 
     expect(await (await ctx.request("PATCH", url, { leadAgentId: null })).json()).toMatchObject({ leadAgentId: null, leadAgentName: null });
     expect((await ctx.request("PATCH", url, {})).status).toBe(400);
-    expect((await ctx.request("PATCH", url, { slug: "new-slug" })).status).toBe(400);
     expect((await ctx.request("PATCH", `${base()}/${UNKNOWN_ID}`, { name: "x" })).status).toBe(404);
+  });
+});
+
+/** Issue 1: the boss changes the slug of a team. The old slug keeps naming the team, so its links still open it. */
+describe("PATCH .../teams with a slug", () => {
+  const patch = (id: string, body: Record<string, unknown>, headers?: Record<string, string>) => ctx.request("PATCH", `${base()}/${id}`, body, headers);
+
+  it("moves the team to the new slug, keeps the old one, and marks the slug as set by hand", async () => {
+    const team = await createTeam(ctx, companyId, { name: "Media Network", slug: "media-network" });
+    const res = await patch(team.id, { slug: "the-network" });
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({ slug: "the-network", previousSlugs: ["media-network"], slugSetByHand: true });
+    const again = await (await patch(team.id, { slug: "network-hq" })).json();
+    expect(again.previousSlugs).toEqual(["media-network", "the-network"]);
+    // Back to an old slug: it is the current slug again, so it leaves the old ones.
+    const back = await (await patch(team.id, { slug: "media-network" })).json();
+    expect(back).toMatchObject({ slug: "media-network", previousSlugs: ["the-network", "network-hq"] });
+    expect((await (await ctx.request("GET", base())).json()).items[0]).toMatchObject({ slug: "media-network", previousSlugs: ["the-network", "network-hq"] });
+  });
+
+  it("refuses a malformed slug", async () => {
+    const team = await createTeam(ctx, companyId);
+    for (const slug of ["Media Network", "media--network", "-media", "m", "a".repeat(65)]) expect((await patch(team.id, { slug })).status).toBe(400);
+  });
+
+  it("refuses a slug another team holds now, and one another team held before, and says which team", async () => {
+    const growth = await createTeam(ctx, companyId, { name: "Growth", slug: "growth" });
+    const media = await createTeam(ctx, companyId, { name: "Media Network", slug: "media-network" });
+    const now = await patch(media.id, { slug: "growth" });
+    expect(now.status).toBe(409);
+    const nowBody = await now.json();
+    expect(nowBody.error.message).toBe("The team Growth uses the address growth. Pick another.");
+    expect(nowBody.error.details.field).toBe("slug");
+
+    expect((await patch(growth.id, { slug: "growth-desk" })).status).toBe(200);
+    const before = await patch(media.id, { slug: "growth" });
+    expect(before.status).toBe(409);
+    expect((await before.json()).error.message).toBe("The team Growth used the address growth before, and its old links still open it. Pick another.");
+    // A new team cannot take the old slug either.
+    expect((await post({ name: "Growth again", slug: "growth" })).res.status).toBe(409);
+    // The same slug in another organization is free.
+    const other = await createCompany(ctx, { name: "Other", slug: "other" });
+    const foreign = await createTeam(ctx, other.id, { name: "Foreign", slug: "foreign" });
+    expect((await ctx.request("PATCH", `/api/v1/companies/${other.id}/teams/${foreign.id}`, { slug: "growth" })).status).toBe(200);
+  });
+
+  it("lets only the boss change the slug", async () => {
+    const team = await createTeam(ctx, companyId);
+    const agent = (await hireAgent(ctx, companyId, { role: "engineer", name: "Writer" })) as { apiKey: { token: string } };
+    expect((await patch(team.id, { slug: "agent-pick" }, asAgent(agent.apiKey.token))).status).toBe(403);
+    expect((await (await ctx.request("GET", `${base()}/${team.id}`)).json()).slug).toBe("media-network");
   });
 });
 

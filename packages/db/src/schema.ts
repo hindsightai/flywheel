@@ -4623,10 +4623,32 @@ export const teams = hos.table(
      * Null until the server makes the bank: a team from before the team banks gets one on its first memory.
      */
     hindsightBankId: text("hindsight_bank_id"),
+    /** True once the boss sets the slug in the team's settings. Accepting the lead's plan then leaves the slug alone. */
+    slugSetByHand: boolean("slug_set_by_hand").notNull().default(false),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
   (t) => [uniqueIndex("teams_company_slug_uq").on(t.companyId, t.slug)],
+);
+
+/**
+ * The slugs a team used before. A link to an old address of a team opens the team at its current slug.
+ *
+ * A slug is unique in the organization across `teams.slug` and this table, so an old address names one team. When a
+ * team takes back one of its own old slugs, the row goes.
+ */
+export const teamPreviousSlugs = hos.table(
+  "team_previous_slugs",
+  {
+    id: uuid("id").primaryKey(),
+    companyId: companyId(),
+    teamId: uuid("team_id")
+      .notNull()
+      .references(() => teams.id, { onDelete: "cascade" }),
+    slug: text("slug").notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [uniqueIndex("team_previous_slugs_company_slug_uq").on(t.companyId, t.slug), index("team_previous_slugs_team_idx").on(t.teamId)],
 );
 
 /**

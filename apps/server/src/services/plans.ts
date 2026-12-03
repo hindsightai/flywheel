@@ -1,4 +1,4 @@
-import { and, desc, eq, isNotNull, lt, ne, or, sql } from "drizzle-orm";
+import { and, desc, eq, isNotNull, lt, or, sql } from "drizzle-orm";
 import { businessFunctions, newId, taskInteractions, teams, type Database, type Executor } from "@hindsight-os/db";
 import { ANY_WORK_CATEGORY, PLAN_DOCUMENT, AGENT_ROLES, findSolution, defaultTeamName, PLAN_MAX_CHARS, type ApprovePayload, type BusinessFunctionPlan, type PlanAcceptedNow, type PlanApprovalCreate, type PlanHire, type PlanWrite, type PlanWritten, type RequestEffect, type TaskInteraction } from "@hindsight-os/shared";
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from "../errors";
@@ -10,6 +10,7 @@ import { functionOfAgent, leadOfFunction } from "../repos/function-of-task";
 import * as documentRepo from "../repos/documents";
 import { findOpenApproveForEffect, toTaskInteraction } from "../repos/interactions";
 import { insertActivity } from "../repos/task-activity";
+import { moveTeamSlug, teamSlugsTaken } from "../repos/teams";
 import { listHoldingRules, NO_RULES, type RuleRow } from "../repos/rules";
 import { sampleHolds, strictestOf } from "./rule-holds";
 import type { AgentApiService, BoundAgent } from "./agent-api";
@@ -294,15 +295,19 @@ export function createPlanService(deps: PlanServiceDeps) {
     if (name !== fn.name) {
       /*
        * The speed check of 2026-11-02, F3: the team kept the address `new-team-team` after it became "Sales
-       * Battlecards". The team's address now follows the name. The app has no redirect, so a link to the old
-       * address stops working. The function keeps its slug.
+       * Battlecards". The team's address now follows the name, unless the boss set it by hand. The old address
+       * redirects to the new one. The function keeps its slug.
        */
-      const [team] = await tx.select({ name: teams.name }).from(teams).where(and(eq(teams.companyId, companyId), eq(teams.id, fn.teamId)));
+      const [team] = await tx.select({ name: teams.name, slug: teams.slug, slugSetByHand: teams.slugSetByHand }).from(teams).where(and(eq(teams.companyId, companyId), eq(teams.id, fn.teamId)));
       const [held] = await tx.select({ count: sql<number>`count(*)::int` }).from(businessFunctions).where(and(eq(businessFunctions.companyId, companyId), eq(businessFunctions.teamId, fn.teamId)));
       const renames = team !== undefined && held?.count === 1 && (team.name === fn.name || isNewTeamName(team.name));
-      if (renames) {
-        const others = await tx.select({ slug: teams.slug }).from(teams).where(and(eq(teams.companyId, companyId), ne(teams.id, fn.teamId)));
-        const slug = freeSlug(teamSlugFor(slugFor(name, fn.slug)), new Set(others.map((row) => row.slug))).slug;
+      if (renames && team.slugSetByHand) {
+        // The boss chose the team's address in its settings. The team takes the name and keeps that address.
+        await tx.update(teams).set({ name, updatedAt: new Date() }).where(and(eq(teams.companyId, companyId), eq(teams.id, fn.teamId)));
+      } else if (renames) {
+        // The old address is kept, so a link to it opens the team at the new one. Old slugs of other teams are taken.
+        const slug = freeSlug(teamSlugFor(slugFor(name, fn.slug)), await teamSlugsTaken(tx, companyId, fn.teamId)).slug;
+        await moveTeamSlug(tx, companyId, fn.teamId, team.slug, slug);
         await tx.update(teams).set({ name, slug, updatedAt: new Date() }).where(and(eq(teams.companyId, companyId), eq(teams.id, fn.teamId)));
       }
     }

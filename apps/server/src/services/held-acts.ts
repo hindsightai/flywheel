@@ -38,7 +38,7 @@ import { ConflictError, ForbiddenError, NotFoundError } from "../errors";
 import { findAgent, type AgentRow } from "../repos/agents";
 import { measuresByKeys } from "../repos/facts";
 import { findFunction, findFunctionForUpdate, functionSlugsTaken, type BusinessFunctionRow } from "../repos/business-functions";
-import { findTeam, findTeamBySlug } from "../repos/teams";
+import { findTeam, findTeamBySlug, findTeamByPreviousSlug } from "../repos/teams";
 import { findCompanyById, lockCompany } from "../repos/companies";
 import type { Logger } from "../log";
 import { functionOfAgent, functionOfTask, leadOfFunction } from "../repos/function-of-task";
@@ -638,7 +638,8 @@ export function createHeldActService(deps: HeldActServiceDeps) {
     async createTeam(agent: ActingAgent, input: TeamCreateByAgent): Promise<HeldActResult> {
       const { companyId, agentId } = agent;
       await requireMayCreate(db, companyId, agentId, null);
-      if (await findTeamBySlug(db, companyId, input.slug)) throw new ConflictError(`A team with the slug ${input.slug} exists already.`, { field: "slug" });
+      // An old slug of a team is taken too: its links still open that team.
+      if ((await findTeamBySlug(db, companyId, input.slug)) ?? (await findTeamByPreviousSlug(db, companyId, input.slug))) throw new ConflictError(`A team with the slug ${input.slug} exists already.`, { field: "slug" });
       return createByAgent(agent, { what: "team", name: input.name, slug: input.slug }, input.reason.trim(), {
         act: "The new team",
         title: `Create the team ${input.name}`,

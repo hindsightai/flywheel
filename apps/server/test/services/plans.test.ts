@@ -789,6 +789,30 @@ describe("the lead names the function in its plan", () => {
     expect(after!.slug).toBe(before!.slug);
   });
 
+  /** Issue 1: the boss set the slug by hand. The plan names the team, and the team keeps the slug the boss chose. */
+  it("keeps a slug the boss set, and still names the team from the plan", async () => {
+    const { made, writePlan, requestApproval } = await aTeamFromNothing();
+    expect((await ctx.request("PATCH", `/api/v1/companies/${companyId}/teams/${made.teamId}`, { slug: "battlecards" })).status).toBe(200);
+    await writePlan({ body: aPlan(), reason: "First version.", name: "Sales Battlecards" });
+    await ctx.services.interactions.accept(companyId, (await (await requestApproval()).json()).id, {}, by());
+    const [team] = await ctx.db.select({ name: teams.name, slug: teams.slug }).from(teams).where(eq(teams.id, made.teamId));
+    expect(team).toEqual({ name: "Sales Battlecards", slug: "battlecards" });
+  });
+
+  /** Issue 1: the old address of a team the plan moved still opens it, and no other team can take it. */
+  it("keeps the old slug when the plan moves the team, and skips an old slug of another team", async () => {
+    const other = await ctx.services.teams.create(companyId, { name: "Sales Battlecards", slug: "sales-battlecards-team", leadAgentId: null, agentIds: [] });
+    expect((await ctx.request("PATCH", `/api/v1/companies/${companyId}/teams/${other.id}`, { slug: "sales-desk" })).status).toBe(200);
+    const { made, writePlan, requestApproval } = await aTeamFromNothing();
+    const before = (await ctx.services.teams.get(companyId, made.teamId)).slug;
+    await writePlan({ body: aPlan(), reason: "First version.", name: "Sales Battlecards" });
+    await ctx.services.interactions.accept(companyId, (await (await requestApproval()).json()).id, {}, by());
+    const after = await ctx.services.teams.get(companyId, made.teamId);
+    expect(after.slug).toBe("sales-battlecards-team-2");
+    expect(after.previousSlugs).toEqual([before]);
+    expect(after.slugSetByHand).toBe(false);
+  });
+
   it("takes the name of the newest revision that gives one", async () => {
     const { made, writePlan, requestApproval } = await aTeamFromNothing();
     await writePlan({ body: aPlan(), reason: "First version.", name: "Battlecards" });

@@ -14,8 +14,15 @@ export const Team = z
     id: Id,
     companyId: Id,
     name: TeamName,
-    /** Unique per company. It follows the name from the plan when the plan is accepted. */
+    /**
+     * Unique per company, across the slugs teams hold now and the ones they held before. It follows the name from the
+     * plan when the plan is accepted, unless the boss set it by hand.
+     */
     slug: Slug,
+    /** The slugs the team held before, oldest first. A link to one of them opens the team at `slug`. */
+    previousSlugs: z.array(z.string()).default([]),
+    /** True once the boss set the slug in the team's settings. Accepting a plan then leaves it alone. */
+    slugSetByHand: z.boolean().default(false),
     leadAgentId: Id.nullable(),
     leadAgentName: z.string().nullable(),
     /** Every agent in the team, by id. Empty for a team nobody has been put in. */
@@ -44,6 +51,8 @@ export type TeamCreateInput = z.input<typeof TeamCreate>;
 export const TeamPatch = z
   .object({
     name: TeamName.optional(),
+    /** The boss only. The team's pages move to the new address, and the old one keeps working. */
+    slug: Slug.optional(),
     leadAgentId: Id.nullable().optional(),
     /** The whole membership, replaced. An agent this leaves out keeps its job and loses its team. */
     agentIds: z.array(Id).max(200).optional(),

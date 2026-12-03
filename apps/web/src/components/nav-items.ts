@@ -184,6 +184,9 @@ export const companyHref = (slug: string, segment: string): string => (segment.s
 /** A team's own path, and the rows under it. */
 export const teamHref = (slug: string, teamSlug: string, segment = ""): string => (segment === "" ? `/c/${slug}/teams/${teamSlug}` : `/c/${slug}/teams/${teamSlug}/${segment}`);
 
+/** The same page of the team at another slug: `/c/acme/teams/old/settings/general` becomes `/c/acme/teams/new/settings/general`. */
+export const moveTeamPath = (slug: string, pathname: string, teamSlug: string): string => pathname.replace(new RegExp(`^/c/${slug}/teams/[^/?#]+`), `/c/${slug}/teams/${teamSlug}`);
+
 /**
  * The team a path is inside, as the rail reads it.
  *

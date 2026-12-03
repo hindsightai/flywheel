@@ -1,5 +1,5 @@
 import { and, asc, eq, inArray } from "drizzle-orm";
-import { agents, teams, type Executor } from "@hindsight-os/db";
+import { agents, newId, teamPreviousSlugs, teams, type Executor } from "@hindsight-os/db";
 
 export type TeamRow = typeof teams.$inferSelect;
 export type NewTeamRow = typeof teams.$inferInsert;
@@ -7,6 +7,8 @@ export type NewTeamRow = typeof teams.$inferInsert;
 /** Built with conditional assignment so no key is ever explicitly undefined. */
 export interface TeamChanges {
   name?: string;
+  slug?: string;
+  slugSetByHand?: boolean;
   leadAgentId?: string | null;
   updatedAt?: Date;
 }
@@ -25,6 +27,49 @@ export async function findTeam(db: Executor, companyId: string, id: string): Pro
 export async function findTeamBySlug(db: Executor, companyId: string, slug: string): Promise<TeamRow | null> {
   const [row] = await db.select().from(teams).where(and(eq(teams.companyId, companyId), eq(teams.slug, slug))).limit(1);
   return row ?? null;
+}
+
+/** The team whose old slug this is, or null. A team's current slug is never in this list. */
+export async function findTeamByPreviousSlug(db: Executor, companyId: string, slug: string): Promise<TeamRow | null> {
+  const [row] = await db
+    .select({ team: teams })
+    .from(teamPreviousSlugs)
+    .innerJoin(teams, eq(teams.id, teamPreviousSlugs.teamId))
+    .where(and(eq(teamPreviousSlugs.companyId, companyId), eq(teamPreviousSlugs.slug, slug)))
+    .limit(1);
+  return row?.team ?? null;
+}
+
+/** Every slug of the organization's teams, current and old, so a new slug can be checked against all of them at once. */
+export async function teamSlugsTaken(db: Executor, companyId: string, exceptTeamId?: string): Promise<Set<string>> {
+  const [current, previous] = await Promise.all([
+    db.select({ slug: teams.slug, teamId: teams.id }).from(teams).where(eq(teams.companyId, companyId)),
+    db.select({ slug: teamPreviousSlugs.slug, teamId: teamPreviousSlugs.teamId }).from(teamPreviousSlugs).where(eq(teamPreviousSlugs.companyId, companyId)),
+  ]);
+  return new Set([...current, ...previous].filter((row) => row.teamId !== exceptTeamId).map((row) => row.slug));
+}
+
+/** The old slugs of each of these teams, oldest first, by team id. */
+export async function previousSlugsOfTeams(db: Executor, companyId: string, teamIds: string[]): Promise<Map<string, string[]>> {
+  const byTeam = new Map<string, string[]>();
+  if (teamIds.length === 0) return byTeam;
+  const rows = await db
+    .select({ teamId: teamPreviousSlugs.teamId, slug: teamPreviousSlugs.slug })
+    .from(teamPreviousSlugs)
+    .where(and(eq(teamPreviousSlugs.companyId, companyId), inArray(teamPreviousSlugs.teamId, teamIds)))
+    .orderBy(asc(teamPreviousSlugs.createdAt), asc(teamPreviousSlugs.id));
+  for (const row of rows) byTeam.set(row.teamId, [...(byTeam.get(row.teamId) ?? []), row.slug]);
+  return byTeam;
+}
+
+/**
+ * The team moves from `from` to `to`, on the caller's transaction. `from` is kept as an old slug, so its links still
+ * open the team. When `to` is one of the team's own old slugs, that row goes, because it is the current slug again.
+ */
+export async function moveTeamSlug(db: Executor, companyId: string, teamId: string, from: string, to: string): Promise<void> {
+  if (from === to) return;
+  await db.delete(teamPreviousSlugs).where(and(eq(teamPreviousSlugs.companyId, companyId), eq(teamPreviousSlugs.teamId, teamId), eq(teamPreviousSlugs.slug, to)));
+  await db.insert(teamPreviousSlugs).values({ id: newId(), companyId, teamId, slug: from }).onConflictDoNothing();
 }
 
 export async function insertTeam(db: Executor, row: NewTeamRow): Promise<TeamRow> {

@@ -14,7 +14,7 @@ export function useTeams(companyId: string, options: { enabled?: boolean } = {})
 /**
  * UX fixes, Task 5: the person renames a team in its Settings. The team keeps the function's name until then.
  *
- * The slug stays, so every link to the team still works.
+ * The slug stays. The boss changes it in its own field.
  */
 export function useRenameTeam(companyId: string) {
   const queryClient = useQueryClient();
@@ -23,6 +23,24 @@ export function useRenameTeam(companyId: string) {
     mutationFn: ({ teamId, name }: { teamId: string; name: string }) => apiFetch(`/companies/${companyId}/teams/${teamId}`, { method: "PATCH", body: { name } satisfies TeamPatch, schema: Team }),
     onSuccess: () => void queryClient.invalidateQueries({ queryKey: queryKeys.teams(companyId) }),
     onError: (err) => toastError(err),
+  });
+}
+
+/**
+ * The boss changes the team's slug, and with it the team's address. The old address keeps opening the team.
+ *
+ * The new team goes into the list before anything refetches, so the page at the new address finds the team at
+ * once. Every other read of the organization is refreshed too, because the waiting queue and the overview carry
+ * the team's slug in their links. The caller shows the error beside the field, so there is no toast.
+ */
+export function useChangeTeamSlug(companyId: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ teamId, slug }: { teamId: string; slug: string }) => apiFetch(`/companies/${companyId}/teams/${teamId}`, { method: "PATCH", body: { slug } satisfies TeamPatch, schema: Team }),
+    onSuccess: (changed) => {
+      queryClient.setQueryData<TeamList>(queryKeys.teams(companyId), (list) => (list ? { ...list, items: list.items.map((team) => (team.id === changed.id ? changed : team)) } : list));
+      void queryClient.invalidateQueries();
+    },
   });
 }
 

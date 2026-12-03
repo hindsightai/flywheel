@@ -45,7 +45,7 @@ import { ConflictError, NotFoundError, ValidationError } from "../errors";
 import type { Logger } from "../log";
 import { functionSlugsTaken, updateFunction } from "../repos/business-functions";
 import { findCompanyById, lockCompany } from "../repos/companies";
-import { findTeam, listTeams, membersOfTeams, type TeamRow } from "../repos/teams";
+import { findTeam, listTeams, membersOfTeams, teamSlugsTaken, type TeamRow } from "../repos/teams";
 import type { AccessRequestService } from "./access-requests";
 import type { AgentService } from "./agents";
 import type { BusinessFunctionService } from "./business-functions";
@@ -521,10 +521,9 @@ export function createSolutionService(deps: SolutionServiceDeps) {
     const found = await existingTeamOfPick(tx, companyId, solution, choice);
     if (found) return { id: found.id, slug: found.slug, leadAgentId: found.leadAgentId, made: false };
     const category = solution.identity.category;
-    const rows = await listTeams(tx, companyId);
     const name = choice?.kind === "new" ? choice.name : defaultTeamName(category);
-    // The name takes the slug's number, so a second "New team" is "New team 2".
-    const { slug, ordinal } = freeSlug(slugFor(name, solution.key), new Set(rows.map((row) => row.slug)));
+    // The name takes the slug's number, so a second "New team" is "New team 2". An old slug of a team is taken too.
+    const { slug, ordinal } = freeSlug(slugFor(name, solution.key), await teamSlugsTaken(tx, companyId));
     const id = await deps.teams.createWithin(tx, companyId, { name: ordinal === 1 ? name : `${name} ${ordinal}`, slug, leadAgentId: null, agentIds: [] });
     return { id, slug, leadAgentId: null, made: true };
   }

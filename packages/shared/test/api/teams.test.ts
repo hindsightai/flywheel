@@ -15,9 +15,10 @@ describe("TeamCreate", () => {
 });
 
 describe("TeamPatch", () => {
-  it("refuses an empty patch and refuses a slug change", () => {
+  it("refuses an empty patch and a malformed slug, and takes a well-formed slug", () => {
     expect(TeamPatch.safeParse({}).success).toBe(false);
-    expect(TeamPatch.safeParse({ slug: "new-slug" }).success).toBe(false);
+    expect(TeamPatch.parse({ slug: "new-slug" })).toEqual({ slug: "new-slug" });
+    for (const bad of ["New Slug", "n", "new--slug", "-new"]) expect(TeamPatch.safeParse({ slug: bad }).success, bad).toBe(false);
     expect(TeamPatch.parse({ agentIds: [ID] })).toEqual({ agentIds: [ID] });
   });
 });

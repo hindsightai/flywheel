@@ -44,6 +44,8 @@ export const team = (overrides: Partial<Team> = {}): Team => ({
   companyId: ids.company,
   name: "Video Production",
   slug: "video-production",
+  previousSlugs: [],
+  slugSetByHand: false,
   leadAgentId: null,
   leadAgentName: null,
   agentIds: [ids.cmo],

@@ -4,7 +4,7 @@ import type { Team, TeamCreate, TeamPatch } from "@hindsight-os/shared";
 import { isUniqueViolation } from "../db/errors";
 import { ConflictError, NotFoundError } from "../errors";
 import type { Logger } from "../log";
-import { findCompanyById } from "../repos/companies";
+import { findCompanyById, lockCompany } from "../repos/companies";
 import * as repo from "../repos/teams";
 import type { OrganizationBanks } from "../slots/banks";
 import type { KeptRoutineHook } from "./kept-routines";
@@ -41,6 +41,20 @@ export function createTeamService(deps: TeamServiceDeps) {
   }
 
   const slugTaken = (slug: string) => new ConflictError(`A team called ${slug} already exists in this organization`, { field: "slug" });
+  /** The refusal of a slug another team holds. An old slug is held too, because its links open that team. */
+  const slugHeld = (slug: string, holder: { team: repo.TeamRow; before: boolean }) =>
+    new ConflictError(
+      holder.before ? `The team ${holder.team.name} used the address ${slug} before, and its old links still open it. Pick another.` : `The team ${holder.team.name} uses the address ${slug}. Pick another.`,
+      { field: "slug", slug },
+    );
+
+  /** The other team of the organization that holds this slug now, or held it before, or null. */
+  async function holderOf(tx: Executor, companyId: string, slug: string, teamId: string | null): Promise<{ team: repo.TeamRow; before: boolean } | null> {
+    const current = await repo.findTeamBySlug(tx, companyId, slug);
+    if (current && current.id !== teamId) return { team: current, before: false };
+    const previous = await repo.findTeamByPreviousSlug(tx, companyId, slug);
+    return previous && previous.id !== teamId ? { team: previous, before: true } : null;
+  }
 
   /** Every agent named must work in this company, or the id names nothing and the write is refused. */
   async function requireAgents(tx: Executor, companyId: string, agentIds: string[]): Promise<void> {
@@ -52,12 +66,15 @@ export function createTeamService(deps: TeamServiceDeps) {
   async function assemble(companyId: string, rows: repo.TeamRow[]): Promise<Team[]> {
     if (rows.length === 0) return [];
     const members = await repo.membersOfTeams(db, companyId, rows.map((row) => row.id));
+    const previous = await repo.previousSlugsOfTeams(db, companyId, rows.map((row) => row.id));
     const names = await repo.agentNames(db, companyId);
     return rows.map((row) => ({
       id: row.id,
       companyId: row.companyId,
       name: row.name,
       slug: row.slug,
+      previousSlugs: previous.get(row.id) ?? [],
+      slugSetByHand: row.slugSetByHand,
       leadAgentId: row.leadAgentId,
       leadAgentName: row.leadAgentId ? (names.get(row.leadAgentId) ?? null) : null,
       agentIds: members.get(row.id) ?? [],
@@ -79,6 +96,7 @@ export function createTeamService(deps: TeamServiceDeps) {
     if (input.leadAgentId) await requireAgents(tx, companyId, [input.leadAgentId]);
     if (input.agentIds.length > 0) await requireAgents(tx, companyId, input.agentIds);
     const id = made?.id ?? newId();
+    if (await repo.findTeamByPreviousSlug(tx, companyId, input.slug)) throw slugTaken(input.slug);
     try {
       await repo.insertTeam(tx, { id, companyId, name: input.name, slug: input.slug, leadAgentId: input.leadAgentId, hindsightBankId: made?.hindsightBankId ?? null });
     } catch (err) {
@@ -143,7 +161,7 @@ export function createTeamService(deps: TeamServiceDeps) {
      */
     async create(companyId: string, input: TeamCreate): Promise<Team> {
       const company = await requireCompany(companyId);
-      if (await repo.findTeamBySlug(db, companyId, input.slug)) throw slugTaken(input.slug);
+      if (await holderOf(db, companyId, input.slug, null)) throw slugTaken(input.slug);
       const teamId = newId();
       const bank = teamBanks ? await teamBanks.ensure(company, { id: teamId, slug: input.slug, hindsightBankId: null }) : null;
       const id = await db.transaction((tx) => createWithin(tx, companyId, input, { id: teamId, hindsightBankId: bank?.bankId ?? null }));
@@ -173,13 +191,29 @@ export function createTeamService(deps: TeamServiceDeps) {
         if (!current) throw new NotFoundError("Team not found", { companyId, teamId: id });
         const changes: repo.TeamChanges = { updatedAt: now() };
         if (patch.name !== undefined) changes.name = patch.name;
+        if (patch.slug !== undefined && patch.slug !== current.slug) {
+          // The organization lock, as a pick takes it, so two teams cannot take the same slug at once.
+          await lockCompany(tx, companyId);
+          const holder = await holderOf(tx, companyId, patch.slug, id);
+          if (holder) throw slugHeld(patch.slug, holder);
+          await repo.moveTeamSlug(tx, companyId, id, current.slug, patch.slug);
+          changes.slug = patch.slug;
+        }
+        // The boss chose this address, so the lead's plan does not move the team off it.
+        if (patch.slug !== undefined) changes.slugSetByHand = true;
         // Part C: the lead of each function before the change, so the kept routines can go to the new lead.
         const before = patch.leadAgentId !== undefined && deps.keptRoutines ? await deps.keptRoutines.leadsOfTeamWithin(tx, companyId, id) : null;
         if (patch.leadAgentId !== undefined) {
           if (patch.leadAgentId) await requireAgents(tx, companyId, [patch.leadAgentId]);
           changes.leadAgentId = patch.leadAgentId;
         }
-        await repo.updateTeam(tx, companyId, id, changes);
+        try {
+          await repo.updateTeam(tx, companyId, id, changes);
+        } catch (err) {
+          // Two saves of the same slug at once: the unique index refuses the second.
+          if (changes.slug && isUniqueViolation(err)) throw slugTaken(changes.slug);
+          throw err;
+        }
         if (patch.agentIds !== undefined) {
           await requireAgents(tx, companyId, patch.agentIds);
           await repo.setTeamMembers(tx, companyId, id, patch.agentIds);

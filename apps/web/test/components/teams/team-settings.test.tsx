@@ -4,7 +4,7 @@ import { toast } from "sonner";
 import { useRouter } from "@/i18n/navigation";
 import { queryKeys } from "@/lib/api/keys";
 import { agent, api, company, ids, me } from "@test/fixtures";
-import { mockFetch } from "@test/mock-fetch";
+import { apiError, mockFetch } from "@test/mock-fetch";
 import { renderWithProviders } from "@test/render";
 import { skill } from "@/components/skills/test-fixtures";
 import { businessFunction, functionIds, routine, team, teamIds, teamRoutes } from "@/components/teams/test-fixtures";
@@ -146,6 +146,63 @@ describe("TeamSettings", () => {
     await userEvent.type(field, "Sales enablement");
     await userEvent.click(save);
     await waitFor(() => expect(calls.find((call) => call.method === "PATCH")?.body).toEqual({ name: "Sales enablement" }));
+  });
+
+  /** Issue 1: the boss changes the team's slug beside its name. Saving moves the browser to the new address. */
+  it("changes the team's slug, checks it as it is typed, and moves to the same page at the new address", async () => {
+    globalThis.__hosTestPathname = "/c/acme/teams/video-production/settings/general";
+    let saved = team();
+    const calls = mockFetch([
+      { path: api("/me"), body: me() },
+      { path: api(`/companies/${ids.company}/routines`), body: { items: [routine()] } },
+      {
+        method: "PATCH",
+        path: api(`/companies/${ids.company}/teams/${team().id}`),
+        body: (patch: { slug: string }) => (saved = team({ slug: patch.slug, previousSlugs: ["video-production"], slugSetByHand: true })),
+      },
+      { path: api(`/companies/${ids.company}/teams`), body: () => ({ items: [saved] }) },
+      ...teamRoutes({ routines: [routine()] }),
+    ]);
+    const { client } = renderWithProviders(<TeamSettings teamSlug="video-production" section="general" />, { company: company() });
+    const field = await screen.findByLabelText("Team address");
+    expect(field).toHaveValue("video-production");
+    const save = screen.getByRole("button", { name: "Change the address" });
+    expect(save).toBeDisabled();
+    expect(screen.getByText(/Lowercase letters, digits and single hyphens, up to 64 characters/)).toBeInTheDocument();
+    await userEvent.clear(field);
+    await userEvent.type(field, "Video Studio");
+    expect(screen.getByRole("alert")).toHaveTextContent("Use lowercase letters, digits and single hyphens, at least 2 characters.");
+    expect(save).toBeDisabled();
+    await userEvent.clear(field);
+    await userEvent.type(field, "video-studio");
+    expect(screen.getByText(/The team's pages open at \/c\/acme\/teams\/video-studio\./)).toBeInTheDocument();
+    await userEvent.click(save);
+    await waitFor(() => expect(calls.find((call) => call.method === "PATCH")?.body).toEqual({ slug: "video-studio" }));
+    await waitFor(() => expect(useRouter().replace).toHaveBeenCalledWith("/c/acme/teams/video-studio/settings/general"));
+    // The list the rail and the pages read holds the new slug before any refetch, so every link uses it.
+    expect(client.getQueryData<{ items: { slug: string }[] }>(queryKeys.teams(ids.company))?.items[0]?.slug).toBe("video-studio");
+    globalThis.__hosTestPathname = undefined;
+  });
+
+  /** Issue 1: a slug another team holds is refused, and the server's message is shown under the field. */
+  it("shows the refusal of a slug another team holds under the field, and stays on the page", async () => {
+    mockFetch([
+      { path: api("/me"), body: me() },
+      { path: api(`/companies/${ids.company}/routines`), body: { items: [routine()] } },
+      { method: "PATCH", path: api(`/companies/${ids.company}/teams/${team().id}`), status: 409, body: apiError("conflict", "The team Growth uses the address growth. Pick another.", { field: "slug" }) },
+      ...teamRoutes({ routines: [routine()] }),
+    ]);
+    renderWithProviders(<TeamSettings teamSlug="video-production" section="general" />, { company: company() });
+    const field = await screen.findByLabelText("Team address");
+    await userEvent.clear(field);
+    await userEvent.type(field, "growth");
+    await userEvent.click(screen.getByRole("button", { name: "Change the address" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("The team Growth uses the address growth. Pick another.");
+    expect(field).toHaveAttribute("aria-invalid", "true");
+    expect(useRouter().replace).not.toHaveBeenCalled();
+    // Typing again clears the refusal.
+    await userEvent.type(field, "-desk");
+    expect(screen.queryByRole("alert")).toBeNull();
   });
 
   it("draws no such line when every routine is on time", async () => {
