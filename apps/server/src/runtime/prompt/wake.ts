@@ -126,6 +126,10 @@ export function wakeSection(input: PromptInput): string[] {
     if (stalls.length === 0) lines.push("No task is listed.");
     for (const stall of stalls) {
       lines.push(`- ${JSON.stringify(String(stall.taskIdentifier ?? "?"))}: ${String(stall.cause ?? "unknown")}${typeof stall.stoppedForMinutes === "number" ? `, stopped ${stall.stoppedForMinutes} min` : ""}`);
+      if (stall.cause === "stalled_review_handoff") {
+        lines.push(`  Review task ${stall.taskIdentifier} (${stall.taskId}) blocks the author's task ${stall.blockedTaskIdentifier} (${stall.blockedTaskId}). Admission refused wake ${stall.refusedWakeId} for this dependency.`,
+          "  Read both tasks with get_task_context. If the reviewer requested a revision that the author still owes, comment on the review task asking its assignee to use request_task_changes with the author's task ID and the revision instructions.");
+      }
       // An agent that blocked its task for the lead says what it needs. The lead does that, or tells it how.
       if (typeof stall.detail === "string" && stall.detail.trim()) lines.push(`  ${String(stall.agent ?? "The agent")} blocked it and wrote:`, fence(stall.detail));
     }

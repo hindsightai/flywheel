@@ -5,6 +5,7 @@ import { retryOnLockConflict } from "../db/errors";
 import type { Logger } from "../log";
 import { findAgent } from "../repos/agents";
 import { listHeldForTerminalRuns, releaseForRun } from "../repos/budget-reservations";
+import { nextReviewHandoffStall } from "../repos/review-handoff-stalls";
 import { findRunById } from "../repos/runs";
 import { failedReviewPage, lastReviewReply, reviewEscalations, reviewRecoveryAttempts, scanStalledReviews, stalledReviews } from "../repos/stalled-reviews";
 import * as repo from "../repos/supervisor-actions";
@@ -303,6 +304,19 @@ export function createSupervisorService(deps: SupervisorServiceDeps) {
         if (lastPage && now.getTime() - lastPage.at.getTime() < gapMs) continue;
         const stalls: Array<{ taskId: string; taskIdentifier: string; cause: string; stoppedForMinutes: number }> = [];
         const threshold = new Date(now.getTime() - PAGE_AFTER_MINUTES * 60_000);
+        const handoff = await retryOnLockConflict(() => db.transaction(async tx => {
+          // Read the evidence and enqueue together so a concurrent send-back or sweep has a serial order.
+          const stall = await nextReviewHandoffStall(tx, companyId, teamId, threshold, UNPRODUCTIVE_RUNS);
+          if (!stall) return null;
+          const { episode, ...evidence } = stall;
+          return pageLead(tx, lead, now, `handoff:${episode}`, {
+            stalls: [{ ...evidence, cause: "stalled_review_handoff" }],
+          }, { handoffEpisode: episode, agent: lead.name, count: 1, taskIds: [evidence.taskId, evidence.blockedTaskId].join(",") }, evidence.taskId);
+        }, { isolationLevel: "serializable" }));
+        if (handoff !== null) {
+          if (handoff) paged += 1;
+          continue;
+        }
         // An exhausted continuation has no outstanding request, but the lead should still investigate it.
         const aged = await db.select({ blocker: taskBlockers, identifier: tasks.identifier }).from(taskBlockers).innerJoin(tasks, eq(tasks.id, taskBlockers.taskId)).where(and(eq(taskBlockers.companyId, companyId), isNull(taskBlockers.resolvedAt), inArray(taskBlockers.cause, [...NEEDS_YOU_CODES, "awaiting_reply"]), lt(taskBlockers.since, threshold), notInArray(tasks.status, ["done", "cancelled"]), isNull(tasks.conversationAgentId))).limit(100);
         for (const { blocker, identifier } of aged) {
