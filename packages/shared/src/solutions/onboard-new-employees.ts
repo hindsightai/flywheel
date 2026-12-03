@@ -24,7 +24,7 @@ const definition: SolutionInput = {
   identity: {
     name: "Onboard new employees",
     functionName: "Employee onboarding",
-    oneLine: "Get employees set up with accounts and equipment before their start date.",
+    oneLine: "Help new hires arrive on day one with the accounts, equipment, and information they need.",
     forWho: "Somebody whose new people spend their first week waiting for a laptop and a password.",
     category: "people",
     icon: "user-check",

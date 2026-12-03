@@ -49,7 +49,7 @@ const definition: SolutionInput = {
   identity: {
     name: "Run a YouTube channel",
     functionName: "YouTube channel",
-    oneLine: "Produces videos from scratch. Optimizes content to grow your audience.",
+    oneLine: "A Producer plans your channel and leads a team that researches, makes, and publishes videos.",
     forWho: "Somebody who wants a channel that publishes on a steady schedule without them making each video.",
     category: "marketing",
     icon: "video",

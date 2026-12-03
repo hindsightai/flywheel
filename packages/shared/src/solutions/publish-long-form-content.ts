@@ -25,7 +25,7 @@ const definition: SolutionInput = {
   identity: {
     name: "Automate content marketing",
     functionName: "Content marketing",
-    oneLine: "Research trends and write content tailored for your audience.",
+    oneLine: "Give potential customers a thorough answer to the questions they ask before buying.",
     forWho: "Somebody whose buyers search to learn before they buy, and find another seller's guide.",
     category: "marketing",
     icon: "file-text",

@@ -132,7 +132,7 @@ describe("what the boss chose and the answers of the Start form", () => {
     const made = await start({ answers: { "your-channel": "@woodshop", "what-you-want-from-it": "earn-money", "channels-you-like": "@rexkrueger @paulsellers" } });
     const body = await answersBody(made);
     // The description of the entry is the text of the catalog. The section says so, so no lead reads it as a wish of the boss.
-    expect(body).toContain('## What the boss chose\nThe boss picked the entry "Run a YouTube channel" from the catalog.\n\nThe catalog describes the entry like this: "Produces videos from scratch. Optimizes content to grow your audience." These are the words of the catalog. The boss did not write them.');
+    expect(body).toContain(`## What the boss chose\nThe boss picked the entry "Run a YouTube channel" from the catalog.\n\nThe catalog describes the entry like this: "${RUN_A_YOUTUBE_CHANNEL.identity.oneLine}" These are the words of the catalog. The boss did not write them.`);
     expect(body).not.toContain("The entry says:");
     expect(body).toContain(`## Your channel, if you have one\n@woodshop\n\n${CHANNEL_NOTE}`);
     expect(body).toContain("## What do you want from it?\nEarn money from the channel\n\nWhat the lead does with the answer: The pick decides which channels count as worth copying and which numbers go in the north star.");
@@ -1541,7 +1541,7 @@ describe("only what is required holds a function in setup", () => {
     await confirmNorthStar(ctx, companyId, made.businessFunctionId);
     const [plan] = await planTasks(made);
     expect(plan).toMatchObject({ assigneeKind: "agent", status: "todo" });
-    expect(plan!.description).toContain('  > The boss picked the entry "Run a YouTube channel" from the catalog.\n  >\n  > The catalog describes the entry like this: "Produces videos from scratch. Optimizes content to grow your audience." These are the words of the catalog. The boss did not write them.');
+    expect(plan!.description).toContain(`  > The boss picked the entry "Run a YouTube channel" from the catalog.\n  >\n  > The catalog describes the entry like this: "${RUN_A_YOUTUBE_CHANNEL.identity.oneLine}" These are the words of the catalog. The boss did not write them.`);
     expect(plan!.description).toContain("  > @woodshop");
     expect(plan!.description).toContain("  > What the lead does with the answer: With a channel, the lead studies the boss's own videos and numbers first.");
     expect(plan!.description).not.toMatch(/already have this account|did not say whether/);

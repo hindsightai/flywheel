@@ -28,7 +28,7 @@ const definition: SolutionInput = {
   identity: {
     name: "Automate competitive intelligence",
     functionName: "Battlecards",
-    oneLine: "Track competitors and produce battlecards for sales teams.",
+    oneLine: "Give your sales team current answers when buyers ask how you compare.",
     forWho: "Somebody whose sellers answer a competitor question from memory, out of date by a year.",
     category: "sales",
     icon: "eye",

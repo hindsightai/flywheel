@@ -1,7 +1,7 @@
 ---
 name: what-is-normal-in-conversion
 description: "Open this when you lead a team that turns visitors into customers, before you research, write the plan or review it. Read here how the number usually breaks down, what a team usually does not know at the start and where the answer shows, and what good work usually looks like."
-version: 1
+version: 2
 tags: [solution, knowledge]
 requires: []
 ---
@@ -12,8 +12,8 @@ This is background for your research and your plan. None of it is decided. Check
 
 ## How the number usually breaks down
 
-- Signups = visitors × visitor to signup rate.
-- Visitor to signup rate = the product of the share of visitors who pass each step to signup.
+- Converted visitors = visitors × conversion rate.
+- Conversion rate = the product of the share of visitors who pass each step to the chosen conversion event.
 - Each test moves the share at one step. Tests decided = tests run to the end of their window.
 
 ## What a team usually does not know at the start, and where the answer shows
@@ -26,9 +26,9 @@ This is background for your research and your plan. None of it is decided. Check
 
 - Every test has one deciding number and a window, before it starts.
 - No test is called before its window closes.
-- The visitor to signup rate rises quarter on quarter.
+- The conversion rate rises quarter on quarter.
 - The test record holds every closed test, also the tests that changed nothing.
 
 ## What to read first
 
-Read the organization's site. Use the address in the answers. When the answers give none, find the site and say which address you read. Say what a visitor can sign up for, and each step from the first page to the signup.
+Read the organization's site. Use the address in the answers. When the answers give none, find the site and say which address you read. Say which action the boss wants a visitor to complete and each step from the first page to that action.

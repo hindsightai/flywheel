@@ -69,9 +69,10 @@ describe("SolutionDetail", () => {
     render();
     expect(await screen.findByRole("heading", { name: "Publish a daily video" })).toBeInTheDocument();
     expect(screen.getByText("Makes a short video every day and reports how it did.")).toBeInTheDocument();
-    expect(screen.getByText("The team starts with its lead, the Producer. The lead can hire these roles:")).toBeInTheDocument();
-    expect(within(screen.getByRole("list", { name: "Roles the lead can hire" })).getAllByRole("listitem").map((item) => item.textContent)).toEqual(["Editor"]);
-    expect(screen.getByRole("heading", { name: "What this team will improve" })).toBeInTheDocument();
+    expect(screen.getByText("Roles the Producer can hire")).toBeInTheDocument();
+    await userEvent.click(screen.getByText("Roles the Producer can hire"));
+    expect(within(screen.getByRole("list", { name: "Roles the lead can hire" })).getByText("Editor")).toBeVisible();
+    expect(screen.getByText("What this team will improve")).toBeInTheDocument();
     expect(screen.getAllByTestId("solution-number")).toHaveLength(2);
     expect(screen.getAllByTestId("solution-number")[0]).toHaveTextContent("Video views");
   });
@@ -89,10 +90,9 @@ describe("SolutionDetail", () => {
     expect(follows(title, oneLine)).toBe(true);
     expect(follows(oneLine, build)).toBe(true);
     for (const later of [
-      screen.getByText("The team starts with its lead, the Producer. The lead can hire these roles:"),
-      screen.getByRole("heading", { name: "What this team will improve" }),
-      screen.getByRole("region", { name: "Runs on" }),
-      screen.getByRole("heading", { name: "Tools to connect" }),
+      screen.getByText("Roles the Producer can hire"),
+      screen.getByText("What this team will improve"),
+      screen.getByText("Tools to connect"),
     ])
       expect(follows(build, later)).toBe(true);
   });
@@ -100,7 +100,7 @@ describe("SolutionDetail", () => {
   /** The install hires the lead only. The entry has 1 producer and 2 editors, and the line counts the producer. */
   it("says the team starts with 1 agent, its lead, and what the lead runs on", async () => {
     render();
-    expect(await screen.findByText("The team starts with 1 agent, its lead, on Claude Code.")).toBeInTheDocument();
+    expect(await screen.findByText("Runs on Claude Code · opus, sonnet")).toBeInTheDocument();
     expect(screen.queryByText(/3 agents/)).toBeNull();
     expect(screen.getByRole("button", { name: "Build this team" })).toBeEnabled();
   });
@@ -108,7 +108,7 @@ describe("SolutionDetail", () => {
   it("lists no role to hire for an entry whose only role is the lead", async () => {
     const entry = videoSolution();
     render("publish-a-daily-video", { solutions: [videoSolution({ roles: entry.roles.filter((role) => role.lead), steps: entry.steps.map((step) => ({ ...step, ownerRole: "producer" })) })] });
-    expect(await screen.findByText("The team starts with its lead, the Producer.")).toBeInTheDocument();
+    expect(await screen.findByText("Producer", { selector: "strong" })).toBeInTheDocument();
     expect(screen.queryByRole("list", { name: "Roles the lead can hire" })).toBeNull();
   });
 
@@ -232,7 +232,7 @@ describe("SolutionDetail", () => {
 
     it("confirms every build, also into a team the organization already has", async () => {
       render("publish-a-daily-video", { teams: [team, { ...team, id: marketingTeamId, name: "Marketing team", slug: "marketing-team" }], functions: [runningFunction()] }, [instantiateRoute()]);
-      await userEvent.click(await screen.findByRole("radio", { name: "Add to Video Production" }));
+      await userEvent.selectOptions(await screen.findByRole("combobox", { name: "Team" }), teamId);
       await userEvent.click(screen.getByRole("button", { name: "Build this team" }));
       await waitFor(() => expect(useRouter().push).toHaveBeenCalled());
       expect(toast.success).toHaveBeenCalledWith("Video Production is built.", expect.anything());
@@ -272,6 +272,7 @@ describe("SolutionDetail", () => {
   it("hides the topic once a channel is given, takes one pick with one click, and sends each answer", async () => {
     const { calls } = render("publish-a-daily-video", {}, startRoutes);
     const form = await screen.findByTestId("start-form");
+    await userEvent.click(within(form).getByText("Team brief"));
     // With no channel yet, the form asks for the topic. The line under the pick is not asked.
     await userEvent.type(within(form).getByRole("textbox", { name: "What will the channel be about?" }), "Woodworking");
     expect(within(form).queryByRole("textbox", { name: "What is it?" })).toBeNull();
@@ -289,6 +290,7 @@ describe("SolutionDetail", () => {
   it("asks for one short line under the pick Something else, and drops the line when the boss picks another option", async () => {
     const { calls } = render("publish-a-daily-video", {}, startRoutes);
     const form = await screen.findByTestId("start-form");
+    await userEvent.click(within(form).getByText("Team brief"));
     await userEvent.type(within(form).getByRole("textbox", { name: "What will the channel be about?" }), "Woodworking");
     await userEvent.click(within(form).getByRole("radio", { name: "Something else" }));
     await userEvent.type(within(form).getByRole("textbox", { name: "What is it?" }), "Teach my students");
@@ -393,10 +395,10 @@ describe("SolutionDetail", () => {
    */
   it("selects the existing team with the category's name, and sends it", async () => {
     const { calls } = render("publish-a-daily-video", { teams: [team, { ...team, id: marketingTeamId, name: "Marketing team", slug: "marketing-team" }] }, [instantiateRoute()]);
-    const choice = await screen.findByRole("radiogroup", { name: "Team" });
-    await waitFor(() => expect(within(choice).getByRole("radio", { name: "Add to Marketing team" })).toBeChecked());
-    expect(within(choice).getByRole("radio", { name: "Add to Video Production" })).not.toBeChecked();
-    expect(within(choice).getByRole("radio", { name: "New team" })).not.toBeChecked();
+    const choice = await screen.findByRole("combobox", { name: "Team" });
+    await waitFor(() => expect(within(choice).getByRole("option", { name: "Add to Marketing team" })).toHaveProperty("selected", true));
+    expect(within(choice).getByRole("option", { name: "Add to Video Production" })).not.toHaveProperty("selected", true);
+    expect(within(choice).getByRole("option", { name: "New team" })).not.toHaveProperty("selected", true);
     // The name field shows only while "New team" is on.
     expect(screen.queryByRole("textbox", { name: "Team name" })).not.toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Build this team" }));
@@ -407,19 +409,19 @@ describe("SolutionDetail", () => {
 
   it("shows the name field with the category's name when the person picks New team", async () => {
     render("publish-a-daily-video", { teams: [{ ...team, id: marketingTeamId, name: "Marketing team", slug: "marketing-team" }] });
-    const choice = await screen.findByRole("radiogroup", { name: "Team" });
-    await waitFor(() => expect(within(choice).getByRole("radio", { name: "Add to Marketing team" })).toBeChecked());
-    await userEvent.click(within(choice).getByRole("radio", { name: "New team" }));
-    expect(within(choice).getByRole("radio", { name: "New team" })).toBeChecked();
+    const choice = await screen.findByRole("combobox", { name: "Team" });
+    await waitFor(() => expect(within(choice).getByRole("option", { name: "Add to Marketing team" })).toHaveProperty("selected", true));
+    await userEvent.selectOptions(choice, "new");
+    expect(within(choice).getByRole("option", { name: "New team" })).toHaveProperty("selected", true);
     expect(screen.getByRole("textbox", { name: "Team name" })).toHaveValue("Marketing team");
   });
 
   /** A name that differs only in case is another name. The server reads it so, and so does the page. */
   it("does not select a team whose name differs from the category's name only in case", async () => {
     render("publish-a-daily-video", { teams: [{ ...team, id: marketingTeamId, name: "marketing team", slug: "marketing-team" }] });
-    const choice = await screen.findByRole("radiogroup", { name: "Team" });
-    await waitFor(() => expect(within(choice).getByRole("radio", { name: "New team" })).toBeChecked());
-    expect(within(choice).getByRole("radio", { name: "Add to marketing team" })).not.toBeChecked();
+    const choice = await screen.findByRole("combobox", { name: "Team" });
+    await waitFor(() => expect(within(choice).getByRole("option", { name: "New team" })).toHaveProperty("selected", true));
+    expect(within(choice).getByRole("option", { name: "Add to marketing team" })).not.toHaveProperty("selected", true);
   });
 
   /** An organization with no teams has nothing to pick from, so the field is only the name. */
@@ -427,7 +429,7 @@ describe("SolutionDetail", () => {
     const { calls } = render("publish-a-daily-video", { teams: [] }, [instantiateRoute()]);
     const field = await screen.findByRole("textbox", { name: "Team name" });
     expect(field).toHaveValue("Marketing team");
-    expect(screen.queryByRole("radiogroup", { name: "Team" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("combobox", { name: "Team" })).not.toBeInTheDocument();
     await userEvent.clear(field);
     await userEvent.type(field, "Growth");
     await userEvent.click(screen.getByRole("button", { name: "Build this team" }));
@@ -440,7 +442,7 @@ describe("SolutionDetail", () => {
   it("does not build while the new team has no name", async () => {
     render("publish-a-daily-video", { teams: [] });
     const field = await screen.findByRole("textbox", { name: "Team name" });
-    await screen.findByText("The team starts with 1 agent, its lead, on Claude Code.");
+    await screen.findByText("Runs on Claude Code · opus, sonnet");
     await userEvent.clear(field);
     expect(screen.getByRole("button", { name: "Build this team" })).toBeDisabled();
   });
@@ -449,10 +451,10 @@ describe("SolutionDetail", () => {
   it("selects a new team for Build your own, also when a New team exists", async () => {
     const buildYourOwn = videoSolution({ identity: { ...videoSolution().identity, category: ANY_WORK_CATEGORY } });
     const { calls } = render("publish-a-daily-video", { solutions: [buildYourOwn], teams: [{ ...team, id: marketingTeamId, name: "New team", slug: "new-team" }] }, [instantiateRoute()]);
-    const choice = await screen.findByRole("radiogroup", { name: "Team" });
-    await screen.findByRole("radio", { name: "Add to New team" });
-    expect(within(choice).getByRole("radio", { name: "New team" })).toBeChecked();
-    expect(within(choice).getByRole("radio", { name: "Add to New team" })).not.toBeChecked();
+    const choice = await screen.findByRole("combobox", { name: "Team" });
+    await screen.findByRole("option", { name: "Add to New team" });
+    expect(within(choice).getByRole("option", { name: "New team" })).toHaveProperty("selected", true);
+    expect(within(choice).getByRole("option", { name: "Add to New team" })).not.toHaveProperty("selected", true);
     expect(screen.getByRole("textbox", { name: "Team name" })).toHaveValue("New team");
     await userEvent.click(screen.getByRole("button", { name: "Build this team" }));
     await waitFor(() => expect(useRouter().push).toHaveBeenCalled());
@@ -463,7 +465,7 @@ describe("SolutionDetail", () => {
   /** The server says which team it used. A function that joined a team lives under that team's address. */
   it("goes to the team the install answers with", async () => {
     render("publish-a-daily-video", { teams: [{ ...team, id: marketingTeamId, name: "Marketing team", slug: "marketing-team" }] }, [instantiateRoute({ teamId: marketingTeamId, teamSlug: "marketing-team" })]);
-    await waitFor(async () => expect(within(await screen.findByRole("radiogroup", { name: "Team" })).getByRole("radio", { name: "Add to Marketing team" })).toBeChecked());
+    await waitFor(async () => expect(within(await screen.findByRole("combobox", { name: "Team" })).getByRole("option", { name: "Add to Marketing team" })).toHaveProperty("selected", true));
     await userEvent.click(screen.getByRole("button", { name: "Build this team" }));
     await waitFor(() => expect(useRouter().push).toHaveBeenCalledWith("/c/acme/teams/marketing-team"));
   });
@@ -473,7 +475,7 @@ describe("SolutionDetail", () => {
     mockFetch(catalogRoutes({ teams: [{ ...team, id: marketingTeamId, name: "Marketing team", slug: "marketing-team" }] }));
     renderWithProviders(<SolutionDetail organizationSlug="not-yet-made" solutionKey="publish-a-daily-video" />, { company: company() });
     expect(await screen.findByRole("textbox", { name: "Team name" })).toHaveValue("Marketing team");
-    expect(screen.queryByRole("radiogroup", { name: "Team" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("combobox", { name: "Team" })).not.toBeInTheDocument();
   });
 
   it("still builds a team for a solution this organization already runs", async () => {

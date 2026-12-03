@@ -25,7 +25,7 @@ const definition: SolutionInput = {
   identity: {
     name: "Pay vendor bills",
     functionName: "Accounts payable",
-    oneLine: "Track invoices and make sure vendors get paid.",
+    oneLine: "Pay vendors on time and catch invoice discrepancies before money goes out.",
     forWho: "Somebody who pays invoices late, twice, or without anybody checking what was ordered.",
     category: "finance",
     icon: "receipt",

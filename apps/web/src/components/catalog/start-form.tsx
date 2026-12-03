@@ -1,5 +1,6 @@
 "use client";
 
+import styles from "./solution-detail.module.css";
 import { useId } from "react";
 import { useTranslations } from "next-intl";
 import { askIsShown, type Solution, type SolutionAsk, type SolutionInstantiate } from "@hindsight-os/shared";
@@ -45,13 +46,17 @@ export const startReady = (entry: Solution, choice: StartChoice): boolean => !en
  */
 export function StartForm({ entry, value, onChange }: { entry: Solution; value: StartChoice; onChange: (next: StartChoice) => void }) {
   const t = useTranslations("catalog.start");
+  const catalog = useTranslations("catalog");
   const id = useId();
   const { asks, asksWhatToDo } = entry.startingWork;
   const shown = asks.filter((ask) => askIsShown(ask, value.answers));
   if (!asksWhatToDo && asks.length === 0) return null;
 
+  const fields = shown.map((ask) => (
+    <AskField key={ask.key} ask={ask} answer={value.answers[ask.key] ?? ""} onAnswer={(answer) => onChange({ ...value, answers: { ...value.answers, [ask.key]: answer } })} optionalLabel={asks.length === 1 ? catalog("levelRecommended") : ""} />
+  ));
   return (
-    <div className="mb-6 flex flex-col gap-6 border-b border-border pb-6" data-testid="start-form">
+    <div className="grid gap-3" data-testid="start-form">
       {asksWhatToDo ? (
         <div className="flex flex-col gap-1.5">
           <Label htmlFor={`${id}-want`} className="text-base font-semibold text-foreground">
@@ -63,23 +68,19 @@ export function StartForm({ entry, value, onChange }: { entry: Solution; value: 
           <Textarea id={`${id}-want`} aria-describedby={`${id}-want-detail`} required rows={3} maxLength={2000} value={value.want} onChange={(event) => onChange({ ...value, want: event.target.value })} className="max-w-[560px] text-sm" />
         </div>
       ) : null}
-      {asks.length > 0 ? (
-        <div className="flex flex-col gap-6">
-          <div>
-            <h2 className="text-base font-semibold text-foreground">{t("asksHeading")}</h2>
-            <p className="mt-0.5 text-sm text-muted-foreground">{t("asksDetail")}</p>
-          </div>
-          {shown.map((ask) => (
-            <AskField key={ask.key} ask={ask} answer={value.answers[ask.key] ?? ""} onAnswer={(answer) => onChange({ ...value, answers: { ...value.answers, [ask.key]: answer } })} />
-          ))}
-        </div>
-      ) : null}
+      {asks.length > 1 ? (
+        <details className={styles.disclosure}>
+          <summary>{entry.key === "run-a-youtube-channel" ? catalog("channelBrief") : catalog("optionalBrief")} <small className="me-auto text-muted-foreground">{catalog("levelRecommended")}</small></summary>
+          <div className="grid gap-4 pb-3">{fields}</div>
+        </details>
+      ) : fields}
+
     </div>
   );
 }
 
 /** One start question: a link, several links, a pick from options, or one short line. */
-function AskField({ ask, answer, onAnswer }: { ask: SolutionAsk; answer: string; onAnswer: (answer: string) => void }) {
+function AskField({ ask, answer, onAnswer, optionalLabel }: { ask: SolutionAsk; answer: string; optionalLabel: string; onAnswer: (answer: string) => void }) {
   const id = useId();
   const field = ask.field;
   const described = ask.detail ? `${id}-detail` : undefined;
@@ -88,6 +89,7 @@ function AskField({ ask, answer, onAnswer }: { ask: SolutionAsk; answer: string;
       <Label id={`${id}-label`} htmlFor={field.kind === "choice" ? undefined : id} className="text-sm font-medium text-foreground">
         {ask.title}
       </Label>
+      {optionalLabel && <small className="text-xs text-muted-foreground">{optionalLabel}</small>}
       {ask.detail ? (
         <p id={described} className="max-w-[65ch] text-sm text-muted-foreground">
           {ask.detail}

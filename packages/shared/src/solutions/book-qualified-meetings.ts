@@ -28,7 +28,7 @@ const definition: SolutionInput = {
   identity: {
     name: "Book sales meetings",
     functionName: "Outbound sales",
-    oneLine: "Find leads and manage cold outbound email campaigns to grow sales.",
+    oneLine: "Fill your calendar with conversations with buyers who fit your business.",
     forWho: "Somebody whose calendar is empty because nobody is doing the writing and the chasing.",
     category: "sales",
     icon: "calendar",

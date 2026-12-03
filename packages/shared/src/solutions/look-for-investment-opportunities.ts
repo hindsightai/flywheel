@@ -30,7 +30,7 @@ const definition: SolutionInput = {
   identity: {
     name: "Screen investment opportunities",
     functionName: "Investment research",
-    oneLine: "Screens funding records against your rules. Writes a memo on each match.",
+    oneLine: "Spend your research time on investments that fit your criteria.",
     forWho: "Somebody who hears about the good ones late, because nobody is reading all week.",
     category: "research",
     icon: "bar-chart",

@@ -22,7 +22,7 @@ const definition: SolutionInput = {
   identity: {
     name: "Hire better employees",
     functionName: "Recruiting",
-    oneLine: "Screen resumes and automate interview scheduling.",
+    oneLine: "Meet qualified applicants sooner and give each candidate a clear next step.",
     forWho: "Somebody whose applications sit unread for two weeks and whose best applicants take another job.",
     category: "people",
     icon: "clipboard",

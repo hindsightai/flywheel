@@ -1,11 +1,12 @@
 "use client";
 
 import { useId, useState } from "react";
+import { ChevronDown } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { ANY_WORK_CATEGORY, defaultTeamName, type SolutionCategory, type SolutionTeamChoice } from "@hindsight-os/shared";
-import { cn, Input, Label, RadioGroup, RadioGroupItem } from "@hindsight-os/ui";
+import { cn, Input, Label } from "@hindsight-os/ui";
 
-/** The radio value of "New team". A team id is a uuid, so it never equals this. */
+/** The option value of "New team". A team id is a uuid, so it never equals this. */
 const NEW = "new";
 
 interface TeamOption {
@@ -53,45 +54,24 @@ export function TeamChoice({
     setDraftName(next);
     onChange({ kind: "new", name: next });
   };
-  const nameField = (labelled: boolean) => (
-    <Input id={`${id}-name`} value={name} aria-label={labelled ? undefined : t("teamName")} onChange={(event) => rename(event.target.value)} className="h-11 max-w-[320px] text-sm sm:h-9" />
-  );
-
   return (
-    <div className={cn("flex flex-col gap-3", className)}>
-      <h2 id={`${id}-label`} className="text-base font-semibold text-foreground">
-        {t("team")}
-      </h2>
-      {teams.length === 0 ? (
-        <div className="flex flex-col gap-2">
-          <Label htmlFor={`${id}-name`} className="text-sm">
-            {t("teamName")}
-          </Label>
-          {nameField(true)}
+    <div className={cn("grid gap-3", className)}>
+      {teams.length > 0 && <div className="grid gap-1.5">
+        <Label htmlFor={id}>{t("team")}</Label>
+        <div className="relative">
+          <select id={id} value={value.kind === "existing" ? value.teamId : NEW}
+            className="h-11 w-full appearance-none rounded-md border border-input bg-card ps-3 pe-11 text-sm text-foreground"
+            onChange={(event) => onChange(event.target.value === NEW ? { kind: "new", name: draftName } : { kind: "existing", teamId: event.target.value })}>
+            <option value={NEW}>{t("newTeam")}</option>
+            {teams.map((team) => <option key={team.id} value={team.id}>{t("addToTeam", { name: team.name })}</option>)}
+          </select>
+          <ChevronDown aria-hidden className="pointer-events-none absolute end-3.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
         </div>
-      ) : (
-        <RadioGroup
-          aria-labelledby={`${id}-label`}
-          value={value.kind === "existing" ? value.teamId : NEW}
-          onValueChange={(next) => onChange(next === NEW ? { kind: "new", name: draftName } : { kind: "existing", teamId: next })}
-        >
-          {teams.map((team) => (
-            <div key={team.id} className="flex items-center gap-3">
-              <RadioGroupItem id={`${id}-${team.id}`} value={team.id} />
-              <Label htmlFor={`${id}-${team.id}`} className="flex min-h-11 flex-1 cursor-pointer items-center text-sm font-normal sm:min-h-8">
-                {t("addToTeam", { name: team.name })}
-              </Label>
-            </div>
-          ))}
-          <div className="flex items-center gap-3">
-            <RadioGroupItem id={`${id}-${NEW}`} value={NEW} />
-            <Label htmlFor={`${id}-${NEW}`} className="flex min-h-11 flex-1 cursor-pointer items-center text-sm font-normal sm:min-h-8">
-              {t("newTeam")}
-            </Label>
-          </div>
-          {value.kind === "new" ? <div className="pl-7">{nameField(false)}</div> : null}
-        </RadioGroup>
-      )}
+      </div>}
+      {value.kind === "new" && <div className="grid gap-1.5">
+        <Label htmlFor={`${id}-name`}>{t("teamName")}</Label>
+        <Input id={`${id}-name`} value={name} onChange={(event) => rename(event.target.value)} className="h-11 text-sm" />
+      </div>}
     </div>
   );
 }

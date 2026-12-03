@@ -43,6 +43,7 @@ test.describe.serial("the Start form of a catalog entry", () => {
   test("a handle and one pick, then Build: the lead's first task is the discovery, the answers hold the entry's name, the handle and what to do with it, and the team has no north star yet", async ({ page, request }) => {
     const api = `${apiUrl}/api/v1/companies/${companyId}`;
     await page.goto(`/catalog/${company.slug}/run-a-youtube-channel`);
+    await page.locator("summary").filter({ hasText: "Channel brief" }).click();
     const form = page.getByTestId("start-form");
     const build = page.getByRole("button", { name: "Build this team" });
     // The form does not ask what the team should do. The entry's name says it, so the button waits for nothing.
@@ -77,7 +78,7 @@ test.describe.serial("the Start form of a catalog entry", () => {
     // The entry and each answer are in the answers document, each answer with what the lead does with it. The topic is not: the form did not ask it.
     const documents = await json<{ items: { id: string; key: string }[] }>(request.get(`${api}/documents?ownerKind=pipeline&ownerId=${fn.pipelineId}`));
     const answers = await json<{ currentRevision: { body: string } }>(request.get(`${api}/documents/${documents.items.find((doc) => doc.key === "answers")!.id}`));
-    expect(answers.currentRevision.body).toContain('## What the boss chose\nThe boss picked the entry "Run a YouTube channel" from the catalog.\n\nThe catalog describes the entry like this: "Produces videos from scratch. Optimizes content to grow your audience." These are the words of the catalog. The boss did not write them.');
+    expect(answers.currentRevision.body).toContain(`## What the boss chose\nThe boss picked the entry "Run a YouTube channel" from the catalog.\n\nThe catalog describes the entry like this: "${YOUTUBE.identity.oneLine}" These are the words of the catalog. The boss did not write them.`);
     expect(answers.currentRevision.body).toContain("## Your channel, if you have one\n@woodshop\n\nWhat the lead does with the answer: With a channel, the lead studies the boss's own videos and numbers first.");
     expect(answers.currentRevision.body).not.toContain("already have this account");
     expect(answers.currentRevision.body).toContain("## What do you want from it?\nEarn money from the channel");
@@ -234,6 +235,7 @@ test.describe.serial("the Start form of a catalog entry", () => {
   test("no channel given: the form asks for the topic, and the lead gets it", async ({ page, request }) => {
     const api = `${apiUrl}/api/v1/companies/${companyId}`;
     await page.goto(`/catalog/${company.slug}/run-a-youtube-channel`);
+    await page.locator("summary").filter({ hasText: "Channel brief" }).click();
     const form = page.getByTestId("start-form");
     await form.getByRole("textbox", { name: "What will the channel be about?" }).fill("Woodworking for beginners");
     await page.getByRole("button", { name: "Build this team" }).click();

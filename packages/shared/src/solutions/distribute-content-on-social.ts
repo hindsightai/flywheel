@@ -33,7 +33,7 @@ const definition: SolutionInput = {
   identity: {
     name: "Share what you publish on social",
     functionName: "Social distribution",
-    oneLine: "Turns each piece you publish into a post for every network you name.",
+    oneLine: "Reach more readers by sharing each piece you publish across your social channels.",
     forWho: "Somebody who publishes good work that few people see, because nobody shares it after it goes live.",
     category: "marketing",
     icon: "send",

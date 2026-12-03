@@ -26,7 +26,7 @@ const definition: SolutionInput = {
   identity: {
     name: "Answer support tickets",
     functionName: "Customer support",
-    oneLine: "Help customers resolve issues faster without human involvement.",
+    oneLine: "Get customers an answer sooner and keep unresolved issues in view.",
     forWho: "Somebody whose customers wait days for an answer because support is one person's spare time.",
     category: "support",
     icon: "life-buoy",

@@ -33,7 +33,7 @@ const definition: SolutionInput = {
   identity: {
     name: "Turn orders into cash",
     functionName: "Accounts receivable",
-    oneLine: "Track customer orders, send invoices, and ensure you get paid.",
+    oneLine: "Get invoices to customers promptly and follow up until you get paid.",
     forWho: "Somebody whose closed deals turn into cash weeks late, because nobody chases them.",
     category: "finance",
     icon: "wallet",

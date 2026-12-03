@@ -30,7 +30,7 @@ const definition: SolutionInput = {
   identity: {
     name: "Build your own",
     functionName: "New team",
-    oneLine: "Describe your business process and key metrics. A custom plan and agent team will implement it.",
+    oneLine: "Give a team a recurring job and a way to tell whether it’s doing it well.",
     forWho: "Somebody whose work is not in the catalog, or who wants to shape the team from the first task.",
     category: ANY_WORK_CATEGORY,
     icon: "plus",

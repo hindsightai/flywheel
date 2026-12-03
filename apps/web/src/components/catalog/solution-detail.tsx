@@ -1,5 +1,10 @@
 "use client";
 
+import Image from "next/image";
+import { AgentGlyph } from "@/components/agent-character/agent-glyph";
+import { paletteColorForSeed } from "@/components/agent-character/colors";
+import { entryStories } from "./entry-stories";
+import styles from "./solution-detail.module.css";
 import { useState } from "react";
 import { ChevronRight, LayoutGrid } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
@@ -9,7 +14,6 @@ import { Button, cn } from "@hindsight-os/ui";
 import { Link, useRouter } from "@/i18n/navigation";
 import { useCompanies } from "@/lib/api/companies";
 import { useSolution, useStartSolution } from "@/lib/api/solutions";
-import { useHarnesses } from "@/lib/api/harnesses";
 import { useKindTools } from "@/lib/api/connector-ways";
 import { useBusinessFunctions, useTeams } from "@/lib/api/teams";
 import { EmptyState } from "@/components/empty-state";
@@ -32,9 +36,7 @@ const H2 = "text-xl font-semibold tracking-tight text-foreground";
 /**
  * One catalog entry, before anybody picks it.
  *
- * The form first, under the title: the start questions, the team the function joins, and the one button, with
- * what setup asks of the person named item by item. Then the roles, the numbers the team will improve, one line
- * saying what the team runs on with Change to open the choice, and the tools to connect.
+ * Outcome and workflow alongside the build form; secondary details expand in place.
  */
 export function SolutionDetail({ organizationSlug, solutionKey }: { organizationSlug: string; solutionKey: string }) {
   const t = useTranslations("catalog");
@@ -47,7 +49,6 @@ export function SolutionDetail({ organizationSlug, solutionKey }: { organization
   const functions = useBusinessFunctions(organization?.id ?? "");
   // No organization yet means no teams to offer, so the Team field shows the name alone.
   const teams = useTeams(organization?.id ?? "", { enabled: organization !== null });
-  const harnesses = useHarnesses();
   const pick = useStartSolution();
   // Null until the person touches it, which means the machine's own recommendation.
   const [runsOn, setRunsOn] = useState<RunsOnChoice | null>(null);
@@ -76,15 +77,13 @@ export function SolutionDetail({ organizationSlug, solutionKey }: { organization
     );
 
   const entry: Solution = solution.data;
+  const story = entryStories[entry.key];
   // Every team this organization already built from this solution. It may build another.
   const running = functions.data?.items.filter((fn) => fn.solutionKey === entry.key) ?? [];
   // The install hires the lead only. The lead hires each other role when the work needs it.
   const [lead, ...hires] = teamRolesOf(entry);
   // The slots setup asks for. A suggested slot is not one of them: the lead raises that one later.
   const connections = entry.startingWork.connections.filter((slot) => slot.level !== "suggested");
-  // The harness by its own name, so the line ends "on Claude Code" rather than on a kind.
-  // Empty until detection answers, and the line then gives no harness.
-  const harnessName = harnesses.data?.items.find((item) => item.kind === runsOn?.kind)?.label ?? "";
   const teamOptions = organization ? (teams.data?.items ?? []) : [];
   const team = teamChosen ?? defaultTeamChoice(teamOptions, entry.identity.category);
   // A new team needs a name. The button waits until the field holds one.
@@ -139,129 +138,84 @@ export function SolutionDetail({ organizationSlug, solutionKey }: { organization
         </Link>
       </nav>
 
-      <header className="mt-4">
-        <h1 className="text-3xl font-semibold tracking-tight text-balance text-foreground">{entry.identity.name}</h1>
-        <p className="mt-3 max-w-[60ch] text-base leading-relaxed text-muted-foreground">{entry.identity.oneLine}</p>
+      <header className={styles.hero} data-entry={entry.key}>
+        <div className={styles.heroCopy}>
+          <h1>{entry.identity.name}</h1>
+          <p>{entry.identity.oneLine}</p>
+        </div>
+        {story && <div className={styles.art}><Image src={`/catalog/${entry.key}.webp`} fill sizes="(max-width: 700px) 38vw, 500px" alt="" loading="eager" /></div>}
       </header>
 
-      {/*
-       * The form: the team the function joins, what the button builds, and what setup asks.
-       *
-       * It sits right under the title, so a person sees it without scrolling. At the end of the page, a new user
-       * had to scroll to find it.
-       *
-       * Running already: this organization has the team, and the way to it sits under the button.
-       */}
-      <section className="mt-8 rounded-lg border border-border bg-card p-5 sm:p-8">
-        {/* The team the function joins. Above the button, because the button builds into it. */}
-        {/* The entry's start questions. Each one is optional. */}
-        <StartForm entry={entry} value={startChoice} onChange={setStartChoice} />
-        <TeamChoice teams={teamOptions} defaultName={defaultTeamName(entry.identity.category)} value={team} onChange={setTeamChosen} className="border-b border-border pb-6" />
-        <div className="mt-6 flex flex-col gap-6 md:flex-row md:items-end md:justify-between">
-          <div className="min-w-0">
-            {running.length > 0 ? <p className="mb-1 text-sm text-muted-foreground">{t("alreadyRunning", { count: running.length })}</p> : null}
-            <p className="text-xl font-semibold tracking-tight text-foreground">
-              {harnessName ? t("teamLine", { harness: harnessName }) : t("teamLinePlain")}
-            </p>
-            {/* What setup asks of the person, by kind, and then each item by name. */}
-            <p className="mt-2 text-sm leading-relaxed text-muted-foreground">
-              {asks === 0 ? t("setupNeedsNothing") : t("setupNeeds", { asks })}
-            </p>
-            {asks > 0 ? (
-              <ul className="mt-1 flex flex-col gap-1 text-sm leading-relaxed text-foreground" data-testid="setup-items">
-                {blockingJobs.map((job) => (
-                  <li key={job.key}>{t("setupAsk", { title: job.title })}</li>
+      <div className={styles.layout}>
+        <section className={styles.setup} aria-labelledby="build-team-heading">
+          <h2 id="build-team-heading" className={H2}>{t("buildHeading")}</h2>
+          <p className="text-sm leading-relaxed text-muted-foreground">{t("leadIntro")}</p>
+          <TeamChoice teams={teamOptions} defaultName={defaultTeamName(entry.identity.category)} value={team} onChange={setTeamChosen} />
+          <StartForm entry={entry} value={startChoice} onChange={setStartChoice} />
+          <section className="border-y border-border py-3" aria-label={t("runsOn.label")}>
+            <RunsOnLine companyId={organization?.id ?? ""} value={runsOn} onChange={setRunsOn} roleModels={entry.roles.flatMap((role) => role.models)} />
+          </section>
+          {asks > 0 && <div className="text-sm">
+            <p className="font-medium">{t("setupNeeds", { asks })}</p>
+            <ul data-testid="setup-items">{blockingJobs.map((job) => <li key={job.key}>{t("setupAsk", { title: job.title })}</li>)}</ul>
+          </div>}
+          {codeRoles.length > 0 && <p className="text-sm text-muted-foreground">{t("runsPrograms", { roles: new Intl.ListFormat(locale, { type: "conjunction" }).format(codeRoles), count: codeRoles.length })}</p>}
+          {entry.firstOutputWithin && <p className="text-sm text-muted-foreground">{t("firstOutput", { when: entry.firstOutputWithin })}</p>}
+          {pick.error && <p role="alert" className="text-sm text-destructive">{pick.error.message}</p>}
+          <Button className="h-11 w-full text-sm" disabled={!organization || !teamNamed || !ready || pick.isPending} onClick={start}>
+            {pick.isPending ? t("settingUp") : t("setUpThisProcess")}
+          </Button>
+          {asks === 0 && ready && <p className="text-center text-xs text-muted-foreground">{t("setupNeedsNothing")}</p>}
+          {!ready && <p className="text-sm text-muted-foreground">{t("start.wantMissing")}</p>}
+          {running.length > 0 && <p className="text-sm text-muted-foreground"><span>{t("alreadyRunning", { count: running.length })}</span> · <Link className="text-info-text underline" href={functionHref(organization?.slug ?? "", running[0]!.slug)}>{t("goToExisting", { count: running.length })}</Link></p>}
+        </section>
+        <div className={styles.story}>
+          <section>
+            <h2 className={H2}>{story?.heading ?? t("workflowHeading")}</h2>
+            <ol className={styles.steps}>
+              {(story?.steps ?? entry.steps.map((step) => [step.name, step.description] as const)).map(([title, description]) => (
+                <li key={title}><h3 className="font-semibold">{title}</h3><p>{description}</p></li>
+              ))}
+            </ol>
+          </section>
+          <section className="mt-7 border-t border-border pt-5">
+            <h2 className={H2}>{t("whoDoesTheWork")}</h2>
+            <div className="my-4 flex items-center gap-3">
+              <AgentGlyph color={paletteColorForSeed(lead!.key)} size={48} />
+              <div><strong>{lead!.title}</strong><p className="text-sm text-muted-foreground">{t("teamLead")}</p></div>
+            </div>
+            {hires.length > 0 && <details className={styles.disclosure}>
+              <summary>{t("hiresHeading", { lead: lead!.title })}</summary>
+              <ul className="space-y-2 pb-3 text-sm" aria-label={t("leadCanHire")}>{hires.map((role) => <li key={role.key}><strong>{role.title}</strong> · {role.job}</li>)}</ul>
+              <p>{t("nobodyHired")}</p>
+            </details>}
+            {entry.reports.length > 0 && <details className={styles.disclosure}>
+              <summary>{t("reportsHeading")}</summary>
+              <ul className="space-y-3 pb-4">{entry.reports.map((report) => <li key={report.name} data-testid="solution-number"><h3 className="text-sm font-semibold">{report.name}</h3><p className="text-sm text-muted-foreground">{report.does}</p></li>)}</ul>
+            </details>}
+          </section>
+          {/* What the team connects: each read slot by kind, with the tools of the kind. Then the homes the lead picks. */}
+          {connections.length + entry.deliveries.length > 0 || mayBeSuggested ? (
+            <details className={styles.disclosure}>
+              <summary>
+                {t("connectsHeading")}
+              </summary>
+              {later > 0 && <p>{t("setupLater", { count: later })}</p>}
+              {homes > 0 && <p>{t("homesLine", { homes })}</p>}
+              <p>{t("connectsDetail")}</p>
+              {mayBeSuggested ? <p className="mt-1 max-w-[70ch] text-sm leading-relaxed text-muted-foreground">{t("connectsSuggested")}</p> : null}
+              <ul className="mt-4 divide-y divide-border overflow-hidden rounded-lg border border-border bg-card">
+                {connections.map((slot) => (
+                  <ReadSlot key={slot.key} slot={slot} companyId={organization?.id ?? null} t={t} />
+                ))}
+                {entry.deliveries.map((delivery) => (
+                  <DeliveryRow key={delivery.key} delivery={delivery} t={t} />
                 ))}
               </ul>
-            ) : null}
-            {later > 0 ? <p className="mt-2 text-sm leading-relaxed text-muted-foreground">{t("setupLater", { count: later })}</p> : null}
-            {homes > 0 ? <p className="mt-1 text-sm leading-relaxed text-muted-foreground">{t("homesLine", { homes })}</p> : null}
-            {entry.firstOutputWithin ? <p className="mt-1 text-sm leading-relaxed text-muted-foreground">{t("firstOutput", { when: entry.firstOutputWithin })}</p> : null}
-            {/* The install grants these roles code access by itself. The person reads it here and ticks nothing. */}
-            {codeRoles.length > 0 ? <p className="mt-1 text-sm leading-relaxed text-muted-foreground">{t("runsPrograms", { roles: new Intl.ListFormat(locale, { type: "conjunction" }).format(codeRoles), count: codeRoles.length })}</p> : null}
-          </div>
-          <div className="flex shrink-0 flex-col items-stretch gap-2 md:items-end">
-            <Button className="h-11 px-6 text-sm" disabled={!organization || !teamNamed || !ready || pick.isPending} onClick={start}>
-              {pick.isPending ? t("settingUp") : t("setUpThisProcess")}
-            </Button>
-            {ready ? null : <p className="text-sm text-muted-foreground md:text-right">{t("start.wantMissing")}</p>}
-            <p className="text-sm text-muted-foreground md:text-right">{t("nobodyHired")}</p>
-            {/*
-             * A way to what exists already, under the button rather than in place of it.
-             *
-             * The link names the act. A team's name is whatever the pick was given, so a control reading "Go to
-             * Example channel" tells a person nothing about where it goes.
-             */}
-            {running.length > 0 ? (
-              <Link href={functionHref(organization?.slug ?? "", running[0]!.slug)} className="inline-flex min-h-11 items-center text-sm text-info-text underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring md:justify-end sm:min-h-0">
-                {t("goToExisting", { count: running.length })}
-              </Link>
-            ) : null}
-          </div>
+            </details>
+          ) : null}
         </div>
-      </section>
-
-      {/* The lead the team starts with, then each role the lead can hire. */}
-      <div className="mt-12">
-        <p className="text-sm leading-relaxed text-foreground">{t("startsWithLead", { lead: lead!.title, hires: hires.length })}</p>
-        {hires.length > 0 ? (
-          <ul className="mt-2 flex flex-wrap gap-2" aria-label={t("leadCanHire")}>
-            {hires.map((role) => (
-              <li key={role.key} className="rounded-md border border-border bg-card px-2.5 py-1 text-sm text-foreground">
-                {role.title}
-              </li>
-            ))}
-          </ul>
-        ) : null}
       </div>
-
-      {/*
-       * The numbers it reports back.
-       *
-       * It reads them and tells you. They are not targets: nothing here drives a team to make a number go up,
-       * and a card that read "Volume / Signal 01" said the opposite.
-       */}
-      {entry.reports.length > 0 ? (
-        <section className="mt-12" aria-labelledby="entry-improves">
-          <h2 id="entry-improves" className={H2}>
-            {t("reportsHeading")}
-          </h2>
-          <ul className="mt-4 grid overflow-hidden rounded-lg border border-border bg-card sm:grid-cols-3">
-            {entry.reports.map((report) => (
-              <li key={report.name} data-testid="solution-number" className="border-b border-border p-5 last:border-b-0 sm:border-b-0 sm:border-r sm:last:border-r-0">
-                <h3 className="text-base font-semibold text-foreground">{report.name}</h3>
-                {/* What the team does about the number. A metric name alone says nothing to somebody deciding. */}
-                {report.does ? <p className="mt-1.5 text-sm leading-relaxed text-muted-foreground">{report.does}</p> : null}
-              </li>
-            ))}
-          </ul>
-        </section>
-      ) : null}
-
-      {/* What the team runs on: one line. Change opens the harness and the model in place. */}
-      <section className="mt-8 rounded-lg border border-border bg-card px-5 py-4" aria-label={t("runsOn.label")}>
-        <RunsOnLine companyId={organization?.id ?? ""} value={runsOn} onChange={setRunsOn} roleModels={entry.roles.flatMap((role) => role.models)} />
-      </section>
-
-      {/* What the team connects: each read slot by kind, with the tools of the kind. Then the homes the lead picks. */}
-      {connections.length + entry.deliveries.length > 0 || mayBeSuggested ? (
-        <section className="mt-12" aria-labelledby="entry-connects">
-          <h2 id="entry-connects" className={H2}>
-            {t("connectsHeading")}
-          </h2>
-          <p className="mt-1 max-w-[70ch] text-sm leading-relaxed text-muted-foreground">{t("connectsDetail")}</p>
-          {mayBeSuggested ? <p className="mt-1 max-w-[70ch] text-sm leading-relaxed text-muted-foreground">{t("connectsSuggested")}</p> : null}
-          <ul className="mt-4 divide-y divide-border overflow-hidden rounded-lg border border-border bg-card">
-            {connections.map((slot) => (
-              <ReadSlot key={slot.key} slot={slot} companyId={organization?.id ?? null} t={t} />
-            ))}
-            {entry.deliveries.map((delivery) => (
-              <DeliveryRow key={delivery.key} delivery={delivery} t={t} />
-            ))}
-          </ul>
-        </section>
-      ) : null}
-
     </Shell>
   );
 }
@@ -270,7 +224,7 @@ export function SolutionDetail({ organizationSlug, solutionKey }: { organization
 function Shell({ children }: { children: React.ReactNode }) {
   return (
     <div className="min-h-dvh bg-background">
-      <div className="mx-auto w-full max-w-[880px] px-4 py-6 sm:px-6 sm:py-8">{children}</div>
+      <div className="mx-auto w-full max-w-[1188px] px-4 py-6 sm:px-6 sm:py-8">{children}</div>
     </div>
   );
 }

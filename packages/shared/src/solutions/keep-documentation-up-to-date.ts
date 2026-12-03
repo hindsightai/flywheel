@@ -23,7 +23,7 @@ const definition: SolutionInput = {
   identity: {
     name: "Keep documentation current",
     functionName: "Documentation",
-    oneLine: "Track product changes to ensure docs are complete and accurate.",
+    oneLine: "Give customers instructions that match the product they’re using today.",
     forWho: "Somebody whose documentation describes a product from six releases ago.",
     category: "support",
     icon: "book",

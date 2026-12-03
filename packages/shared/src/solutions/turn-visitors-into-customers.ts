@@ -11,7 +11,7 @@ import { Solution, type SolutionInput } from "../api/solutions";
  * exist, because a pipeline holds the work and a pipeline has stages.
  *
  * Two layers, and only the first is here. The solution ships the template; the organization adds its own overrides
- * and the override wins. So the pages, the traffic and the signup flow are not in this file.
+ * and the override wins. So the pages, the traffic and the conversion event are not in this file.
  */
 /** The 1 skill that every role gets. It ships with this solution. */
 const SHARED_SKILLS = ["running-a-test-on-a-page"] as const;
@@ -32,8 +32,8 @@ const definition: SolutionInput = {
   identity: {
     name: "Turn visitors into customers",
     functionName: "Website conversion",
-    oneLine: "Automate A/B testing to drive conversions and sign ups.",
-    forWho: "Somebody who already has visitors and loses most of them before they sign up.",
+    oneLine: "Get more of the conversions that matter to your business from the visitors you already have.",
+    forWho: "Somebody who already has visitors and loses most of them before they convert.",
     category: "sales",
     icon: "zap",
     variables: ["team_name"],
@@ -84,8 +84,8 @@ const definition: SolutionInput = {
    * The third is counted from our own rows: a decided test is a resolved work item of this function.
    */
   reports: [
-    { name: "Visitor to signup rate", does: "Agents will run one test at a time on the page visitors land on and keep what wins.", source: "connector", from: "PostHog", unit: "percent" },
-    { name: "Signups", does: "Agents will keep the tests that sign up more visitors.", source: "connector", from: "PostHog", unit: "count" },
+    { name: "Visitor conversion rate", does: "Agents will run one test at a time on the page visitors land on and keep what wins.", source: "connector", from: "PostHog", unit: "percent" },
+    { name: "Conversions", does: "Agents will keep the changes that help more visitors complete the chosen action.", source: "connector", from: "PostHog", unit: "count" },
     { name: "Tests decided", does: "Agents will run each test to a decision and start the next one.", source: "count", from: "test rows", unit: "count" },
   ],
   /**
@@ -186,7 +186,7 @@ const definition: SolutionInput = {
       name: "Daily numbers",
       cron: "0 8 * * *",
       ownerRole: "analyst",
-      instruction: "Read the rate and the signup count through the connector and record each one. Say which running test is ahead and whether its window has closed.",
+      instruction: "Read the rate and the count of visitors completing the chosen conversion event through the connector and record each one. Say which running test is ahead and whether its window has closed.",
     },
     {
       key: "weekly-test-plan",
@@ -224,11 +224,11 @@ const definition: SolutionInput = {
         key: "your-site",
         title: "Your site",
         field: { kind: "link" },
-        leadDoes: "The lead reads the site as a visitor does, to learn what the boss sells and where a visitor signs up or buys.",
+        leadDoes: "The lead reads the site as a visitor does, to learn what the boss sells and where a visitor completes the chosen action.",
       },
     ],
     connections: [
-      { key: "product-analytics", label: "PostHog", purpose: "Read the visitor to signup rate and the signup count.", kind: "product-analytics", suggested: "posthog", level: "recommended", unlocks: "The visitor to signup rate and the signup count for each test.", fallback: "The team reads the site and plans the tests. It cannot decide a test until product analytics is connected." },
+      { key: "product-analytics", label: "PostHog", purpose: "Read the conversion rate and the count of visitors completing the chosen conversion event.", kind: "product-analytics", suggested: "posthog", level: "recommended", unlocks: "The conversion rate and the count of visitors completing the chosen conversion event for each test.", fallback: "The team reads the site and plans the tests. It cannot decide a test until product analytics is connected." },
     ],
   },
   deliveries: [

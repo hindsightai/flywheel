@@ -25,7 +25,7 @@ const definition: SolutionInput = {
   identity: {
     name: "Publish a newsletter",
     functionName: "Newsletter",
-    oneLine: "Writes newsletter issues and adjusts content to drive opens and clicks.",
+    oneLine: "Give subscribers a reason to open your next issue and follow the links inside.",
     forWho: "Somebody with a list who has sent nothing for months.",
     category: "marketing",
     icon: "mail",

@@ -98,6 +98,13 @@
   --hs-info-text: #0060B8;
   --hs-danger-text: #B8122F;
 
+  /* Editorial photograph backdrops for the catalog. Shared across light and dark themes. */
+  --catalog-hero-surface: #101c24;
+  --catalog-hero-youtube: #092e30;
+  --catalog-hero-search: #122e24;
+  --catalog-hero-conversion: #291d29;
+  --catalog-hero-caption: #e5e9eb;
+
   --hs-brand-blue: #0074D9;
   --hs-brand-teal: #009296;
 

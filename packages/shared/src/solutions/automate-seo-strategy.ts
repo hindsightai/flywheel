@@ -28,7 +28,7 @@ const definition: SolutionInput = {
   identity: {
     name: "Grow organic web traffic",
     functionName: "SEO content",
-    oneLine: "Build and execute an SEO strategy based on your audience.",
+    oneLine: "Help more potential customers find your business when they search for what you offer.",
     forWho: "Somebody who pays for every visitor and wants pages that bring visitors for free.",
     category: "marketing",
     icon: "search",

@@ -28,7 +28,7 @@ const definition: SolutionInput = {
   identity: {
     name: "Run your social accounts",
     functionName: "Social media",
-    oneLine: "Plans a week of posts and publishes each one at its slot. You approve each post first.",
+    oneLine: "Keep your social accounts active with posts you’ve approved.",
     forWho: "Somebody whose accounts go quiet for weeks because posting is nobody's job.",
     category: "marketing",
     icon: "share",
