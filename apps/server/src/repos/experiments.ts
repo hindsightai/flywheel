@@ -89,10 +89,12 @@ export async function updateExperiment(
 }
 
 /** Closes a task that is still open. A task already done or cancelled stays as it is. */
-export async function closeOpenTask(db: Executor, companyId: string, taskId: string, resolution: string): Promise<void> {
-  await db
+export async function closeOpenTask(db: Executor, companyId: string, taskId: string, resolution: string): Promise<boolean> {
+  const [closed] = await db
     .update(tasks)
     .set({ status: "done", completedAt: new Date(), resolution, waitingOn: null, waitingSince: null, updatedAt: sql`now()` })
-    .where(and(eq(tasks.companyId, companyId), eq(tasks.id, taskId), notInArray(tasks.status, ["done", "cancelled"])));
+    .where(and(eq(tasks.companyId, companyId), eq(tasks.id, taskId), notInArray(tasks.status, ["done", "cancelled"])))
+    .returning({ id: tasks.id });
+  return closed !== undefined;
 }
 

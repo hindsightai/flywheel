@@ -1,4 +1,4 @@
-import { and, desc, eq, gte, inArray, isNull, lt, sql } from "drizzle-orm";
+import { and, desc, eq, gte, inArray, isNull, lt, notInArray, sql } from "drizzle-orm";
 import { agents, businessFunctions, newId, requestReviewObligations, requestThreads, runs, supervisorActions, taskActivity, taskBlockers, tasks, teams, type Database, type Executor } from "@hindsight-os/db";
 import { isRequestWait, NEEDS_YOU_CODES, type BlockedReasonCode, type BlockedReasonParams, type SupervisorActionKind } from "@hindsight-os/shared";
 import { retryOnLockConflict } from "../db/errors";
@@ -304,7 +304,7 @@ export function createSupervisorService(deps: SupervisorServiceDeps) {
         const stalls: Array<{ taskId: string; taskIdentifier: string; cause: string; stoppedForMinutes: number }> = [];
         const threshold = new Date(now.getTime() - PAGE_AFTER_MINUTES * 60_000);
         // An exhausted continuation has no outstanding request, but the lead should still investigate it.
-        const aged = await db.select({ blocker: taskBlockers, identifier: tasks.identifier }).from(taskBlockers).innerJoin(tasks, eq(tasks.id, taskBlockers.taskId)).where(and(eq(taskBlockers.companyId, companyId), isNull(taskBlockers.resolvedAt), inArray(taskBlockers.cause, [...NEEDS_YOU_CODES, "awaiting_reply"]), lt(taskBlockers.since, threshold), isNull(tasks.conversationAgentId))).limit(100);
+        const aged = await db.select({ blocker: taskBlockers, identifier: tasks.identifier }).from(taskBlockers).innerJoin(tasks, eq(tasks.id, taskBlockers.taskId)).where(and(eq(taskBlockers.companyId, companyId), isNull(taskBlockers.resolvedAt), inArray(taskBlockers.cause, [...NEEDS_YOU_CODES, "awaiting_reply"]), lt(taskBlockers.since, threshold), notInArray(tasks.status, ["done", "cancelled"]), isNull(tasks.conversationAgentId))).limit(100);
         for (const { blocker, identifier } of aged) {
           const [touched] = await db.select({ n: sql<number>`count(*)` }).from(taskActivity).where(and(eq(taskActivity.taskId, blocker.taskId), eq(taskActivity.actorKind, "user"), gte(taskActivity.createdAt, blocker.since)));
           if (Number(touched?.n ?? 0) > 0) continue;
@@ -330,7 +330,7 @@ export function createSupervisorService(deps: SupervisorServiceDeps) {
         for (const r of await db.select().from(runs).where(and(eq(runs.companyId, companyId), eq(runs.status, "running")))) {
           const last = r.lastOutputAt ?? r.startedAt ?? r.createdAt;
           if (now.getTime() - last.getTime() > SILENT_RUN_MS && r.taskId) {
-            const [t] = await db.select({ identifier: tasks.identifier }).from(tasks).where(eq(tasks.id, r.taskId)).limit(1);
+            const [t] = await db.select({ identifier: tasks.identifier }).from(tasks).where(and(eq(tasks.id, r.taskId), notInArray(tasks.status, ["done", "cancelled"]))).limit(1);
             if (t && !stalls.some((s) => s.taskId === r.taskId)) stalls.push({ taskId: r.taskId, taskIdentifier: t.identifier, cause: "silent_run", stoppedForMinutes: Math.floor((now.getTime() - last.getTime()) / 60_000) });
           }
         }

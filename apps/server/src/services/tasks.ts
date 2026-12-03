@@ -316,8 +316,8 @@ export function createTaskService(deps: TaskServiceDeps) {
      * so it still makes one wake.
      */
     const finish = `${closed.id}@${(closed.completedAt ?? closed.updatedAt).toISOString()}`;
-    // Its pending requests are withdrawn, and its sentence is restated. A done task keeps each question that did
-    // not stop it, so the boss still answers a question that the agent finished on a guess for.
+    await deps.blockers.clear(tx, { companyId, taskId: closed.id, resolvedBy: actor.kind === "user" ? "operator" : "run_advanced" });
+    // A done task keeps the questions that did not stop it, so the boss can still answer them.
     const withdrawn = await withdrawPendingForTask(tx, companyId, closed.id, closed.status === "cancelled" ? "cancelled" : "done");
     await withdrawReviewsForTask(tx, companyId, closed.id, closed.status === "cancelled" ? "cancelled" : "done", winningInteractionId);
     if (withdrawn.length > 0) {
@@ -1232,7 +1232,7 @@ export function createTaskService(deps: TaskServiceDeps) {
         // A status change says the work moved, which resolves the runtime's own stalls (it could not run, it was
         // throttled, it waited on a dependency) and nothing the operator still owes. So it clears only those and the
         // recompute restates the oldest governance cause still open: moving a task is not answering an approval.
-        if (changes.status !== undefined && updated.blockedReasonCode) {
+        if (changes.status !== undefined && !isClosed(updated.status) && updated.blockedReasonCode) {
           await deps.governance.release(tx, { companyId, taskId: id, codes: RUN_RESOLVED_CODES, resolvedBy: actor.kind === "user" ? "operator" : "run_advanced" });
         }
 

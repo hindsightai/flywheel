@@ -205,6 +205,28 @@ describe("the job pages the lead of a team", () => {
     await ctx.db.execute(sql`update hindsight_os.task_activity set created_at = ${new Date(now.getTime() - 45 * 60_000).toISOString()}::timestamptz where task_id = ${taskId}`);
   };
 
+  it("pages only the active stall alongside legacy blockers and silent runs on terminal tasks", async () => {
+    const { companyId, lead, writer } = await teamOfTwo("terminal");
+    const now = new Date();
+    const park = async (title: string) => {
+      const task = await createTask(ctx, companyId, { title, assignee: { kind: "agent", id: writer } });
+      await aged(companyId, task.id, now);
+      return task;
+    };
+    for (const status of ["done", "cancelled"] as const) {
+      const task = await park(status);
+      const run = await startRun(ctx, companyId, writer, task.id);
+      await ctx.db.execute(sql`update hindsight_os.runs set status = 'running', last_output_at = now() - interval '20 minutes' where id = ${run.id}`);
+      // Reproduce terminal records written before blocker cleanup existed.
+      await ctx.db.execute(sql`update hindsight_os.tasks set status = ${status} where id = ${task.id}`);
+    }
+    const active = await park("Active");
+    await ctx.runtime.supervisor.sweep(now);
+    const pages = await page(companyId, lead.id);
+    expect(pages).toHaveLength(1);
+    expect(pages[0]!.payload).toMatchObject({ stalls: [{ taskIdentifier: active.identifier, cause: "awaiting_reply" }] });
+  });
+
   it("pages a lead for 3 runs with no progress, and writes no sentence on the task", async () => {
     const { companyId, lead, writer } = await teamOfTwo("streak");
     const task = (await createTask(ctx, companyId, { title: "Loops", assignee: { kind: "agent", id: writer } })) as { id: string };

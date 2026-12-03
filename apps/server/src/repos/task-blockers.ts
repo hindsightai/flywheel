@@ -42,6 +42,12 @@ export async function resolveBlocker(db: Executor, id: string, resolvedBy: Block
   await db.update(taskBlockers).set({ resolvedAt: new Date(), resolvedBy }).where(eq(taskBlockers.id, id));
 }
 
+export async function resolveOpenBlockers(db: Executor, companyId: string, taskId: string, resolvedBy: NonNullable<BlockerRow["resolvedBy"]>) {
+  return db.update(taskBlockers).set({ resolvedAt: new Date(), resolvedBy })
+    .where(and(eq(taskBlockers.companyId, companyId), eq(taskBlockers.taskId, taskId), isNull(taskBlockers.resolvedAt)))
+    .returning({ cause: taskBlockers.cause });
+}
+
 /**
  * Open blockers across every company whose `cause` is one of `causes`, oldest first: the supervisor's one pass.
  * Named `…ByCause` and not `listOpenBlockers` on purpose — `repos/task-relations.ts` already exports

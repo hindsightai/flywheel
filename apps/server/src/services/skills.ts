@@ -1,4 +1,4 @@
-import { and, asc, count, desc, eq, inArray, isNotNull, isNull, notExists, sql, type SQL } from "drizzle-orm";
+import { and, asc, count, desc, eq, inArray, isNotNull, isNull, notExists, notInArray, sql, type SQL } from "drizzle-orm";
 import {
   agentSkills,
   agents,
@@ -73,6 +73,7 @@ import type { Logger } from "../log";
 import type { InteractionService } from "./interactions";
 import { keptReasonColumnsOf, linkOf, NO_REASON_LINK, reasonColumnsOf, type ReasonColumns } from "./reason-links";
 import type { SkillGit } from "./skill-git";
+import { clearTaskBlockersWithin } from "./blockers";
 import { compareParts } from "./skill-parts";
 import { bySlugFor, isBuiltInSlug, readableBy, skillTeamOfAgent, skillsOfEveryAgent, type SkillCatalog, type SkillRow } from "../repos/skill-scope";
 
@@ -1677,10 +1678,17 @@ export function createSkillService(deps: SkillServiceDeps) {
     async cancelTestRun(companyId: string, skillId: string, testRunId: string): Promise<SkillTestRun> {
       const [row] = await db.select().from(skillTestRuns).where(and(eq(skillTestRuns.companyId, companyId), eq(skillTestRuns.skillId, skillId), eq(skillTestRuns.id, testRunId))).limit(1);
       if (!row) throw new NotFoundError("Test run not found", { testRunId });
-      if (row.status === "queued" || row.status === "running") {
-        await db.update(skillTestRuns).set({ status: "cancelled", finishedAt: now() }).where(eq(skillTestRuns.id, testRunId));
-        if (row.taskId) await db.update(tasks).set({ status: "cancelled", updatedAt: now() }).where(eq(tasks.id, row.taskId));
-      }
+      await db.transaction(async (tx) => {
+        const [cancelled] = await tx.update(skillTestRuns).set({ status: "cancelled", finishedAt: now() })
+          .where(and(eq(skillTestRuns.id, testRunId), inArray(skillTestRuns.status, ["queued", "running"])))
+          .returning({ taskId: skillTestRuns.taskId });
+        if (cancelled?.taskId) {
+          const [closed] = await tx.update(tasks).set({ status: "cancelled", updatedAt: now() })
+            .where(and(eq(tasks.id, cancelled.taskId), notInArray(tasks.status, ["done", "cancelled"])))
+            .returning({ id: tasks.id });
+          if (closed) await clearTaskBlockersWithin(tx, { companyId, taskId: closed.id, resolvedBy: "operator" });
+        }
+      });
       return service.getTestRun(companyId, skillId, testRunId);
     },
 
