@@ -1,16 +1,18 @@
 import { isDeepStrictEqual } from "node:util";
 import {
-  agents, artifacts, assets, businessFunctions, documentRevisions, newId, requestThreadAttachments, requestThreadAttempts, requestThreadMessages,
-  requestThreadReaders, requestThreadSources, requestThreads, taskAttachments, taskInteractions, tasks, teams, type Database, type Executor, type Tx,
+  accessRequests, agents, artifacts, assets, browserIdentities, budgetIncidents, businessFunctions, companySecretProposals, documents, documentRevisions, newId, rules, runs, taskComments, requestThreadAttachments, requestThreadAttempts, requestThreadMessages,
+  requestThreadReaders, requestThreadSources, requestThreads, taskActivity, taskAttachments, taskInboxArchives, taskInboxDismissals, taskInteractions, tasks, teams, type Database, type Executor, type Tx,
 } from "@hindsight-os/db";
 import {
-  can, capabilitiesFor, type MemberRole, type RequestMessageSender, type RequestThreadAction,
+  can, capabilitiesFor, CheckboxPayload, NEEDS_YOU_CODES, QuestionsPayload, RequestAttachments, type MemberRole, type RequestMessageSender, type RequestThreadAction,
   type RequestReviewEvidence, type RequestAttemptStatus, type RequestThreadAttachment, type RequestThreadDetail, type RequestThreadSummary,
 } from "@hindsight-os/shared";
 import { and, asc, desc, eq, inArray, isNull, or, sql } from "drizzle-orm";
 import { ConflictError, NotFoundError } from "../errors";
+import { isRuleNoticeLive } from "../services/rule-holds";
 import { lockCompany } from "./companies";
 import { isRequestFeedbackOpen } from "./request-feedback";
+import { findRule } from "./rules";
 import { toTaskInteraction } from "./interactions";
 import { mailRecipient, mailVisibleTo } from "./mail-recipient";
 
@@ -161,6 +163,91 @@ export async function appendRequestMessage(tx: Tx, companyId: string, threadId: 
   return inserted;
 }
 
+/** Managed notices follow the authority behind their source controls. */
+function sourceIsActive(actor: RequestThreadActor) {
+  const { userId } = actor;
+  const kind = requestThreadAttempts.sourceKind;
+  const id = requestThreadAttempts.sourceId;
+  const companyId = requestThreads.companyId;
+  return sql<boolean>`case ${kind}
+    when 'interaction' then exists (select 1 from ${taskInteractions}
+      where ${taskInteractions.companyId} = ${companyId} and ${taskInteractions.id}::text = ${id} and ${taskInteractions.status} = 'pending'
+      and not (${taskInteractions.payload}->>'setup' is not distinct from 'true' and exists (
+        select 1 from ${accessRequests} where ${accessRequests.companyId} = ${companyId}
+        and ${accessRequests.taskId} = ${taskInteractions.taskId} and ${accessRequests.status} = 'pending'
+        and exists (select 1 from ${requestThreadSources}
+          where ${requestThreadSources.companyId} = ${companyId} and ${requestThreadSources.sourceKind} = 'access_request'
+          and ${requestThreadSources.sourceId} = ${accessRequests.id}::text)
+      )))
+    when 'access_request' then exists (select 1 from ${accessRequests}
+      where ${accessRequests.companyId} = ${companyId} and ${accessRequests.id}::text = ${id} and ${accessRequests.status} = 'pending'
+      and coalesce(${accessRequests.handoff}->>'ready', 'false') = 'false'
+      and not exists (select 1 from ${tasks}
+        where ${tasks.companyId} = ${companyId} and ${tasks.id} = ${requestThreads.sourceTaskId} and ${tasks.status} = 'cancelled'))
+    when 'login' then exists (select 1 from ${browserIdentities}
+      where ${browserIdentities.companyId} = ${companyId} and ${browserIdentities.id}::text = ${id} and ${browserIdentities.status} = 'needs_sign_in'
+      and not exists (select 1 from ${accessRequests}
+        left join ${runs} on ${runs.companyId} = ${companyId} and ${runs.id} = ${accessRequests.sourceRunId}
+        left join ${tasks} on ${tasks.companyId} = ${companyId} and ${tasks.id} = coalesce(${accessRequests.taskId}, ${runs.taskId})
+        where ${accessRequests.companyId} = ${companyId} and ${accessRequests.status} = 'pending' and ${mailVisibleTo(userId)}
+          and coalesce(${accessRequests.handoff}->>'connectionId', ${accessRequests.connectionId}::text) = ${browserIdentities.connectionId}::text))
+    when 'rule' then exists (select 1 from ${rules}
+      where ${rules.companyId} = ${companyId} and ${rules.id}::text = ${id}
+      and ${rules.retiredAt} is null and ${rules.status} in ('proposed', 'active'))
+    when 'budget_incident' then exists (select 1 from ${budgetIncidents}
+      where ${budgetIncidents.companyId} = ${companyId} and ${budgetIncidents.id}::text = ${id} and ${budgetIncidents.status} = 'open')
+    when 'secret_proposal' then exists (select 1 from ${companySecretProposals}
+      where ${companySecretProposals.companyId} = ${companyId} and ${companySecretProposals.id}::text = ${id} and ${companySecretProposals.status} = 'pending')
+    when 'promotion' then exists (select 1 from ${taskComments}
+      where ${taskComments.companyId} = ${companyId} and ('comment:' || ${taskComments.id}::text) = ${id}
+      and ${taskComments.sourceTrust}->>'state' = 'quarantined' and ${taskComments.sourceTrust}->'keptHidden' is null)
+      or exists (select 1 from ${documents}
+      where ${documents.companyId} = ${companyId} and ('document:' || ${documents.id}::text) = ${id}
+      and ${documents.sourceTrust}->>'state' = 'quarantined' and ${documents.sourceTrust}->'keptHidden' is null)
+    when 'task' then exists (select 1 from ${tasks}
+      where ${tasks.companyId} = ${companyId} and ${tasks.id} = ${requestThreads.sourceTaskId} and ${tasks.status} not in ('done','cancelled')
+      and not ${tasks.setupOptional}
+      and not exists (select 1 from ${taskInboxArchives} where ${taskInboxArchives.taskId} = ${tasks.id} and ${taskInboxArchives.userId} = ${userId})
+      and not exists (select 1 from ${taskInboxDismissals}
+        where ${taskInboxDismissals.taskId} = ${tasks.id} and ${taskInboxDismissals.userId} = ${userId}
+        and ${taskInboxDismissals.dismissedAt} >= coalesce((select max(${taskActivity.createdAt}) from ${taskActivity}
+          where ${taskActivity.companyId} = ${companyId} and ${taskActivity.taskId} = ${tasks.id}), ${tasks.updatedAt}))
+      and not (coalesce(${tasks.blockedReasonCode}, '') in ('question_pending','confirmation_pending','approval_pending','tool_approval_pending') and exists (
+        select 1 from ${taskInteractions} where ${taskInteractions.companyId} = ${companyId} and ${taskInteractions.taskId} = ${tasks.id}
+        and ${taskInteractions.status} = 'pending' and coalesce(${taskInteractions.payload}->>'optional', 'false') = 'false'
+        and coalesce(${taskInteractions.payload}->>'blocksTask', 'true') = 'true'))
+      and (case when position(':' in ${id}) > 0 then
+        (${tasks.assigneeKind} = 'user' and ${tasks.assigneeId} = ${userId} and split_part(${id}, ':', 2) = ${userId}::text
+          and ${tasks.status} <> 'in_review' and coalesce(${tasks.blockedReasonCode}, '') not in (${sql.join(NEEDS_YOU_CODES.map((code) => sql`${code}`), sql`, `)}))
+        else ((${tasks.status} = 'in_review' and ${tasks.conversationAgentId} is null and not exists (
+          select 1 from ${agents} where ${agents.companyId} = ${companyId} and ${tasks.assigneeKind} = 'agent'
+          and ${agents.id} = ${tasks.assigneeId} and ${agents.reportsToAgentId} is not null))
+          or ${inArray(tasks.blockedReasonCode, [...NEEDS_YOU_CODES])}
+          or (${tasks.blockedReasonCode} = 'inactivity' and ${tasks.blockedReasonParams}->>'level' = 'critical'))
+        end)
+      and not (coalesce(${tasks.blockedReasonCode}, '') in ('agent_blocked','auth_required','question_pending') and exists (
+        select 1 from ${accessRequests}
+        left join ${runs} on ${runs.companyId} = ${companyId} and ${runs.id} = ${accessRequests.sourceRunId}
+        where ${accessRequests.companyId} = ${companyId} and coalesce(${accessRequests.taskId}, ${runs.taskId}) = ${tasks.id}
+          and ${accessRequests.status} = 'pending'
+      )))
+    else true end`;
+}
+
+async function ruleSourceIsActive(tx: Executor, companyId: string, sourceKind: string | null, sourceId: string | null) {
+  if (sourceKind !== "rule") return true;
+  const rule = sourceId && await findRule(tx, companyId, sourceId);
+  return !!rule && await isRuleNoticeLive(tx, rule);
+}
+
+export async function requestSourceIsActive(tx: Executor, actor: RequestThreadActor, threadId: string, attemptId: string) {
+  const [row] = await tx.select({
+    active: sourceIsActive(actor), sourceKind: requestThreadAttempts.sourceKind, sourceId: requestThreadAttempts.sourceId,
+  }).from(requestThreads).innerJoin(requestThreadAttempts, eq(requestThreadAttempts.threadId, requestThreads.id))
+    .where(and(eq(requestThreads.id, threadId), eq(requestThreadAttempts.id, attemptId), visible(actor)));
+  return !!row?.active && await ruleSourceIsActive(tx, actor.companyId, row.sourceKind, row.sourceId);
+}
+
 async function summaries(tx: Executor, actor: RequestThreadActor, id?: string) {
   const incoming = tx.select({ sequence: requestThreadMessages.sequence }).from(requestThreadMessages)
     .where(and(eq(requestThreadMessages.threadId, requestThreads.id),
@@ -172,26 +259,30 @@ async function summaries(tx: Executor, actor: RequestThreadActor, id?: string) {
     .orderBy(desc(requestThreadMessages.sequence)).limit(1).as("latest_request_message");
   const rows = await tx.select({
     id: requestThreads.id, subject: requestThreads.subject, ownerAgentId: requestThreads.ownerAgentId,
-    teamSlug: teams.slug, sourceTaskId: requestThreads.sourceTaskId, sender: latest.sender, preview: latest.body, at: latest.at,
+    ownerRole: agents.title, teamSlug: teams.slug, sourceTaskId: requestThreads.sourceTaskId, sender: latest.sender, preview: latest.body, at: latest.at,
     incoming: incoming.sequence, read: requestThreadReaders.sequence, currentAttemptId: requestThreadAttempts.id,
-    actions: requestThreadAttempts.actions, sourceKind: requestThreadAttempts.sourceKind, sourceId: requestThreadAttempts.sourceId,
+    sourceActive: sourceIsActive(actor), actions: requestThreadAttempts.actions, sourceKind: requestThreadAttempts.sourceKind, sourceId: requestThreadAttempts.sourceId,
   }).from(requestThreads)
     .innerJoinLateral(latest, sql`true`)
     .leftJoinLateral(incoming, sql`true`)
     .leftJoin(teams, and(eq(teams.id, requestThreads.teamId), eq(teams.companyId, requestThreads.companyId)))
+    .leftJoin(agents, and(eq(agents.id, requestThreads.ownerAgentId), eq(agents.companyId, requestThreads.companyId)))
     .leftJoin(requestThreadReaders, and(eq(requestThreadReaders.threadId, requestThreads.id), eq(requestThreadReaders.userId, actor.userId)))
     .leftJoin(requestThreadAttempts, and(eq(requestThreadAttempts.threadId, requestThreads.id), eq(requestThreadAttempts.status, "open")))
     .where(and(visible(actor), id ? eq(requestThreads.id, id) : undefined))
     .orderBy(desc(latest.at), asc(requestThreads.id));
-  return Promise.all(rows.map(async ({ at, incoming, read, actions, currentAttemptId, sourceKind, sourceId, ...rest }) => {
-    const feedbackOpen = sourceKind !== "interaction" || !sourceId || !actions?.some((action) => action.optional) ||
-      await isRequestFeedbackOpen(tx, actor.companyId, actor.userId, sourceId);
+  return Promise.all(rows.map(async ({ at, incoming, read, actions, currentAttemptId, sourceKind, sourceId, sourceActive, ...rest }) => {
+    const feedbackOpen = sourceActive && await ruleSourceIsActive(tx, actor.companyId, sourceKind, sourceId) && (sourceKind !== "interaction" || !sourceId || !actions?.some((action) => action.optional) ||
+      await isRequestFeedbackOpen(tx, actor.companyId, actor.userId, sourceId));
     const authorized = (feedbackOpen ? actions ?? [] : []).filter((action) => can(actor.role, action.capability));
     const summary: RequestThreadSummary = {
       kind: "request", ...rest, updatedAt: at.toISOString(),
+      hasOpenAttempt: feedbackOpen && currentAttemptId !== null,
       unread: incoming !== null && incoming > (read ?? 0), needsAction: authorized.some((action) => !action.optional),
     };
-    return { summary, currentAttemptId: feedbackOpen ? currentAttemptId : null, actions: authorized, source: feedbackOpen && sourceKind && sourceId ? { kind: sourceKind, id: sourceId } : null };
+    const source = feedbackOpen && sourceKind && sourceId
+      ? { kind: sourceKind, id: sourceKind === "task" ? rest.sourceTaskId ?? sourceId : sourceId } : null;
+    return { summary, currentAttemptId: feedbackOpen ? currentAttemptId : null, inactiveAttemptId: feedbackOpen ? null : currentAttemptId, actions: authorized, source };
   }));
 }
 
@@ -224,16 +315,24 @@ export function createRequestThreadReads(db: Database) {
     async list(actor: RequestThreadActor) {
       return (await summaries(db, actor)).map(({ summary }) => summary);
     },
+    async sources(actor: RequestThreadActor) {
+      return db.select({ threadId: requestThreadSources.threadId, sourceKind: requestThreadSources.sourceKind, sourceId: requestThreadSources.sourceId })
+        .from(requestThreadSources)
+        .innerJoin(requestThreads, and(eq(requestThreads.companyId, requestThreadSources.companyId), eq(requestThreads.id, requestThreadSources.threadId)))
+        .where(visible(actor));
+    },
     async detail(actor: RequestThreadActor, id: string): Promise<RequestThreadDetail | null> {
       return db.transaction(async (tx) => {
         const [result] = await summaries(tx, actor, id);
         if (!result) return null;
         const messages = await tx.select({
           id: requestThreadMessages.id, sender: requestThreadMessages.sender, body: requestThreadMessages.body, createdAt: requestThreadMessages.createdAt,
-          review: requestThreadAttempts.review, markdown: documentRevisions.body,
+          review: requestThreadAttempts.review, markdown: documentRevisions.body, interaction: taskInteractions,
           attempt: { id: requestThreadAttempts.id, status: requestThreadAttempts.status, outcome: requestThreadAttempts.outcome },
         }).from(requestThreadMessages)
           .leftJoin(requestThreadAttempts, eq(requestThreadAttempts.messageId, requestThreadMessages.id))
+          .leftJoin(taskInteractions, and(eq(taskInteractions.companyId, requestThreadMessages.companyId),
+            eq(requestThreadAttempts.sourceKind, "interaction"), sql`${taskInteractions.id}::text = ${requestThreadAttempts.sourceId}`))
           .leftJoin(documentRevisions, and(eq(documentRevisions.companyId, requestThreadMessages.companyId),
             sql`${documentRevisions.id}::text = ${requestThreadAttempts.review}->>'revisionId'`))
           .where(and(eq(requestThreadMessages.companyId, actor.companyId), eq(requestThreadMessages.threadId, id)))
@@ -244,13 +343,37 @@ export function createRequestThreadReads(db: Database) {
           bucket.push(attachmentMetadata(actor.companyId, id, value));
           byMessage.set(messageId, bucket);
         }
-        const [interaction] = result.source?.kind === "interaction" ? await tx.select().from(taskInteractions)
-          .where(and(eq(taskInteractions.companyId, actor.companyId), eq(taskInteractions.id, result.source.id))) : [];
+        const examples = messages.map(({ interaction }) => {
+          if (!interaction) return [];
+          const { payload } = interaction;
+          const direct = RequestAttachments.safeParse(payload.attachments).data ?? [];
+          const questions = interaction.kind === "questions" ? QuestionsPayload.safeParse(payload).data?.questions : undefined;
+          const checklist = interaction.kind === "checkbox_confirmation" ? CheckboxPayload.safeParse(payload).data?.options : undefined;
+          const choices = [...(questions?.flatMap((question) => question.options) ?? []), ...(checklist ?? [])];
+          return [...direct.map(({ artifactId, caption }) => ({ artifactId, label: caption })),
+            ...choices.flatMap(({ artifactId, label }) => artifactId ? [{ artifactId, label }] : [])];
+        });
+        const ids = [...new Set(examples.flatMap((items) => items.map(({ artifactId }) => artifactId)))];
+        const files = ids.length ? await tx.select({ id: artifacts.id, assetId: artifacts.assetId, title: artifacts.title }).from(artifacts)
+          .where(and(eq(artifacts.companyId, actor.companyId), inArray(artifacts.id, ids))) : [];
+        const artifactsById = new Map(files.map((file) => [file.id, file]));
+        const interaction = messages.find((message) => message.attempt?.id === result.currentAttemptId)?.interaction;
         return {
           ...result.summary, source: result.source, interaction: interaction ? toTaskInteraction(interaction) : null, currentAttemptId: result.currentAttemptId, actions: result.actions,
-          messages: messages.map(({ review, markdown, ...message }) => ({
-            ...message, review: review ? { ...review, markdown } : null, createdAt: message.createdAt.toISOString(), attachments: byMessage.get(message.id) ?? [],
-          })),
+          messages: messages.map(({ review, markdown, interaction: _interaction, ...message }, index) => {
+            const attachments = byMessage.get(message.id) ?? [];
+            return {
+              ...message,
+            attempt: message.attempt && result.inactiveAttemptId === message.attempt.id
+              ? { ...message.attempt, status: "cancelled" as const, outcome: "closed" } : message.attempt,
+            review: review ? { ...review, markdown } : null, createdAt: message.createdAt.toISOString(), attachments,
+              examples: examples[index]?.flatMap(({ artifactId, label }) => {
+                const artifact = artifactsById.get(artifactId);
+                const file = artifact?.assetId ? attachments.find(({ assetId }) => assetId === artifact.assetId) : undefined;
+                return file ? [{ artifactId, attachmentId: file.id, label: label || artifact?.title || file.filename || "" }] : [];
+              }) ?? [],
+            };
+          }),
         };
       }, { isolationLevel: "repeatable read", accessMode: "read only" });
     },

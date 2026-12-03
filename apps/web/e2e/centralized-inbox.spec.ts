@@ -1,4 +1,8 @@
-import { expect, test } from "@playwright/test";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { homedir } from "node:os";
+import { join } from "node:path";
+import { expect, test, type APIResponse } from "@playwright/test";
+import { endEveryRun, liveRunOf } from "./live-run";
 const api = `http://localhost:${process.env.HOS_E2E_SERVER_PORT ?? "4810"}/api/v1`;
 for (const width of [1280, 390]) {
   test(`the boss can reply to the catalog introduction at ${width}px`, async ({ request, page }) => {
@@ -26,7 +30,6 @@ for (const width of [1280, 390]) {
 
 test("respond to a required question and dismiss optional feedback from Inbox", async ({ request, page }) => {
   test.setTimeout(150000);
-  const { liveRunOf, endEveryRun } = await import("./live-run");
   const slug = "inbox-actions-" + crypto.randomUUID().slice(0, 8);
   const { id: companyId } = await (await request.post(api + "/companies", { data: { name: slug, slug } })).json();
   const base = api + "/companies/" + companyId;
@@ -71,14 +74,157 @@ test("respond to a required question and dismiss optional feedback from Inbox", 
     const pane = page.getByRole("article", { name: "Inbox message", exact: true });
     await expect(pane).toContainText("I’m outlining the pilot for founders.");
     await pane.getByRole("button", { name: "Dismiss" }).click();
-    await expect(pane).toContainText("dismissed");
+    await expect(pane).toContainText(/dismissed/i);
     const question = await ask(true, "Who should see the pilot?");
     await page.goto(`/c/${slug}/inbox?view=required&item=question:${question}`);
     await pane.getByText("Founders", { exact: true }).click();
-    await pane.getByRole("button", { name: "Submit" }).click();
-    await expect(pane).toContainText("answered");
+    await pane.getByRole("button", { name: "Answer", exact: true }).click();
+    await expect(pane).toContainText(/answered/i);
     await page.getByRole("button", { name: "Resolved", exact: true }).click();
-    await expect(page.getByRole("complementary", { name: "Resolved" })).toContainText("Who should see the pilot?");
+    await expect(page.getByText("Who should see the pilot?", { exact: true }).first()).toBeVisible();
+  } finally {
+    await endEveryRun(request, apiUrl, companyId, [agent.id]);
+  }
+});
+
+async function successful<T>(response: Promise<APIResponse>): Promise<T> {
+  const result = await response;
+  expect(result.ok(), await result.text()).toBeTruthy();
+  return result.json() as Promise<T>;
+}
+
+type HiredAgent = { id: string; apiKey: { token: string } };
+
+test("a fresh review plays both cuts and approves the revised video from Inbox", async ({ request, page }) => {
+  const apiUrl = api.replace("/api/v1", "");
+  const slug = `inbox-video-${crypto.randomUUID().slice(0, 8)}`;
+  const { id: companyId } = await successful<{ id: string }>(request.post(api + "/companies", { data: { name: slug, slug } }));
+  const base = `${api}/companies/${companyId}`;
+  const editor = await successful<HiredAgent>(request.post(base + "/agents", { data: { role: "designer", name: "Editor" } }));
+  const sleepMs = 240000;
+  try {
+    await successful(request.patch(base + "/agents/" + editor.id, { data: { harness: { kind: "fake", config: { sleepMs } } } }));
+    const team = await successful<{ id: string }>(request.post(base + "/teams", {
+      data: { name: "Video", slug: "video", leadAgentId: editor.id, agentIds: [editor.id] },
+    }));
+    const fn = await successful<{ id: string; deliverableTypes: { id: string }[] }>(request.post(base + "/business-functions", {
+      data: {
+        teamId: team.id, name: "Video", slug: "video", traits: { reviewableOutput: true },
+        deliverableTypes: [{ key: "short", label: "Short", isDeliverable: true, deliverableMedia: "video", fields: [{ name: "file", kind: "file" }] }],
+      },
+    }));
+    const product = await successful<{ id: string }>(request.post(base + "/work-products", {
+      data: { functionId: fn.id, typeId: fn.deliverableTypes[0]!.id, title: "Pilot cut", fields: {} },
+    }));
+    const runId = await liveRunOf({ request, apiUrl, companyId, agentId: editor.id, sleepMs, wake: () => successful(request.post(base + "/tasks", {
+      data: { title: "Edit the pilot", workProductId: product.id, assignee: { kind: "agent", id: editor.id } },
+    })) });
+    const headers = { Authorization: "Bearer " + editor.apiKey.token, "x-hos-run-id": runId };
+    const { taskId } = await successful<{ taskId: string }>(request.get(api + "/agents/me", { headers }));
+    const handOver = async (filename: string) => {
+      const instance = process.env.HOS_INSTANCE_DIR ?? join(homedir(), ".hindsight-os", "default");
+      const work = join(instance, "workspaces", companyId, taskId);
+      await mkdir(work, { recursive: true });
+      await writeFile(join(work, filename), await readFile(join(__dirname, "fixtures", filename)));
+      return successful(request.post(api + "/agents/me/artifacts", {
+        headers, data: { title: filename, path: filename, workProductId: product.id, deliverable: true, note: filename },
+      }));
+    };
+    const subject = "Review the pilot cut";
+    const review = (body: string, threadId?: string) => successful<{ requestThreadId: string }>(request.post(api + `/agents/me/tasks/${taskId}/request-review`, {
+      headers, data: { summary: body, draft: { body, subject, threadId, deliveryKey: crypto.randomUUID() } },
+    }));
+    await handOver("inbox-original.mp4");
+    const { requestThreadId } = await review("The original cut uses the studio recording for the opening voice.");
+    const path = base + `/mailbox/conversations/${requestThreadId}`;
+    const detail = () => successful<{
+      unread: boolean; currentAttemptId: string | null; messages: { attempt: { id: string } | null; review: { revisionId: string } | null }[];
+    }>(request.get(path));
+    expect((await detail()).unread).toBe(true);
+    await page.goto(`/c/${slug}/inbox?item=${requestThreadId}`);
+    const pane = page.getByRole("article", { name: "Inbox message", exact: true });
+    await expect(pane).toContainText("The original cut uses the studio recording");
+    await expect.poll(async () => (await detail()).unread).toBe(false);
+    const reply = async (text: string) => {
+      await pane.getByLabel(/^Reply/).fill(text);
+      await pane.getByRole("button", { name: "Send reply", exact: true }).click();
+      await expect(pane).toContainText(text);
+      await expect(pane.getByRole("button", { name: "Approve", exact: true })).toHaveCount(0);
+    };
+    const original = (await detail()).messages[0]!.review!.revisionId;
+    await reply("Is that the lower voice?");
+    expect((await review("Yes, the opening uses the lower studio voice.", requestThreadId)).requestThreadId).toBe(requestThreadId);
+    await page.reload();
+    await expect(pane).toContainText("Yes, the opening uses the lower studio voice.");
+    const explained = await detail();
+    expect(explained.messages.find(({ attempt }) => attempt?.id === explained.currentAttemptId)?.review?.revisionId).toBe(original);
+    await reply("Keep that voice, trim the 00:01 lead-in, and use that pacing for future pilots.");
+    await handOver("inbox-revised.mp4");
+    expect((await review("I removed the 00:01 lead-in and kept that voice in this shorter cut.", requestThreadId)).requestThreadId).toBe(requestThreadId);
+    await page.reload();
+    await expect(pane).toContainText("I removed the 00:01 lead-in");
+    for (const [file, duration] of [["inbox-original.mp4", 2], ["inbox-revised.mp4", 1]] as const) {
+      const video = pane.locator(`video[aria-label="${file}"]`).first();
+      await expect(video).toBeVisible();
+      await expect.poll(() => video.evaluate((element) => (element as HTMLVideoElement).duration)).toBe(duration);
+    }
+    const shown = await detail();
+    const revised = shown.messages.find(({ attempt }) => attempt?.id === shown.currentAttemptId)?.review?.revisionId;
+    expect(revised).toBeTruthy();
+    expect(revised).not.toBe(original);
+    const approve = pane.getByRole("button", { name: "Approve", exact: true });
+    await approve.click();
+    await expect(approve).toHaveCount(0);
+    await expect.poll(async () => (await detail()).currentAttemptId).toBeNull();
+    expect((await successful<{ status: string }>(request.get(base + `/tasks/${taskId}`))).status).toBe("done");
+    const approved = await successful<{ approved: { revisionId: string } | null }>(request.get(base + `/work-products/${product.id}`));
+    expect(approved.approved?.revisionId).toBe(revised);
+  } finally {
+    await endEveryRun(request, apiUrl, companyId, [editor.id]);
+  }
+});
+
+test("an upgraded Gopher request keeps its legacy link and opens typed controls on a phone", async ({ request, page }) => {
+  await page.setViewportSize({ width: 390, height: 900 });
+  const apiUrl = api.replace("/api/v1", "");
+  const slug = `inbox-upgrade-${crypto.randomUUID().slice(0, 8)}`;
+  const { id: companyId } = await successful<{ id: string }>(request.post(api + "/companies", { data: { name: slug, slug } }));
+  const base = `${api}/companies/${companyId}`;
+  const agent = await successful<HiredAgent>(request.post(base + "/agents", { data: { role: "engineer", name: "Producer" } }));
+  const sleepMs = 240000;
+  try {
+    await successful(request.patch(base + "/agents/" + agent.id, { data: { harness: { kind: "fake", config: { sleepMs } } } }));
+    await successful(request.patch(base + "/agents/" + agent.id + "/trust", { data: { extraClaims: ["tools:request"] } }));
+    const runId = await liveRunOf({ request, apiUrl, companyId, agentId: agent.id, sleepMs, wake: () => successful(request.post(base + "/tasks", {
+      data: { title: "Read video retention", assignee: { kind: "agent", id: agent.id } },
+    })) });
+    const headers = { Authorization: "Bearer " + agent.apiKey.token, "x-hos-run-id": runId };
+    const { taskId } = await successful<{ taskId: string }>(request.get(api + "/agents/me", { headers }));
+    await successful(request.post(api + `/agents/me/tasks/${taskId}/block`, {
+      headers, data: { reason: "I need someone to sign in to Gopher in Studio.", needsPerson: true },
+    }));
+    const { items } = await successful<{ items: { id: string; status: string }[] }>(request.get(base + `/tasks/${taskId}/interactions`));
+    const question = items.find((item) => item.status === "pending")!;
+    const oldUrl = `/c/${slug}/inbox?view=required&item=question:${question.id}`;
+    await page.goto(oldUrl);
+    const pane = page.getByRole("article", { name: "Inbox message", exact: true });
+    await expect(pane).toContainText("I need someone to sign in to Gopher in Studio.");
+    const conversationList = () => successful<{ aliases: Record<string, string> }>(request.get(base + "/mailbox/conversations"));
+    const threadId = (await conversationList()).aliases[`question:${question.id}`];
+    const copy = "Please connect the Gopher channel, which owns the pilot. I need watch-time and retention data from Studio to compare the short opening with the original.";
+    const upgraded = await successful<{ id: string; requestThreadId: string }>(request.post(api + "/agents/me/access-requests", {
+      headers, data: {
+        account: "Gopher", origins: ["https://studio.youtube.com"], purpose: copy, target: { resourceId: "@gopher", name: "Gopher" },
+        draft: { subject: "Connect the Gopher channel", body: copy, threadId, deliveryKey: crypto.randomUUID() },
+      },
+    }));
+    expect(upgraded.requestThreadId).toBe(threadId);
+    expect((await conversationList()).aliases[`access_request:${upgraded.id}`]).toBe(threadId);
+    await page.goto(oldUrl);
+    await expect(pane).toContainText(copy);
+    await expect(pane.getByRole("link", { name: /source task/i })).toBeVisible();
+    await expect(pane.getByRole("button", { name: /browser/i })).toBeVisible();
+    await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
   } finally {
     await endEveryRun(request, apiUrl, companyId, [agent.id]);
   }

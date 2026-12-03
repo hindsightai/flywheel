@@ -313,6 +313,15 @@ export async function withOffers(db: Executor, companyId: string, rows: readonly
   return rows.map((row) => withOffer(row, counts));
 }
 
+/** The rule can appear as a proposal or a live offer with specialized controls. */
+export async function isRuleNoticeLive(db: Executor, row: repo.RuleRow): Promise<boolean> {
+  if (row.retiredAt) return false;
+  if (row.status === "proposed") return true;
+  if (row.status !== "active" || row.effect !== "hold") return false;
+  const [offered] = await withLiveOffers(db, row.companyId, await withOffers(db, row.companyId, [row]));
+  return !!offered?.offers.length;
+}
+
 /**
  * Where a held task's work product sits in its function's sequence of that type.
  *

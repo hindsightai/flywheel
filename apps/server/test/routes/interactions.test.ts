@@ -1,6 +1,6 @@
 import { publishSystemRequest } from "../../src/services/request-thread-notices";
 import { eq } from "drizzle-orm";
-import { agents, artifacts, newId, taskInteractions } from "@hindsight-os/db";
+import { agents, artifacts, newId, rules, taskInteractions } from "@hindsight-os/db";
 import { ASK_AT_MOST_TWO, ASK_PROMPT_MAX, ASK_SHORT_PROMPT, ASK_WITH_OPTIONS, QuestionsPayload } from "@hindsight-os/shared";
 import { asAgent, boundAgent, createBusinessFunctionWithNoGuardrails, createCompany, createTask, createTeam, finishRun, hireAgent, startRun, wakesFor } from "../support/fixtures";
 import { createTestContext, type TestContext } from "../support/harness";
@@ -83,9 +83,14 @@ describe("agent-authored request conversations", () => {
 
   it("routes a system notice reply to the responsible agent", async () => {
     const { companyId, agent } = await scene();
+    const ruleId = newId();
+    await ctx.db.insert(rules).values({
+      id: ruleId, companyId, text: "Ask before publishing.", reason: "Publishing is public.", source: "proposed",
+      status: "proposed", createdByKind: "agent", createdById: agent.id,
+    });
     const thread = await ctx.db.transaction((tx) => publishSystemRequest(tx, companyId, {
-      key: "rule:test", view: "required", since: new Date().toISOString(), access: null,
-      source: { kind: "rule", rule: { id: newId(), kind: "rule", text: "Ask before publishing.", reason: "Publishing is public.",
+      key: `rule:${ruleId}`, view: "required", since: new Date().toISOString(), access: null,
+      source: { kind: "rule", rule: { id: ruleId, kind: "rule", text: "Ask before publishing.", reason: "Publishing is public.",
         agentId: agent.id, agentName: "Writer", businessFunctionId: null, teamSlug: null, cleanInARow: 0, offers: [], since: new Date().toISOString() } },
     }, newId()));
     const path = `/api/v1/companies/${companyId}/mailbox/conversations/${thread.id}`;
@@ -94,6 +99,24 @@ describe("agent-authored request conversations", () => {
       actions: [{ mode: "source", key: "review_rule" }] });
     expect((await ctx.request("POST", path + "/reply", { deliveryKey: newId(), expectedAttemptId: detail.currentAttemptId, body: "Where will this apply?" })).status).toBe(200);
     expect(await wakesFor(ctx, companyId, agent.id)).toContainEqual(expect.objectContaining({ reason: "question_answered", taskId: null }));
+  });
+
+  it("accepts a follow-up after the person resolves a rule through its source controls", async () => {
+    const { companyId, agent } = await scene();
+    const ruleId = newId();
+    await ctx.db.insert(rules).values({
+      id: ruleId, companyId, text: "Ask before publishing.", reason: "Publishing is public.", source: "proposed",
+      status: "proposed", createdByKind: "agent", createdById: agent.id,
+    });
+    const base = `/api/v1/companies/${companyId}`;
+    const list = await (await ctx.request("GET", base + "/mailbox/conversations")).json();
+    const path = base + `/mailbox/conversations/${list.aliases[`rule:${ruleId}`]}`;
+    expect((await ctx.request("POST", base + `/rules/${ruleId}/accept`, {})).status).toBe(200);
+    const detail = await (await ctx.request("GET", path)).json();
+    expect(detail).toMatchObject({ currentAttemptId: null, actions: [], messages: [{ attempt: { status: "cancelled", outcome: "closed" } }] });
+    expect((await ctx.request("POST", path + "/reply", {
+      deliveryKey: newId(), expectedAttemptId: null, body: "Please share the rule with the team.",
+    })).status).toBe(200);
   });
 
   it("rejects a source task from another team", async () => {

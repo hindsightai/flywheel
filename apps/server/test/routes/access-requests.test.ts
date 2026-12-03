@@ -755,6 +755,8 @@ it("ignores an old browser callback after resuming and reopens the same thread a
     expect(await asksToVerify()).toEqual([expect.objectContaining({ handoffId, identityId: original.identityId, target })]);
     expect(await result()).toMatchObject({ status: "pending", connectionId: null });
     expect((await thread()).currentAttemptId).toBeNull();
+    const mailbox = () => ctx.request("GET", `/api/v1/companies/${company.id}/mailbox`).then((response) => response.json());
+    expect((await mailbox()).needsActionCount).toBe(0);
     const other = await hireAgent(ctx, company.id, { role: "general", name: "Unassigned reviewer" }) as { id: string; apiKey: { token: string } };
     await ctx.request("PATCH", `/api/v1/companies/${company.id}/agents/${other.id}/trust`, { extraClaims: ["tools:request"] });
     expect((await ctx.request("POST", `/api/v1/agents/me/access-requests/${ask.request.id}/verify`, {
@@ -767,6 +769,7 @@ it("ignores an old browser callback after resuming and reopens the same thread a
     expect(retry.currentAttemptId).toEqual(expect.any(String));
     expect(retry.currentAttemptId).not.toBe(currentAttemptId);
     expect(JSON.stringify(retry)).toContain("I reached @wrong");
+    expect((await mailbox()).needsActionCount).toBe(1);
     expect((await start(currentAttemptId)).status).toBe(409);
     expect((await decide(company.id, ask.request.id, { status: "declined", expectedAttemptId: currentAttemptId })).status).toBe(409);
     const next = await start(retry.currentAttemptId);
@@ -788,6 +791,7 @@ it("ignores an old browser callback after resuming and reopens the same thread a
     const verifiedThread = await thread();
     expect(verifiedThread.currentAttemptId).toBeNull();
     expect(JSON.stringify(verifiedThread)).toContain("I verified access to Gopher (@gopher8556).");
+    expect((await mailbox()).needsActionCount).toBe(0);
   } finally {
     signIn.mockRestore();
     createIdentity.mockRestore();

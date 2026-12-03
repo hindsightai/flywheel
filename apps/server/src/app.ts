@@ -1,7 +1,8 @@
 import { createRequestThreadService } from "./services/request-threads";
 import { createRequestThreadReads } from "./repos/request-threads";
 import {privateMailGuard} from "./auth/private-mail";
-import { createMailboxConversations, createMailboxService } from "./services/mailbox";
+import { createRequestThreadReconciler } from "./services/reconcile-request-threads";
+import { createMailboxConversations, createMailboxCounts, createMailboxService } from "./services/mailbox";
 import { mailHistory } from "./services/mail-history";
 import { createMailFeedback } from "./services/mail-feedback";
 import { createMailThreads } from "./services/mail-threads";
@@ -52,7 +53,7 @@ import { ConflictError, errorBody, toErrorResponse } from "./errors";
 import type { Logger } from "./log";
 import { defaultConnector, type McpConnector } from "./mcp/client";
 import { stubConnector } from "./mcp/stub-connector";
-import { setCompanyPauseReason } from "./repos/companies";
+import { listCompanies, setCompanyPauseReason } from "./repos/companies";
 import { setProjectPauseReason } from "./repos/projects";
 import { accessRequestRoutes } from "./routes/access-requests";
 import { createBrowserLive } from "./routes/browser-live";
@@ -697,7 +698,7 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   const pipelines = createPipelineService({ db: deps.db, skillCatalog });
   // An agent reads how its team works. The team lead changes a stage through the checks of the person's change, and reads the notes of the person.
   const teamSetup = createTeamSetupService({ db: deps.db, log: deps.log, pipelines, notes: personNotes });
-  const accessRequests = createAccessRequestService({ db: deps.db, tasks, connectorDirect, connectorConnect, browsers, setup, waysToConnect, wakes });
+  const accessRequests = createAccessRequestService({ db: deps.db, governance, tasks, connectorDirect, connectorConnect, browsers, setup, waysToConnect, wakes });
   accessConnectorRef.beginConnector = accessRequests.beginConnector;
   accessConnectorRef.checkConnectorAction = accessRequests.checkConnectorAction;
   accessConnectorRef.checkConnector = accessRequests.checkConnector;
@@ -709,11 +710,13 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   // Built on the inbox rather than beside it: every badge and every attention row is a reading of the same
   // answer, and a second query would let the sidebar's count disagree with the page under it.
   const waiting = createWaitingService({ db: deps.db });
-  const mailbox = createMailboxService(deps.db, inbox, waiting, browsers);
+  const legacyMailbox = createMailboxService(deps.db, inbox, waiting, browsers);
   const mail = createMailThreads(deps.db, tasks);
   const requestThreadReads = createRequestThreadReads(deps.db);
   const requestThreadMutations = createRequestThreadService(deps.db, wakes, interactions);
-  const mailboxConversations = createMailboxConversations(mail, requestThreadReads);
+  const reconcileRequests = createRequestThreadReconciler({ db: deps.db, mailbox: legacyMailbox, interactions, wakes, log: deps.log });
+  const mailbox = createMailboxCounts(legacyMailbox, requestThreadReads);
+  const mailboxConversations = createMailboxConversations(mail, requestThreadReads, reconcileRequests.reconcile);
   const attention = createAttentionService({ db: deps.db, inbox, browsers,mailbox });
   // Labels, uploads, attachments and folders. The bytes land beside the backups, under the instance
   // directory the CLI made — never inside the repository, which is where a relative default would put them.
@@ -855,7 +858,16 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   const autoKick = deps.runtime?.autoKick ?? true;
   const runtime = createRuntime({ db: deps.db, log: deps.log, config, registry, services: { blockers, governance, wakes, keys, agents, tasks, agentApi, secrets, trust, budgets, costs, environments, skills: skillsService, connections: connectionReach, interactions }, bus, runs, autoKick, claimLockTimeoutMs: deps.runtime?.claimLockTimeoutMs, instanceDraining: async () => (await instance.drain()).draining, usage: slots.USAGE });
   if (autoKick) kicker.kick = runtime.kick;
-  // An answer whose wake was refused (the agent was paused, say) is delivered again every minute, at most five times.
+  runtime.registerPhase("request-thread-reconciliation", { everyMs: 60_000, run: async () => {
+    if ((await instance.drain()).draining) return;
+    const user = await localOperator(deps.db)();
+    const organizations = (await listCompanies(deps.db)).map(({ id, slug, hindsightBankId }) => ({ id, slug, hindsightBankId }));
+    for (const org of await slots.TENANCY.organizations(user, organizations)) {
+      const role = await slots.TENANCY.role(user, org);
+      if (role) await reconcileRequests.reconcile({ companyId: org.id, userId: user.id, role });
+    }
+  } });
+  // An answer whose wake was refused is delivered again every minute, at most five times.
   runtime.registerPhase("request-thread-delivery", { everyMs: 60_000, run: (now) => requestThreadMutations.retryDeliveries(now) });
   runtime.registerPhase("interaction-delivery", { everyMs: 60_000, run: (now) => interactions.retryDeliveries(now).then(() => undefined) });
   // A credential question nobody answered in seven days is not a question any more. Task 10 adds the action-request

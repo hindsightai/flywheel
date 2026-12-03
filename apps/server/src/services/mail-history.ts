@@ -9,6 +9,7 @@ import {
   budgetIncidents,
   companySecretProposals,
   accessRequests,
+  runs,
   taskInteractions,
   tasks,
   rules,
@@ -52,9 +53,10 @@ export async function mailHistory(db: Database, companyId: string, userId: strin
         title: accessRequests.account,
         outcome: accessRequests.status,
         at: accessRequests.decidedAt,
-        taskId: accessRequests.taskId,
+        taskId: sql<string | null>`coalesce(${accessRequests.taskId}, ${runs.taskId})`,
       })
       .from(accessRequests)
+      .leftJoin(runs, and(eq(runs.companyId, companyId), eq(runs.id, accessRequests.sourceRunId)))
       .where(and(eq(accessRequests.companyId, companyId), isNotNull(accessRequests.decidedAt))),
     db
       .select({ id: budgetIncidents.id, title: sql<string>`'Budget decision'`, outcome: budgetIncidents.resolution, at: budgetIncidents.resolvedAt })

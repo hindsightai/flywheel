@@ -1,4 +1,4 @@
-import { and, asc, eq, inArray, ne } from "drizzle-orm";
+import { and, asc, eq, inArray, ne, sql } from "drizzle-orm";
 import { accessRequests, runs, type Executor } from "@hindsight-os/db";
 import type { AccessRequest, Actor } from "@hindsight-os/shared";
 import { actorPair, toActor } from "../db/actors";
@@ -104,6 +104,15 @@ export async function lockPendingByTask(db: Executor, companyId: string, taskId:
     .limit(1)
     .for("update");
   return row ?? null;
+}
+
+/** Agent asks follow the task of their source run. Cancelling it retires the ask even when it was not setup work. */
+export async function lockPendingRunAsksForTask(db: Executor, companyId: string, taskId: string) {
+  return db.select().from(accessRequests).where(and(
+    eq(accessRequests.companyId, companyId), eq(accessRequests.status, "pending"),
+    sql`exists (select 1 from ${runs} where ${runs.companyId} = ${companyId}
+      and ${runs.id} = ${accessRequests.sourceRunId} and ${runs.taskId} = ${taskId})`,
+  )).orderBy(asc(accessRequests.id)).for("update");
 }
 
 export async function updateAccessRequest(db: Executor, id: string, changes: Partial<NewAccessRequestRow>): Promise<AccessRequestRow | null> {

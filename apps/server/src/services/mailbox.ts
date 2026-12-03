@@ -2,7 +2,9 @@ import type { ConversationList } from "@hindsight-os/shared";
 import type { createRequestThreadReads, RequestThreadActor } from "../repos/request-threads";
 import type { createMailThreads } from "./mail-threads";
 import { can, type Capability, type MemberRole } from "@hindsight-os/shared";
-import type { Database } from "@hindsight-os/db";
+import { accessRequests, runs, tasks, type Database } from "@hindsight-os/db";
+import { and, eq, sql } from "drizzle-orm";
+import { mailVisibleTo } from "../repos/mail-recipient";
 import { listTeams } from "../repos/teams";
 import { listAgents } from "../repos/agents";
 import { listFunctions } from "../repos/business-functions";
@@ -25,7 +27,9 @@ function decisionKey(decision: InboxDecision): string {
   }
 }
 
-export function projectMailbox(inbox: Inbox, waiting: WaitingQueue): Mailbox {
+export function projectMailbox(inbox: Inbox, waiting: WaitingQueue, verifying: Set<string> = new Set(), linkedAccessTasks: Set<string> = new Set()): Mailbox {
+  const accessTasks = new Set(inbox.decisions.flatMap((decision) => decision.kind === "access_request" && decision.request.taskId ? [decision.request.taskId] : []));
+  const hasAccess = (taskId: string) => accessTasks.has(taskId) || linkedAccessTasks.has(taskId);
   const rows: MailboxRow[] = [];
   const setup = new Map<string, MailboxRow>();
   for (const decision of inbox.decisions) {
@@ -34,6 +38,7 @@ export function projectMailbox(inbox: Inbox, waiting: WaitingQueue): Mailbox {
       (decision.kind === "question" && (decision.interaction.payload.blocksTask === false || decision.interaction.payload.optional === true))
     )
       continue;
+    if (decision.kind === "question" && decision.interaction.payload.setup === true && verifying.has(decision.task.id)) continue;
     const warning = decision.kind === "budget_incident" && decision.incident.thresholdKind === "warn";
     const row: MailboxRow = {
       key: decision.kind + ":" + decisionKey(decision),
@@ -60,6 +65,8 @@ export function projectMailbox(inbox: Inbox, waiting: WaitingQueue): Mailbox {
   }
   for (const item of inbox.items) {
     if (item.reason === "waiting" || item.task.setupOptional) continue;
+    const code = item.task.blockedReason?.code;
+    if (hasAccess(item.task.id) && (code === "agent_blocked" || code === "auth_required" || code === "question_pending")) continue;
     rows.push({
       key: "task:" + item.task.id,
       view: "required",
@@ -82,19 +89,28 @@ export function createMailboxService(
   browsers: { needingSignIn: (id: string) => Promise<Array<{ id: string; connectionId: string; name: string; since: string }>> },
 ) {
   return async (companyId: string, userId: string, role: MemberRole): Promise<Mailbox> => {
-    const [inbox, waiting, teams, agents, functions, logins] = await Promise.all([
+    const [inbox, waiting, teams, agents, functions, logins, linkedAccess] = await Promise.all([
       inboxService.listForCompany(companyId, { id: userId }),
       waitingService.list(companyId),
       listTeams(db, companyId),
       listAgents(db, companyId),
       listFunctions(db, companyId),
       browsers.needingSignIn(companyId),
+      db.select({ taskId: sql<string | null>`coalesce(${accessRequests.taskId}, ${runs.taskId})`, id: accessRequests.id, ready: sql<boolean>`coalesce(${accessRequests.handoff}->>'ready', 'false') = 'true'`, connectionId: sql<string | null>`coalesce(${accessRequests.handoff}->>'connectionId', ${accessRequests.connectionId}::text)` })
+        .from(accessRequests).leftJoin(runs, and(eq(runs.companyId, companyId), eq(runs.id, accessRequests.sourceRunId)))
+        .leftJoin(tasks, and(eq(tasks.companyId, companyId), sql`${tasks.id} = coalesce(${accessRequests.taskId}, ${runs.taskId})`))
+        .where(and(eq(accessRequests.companyId, companyId), eq(accessRequests.status, "pending"), mailVisibleTo(userId))),
     ]);
     const groups = new Map(waiting.groups.flatMap((group) => group.questions.map((q) => [q.id, group] as const)));
     const agentOf = new Map(agents.map((a) => [a.id, a]));
     const teamOf = new Map(teams.map((t) => [t.id, t]));
     const functionTeam = new Map(functions.map((fn) => [fn.id, fn.teamId]));
-    const rows = projectMailbox(inbox, waiting).rows.filter((row) => {
+    const visibleAccess = new Set(inbox.decisions.flatMap((d) => d.kind === "access_request" ? [d.request.id] : []));
+    const verifying = linkedAccess.filter(({ ready }) => ready);
+    const rows = projectMailbox(inbox, waiting,
+      new Set(verifying.flatMap(({ taskId }) => taskId ? [taskId] : [])),
+      new Set(linkedAccess.flatMap(({ id, taskId, ready }) => taskId && (ready || visibleAccess.has(id)) ? [taskId] : [])),
+    ).rows.filter((row) => {
       const src = row.source;
       let teamId: string | null = null,
         agentId: string | null = null;
@@ -145,7 +161,7 @@ export function createMailboxService(
       row.sender = [team?.leadAgentId === agent?.id && agent ? "Team lead" : agent?.title, team?.name].filter(Boolean).join(" · ");
       return can(role, capability);
     });
-    const covered = new Set(rows.map((row) => row.access?.connectionId));
+    const covered = new Set([...rows.map((row) => row.access?.connectionId), ...verifying.map(({ connectionId }) => connectionId)]);
     if (can(role, "tools:configure"))
       for (const login of logins)
         if (!covered.has(login.connectionId))
@@ -164,14 +180,82 @@ export function createMailboxService(
   };
 }
 
+function sourceAliases(
+  sources: Awaited<ReturnType<ReturnType<typeof createRequestThreadReads>["sources"]>>,
+  legacy: MailboxRow[],
+  threads: Awaited<ReturnType<ReturnType<typeof createRequestThreadReads>["list"]>>,
+) {
+  const aliases: Record<string, string> = {};
+  const preferredAliases: Record<string, string> = {};
+  for (const { threadId, sourceKind, sourceId } of sources) {
+    if (sourceKind === "interaction") {
+      aliases[`question:${sourceId}`] = threadId;
+      aliases[sourceId] = threadId;
+    } else if (sourceKind === "legacy_alias") {
+      preferredAliases[sourceId] = threadId;
+      if (sourceId.startsWith("question:")) preferredAliases[sourceId.slice("question:".length)] = threadId;
+    } else if (sourceKind === "task") {
+      const key = `task:${sourceId.split(":")[0]}`;
+      if (sourceId.includes(":")) preferredAliases[key] ??= threadId;
+      else aliases[key] = threadId;
+    } else if (!["agent_message", "legacy_authoring"].includes(sourceKind)) {
+      aliases[`${sourceKind}:${sourceId}`] = threadId;
+      aliases[sourceId.split(":").at(-1)!] = threadId;
+    }
+  }
+  for (const row of legacy) {
+    const access = row.access && aliases[`access_request:${row.access.id}`];
+    if (access) aliases[row.key] = access;
+  }
+  const actionable = new Set(threads.filter((thread) => thread.needsAction).map((thread) => thread.id));
+  for (const [key, id] of Object.entries(preferredAliases)) {
+    if (!aliases[key] || !actionable.has(aliases[key])) aliases[key] = id;
+  }
+  return aliases;
+}
+
+/** Source rows remain available to render specialized controls. Counts follow the active request. */
+export function createMailboxCounts(
+  mailbox: ReturnType<typeof createMailboxService>,
+  requests: ReturnType<typeof createRequestThreadReads>,
+): ReturnType<typeof createMailboxService> {
+  return async (companyId, userId, role) => {
+    const actor = { companyId, userId, role };
+    const [legacy, threads, sources] = await Promise.all([mailbox(companyId, userId, role), requests.list(actor), requests.sources(actor)]);
+    const aliases = sourceAliases(sources, legacy.rows, threads);
+    const byId = new Map(threads.map((thread) => [thread.id, thread]));
+    const represented = new Set<string>();
+    const actions = new Map<string, string | null>();
+    for (const row of legacy.rows) {
+      const owner = byId.get(aliases[row.key] ?? "");
+      if (owner) represented.add(owner.id);
+      if (owner?.needsAction) actions.set(owner.id, owner.teamSlug ?? row.teamSlug ?? null);
+      else if (!owner && row.view === "required") actions.set(row.key, row.teamSlug ?? null);
+    }
+    const taskNotices = new Set(sources.filter((s) => s.sourceKind === "task").map((s) => s.threadId));
+    for (const thread of threads) {
+      if (thread.needsAction && !represented.has(thread.id) && !taskNotices.has(thread.id)) actions.set(thread.id, thread.teamSlug);
+    }
+    const teamNeedsActionCounts: Record<string, number> = {};
+    for (const team of actions.values()) if (team) teamNeedsActionCounts[team] = (teamNeedsActionCounts[team] ?? 0) + 1;
+    return { ...legacy, needsActionCount: actions.size, teamNeedsActionCounts };
+  };
+}
+
 /** Keep private root ownership in the private mail service. */
-export function createMailboxConversations(mail: ReturnType<typeof createMailThreads>, requests: ReturnType<typeof createRequestThreadReads>) {
+export function createMailboxConversations(
+  mail: ReturnType<typeof createMailThreads>,
+  requests: ReturnType<typeof createRequestThreadReads>,
+  reconcile?: (actor: RequestThreadActor) => Promise<MailboxRow[]>,
+) {
   return {
     async list(actor: RequestThreadActor): Promise<ConversationList> {
-      const [privateThreads, requestThreads] = await Promise.all([
-        mail.list(actor.companyId, actor.userId), requests.list(actor),
+      const legacy = await reconcile?.(actor) ?? [];
+      const [privateThreads, requestThreads, sources] = await Promise.all([
+        mail.list(actor.companyId, actor.userId), requests.list(actor), requests.sources(actor),
       ]);
-      return { items: [
+      const aliases = sourceAliases(sources, legacy, requestThreads);
+      return { ...(Object.keys(aliases).length ? { aliases } : {}), items: [
         ...privateThreads.map((item) => ({ ...item, kind: "private" as const })),
         ...requestThreads,
       ].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt) || a.id.localeCompare(b.id)) };

@@ -99,6 +99,15 @@ export function wakeSection(input: PromptInput): string[] {
   for (const verification of Array.isArray(payload.accessVerifications) ? payload.accessVerifications : []) {
     lines.push(`- Sign-in finished for access request ${String(verification.requestId)}. Verify the exact resource by reading it through the connection below before doing the dependent work. Call verify_access with the handoff ID, the resource ID you actually observed, and what the service showed. Report a mismatch when the target is unavailable, even if sign-in succeeded.`, fence(JSON.stringify(verification)));
   }
+  for (const legacy of Array.isArray(payload.legacyRequests) ? payload.legacyRequests : []) {
+    lines.push("", "## Add context to a request from before the inbox upgrade",
+      `Request thread ${String(legacy.threadId)}${legacy.sourceTaskId ? ` on task ${String(legacy.sourceTaskId)}` : ""}: ${JSON.stringify(legacy.subject)}`,
+      "Read the task and confirm the original request still needs an answer. If the boss already answered or the work has stopped, do not reopen it.",
+      legacy.fromBlock
+        ? "If the work depends on signing in, use request_access with draft.threadId above and name the real account, resource, reason and sign-in page. If you need an answer instead, send the appropriate typed question with the same draft.threadId."
+        : "Use reply_to_request to explain what the boss needs to decide, why you need it, and what happens next. Keep the existing structured action in this thread and do not send another request for the same decision.",
+      fence(JSON.stringify(legacy.payload)));
+  }
   const replies = Array.isArray(payload.requestThreadReplies) ? payload.requestThreadReplies : [];
   for (const reply of replies) {
     lines.push("", "## Reply from the boss", `Request thread ${String(reply.threadId)}: ${JSON.stringify(reply.subject)}`);

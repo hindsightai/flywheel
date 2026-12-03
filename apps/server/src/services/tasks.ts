@@ -36,7 +36,8 @@ import { decodeCursor, encodeCursor } from "../db/cursor";
 import { isUniqueViolation, retryOnLockConflict } from "../db/errors";
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from "../errors";
 import type { Logger } from "../log";
-import { decideAccessRequest, lockPendingByTask } from "../repos/access-requests";
+import { closeRequestAttemptForSource } from "../repos/request-threads";
+import { decideAccessRequest, lockPendingByTask, lockPendingRunAsksForTask } from "../repos/access-requests";
 import { findAgent, findAgentBySlug } from "../repos/agents";
 import { findFunction } from "../repos/business-functions";
 import { functionOfAssignee, solutionOfTask } from "../repos/function-of-task";
@@ -329,7 +330,17 @@ export function createTaskService(deps: TaskServiceDeps) {
      * and Connectors still asked for the same tool under "What your agents asked for", beside it marked Connected.
      */
     const signIn = await lockPendingByTask(tx, companyId, closed.id);
-    if (signIn) await decideAccessRequest(tx, signIn.id, closed.status === "done" ? "connected" : "declined", actor, null);
+    if (signIn) {
+      await decideAccessRequest(tx, signIn.id, closed.status === "done" ? "connected" : "declined", actor, null);
+      await closeRequestAttemptForSource(tx, companyId, { kind: "access_request", id: signIn.id },
+        closed.status === "done" ? "accepted" : "cancelled", closed.status === "done" ? "connected" : "withdrawn");
+    }
+    if (closed.status === "cancelled") {
+      for (const ask of await lockPendingRunAsksForTask(tx, companyId, closed.id)) {
+        await decideAccessRequest(tx, ask.id, "declined", actor, null);
+        await closeRequestAttemptForSource(tx, companyId, { kind: "access_request", id: ask.id }, "cancelled", "withdrawn");
+      }
+    }
     // A cancelled setup task owes nothing. Done goes through the setup service, which starts the function itself.
     if (closed.status === "cancelled" && deps.setup) await deps.setup.startFunctionIfNothingOwed(tx, companyId, closed.businessFunctionId);
     if (closed.parentTaskId) {

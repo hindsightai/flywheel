@@ -7,7 +7,7 @@ import {
 import { and, asc, eq, lte } from "drizzle-orm";
 import { retryOnLockConflict } from "../db/errors";
 import { ConflictError, ForbiddenError, NotFoundError } from "../errors";
-import { appendRequestMessage, findRequestThread, getOpenRequestAttempt, type RequestThreadActor } from "../repos/request-threads";
+import { appendRequestMessage, findRequestThread, getOpenRequestAttempt, requestSourceIsActive, type RequestThreadActor } from "../repos/request-threads";
 import { isRequestFeedbackOpen } from "../repos/request-feedback";
 import { lockAccessRequest } from "../repos/access-requests";
 import { resolveRequestOwner } from "./request-thread-authorship";
@@ -99,7 +99,8 @@ export function createRequestThreadService(
       const open = await getOpenRequestAttempt(tx, id);
       const feedbackClosed = interaction && open?.id === observed?.id && open?.actions.some((action) => action.optional) &&
         !(await isRequestFeedbackOpen(tx, companyId, userId, interaction.id));
-      const attempt = feedbackClosed ? undefined : open;
+      const inactive = open && !(await requestSourceIsActive(tx, actor, id, open.id));
+      const attempt = feedbackClosed || inactive ? undefined : open;
       const expected = input.kind === "reply" ? input.expectedAttemptId : input.attemptId;
       if ((attempt?.id ?? null) !== expected || (attempt && attempt.id !== observed?.id) ||
         (attempt?.sourceKind === "interaction" && interaction?.status !== "pending") ||

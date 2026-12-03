@@ -234,6 +234,10 @@ function mergePayload(existing: Record<string, unknown>, incoming: Record<string
     ...(Array.isArray(existing.requestThreadReplies) ? existing.requestThreadReplies : []),
     ...(Array.isArray(incoming?.requestThreadReplies) ? incoming.requestThreadReplies : []),
   ];
+  const legacy = [
+    ...(Array.isArray(existing.legacyRequests) ? existing.legacyRequests : []),
+    ...(Array.isArray(incoming?.legacyRequests) ? incoming.legacyRequests : []),
+  ];
   const access = [
     ...(Array.isArray(existing.accessVerifications) ? existing.accessVerifications : []),
     ...(Array.isArray(incoming?.accessVerifications) ? incoming.accessVerifications : []),
@@ -242,6 +246,7 @@ function mergePayload(existing: Record<string, unknown>, incoming: Record<string
     ...existing, ...(incoming ?? {}),
     ...(ids.size ? { commentIds: [...ids] } : {}),
     ...(replies.length ? { requestThreadReplies: replies } : {}),
+    ...(legacy.length ? { legacyRequests: legacy } : {}),
     ...(access.length ? { accessVerifications: access } : {}),
   };
 }

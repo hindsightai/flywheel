@@ -1,7 +1,10 @@
-import { agents, businessFunctions, teams, type Tx } from "@hindsight-os/db";
-import type { Capability, MailboxRow, RequestThreadAction } from "@hindsight-os/shared";
-import { and, eq } from "drizzle-orm";
+import { agents, artifacts, businessFunctions, rules, tasks, teams, type Tx } from "@hindsight-os/db";
+import { FeedbackContext, type Capability, type MailboxRow, type RequestThreadAction } from "@hindsight-os/shared";
+import { and, eq, inArray, sql } from "drizzle-orm";
+import { ConflictError } from "../errors";
+import { mailRecipient } from "../repos/mail-recipient";
 import { createRequestThreadWithin, type NewRequestThread } from "../repos/request-threads";
+import { assertRequestFilesWithin, fileIdsOfRequest } from "./request-files";
 import { activeRequestOwner, accessRequestActions, interactionRequestActions, resolveRequestOwner } from "./request-thread-authorship";
 
 type Notice = {
@@ -22,9 +25,10 @@ export function requestNotice(row: MailboxRow): Notice {
   if (source.kind === "task") {
     const { task, reason } = source.item;
     return {
-      source: { kind: "task", id: task.id }, taskId: task.id,
+      source: { kind: "task", id: reason === "assigned_to_you" && task.assignee?.kind === "user" ? `${task.id}:${task.assignee.id}` : task.id }, taskId: task.id,
       recipientUserId: reason === "assigned_to_you" && task.assignee?.kind === "user" ? task.assignee.id : null,
-      subject: task.title, body: reason === "assigned_to_you" ? `${task.identifier} is assigned to you.` : `${task.identifier} is waiting for your review.`,
+      subject: task.title, body: reason === "assigned_to_you" ? `${task.identifier} is assigned to you.`
+        : reason === "awaiting_review" ? `${task.identifier} is waiting for your review.` : `${task.identifier} needs your attention.`,
       actions: [native("open_task", "Open task", "tasks:write")],
     };
   }
@@ -45,12 +49,13 @@ export function requestNotice(row: MailboxRow): Notice {
   switch (d.kind) {
     case "question": {
       const { interaction, task } = d;
+      const course = FeedbackContext.safeParse(interaction.payload.feedback).data?.currentCourse;
       const details = interaction.payload.detail ?? interaction.payload.prompt;
       const questions = interaction.payload.questions;
       const prompts = Array.isArray(questions) ? questions.map((q) => String(q.prompt ?? "")).filter(Boolean) : [];
       return {
         source: { kind: "interaction", id: interaction.id }, taskId: task.id, agentId: interaction.requestedByAgentId,
-        subject: interaction.title, body: [typeof details === "string" ? details : "", ...prompts].filter(Boolean).join("\n\n") || interaction.title,
+        subject: interaction.title, body: [...new Set([course, typeof details === "string" ? details : "", ...prompts].filter(Boolean))].join("\n\n") || interaction.title,
         actions: interactionRequestActions(interaction),
       };
     }
@@ -85,25 +90,50 @@ export function requestNotice(row: MailboxRow): Notice {
 }
 
 /** Call on the source transaction after checking its live state. Keep any legacy entry until this commits. */
-export async function publishSystemRequest(tx: Tx, companyId: string, row: MailboxRow, deliveryKey: string) {
+export async function publishSystemRequest(tx: Tx, companyId: string, row: MailboxRow, deliveryKey: string, sourceTaskId?: string | null) {
   const notice = requestNotice(row);
+  const taskId = notice.taskId ?? sourceTaskId ?? (row.source.kind === "rule" ? (await tx.select({ taskId: rules.proposedOnTaskId }).from(rules)
+    .where(and(eq(rules.companyId, companyId), eq(rules.id, notice.source.id))))[0]?.taskId : null) ?? null;
+  const [task] = taskId ? await tx.select({
+    recipient: mailRecipient,
+    privateAgentId: tasks.conversationAgentId,
+    teamId: sql<string | null>`coalesce(${businessFunctions.teamId}, ${agents.teamId})`,
+  }).from(tasks)
+    .leftJoin(businessFunctions, eq(businessFunctions.id, tasks.businessFunctionId))
+    .leftJoin(agents, and(eq(tasks.assigneeKind, "agent"), eq(agents.id, tasks.assigneeId)))
+    .where(and(eq(tasks.companyId, companyId), eq(tasks.id, taskId))) : [];
+  const recipientUserId = task?.recipient ?? notice.recipientUserId ?? null;
   const [team] = row.businessFunctionId ? await tx.select({ id: teams.id, lead: teams.leadAgentId, name: teams.name }).from(teams)
     .innerJoin(businessFunctions, eq(businessFunctions.teamId, teams.id))
     .where(and(eq(businessFunctions.id, row.businessFunctionId), eq(teams.companyId, companyId))) : [];
-  let owner = await resolveRequestOwner(tx, companyId, notice.taskId ?? null, notice.agentId ?? null);
-  owner ??= await activeRequestOwner(tx, companyId, team?.lead ?? null);
-  if (!team && !notice.taskId && !owner) {
+  const teamId = task?.teamId ?? team?.id ?? null;
+  const requestedBy = task?.privateAgentId ?? notice.agentId ?? null;
+  const preferred = await activeRequestOwner(tx, companyId, requestedBy);
+  if (teamId && preferred && preferred.teamId !== teamId) {
+    // The native request still knows the actual asker. Keep it reachable when a thread cannot safely own that task.
+    throw new ConflictError("The requester and source task have different teams");
+  }
+  let owner = preferred ?? await resolveRequestOwner(tx, companyId, taskId, requestedBy, { teamId, recipientUserId });
+  if (!recipientUserId && (!teamId || teamId === team?.id)) owner ??= await activeRequestOwner(tx, companyId, team?.lead ?? null);
+  if (!team && !taskId && !owner) {
     const [chief] = await tx.select({ id: agents.id }).from(agents)
       .where(and(eq(agents.companyId, companyId), eq(agents.role, "ceo"), eq(agents.status, "active")))
       .orderBy(agents.createdAt, agents.id).limit(1);
     owner = await activeRequestOwner(tx, companyId, chief?.id ?? null);
   }
   const { source, actions, subject, body } = notice;
+  const interaction = row.source.kind === "decision" && row.source.decision.kind === "question" ? row.source.decision.interaction : null;
+  const ids = interaction ? fileIdsOfRequest(interaction.payload) : [];
+  if (ids.length && interaction?.requestedByAgentId && taskId) {
+    await assertRequestFilesWithin(tx, companyId, taskId, interaction.requestedByAgentId, interaction.payload);
+  }
+  const files = ids.length && interaction?.requestedByAgentId ? await tx.select({ id: artifacts.assetId }).from(artifacts)
+    .where(and(eq(artifacts.companyId, companyId), inArray(artifacts.id, ids))) : [];
   return createRequestThreadWithin(tx, {
-    companyId, ownerAgentId: owner?.id ?? null, teamId: team?.id ?? owner?.teamId ?? null,
-    recipientUserId: notice.recipientUserId ?? null, sourceTaskId: notice.taskId ?? null,
+    companyId, ownerAgentId: owner?.id ?? null, teamId: teamId ?? owner?.teamId ?? null,
+    recipientUserId, sourceTaskId: taskId,
     readCapability: actions[0]?.capability ?? "company:read", subject: subject.slice(0, 200), source,
-    message: { sender: { kind: "system", id: null, role: "System", team: team?.name ?? owner?.team ?? null }, body, deliveryKey },
+    message: { sender: { kind: "system", id: null, role: "System", team: team?.name ?? owner?.team ?? null }, body, deliveryKey, attachments: files.flatMap(({ id }) => id ?? []) },
     attempt: { actions: row.view === "updates" ? actions.map((action) => ({ ...action, optional: true })) : actions },
   });
 }

@@ -114,6 +114,7 @@ export const RequestThreadMessage = z.object({
   body: z.string(),
   createdAt: z.iso.datetime(),
   attachments: z.array(RequestThreadAttachment),
+  examples: z.array(z.object({ artifactId: z.uuid(), attachmentId: z.uuid(), label: z.string() })).optional(),
   review: RequestReviewEvidence.extend({ markdown: z.string().nullable() }).nullable().optional(),
   attempt: z.object({ id: z.uuid(), status: RequestAttemptStatus, outcome: z.string().nullable() }).nullable(),
 });
@@ -124,6 +125,8 @@ export const RequestThreadSummary = z.object({
   id: z.uuid(),
   subject: z.string(),
   ownerAgentId: z.uuid().nullable(),
+  ownerRole: z.string().nullable().optional(),
+  hasOpenAttempt: z.boolean().optional(),
   sender: RequestMessageSender,
   teamSlug: z.string().nullable(),
   sourceTaskId: z.uuid().nullable(),
@@ -136,6 +139,7 @@ export type RequestThreadSummary = z.infer<typeof RequestThreadSummary>;
 
 export const PrivateConversationSummary = MailThread.extend({ kind: z.literal("private") });
 export const ConversationList = z.object({
+  aliases: z.record(z.string(), z.uuid()).optional(),
   items: z.array(z.discriminatedUnion("kind", [PrivateConversationSummary, RequestThreadSummary])),
 });
 export type ConversationList = z.infer<typeof ConversationList>;

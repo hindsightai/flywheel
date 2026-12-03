@@ -49,6 +49,7 @@ import type { ConnectorDirectService } from "./connector-direct";
 import { loginAnswers, loginHolds, originOf } from "./saved-login-answers";
 import type { SetupService } from "./setup";
 import type { TaskService } from "./tasks";
+import type { GovernanceBlockers } from "./governance-blockers";
 import type { WakeService } from "./wakes";
 import type { WaysToConnectService } from "./ways-to-connect";
 
@@ -116,6 +117,7 @@ export async function accountAnswersOfTask(db: Executor, companyId: string, task
 
 export interface AccessRequestDeps {
   db: Database;
+  governance: Pick<GovernanceBlockers, "recompute">;
   /** `addCommentInTx`, so the decision and the sentence about it land together or not at all. */
   tasks: Pick<TaskService, "addCommentInTx">;
   /** Opens the company's browser when it has none, by the same call the catalogue card makes. */
@@ -335,17 +337,18 @@ export function createAccessRequestService(deps: AccessRequestDeps) {
 
   const accessSource = (id: string) => ({ kind: "access_request" as const, id });
 
-  async function visibleTo(executor: Executor, row: repo.AccessRequestRow, userId: string) {
+  async function visibleTo(executor: Executor, row: repo.AccessRequestRow, userId: string, allowStopped = false) {
     const thread = await findRequestThreadBySource(executor, row.companyId, accessSource(row.id));
     if (thread?.recipientUserId && thread.recipientUserId !== userId) return false;
-    if (!thread?.sourceTaskId) return true;
-    const [visible] = await executor.select({ id: tasks.id }).from(tasks)
-      .where(and(eq(tasks.companyId, row.companyId), eq(tasks.id, thread.sourceTaskId), mailVisibleTo(userId)));
-    return !!visible;
+    const sourceTaskId = thread?.sourceTaskId ?? row.taskId ?? (row.sourceRunId ? (await findRun(executor, row.companyId, row.sourceRunId))?.taskId : null);
+    if (!sourceTaskId) return true;
+    const [visible] = await executor.select({ status: tasks.status }).from(tasks)
+      .where(and(eq(tasks.companyId, row.companyId), eq(tasks.id, sourceTaskId), mailVisibleTo(userId)));
+    return !!visible && (allowStopped || row.status !== "pending" || visible.status !== "cancelled");
   }
 
-  async function actionContext(tx: Executor, row: repo.AccessRequestRow, expectedAttemptId?: string, userId?: string) {
-    if (row.target && userId && !await visibleTo(tx, row, userId)) throw new NotFoundError("Access request not found");
+  async function actionContext(tx: Executor, row: repo.AccessRequestRow, expectedAttemptId?: string, userId?: string, allowStopped = false) {
+    if (userId && !await visibleTo(tx, row, userId, allowStopped)) throw new NotFoundError("Access request not found");
     if (row.status !== "pending") throw new ConflictError(`This ask was already ${row.status}`);
     await assertRequestAttemptOpenForSource(tx, row.companyId, accessSource(row.id));
     const context = await requestContextForSource(tx, row.companyId, accessSource(row.id));
@@ -565,7 +568,9 @@ export function createAccessRequestService(deps: AccessRequestDeps) {
           );
         }
         const request = await insertWithin(tx, companyId, input, by, { runId }, asked);
-        if (author && taskId) await withdrawBlockQuestion(tx, companyId, taskId, author.agentId);
+        if (author && taskId && await withdrawBlockQuestion(tx, companyId, taskId, author.agentId)) {
+          await deps.governance.recompute(tx, companyId, taskId);
+        }
         const authored = author && input.draft ? await publishAuthoredRequest(tx, author, input.draft, {
           source: { kind: "access_request", id: request.id }, actions: accessRequestActions(request), input: requestInput,
         }) : null;
@@ -605,7 +610,7 @@ export function createAccessRequestService(deps: AccessRequestDeps) {
     async pending(companyId: string, userId?: string): Promise<AccessRequest[]> {
       const [rows, logins] = await Promise.all([repo.listPendingAccessRequests(db, companyId), savedLogins(db, companyId)]);
       const requests = await Promise.all(rows.filter((row) => !row.handoff?.ready).map(async (row) =>
-        row.target && userId && !await visibleTo(db, row, userId) ? null : withWays(row, logins)));
+        userId && !await visibleTo(db, row, userId) ? null : withWays(row, logins)));
       return requests.filter((row) => row !== null);
     },
 
@@ -618,7 +623,7 @@ export function createAccessRequestService(deps: AccessRequestDeps) {
         savedLogins(db, companyId),
       ]);
       const requests = await Promise.all(items.map(async (row) =>
-        row.target && userId && !await visibleTo(db, row, userId) ? null : withWays(row, logins)));
+        userId && !await visibleTo(db, row, userId) ? null : withWays(row, logins)));
       return {
         items: requests.filter((row) => row !== null),
         browserConnectionId: browser,
@@ -883,7 +888,7 @@ export function createAccessRequestService(deps: AccessRequestDeps) {
         throw new ConflictError(`This ask was already ${row.status}`, {
           status: row.status,
         });
-      await actionContext(tx, row, input.expectedAttemptId, by.kind === "user" ? by.id : undefined);
+      await actionContext(tx, row, input.expectedAttemptId, by.kind === "user" ? by.id : undefined, input.status === "declined");
       if (row.target && input.status === "connected") throw new ConflictError("The requesting agent must verify the target");
       const connection =
         input.status === "connected" && input.connectionId
