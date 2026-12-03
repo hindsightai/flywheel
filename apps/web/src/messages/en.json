@@ -4770,6 +4770,12 @@
     "runsPrograms": "{roles} {count, plural, one {runs} other {run}} programs on this machine to make the work.",
     "setUpThisProcess": "Build this team",
     "settingUp": "Building the team",
+    "built": {
+      "title": "{team} is built.",
+      "titlePlain": "The team is built.",
+      "firstStep": "First, the {lead} works on this: {goal}",
+      "plan": "First, the {lead} writes the team's plan."
+    },
     "runsOn": {
       "detail": "Pick the coding agent the team runs on. Then pick one model for the whole team, or keep the model each role asks for.",
       "harness": "Harness",

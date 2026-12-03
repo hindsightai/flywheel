@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { ChevronRight, LayoutGrid } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
+import { toast } from "sonner";
 import { defaultTeamName, findKind, teamRolesOf, type Solution, type SolutionConnection, type SolutionDelivery, type SolutionTeamChoice } from "@hindsight-os/shared";
 import { Button, cn } from "@hindsight-os/ui";
 import { Link, useRouter } from "@/i18n/navigation";
@@ -21,6 +22,9 @@ import { defaultTeamChoice, TeamChoice } from "@/components/catalog/team-choice"
 import { NO_CHOICE, StartForm, startInputOf, startReady, type StartChoice } from "@/components/catalog/start-form";
 import { ConnectorLogo } from "@/components/connectors/connector-logo";
 import { WaysList } from "@/components/connectors/ways-list";
+
+/** How long the toast that confirms a build stays. Sonner's default of 4 seconds is too short to read two lines. */
+const BUILT_TOAST_MS = 20_000;
 
 /** The one size of a section heading on this page. */
 const H2 = "text-xl font-semibold tracking-tight text-foreground";
@@ -101,7 +105,22 @@ export function SolutionDetail({ organizationSlug, solutionKey }: { organization
   // The button waits until the organization in the path is known, so the pick always names it.
   const start = () => {
     if (!organization) return;
-    pick.mutate({ organizationId: organization.id, key: entry.key, input: { name: "", harness: runsOn, team: team.kind === "new" ? { kind: "new", name: team.name.trim() } : team, ...startInputOf(entry, startChoice) } }, { onSuccess: (made) => router.push(teamHref(made.organizationSlug, made.teamSlug)) });
+    // Issue #16: after a build, nothing on screen said it worked or what happens next. The toast says both, on the
+    // team page the build lands on, after every build. It stays long enough to read.
+    const teamName = team.kind === "new" ? team.name.trim() : (teamOptions.find((row) => row.id === team.teamId)?.name ?? "");
+    const firstStep = entry.gettingStarted[0];
+    pick.mutate(
+      { organizationId: organization.id, key: entry.key, input: { name: "", harness: runsOn, team: team.kind === "new" ? { kind: "new", name: team.name.trim() } : team, ...startInputOf(entry, startChoice) } },
+      {
+        onSuccess: (made) => {
+          toast.success(teamName ? t("built.title", { team: teamName }) : t("built.titlePlain"), {
+            description: firstStep ? t("built.firstStep", { lead: lead!.title, goal: firstStep.goal }) : t("built.plan", { lead: lead!.title }),
+            duration: BUILT_TOAST_MS,
+          });
+          router.push(teamHref(made.organizationSlug, made.teamSlug));
+        },
+      },
+    );
   };
 
   return (

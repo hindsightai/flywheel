@@ -2,6 +2,7 @@ import { screen, waitFor, within } from "@testing-library/react";
 import { ANY_WORK_CATEGORY } from "@hindsight-os/shared";
 import userEvent from "@testing-library/user-event";
 import { api, company, ids } from "@test/fixtures";
+import { toast } from "sonner";
 import { useRouter } from "@/i18n/navigation";
 import { mockFetch } from "@test/mock-fetch";
 import { renderWithProviders } from "@test/render";
@@ -202,6 +203,47 @@ describe("SolutionDetail", () => {
     await userEvent.click(await screen.findByRole("button", { name: "Build this team" }));
     await waitFor(() => expect(useRouter().push).toHaveBeenCalledWith("/c/acme/teams/video-production"));
     expect(calls.some((call) => call.method === "POST" && call.url.endsWith(`/companies/${ids.company}/solutions/publish-a-daily-video/instantiate`))).toBe(true);
+  });
+
+  /** Issue #16: after a build, nothing on screen said it worked or what the team does first. */
+  describe("the confirmation after a build", () => {
+    beforeEach(() => jest.mocked(toast.success).mockClear());
+
+    it("says the team is built and that the lead writes the plan first, on an entry with no getting-started path", async () => {
+      render("publish-a-daily-video", {}, startRoutes);
+      await userEvent.click(await screen.findByRole("button", { name: "Build this team" }));
+      await waitFor(() => expect(useRouter().push).toHaveBeenCalled());
+      expect(toast.success).toHaveBeenCalledWith("Marketing team is built.", expect.objectContaining({ description: "First, the Producer writes the team's plan." }));
+    });
+
+    it("names the first step's goal on an entry with a getting-started path", async () => {
+      const goal = "Find out with the boss who the channel is for.";
+      const solution = videoSolution({
+        gettingStarted: [
+          { key: "discovery", kind: "discovery", goal, enough: "The boss confirmed it.", after: [] },
+          { key: "plan", kind: "plan", goal: "Write the plan", enough: "The boss accepted the plan.", after: ["discovery"] },
+        ],
+      });
+      render("publish-a-daily-video", { solutions: [solution] }, startRoutes);
+      await userEvent.click(await screen.findByRole("button", { name: "Build this team" }));
+      await waitFor(() => expect(useRouter().push).toHaveBeenCalled());
+      expect(toast.success).toHaveBeenCalledWith("Marketing team is built.", expect.objectContaining({ description: `First, the Producer works on this: ${goal}` }));
+    });
+
+    it("confirms every build, also into a team the organization already has", async () => {
+      render("publish-a-daily-video", { teams: [team, { ...team, id: marketingTeamId, name: "Marketing team", slug: "marketing-team" }], functions: [runningFunction()] }, [instantiateRoute()]);
+      await userEvent.click(await screen.findByRole("radio", { name: "Add to Video Production" }));
+      await userEvent.click(screen.getByRole("button", { name: "Build this team" }));
+      await waitFor(() => expect(useRouter().push).toHaveBeenCalled());
+      expect(toast.success).toHaveBeenCalledWith("Video Production is built.", expect.anything());
+    });
+
+    it("says nothing when the build fails", async () => {
+      render("publish-a-daily-video", {}, [{ method: "POST" as const, path: api(`/companies/${ids.company}/solutions/publish-a-daily-video/instantiate`), status: 500, body: { error: "boom" } }]);
+      await userEvent.click(await screen.findByRole("button", { name: "Build this team" }));
+      await waitFor(() => expect(screen.getByRole("button", { name: "Build this team" })).toBeEnabled());
+      expect(toast.success).not.toHaveBeenCalled();
+    });
   });
 
   it("asks nothing the entry's name already says, and builds with every question skipped", async () => {
