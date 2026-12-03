@@ -7,7 +7,6 @@ import { Badge, cn, RelativeTime } from "@hindsight-os/ui";
 import { Link } from "@/i18n/navigation";
 import { useAgentLabel } from "@/components/actor-chip";
 import { useCompany } from "@/components/company-context";
-import { reviewHref } from "@/components/nav-items";
 import { TypeChip } from "@/components/work-products/part-of-chip";
 import { heldTitle } from "@/lib/held-request";
 import { AgentAvatar } from "@/components/agent-character/agent-avatar";
@@ -20,9 +19,7 @@ import { TrustOffer } from "@/components/teams/stop-asking";
  * task with the document expanded. Any other request opens its task, and the task page opens on the form.
  */
 export const waitingHref = (slug: string, request: Pick<WaitingQuestion, "id" | "taskIdentifier" | "reads" | "documentId">): string => {
-  if (request.reads === "deliverable") return reviewHref(slug, request.taskIdentifier, request.id);
-  const task = `/c/${slug}/tasks/${request.taskIdentifier}`;
-  return request.documentId ? `${task}?document=${request.documentId}` : task;
+  return `/c/${slug}/inbox?view=required&item=question:${request.id}`;
 };
 
 /** The words of the button that opens a request. They say what the person does there. */
@@ -162,14 +159,9 @@ export function WaitingCard({
   );
 }
 
-/**
- * Where a waiting rule is decided: its row on the team's rules screen, or on the organization's for a rule for every
- * team. An offer opens at its own row.
- */
+/** Link directly to the proposed rule in Inbox. */
 export function waitingRuleHref(slug: string, rule: Pick<WaitingRule, "id" | "teamSlug" | "businessFunctionId" | "offers">): string {
-  const anchor = rule.offers.length > 0 ? `#rule-${rule.id}` : "";
-  if (rule.teamSlug) return `/c/${slug}/teams/${rule.teamSlug}/settings/rules${anchor}`;
-  return rule.offers.length > 0 && rule.businessFunctionId === null ? `/c/${slug}/settings${anchor}` : `/c/${slug}/teams`;
+  return `/c/${slug}/inbox?view=required&item=rule:${rule.id}`;
 }
 
 /**
@@ -198,7 +190,7 @@ function WaitingOfferCard({ slug, rule, functionName }: { slug: string; rule: Wa
 }
 
 /** Where a sign-in is answered: its row on the Connectors page, with the ways to connect and the decline. */
-export const waitingSignInHref = (slug: string, signIn: Pick<WaitingSignIn, "id">): string => `/c/${slug}/connectors#access-request-${signIn.id}`;
+export const waitingSignInHref = (slug: string, signIn: Pick<WaitingSignIn, "id">): string => `/c/${slug}/inbox?view=browser&item=access_request:${signIn.id}`;
 
 /**
  * One sign-in that waits for you. An agent asked for an account and waits for it. The whole row opens its row on

@@ -4,6 +4,7 @@ import { useMemo } from "react";
 import type { Artifact, BusinessFunction, DeliverableType, Solution, SolutionConnection, Task, TaskListItem, Team, WaitingGroup, WaitingQueue, WorkProductListItem } from "@hindsight-os/shared";
 import { isSkippedResolution, kindToolName } from "@hindsight-os/shared";
 import type { AskVerb } from "@/components/teams/board-lanes";
+import {useMailbox} from "@/lib/api/mailbox";
 import { useImprovements } from "@/lib/api/improvements";
 import { useSolution, useSolutionsByKey } from "@/lib/api/solutions";
 import { useBusinessFunctions, useFunctionTasks, useTeams, useWaiting } from "@/lib/api/teams";
@@ -186,6 +187,7 @@ export function splitByTeam(input: {
  * because both call sites build the same keys.
  */
 export function useTeamWork(companyId: string) {
+  const counts=useMailbox(companyId).data?.teamNeedsActionCounts;
   const teams = useTeams(companyId);
   const functions = useBusinessFunctions(companyId);
   // Every status: the board counts the open ones and the gallery counts the finished ones.
@@ -199,8 +201,8 @@ export function useTeamWork(companyId: string) {
     [tasks.data, improvements.data],
   );
   const work = useMemo(
-    () => splitByTeam({ teams: teams.data?.items ?? [], functions: functions.data?.items ?? [], tasks: marked, queue: queue.data }),
-    [teams.data, functions.data, marked, queue.data],
+    () => splitByTeam({ teams: teams.data?.items ?? [], functions: functions.data?.items ?? [], tasks: marked, queue: queue.data }).map(entry=>counts?{...entry,waitingCount:counts[entry.team.slug]??0}:entry),
+    [teams.data, functions.data, marked, queue.data,counts],
   );
   const types = useMemo(() => indexTypes(functions.data?.items ?? []), [functions.data]);
   return {

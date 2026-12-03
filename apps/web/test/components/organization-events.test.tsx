@@ -132,7 +132,7 @@ describe("the toasts", () => {
     expect(action?.label).toBe("Answer");
     action?.onClick();
     const { useRouter } = jest.requireMock("@/i18n/navigation") as { useRouter: () => { push: jest.Mock } };
-    expect(useRouter().push).toHaveBeenCalledWith("/c/acme/tasks/ACME-1");
+    expect(useRouter().push).toHaveBeenCalledWith(`/c/acme/inbox?view=required&item=question:${ids.event1}`);
   });
 
   it("opens the approval of a deliverable on the review page with the request in view", () => {
@@ -141,7 +141,7 @@ describe("the toasts", () => {
     expect(toast.info).toHaveBeenCalledWith("Approval waits for you: Approve the page", expect.anything());
     lastAction(toast.info as jest.Mock)?.onClick();
     const { useRouter } = jest.requireMock("@/i18n/navigation") as { useRouter: () => { push: jest.Mock } };
-    expect(useRouter().push).toHaveBeenCalledWith(`/c/acme/review/ACME-1?request=${ids.event1}`);
+    expect(useRouter().push).toHaveBeenCalledWith(`/c/acme/inbox?view=required&item=question:${ids.event1}`);
   });
 
   it("says nothing more about a finish that only left the request it already named", () => {
@@ -204,7 +204,7 @@ describe("the toasts", () => {
     expect(toast.info).toHaveBeenCalledTimes(3);
     const folds = (toast as unknown as jest.Mock).mock.calls;
     expect(folds.at(-1)?.[0]).toBe("2 more updates");
-    expect(folds.at(-1)?.[1]).toMatchObject({ id: expect.any(String), action: { label: "Open Waiting on you" } });
+    expect(folds.at(-1)?.[1]).toMatchObject({ id: expect.any(String), action: { label: "Open Inbox" } });
     // One toast, updated in place: every fold uses the same id.
     expect(new Set(folds.map((call) => (call[1] as { id: string }).id)).size).toBe(1);
   });

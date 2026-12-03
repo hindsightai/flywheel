@@ -180,6 +180,9 @@ export const ROUTE_CAPABILITIES: readonly (readonly [method: string, path: strin
   ["POST", "artifacts", "tasks:write"],
   ["DELETE", "artifacts/{id}", "tasks:write"],
   // P6b W7. Opening a conversation makes a task, so it needs what making a task needs.
+  ["POST", "mailbox/threads", "tasks:write"],
+  ["POST", "mailbox/threads/{id}", "tasks:write"],
+  ["POST", "mailbox/feedback/{id}", "decisions:answer"],
   ["POST", "chats/{agentRef}", "tasks:write"],
   ["POST", "board-chat", "tasks:write"],
   // P6b W8. A status card is a view of the work and a summary is written about it; both go with the work.

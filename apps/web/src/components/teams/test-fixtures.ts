@@ -540,6 +540,7 @@ export function teamRoutes(
     { path: api(`/companies/${ids.company}/teams`), body: { items: options.teams ?? [team()] } },
     { path: api(`/companies/${ids.company}/business-functions`), body: { items: functions } },
     { path: functionTasksPath, body: { items, nextCursor: null } },
+    {path:api(`/companies/${ids.company}/mailbox`),body:{rows:[],needsActionCount:(options.groups??[waitingGroup()]).reduce((n,g)=>n+g.questions.length+g.rules.length+g.signIns.length,0)}},
     { path: api(`/companies/${ids.company}/waiting`), body: { groups: options.groups ?? [waitingGroup()], changeRequestedTaskIds: options.changing ?? [] } },
     { path: api(`/companies/${ids.company}/artifacts`), body: { items: artifacts, groups: [], total: artifacts.length } },
     { path: api(`/companies/${ids.company}/pipelines`), body: { items: options.pipelines ?? [pipeline()] } },

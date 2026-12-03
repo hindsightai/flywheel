@@ -152,7 +152,7 @@ export function createFunctionRemovalService(deps: FunctionRemovalDeps) {
     const rows = await executor
       .select({ id: tasks.id })
       .from(tasks)
-      .where(and(eq(tasks.companyId, companyId), notInArray(tasks.status, [...CLOSED]), or(...owner)));
+      .where(and(eq(tasks.companyId, companyId), isNull(tasks.conversationAgentId),notInArray(tasks.status, [...CLOSED]), or(...owner)));
     return rows.map((row) => row.id);
   }
 

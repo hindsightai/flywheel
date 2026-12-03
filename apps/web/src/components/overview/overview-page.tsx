@@ -5,6 +5,7 @@ import { useTranslations } from "next-intl";
 import type { OverviewMeasure, OverviewReading, OverviewTeam } from "@hindsight-os/shared";
 import { cn, SectionLabel } from "@hindsight-os/ui";
 import { Link } from "@/i18n/navigation";
+import {useMailbox} from "@/lib/api/mailbox";
 import { useWaiting } from "@/lib/api/teams";
 import { useOverview } from "@/lib/api/overview";
 import { formatDay, formatMeasureValue, formatMoney, formatMonthDay } from "@/lib/format";
@@ -28,6 +29,7 @@ import { ageText, NextAction, waitingRows, waitingSplit } from "@/components/tea
 export function OverviewPage() {
   const company = useCompany();
   const t = useTranslations("overview");
+  const mailbox=useMailbox(company.id);
   const overview = useOverview(company.id);
 
   if (overview.isPending) {
@@ -56,7 +58,7 @@ export function OverviewPage() {
   return (
     <PageContainer>
       <PageHeader title={t("title")} />
-      <WaitingBand count={data.waitingCount} oldestSince={data.oldestWaitingSince} />
+      <WaitingBand count={mailbox.data?.needsActionCount??data.waitingCount} oldestSince={mailbox.data?.rows.find(row=>row.view==="required")?.since??data.oldestWaitingSince} />
       <section aria-labelledby="overview-teams" className="flex flex-col gap-3">
         <SectionLabel
           id="overview-teams"
@@ -122,7 +124,7 @@ function WaitingBand({ count, oldestSince }: { count: number; oldestSince: strin
         ? waitingSplit(tt, toApprove, toDecide - toApprove, oldestSince)
         : t("waitingOldest", { age: ageText(tt, oldestSince) });
   const workProduct = first?.kind === "request" ? (tasks.find((item) => item.id === first.request.taskId)?.workProduct ?? null) : null;
-  const waitingPath = companyHref(company.slug, "waiting");
+  const waitingPath = companyHref(company.slug, "inbox");
 
   return (
     <section aria-labelledby="overview-waiting" className="flex flex-col gap-4 rounded-lg border border-border bg-card p-5">

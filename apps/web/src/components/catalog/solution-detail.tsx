@@ -109,15 +109,18 @@ export function SolutionDetail({ organizationSlug, solutionKey }: { organization
     // team page the build lands on, after every build. It stays long enough to read.
     const teamName = team.kind === "new" ? team.name.trim() : (teamOptions.find((row) => row.id === team.teamId)?.name ?? "");
     const firstStep = entry.gettingStarted[0];
+    const storageKey="catalog-start:"+organization.id+":"+entry.key+":"+JSON.stringify([runsOn,team,startChoice]);
+    const deliveryKey=sessionStorage.getItem(storageKey)??crypto.randomUUID();sessionStorage.setItem(storageKey,deliveryKey);
     pick.mutate(
-      { organizationId: organization.id, key: entry.key, input: { name: "", harness: runsOn, team: team.kind === "new" ? { kind: "new", name: team.name.trim() } : team, ...startInputOf(entry, startChoice) } },
+      { organizationId: organization.id, key: entry.key, input: { deliveryKey,name: "", harness: runsOn, team: team.kind === "new" ? { kind: "new", name: team.name.trim() } : team, ...startInputOf(entry, startChoice) } },
       {
         onSuccess: (made) => {
+          sessionStorage.removeItem(storageKey);
           toast.success(teamName ? t("built.title", { team: teamName }) : t("built.titlePlain"), {
             description: firstStep ? t("built.firstStep", { lead: lead!.title, goal: firstStep.goal }) : t("built.plan", { lead: lead!.title }),
             duration: BUILT_TOAST_MS,
           });
-          router.push(teamHref(made.organizationSlug, made.teamSlug));
+          router.push(made.introductionTaskId ? `/c/${made.organizationSlug}/inbox?view=messages&item=${made.introductionTaskId}` : teamHref(made.organizationSlug, made.teamSlug));
         },
       },
     );

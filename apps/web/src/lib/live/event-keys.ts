@@ -12,7 +12,7 @@ const oneTask = (c: string, task: Pick<EventTask, "id" | "identifier">): QueryKe
 const ofFunction = (c: string, functionId: string | null): QueryKey[] => (functionId ? [queryKeys.businessFunction(c, functionId)] : []);
 
 /** What a person owes: Waiting on you, its counts in the rail, the inbox and the improvements. */
-const owed = (c: string): QueryKey[] => [queryKeys.waiting(c), queryKeys.attention(c), queryKeys.inbox(c), queryKeys.sidebarBadges(c), queryKeys.improvements(c)];
+const owed = (c: string): QueryKey[] => [["company",c,"mailbox"],["company",c,"mail-feedback"],["company",c,"mail-history"],queryKeys.waiting(c), queryKeys.attention(c), queryKeys.inbox(c), queryKeys.sidebarBadges(c), queryKeys.improvements(c)];
 
 /**
  * The queries an event changes. The provider invalidates exactly these, so an open page refreshes them and a
@@ -38,7 +38,7 @@ export function queryKeysForEvent(event: OrganizationEvent): QueryKey[] {
     case "task.status_changed":
       return [...oneTask(c, event.task), ...taskLists(c), ...ofFunction(c, event.task.businessFunctionId), ...owed(c), queryKeys.workProductsRoot(c), queryKeys.activity(c), queryKeys.overview(c)];
     case "task.comment_posted":
-      return [...oneTask(c, event.task), queryKeys.activity(c), queryKeys.overview(c), queryKeys.inbox(c), queryKeys.sidebarBadges(c), queryKeys.chats(c)];
+      return [["company",c,"mail-threads"],["company",c,"mail-messages",event.task.id],...oneTask(c, event.task), queryKeys.activity(c), queryKeys.overview(c), queryKeys.inbox(c), queryKeys.sidebarBadges(c), queryKeys.chats(c)];
     case "task.updated":
       return [...oneTask(c, event.task), ...taskLists(c), queryKeys.activity(c)];
     case "request.waiting":

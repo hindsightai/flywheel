@@ -140,8 +140,8 @@ test.describe.serial("tool permissions: a person allows a held tool once, and it
     await test.step("the agent calls a tool set to Ask me first, and the card names the tool and its setting", async () => {
       expect((await runCode(request, await asWriter(request), 'print("rows", 1)')).status).toBe("awaiting_approval");
       await page.goto(`/c/${company.slug}/waiting`);
-      await page.getByTestId("waiting-card").getByRole("link", { name: "Writer wants to run code in Sandbox" }).click();
-      const card = page.getByRole("article").filter({ has: page.getByRole("button", { name: "Decline" }) });
+      await page.getByRole("complementary",{name:"Needs action"}).getByRole("button", { name: /run code in Sandbox/i }).click();
+      const card = page.getByRole("article").filter({ has: page.getByRole("button", { name: "Decline" }) }).last();
       const why = card.getByTestId("held-why");
       await expect(why).toContainText('Ask me first is set for "run code" in Sandbox.');
       await expect(why.getByRole("link", { name: "Change it in Tools" })).toHaveAttribute("href", toolsPage);
@@ -163,7 +163,7 @@ test.describe.serial("tool permissions: a person allows a held tool once, and it
       expect((await runCode(request, await asWriter(request), 'print("rows", 2)')).status).toBe("ok");
       expect(await waiting(request, companyId)).toEqual([]);
       await page.goto(`/c/${company.slug}/waiting`);
-      await expect(page.getByRole("heading", { name: "Nothing waits on you" })).toBeVisible();
+      await expect(page.getByText("Your teams have everything they need.",{exact:true})).toBeVisible();
     });
 
     await test.step("the person sets the tool to Off, and the agent's next call is refused", async () => {

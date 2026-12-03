@@ -1,17 +1,4 @@
-import type { Metadata } from "next";
-import { setRequestLocale } from "next-intl/server";
-import { WaitingPage } from "@/components/teams/waiting-page";
-import { pageTitle } from "@/lib/page-title";
-
-type Params = Promise<{ locale: string; slug: string; teamSlug: string }>;
-
-export async function generateMetadata({ params }: { params: Params }): Promise<Metadata> {
-  const { locale } = await params;
-  return pageTitle(locale, "waiting", "title");
-}
-
-export default async function Page({ params }: { params: Params }) {
-  const { locale, teamSlug } = await params;
-  setRequestLocale(locale);
-  return <WaitingPage teamSlug={teamSlug} />;
+import { redirect } from "@/i18n/navigation";
+export default async function Page({params}:{params:Promise<{locale:string;slug:string;teamSlug:string}>}){
+ const {locale,slug,teamSlug}=await params;redirect({locale,href:`/c/${slug}/inbox?team=${encodeURIComponent(teamSlug)}`});
 }

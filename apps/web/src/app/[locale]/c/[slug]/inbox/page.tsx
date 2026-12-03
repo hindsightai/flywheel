@@ -1,9 +1,6 @@
 import { setRequestLocale } from "next-intl/server";
-import { redirect } from "@/i18n/navigation";
-
-/** Waiting on you is the one list. The old /inbox address opens it. */
-export default async function Page({ params }: { params: Promise<{ locale: string; slug: string }> }) {
-  const { locale, slug } = await params;
-  setRequestLocale(locale);
-  redirect({ href: `/c/${slug}/waiting`, locale });
+import { MailboxPage } from "@/components/inbox/mailbox-page";
+export default async function Page({params}:{params:Promise<{locale:string}>}){
+  setRequestLocale((await params).locale);
+  return <MailboxPage/>;
 }

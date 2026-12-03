@@ -13,7 +13,7 @@ import { queryKeysForEvent } from "@/lib/live/event-keys";
 import { emitOrganizationEvent, onOrganizationEvent, setStreamOpen } from "@/lib/live/stream-state";
 import { planToast, RECONNECT_QUIET_MS, ToastGate, type ToastPlan } from "@/lib/live/toast-rules";
 import { companyHref } from "@/components/nav-items";
-import { requestLine, waitingActionKey, waitingHref, withoutTaskKey } from "@/components/teams/waiting-card";
+import { requestLine, waitingActionKey, withoutTaskKey } from "@/components/teams/waiting-card";
 
 /** The first wait before a reconnect, and the longest. Each failure doubles the wait. */
 export const RECONNECT_FIRST_MS = 1_000;
@@ -109,7 +109,7 @@ export function OrganizationEvents({ companyId, slug }: { companyId: string; slu
         case "waiting": {
           const { request, task, agent } = plan.event;
           const title = request.held ? heldTitle(th, request.held, agent?.name ?? null) : withoutTaskKey(requestLine(request.title), task.identifier, task.title);
-          const href = waitingHref(slug, { id: request.id, taskIdentifier: task.identifier, reads: request.reads, documentId: request.documentId });
+          const href = companyHref(slug, `inbox?view=required&item=question:${request.id}`);
           toast.info(t("waits", { kind: request.category, title }), open(href, tw(`action.${waitingActionKey(request)}`)));
           return;
         }
@@ -143,7 +143,7 @@ export function OrganizationEvents({ companyId, slug }: { companyId: string; slu
         return;
       }
       const { t, slug } = words.current;
-      const href = companyHref(slug, admitted.request ? "waiting" : "activity");
+      const href = companyHref(slug, admitted.request ? "inbox" : "activity");
       toast(t("more", { count: admitted.count }), { id: FOLD_TOAST_ID, action: { label: admitted.request ? t("openWaiting") : t("openActivity"), onClick: () => go(href) } });
     };
 

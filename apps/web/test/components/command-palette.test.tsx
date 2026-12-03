@@ -22,12 +22,12 @@ describe("CommandPalette", () => {
   });
 
   /** Waiting on you is the one list. The palette does not offer a second one. */
-  it("lists neither the inbox, the approvals page nor the decisions page", async () => {
+  it("lists Inbox as the destination for decisions", async () => {
     mockFetch([{ path: api("/companies"), body: { items: [company()] } }]);
     renderWithProviders(<CommandPalette slug="acme" />);
     fireEvent.keyDown(window, { key: "k", metaKey: true });
     expect(await screen.findByText("Org chart")).toBeInTheDocument();
-    expect(screen.queryByText("Inbox")).not.toBeInTheDocument();
+    expect(screen.queryByText("Inbox")).toBeInTheDocument();
     expect(screen.queryByText("Approvals")).not.toBeInTheDocument();
     expect(screen.queryByText("Decisions")).not.toBeInTheDocument();
     await userEvent.setup().keyboard("{Escape}");

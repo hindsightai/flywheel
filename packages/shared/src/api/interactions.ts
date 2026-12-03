@@ -1,3 +1,4 @@
+import {MilestoneKey} from "./business-functions";
 import { z } from "zod";
 import { ActKind, RuleTool } from "../domain/guardrails";
 import { TaskPriority } from "../domain/priority";
@@ -63,11 +64,13 @@ export const Question = z
  * `northStar` with the statement and the measure.
  * `blocksTask`: false on a question that does not stop its task. See `interactionHoldsTask`.
  */
+export const FeedbackContext = z.object({currentCourse:z.string().trim().min(1).max(1000), closesAt:z.iso.datetime().optional(),untilMilestone:MilestoneKey.optional(),revision:z.object({documentId:z.uuid(),revisionId:z.uuid()}).optional()});
 export const QuestionsPayload = z.object({
   questions: z.array(Question).min(1).max(10),
   fromBlock: z.boolean().optional(),
   northStar: z.boolean().optional(),
   blocksTask: z.boolean().optional(),
+  feedback: FeedbackContext.optional(),
   /** The files the card shows above the questions. */
   attachments: RequestAttachments.optional(),
 });
@@ -104,6 +107,7 @@ export const AskedQuestion = z.object({
 export const AskedQuestionsPayload = z.object({
   questions: z.array(AskedQuestion).min(1).max(2, ASK_AT_MOST_TWO),
   stopsTheTask: z.boolean().default(false),
+  feedback: FeedbackContext.optional(),
   attachments: RequestAttachments.default([]),
   /** Part 3: the key of the getting-started step whose checkpoint this answer is. The task then waits for the answer. */
   checkpoint: Slug.optional(),
@@ -485,7 +489,7 @@ export type InteractionAsk = z.infer<typeof InteractionAsk>;
 export function requestOfAsk(ask: InteractionAsk): InteractionCreate {
   if (ask.kind !== "questions") return ask;
   const { stopsTheTask, questions, attachments } = ask.payload;
-  return { ...ask, payload: { questions: questions.map((question) => ({ ...question, allowOther: true })), blocksTask: stopsTheTask, ...(attachments.length > 0 ? { attachments } : {}) } };
+  return { ...ask, payload: { questions: questions.map((question) => ({ ...question, allowOther: true })), blocksTask: stopsTheTask, ...(!stopsTheTask && ask.payload.feedback ? {feedback:ask.payload.feedback}:{}), ...(attachments.length > 0 ? { attachments } : {}) } };
 }
 
 export const Answer = z.object({ questionId: Key, optionIds: z.array(Key).default([]), otherText: z.string().trim().max(4000).optional() });

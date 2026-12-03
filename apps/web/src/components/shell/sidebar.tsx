@@ -6,12 +6,12 @@ import { useTranslations } from "next-intl";
 import { cn } from "@hindsight-os/ui";
 import { Link, usePathname } from "@/i18n/navigation";
 import { setPaletteOpen } from "@/lib/palette-store";
-import { useWaiting } from "@/lib/api/teams";
+import { useMailbox } from "@/lib/api/mailbox";
 import { useWorkingAgents } from "@/lib/api/runs";
 import { readLastTeam } from "@/lib/last-team";
 import { readRailOrigin, rememberRailOrigin } from "@/lib/rail-origin";
 import { useWorkProduct, useWorkProducts } from "@/lib/api/work-products";
-import { isPublishedWork, useTeamWork, waitingOnPerson } from "@/lib/team-work";
+import { isPublishedWork, useTeamWork } from "@/lib/team-work";
 import { useCompanyMaybe } from "@/components/company-context";
 import { companyHref, functionHref, RAIL_ITEMS, TEAM_ITEMS, teamHref, teamOfPath, type NavItem } from "@/components/nav-items";
 import { RailSeparator, TeamRail } from "@/components/shell/team-rail";
@@ -46,8 +46,8 @@ export function Sidebar({ slug, runningCount = 0, drawer = false }: { slug: stri
   // The agents that work now. The team dot and the agent rows read the same set, so they agree.
   const working = useWorkingAgents(company?.id ?? "", { enabled: company !== null });
   // What the whole organization owes. The rail counts it only while the organization has no team.
-  const queue = useWaiting(company?.id ?? "");
-  const organizationWaiting = waitingOnPerson(queue.data, { kind: "organization" }).count;
+  const queue = useMailbox(company?.id ?? "");
+  const organizationWaiting = queue.data?.needsActionCount ?? 0;
   // The Work row of each team counts its open work products. One request for the organization, split by function.
   const openWork = useWorkProducts(company?.id ?? "", { open: true, limit: 500 }, company !== null);
   // The Published work row counts the work products of PRODUCES types that went out, split the same way.
@@ -82,9 +82,9 @@ export function Sidebar({ slug, runningCount = 0, drawer = false }: { slug: stri
   // Home and Waiting on you are the shown team's. The organization's name in the switcher opens the overview of every
   // team. With no team, they open the organization root and the organization's list.
   const homeHref = shown ? teamHref(slug, shown.team.slug) : companyHref(slug, "");
-  const waitingHref = shown ? teamHref(slug, shown.team.slug, "waiting") : companyHref(slug, "waiting");
+  const waitingHref = companyHref(slug, "inbox");
   // The count is the team's, from the same groups as the list the row opens and the badge beside the team's name.
-  const needsYou = shown ? shown.waitingCount : organizationWaiting;
+  const needsYou = organizationWaiting;
   useEffect(() => {
     if (!detail) rememberRailOrigin(slug, pathname);
   }, [detail, slug, pathname]);

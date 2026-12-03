@@ -8,7 +8,7 @@ import messages from "@/messages/en.json";
 import { OverviewPage } from "../../../src/components/overview/overview-page";
 
 const base = api(`/companies/${ids.company}`);
-const routes = (data = overview(), groups = [waitingGroup()]): MockRoute[] => [{ path: `${base}/overview`, body: data }, { path: api("/me"), body: me() }, ...teamRoutes({ groups })];
+const routes = (data = overview(), groups = [waitingGroup()]): MockRoute[] => [{ path: `${base}/overview`, body: data }, {path:`${base}/mailbox`,body:{rows:[],needsActionCount:data.waitingCount}}, { path: api("/me"), body: me() }, ...teamRoutes({ groups })];
 
 const render = (data = overview(), groups = [waitingGroup()]) => {
   mockFetch(routes(data, groups));
@@ -30,7 +30,7 @@ describe("OverviewPage", () => {
     const next = await within(band).findByTestId("next-action");
     expect(next).toHaveTextContent("Send out the Ford video");
     expect(within(next).getByRole("link", { name: /Approve|Review|Open/ })).toBeInTheDocument();
-    expect(within(band).getByRole("link", { name: "Open Waiting on you" })).toHaveAttribute("href", "/c/acme/waiting");
+    expect(within(band).getByRole("link", { name: "Open Inbox" })).toHaveAttribute("href", "/c/acme/inbox");
   });
 
   it("names a sign-in as Next for you when only a sign-in waits, and does not count it as a thing to answer", async () => {
@@ -39,7 +39,7 @@ describe("OverviewPage", () => {
     const band = await screen.findByRole("region", { name: "Waiting on you" });
     const next = await within(band).findByTestId("next-action");
     expect(next).toHaveTextContent("Sign in to YouTube channel @example");
-    expect(within(next).getByRole("link", { name: "Sign in" })).toHaveAttribute("href", `/c/acme/connectors#access-request-${signIn.id}`);
+    expect(within(next).getByRole("link", { name: "Sign in" })).toHaveAttribute("href", `/c/acme/inbox?view=browser&item=access_request:${signIn.id}`);
     expect(within(band).getByText(/^The oldest has waited \d+ days?\.$/)).toBeInTheDocument();
     expect(within(band).queryByText(/to answer/)).toBeNull();
   });

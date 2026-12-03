@@ -1,3 +1,5 @@
+import type { MemberRole } from "@hindsight-os/shared";
+import type { createMailboxService } from "./mailbox";
 import { and, eq, inArray, isNotNull, isNull, lte, or, sql } from "drizzle-orm";
 import {
   announcementDismissals,
@@ -25,6 +27,7 @@ import { NotFoundError } from "../errors";
 import type { InboxService } from "./inbox";
 
 export interface AttentionServiceDeps {
+  mailbox:ReturnType<typeof createMailboxService>;
   db: Database;
   inbox: Pick<InboxService, "listForCompany">;
   /** Saved logins a person has to renew: "YouTube needs you to sign in again" belongs in the same feed. */
@@ -78,7 +81,7 @@ export function createAttentionService(deps: AttentionServiceDeps) {
      * person reconciles against when they open it — a badge that disagrees with the page under it is worse
      * than no badge.
      */
-    async badges(companyId: string, userId: string): Promise<SidebarBadges> {
+    async badges(companyId: string, userId: string,role:MemberRole): Promise<SidebarBadges> {
       await requireCompany(companyId);
       const inbox = await deps.inbox.listForCompany(companyId, { id: userId });
       // Task 3.18: a request to approve is an `approve` request on a task.
@@ -88,7 +91,7 @@ export function createAttentionService(deps: AttentionServiceDeps) {
         .where(and(eq(taskInteractions.companyId, companyId), eq(taskInteractions.kind, "approve"), eq(taskInteractions.status, "pending")));
       const blocked = inbox.items.filter((item) => item.task.blockedReason && NEEDS_YOU_CODES.includes(item.task.blockedReason.code)).length;
       return {
-        inbox: inbox.unreadCount + inbox.decisions.length,
+        inbox: (await deps.mailbox(companyId,userId,role)).needsActionCount,
         approvals: pendingApprovals.length,
         decisions: inbox.decisions.length,
         blocked,

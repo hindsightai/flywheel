@@ -158,8 +158,8 @@ test.describe.serial("trust grows: a person approves the same act until the rule
     await json(request.put(`${apiUrl}/api/v1/companies/${companyId}/tool-permissions`, { data: { businessFunctionId: functionId, connectionId, toolName: "run_code", permission: "ask" } }));
     expect((await runCode(request, await asWriter(request), 'print("rows", 1)')).status).toBe("awaiting_approval");
     await page.goto(`/c/${company.slug}/waiting`);
-    await page.getByTestId("waiting-card").getByRole("link", { name: "Writer wants to run code in Sandbox" }).click();
-    const card = page.getByRole("article").filter({ has: page.getByRole("button", { name: "Decline" }) });
+    await page.getByRole("complementary",{name:"Needs action"}).getByRole("button", { name: /run code in Sandbox/i }).click();
+    const card = page.getByRole("article").filter({ has: page.getByRole("button", { name: "Decline" }) }).last();
     await expect(card.getByRole("button", { name: "Approve once" })).toBeVisible();
     // No offer of a rule shows on the card of a tool call.
     await expect(card.getByTestId("rule-offer")).toHaveCount(0);
@@ -210,8 +210,8 @@ test.describe.serial("trust grows: a person approves the same act until the rule
     await json(request.put(`${apiUrl}/api/v1/companies/${companyId}/tool-permissions`, { data: { businessFunctionId: functionId, connectionId, toolName: "run_code", permission: "ask" } }));
     expect((await runCode(request, await asWriter(request), 'print("rows", 3)')).status).toBe("awaiting_approval");
     await page.goto(`/c/${company.slug}/waiting`);
-    await page.getByTestId("waiting-card").getByRole("link", { name: "Writer wants to run code in Sandbox" }).click();
-    const again = page.getByRole("article").filter({ has: page.getByRole("button", { name: "Decline" }) });
+    await page.getByRole("complementary",{name:"Needs action"}).getByRole("button", { name: /run code in Sandbox/i }).click();
+    const again = page.getByRole("article").filter({ has: page.getByRole("button", { name: "Decline" }) }).last();
     await expect(again.getByTestId("held-why")).toContainText("You set this.");
     await expect(again.getByRole("button", { name: "Approve and allow this tool" })).toBeVisible();
     await shotBothThemes(page, "card-setting-person", "Approve and allow this tool");
@@ -231,7 +231,7 @@ test.describe.serial("trust grows: a person approves the same act until the rule
     expect(heldHire.agent.status).toBe("pending_approval");
     const asked = await onlyRequest(request, companyId);
     await page.goto(`/c/${company.slug}/tasks/${asked.taskIdentifier}`);
-    const card = page.getByRole("article").filter({ has: page.getByRole("button", { name: "Decline" }) });
+    const card = page.getByRole("article").filter({ has: page.getByRole("button", { name: "Decline" }) }).last();
     const offer = card.getByTestId("rule-offer");
     await expect(offer).toContainText(`Approved ${CLEAN_BEFORE_THE_OFFER} in a row with no change.`);
     await shot(page, "card-offer-hire");

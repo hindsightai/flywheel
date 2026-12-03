@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { ExternalLink, RefreshCw } from "lucide-react";
 import { useTranslations } from "next-intl";
-import { BROWSER_VIEWPORT_PRESETS, type BrowserViewportPreset } from "@hindsight-os/shared";
+import { BROWSER_VIEWPORT_PRESETS, type BrowserSignIn,type BrowserViewportPreset } from "@hindsight-os/shared";
 import { Badge, Button, Input, Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@hindsight-os/ui";
 import { useRouter } from "@/i18n/navigation";
 import { useCompany } from "@/components/company-context";
@@ -28,7 +28,7 @@ const cents = (n: number) => `$${(n / 100).toFixed(2)}`;
 /**
  * `onDone` closes whatever holds the panel. Without it, Done is not shown: the Browser page has nothing to close.
  */
-export function TaskBrowserPanel({ companyId, taskId, browserId, onDone }: { companyId: string; taskId: string; browserId?: string | undefined; onDone?: (() => void) | undefined }) {
+export function TaskBrowserPanel({ companyId, taskId, browserId, onDone,onReopen }: {onReopen?:(session:BrowserSignIn)=>void; companyId: string; taskId: string; browserId?: string | undefined; onDone?: (() => void) | undefined }) {
   const t = useTranslations("browsers");
   const browsers = useTaskBrowsers(companyId, taskId, browserId);
   const viewer = useBrowserViewer(companyId, taskId);
@@ -63,7 +63,7 @@ export function TaskBrowserPanel({ companyId, taskId, browserId, onDone }: { com
     if (!closedHere) return;
     setReopenedFrom(closedHere.id);
     reopen.mutate({ taskId, ...(closedHere.identityId ? { identityId: closedHere.identityId } : {}) }, {
-      onSuccess: (where) => router.push(`${companyHref(company.slug, `tasks/${where.taskIdentifier}`)}?tab=browser&browser=${where.browserId}`),
+      onSuccess: (where) => onReopen?onReopen(where):router.push(`${companyHref(company.slug, `tasks/${where.taskIdentifier}`)}?tab=browser&browser=${where.browserId}`),
     });
   };
   useEffect(() => {
@@ -119,7 +119,7 @@ export function TaskBrowserPanel({ companyId, taskId, browserId, onDone }: { com
     <section className="flex flex-col gap-3" data-testid="task-browser-panel">
       {/* First, above the browser: what blocks the agent, and the one button that finishes the sign-in. */}
       {current.identityId ? (
-        <SignInStatus companyId={companyId} taskId={taskId} connectionId={current.connectionId} identityId={current.identityId} browserId={watchableId} agentId={current.agentId} live={isLiveBrowser(current)} onDone={onDone} />
+        <SignInStatus inInbox={!!onReopen} companyId={companyId} taskId={taskId} connectionId={current.connectionId} identityId={current.identityId} browserId={watchableId} agentId={current.agentId} live={isLiveBrowser(current)} onDone={onDone} />
       ) : null}
       <div className="flex flex-wrap items-center gap-2 text-[13px]">
         <Badge variant={STATUS_TONE[current.status]}>{t(`status.${current.status}`)}</Badge>
@@ -254,7 +254,7 @@ export function TaskBrowserPanel({ companyId, taskId, browserId, onDone }: { com
  * An agent's browser shows the line only while its login needs a sign-in. The agent drives that browser, so the
  * button leaves it open.
  */
-function SignInStatus({ companyId, taskId, connectionId, identityId, browserId, agentId, live, onDone }: { companyId: string; taskId: string; connectionId: string; identityId: string; browserId: string | null; agentId: string | null; live: boolean; onDone?: (() => void) | undefined }) {
+function SignInStatus({ companyId, taskId, connectionId, identityId, browserId, agentId, live, onDone,inInbox }: {inInbox:boolean; companyId: string; taskId: string; connectionId: string; identityId: string; browserId: string | null; agentId: string | null; live: boolean; onDone?: (() => void) | undefined }) {
   const t = useTranslations("browsers.signInStatus");
   const identities = useBrowserIdentities(companyId, connectionId, true, 5000);
   const asks = useAccessRequests(companyId);
@@ -278,7 +278,8 @@ function SignInStatus({ companyId, taskId, connectionId, identityId, browserId, 
   const sites = new Set((login?.origins ?? []).map(hostOf));
   const ask = asks.data?.items.find((row) => row.status === "pending" && row.origins.some((origin) => sites.has(hostOf(origin))));
   const blockedId = agentId ?? (ask?.requestedBy?.kind === "agent" ? ask.requestedBy.id : null);
-  const agentName = blockedId ? (agents.data?.find((row) => row.id === blockedId)?.name ?? null) : null;
+  const requester=agents.data?.find(row=>row.id===blockedId);
+  const agentName=inInbox?requester?.title:requester?.name;
 
   // A sign-in that held. The browser stays open for the agents, so the line says done here and the panel closes.
   if (saidSignedIn) {

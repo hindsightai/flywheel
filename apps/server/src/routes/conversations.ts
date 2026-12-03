@@ -1,5 +1,7 @@
+import type { createMailThreads } from "../services/mail-threads";
+import type { createMailFeedback } from "../services/mail-feedback";
 import { createRoute, OpenAPIHono, z } from "@hono/zod-openapi";
-import { ChatList, Task } from "@hindsight-os/shared";
+import { ChatList, Task, TaskComment, MailThreadList, FeedbackList, MailCompose, MailReply } from "@hindsight-os/shared";
 import { requireUser, type PrincipalResolver } from "../auth/current-actor";
 import type { AppEnv } from "../env";
 import { NotFoundError } from "../errors";
@@ -8,7 +10,9 @@ import { CompanyIdParam } from "./params";
 import { errorResponse } from "./responses";
 
 export interface ConversationRouteDeps {
+  feedback: ReturnType<typeof createMailFeedback>;
   conversations: ConversationService;
+  mail: ReturnType<typeof createMailThreads>;
   principal: PrincipalResolver;
 }
 
@@ -56,6 +60,85 @@ const boardRoute = createRoute({
 export function conversationRoutes(deps: ConversationRouteDeps) {
   const app = new OpenAPIHono<AppEnv>();
 
+  const path = "/api/v1/companies/{companyId}/mailbox/threads";
+  const threadParam = CompanyIdParam.extend({ id: z.uuid() });
+  app.openapi(
+    createRoute({ method: "get", path, tags, request: { params: CompanyIdParam }, responses: { 200: json("Conversations", MailThreadList) } }),
+    async (c) => {
+      const user = await requireUser(deps.principal, c);
+      return c.json({ items: await deps.mail.list(c.req.valid("param").companyId, user.id) }, 200);
+    },
+  );
+  app.openapi(
+    createRoute({
+      method: "post",
+      path,
+      tags,
+      request: { params: CompanyIdParam, body: json("Message", MailCompose) },
+      responses: { 200: json("Conversation", z.object({ id: z.uuid() })) },
+    }),
+    async (c) => {
+      const user = await requireUser(deps.principal, c);
+      return c.json(await deps.mail.compose(c.req.valid("param").companyId, user.id, c.req.valid("json")), 200);
+    },
+  );
+  app.openapi(
+    createRoute({
+      method: "get",
+      path: path + "/{id}",
+      tags,
+      request: { params: threadParam },
+      responses: { 200: json("Messages", z.object({ items: z.array(TaskComment) })) },
+    }),
+    async (c) => {
+      const user = await requireUser(deps.principal, c);
+      const { id, companyId } = c.req.valid("param");
+      return c.json({ items: await deps.mail.messages(companyId, user.id, id) }, 200);
+    },
+  );
+  app.openapi(
+    createRoute({
+      method: "post",
+      path: path + "/{id}",
+      tags,
+      request: { params: threadParam, body: json("Reply", MailReply) },
+      responses: { 200: json("Sent message", TaskComment) },
+    }),
+    async (c) => {
+      const user = await requireUser(deps.principal, c);
+      const { id, companyId } = c.req.valid("param");
+      return c.json(await deps.mail.reply(companyId, user.id, id, c.req.valid("json")), 200);
+    },
+  );
+  const feedbackPath = "/api/v1/companies/{companyId}/mailbox/feedback";
+  app.openapi(
+    createRoute({
+      method: "get",
+      path: feedbackPath,
+      tags,
+      request: { params: CompanyIdParam },
+      responses: { 200: json("Invitations", FeedbackList) },
+    }),
+    async (c) => {
+      const user = await requireUser(deps.principal, c);
+      return c.json({ items: await deps.feedback.list(c.req.valid("param").companyId, user.id) }, 200);
+    },
+  );
+  app.openapi(
+    createRoute({
+      method: "post",
+      path: feedbackPath + "/{id}",
+      tags,
+      request: { params: threadParam, body: json("Feedback or dismissal", z.object({ body: z.string().trim().min(1).max(4000).nullable() })) },
+      responses: { 204: { description: "Recorded" } },
+    }),
+    async (c) => {
+      const user = await requireUser(deps.principal, c);
+      const { id, companyId } = c.req.valid("param");
+      await deps.feedback.respond(companyId, user.id, id, c.req.valid("json").body);
+      return c.body(null, 204);
+    },
+  );
   app.openapi(listRoute, async (c) => {
     const user = await requireUser(deps.principal, c);
     return c.json({ items: await deps.conversations.list(c.req.valid("param").companyId, user) }, 200);

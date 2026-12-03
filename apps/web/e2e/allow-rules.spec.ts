@@ -182,7 +182,7 @@ test.describe.serial("allow rules: a person lets a team use a tool without askin
     // The next call of the same tool runs, and nothing waits on the person.
     expect((await runCode(request, { token: writer.apiKey.token, runId: await writerRun(request) }, 'print("rows", 13)')).status).toBe("ok");
     await page.goto(`/c/${company.slug}/waiting`);
-    await expect(page.getByRole("heading", { name: "Nothing waits on you" })).toBeVisible();
+    await expect(page.getByText("Your teams have everything they need.",{exact:true})).toBeVisible();
 
     // The hold row stops asking with the same confirm as the card. It counts what goes ahead, then drops the rule.
     await page.goto(rulesScreen());
