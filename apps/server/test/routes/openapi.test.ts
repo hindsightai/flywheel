@@ -15,6 +15,7 @@ describe("OpenAPI document", () => {
       "/.well-known/oauth-protected-resource/mcp/public",
       "/api/v1/agents/me",
       "/api/v1/agents/me/access-requests",
+      "/api/v1/agents/me/access-requests/{id}/verify",
       "/api/v1/agents/me/agents/{id}/retire",
       "/api/v1/agents/me/approvals",
       "/api/v1/agents/me/artifacts",
