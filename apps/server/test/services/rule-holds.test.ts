@@ -36,6 +36,13 @@ beforeEach(async () => {
 afterAll(() => ctx.close());
 
 const base = () => `/api/v1/companies/${companyId}`;
+const approveShown = async (requestId: string) => {
+  const [source] = await ctx.db.select({ payload: taskInteractions.payload }).from(taskInteractions).where(eq(taskInteractions.id, requestId));
+  return ctx.request("POST", `${base()}/interactions/${requestId}/accept`, {
+    ...(source?.payload.revisionId ? { shownRevision: source.payload.revisionId } : {}),
+  });
+};
+
 
 /** The default count of clean approvals before an offer. A function or the organization can set another. */
 const CLEAN = PACING_DEFAULTS.cleanApprovalsBeforeOffer;
@@ -856,6 +863,8 @@ describe("an agent marking a deliverable task done", () => {
         requests: {
           requestApprovalWithin: real.requestApprovalWithin,
           reopenWithin: real.reopenWithin,
+          publishExistingReviewWithin: real.publishExistingReviewWithin,
+          refreshApprovalWithin: real.refreshApprovalWithin,
           approveIfStillPending: async (...args) => {
             await real.requestChange(companyId, requestId, { note: "Cut the first ten seconds." }, person());
             return real.approveIfStillPending(...args);
@@ -890,7 +899,7 @@ describe("an agent marking a deliverable task done", () => {
 describe("an approval covers the version that the boss saw", () => {
   type Hired = { id: string; apiKey: { token: string } };
   const requestsOfCompany = () => ctx.db.select().from(taskInteractions).where(eq(taskInteractions.companyId, companyId));
-  const accept = (requestId: string) => ctx.request("POST", `${base()}/interactions/${requestId}/accept`, {});
+  const accept = (requestId: string) => approveShown(requestId);
 
   async function aPageInReview() {
     const hire = async (name: string) => (await hireAgent(ctx, companyId, { role: "designer", name })) as Hired;
@@ -1444,7 +1453,7 @@ describe("a video with an Upload stage", () => {
     expect(held.error.code).toBe("held");
     // The lead files a sign-off in the same stage while the first request waits.
     const signOff = (await (await ctx.request("POST", `${base()}/tasks`, { title: "Sign off the final: Short 1", businessFunctionId: functionId, workProductId: workProduct.id, assignee: { kind: "agent", id: maker.id } })).json()) as Task;
-    expect((await ctx.request("POST", `${base()}/interactions/${held.error.details.requestId}/accept`, {})).status).toBe(200);
+    expect((await approveShown(held.error.details.requestId)).status).toBe(200);
     // The same file, on another task of the same stage: the approval stands.
     expect((await done(signOff.id, key, { resolution: "Signed off." })).status).toBe(200);
     const approvals = await ctx.db.select().from(taskInteractions).where(and(eq(taskInteractions.companyId, companyId), eq(taskInteractions.kind, "approve")));
@@ -1467,7 +1476,7 @@ describe("a video with an Upload stage", () => {
     await aWrittenTask(ctx, companyId, workProduct.id, "upload");
     const held = await (await done(task!.id, key)).json();
     const second = (await (await ctx.request("POST", `${base()}/tasks`, { title: "Render the final again: Short 1", businessFunctionId: functionId, workProductId: workProduct.id, assignee: { kind: "agent", id: maker.id } })).json()) as Task;
-    await ctx.request("POST", `${base()}/interactions/${held.error.details.requestId}/accept`, {});
+    await approveShown(held.error.details.requestId);
     await ctx.db.insert(artifacts).values({ id: newId(), companyId, kind: "text", title: "Short 1", body: "the new render", workProductId: workProduct.id, createdAt: new Date(Date.now() + 60_000) });
     const again = await done(second.id, key, { resolution: "Rendered again." });
     expect(again.status).toBe(409);
@@ -1501,7 +1510,7 @@ describe("a video with an Upload stage", () => {
     const held = await (await done(task!.id, await aPublisher())).json();
     expect((await ctx.request("PATCH", `${base()}/tasks/${written.id}`, { status: "cancelled" })).status).toBe(200);
 
-    const yes = await ctx.request("POST", `${base()}/interactions/${held.error.details.requestId}/accept`, {});
+    const yes = await approveShown(held.error.details.requestId);
     expect(yes.status, await yes.clone().text()).toBe(200);
     expect(await yes.json()).toMatchObject({ status: "accepted", result: { effectState: "failed", effectError: `Upload has an owner, Uploader, and no task, so the work does not move to it. workProductId ${workProduct.id}, stageKey "upload".` } });
     expect(((await (await ctx.request("GET", `${base()}/tasks/${task!.id}`)).json()) as Task).status).toBe("in_review");

@@ -14,7 +14,7 @@ import { listMeasures } from "../repos/facts";
 import { functionOfTask, functionsOfItsTeam, leadOfFunction, scopeOfCall, teamsLedBy } from "../repos/function-of-task";
 import { priorAuthoredRequest } from "./request-thread-authorship";
 import { findAgentAccessRequestForTask } from "../repos/access-requests";
-import { findPendingForTask, lastReviewAcceptedAt } from "../repos/interactions";
+import { findOpenApproveForTaskEffect, findPendingForTask, lastReviewAcceptedAt } from "../repos/interactions";
 import { deleteCheckout, findCheckout, isStaleCheckout, lockCheckout, toTaskCheckout, tryInsertCheckout, updateCheckoutRun } from "../repos/checkouts";
 import { discardQueued, insertQueuedComment, listQueuedForTask, markDelivered, nextPosition, setPositions, toQueuedComment } from "../repos/queued-comments";
 import { findRunById, findRunningRunForTask, mergeMarks } from "../repos/runs";
@@ -40,7 +40,7 @@ import { identityFieldOf } from "./deliverable-fields";
 import { STARTS_AT_ITS_TIME, type TaskService } from "./tasks";
 import type { TrustService } from "./trust";
 import type { WakeService } from "./wakes";
-import { nextStageFor, waitsForStage, waitsForStageRefusal } from "./stage-graph";
+import { nextStageFor, waitsForStage, waitsForStageRefusal, wouldSendOut } from "./stage-graph";
 import { nextTaskRefusal } from "./stage-refusals";
 import type { StageMoves, WrittenStageTask } from "./stage-moves";
 import { attachedCountOf } from "./attached-documents";
@@ -917,7 +917,13 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
        */
       const asked = await findTask(db, p.companyId, taskId);
       if (!asked) throw new NotFoundError("Task not found");
-      const approval = { title: clip(`Review ${asked.title}`, LABEL_200), detail: summary, effect: { kind: "complete_task" as const, taskId } };
+      const held = draft ? await findOpenApproveForTaskEffect(db, p.companyId, "send_out", taskId) : null;
+      const ruleId = held?.payload.ruleId;
+      const effect = draft && (held || await wouldSendOut(db, asked))
+        ? { kind: "send_out" as const, taskId } : { kind: "complete_task" as const, taskId };
+      const approval = { title: clip(`Review ${asked.title}`, LABEL_200), detail: summary, effect,
+        ...(typeof ruleId === "string" ? { ruleId } : {}) };
+
       const command = { kind: "review" as const, summary };
       const prior = draft ? await db.transaction((tx) => priorAuthoredRequest(tx, { companyId: p.companyId, agentId: p.agentId, taskId }, draft, "interaction", command)) : null;
       if (prior) return { ...await deps.tasks.getPlain(p.companyId, taskId), requestThreadId: prior.threadId };

@@ -2,7 +2,7 @@ import { and, asc, desc, eq, gt, inArray, isNotNull, isNull, or, sql, type SQL }
 import { holdsTaskSql } from "./interactions";
 import { graphOfPipeline, isTerminal, type StageGraph } from "./work-products";
 import { agents, artifacts, assets, businessFunctions, deliverableTypes, documentRevisions, documents, facts, goals, measures, pipelineStages, runs, skills, taskInteractions, tasks, users, workProducts, type Executor } from "@hindsight-os/db";
-import { type DeliverableMedia, WORK_PRODUCT_DELIVERABLE_KEY, type ActorKind, type BlockedReasonParams, type TaskGoal, type TaskStatus, type TaskWorkProduct } from "@hindsight-os/shared";
+import { type RequestReviewEvidence, type DeliverableMedia, WORK_PRODUCT_DELIVERABLE_KEY, type ActorKind, type BlockedReasonParams, type TaskGoal, type TaskStatus, type TaskWorkProduct } from "@hindsight-os/shared";
 
 /**
  * The reads behind the Work page, the work product page and the Task Board. Each one is a batch: a list of fifty
@@ -503,4 +503,20 @@ export async function waitingToGoOut(db: Executor, companyId: string, functionId
     return graph && stage ? isTerminal(graph, stage) : false;
   };
   return open.filter((row) => held.has(row.id) || inLastStage(row)).length;
+}
+
+/** Evidence comes from the exact stored revision and its media artifact. */
+export async function deliverableReviewEvidence(
+  db: Executor, companyId: string, workProductId: string, revisionId: string,
+): Promise<Omit<RequestReviewEvidence, "effectKind" | "previewUrl"> | null> {
+  const [row] = await db.select({
+    revisionId: documentRevisions.id, revisionNumber: documentRevisions.revisionNumber,
+    mediaArtifactId: documentRevisions.mediaArtifactId, assetId: assets.id,
+  }).from(documents)
+    .innerJoin(documentRevisions, and(eq(documentRevisions.documentId, documents.id), eq(documentRevisions.companyId, companyId)))
+    .leftJoin(artifacts, and(eq(artifacts.id, documentRevisions.mediaArtifactId), eq(artifacts.companyId, companyId)))
+    .leftJoin(assets, and(eq(assets.id, artifacts.assetId), eq(assets.companyId, companyId)))
+    .where(and(eq(documents.companyId, companyId), eq(documents.ownerKind, "work_product"),
+      eq(documents.ownerId, workProductId), eq(documents.key, WORK_PRODUCT_DELIVERABLE_KEY), eq(documentRevisions.id, revisionId)));
+  return row ? { ...row, workProductId } : null;
 }

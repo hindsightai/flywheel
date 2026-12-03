@@ -114,12 +114,14 @@ export function createRequestThreadService(
         const message = await appendRequestMessage(tx, companyId, id, {
           body: input.body, deliveryKey: input.deliveryKey, sender: { kind: "user", id: userId, role, team: null },
         });
-        if (attempt && interaction) await interactions.answerByThreadReplyWithin(tx, interaction, by, message.id);
         if (attempt) {
-          await tx.update(requestThreadAttempts).set({ status: "answered", outcome: "answered", closedAt: new Date() })
-            .where(and(eq(requestThreadAttempts.id, attempt.id), eq(requestThreadAttempts.status, "open")));
+          const [closed] = await tx.update(requestThreadAttempts).set({ status: "answered", outcome: "answered", closedAt: new Date() })
+            .where(and(eq(requestThreadAttempts.id, attempt.id), eq(requestThreadAttempts.status, "open")))
+            .returning({ id: requestThreadAttempts.id });
+          if (!closed) throw stale(await getOpenRequestAttempt(tx, id), actor);
+          if (interaction) await interactions.answerByThreadReplyWithin(tx, interaction, by, message.id);
         }
-        const revisionId = interaction?.payload.revisionId;
+        const revisionId = attempt?.review?.revisionId ?? interaction?.payload.revisionId;
         wakeId = await deliver(tx, thread, message.id, attempt?.id ?? null, input.body, by, 1, false,
           typeof revisionId === "string" ? revisionId : undefined);
         nextWakeAt = new Date(Date.now() + DELIVERY_RETRY_AFTER_MS);
@@ -136,6 +138,10 @@ export function createRequestThreadService(
           case "accept":
           case "approve": {
             const accept = InteractionAccept.parse(args);
+            if (attempt.review) {
+              if (accept.shownRevision && accept.shownRevision !== attempt.review.revisionId) throw stale(attempt, actor);
+              accept.shownRevision = attempt.review.revisionId;
+            }
             if ((interaction.payload as { effect?: { kind?: string } }).effect?.kind === "turn_on_shell_network" && !can(role, "agents:configure")) {
               throw new ForbiddenError("You cannot change agent settings");
             }
@@ -217,8 +223,10 @@ export function createRequestThreadService(
           const wakeAttempts = command.wakeAttempts + 1;
           // A task-scoped wake can become inadmissible after reassignment, closure, or another blocker.
           // Retry outside that task while preserving the source and reply in the prompt.
+          const [attempt] = command.result.attemptId ? await tx.select({ review: requestThreadAttempts.review }).from(requestThreadAttempts)
+            .where(eq(requestThreadAttempts.id, command.result.attemptId)) : [];
           const replacement = await deliver(tx, thread, command.result.messageId, command.result.attemptId, input.body,
-            { kind: "user", id: command.actorUserId }, wakeAttempts, true);
+            { kind: "user", id: command.actorUserId }, wakeAttempts, true, attempt?.review?.revisionId);
           await tx.update(requestThreadCommands).set({ wakeId: replacement, wakeAttempts, nextWakeAt }).where(where);
         });
       }

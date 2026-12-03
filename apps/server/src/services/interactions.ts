@@ -29,7 +29,8 @@ import * as repo from "../repos/interactions";
 import { countActivityOfKind, insertActivity } from "../repos/task-activity";
 import { listOpenBlockersForTask } from "../repos/task-relations";
 import { findTask } from "../repos/tasks";
-import { currentDeliverableRevisionOfTask } from "../repos/work-product-reads";
+import { existingReviewThread, moveReviewToReworker, recordReadyReview, reviewForInteraction, settleReview } from "../repos/request-reviews";
+import { deliverableReviewEvidence, currentDeliverableRevisionOfTask } from "../repos/work-product-reads";
 import type { AccessRequestRow } from "../repos/access-requests";
 import type { ApprovalDecision, RequestEffectsSeam } from "./approval-effects";
 import type { PreparedAct } from "./held-acts";
@@ -404,7 +405,7 @@ export function createInteractionService(deps: InteractionServiceDeps) {
   async function withShownRevision(tx: Executor, companyId: string, payload: ApproveRequestInput): Promise<ApproveRequestInput> {
     const effect = payload.effect;
     if (effect?.kind !== "complete_task" && effect?.kind !== "send_out") return payload;
-    const current = await currentDeliverableRevisionOfTask(tx, companyId, effect.taskId);
+    const current = await currentDeliverableRevisionOfTask(tx, companyId, effect.taskId, { lock: true });
     return current ? { ...payload, revisionId: current.revisionId } : payload;
   }
 
@@ -597,10 +598,23 @@ export function createInteractionService(deps: InteractionServiceDeps) {
        * card is open. The document row stays locked to the commit, so no version lands between this check and the yes.
        * A version other than the one shown is refused, and the request then names the newest version.
        */
+      const review = await reviewForInteraction(tx, companyId, id);
+      if (review && next === "approved" && (review.status !== "ready" ||
+        payload.revisionId !== review.revisionId || payload.effect?.kind !== review.effectKind ||
+        payload.effect.taskId !== review.taskId || (options.shownRevision && options.shownRevision !== review.revisionId))) {
+        throw new ConflictError(DELIVERABLE_CHANGED, { code: "deliverable_changed", interactionId: id, revisionId: review.revisionId });
+      }
+      if (review && next === "approved" && by.kind === "user" && !options.shownRevision) {
+        throw new ConflictError(DELIVERABLE_CHANGED, { code: "deliverable_changed", interactionId: id, revisionId: review.revisionId });
+      }
       if (next === "approved" && payload.revisionId && (payload.effect?.kind === "complete_task" || payload.effect?.kind === "send_out")) {
         const current = await currentDeliverableRevisionOfTask(tx, companyId, payload.effect.taskId, { lock: true });
         const seen = options.releasedByRule ? payload.revisionId : (options.shownRevision ?? payload.revisionId);
-        if (current && current.revisionId !== seen) throw new DeliverableChanged(current.revisionId);
+        if (current && current.revisionId !== seen) {
+          if (review) throw new ConflictError(DELIVERABLE_CHANGED, { code: "deliverable_changed", interactionId: id, revisionId: current.revisionId });
+          throw new DeliverableChanged(current.revisionId);
+        }
+        if (review && !current) throw new ConflictError("The reviewed deliverable is unavailable");
         if (current) approvedVersion = { workProductId: current.workProductId, revisionId: current.revisionId };
       }
       const status = next === "approved" ? "accepted" : next === "rejected" ? "rejected" : "change_requested";
@@ -610,6 +624,10 @@ export function createInteractionService(deps: InteractionServiceDeps) {
       const settled = await deps.effects.settleRequestWithin(tx, companyId, { id, effect: payload.effect ?? null, ruleId: payload.ruleId ?? null, action: actionOf(payload), note: note || null, prepared: JSON.stringify(payload.effect) === JSON.stringify(held) ? prepared : null }, next, by);
       // The version the person saw is the version the publish step uploads (MYORGA-818).
       if (approvedVersion && settled.effectState === "done") await tx.update(workProducts).set({ approvedRevisionId: approvedVersion.revisionId }).where(and(eq(workProducts.companyId, companyId), eq(workProducts.id, approvedVersion.workProductId)));
+      if (review) {
+        await settleReview(tx, companyId, id, next === "revision_requested" ? "revising"
+          : next === "approved" ? (settled.effectState === "done" ? "approved" : "ready") : "withdrawn");
+      }
       afterAct = settled.after ?? null;
       const result = { ...(note ? { note } : {}), effectState: settled.effectState, effectError: settled.effectError };
       // A change asked waits on the agent. The wake below carries the note, so nothing is owed a delivery.
@@ -660,6 +678,7 @@ export function createInteractionService(deps: InteractionServiceDeps) {
        * no work product, or no stage to go back to, the held task itself is reworked.
        */
       const moved = asked && open && payload.effect?.kind === "send_out" ? await deps.tasks.sendBackWithin(tx, companyId, row.taskId, asked, by, note) : null;
+      if (review && moved) await moveReviewToReworker(tx, companyId, id, moved.taskId, moved.agentId);
       const reworker = moved?.agentId ?? asked;
       if (next === "revision_requested" && reworker) {
         if (open && !moved) await deps.tasks.reworkWithin(tx, companyId, row.taskId, reworker, by);
@@ -716,19 +735,46 @@ export function createInteractionService(deps: InteractionServiceDeps) {
     return { ...repo.toTaskInteraction(row), requestThreadId: prior.threadId };
   }
 
-  async function publishInteraction(tx: Tx, companyId: string, agentId: string, made: TaskInteraction, draft: RequestMessageDraft | undefined, input: unknown) {
+  async function publishInteraction(tx: Executor, companyId: string, agentId: string, made: TaskInteraction, draft: RequestMessageDraft | undefined, input: unknown, systemNotice = false) {
     if (!draft || made.status !== "pending") return made;
+    const effect = made.kind === "approve" ? (made.payload as ApprovePayload).effect : null;
+    const effectKind = effect?.kind;
+    const revision = (effectKind === "complete_task" || effectKind === "send_out")
+      ? await currentDeliverableRevisionOfTask(tx, companyId, effect.taskId, { lock: true }) : null;
+    if (revision && effectKind === "complete_task") await assertVersionMediaWithin(tx, companyId, made.taskId);
+    if (revision && effectKind === "send_out") await assertSignOffMediaWithin(tx, companyId, made.taskId);
+    if (revision) {
+      const [product] = await tx.select({ closedAt: workProducts.closedAt, sentOutAt: workProducts.sentOutAt })
+        .from(workProducts).where(and(eq(workProducts.companyId, companyId), eq(workProducts.id, revision.workProductId)));
+      const task = await findTask(tx, companyId, made.taskId);
+      if (product?.closedAt || product?.sentOutAt || task?.status === "cancelled") throw new ConflictError("The reviewed work was closed");
+    }
+    const evidence = revision && await deliverableReviewEvidence(tx, companyId, revision.workProductId, revision.revisionId);
+    if (revision && (revision.revisionId !== (made.payload as ApprovePayload).revisionId || !evidence)) {
+      throw new ConflictError("The deliverable changed before the review was sent");
+    }
+    const review = evidence && (effectKind === "complete_task" || effectKind === "send_out")
+      ? { ...evidence, effectKind, previewUrl: draft.previewUrl ?? null } : undefined;
     const ids = fileIdsOfRequest(made.payload);
     const attachments = ids.length ? await tx.select({ id: artifacts.assetId }).from(artifacts)
       .where(and(eq(artifacts.companyId, companyId), inArray(artifacts.id, ids))) : [];
-    const { threadId } = await publishAuthoredRequest(tx, { companyId, agentId, taskId: made.taskId }, draft, {
-      source: { kind: "interaction", id: made.id }, actions: interactionRequestActions(made), input, attachments: attachments.flatMap(({ id }) => id ?? []),
+    const prior = review && await findRequestThreadBySource(tx, companyId, { kind: "interaction", id: made.id });
+    const existingThreadId = review ? await existingReviewThread(tx, companyId, review.workProductId, made.taskId, review.effectKind) : undefined;
+    const { threadId } = await publishAuthoredRequest(tx as Tx, { companyId, agentId, taskId: made.taskId }, draft, {
+      source: { kind: "interaction", id: made.id }, actions: interactionRequestActions(made), input, review, systemNotice,
+      threadId: draft.threadId ?? (prior ? prior.id : existingThreadId),
+      attachments: [...attachments.flatMap(({ id }) => id ?? []), ...(review?.assetId ? [review.assetId] : [])],
+    });
+    if (review) await recordReadyReview(tx, {
+      companyId, threadId, taskId: made.taskId, interactionId: made.id, ownerAgentId: agentId,
+      workProductId: review.workProductId, revisionId: review.revisionId, effectKind: review.effectKind,
     });
     return { ...made, requestThreadId: threadId };
   }
 
   return {
     requestApprovalWithin,
+    publishExistingReviewWithin: publishInteraction,
     reopenWithin,
     refreshApprovalWithin,
     requestOnNewTaskWithin,
@@ -748,6 +794,11 @@ export function createInteractionService(deps: InteractionServiceDeps) {
       const kind = input.effect?.kind;
       const command = hooks.command ?? { input, checkpoint: hooks.checkpoint };
       return retryOnLockConflict(() => db.transaction(async (tx) => {
+        if (kind === "complete_task" || kind === "send_out") {
+          const pending = await repo.findOpenOwnApprove(tx, companyId, taskId, agentId, kind);
+          if (pending) await repo.lockInteraction(tx, companyId, pending.id);
+          await currentDeliverableRevisionOfTask(tx, companyId, taskId, { lock: true });
+        }
         const prior = await priorInteraction(tx, companyId, agentId, taskId, hooks.draft, command);
         if (prior) return prior;
         if (kind === "complete_task") await assertVersionMediaWithin(tx, companyId, taskId);
@@ -978,6 +1029,7 @@ export function createInteractionService(deps: InteractionServiceDeps) {
         if (row.status !== "pending") throw new ConflictError(sentences.notOpenAnyMore(row.status), { status: row.status, code: "not_open" });
         const updated = (await repo.updateInteraction(tx, id, { status: "withdrawn", resolvedByKind: "agent", resolvedById: agentId, resolvedAt: new Date(), delivery: "not_applicable" }))!;
         await closeRequestAttemptForSource(tx, companyId, { kind: "interaction", id }, "cancelled", "withdrawn");
+        await settleReview(tx, companyId, id, "withdrawn");
         await deps.governance.release(tx, { companyId, taskId: row.taskId, codes: REQUEST_CODES, resolvedBy: "run_advanced" });
         // PRD 4.2: a withdrawn request for a new goal declines the goal, as a person's no does.
         const effect = (row.payload as unknown as ApprovePayload).effect ?? null;

@@ -1,9 +1,10 @@
 import { createHash } from "node:crypto";
+import { newId, requestReviewObligations } from "@hindsight-os/db";
 import { readFileSync } from "node:fs";
 import { mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { sql } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { aWorkProduct, boundAgent, createBusinessFunction, createCompany, createTeam, hireAgent, stagesForType, startRun, writeNextTask } from "../support/fixtures";
 import { createTestContext, type TestContext } from "../support/harness";
@@ -516,5 +517,72 @@ describe("migration 0102 on a version written before the one-file rule", () => {
     await ctx.db.execute(sql.raw(migration));
 
     expect((await shown(short.workProduct.id)).card).toBeNull();
+  });
+});
+
+describe("the version shown in an inbox publishing review", () => {
+  it("retains the 84-second cut and approves only the displayed 71-second cut", async () => {
+    const short = await aShort({ rule: true });
+    const actor = { companyId, userId: ctx.operator.id, role: "owner" as const };
+    const markDone = () => ctx.request("PATCH", `${base()}/tasks/${short.task.id}`, { status: "done" }, short.key);
+    const list = () => ctx.services.requestThreadReads.list(actor);
+    const read = async (id: string) => (await ctx.services.requestThreadReads.detail(actor, id))!;
+    const firstCut = await short.final("cut-84s.mp4", "First cut, 84 seconds.");
+    await markDone();
+    const [entry] = await list();
+    const first = await read(entry!.id);
+    expect(first).toMatchObject({ needsAction: true, messages: [{ review: { mediaArtifactId: firstCut.id, effectKind: "send_out" } }] });
+    const firstAttachment = first.messages[0]!.attachments[0]!;
+    expect(await (await ctx.request("GET", firstAttachment.contentUrl)).text()).toBe("cut-84s.mp4");
+    await ctx.services.requestThreadMutations.replyToRequest(first.id, {
+      deliveryKey: newId(), body: "Please tighten the story to 71 seconds.", expectedAttemptId: first.currentAttemptId,
+    }, actor);
+    const [ready] = await ctx.db.select().from(requestReviewObligations).where(eq(requestReviewObligations.threadId, first.id));
+    expect(ready?.status).toBe("ready");
+
+    const secondCut = await short.final("cut-71s.mp4", "Revised cut, 71 seconds.");
+    await short.upload("wrong-working-cut.mp4");
+    expect((await read(first.id)).currentAttemptId).toBeNull();
+    await markDone();
+    const second = await read(first.id);
+    expect(second.currentAttemptId).not.toBeNull();
+    const revised = second.messages.at(-1)!;
+    expect((await ctx.request("POST", `${base()}/interactions/${second.source!.id}/accept`, {})).status).toBe(409);
+    expect(revised.review).toMatchObject({ mediaArtifactId: secondCut.id, markdown: "Revised cut, 71 seconds." });
+    expect(revised.attachments.map(({ filename }) => filename)).toEqual(["cut-71s.mp4"]);
+    expect(await (await ctx.request("GET", firstAttachment.contentUrl)).text()).toBe("cut-84s.mp4");
+    expect(await (await ctx.request("GET", revised.attachments[0]!.contentUrl)).text()).toBe("cut-71s.mp4");
+    await expect(ctx.services.requestThreadMutations.actOnRequest(first.id, {
+      action: "approve", deliveryKey: newId(), attemptId: first.currentAttemptId!,
+    }, actor)).rejects.toMatchObject({ status: 409 });
+    await expect(ctx.services.requestThreadMutations.actOnRequest(second.id, {
+      action: "approve", deliveryKey: newId(), attemptId: second.currentAttemptId!, input: { shownRevision: first.messages[0]!.review!.revisionId },
+    }, actor)).rejects.toMatchObject({ status: 409 });
+    expect(await ctx.services.requestThreadMutations.actOnRequest(second.id, {
+      action: "approve", deliveryKey: newId(), attemptId: second.currentAttemptId!,
+    }, actor)).toMatchObject({ status: "accepted" });
+    expect((await detailOf(short.workProduct.id)).approved).toMatchObject({
+      mediaArtifactId: secondCut.id, assetId: revised.review!.assetId, revisionId: revised.review!.revisionId,
+    });
+    const [approved] = await ctx.db.select().from(requestReviewObligations).where(eq(requestReviewObligations.threadId, first.id));
+    expect(approved?.status).toBe("approved");
+
+  });
+
+  it("withdraws approval after the boss stops a concept whose inbox attempt was already answered", async () => {
+    const actor = { companyId, userId: ctx.operator.id, role: "owner" as const };
+    const read = async (id: string) => (await ctx.services.requestThreadReads.detail(actor, id))!;
+    const concept = await aShort({ rule: true });
+    await concept.final("stopped-concept.mp4", "Concept under review.");
+    await ctx.request("PATCH", `${base()}/tasks/${concept.task.id}`, { status: "done" }, concept.key);
+    const [stoppable] = await ctx.db.select().from(requestReviewObligations).where(eq(requestReviewObligations.workProductId, concept.workProduct.id));
+    const stopThread = await read(stoppable!.threadId);
+    await ctx.services.requestThreadMutations.replyToRequest(stopThread.id, {
+      deliveryKey: newId(), body: "Stop this concept.", expectedAttemptId: stopThread.currentAttemptId,
+    }, actor);
+    await ctx.services.workProducts.stop(companyId, concept.workProduct.id, { reason: "The boss stopped the concept." }, { kind: "user", id: ctx.operator.id });
+    const [withdrawn] = await ctx.db.select().from(requestReviewObligations).where(eq(requestReviewObligations.threadId, stopThread.id));
+    expect(withdrawn?.status).toBe("withdrawn");
+    expect(await read(stopThread.id)).toMatchObject({ currentAttemptId: null, needsAction: false });
   });
 });

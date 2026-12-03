@@ -1135,6 +1135,13 @@
       "when": 1796327646187,
       "tag": "0161_request_message_fingerprint",
       "breakpoints": true
+    },
+    {
+      "idx": 162,
+      "version": "7",
+      "when": 1796328434729,
+      "tag": "0162_request_review_obligations",
+      "breakpoints": true
     }
   ]
 }

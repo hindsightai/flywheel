@@ -42,10 +42,12 @@ export function readingOfRequest(kind: InteractionKind, rawPayload: unknown): { 
   if (kind !== "approve") return none;
   const parsed = ApprovePayload.safeParse(rawPayload);
   if (!parsed.success) return { readFirst: true, reads: null, documentId: null };
-  const { effect, subject, detail } = parsed.data;
+  const { effect, subject, detail, revisionId } = parsed.data;
   if (effect?.kind === "accept_plan") return { readFirst: true, reads: "plan", documentId: effect.documentId };
   if (effect?.kind === "hire_agent") return { readFirst: true, reads: "hire", documentId: null };
-  if (effect?.kind === "send_out") return { ...none, reads: "deliverable" };
+  if (effect?.kind === "send_out" || (effect?.kind === "complete_task" && revisionId)) {
+    return { ...none, readFirst: !!revisionId, reads: "deliverable" };
+  }
   if (subject?.kind === "document" && subject.documentId && effect?.kind !== "run_tool_call") return { ...none, reads: "document", documentId: subject.documentId };
   if ((subject && subject.kind !== "unrenderable") || detail?.trim()) return { ...none, reads: "action" };
   return none;

@@ -1,3 +1,4 @@
+import type { RequestReviewEvidence } from "@hindsight-os/shared";
 import type {SolutionInstantiated} from "@hindsight-os/shared";
 import { sql } from "drizzle-orm";
 import {
@@ -5680,6 +5681,7 @@ export const requestThreadAttempts = hos.table(
     sourceKind: text("source_kind"),
     sourceId: text("source_id"),
     outcome: text("outcome"),
+    review: jsonb("review").$type<RequestReviewEvidence>(),
     closedAt: tz("closed_at"),
   },
   (t) => [
@@ -5687,6 +5689,29 @@ export const requestThreadAttempts = hos.table(
     uniqueIndex("request_attempt_open_uq").on(t.threadId).where(sql`${t.status} = 'open'`),
     check("request_attempt_source_pair", sql`(${t.sourceKind} is null) = (${t.sourceId} is null)`),
     check("request_attempt_status", sql`${t.status} in ('open', 'answered', 'accepted', 'refused', 'superseded', 'cancelled')`),
+  ],
+);
+
+export const requestReviewObligations = hos.table(
+  "request_review_obligations",
+  {
+    companyId: companyId(),
+    threadId: uuid("thread_id").primaryKey(),
+    workProductId: uuid("work_product_id").notNull().references(() => workProducts.id, { onDelete: "cascade" }),
+    taskId: uuid("task_id").references(() => tasks.id, { onDelete: "set null" }),
+    ownerAgentId: uuid("owner_agent_id").references(() => agents.id, { onDelete: "set null" }),
+    revisionId: uuid("revision_id").notNull(),
+    interactionId: uuid("interaction_id").notNull(),
+    effectKind: text("effect_kind").$type<RequestReviewEvidence["effectKind"]>().notNull(),
+    status: text("status").$type<"ready" | "revising" | "approved" | "withdrawn">().notNull(),
+  },
+  (t) => [
+    foreignKey({ columns: [t.companyId, t.threadId], foreignColumns: [requestThreads.companyId, requestThreads.id], name: "request_review_thread_fk" }).onDelete("cascade"),
+    index("request_review_work_product_idx").on(t.companyId, t.workProductId),
+    index("request_review_task_idx").on(t.companyId, t.taskId),
+    index("request_review_interaction_idx").on(t.companyId, t.interactionId),
+    index("request_review_ready_idx").on(t.companyId, t.threadId).where(sql`${t.status} = 'ready'`),
+    check("request_review_status", sql`${t.status} in ('ready', 'revising', 'approved', 'withdrawn')`),
   ],
 );
 

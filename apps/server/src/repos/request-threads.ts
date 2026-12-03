@@ -1,11 +1,11 @@
 import { isDeepStrictEqual } from "node:util";
 import {
-  agents, artifacts, assets, businessFunctions, newId, requestThreadAttachments, requestThreadAttempts, requestThreadMessages,
+  agents, artifacts, assets, businessFunctions, documentRevisions, newId, requestThreadAttachments, requestThreadAttempts, requestThreadMessages,
   requestThreadReaders, requestThreadSources, requestThreads, taskAttachments, taskInteractions, tasks, teams, type Database, type Executor, type Tx,
 } from "@hindsight-os/db";
 import {
   can, capabilitiesFor, type MemberRole, type RequestMessageSender, type RequestThreadAction,
-  type RequestAttemptStatus, type RequestThreadAttachment, type RequestThreadDetail, type RequestThreadSummary,
+  type RequestReviewEvidence, type RequestAttemptStatus, type RequestThreadAttachment, type RequestThreadDetail, type RequestThreadSummary,
 } from "@hindsight-os/shared";
 import { and, asc, desc, eq, inArray, isNull, or, sql } from "drizzle-orm";
 import { ConflictError, NotFoundError } from "../errors";
@@ -30,7 +30,7 @@ export type NewRequestThread = Pick<
 > & {
   source: { kind: string; id: string };
   message: RequestMessageInput;
-  attempt?: { actions: RequestThreadAction[] };
+  attempt?: { actions: RequestThreadAction[]; review?: RequestReviewEvidence | undefined };
 };
 
 function visible(actor: RequestThreadActor) {
@@ -96,13 +96,13 @@ export async function createRequestThreadWithin(tx: Tx, input: NewRequestThread)
   const [thread] = await tx.insert(requestThreads).values({ ...requested, companyId, teamId, id: newId() }).returning();
   await tx.insert(requestThreadSources).values({ companyId, threadId: thread!.id, sourceKind: source.kind, sourceId: source.id });
   const initial = await appendRequestMessage(tx, companyId, thread!.id, message);
-  if (attempt) await appendRequestAttempt(tx, { threadId: thread!.id, messageId: initial.id, actions: attempt.actions, source });
+  if (attempt) await appendRequestAttempt(tx, { threadId: thread!.id, messageId: initial.id, actions: attempt.actions, review: attempt.review, source });
   return thread!;
 }
 
 /** The producer holds the thread lock and maps its source before attaching an attempt to the message. */
 export async function appendRequestAttempt(tx: Tx, input: {
-  threadId: string; messageId: string; actions: RequestThreadAction[]; source?: NewRequestThread["source"];
+  threadId: string; messageId: string; actions: RequestThreadAction[]; review?: RequestReviewEvidence | undefined; source?: NewRequestThread["source"];
 }) {
   const { source, ...attempt } = input;
   if (source) {
@@ -213,11 +213,11 @@ function attachmentsFor(tx: Executor, actor: RequestThreadActor, threadId: strin
     .orderBy(asc(requestThreadAttachments.id));
 }
 
-function attachmentMetadata(companyId: string, threadId: string, { id, filename, contentType }: RequestThreadAttachmentFields): RequestThreadAttachment {
-  return { id, filename, contentType, contentUrl: `/api/v1/companies/${companyId}/mailbox/conversations/${threadId}/attachments/${id}/content` };
+function attachmentMetadata(companyId: string, threadId: string, { id, assetId, filename, contentType }: RequestThreadAttachmentFields): RequestThreadAttachment {
+  return { id, assetId, filename, contentType, contentUrl: `/api/v1/companies/${companyId}/mailbox/conversations/${threadId}/attachments/${id}/content` };
 }
 
-type RequestThreadAttachmentFields = { id: string; filename: string | null; contentType: string };
+type RequestThreadAttachmentFields = { id: string; assetId: string; filename: string | null; contentType: string };
 
 export function createRequestThreadReads(db: Database) {
   return {
@@ -230,9 +230,12 @@ export function createRequestThreadReads(db: Database) {
         if (!result) return null;
         const messages = await tx.select({
           id: requestThreadMessages.id, sender: requestThreadMessages.sender, body: requestThreadMessages.body, createdAt: requestThreadMessages.createdAt,
+          review: requestThreadAttempts.review, markdown: documentRevisions.body,
           attempt: { id: requestThreadAttempts.id, status: requestThreadAttempts.status, outcome: requestThreadAttempts.outcome },
         }).from(requestThreadMessages)
           .leftJoin(requestThreadAttempts, eq(requestThreadAttempts.messageId, requestThreadMessages.id))
+          .leftJoin(documentRevisions, and(eq(documentRevisions.companyId, requestThreadMessages.companyId),
+            sql`${documentRevisions.id}::text = ${requestThreadAttempts.review}->>'revisionId'`))
           .where(and(eq(requestThreadMessages.companyId, actor.companyId), eq(requestThreadMessages.threadId, id)))
           .orderBy(asc(requestThreadMessages.sequence));
         const byMessage = new Map<string, RequestThreadAttachment[]>();
@@ -245,8 +248,8 @@ export function createRequestThreadReads(db: Database) {
           .where(and(eq(taskInteractions.companyId, actor.companyId), eq(taskInteractions.id, result.source.id))) : [];
         return {
           ...result.summary, source: result.source, interaction: interaction ? toTaskInteraction(interaction) : null, currentAttemptId: result.currentAttemptId, actions: result.actions,
-          messages: messages.map((message) => ({
-            ...message, createdAt: message.createdAt.toISOString(), attachments: byMessage.get(message.id) ?? [],
+          messages: messages.map(({ review, markdown, ...message }) => ({
+            ...message, review: review ? { ...review, markdown } : null, createdAt: message.createdAt.toISOString(), attachments: byMessage.get(message.id) ?? [],
           })),
         };
       }, { isolationLevel: "repeatable read", accessMode: "read only" });

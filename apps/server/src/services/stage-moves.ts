@@ -1,3 +1,4 @@
+import { withdrawReviewsForWorkProduct } from "../repos/request-reviews";
 import { tasks as taskTable, workProducts as workProductsTable, type Executor } from "@hindsight-os/db";
 import { pilotStoppedWithin, type GettingStartedService } from "./getting-started";
 import { SYSTEM_ACTOR, type Actor, type Task } from "@hindsight-os/shared";
@@ -303,6 +304,7 @@ export function createStageMoves(deps: StageMoveDeps) {
     const closedTaskIds = (await repo.openTasksOf(tx, input.companyId, workProduct.id)).map((task) => task.id);
     for (const taskId of closedTaskIds) await deps.tasks.cancelWithin(tx, input.companyId, taskId, by);
     const updated = (await repo.updateWorkProduct(tx, input.companyId, workProduct.id, { closedAt: now(), stopReason: reason })) ?? workProduct;
+    await withdrawReviewsForWorkProduct(tx, input.companyId, workProduct.id);
     // Part 3: a stopped pilot frees the pilot step, so the team makes a new one.
     await pilotStoppedWithin(tx, input.companyId, workProduct.id);
     await repo.insertWorkProductActivity(tx, { companyId: input.companyId, workProductId: workProduct.id, kind: "closed", fromStageId: workProduct.stageId, actor: actorOf(input.by), taskId: input.taskId, note: reason });

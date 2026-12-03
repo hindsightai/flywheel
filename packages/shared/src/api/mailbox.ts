@@ -1,3 +1,4 @@
+import { ReviewPreviewUrl } from "./request-message";
 import { Capability } from "../domain/capabilities";
 import { TaskInteraction } from "./interactions";
 import { TaskComment } from "./tasks";
@@ -89,11 +90,23 @@ export type RequestAttemptStatus = z.infer<typeof RequestAttemptStatus>;
 
 export const RequestThreadAttachment = z.object({
   id: z.uuid(),
+  assetId: z.uuid().optional(),
   contentUrl: z.string(),
   filename: z.string().nullable(),
   contentType: z.string(),
 });
 export type RequestThreadAttachment = z.infer<typeof RequestThreadAttachment>;
+
+export const RequestReviewEvidence = z.object({
+  workProductId: z.uuid(),
+  revisionId: z.uuid(),
+  revisionNumber: z.number().int().positive(),
+  mediaArtifactId: z.uuid().nullable(),
+  assetId: z.uuid().nullable(),
+  effectKind: z.enum(["complete_task", "send_out"]),
+  previewUrl: ReviewPreviewUrl.nullable(),
+});
+export type RequestReviewEvidence = z.infer<typeof RequestReviewEvidence>;
 
 export const RequestThreadMessage = z.object({
   id: z.uuid(),
@@ -101,6 +114,7 @@ export const RequestThreadMessage = z.object({
   body: z.string(),
   createdAt: z.iso.datetime(),
   attachments: z.array(RequestThreadAttachment),
+  review: RequestReviewEvidence.extend({ markdown: z.string().nullable() }).nullable().optional(),
   attempt: z.object({ id: z.uuid(), status: RequestAttemptStatus, outcome: z.string().nullable() }).nullable(),
 });
 export type RequestThreadMessage = z.infer<typeof RequestThreadMessage>;

@@ -1,3 +1,4 @@
+import { taskRequiresReview, withdrawReviewsForTask } from "../repos/request-reviews";
 import { agentWakeupRequests, decisions, newId, runs, taskComments, tasks as taskRows, type Database, type Executor, type Tx } from "@hindsight-os/db";
 import { and, desc, eq, gte, inArray, notExists, notInArray, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
@@ -317,6 +318,7 @@ export function createTaskService(deps: TaskServiceDeps) {
     // Its pending requests are withdrawn, and its sentence is restated. A done task keeps each question that did
     // not stop it, so the boss still answers a question that the agent finished on a guess for.
     const withdrawn = await withdrawPendingForTask(tx, companyId, closed.id, closed.status === "cancelled" ? "cancelled" : "done");
+    if (closed.status === "cancelled") await withdrawReviewsForTask(tx, companyId, closed.id);
     if (withdrawn.length > 0) {
       await deps.governance.release(tx, { companyId, taskId: closed.id, codes: ["question_pending", "confirmation_pending", "approval_pending"], resolvedBy: "superseded" });
     }
@@ -1116,6 +1118,9 @@ export function createTaskService(deps: TaskServiceDeps) {
         // An agent cannot close a task while the person still owes an answer on it. The hold above keeps a held deliverable open.
         if (actor.kind === "agent" && !cancelsOwnConnect && patch.status !== undefined && isClosed(patch.status) && !isClosed(asked.status) && (await personOwesOnTask(tx, companyId, id))) {
           throw new ConflictError("This task waits on the boss. You cannot close it.", { code: "waits_on_person", taskId: id });
+        }
+        if (actor.kind === "agent" && patch.status === "done" && !isClosed(asked.status) && await taskRequiresReview(tx, companyId, id)) {
+          throw new ConflictError("This work still requires explicit approval. Request review when the version is ready.", { code: "waits_on_person", taskId: id });
         }
         if (agentCancels && !cancelsOwn) throw new ForbiddenError(CANCEL_WITH_THE_TOOL, { code: "cancel_not_allowed", taskId: id });
         const changes: repo.TaskChanges = {};

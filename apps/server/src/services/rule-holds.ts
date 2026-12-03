@@ -1,6 +1,8 @@
 import { and, eq, exists, inArray, isNotNull, ne, or, sql } from "drizzle-orm";
 import { artifacts, businessFunctions, deliverableTypes, newId, taskInteractions, tasks, workProducts, type Database, type Executor } from "@hindsight-os/db";
 import { heldRequestTitle, pacingOf, SERVER_HELD_ACTS, SYSTEM_ACTOR, type ActKind, type Actor, type HoldDecision, type Rule, type RuleOffer, type ToolRiskLevel } from "@hindsight-os/shared";
+import { findRequestThreadBySource, getOpenRequestAttempt } from "../repos/request-threads";
+import type { ApprovePayload, TaskInteraction } from "@hindsight-os/shared";
 import type { RuleService } from "./rules";
 import type { RequestActor } from "../auth/current-actor";
 import { ConflictError, NotFoundError } from "../errors";
@@ -10,7 +12,7 @@ import { scopeOfCall, type CallScope } from "../repos/function-of-task";
 import type { TaskRow } from "../repos/tasks";
 import { findAgent } from "../repos/agents";
 import { findCompanyById } from "../repos/companies";
-import { approvedSinceLastChange, findOpenApproveForTaskEffect, listOverdueRuleRequests } from "../repos/interactions";
+import { approvedSinceLastChange, findOpenApproveForTaskEffect, listOverdueRuleRequests, findInteraction, toTaskInteraction } from "../repos/interactions";
 import type { HireHoldSeam } from "./agents";
 import type { InteractionService } from "./interactions";
 import { nextStageOf, wouldSendOut } from "./stage-graph";
@@ -25,7 +27,7 @@ export interface RuleHoldServiceDeps {
   db: Database;
   log: Logger;
   /** Part 3, Task 3.14: a held deliverable task waits on an `approve` request. The sweep approves through it too. */
-  requests: Pick<InteractionService, "requestApprovalWithin" | "reopenWithin" | "approveIfStillPending">;
+  requests: Pick<InteractionService, "requestApprovalWithin" | "reopenWithin" | "approveIfStillPending" | "refreshApprovalWithin" | "publishExistingReviewWithin">;
   /** Task A5: a tool set to Allow lets go the calls that wait for it. The rule service reads each one again. */
   heldCalls?: Pick<RuleService, "releaseCallsOfToolWithin" | "releaseCallsOfToolAfter"> | undefined;
 }
@@ -570,9 +572,27 @@ export function createRuleHoldService(deps: RuleHoldServiceDeps) {
     const starts = next ? (next.owner ? ` Approve moves it to ${next.name}, and ${next.owner} gets the task${next.description ? `: ${next.description.replace(/[.!?]+$/, "")}` : ""}.` : ` Approve moves it to ${next.name}, and it goes out.`) : "";
     const sentence = `${act} waits for the boss.${starts} The rule says: ${rule.text}`;
     const refusal = refusalOf(sentence);
+    const offerReview = async (request: TaskInteraction) => {
+      if (!(request.payload as ApprovePayload).revisionId) return;
+      const source = { kind: "interaction", id: request.id };
+      const thread = await findRequestThreadBySource(tx, companyId, source);
+      const attempt = thread && await getOpenRequestAttempt(tx, thread.id);
+      if (attempt?.sourceId === request.id) return;
+      await deps.requests.publishExistingReviewWithin(tx, companyId, actor.id, request, {
+        subject: request.title, body: sentence, deliveryKey: newId(), ...(thread ? { threadId: thread.id } : {}),
+      }, { ruleId: rule.id, requestId: request.id }, true);
+    };
     if (open) {
       // A try after a change asked is the change made. The same request goes back to the person.
-      if (open.status === "change_requested") await deps.requests.reopenWithin(tx, companyId, open.id);
+      const thread = await findRequestThreadBySource(tx, companyId, { kind: "interaction", id: open.id });
+      const live = thread && await getOpenRequestAttempt(tx, thread.id);
+      if (open.status === "change_requested") {
+        await offerReview(await deps.requests.reopenWithin(tx, companyId, open.id));
+      } else if (!live) {
+        await deps.requests.refreshApprovalWithin(tx, companyId, open.id, open.payload as ApprovePayload);
+        const refreshed = await findInteraction(tx, companyId, open.id);
+        if (refreshed) await offerReview(toTaskInteraction(refreshed));
+      }
       return { refusal, ruleId: rule.id, requestId: open.id };
     }
     const opened = await deps.requests.requestApprovalWithin(
@@ -589,6 +609,7 @@ export function createRuleHoldService(deps: RuleHoldServiceDeps) {
       { kind: "agent", id: actor.id },
       actor.runId ?? null,
     );
+    await offerReview(opened);
     log.info("a rule held a deliverable task", { companyId, taskId: task.id, businessFunctionId: task.businessFunctionId, ruleId: rule.id, requestId: opened.id });
     return { refusal, ruleId: rule.id, requestId: opened.id };
   }

@@ -1,3 +1,5 @@
+import { WORK_PRODUCT_DELIVERABLE_KEY } from "@hindsight-os/shared";
+import { supersedeReviewsForRevision } from "./request-reviews";
 import { and, asc, count, desc, eq, getTableColumns, max, sql } from "drizzle-orm";
 import { documentRevisions, documents, type Executor } from "@hindsight-os/db";
 import type { Document, DocumentListItem, DocumentOwnerKind, DocumentRevision, DocumentRevisionSummary, SourceTrust } from "@hindsight-os/shared";
@@ -118,6 +120,9 @@ export async function insertDocument(db: Executor, row: NewDocumentRow): Promise
 /** Moves the current pointer; called in the same transaction as the revision insert (spec §5). */
 export async function setCurrentRevision(tx: Executor, id: string, revisionId: string): Promise<DocumentRow | null> {
   const [row] = await tx.update(documents).set({ currentRevisionId: revisionId, updatedAt: sql`now()` }).where(eq(documents.id, id)).returning();
+  if (row?.ownerKind === "work_product" && row.key === WORK_PRODUCT_DELIVERABLE_KEY) {
+    await supersedeReviewsForRevision(tx, row.companyId, row.ownerId, revisionId);
+  }
   return row ?? null;
 }
 

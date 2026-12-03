@@ -1,5 +1,7 @@
 import { eq } from "drizzle-orm";
-import { deliverableTypes } from "@hindsight-os/db";
+import { deliverableTypes, newId } from "@hindsight-os/db";
+import { WORK_PRODUCT_DELIVERABLE_KEY } from "@hindsight-os/shared";
+import { createRequestThreadReads } from "../../src/repos/request-threads";
 import type { TestContext } from "../support/harness";
 import { setUpArticleStages } from "../support/article-stages";
 
@@ -34,5 +36,46 @@ describe("a function whose entry has no pilot step", () => {
     await make("b");
     const { items } = await ctx.services.workProducts.list(companyId, { functionId, limit: 50 } as never);
     expect(items).toHaveLength(2);
+  });
+});
+
+describe("a version-bound inbox review", () => {
+  it("keeps the exact Markdown and deployment for earlier messages and rejects a stale review", async () => {
+    const stages = await articleStages();
+    const { workProduct: work } = await t.anArticle("Article preview");
+    const [task] = await t.tasksOf(work.id);
+    const agent = { kind: "agent" as const, id: t.writer.id };
+    const auth = { companyId, userId: ctx.operator.id, role: "owner" as const };
+    const write = (body: string) => ctx.db.transaction((tx) => ctx.services.documents.upsertWithin(tx, companyId, {
+      ownerKind: "work_product", ownerId: work.id, key: WORK_PRODUCT_DELIVERABLE_KEY,
+      title: work.title, body, summary: "Updated the article",
+    }, agent, { taskId: task!.id }));
+    const ask = (path: string, threadId?: string) => ctx.services.interactions.requestFromAgent(companyId, agent.id, task!.id, null, {
+      title: "Review the article", effect: { kind: "complete_task", taskId: task!.id },
+    }, { draft: { deliveryKey: newId(), subject: "Article review", body: "Please review this draft.", threadId, previewUrl: `https://site.example.test/${path}/posts/article?draft=1` } });
+    const reads = createRequestThreadReads(ctx.db);
+
+    const a = await write("# First draft");
+    const first = await ask("deploy-a");
+    const firstThread = (await reads.detail(auth, first.requestThreadId!))!;
+    expect(firstThread.messages[0]).toMatchObject({ review: {
+      revisionId: a.row.currentRevisionId, markdown: "# First draft", previewUrl: "https://site.example.test/deploy-a/posts/article?draft=1",
+    } });
+
+    const b = await write("# Revised draft");
+    await ask("deploy-b", firstThread.id);
+    const second = (await reads.detail(auth, firstThread.id))!;
+    expect(second.messages.map(({ review }) => review?.revisionId)).toEqual([a.row.currentRevisionId, b.row.currentRevisionId]);
+    expect(second.messages[1]?.review).toMatchObject({ markdown: "# Revised draft", previewUrl: "https://site.example.test/deploy-b/posts/article?draft=1" });
+    await expect(ctx.services.requestThreadMutations.actOnRequest(firstThread.id, {
+      action: "approve", deliveryKey: newId(), attemptId: firstThread.currentAttemptId!,
+    }, auth)).rejects.toMatchObject({ status: 409 });
+    await t.aWrittenTask(work.id, stages.get("review")!, t.editor.id);
+    expect(await ctx.services.requestThreadMutations.actOnRequest(second.id, {
+      action: "approve", deliveryKey: newId(), attemptId: second.currentAttemptId!,
+    }, auth)).toMatchObject({ status: "accepted" });
+    expect((await ctx.services.workProducts.get(companyId, work.id)).approved).toMatchObject({
+      revisionId: b.row.currentRevisionId, mediaArtifactId: null, assetId: null,
+    });
   });
 });
