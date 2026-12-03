@@ -540,7 +540,7 @@ describe("the shipped skills", () => {
    */
   it("teach the agent to read the thread first, pick the tool by what it needs, and ask before an act a rule asks about", () => {
     const asking = shippedSkills().find((candidate) => candidate.slug === "asking-the-person-to-answer-or-approve")!;
-    expect(String(asking.frontmatter.version)).toBe("21");
+    expect(String(asking.frontmatter.version)).toBe("22");
     expect(String(asking.frontmatter.description)).toMatch(/^Open this when /);
     const body = asking.files[0]!.body;
     expect(body).toContain("When no decision turns on it, do not ask.");
@@ -933,6 +933,18 @@ describe("a solution's own skills", () => {
     expect(tools).toContain('define({ name: "withdraw_question"');
   });
 
+  // Issue #10: each card on MYORGA-2 carried about 200 words of research, reasons and view counts.
+  it("teach the agent to keep a question's prompt to what it found, its recommendation and a line per link", () => {
+    const asking = shippedSkills().find((candidate) => candidate.slug === "asking-the-person-to-answer-or-approve")!.files[0]!.body;
+    expect(asking).toContain("Write one line on what you found, one line with your recommendation, and one line for each link you show.");
+    expect(asking).toContain("The server refuses a prompt over 400 characters.");
+    expect(asking).not.toMatch(/view count/i);
+    const discovery = solutionSkills("run-a-youtube-channel").find((skill) => skill.slug === "finding-the-channel-with-the-boss")!.files[0]!.body;
+    expect(discovery).toContain("## Keep each question short");
+    expect(discovery).toContain("Do not give view counts, lengths or the reasons for your recommendation.");
+    expect(discovery).not.toContain("At the start of each new question, say in a line or two what the last answers showed");
+  });
+
   /**
    * Plan 2026-12-01, task 3.3: on a real run the team never found out what channel the boss wanted before it made
    * videos. The lead now finds the channel with the boss, one or two questions at a time, with a sample on each choice.
@@ -942,7 +954,7 @@ describe("a solution's own skills", () => {
     const skills = solutionSkills("run-a-youtube-channel");
     const discovery = skills.find((skill) => skill.slug === "finding-the-channel-with-the-boss")!;
     expect(discovery).toBeDefined();
-    expect(String(discovery.frontmatter.version)).toBe("6");
+    expect(String(discovery.frontmatter.version)).toBe("7");
     expect(discovery.frontmatter.description).toMatch(/^Open this when /);
     expect(discovery.files[0]!.body).toContain("That pick settles the choice. Do not follow it with which one the boss likes least, or with why.");
     expect(discovery.files[0]!.body).not.toContain("which one least");

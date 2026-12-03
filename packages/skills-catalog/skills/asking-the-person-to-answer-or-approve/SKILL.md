@@ -1,7 +1,7 @@
 ---
 name: asking-the-person-to-answer-or-approve
 description: "Open this when your work reaches a point that only the boss can settle, or before you do an act that a rule in your Rules section tells you to ask about first, or when you propose a rule. Read here when to ask, how to ask a question, which tool to call and what to do while you wait."
-version: 21
+version: 22
 tags: [doctrine]
 builtIn: true
 ---
@@ -52,6 +52,7 @@ The boss reads each question, each request and each rule that you propose. Follo
 - One pick settles a choice. Do not follow a pick with a question about which option the boss likes least, or about why the boss picked it.
 - Give options. Build them from what you found, so each one is a real possibility. The boss can always pick "Something else" and write an answer.
 - Say in one line what you found that led to the question.
+- Keep the prompt short. Write one line on what you found, one line with your recommendation, and one line for each link you show. Leave out the research recap, the reasons and the figures. Those go in a document, where the boss can read them. The server refuses a prompt over 400 characters.
 - Never ask the boss to describe or define something from nothing. Offer what you found and let the boss pick.
 - When two goals of the boss pull against each other and you must choose between them, describe two or three outcomes that pull in different directions. Ask which one the boss would be least happy with, or most happy with. Make each outcome one that the boss could reasonably pick. Read the answer narrowly. It tells you what to guard against. It doesn't tell you that the boss is willing to give up the other things.
 - If the boss skipped a question earlier, you can come back to it once you have real things to show. Picking from what's in front of you is easy. Coming up with an answer from memory is hard.

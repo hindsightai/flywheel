@@ -79,6 +79,11 @@ export const ASK_REQUIRED = "Every question needs an answer. Leave required out.
 /** What an agent reads when a question has fewer than 2 options. */
 export const ASK_WITH_OPTIONS = "Give each question at least 2 options. Turn an open question into options that you build from what you found. The boss can pick Something else and write an answer.";
 
+/** Issue #10: the longest prompt of a question an agent asks. A card of 200 words put too much on the boss. */
+export const ASK_PROMPT_MAX = 400;
+/** What an agent reads when a question's prompt is longer than `ASK_PROMPT_MAX`. */
+export const ASK_SHORT_PROMPT = `Keep each question's prompt under ${ASK_PROMPT_MAX} characters: one line on what you found, one line with your recommendation, and one line for each example link. Cut the research recap, the reasons and the view counts. Put those in a document.`;
+
 /**
  * A question as an agent asks it: at least 2 options. The boss can always pick "Something else" and write another
  * answer, so an agent sends no `allowOther`, and `requestOfAsk` stores it as true. `Question` reads every stored
@@ -86,7 +91,7 @@ export const ASK_WITH_OPTIONS = "Give each question at least 2 options. Turn an 
  */
 export const AskedQuestion = z.object({
   id: Key,
-  prompt: Prompt,
+  prompt: z.string().trim().min(1).max(ASK_PROMPT_MAX, ASK_SHORT_PROMPT),
   selectionMode: z.enum(["single", "multi"]).default("single"),
   /** Every question an agent asks needs an answer. `false` is refused with `ASK_REQUIRED`. */
   required: z.literal(true, ASK_REQUIRED).default(true),

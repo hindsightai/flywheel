@@ -1,7 +1,7 @@
 ---
 name: finding-the-channel-with-the-boss
 description: "Open this when you lead the YouTube team and your task is the discovery with the boss, or a getting-started step that ends with the boss picking or approving something. Read here how to study the channels the boss likes before you ask, how to ask one or two questions at a time with a real example on every choice, when the discovery is done, and how to ask at a checkpoint."
-version: 6
+version: 7
 tags: [solution, youtube]
 requires: []
 ---
@@ -57,13 +57,21 @@ The boss answers faster when the examples are in front of them. So every questio
 
 Ask with `ask_user_questions`. Each call holds one or two questions. Each question has at least two choices. The boss can always pick "Something else" and type an answer, so no question needs to be open.
 
-Put each sample on its choice, so the boss sees or plays it next to its label. Hand the file over first with `hand_over`, and give the id it returns as the choice's `artifactId`. When you have no file, hand over a clip or a screenshot of the video as the choice's file. When you can make neither, put the link in the question's prompt and say which choice it belongs to. A file that belongs to the whole question goes in `attachments`.
+Put each sample on its choice, so the boss sees or plays it next to its label. Hand the file over first with `hand_over`, and give the id it returns as the choice's `artifactId`. When you have no file, hand over a clip or a screenshot of the video as the choice's file. When you can make neither, put the link in the question's prompt, one line per link, and say which choice it belongs to. A file that belongs to the whole question goes in `attachments`.
 
 Label each choice by what makes it different. A channel's name alone tells the boss little.
 
+## Keep each question short
+
+The boss reads each question in a few seconds. The prompt holds one line on what you found, one line with your recommendation, and one line for each example link. Nothing else.
+
+- Do not recap the research or the last answers in the prompt.
+- Do not give view counts, lengths or the reasons for your recommendation. They live in `channel-study`, where the boss can read them.
+- The server refuses a prompt over 400 characters.
+
 ## Tell the boss what you found
 
-The boss should see the channel come together as you go. At the start of each new question, say in a line or two what the last answers showed and what you changed in the study because of them.
+The boss should see the channel come together as you go. Write what the last answers showed, and what you changed because of them, in `channel-study`.
 
 Record each answer in `channel-study`, under "What the boss said": the date, and the choice the boss picked or the words the boss typed. Quote only what the boss picked or typed.
 

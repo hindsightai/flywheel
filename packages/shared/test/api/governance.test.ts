@@ -2,7 +2,7 @@ import { ApprovalSubject } from "../../src/api/approval-subject";
 import { BLOCKED_REASON_CODES, isNeedsYou, isNormalWait, isRequestWait } from "../../src/api/blockers";
 import { BudgetPolicyUpsert } from "../../src/api/budgets";
 import { Inbox, InboxDecision } from "../../src/api/inbox";
-import { ASK_AT_MOST_TWO, ASK_WITH_OPTIONS, InteractionAsk, InteractionCreate, InteractionRespond, QuestionsPayload, interactionHoldsTask, requestOfAsk } from "../../src/api/interactions";
+import { ASK_AT_MOST_TWO, ASK_PROMPT_MAX, ASK_SHORT_PROMPT, ASK_WITH_OPTIONS, InteractionAsk, InteractionCreate, InteractionRespond, QuestionsPayload, interactionHoldsTask, requestOfAsk } from "../../src/api/interactions";
 import { CompanySecretProposal } from "../../src/api/secrets";
 import { AgentTrustPatch } from "../../src/api/trust";
 
@@ -52,6 +52,15 @@ describe("interactions", () => {
         expect(open.error?.issues.map((issue) => issue.message)).toEqual([ASK_WITH_OPTIONS]);
       }
       expect(ASK_WITH_OPTIONS).toContain("Turn an open question into options that you build from what you found.");
+    });
+
+    // Issue #10: a card of 200 words put too much on the boss.
+    it("refuses a prompt over 400 characters, and says what to cut, but still reads a longer stored question", () => {
+      expect(ask([{ ...question("q1"), prompt: "x".repeat(ASK_PROMPT_MAX) }]).success).toBe(true);
+      const long = ask([{ ...question("q1"), prompt: "x".repeat(ASK_PROMPT_MAX + 1) }]);
+      expect(long.error?.issues.map((issue) => issue.message)).toEqual([ASK_SHORT_PROMPT]);
+      expect(ASK_SHORT_PROMPT).toContain("Cut the research recap, the reasons and the view counts.");
+      expect(QuestionsPayload.safeParse({ questions: [{ ...question("q1"), prompt: "x".repeat(2000) }] }).success).toBe(true);
     });
 
     it("leaves the other kinds of request as they were", () => {

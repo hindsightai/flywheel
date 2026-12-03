@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { CATALOG, CLAIMS, liveTools } from "../src/catalog";
-import { describeToolCall } from "@hindsight-os/shared";
+import { ASK_PROMPT_MAX, ASK_SHORT_PROMPT, describeToolCall } from "@hindsight-os/shared";
 import { ApiCallError } from "../src/client";
 import { toolsFor } from "../src/server";
 
@@ -11,6 +11,14 @@ describe("tool catalog", () => {
     expect(description).toContain("The task goes on while the boss answers, and you are woken on the task with the answers.");
     expect(description).toContain("Set stopsTheTask to true when the task cannot go on without the answer. The task then waits until the boss answers.");
     expect(description).not.toMatch(/Never ask|Ask in words/);
+  });
+
+  // Issue #10: the tool refuses a long prompt before the call, with the server's sentence.
+  it("ask_user_questions refuses a prompt over 400 characters, and says what to cut", () => {
+    const ask = CATALOG.find((t) => t.name === "ask_user_questions")!;
+    const asked = (prompt: string) => z.object(ask.input).safeParse({ title: "Which?", questions: [{ id: "q1", prompt, options: [{ id: "a", label: "A" }, { id: "b", label: "B" }] }] });
+    expect(asked("x".repeat(ASK_PROMPT_MAX)).success).toBe(true);
+    expect(asked("x".repeat(ASK_PROMPT_MAX + 1)).error?.issues.map((issue) => issue.message)).toEqual([ASK_SHORT_PROMPT]);
   });
 
   it("withdraw_question closes the agent's own open question by its id", async () => {

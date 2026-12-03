@@ -1,6 +1,6 @@
 import { eq } from "drizzle-orm";
 import { agents, artifacts, newId, taskInteractions } from "@hindsight-os/db";
-import { ASK_AT_MOST_TWO, ASK_WITH_OPTIONS, QuestionsPayload } from "@hindsight-os/shared";
+import { ASK_AT_MOST_TWO, ASK_PROMPT_MAX, ASK_SHORT_PROMPT, ASK_WITH_OPTIONS, QuestionsPayload } from "@hindsight-os/shared";
 import { asAgent, boundAgent, createBusinessFunctionWithNoGuardrails, createCompany, createTask, createTeam, finishRun, hireAgent, startRun, wakesFor } from "../support/fixtures";
 import { createTestContext, type TestContext } from "../support/harness";
 
@@ -111,6 +111,10 @@ describe("interactions", () => {
     const open = await ask([{ ...question("q1", [{ id: "a", label: "Northstar" }]), allowOther: true }]);
     expect(open.status).toBe(400);
     expect((await open.json()).error.details.fields).toEqual([{ path: "payload.questions.0.options", message: ASK_WITH_OPTIONS }]);
+    // Issue #10: a prompt over 400 characters is refused with what to cut.
+    const long = await ask([{ ...question("q1"), prompt: "x".repeat(ASK_PROMPT_MAX + 1) }]);
+    expect(long.status).toBe(400);
+    expect((await long.json()).error.details.fields).toEqual([{ path: "payload.questions.0.prompt", message: ASK_SHORT_PROMPT }]);
     expect((await (await ctx.request("GET", `/api/v1/companies/${companyId}/tasks/${task.id}/interactions`)).json()).items).toEqual([]);
 
     const two = await ask([question("q1"), question("q2")]);
