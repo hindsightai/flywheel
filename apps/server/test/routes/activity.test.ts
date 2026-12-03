@@ -1,3 +1,4 @@
+import { listActivityForTask } from "../../src/repos/task-activity";
 import { createCompany, createTask, hireAgent, UNKNOWN_ID } from "../support/fixtures";
 import { createTestContext, type TestContext } from "../support/harness";
 
@@ -17,6 +18,17 @@ afterAll(() => ctx.close());
 const done = { exitCode: 0, signal: null, usage: null, summary: null, effects: null, failureCode: null, failureMessage: null, result: {} };
 
 describe("GET .../activity", () => {
+  it("records the assignment before the status change when sending work back", async () => {
+    const reworker = await hireAgent(ctx, companyId, { name: "Editor", title: "Editor" });
+    const task = await createTask(ctx, companyId, { title: "Edit the script", assignee: { kind: "agent", id: agentId }, status: "in_review" });
+    await ctx.db.transaction((tx) => ctx.services.tasks.reworkWithin(tx, companyId, task.id, reworker.id, { kind: "user", id: ctx.operator.id }));
+    const events = await listActivityForTask(ctx.db, companyId, task.id);
+    expect(events.slice(-2).map(({ kind, data }) => ({ kind, data }))).toMatchObject([
+      { kind: "assigned", data: { after: { id: reworker.id } } },
+      { kind: "status_changed", data: { before: "in_review", after: "todo" } },
+    ]);
+  });
+
   it("answers the 20 newest runs, today's run, failure, and cost counts, and the activity feed; 404 for an unknown company", async () => {
     const task = await createTask(ctx, companyId, { title: "Script", assignee: { kind: "agent", id: agentId } });
     const create = () => ctx.runtime.runs.create(null, { companyId, agentId, taskId: task.id, wakeId: null, invocationSource: "manual", harness: "fake" });

@@ -27,8 +27,8 @@ export function toTaskActivity(row: ActivityRow): TaskActivity {
  * rows are left out: the run service tells the stream about a run itself, with or without a task.
  */
 export async function insertActivity(db: Executor, row: NewActivityRow): Promise<void> {
-  // A transaction can start before another assignment and acquire the task later.
-  const createdAt = row.createdAt ?? (row.kind === "assigned" ? sql`clock_timestamp()` : undefined);
+  // Use emission time so writes keep their order within a transaction and across competing transactions.
+  const createdAt = row.createdAt ?? sql`clock_timestamp()`;
   await db.insert(taskActivity).values({ ...row, createdAt });
   if (row.kind !== "run_started" && row.kind !== "run_finished") await notifyOrganization(db, { source: "activity", id: row.id, companyId: row.companyId });
 }
