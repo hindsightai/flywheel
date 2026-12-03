@@ -1,5 +1,5 @@
-import { and, asc, desc, eq, inArray, isNull } from "drizzle-orm";
-import { taskBlockers, type Executor } from "@hindsight-os/db";
+import { and, asc, desc, eq, getTableColumns, inArray, isNull, notInArray } from "drizzle-orm";
+import { taskBlockers, tasks, type Executor } from "@hindsight-os/db";
 import type { BlockedReasonCode, BlockedReasonParams, TaskBlocker } from "@hindsight-os/shared";
 
 export type BlockerRow = typeof taskBlockers.$inferSelect;
@@ -42,6 +42,12 @@ export async function resolveBlocker(db: Executor, id: string, resolvedBy: Block
   await db.update(taskBlockers).set({ resolvedAt: new Date(), resolvedBy }).where(eq(taskBlockers.id, id));
 }
 
+export async function resolveOpenBlockers(db: Executor, companyId: string, taskId: string, resolvedBy: NonNullable<BlockerRow["resolvedBy"]>) {
+  return db.update(taskBlockers).set({ resolvedAt: new Date(), resolvedBy })
+    .where(and(eq(taskBlockers.companyId, companyId), eq(taskBlockers.taskId, taskId), isNull(taskBlockers.resolvedAt)))
+    .returning({ cause: taskBlockers.cause });
+}
+
 /**
  * Open blockers across every company whose `cause` is one of `causes`, oldest first: the supervisor's one pass.
  * Named `…ByCause` and not `listOpenBlockers` on purpose — `repos/task-relations.ts` already exports
@@ -51,9 +57,10 @@ export async function resolveBlocker(db: Executor, id: string, resolvedBy: Block
 export async function listOpenBlockersByCause(db: Executor, causes: readonly BlockedReasonCode[], limit: number): Promise<BlockerRow[]> {
   if (causes.length === 0) return [];
   return db
-    .select()
+    .select(getTableColumns(taskBlockers))
     .from(taskBlockers)
-    .where(and(isNull(taskBlockers.resolvedAt), inArray(taskBlockers.cause, [...causes])))
+    .innerJoin(tasks, eq(tasks.id, taskBlockers.taskId))
+    .where(and(isNull(taskBlockers.resolvedAt), inArray(taskBlockers.cause, [...causes]), notInArray(tasks.status, ["done", "cancelled"])))
     .orderBy(asc(taskBlockers.since), asc(taskBlockers.id))
     .limit(limit);
 }

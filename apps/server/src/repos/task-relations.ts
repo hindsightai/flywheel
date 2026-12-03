@@ -45,6 +45,21 @@ export async function listBlockedByTask(db: Executor, companyId: string, blocker
   return rows.map((row) => row.task);
 }
 
+/** Would making the author block the review keep the author waiting on that same review through another open task? */
+export async function hasOpenBlockingPath(db: Executor, companyId: string, from: string, to: string): Promise<boolean> {
+  const rows = await db.execute(sql`
+    with recursive blocked(id) as (
+      values (${from}::uuid)
+      union
+      select r.related_task_id from blocked b
+      join ${taskRelations} r on r.company_id = ${companyId} and r.task_id = b.id and r.kind = 'blocks'
+      join ${tasks} t on t.id = r.related_task_id and t.status not in ('done', 'cancelled')
+    )
+    select 1 from blocked where id = ${to}
+  `);
+  return rows.length > 0;
+}
+
 /** Tasks that `block` this one and are not done or cancelled: the dependency gate and the agent inbox read this. */
 export async function listOpenBlockersForTask(db: Executor, companyId: string, taskId: string): Promise<{ id: string; identifier: string }[]> {
   return db

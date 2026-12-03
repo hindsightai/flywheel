@@ -1,5 +1,5 @@
 import { and, eq } from "drizzle-orm";
-import { taskBlockers } from "@hindsight-os/db";
+import { newId, taskBlockers } from "@hindsight-os/db";
 import { createCompany, createTask, hireAgent } from "../support/fixtures";
 import { createTestContext, type TestContext } from "../support/harness";
 import { createBlockerService } from "../../src/services/blockers";
@@ -16,6 +16,23 @@ beforeEach(async () => {
 afterAll(() => ctx.close());
 
 describe("blockers", () => {
+  it.each(["done", "cancelled"] as const)("resolves outstanding blockers when a task becomes %s", async (status) => {
+    const task = await createTask(ctx, companyId, { title: "Write" });
+    const blockers = createBlockerService({ db: ctx.db });
+    const stall = { companyId, taskId: task.id, cause: "tool_approval_pending" as const, params: {} };
+    await blockers.block(null, stall);
+    // Older data can contain more than one unresolved record on the same task.
+    await ctx.db.insert(taskBlockers).values({ ...stall, id: newId() });
+    const response = await ctx.request("PATCH", `/api/v1/companies/${companyId}/tasks/${task.id}`, { status });
+    expect(response.status).toBe(200);
+    expect((await response.json()).blockedReason).toBeNull();
+    // A late run effect racing with the transition must leave the finished task closed.
+    await blockers.block(null, stall);
+    const history = (await blockers.history(companyId, task.id)).items;
+    expect(history).toHaveLength(2);
+    expect(history.every((row) => row.resolvedAt !== null && row.resolvedBy !== null)).toBe(true);
+  });
+
   it("sets the reason on the task, opens a blocker row, and writes a blocked activity", async () => {
     const task = await createTask(ctx, companyId, { title: "Write" });
     const blockers = createBlockerService({ db: ctx.db });

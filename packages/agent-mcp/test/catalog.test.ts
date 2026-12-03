@@ -36,6 +36,16 @@ describe("tool catalog", () => {
     expect(calls).toEqual([{ method: "POST", path: "/api/v1/agents/me/interactions/in1/withdraw", body: {} }]);
   });
 
+  it("request_task_changes sends the instructions from the bound review", async () => {
+    const tool = CATALOG.find(t => t.name === "request_task_changes");
+    expect(tool).toBeDefined();
+    const api = vi.fn().mockResolvedValue({});
+    const env = { apiUrl: "http://hos.test", apiKey: "hos_ak_x", companyId: "c", agentId: "a", runId: "r", taskId: "review" };
+    await tool!.call({ authorTaskId: "draft", instructions: "Check the source." }, api, env);
+    expect(api).toHaveBeenCalledWith("POST", "/api/v1/agents/me/tasks/review/request-changes", { authorTaskId: "draft", instructions: "Check the source." });
+    expect(tool!.claims).toEqual([]);
+  });
+
   it("lists create_task for an agent with no delegation claim", () => {
     expect(toolsFor({ claims: [] }).map((entry) => entry.name)).toContain("create_task");
   });
@@ -66,7 +76,7 @@ describe("tool catalog", () => {
   it("lists the P2 tool set with unique names, each with a declared claim set and a side-effect class", () => {
     expect(CATALOG.map((t) => t.name)).toEqual([
       "me", "inbox", "list_agents", "get_agent", "list_tasks", "get_task", "get_task_context", "list_comments", "list_documents", "get_document", "list_document_revisions", "list_projects", "get_project",
-      "create_task", "update_task", "cancel_task", "create_work_product", "move_work_product", "record_review", "stop_work_product", "list_work_products", "get_work_product", "update_work_product", "read_deliverable", "write_deliverable", "checkout_task", "release_task", "add_comment", "report_progress", "upsert_document", "edit_document", "change_charter", "attach_file", "hand_over", "suggest_tasks", "request_review", "block_task", "set_dependencies", "schedule_wake", "reassign_task", "hire_agent", "retire_agent", "create_team", "create_function", "install_catalog_entry", "ask_user_questions", "reply_to_request", "withdraw_question", "request_approval",
+      "create_task", "update_task", "cancel_task", "create_work_product", "move_work_product", "record_review", "stop_work_product", "list_work_products", "get_work_product", "update_work_product", "read_deliverable", "write_deliverable", "checkout_task", "release_task", "add_comment", "report_progress", "upsert_document", "edit_document", "change_charter", "attach_file", "hand_over", "suggest_tasks", "request_task_changes", "request_review", "block_task", "set_dependencies", "schedule_wake", "reassign_task", "hire_agent", "retire_agent", "create_team", "create_function", "install_catalog_entry", "ask_user_questions", "reply_to_request", "withdraw_question", "request_approval",
       "request_credential", "request_access", "verify_access", "list_connections",
       "create_project",
       "propose_rule",

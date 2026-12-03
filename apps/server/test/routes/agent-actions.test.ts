@@ -1,7 +1,7 @@
 import { eq } from "drizzle-orm";
 import { agentApiKeys, tasks } from "@hindsight-os/db";
 import { BusinessFunctionCreate, InteractionCreate } from "@hindsight-os/shared";
-import { createCompany, createTask, hireAgent, UNKNOWN_ID } from "../support/fixtures";
+import { boundAgent, createCompany, createTask, finishRun, hireAgent, startRun, UNKNOWN_ID } from "../support/fixtures";
 import { createTestContext, type TestContext } from "../support/harness";
 
 let ctx: TestContext;
@@ -59,6 +59,111 @@ describe("agent action routes", () => {
 
     await ctx.request("PATCH", `/api/v1/companies/${companyId}/tasks/${blocker.id}`, { status: "done" });
     expect(await clearedWakes()).toHaveLength(1);
+  });
+  describe("request_task_changes", () => {
+    const instructions = "Replace the estimate with the measured value.";
+    const send = (authorTaskId: string, reviewId = task.id) => me(`/tasks/${reviewId}/request-changes`, { authorTaskId, instructions });
+    const authorWithBlocker = async () => {
+      const author = await createTask(ctx, companyId, { title: "Rewrite", assignee: { kind: "agent", id: editor.id } });
+      await ctx.services.tasks.addRelation(companyId, task.id, { relatedTaskId: author.id, kind: "blocks" }, { kind: "user", id: ctx.operator.id });
+      return author;
+    };
+    const wakes = async (agent: string, id: string) => (await ctx.runtime.wakes.list(companyId, agent)).items.filter(w => w.taskId === id && w.reason === "dependency_cleared");
+
+    it("delivers one revision and returns the finished rewrite to the still-open reviewer", async () => {
+      const author = await authorWithBlocker();
+      await ctx.runtime.tick();
+      expect(await getTask(author.id)).toMatchObject({ status: "blocked", blockedReason: { code: "dependency" } });
+      await ctx.db.update(agentApiKeys).set({ claims: ["discovery:tasks:read"] }).where(eq(agentApiKeys.agentId, writer.id));
+      expect((await me(`/tasks/${author.id}/dependencies`, { blockedByTaskIds: [] }, "PUT")).status).toBe(403);
+      const responses = await Promise.all([send(author.id), send(author.id)]);
+      expect(responses.map(r => r.status)).toEqual([200, 200]);
+      expect((await thread(author.id)).filter((i: { comment?: { body: string } }) => i.comment?.body === instructions)).toHaveLength(1);
+      expect(await wakes(editor.id, author.id)).toHaveLength(1);
+      expect(await getTask(author.id)).toMatchObject({ status: "todo", relations: [expect.objectContaining({ taskId: author.id, relatedTaskId: task.id })] });
+      expect(await getTask()).toMatchObject({ status: "blocked", blockedReason: { code: "dependency", params: { blocker: author.identifier } } });
+      await finishRun(ctx, runId);
+      expect((await send(author.id)).status).toBe(403);
+      const editing = await startRun(ctx, companyId, editor.id, author.id, "dependency_cleared");
+      const done = await ctx.request("PATCH", `/api/v1/companies/${companyId}/tasks/${author.id}`, { status: "done", resolution: "Used the measured value." }, boundAgent(editor.apiKey.token, editing.id));
+      expect(done.status).toBe(200);
+      expect(await wakes(writer.id, task.id)).toEqual([expect.objectContaining({ status: expect.stringMatching(/pending|coalesced/), payload: { blockerTaskId: author.id } })]);
+      expect((await getTask(task.id)).status).not.toBe("done");
+    });
+
+    it("retains an unrelated blocker until its own work finishes", async () => {
+      const author = await authorWithBlocker();
+      const other = await createTask(ctx, companyId, { title: "Supply measurements" });
+      await ctx.services.tasks.addRelation(companyId, other.id, { relatedTaskId: author.id, kind: "blocks" }, { kind: "user", id: ctx.operator.id });
+      await ctx.runtime.tick();
+      expect((await send(author.id)).status).toBe(200);
+      expect(await getTask(author.id)).toMatchObject({ status: "blocked", blockedReason: { params: { blocker: other.identifier } } });
+      expect(await wakes(editor.id, author.id)).toHaveLength(0);
+      await ctx.request("PATCH", `/api/v1/companies/${companyId}/tasks/${other.id}`, { status: "done" });
+      expect(await wakes(editor.id, author.id)).toHaveLength(1);
+    });
+
+    it("records no changes if a second path would keep the author waiting on this review", async () => {
+      const author = await authorWithBlocker();
+      const other = await createTask(ctx, companyId, { title: "Intermediate step" });
+      const operator = { kind: "user" as const, id: ctx.operator.id };
+      await ctx.services.tasks.addRelation(companyId, task.id, { relatedTaskId: other.id, kind: "blocks" }, operator);
+      await ctx.services.tasks.addRelation(companyId, other.id, { relatedTaskId: author.id, kind: "blocks" }, operator);
+      expect((await send(author.id)).status).toBe(409);
+      expect((await getTask(author.id)).relations).toContainEqual(expect.objectContaining({ taskId: task.id, relatedTaskId: author.id }));
+      expect((await thread(author.id)).some((i: { comment?: { body: string } }) => i.comment?.body === instructions)).toBe(false);
+      expect(await wakes(editor.id, author.id)).toHaveLength(0);
+    });
+
+    it("hands off an author task before admission has written its dependency sentence", async () => {
+      const author = await authorWithBlocker();
+      expect((await getTask(author.id)).blockedReason).toBeNull();
+      expect((await send(author.id)).status).toBe(200);
+      expect(await wakes(editor.id, author.id)).toHaveLength(1);
+    });
+
+    it.each(["awaiting_reply", "coalesced"] as const)("releases the blocked author after %s replaced its dependency sentence", async cause => {
+      const author = await authorWithBlocker();
+      await ctx.runtime.tick();
+      expect((await getTask(author.id)).status).toBe("blocked");
+      await ctx.services.blockers.block(null, { companyId, taskId: author.id, cause, params: { agent: "Editor" } });
+      expect((await send(author.id)).status).toBe(200);
+      expect((await getTask(author.id)).status).toBe("todo");
+      expect(await wakes(editor.id, author.id)).toHaveLength(1);
+    });
+
+    it("keeps the author blocked until the boss answers an outstanding question", async () => {
+      const author = await authorWithBlocker();
+      await ctx.runtime.tick();
+      const question = await ctx.services.interactions.ask(companyId, editor.id, author.id, null, InteractionCreate.parse({ kind: "questions", title: "Which source?", payload: { blocksTask: true, questions: [{ id: "q", prompt: "Which source?", selectionMode: "single", required: true, allowOther: true, options: [] }] } }));
+      expect((await send(author.id)).status).toBe(200);
+      expect(await getTask(author.id)).toMatchObject({ status: "blocked", blockedReason: { code: "question_pending" } });
+      expect(await wakes(editor.id, author.id)).toHaveLength(0);
+      await ctx.services.interactions.respond(companyId, question.id, { answers: [{ questionId: "q", optionIds: [], otherText: "December measurements." }] }, { kind: "user", id: ctx.operator.id });
+      expect(await getTask(author.id)).toMatchObject({ status: "todo", blockedReason: null });
+    });
+
+    it("keeps the reviewer waiting for the boss if the rewrite finishes first", async () => {
+      const author = await authorWithBlocker();
+      expect((await send(author.id)).status).toBe(200);
+      const question = await ctx.services.interactions.ask(companyId, writer.id, task.id, null, InteractionCreate.parse({ kind: "questions", title: "Which standard?", payload: { blocksTask: true, questions: [{ id: "q", prompt: "Which standard?", selectionMode: "single", required: true, allowOther: true, options: [] }] } }));
+      await ctx.request("PATCH", `/api/v1/companies/${companyId}/tasks/${author.id}`, { status: "done" });
+      expect(await getTask()).toMatchObject({ status: "blocked", blockedReason: { code: "question_pending" } });
+      expect(await wakes(writer.id, task.id)).toHaveLength(0);
+      await ctx.services.interactions.respond(companyId, question.id, { answers: [{ questionId: "q", optionIds: [], otherText: "The December standard." }] }, { kind: "user", id: ctx.operator.id });
+      expect((await getTask()).status).toBe("todo");
+    });
+
+    it("refuses a different review, a missing edge and a cancelled rewrite", async () => {
+      const author = await authorWithBlocker();
+      const other = await createTask(ctx, companyId, { title: "Other review" });
+      expect((await send(author.id, other.id)).status).toBe(403);
+      expect((await send(other.id)).status).toBe(409);
+      await ctx.request("PATCH", `/api/v1/companies/${companyId}/tasks/${author.id}`, { status: "cancelled" });
+      expect((await send(author.id)).status).toBe(409);
+      expect(await getTask(author.id)).toMatchObject({ status: "cancelled", relations: [expect.objectContaining({ taskId: task.id, relatedTaskId: author.id })] });
+      expect(await wakes(editor.id, author.id)).toHaveLength(0);
+    });
   });
   it("upsert_document creates on first write and revises on the second, authored by the agent in this run", async () => {
     const first = await me("/documents", { key: "draft", title: "Draft", body: "# v1" });

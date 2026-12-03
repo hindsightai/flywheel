@@ -244,7 +244,10 @@ describe("the review of a test", () => {
   it("opens a new review after an extension, on the new day", async () => {
     const { fn, agentId, e } = await aRunningTest(today());
     await sweep();
+    const [first] = await reviewTasks(fn.id);
+    await ctx.runtime.blockers.block(null, { companyId, taskId: first!.id, cause: "awaiting_reply", params: {} });
     await ctx.services.experiments.decide(companyId, agentId, e.id, { decision: "extended", result: "Too few pages.", reviewOn: inDays(7) });
+    expect((await ctx.runtime.blockers.history(companyId, first!.id)).items[0]?.resolvedBy).toBe("run_advanced");
     await sweep();
     expect(await reviewTasks(fn.id)).toHaveLength(1);
     await ctx.db.update(experiments).set({ reviewOn: today() }).where(eq(experiments.id, e.id));

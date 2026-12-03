@@ -2,7 +2,7 @@ import { newId, type Database, type Executor } from "@hindsight-os/db";
 import type { BlockedReasonCode, BlockedReasonParams } from "@hindsight-os/shared";
 import { lockAgent, setAgentBlocked } from "../repos/agents";
 import { insertActivity } from "../repos/task-activity";
-import { findOpenBlocker, insertBlocker, listBlockersForTask, resolveBlocker, toTaskBlocker, updateBlockerParams, type BlockerRow } from "../repos/task-blockers";
+import { findOpenBlocker, insertBlocker, listBlockersForTask, resolveBlocker, resolveOpenBlockers, toTaskBlocker, updateBlockerParams, type BlockerRow } from "../repos/task-blockers";
 import { clearTaskBlockedByCode, listOpenTasksForAgent, lockTask, setTaskBlocked } from "../repos/tasks";
 
 export interface BlockerServiceDeps {
@@ -32,6 +32,26 @@ export interface BlockAgentInput {
   mirrorToTasks: boolean;
 }
 
+/** Resolves every open record, including legacy rows whose task no longer carries the reason. */
+export async function clearTaskBlockersWithin(tx: Executor, input: ClearInput): Promise<boolean> {
+  const task = await lockTask(tx, input.companyId, input.taskId);
+  if (!task) return false;
+  const closed = await resolveOpenBlockers(tx, input.companyId, input.taskId, input.resolvedBy);
+  const cause = task.blockedReasonCode ?? closed[0]?.cause;
+  if (!cause) return false;
+  await setTaskBlocked(tx, input.companyId, input.taskId, { blockedReasonCode: null, blockedReasonParams: null, blockedSince: null });
+  await insertActivity(tx, {
+    id: newId(),
+    companyId: input.companyId,
+    taskId: input.taskId,
+    actorKind: null,
+    actorId: null,
+    kind: "unblocked",
+    data: { code: cause, resolvedBy: input.resolvedBy, ...(input.runId ? { runId: input.runId } : {}) },
+  });
+  return true;
+}
+
 /**
  * P7 slice one. The single writer of `blocked_reason_*` on tasks and agents. Every set opens a task_blockers
  * row (or refreshes the open one when the cause is unchanged), every clear resolves it; both write activity
@@ -50,7 +70,7 @@ export function createBlockerService(deps: BlockerServiceDeps) {
     if (!executor) return db.transaction((tx) => block(tx, input));
     const tx = executor;
     const task = await lockTask(tx, input.companyId, input.taskId);
-    if (!task) return; // the task went away between the decision and the write; nothing to explain
+    if (!task || task.status === "done" || task.status === "cancelled") return;
     const open = await findOpenBlocker(tx, input.companyId, input.taskId);
     if (open && open.cause === input.cause) {
       // Same cause: keep `since` (the operator wants to know how long), refresh the words.
@@ -73,24 +93,8 @@ export function createBlockerService(deps: BlockerServiceDeps) {
     });
   }
 
-  async function clear(executor: Executor | null, input: ClearInput): Promise<boolean> {
-    if (!executor) return db.transaction((tx) => clear(tx, input));
-    const tx = executor;
-    const task = await lockTask(tx, input.companyId, input.taskId);
-    if (!task || !task.blockedReasonCode) return false;
-    const open = await findOpenBlocker(tx, input.companyId, input.taskId);
-    if (open) await resolveBlocker(tx, open.id, input.resolvedBy);
-    await setTaskBlocked(tx, input.companyId, input.taskId, { blockedReasonCode: null, blockedReasonParams: null, blockedSince: null });
-    await insertActivity(tx, {
-      id: newId(),
-      companyId: input.companyId,
-      taskId: input.taskId,
-      actorKind: null,
-      actorId: null,
-      kind: "unblocked",
-      data: { code: task.blockedReasonCode, resolvedBy: input.resolvedBy, ...(input.runId ? { runId: input.runId } : {}) },
-    });
-    return true;
+  function clear(executor: Executor | null, input: ClearInput): Promise<boolean> {
+    return executor ? clearTaskBlockersWithin(executor, input) : db.transaction((tx) => clearTaskBlockersWithin(tx, input));
   }
 
   /**

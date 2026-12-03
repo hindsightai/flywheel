@@ -6,6 +6,7 @@ import { WORK_PRODUCT_DELIVERABLE_KEY, type WorkProductDeliverable } from "@hind
 import type { Actor, AgentInbox, AgentMe, Artifact, AttachedCount, TaskAttachment, DocumentDetail, DocumentEdited, DocumentOwnerKind, QueuedComment, QueuedCommentCreate, Task, TaskCheckout, TaskComment, TaskDetail, WakeupResult, WorkProductDetail, WorkProductList } from "@hindsight-os/shared";
 import type { AgentPrincipal, RequestActor } from "../auth/current-actor";
 import { toActor } from "../db/actors";
+import { retryOnLockConflict } from "../db/errors";
 import { ConflictError, ForbiddenError, NotFoundError, UnauthorizedError, ValidationError } from "../errors";
 import type { Logger } from "../log";
 import { findAgent } from "../repos/agents";
@@ -901,6 +902,16 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
       const { key, title, currentRevision } =
         "body" in change ? await deps.documents.revise(p.companyId, doc.id, { body: change.body, summary: reason }, actor, options) : await deps.documents.edit(p.companyId, doc.id, change, reason, actor, options);
       return { id: doc.id, key, title, revisionNumber: currentRevision.revisionNumber, chars: currentRevision.body.length, changedOn: currentRevision.createdAt.slice(0, 10), note: reason };
+    },
+    async requestTaskChanges(p: BoundAgent, reviewId: string, authorId: string, instructions: string): Promise<Task> {
+      const { task, failedRuleKeys } = await retryOnLockConflict(() => db.transaction(async tx => {
+        if (await deps.trust.sourceTrustFor(tx, p.companyId, p.agentId, p.runId)) {
+          throw new ForbiddenError("This agent needs the boss to publish its comments and cannot deliver revision instructions directly.");
+        }
+        return deps.tasks.requestChangesWithin(tx, p.companyId, reviewId, authorId, instructions, { kind: "agent", id: p.agentId, runId: p.runId });
+      }, { isolationLevel: "serializable" }));
+      if (failedRuleKeys.length) deps.reviews?.afterFailures(p.companyId, failedRuleKeys);
+      return task;
     },
     /**
      * Task 3.15: the work is ready for a person.

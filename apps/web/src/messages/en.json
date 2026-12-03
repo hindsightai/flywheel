@@ -2892,6 +2892,10 @@
         "done": "{agent} withdrew a question to the boss about {task}",
         "tried": "{agent} tried to withdraw a question to the boss about {task}"
       },
+      "requestTaskChanges": {
+        "done": "{agent} requested changes while reviewing {task}",
+        "tried": "{agent} tried to request changes while reviewing {task}"
+      },
       "requestReview": {
         "done": "{agent} asked for a review of {task}",
         "tried": "{agent} tried to ask for a review of {task}"

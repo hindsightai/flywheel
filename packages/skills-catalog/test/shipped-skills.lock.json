@@ -4,8 +4,8 @@
     "sha256": "338bc0f1fecfc0401535d588026d2d70a1605eadd648492c602a7997d1a946fd"
   },
   "asking-for-and-doing-a-review": {
-    "version": "16",
-    "sha256": "c87d2f5d6ec89261cd1fc21a3e490e2f36945e0620d907156034f5fbc53ceed5"
+    "version": "17",
+    "sha256": "abaa9e655e8228cd896a4d65474744315f56334079d22038a6f5c8d7f60b8d7f"
   },
   "asking-the-person-to-answer-or-approve": {
     "version": "23",
@@ -208,8 +208,8 @@
     "sha256": "bcf169372f0af0866a904a675166722f16d184314216b3a2f757222225bf9fa6"
   },
   "working-on-the-youtube-channel": {
-    "version": "46",
-    "sha256": "cef68c4941f302416a609b138d832dde47336375a6edb99e5fd9c6b9c7a03cb9"
+    "version": "47",
+    "sha256": "bdcaf183b184cebc641616544763b363d23436aa88b1ac2cae17fc025eea35ca"
   },
   "writing-a-channel-post-from-a-published-piece": {
     "version": "3",

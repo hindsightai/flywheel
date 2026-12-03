@@ -171,6 +171,12 @@ const changeCharterRoute = createRoute({ method: "post", path: "/api/v1/agents/m
 const AttachFileBody = z.object({ path: z.string().trim().min(1).max(1024), comment: z.string().max(50000).optional() });
 const attachFileRoute = createRoute({ method: "post", path: "/api/v1/agents/me/tasks/{id}/attachments", tags, summary: "Put a file from this run's directories on a task, under an optional comment, where the boss can open it", request: { params: IdParam, body: { required: true, content: { "application/json": { schema: AttachFileBody } } } }, responses: { 201: { description: "Attached", content: { "application/json": { schema: TaskAttachment } } }, 400: errorResponse("A path outside this run's directories, or a file type that is not allowed"), 401: errorResponse("No agent key or no run"), 403: errorResponse("The task is outside the agent's boundary"), 404: errorResponse("No file at that path") } });
 const handOverRoute = createRoute({ method: "post", path: "/api/v1/agents/me/artifacts", tags, summary: "Hand over something the organization made: a file from this run's directories, a document, or a piece of text", request: { body: { required: true, content: { "application/json": { schema: HandOverBody } } } }, responses: { 201: { description: "In the gallery", content: { "application/json": { schema: Artifact } } }, 400: errorResponse("Not exactly one source, or a path outside this run's directories"), 401: errorResponse("No agent key or no run"), 403: errorResponse("The task is outside the agent's boundary"), 404: errorResponse("No file at that path, or the document was not found") } });
+const requestChangesRoute = createRoute({
+  method: "post", path: "/api/v1/agents/me/tasks/{id}/request-changes", tags,
+  summary: "Return a blocked author task for revision and keep the current review open",
+  request: { params: IdParam, body: { required: true, content: { "application/json": { schema: z.object({ authorTaskId: Id, instructions: z.string().trim().min(1).max(5000) }) } } } },
+  responses: { 200: { description: "The author's task", content: { "application/json": { schema: Task } } }, 401: errorResponse("No agent key or run"), 403: errorResponse("Outside the assigned review or task boundary"), 404: errorResponse("Task not found"), 409: errorResponse("Closed task or missing dependency"), 422: errorResponse("Outstanding review checks") },
+});
 const requestReviewRoute = createRoute({ method: "post", path: "/api/v1/agents/me/tasks/{id}/request-review", tags, summary: "The work is ready for the boss: comment, move to in review, and ask the boss to approve it", request: { params: IdParam, body: { required: true, content: { "application/json": { schema: ReviewBody } } } }, responses: { 200: { description: "In review", content: { "application/json": { schema: ReviewResult } } }, 401: errorResponse("No agent key or no run"), 403: errorResponse("Missing claim, or the task is outside the agent's boundary"), 404: errorResponse("Not found") } });
 const blockRoute = createRoute({ method: "post", path: "/api/v1/agents/me/tasks/{id}/block", tags, summary: "The agent cannot continue: one sentence why; the task becomes blocked and shows it", request: { params: IdParam, body: { required: true, content: { "application/json": { schema: BlockBody } } } }, responses: { 200: { description: "Blocked", content: { "application/json": { schema: Task } } }, 401: errorResponse("No agent key or no run"), 403: errorResponse("Missing claim, or the task is outside the agent's boundary"), 404: errorResponse("Not found") } });
 const dependenciesRoute = createRoute({ method: "put", path: "/api/v1/agents/me/tasks/{id}/dependencies", tags, summary: "Replace the tasks that must finish before this one", request: { params: IdParam, body: { required: true, content: { "application/json": { schema: DependenciesBody } } } }, responses: { 200: { description: "Task with relations", content: { "application/json": { schema: TaskDetail } } }, 401: errorResponse("No agent key or no run"), 403: errorResponse("Missing claim, or the task is outside the agent's boundary"), 404: errorResponse("Not found") } });
@@ -286,6 +292,14 @@ export function agentMeRoutes(deps: AgentMeRouteDeps) {
   app.openapi(handOverRoute, async (c) => {
     const p = requireRun(await requireAgentPrincipal(deps.principal, c));
     return c.json(await deps.agentApi.handOver(p, c.req.valid("json")), 201);
+  });
+  app.openapi(requestChangesRoute, async (c) => {
+    const p = requireRun(await requireAgentPrincipal(deps.principal, c));
+    const { id } = c.req.valid("param");
+    const { authorTaskId, instructions } = c.req.valid("json");
+    await deps.trust.assertInsideBoundary(p, { taskId: id });
+    await deps.trust.assertInsideBoundary(p, { taskId: authorTaskId });
+    return c.json(await deps.agentApi.requestTaskChanges(p, id, authorTaskId, instructions), 200);
   });
   app.openapi(requestReviewRoute, async (c) => {
     const p = requireRun(await requireAgentPrincipal(deps.principal, c));

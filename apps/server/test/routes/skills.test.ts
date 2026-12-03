@@ -1,6 +1,6 @@
 import { beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { and, eq } from "drizzle-orm";
-import { skillVersions } from "@hindsight-os/db";
+import { skillTestRuns, skillVersions, tasks } from "@hindsight-os/db";
 import type { AgentSkillList, CatalogEntry, Skill, SkillDetail, SkillSource, SkillTestRun, SkillVersionCompare } from "@hindsight-os/shared";
 import type { CatalogSkill } from "@hindsight-os/skills-catalog";
 import { createSkillGit, type GitRunner } from "../../src/services/skill-git";
@@ -556,12 +556,28 @@ describe("trying a skill", () => {
     expect(ctx.fakeAdapter.calls[0]?.prompt ?? "").toContain("- asking-for-and-doing-a-review:");
   });
 
+  it("keeps the task done when its test is cancelled before the test result settles", async () => {
+    const skill = await write("asking-for-and-doing-a-review");
+    const agent = await hireAgent(ctx, companyId, { role: "engineer", name: "Writer" });
+    const inputs = await json<{ items: { id: string }[] }>("POST", `/skills/${skill.id}/test-inputs`, { name: "Plain", prompt: "Say hello." });
+    const queued = await json<SkillTestRun>("POST", `/skills/${skill.id}/test-runs`, { inputId: inputs.items[0]?.id, agentId: agent.id });
+    const [run] = await ctx.db.select().from(skillTestRuns).where(eq(skillTestRuns.id, queued.id));
+    const taskId = run!.taskId!;
+    await ctx.db.update(tasks).set({ status: "done" }).where(eq(tasks.id, taskId));
+    await json("POST", `/skills/${skill.id}/test-runs/${queued.id}/cancel`);
+    expect((await ctx.db.select().from(tasks).where(eq(tasks.id, taskId)))[0]?.status).toBe("done");
+  });
+
   it("cancels a queued try, and deletes one with its task", async () => {
     const skill = await write("asking-for-and-doing-a-review");
     const agent = (await hireAgent(ctx, companyId, { role: "engineer", name: "Writer" })) as { id: string };
     const inputs = await json<{ items: { id: string }[] }>("POST", `/skills/${skill.id}/test-inputs`, { name: "Plain", prompt: "Say hello." });
     const queued = await json<SkillTestRun>("POST", `/skills/${skill.id}/test-runs`, { inputId: inputs.items[0]?.id, agentId: agent.id });
+    const [run] = await ctx.db.select().from(skillTestRuns).where(eq(skillTestRuns.id, queued.id));
+    const taskId = run!.taskId!;
+    await ctx.runtime.blockers.block(null, { companyId, taskId, cause: "awaiting_reply", params: {} });
     expect((await json<SkillTestRun>("POST", `/skills/${skill.id}/test-runs/${queued.id}/cancel`)).status).toBe("cancelled");
+    expect((await ctx.runtime.blockers.history(companyId, taskId)).items[0]?.resolvedBy).toBe("operator");
     expect((await ctx.request("DELETE", `${base()}/skills/${skill.id}/test-runs/${queued.id}`)).status).toBe(204);
     expect((await json<{ items: unknown[] }>("GET", `/skills/${skill.id}/test-runs`)).items).toEqual([]);
     expect((await json<{ items: unknown[] }>("GET", "/tasks")).items).toEqual([]);
