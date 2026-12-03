@@ -91,7 +91,6 @@ async function aShort(options: { stages?: boolean; rule?: boolean | "sample"; si
 }
 
 const errorOf = async (res: Response) => ((await res.json()) as { error: { message: string; code?: string } }).error;
-const minute = (iso: string) => `${iso.slice(0, 10)} ${iso.slice(11, 16)}`;
 
 interface Detail {
   fields: Record<string, unknown>;

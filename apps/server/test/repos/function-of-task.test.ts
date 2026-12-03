@@ -199,7 +199,9 @@ describe("the work product a task is a step of", () => {
     expect(found!.moves).toEqual([{ kind: "sent_back", on: today, by: ctx.operator.displayName, from: "Review", to: "Draft", note: "The prices\nare wrong." }]);
 
     const requestId = String((await held.json()).error.details.requestId);
-    expect((await ctx.request("POST", `/api/v1/companies/${companyId}/interactions/${requestId}/accept`, {})).status).toBe(200);
+    const detail = await ctx.request("GET", `/api/v1/companies/${companyId}/work-products/${workProduct.id}`);
+    const shownRevision = (await detail.json()).deliverable.revisions[0].id;
+    expect((await ctx.request("POST", `/api/v1/companies/${companyId}/interactions/${requestId}/accept`, { shownRevision })).status).toBe(200);
     expect((await workProductOfTask(ctx.db, companyId, review!.id))!.approved).toEqual({ version: 1, on: today });
   });
 
