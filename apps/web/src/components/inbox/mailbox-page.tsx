@@ -123,7 +123,9 @@ export function MailboxPage() {
   const aliases = conversations.data?.aliases ?? {};
   const selected = rawItem && (aliases[rawItem] ?? rows.find((row) => rawItem === "access_request:" + row.access?.id)?.key ?? rawItem);
   const selectedThread = items.find((item) => item.id === selected);
-  const accesses = useAccessRequests(company.id, { enabled: selectedThread?.kind === "request", poll: true });
+  const hasAccessThreads = Object.keys(aliases).some((key) => key.startsWith("access_request:"));
+  const showAccessState = (view === "resolved" && hasAccessThreads) || selectedThread?.kind === "request";
+  const accesses = useAccessRequests(company.id, { enabled: showAccessState, poll: true });
   const href = (v: View, id?: string) => {
     const search = new URLSearchParams({ view: v });
     if (team) search.set("team", team);
@@ -214,8 +216,8 @@ export function MailboxPage() {
   const active = selected ? list.find((row) => row.id === selected) : undefined;
   const compose = selected === "compose";
   const receipt = selected && history.data?.items.find((r) => selected.endsWith(":" + r.id));
-  const fetching = mailbox.isPending || conversations.isPending || feedback.isPending;
-  const error = mailbox.error ?? conversations.error ?? feedback.error ?? (view === "resolved" ? history.error : null);
+  const fetching = mailbox.isPending || conversations.isPending || feedback.isPending || (view === "resolved" && accesses.isLoading);
+  const error = mailbox.error ?? conversations.error ?? feedback.error ?? (view === "resolved" ? history.error ?? accesses.error : null);
   const heading = useRef<HTMLDivElement>(null);
   const rowButtons = useRef(new Map<string, HTMLButtonElement>());
   const returnFocus = useRef<string | null>(null);
@@ -251,6 +253,7 @@ export function MailboxPage() {
             void conversations.refetch();
             void feedback.refetch();
             void history.refetch();
+            if (showAccessState) void accesses.refetch();
           }}
         />
       ) : (

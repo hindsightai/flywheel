@@ -1,7 +1,7 @@
 import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { RequestThreadDetail, RequestThreadMessage } from "@hindsight-os/shared";
-import { company, ids, me, taskDetail } from "@test/fixtures";
+import { accessRequest, company, ids, me, taskDetail } from "@test/fixtures";
 import { apiError, mockFetch, type MockRoute } from "@test/mock-fetch";
 import { renderWithProviders } from "@test/render";
 import { MailboxPage } from "@/components/inbox/mailbox-page";
@@ -220,4 +220,21 @@ it("keeps optional feedback dismissible without adding it to Needs action", asyn
   await waitFor(() => expect(screen.getByRole("button", { name: "Dismiss" })).toBeEnabled());
   await user.click(screen.getByRole("button", { name: "Dismiss" }));
   expect(calls.find((call) => call.method === "POST")?.body).toEqual({ body: null });
+});
+
+it("keeps an account that the team is verifying out of Resolved before a conversation is selected", async () => {
+  const thread = {
+    ...review(), subject: "Connect Gopher", hasOpenAttempt: false, needsAction: false, currentAttemptId: null, actions: [],
+  };
+  const ask = accessRequest({ id: uid(83), requestThreadId: thread.id, verifying: true });
+  const calls = mockFetch(routes(() => thread, [
+    { path: root + "/conversations", body: { items: [thread], aliases: { [`access_request:${ask.id}`]: thread.id } } },
+    { path: `/api/v1/companies/${ids.company}/access-requests`, body: { items: [ask], browserConnectionId: null } },
+  ]));
+  globalThis.__hosTestSearch = "view=resolved";
+  renderWithProviders(<MailboxPage />, { company: company() });
+  expect(await screen.findByText("Nothing here yet.")).toBeVisible();
+  expect(screen.queryByRole("button", { name: /Connect Gopher/ })).toBeNull();
+  expect(screen.getByRole("button", { name: "Needs action · 0" })).toBeVisible();
+  expect(calls.some((call) => call.url === path(uid(1)))).toBe(false);
 });
