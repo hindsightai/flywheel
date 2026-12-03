@@ -1834,6 +1834,7 @@ it("introduces the lead in a replyable inbox subject before any run", async () =
   const messages = await listCommentsForTask(ctx.db, companyId, made.introductionTaskId!);
   expect(messages[0]?.body).toContain("Hi boss, I’m your team lead");
   expect(messages[0]?.authorKind).toBe("agent");
+  expect(messages[0]?.body).toContain(`[agent profile](/c/${made.organizationSlug}/agents/${messages[0]?.authorId})`);
 });
 
 it("keeps subjects separate and delivers a retried boss reply only once", async () => {
