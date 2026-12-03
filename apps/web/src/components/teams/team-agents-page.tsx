@@ -4,7 +4,7 @@ import { useState } from "react";
 import { Bot, UserPlus, Workflow } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { toast } from "sonner";
-import type { Agent, Team } from "@hindsight-os/shared";
+import { leadFirst, type Agent, type Team } from "@hindsight-os/shared";
 import { Button } from "@hindsight-os/ui";
 import { useAgents } from "@/lib/api/agents";
 import { usePatchTeam, useTeams } from "@/lib/api/teams";
@@ -58,7 +58,11 @@ export function TeamAgentsPage({ teamSlug }: { teamSlug: string }) {
     );
   }
 
-  const members = (agents.data ?? []).filter((agent) => team.agentIds.includes(agent.id) && agent.status !== "retired");
+  const members = leadFirst(
+    (agents.data ?? []).filter((agent) => team.agentIds.includes(agent.id) && agent.status !== "retired"),
+    team.leadAgentId,
+    (agent) => agent.id,
+  );
 
   return (
     <PageContainer>

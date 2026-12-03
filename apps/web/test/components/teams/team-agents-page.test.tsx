@@ -33,6 +33,19 @@ describe("TeamAgentsPage", () => {
     expect(screen.getByRole("link", { name: /Wren Ito/ })).toHaveAttribute("href", `/c/acme/teams/video-production/agents/${ids.writer}`);
   });
 
+  it("puts the lead first, wherever its name falls", async () => {
+    mockFetch([
+      { path: `${base}/teams`, body: { items: [{ ...ours, leadAgentId: ids.writer, leadAgentName: "Wren Ito" }] } },
+      { path: `${base}/agents`, body: { items: [cmo(), writer()] } },
+      { path: new RegExp(`^${api("/instance/harnesses")}`), body: { items: [] } },
+      { path: `${base}/runs/live`, body: { items: [] } },
+    ]);
+    renderWithProviders(<TeamAgentsPage teamSlug="video-production" />, { company: company() });
+    const list = await screen.findByRole("list", { name: "Agents" });
+    await waitFor(() => expect(within(list).getAllByRole("listitem")[0]).toHaveTextContent("Wren Ito"));
+    expect(within(list).getAllByRole("listitem")[1]).toHaveTextContent("Casey Morgan");
+  });
+
   it("makes an agent the lead with the team's PATCH", async () => {
     const calls = render();
     await userEvent.click(await screen.findByRole("button", { name: "Make lead" }));

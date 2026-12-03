@@ -33,6 +33,16 @@ export const Team = z
   .meta({ id: "Team" });
 export type Team = z.infer<typeof Team>;
 
+/**
+ * The team's lead first, then everybody else in the order they came. Every list of a team's agents uses it, so the
+ * lead heads the list wherever its name falls. With no lead, or a lead the list does not hold, the order is unchanged.
+ */
+export function leadFirst<T>(items: readonly T[], leadAgentId: string | null | undefined, idOf: (item: T) => string): T[] {
+  const lead = leadAgentId ? items.find((item) => idOf(item) === leadAgentId) : undefined;
+  if (lead === undefined) return [...items];
+  return [lead, ...items.filter((item) => item !== lead)];
+}
+
 export const TeamList = z.object({ items: z.array(Team) }).meta({ id: "TeamList" });
 export type TeamList = z.infer<typeof TeamList>;
 

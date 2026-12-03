@@ -81,6 +81,26 @@ describe("GET and PATCH .../teams", () => {
     expect((await ctx.request("PATCH", url, {})).status).toBe(400);
     expect((await ctx.request("PATCH", `${base()}/${UNKNOWN_ID}`, { name: "x" })).status).toBe(404);
   });
+
+  it("puts the lead first in agentIds, and the others in the order they had", async () => {
+    const team = await createTeam(ctx, companyId);
+    const editor = await hireAgent(ctx, companyId, { name: "Editor", title: "Editor" });
+    const producer = await hireAgent(ctx, companyId, { name: "Producer", title: "Producer" });
+    const writer = await hireAgent(ctx, companyId, { name: "Writer", title: "Writer" });
+    const url = `${base()}/${team.id}`;
+
+    // The Producer is second by name and first as the lead.
+    const led = await (await ctx.request("PATCH", url, { leadAgentId: producer.id, agentIds: [writer.id, editor.id, producer.id] })).json();
+    expect(led.agentIds).toEqual([producer.id, editor.id, writer.id]);
+    const listed = await (await ctx.request("GET", base())).json();
+    expect(listed.items.find((item: { id: string }) => item.id === team.id).agentIds).toEqual([producer.id, editor.id, writer.id]);
+
+    // Make lead: the new lead moves to the top at once.
+    expect((await (await ctx.request("PATCH", url, { leadAgentId: writer.id })).json()).agentIds).toEqual([writer.id, editor.id, producer.id]);
+
+    // With no lead the order is the one it was before.
+    expect((await (await ctx.request("PATCH", url, { leadAgentId: null })).json()).agentIds).toEqual([editor.id, producer.id, writer.id]);
+  });
 });
 
 /** Issue 1: the boss changes the slug of a team. The old slug keeps naming the team, so its links still open it. */

@@ -1,6 +1,6 @@
 import { newId, type Database, type Executor } from "@hindsight-os/db";
 import type { GettingStartedService } from "./getting-started";
-import type { Team, TeamCreate, TeamPatch } from "@hindsight-os/shared";
+import { leadFirst, type Team, type TeamCreate, type TeamPatch } from "@hindsight-os/shared";
 import { isUniqueViolation } from "../db/errors";
 import { ConflictError, NotFoundError } from "../errors";
 import type { Logger } from "../log";
@@ -77,7 +77,7 @@ export function createTeamService(deps: TeamServiceDeps) {
       slugSetByHand: row.slugSetByHand,
       leadAgentId: row.leadAgentId,
       leadAgentName: row.leadAgentId ? (names.get(row.leadAgentId) ?? null) : null,
-      agentIds: members.get(row.id) ?? [],
+      agentIds: leadFirst(members.get(row.id) ?? [], row.leadAgentId, (id) => id),
       createdAt: row.createdAt.toISOString(),
       updatedAt: row.updatedAt.toISOString(),
     }));

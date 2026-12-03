@@ -2,7 +2,7 @@
 
 import type { ReactNode } from "react";
 import { useTranslations } from "next-intl";
-import { isNeedsYou, type Agent, type Team } from "@hindsight-os/shared";
+import { isNeedsYou, leadFirst, type Agent, type Team } from "@hindsight-os/shared";
 import { Badge, RelativeTime, SectionLabel } from "@hindsight-os/ui";
 import { Link } from "@/i18n/navigation";
 import { useHarnesses } from "@/lib/api/harnesses";
@@ -150,7 +150,11 @@ export function groupByTeam(agents: readonly Agent[], teams: readonly Team[]): {
   const placed = new Set<string>();
   const groups: { key: string; name: string | null; agents: Agent[] }[] = [];
   for (const team of teams) {
-    const members = agents.filter((agent) => team.agentIds.includes(agent.id) && !placed.has(agent.id));
+    const members = leadFirst(
+      agents.filter((agent) => team.agentIds.includes(agent.id) && !placed.has(agent.id)),
+      team.leadAgentId,
+      (agent) => agent.id,
+    );
     for (const agent of members) placed.add(agent.id);
     if (members.length > 0) groups.push({ key: team.id, name: team.name, agents: members });
   }
