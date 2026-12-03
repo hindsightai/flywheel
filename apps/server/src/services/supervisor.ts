@@ -1,14 +1,17 @@
 import { and, desc, eq, gte, inArray, isNull, lt, sql } from "drizzle-orm";
-import { agents, businessFunctions, newId, runs, supervisorActions, taskActivity, taskBlockers, tasks, teams, type Database } from "@hindsight-os/db";
+import { agents, businessFunctions, newId, requestReviewObligations, requestThreads, runs, supervisorActions, taskActivity, taskBlockers, tasks, teams, type Database, type Executor } from "@hindsight-os/db";
 import { isRequestWait, NEEDS_YOU_CODES, type BlockedReasonCode, type BlockedReasonParams, type SupervisorActionKind } from "@hindsight-os/shared";
+import { retryOnLockConflict } from "../db/errors";
 import type { Logger } from "../log";
 import { findAgent } from "../repos/agents";
 import { listHeldForTerminalRuns, releaseForRun } from "../repos/budget-reservations";
 import { findRunById } from "../repos/runs";
+import { lastReviewReply, reviewRecoveryAttempts, scanStalledReviews, stalledReviews } from "../repos/stalled-reviews";
 import * as repo from "../repos/supervisor-actions";
+import { currentDeliverableRevisionOfTask } from "../repos/work-product-reads";
 import { insertActivity } from "../repos/task-activity";
 import { listOpenBlockersByCause, type BlockerRow } from "../repos/task-blockers";
-import { findTask } from "../repos/tasks";
+import { findTask, lockTask } from "../repos/tasks";
 import { detailParam } from "../runtime/detail";
 import type { Executor as RunExecutor } from "../runtime/executor";
 import type { Recovery } from "../runtime/recovery";
@@ -111,6 +114,82 @@ export function createSupervisorService(deps: SupervisorServiceDeps) {
     return true;
   }
 
+  async function pageLead(tx: Executor, lead: { companyId: string; id: string }, now: Date,
+    detail: string, payload: Record<string, unknown>, params: BlockedReasonParams, taskId: string | null = null,
+  ): Promise<boolean> {
+    // Both general pages and review escalation use the same lead's allotment.
+    await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${`supervisor-page:${lead.id}`}, 0))`);
+    const [last] = await tx.select({ at: supervisorActions.createdAt }).from(supervisorActions).where(and(
+      eq(supervisorActions.companyId, lead.companyId), eq(supervisorActions.agentId, lead.id), eq(supervisorActions.action, "paged"),
+    )).orderBy(desc(supervisorActions.createdAt)).limit(1);
+    if (last && now.getTime() - last.at.getTime() < 3_600_000 / MAX_PAGES_PER_HOUR) return false;
+    const outcome = await deps.wakes.enqueue(tx, {
+      companyId: lead.companyId, agentId: lead.id, taskId: null, reason: "supervision", detail, requestedBy: null, payload,
+    });
+    if (outcome.kind !== "enqueued") {
+      if (outcome.kind === "refused") deps.log.info("supervisor could not page a lead", { companyId: lead.companyId, lead: lead.id, code: outcome.code });
+      return false;
+    }
+    await repo.insertAction(tx, {
+      id: newId(), companyId: lead.companyId, taskId, runId: null, agentId: lead.id, cause: "supervisor_judgement",
+      action: "paged", code: "supervisor_paged", params, createdAt: now,
+    });
+    return true;
+  }
+
+  async function recoverStalledReviews(now: Date): Promise<number> {
+    const retryBefore = new Date(now.getTime() - RETRY_COOLDOWN_MS);
+    let acted = 0;
+    for await (const candidate of scanStalledReviews(db, retryBefore)) {
+      const count = await retryOnLockConflict(() => db.transaction(async (tx) => {
+        // Match the approval writer's lock order. The thread lock also serializes replies and concurrent scans.
+        const revision = await currentDeliverableRevisionOfTask(tx, candidate.companyId, candidate.taskId, { lock: true });
+        if (revision?.revisionId !== candidate.revisionId || revision.workProductId !== candidate.workProductId) return 0;
+        if (!(await lockTask(tx, candidate.companyId, candidate.taskId))) return 0;
+        await tx.select({ id: requestThreads.id }).from(requestThreads)
+          .where(and(eq(requestThreads.companyId, candidate.companyId), eq(requestThreads.id, candidate.threadId))).for("update");
+        await tx.select({ id: requestReviewObligations.threadId }).from(requestReviewObligations)
+          .where(eq(requestReviewObligations.threadId, candidate.threadId)).for("update");
+        const [review] = await stalledReviews(tx, retryBefore, { threadId: candidate.threadId });
+        if (!review || review.episode !== candidate.episode) return 0;
+        const attempts = await reviewRecoveryAttempts(tx, review.companyId, review.taskId, review.episode);
+        const params = { reviewEpisode: review.episode, threadId: review.threadId, revisionId: review.revisionId };
+        const context = {
+          threadId: review.threadId, revisionId: review.revisionId, subject: review.subject, taskIdentifier: review.identifier,
+        };
+
+        if (attempts > MAX_RETRIES_PER_RUN) {
+          if (!review.teamId) return 0;
+          const [lead] = await tx.select({ id: agents.id, companyId: agents.companyId, name: agents.name }).from(teams)
+            .innerJoin(agents, and(eq(agents.id, teams.leadAgentId), eq(agents.companyId, teams.companyId), eq(agents.status, "active")))
+            .where(and(eq(teams.companyId, review.companyId), eq(teams.id, review.teamId)));
+          if (!lead) return 0;
+          return Number(await pageLead(tx, lead, now, `review:${review.threadId}:${review.episode}`, {
+            stalls: [{ taskIdentifier: review.identifier, cause: "missing_review_approval" }],
+            reviewRecovery: { ...context, subject: review.recipientUserId ? null : review.subject, escalated: true },
+          }, { ...params, agent: lead.name, count: 1, taskIds: review.taskId }, review.taskId));
+        }
+
+        const lastReply = await lastReviewReply(tx, review.companyId, review.threadId);
+        const wake = await deps.wakes.enqueue(tx, {
+          companyId: review.companyId, agentId: review.ownerAgentId, taskId: review.taskId, reason: "continuation",
+          detail: `review:${review.threadId}:${review.revisionId}:${review.episode}:${attempts + 1}`,
+          requestedBy: null, payload: { reviewRecovery: { ...context, lastReply } },
+        });
+        if (wake.kind === "duplicate" || wake.kind === "ignored") return 0;
+        // A refused wake still spends an attempt. A paused or misconfigured agent should page the lead eventually.
+        await repo.insertAction(tx, {
+          id: newId(), companyId: review.companyId, taskId: review.taskId, runId: null, agentId: review.ownerAgentId,
+          cause: "supervisor_judgement", action: "retried", code: wake.kind === "refused" ? "supervisor_retried_failed" : "supervisor_retried",
+          params, createdAt: now,
+        });
+        return wake.kind === "refused" ? 0 : 1;
+      }));
+      acted += count;
+    }
+    return acted;
+  }
+
   return {
     /** Registered as a 60 s runtime phase. One pass over the open blockers it owns, plus the held-reservation drain. */
     async sweep(now = new Date()): Promise<{ acted: number; reservationsReleased: number }> {
@@ -192,6 +271,7 @@ export function createSupervisorService(deps: SupervisorServiceDeps) {
         reservationsReleased += await releaseForRun(db, row.runId);
       }
       if (reservationsReleased > 0) deps.log.info("supervisor released budget held by terminal runs", { reservationsReleased });
+      acted += await recoverStalledReviews(now);
       await this.pageLeads(now);
       return { acted, reservationsReleased };
     },
@@ -259,12 +339,10 @@ export function createSupervisorService(deps: SupervisorServiceDeps) {
         const freshAgents = agentStalls.filter((a) => !listedThisHour.has(a.agentId));
         if (fresh.length === 0 && freshAgents.length === 0) continue;
         const payload = { stalls: fresh.map((s) => ({ taskIdentifier: s.taskIdentifier, cause: s.cause, stoppedForMinutes: s.stoppedForMinutes })), agents: freshAgents.map((a) => ({ agent: a.agent, cause: a.cause })) };
-        const outcome = await deps.wakes.enqueue(null, { companyId, agentId: lead.id, taskId: null, reason: "supervision", detail: `page:${now.toISOString()}`, requestedBy: null, payload });
-        if (outcome.kind === "refused") {
-          deps.log.info("supervisor could not page a lead", { companyId, lead: lead.id, code: outcome.code });
-          continue;
-        }
-        await repo.insertAction(db, { id: newId(), companyId, taskId: null, runId: null, agentId: lead.id, cause: "supervisor_judgement", action: "paged", code: "supervisor_paged", params: { agent: lead.name, count: fresh.length, taskIds: fresh.map((s) => s.taskId).join(","), agentIds: freshAgents.map((a) => a.agentId).join(",") }, createdAt: now });
+        const sent = await db.transaction((tx) => pageLead(tx, lead, now, `page:${now.toISOString()}`, payload, {
+          agent: lead.name, count: fresh.length, taskIds: fresh.map((s) => s.taskId).join(","), agentIds: freshAgents.map((a) => a.agentId).join(","),
+        }));
+        if (!sent) continue;
         paged += 1;
         deps.log.info("supervisor paged", { companyId, lead: lead.id, stalls: fresh.length });
       }

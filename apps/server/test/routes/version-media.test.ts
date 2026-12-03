@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { eq, sql } from "drizzle-orm";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { aWorkProduct, boundAgent, createBusinessFunction, createCompany, createTeam, hireAgent, stagesForType, startRun, writeNextTask } from "../support/fixtures";
+import { aWorkProduct, boundAgent, createBusinessFunction, createCompany, createTeam, finishRun, hireAgent, stagesForType, startRun, wakesFor, writeNextTask } from "../support/fixtures";
 import { createTestContext, type TestContext } from "../support/harness";
 import { DISTRIBUTE_CONTENT_ON_SOCIAL, LOOK_FOR_INVESTMENT_OPPORTUNITIES, PUBLISH_LONG_FORM_CONTENT, RUN_A_YOUTUBE_CHANNEL, type Solution } from "@hindsight-os/shared";
 import { lifecycleTypeKeyOf, typesOf } from "../../src/services/solutions";
@@ -57,7 +57,8 @@ async function aShort(options: { stages?: boolean; rule?: boolean | "sample"; si
   if (options.rule === "sample") await ctx.services.rules.create(companyId, { businessFunctionId: fn.id, text: "Hold one video in five for my approval before it goes out.", act: "send_out_deliverable", setting: { sampleOneIn: 5 } }, { kind: "user", id: ctx.operator.id });
   const made = await aWorkProduct(ctx, companyId, { functionId: fn.id, typeId, title: "Short 6", ...(staged ? {} : { task: { assignee: { kind: "agent", id: editor.id } } }) });
   const task = made.task!;
-  const key = boundAgent(editor.apiKey.token, (await startRun(ctx, companyId, editor.id, task.id)).id);
+  const run = await startRun(ctx, companyId, editor.id, task.id);
+  const key = boundAgent(editor.apiKey.token, run.id);
   const own = agentWorkDir({ instanceDir, companyId, taskId: task.id });
   await mkdir(own, { recursive: true });
   const ok = async (res: Response, status: number) => {
@@ -65,6 +66,7 @@ async function aShort(options: { stages?: boolean; rule?: boolean | "sample"; si
     return res;
   };
   return {
+    runId: run.id,
     editorId: editor.id,
     token: editor.apiKey.token,
     functionId: fn.id,
@@ -521,6 +523,156 @@ describe("migration 0102 on a version written before the one-file rule", () => {
 });
 
 describe("the version shown in an inbox publishing review", () => {
+  it("restores one approval after the editor answers which voice was used", async () => {
+    const short = await aShort({ rule: true });
+    const actor = { companyId, userId: ctx.operator.id, role: "owner" as const };
+    const voiceQuestion = "At 0:06 and 0:42, which narration voice did you use?";
+    await short.final("voice-cut.mp4", "Same cut using two voices.");
+    await ctx.request("PATCH", `${base()}/tasks/${short.task.id}`, { status: "done" }, short.key);
+    const [entry] = await ctx.services.requestThreadReads.list(actor);
+    const read = async () => (await ctx.services.requestThreadReads.detail(actor, entry!.id))!;
+    const first = await read();
+    await finishRun(ctx, short.runId);
+    const repairWakes = async () => (await wakesFor(ctx, companyId, short.editorId)).filter(({ payload }) => payload.reviewRecovery);
+    const reply = () => ctx.services.requestThreadMutations.replyToRequest(first.id, {
+      deliveryKey: newId(), body: voiceQuestion, expectedAttemptId: first.currentAttemptId,
+    }, actor);
+
+    await ctx.runtime.supervisor.sweep();
+    expect(await repairWakes()).toHaveLength(0);
+    await reply();
+    await ctx.runtime.supervisor.sweep();
+    expect(await repairWakes()).toHaveLength(0);
+
+    ctx.fakeAdapter.behave({ sleepMs: 60_000, noComment: true });
+    await ctx.runtime.tick();
+    try {
+      const answerCall = () => ctx.fakeAdapter.calls.find(({ prompt }) => prompt.includes(voiceQuestion));
+      await expect.poll(answerCall).toBeDefined();
+      const answerRun = answerCall()!;
+      await ctx.runtime.supervisor.sweep();
+      expect(await repairWakes()).toHaveLength(0);
+      const answer = await ctx.request("POST", `/api/v1/agents/me/request-threads/${first.id}/messages`, {
+        subject: first.subject, body: "The opening uses the lower voice. The ending uses the original recording.", deliveryKey: newId(),
+      }, boundAgent(answerRun.env.HOS_API_KEY!, answerRun.runId));
+      expect(answer.status, await answer.clone().text()).toBe(201);
+    } finally {
+      await ctx.fakeAdapter.releaseAll();
+      await ctx.runtime.drain();
+    }
+
+    await Promise.all([ctx.runtime.supervisor.sweep(), ctx.runtime.supervisor.sweep()]);
+    expect(await repairWakes()).toHaveLength(1);
+    expect(await read()).toMatchObject({ currentAttemptId: null, needsAction: false });
+    await ctx.runtime.tick();
+    try {
+      const repairCall = () => ctx.fakeAdapter.calls.find(({ prompt }) => prompt.includes("## Missing review approval"));
+      await expect.poll(repairCall).toBeDefined();
+      const repair = repairCall()!;
+      expect(repair.prompt).toContain(voiceQuestion);
+      expect(repair.prompt).toContain(first.messages[0]!.review!.revisionId);
+      expect(repair.prompt).toContain("request_review");
+      const key = boundAgent(repair.env.HOS_API_KEY!, repair.runId);
+      const draft = { threadId: first.id, subject: first.subject, body: "Please approve the same cut for publishing.", deliveryKey: newId() };
+      const ask = () => ctx.request("POST", `/api/v1/agents/me/tasks/${short.task.id}/request-review`, { summary: draft.body, draft }, key);
+      const responses = await Promise.all([ask(), ask()]);
+      expect(responses.map(({ status }) => status), await responses[0]!.clone().text()).toEqual([200, 200]);
+    } finally {
+      await ctx.fakeAdapter.releaseAll();
+      await ctx.runtime.drain();
+    }
+    await ctx.runtime.supervisor.sweep();
+    expect(await repairWakes()).toHaveLength(1);
+    const restored = await read();
+    expect(restored.currentAttemptId).not.toBe(first.currentAttemptId);
+    expect(restored.needsAction).toBe(true);
+    expect(restored.messages.filter(({ body }) => body === "Please approve the same cut for publishing.")).toEqual([
+      expect.objectContaining({ review: expect.objectContaining({ effectKind: "send_out", revisionId: first.messages[0]!.review!.revisionId }) }),
+    ]);
+    expect((await detailOf(short.workProduct.id)).approved).toBeNull();
+    expect(await ctx.services.requestThreadMutations.actOnRequest(first.id, {
+      action: "approve", deliveryKey: newId(), attemptId: restored.currentAttemptId!,
+    }, actor)).toMatchObject({ status: "accepted" });
+  }, 15_000);
+
+  it("retries a missing approval once before escalating to the team lead", async () => {
+    const short = await aShort({ rule: true });
+    const actor = { companyId, userId: ctx.operator.id, role: "owner" as const };
+    await short.final("review.mp4", "The cut.");
+    await ctx.request("PATCH", `${base()}/tasks/${short.task.id}`, { status: "done" }, short.key);
+    await finishRun(ctx, short.runId, { outcome: "no_progress" });
+    const [review] = await ctx.services.requestThreadReads.list(actor);
+    const thread = (await ctx.services.requestThreadReads.detail(actor, review!.id))!;
+    await ctx.services.requestThreadMutations.replyToRequest(thread.id, {
+      deliveryKey: newId(), body: "Which voice is this?", expectedAttemptId: thread.currentAttemptId,
+    }, actor);
+    const run = async () => {
+      ctx.fakeAdapter.behave({ noComment: true });
+      await ctx.runtime.tick();
+      await ctx.runtime.drain();
+    };
+    const recoveryWakes = async () => (await wakesFor(ctx, companyId, short.editorId)).filter(({ payload }) => payload.reviewRecovery);
+    await run();
+    const now = new Date();
+    await ctx.runtime.supervisor.sweep(now);
+    await run();
+    await ctx.runtime.supervisor.sweep(new Date(now.getTime() + 60_000));
+    expect(await recoveryWakes()).toHaveLength(1);
+    await ctx.runtime.supervisor.sweep(new Date(now.getTime() + 11 * 60_000));
+    await run();
+    const pageAt = new Date(now.getTime() + 22 * 60_000);
+    await Promise.all([ctx.runtime.supervisor.sweep(pageAt), ctx.runtime.supervisor.sweep(pageAt)]);
+    await ctx.runtime.supervisor.sweep(new Date(now.getTime() + 60 * 60_000));
+    expect(await recoveryWakes()).toEqual([
+      expect.objectContaining({ reason: "supervision", payload: expect.objectContaining({ reviewRecovery: expect.objectContaining({ threadId: thread.id, escalated: true }) }) }),
+      expect.objectContaining({ reason: "continuation" }),
+      expect.objectContaining({ reason: "continuation" }),
+    ]);
+    expect(await ctx.services.requestThreadReads.detail(actor, thread.id)).toMatchObject({ currentAttemptId: null });
+    expect((await detailOf(short.workProduct.id)).approved).toBeNull();
+
+    const manual = await startRun(ctx, companyId, short.editorId, short.task.id);
+    const draft = { threadId: thread.id, subject: thread.subject, body: "Please approve the cut.", deliveryKey: newId() };
+    const restored = await ctx.request("POST", `/api/v1/agents/me/tasks/${short.task.id}/request-review`, { summary: draft.body, draft }, boundAgent(short.token, manual.id));
+    expect(restored.status, await restored.clone().text()).toBe(200);
+    await finishRun(ctx, manual.id);
+    const current = (await ctx.services.requestThreadReads.detail(actor, thread.id))!;
+    await ctx.services.requestThreadMutations.replyToRequest(thread.id, {
+      deliveryKey: newId(), body: "Which voice at the end?", expectedAttemptId: current.currentAttemptId,
+    }, actor);
+    await run();
+    await ctx.runtime.supervisor.sweep();
+    expect(await recoveryWakes()).toHaveLength(4);
+  }, 15_000);
+
+  it.each(["revising", "stopped", "approved"] as const)("leaves a %s review out of recovery", async (state) => {
+    const short = await aShort({ rule: true });
+    const actor = { companyId, userId: ctx.operator.id, role: "owner" as const };
+    await short.final("review.mp4", "The cut.");
+    await ctx.request("PATCH", `${base()}/tasks/${short.task.id}`, { status: "done" }, short.key);
+    const [review] = await ctx.services.requestThreadReads.list(actor);
+    const thread = (await ctx.services.requestThreadReads.detail(actor, review!.id))!;
+    if (state === "approved") {
+      await ctx.services.requestThreadMutations.actOnRequest(thread.id, {
+        action: "approve", deliveryKey: newId(), attemptId: thread.currentAttemptId!,
+      }, actor);
+    } else {
+      await ctx.services.requestThreadMutations.replyToRequest(thread.id, {
+        deliveryKey: newId(), body: "Which voice is this?", expectedAttemptId: thread.currentAttemptId,
+      }, actor);
+      if (state === "revising") await short.final("rework.mp4", "A new cut.");
+      else await ctx.services.workProducts.stop(companyId, short.workProduct.id, { reason: "The boss stopped the concept." }, { kind: "user", id: ctx.operator.id });
+    }
+    await finishRun(ctx, short.runId);
+    ctx.fakeAdapter.behave({ noComment: true });
+    await ctx.runtime.tick();
+    await ctx.runtime.drain();
+    const [obligation] = await ctx.db.select().from(requestReviewObligations).where(eq(requestReviewObligations.threadId, thread.id));
+    expect(obligation?.status).toBe(state === "stopped" ? "withdrawn" : state);
+    await ctx.runtime.supervisor.sweep();
+    expect((await wakesFor(ctx, companyId, short.editorId)).filter(({ payload }) => payload.reviewRecovery)).toHaveLength(0);
+  });
+
   it("retains the 84-second cut and approves only the displayed 71-second cut", async () => {
     const short = await aShort({ rule: true });
     const actor = { companyId, userId: ctx.operator.id, role: "owner" as const };

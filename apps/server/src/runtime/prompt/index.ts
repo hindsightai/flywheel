@@ -5,6 +5,7 @@ import { functionSection } from "./function";
 import { createHeld } from "./held";
 import { outcomeSection } from "./outcome";
 import { planSection } from "./plan";
+import { reviewRecoverySection } from "./review-recovery";
 import { rulesSection } from "./rules";
 import { sectionSizes } from "./sizes";
 import { skillsSection } from "./skills";
@@ -37,6 +38,7 @@ export function buildRunPrompt(input: PromptInput): BuiltPrompt {
     ...rulesSection(input),
     // Why the run exists: the wake, the team's stopped work, a change that a person asked for, a choice, the answers.
     ...wakeSection(input),
+    ...reviewRecoverySection(input),
     ...teamWorkSection(input),
     ...teamRuntimeFaultsSection(input),
     ...sentBackSection(input),

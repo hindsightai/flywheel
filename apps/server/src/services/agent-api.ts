@@ -15,6 +15,7 @@ import { functionOfTask, functionsOfItsTeam, leadOfFunction, scopeOfCall, teamsL
 import { priorAuthoredRequest } from "./request-thread-authorship";
 import { findAgentAccessRequestForTask } from "../repos/access-requests";
 import { findOpenApproveForTaskEffect, findPendingForTask, lastReviewAcceptedAt } from "../repos/interactions";
+import { reviewForThread } from "../repos/request-reviews";
 import { deleteCheckout, findCheckout, isStaleCheckout, lockCheckout, toTaskCheckout, tryInsertCheckout, updateCheckoutRun } from "../repos/checkouts";
 import { discardQueued, insertQueuedComment, listQueuedForTask, markDelivered, nextPosition, setPositions, toQueuedComment } from "../repos/queued-comments";
 import { findRunById, findRunningRunForTask, mergeMarks } from "../repos/runs";
@@ -919,8 +920,10 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
       if (!asked) throw new NotFoundError("Task not found");
       const held = draft ? await findOpenApproveForTaskEffect(db, p.companyId, "send_out", taskId) : null;
       const ruleId = held?.payload.ruleId;
-      const effect = draft && (held || await wouldSendOut(db, asked))
-        ? { kind: "send_out" as const, taskId } : { kind: "complete_task" as const, taskId };
+      const priorReview = draft?.threadId ? await reviewForThread(db, p.companyId, draft.threadId) : null;
+      const effectKind = priorReview?.taskId === taskId ? priorReview.effectKind
+        : draft && (held || await wouldSendOut(db, asked)) ? "send_out" : "complete_task";
+      const effect = { kind: effectKind, taskId };
       const approval = { title: clip(`Review ${asked.title}`, LABEL_200), detail: summary, effect,
         ...(typeof ruleId === "string" ? { ruleId } : {}) };
 
