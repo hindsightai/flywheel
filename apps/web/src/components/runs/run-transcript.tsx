@@ -8,6 +8,8 @@ import { isLiveStatus, useRunEvents } from "@/lib/api/runs";
 import { formatCount, formatMoney } from "@/lib/format";
 import { useRunStream } from "@/lib/run-stream";
 import { BlockedReasonLine } from "@/components/blocked-reason";
+import { useCompanyMaybe } from "@/components/company-context";
+import { Markdown } from "@/components/markdown";
 import { RunOutput } from "@/components/runs/run-output";
 import { RunStatusBadge } from "@/components/runs/run-status-badge";
 
@@ -344,6 +346,8 @@ function WebStepGroup({ tools }: { tools: ToolBlock[] }) {
  */
 export function RunTranscript({ run, companyId, blockedReason, compact = false }: { run: Run; companyId: string; blockedReason: BlockedReason | null; compact?: boolean | undefined }) {
   const t = useTranslations("runs");
+  // The agent writes Markdown. A task identifier in it links to its task, as in a comment.
+  const slug = useCompanyMaybe()?.slug;
   const live = isLiveStatus(run.status);
   const stream = useRunStream(companyId, run.id, { active: live });
   const stored = useRunEvents(companyId, run.id, { enabled: !live });
@@ -365,7 +369,11 @@ export function RunTranscript({ run, companyId, blockedReason, compact = false }
           <RunStatusBadge status={run.status} />
           {usage ? <span className="tabular-nums">{t("usageLine", { input: formatCount(usage.inputTokens), output: formatCount(usage.outputTokens), cached: formatCount(usage.cachedInputTokens) })}</span> : null}
           {run.billedCents !== null ? <span>· {formatMoney(run.billedCents)}</span> : null}
-          {run.summary ? <span className="basis-full text-foreground">{run.summary}</span> : null}
+          {run.summary ? (
+            <Markdown slug={slug} className="basis-full text-[12px] leading-[17px]">
+              {run.summary}
+            </Markdown>
+          ) : null}
           <span className="ml-auto inline-flex gap-1">
             <Button variant={mode === "nice" ? "secondary" : "ghost"} size="sm" onClick={() => setMode("nice")}>
               {t("modeNice")}
@@ -384,8 +392,8 @@ export function RunTranscript({ run, companyId, blockedReason, compact = false }
         <ol className="flex flex-col gap-2 text-[13px] leading-[19px]">
           {blocks.map((b) =>
             b.kind === "text" ? (
-              <li key={b.key} className="whitespace-pre-wrap rounded-[10px] bg-card p-3">
-                {b.text}
+              <li key={b.key} className="rounded-[10px] bg-card p-3">
+                <Markdown slug={slug}>{b.text}</Markdown>
               </li>
             ) : b.kind === "steps" ? (
               <li key={b.key}>

@@ -1,9 +1,13 @@
 import { screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { api, ids, run, runEvent } from "@test/fixtures";
+import { api, company, ids, run, runEvent } from "@test/fixtures";
 import { mockFetch, type MockRoute } from "@test/mock-fetch";
 import { renderWithProviders } from "@test/render";
 import { groupEvents, RunTranscript } from "../../../src/components/runs/run-transcript";
+
+// The agent writes Markdown, and these tests read it parsed, so they load the real renderer in place of the stand-in.
+jest.mock("react-markdown", () => jest.requireActual("react-markdown/actual"));
+jest.mock("remark-gfm", () => jest.requireActual("remark-gfm/actual"));
 
 const base = api(`/companies/${ids.company}`);
 const events = () => [
@@ -156,6 +160,46 @@ describe("RunTranscript", () => {
     it("makes no link of an address that is not http or https", async () => {
       const list = await show([call(1, "web_browse", "exec-1", {}), answer(2, "exec-1", pages(["Script", "javascript:alert(1)"], ["Zep", "https://www.getzep.com/pricing/"]))]);
       expect(links(list)).toEqual([["Zep", "https://www.getzep.com/pricing/"]]);
+    });
+  });
+
+  /** Issue #5: the Readable view printed the agent's Markdown as typed characters, in one block. */
+  describe("the agent's Markdown", () => {
+    const written = "Here is what I found.\n\n**Chain:** three steps.\n\n- First point\n  - A point under it\n- Second point\n\nSee ACME-12.";
+
+    it("shows the summary with bold, a nested list and paragraphs as elements, and links a task identifier", async () => {
+      mockFetch(routes());
+      renderWithProviders(<RunTranscript run={run({ summary: written })} companyId={ids.company} blockedReason={null} />, { company: company() });
+      const section = await screen.findByRole("region", { name: "Transcript" });
+      const header = section.querySelector("header")!;
+      expect(within(header).getByText("Chain:").tagName).toBe("STRONG");
+      expect(within(header).getByText("Here is what I found.").tagName).toBe("P");
+      const outer = within(header).getAllByRole("list")[0]!;
+      expect(within(outer).getByText("A point under it").closest("ul")!.parentElement!.closest("ul")).toBe(outer);
+      expect(header).not.toHaveTextContent("**");
+      expect(within(header).getByRole("link", { name: "ACME-12" })).toHaveAttribute("href", expect.stringContaining("/c/acme/tasks/ACME-12"));
+    });
+
+    it("shows each piece of the agent's text with bold, a list and paragraphs as elements", async () => {
+      mockFetch([{ path: `${base}/runs/${ids.run1}/events?after=0&limit=1000`, body: { items: [runEvent({ seq: 1, data: { text: written } })], nextAfter: 1 } }]);
+      renderWithProviders(<RunTranscript run={run()} companyId={ids.company} blockedReason={null} />, { company: company() });
+      const section = await screen.findByRole("region", { name: "Transcript" });
+      const bold = await within(section).findByText("Chain:");
+      expect(bold.tagName).toBe("STRONG");
+      const item = bold.closest("div")!.closest("li")!;
+      expect(within(item).getByText("Here is what I found.").tagName).toBe("P");
+      expect(within(item).getByText("Second point").tagName).toBe("LI");
+      expect(within(item).getByText("A point under it").tagName).toBe("LI");
+      expect(item).not.toHaveTextContent("**");
+      expect(within(item).getByRole("link", { name: "ACME-12" })).toBeInTheDocument();
+    });
+
+    it("draws a half-written list and an unclosed bold while the text arrives", async () => {
+      mockFetch([{ path: `${base}/runs/${ids.run1}/events?after=0&limit=1000`, body: { items: [runEvent({ seq: 1, data: { text: "Working on it.\n\n- First\n- **Sec" } })], nextAfter: 1 } }]);
+      renderWithProviders(<RunTranscript run={run()} companyId={ids.company} blockedReason={null} />);
+      const first = await screen.findByText("First");
+      expect(first.tagName).toBe("LI");
+      expect(screen.getByText("Working on it.").tagName).toBe("P");
     });
   });
 

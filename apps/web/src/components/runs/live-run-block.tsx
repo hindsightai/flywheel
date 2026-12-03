@@ -94,7 +94,7 @@ export function LiveRunBlock({ run, task, companyId, slug, showTaskReason = true
         so the one readable explanation of the run was the one thing not on screen. It is markdown, and it is the
         subject of this row — the raw output below stays folded, because that is the evidence, not the account.
       */}
-      {run.summary ? <Markdown>{run.summary}</Markdown> : null}
+      {run.summary ? <Markdown slug={slug}>{run.summary}</Markdown> : null}
       {/* V2, V3: the work itself, the way the run page's "Readable" view shows it. The events load when the block mounts, which is when the person opens the run. */}
       <RunTranscript run={run} companyId={companyId} blockedReason={null} compact />
       <RunOutput run={run} companyId={companyId} live={live} />
