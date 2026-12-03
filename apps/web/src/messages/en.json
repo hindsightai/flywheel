@@ -814,6 +814,7 @@
     }
   },
   "task": {
+    "newActivity": "New activity",
     "handedOver": "{agent} handed over",
     "handedOverBySomeone": "Handed over",
     "editTitle": "Edit title",
@@ -1133,6 +1134,9 @@
     "accepted": "You accepted",
     "rejected": "You declined",
     "withdrawn": "The agent took this back.",
+    "withdrawnInPlace": "The agent took this back. Nothing waits on you here.",
+    "dismissWithdrawn": "Dismiss",
+    "headingWithdrawn": "Taken back",
     "noAnswer": "Nothing was recorded.",
     "outcome": {
       "started": "Your answer started this work",

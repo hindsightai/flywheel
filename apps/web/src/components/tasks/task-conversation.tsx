@@ -1,8 +1,8 @@
 "use client";
 
 import { CommentAttachments } from "@/components/tasks/task-attachments";
-import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
-import { ChevronDown, ChevronRight, Copy, MessageSquare, Pencil, Trash2 } from "lucide-react";
+import { useState, type FormEvent, type ReactNode } from "react";
+import { ArrowDown, ChevronDown, ChevronRight, Copy, MessageSquare, Pencil, Trash2 } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { toast } from "sonner";
 import { BlockedReason, isRequestWait, type Artifact, type Run, type RunElsewhere, type SortedNote, type TaskComment, type TaskDetail, type ThreadItem } from "@hindsight-os/shared";
@@ -49,7 +49,8 @@ import { CommentComposer } from "@/components/tasks/comment-composer";
 import { InteractionCard } from "@/components/tasks/interaction-card";
 import { TaskActionStrip } from "@/components/tasks/task-action-strip";
 import { ConnectPanel } from "@/components/tasks/connect-panel";
-import { TaskRequests } from "@/components/tasks/task-requests";
+import { TaskRequests, useRequestsInPlace } from "@/components/tasks/task-requests";
+import { useReadingPosition } from "@/components/tasks/reading-position";
 import { ownRequestSaysDescription } from "@/components/tasks/held-request";
 
 type Entry = { at: string; item: ThreadItem } | { at: string; run: Run } | { at: string; elsewhere: RunElsewhere } | { at: string; artifact: Artifact };
@@ -120,47 +121,15 @@ export function mergeEntries(items: ThreadItem[], runs: Run[], artifacts: Artifa
 
 const DESCRIPTION_FOLD = 600;
 
-/**
- * A conversation opens on the next move: the top of the live form when a request waits, else the last thing said.
- *
- * One live task reached 93 thread items. The page opened at the top. The End key did nothing, because the
- * scrolling element is `main` and the key goes to the window. Sixty wheel ticks still left the newest comment
- * off screen. The agent's latest report is the one the Boss needs, and it was the hardest thing on the page to
- * reach.
- *
- * A request waits on the Boss, and the page opened at the end of the thread on a card with no buttons. The form was
- * far above. The page now opens with the top of the form in view. The form's buttons stay at the foot of the window.
- *
- * The thread keeps following new entries while he watches, and stops the moment he scrolls, so reading back
- * through the history is never yanked away.
- */
-function useOpenOnNextMove(count: number, requestWaits: boolean, stayAtTop: boolean, ready: boolean) {
-  const endRef = useRef<HTMLDivElement | null>(null);
-  const requestsRef = useRef<HTMLDivElement | null>(null);
-  const held = useRef(false);
-
-  useEffect(() => {
-    const hold = () => {
-      held.current = true;
-    };
-    window.addEventListener("wheel", hold, { passive: true });
-    window.addEventListener("touchmove", hold, { passive: true });
-    window.addEventListener("keydown", hold);
-    return () => {
-      window.removeEventListener("wheel", hold);
-      window.removeEventListener("touchmove", hold);
-      window.removeEventListener("keydown", hold);
-    };
-  }, []);
-
-  useEffect(() => {
-    // The page waits to know whether a request waits. The person who reads a document stays at its first line.
-    if (count === 0 || held.current || stayAtTop || !ready) return;
-    if (requestWaits) requestsRef.current?.scrollIntoView({ block: "start" });
-    else endRef.current?.scrollIntoView({ block: "end" });
-  }, [count, requestWaits, stayAtTop, ready]);
-
-  return { endRef, requestsRef };
+/** The key of an entry in the thread. It keys the entry's element, and the reading position finds new entries by it. */
+function entryKey(entry: Entry | { runtime: Entry[] }): string {
+  if ("runtime" in entry) return `runtime-${entry.runtime.map((line) => ("item" in line && line.item.type === "activity" ? line.item.activity.id : "")).join("-")}`;
+  if ("run" in entry) return `run-${entry.run.id}`;
+  if ("elsewhere" in entry) return `elsewhere-${entry.elsewhere.id}`;
+  if ("artifact" in entry) return `artifact-${entry.artifact.id}`;
+  if (entry.item.type === "comment") return `comment-${entry.item.comment.id}`;
+  if (entry.item.type === "activity") return `activity-${entry.item.activity.id}`;
+  return `interaction-${entry.item.interaction.id}`;
 }
 
 /**
@@ -192,18 +161,33 @@ export function TaskConversation({
   const projectKeys = useProjectKeys(companyId);
   const label = useActorLabel(companyId);
   const requests = useTaskInteractions(companyId, task.id);
-  const requestWaits = (requests.data ?? []).some((request) => request.status === "pending");
+  const inPlace = useRequestsInPlace(requests.data, requestInBar);
+  // A withdrawn form the person had open stays below, so its record in the thread waits until he dismisses it.
+  const keptInPlace = new Set(inPlace.shown.filter((request) => request.withdrawn).map((request) => request.interaction.id));
   // This reads the query, and the prop follows a render later. The scroll needs the answer on the first render.
   // A request that the person decided in the bar stays in the bar, and the page stays where the person reads.
   const readsDocument = requestToReadFirst(requests.data ?? []) !== null || requestInBar !== null;
-  const formWaits = (requests.data ?? []).some((request) => request.status === "pending" && request.id !== requestInBar);
+  const formWaits = inPlace.shown.some((request) => !request.withdrawn);
+  const formShown = inPlace.shown.length > 0;
+  const runItems = runs.data?.items ?? [];
+  const entries = thread.data
+    ? mergeEntries(
+        thread.data.items.filter((item) => !(item.type === "interaction" && keptInPlace.has(item.interaction.id))),
+        runItems,
+        artifacts.data?.items ?? [],
+        elsewhere.data?.items ?? [],
+      )
+    : [];
+  const folded = foldRuntimeLines(entries);
   // Before the early returns: a hook runs on every render or on none.
-  const { endRef, requestsRef } = useOpenOnNextMove((thread.data?.items.length ?? 0) + (runs.data?.items.length ?? 0) + (elsewhere.data?.items.length ?? 0) + (artifacts.data?.items.length ?? 0), formWaits, readsDocument, requests.isFetched);
+  const reading = useReadingPosition(folded.map(entryKey), {
+    requestWaits: formWaits,
+    stayAtTop: readsDocument,
+    ready: thread.isFetched && runs.isFetched && elsewhere.isFetched && artifacts.isFetched && requests.isFetched,
+  });
 
   if (thread.isPending) return <CardSkeleton className="h-40" />;
   if (thread.error) return <ErrorState error={thread.error} onRetry={() => void thread.refetch()} />;
-  const runItems = runs.data?.items ?? [];
-  const entries = mergeEntries(thread.data.items, runItems, artifacts.data?.items ?? [], elsewhere.data?.items ?? []);
   const liveRun = runItems.some((run) => isLiveStatus(run.status));
   // The thread says which comments are notes that the server sorted. No comment asks the server on its own.
   const notes = new Map(thread.data.notes.map((note) => [note.commentId, note]));
@@ -212,16 +196,16 @@ export function TaskConversation({
   const assigneeName = task.assignee ? label(task.assignee) : task.createdBy?.kind === "agent" ? label(task.createdBy) : null;
 
   return (
-    <div className="flex flex-col gap-4">
+    <div ref={reading.rootRef} className="flex flex-col gap-4">
       {/* A task that exists only for a held tool call or a held hire holds the request's rule sentence, and so does the task of a north star. The card says it in full. */}
       {ownRequestSaysDescription(requests.data ?? [], task.description) ? null : <DescriptionEntry task={task} companyId={companyId} />}
       {entries.length === 0 ? (
         <EmptyState icon={MessageSquare} title={t("threadEmpty")} description={t("threadEmptyHint")} />
       ) : (
         <ol aria-label={t("tabThread")} className="flex flex-col gap-3">
-          {foldRuntimeLines(entries).map((entry) =>
+          {folded.map((entry) =>
             "runtime" in entry ? (
-              <li key={`runtime-${entry.runtime.map((line) => ("item" in line && line.item.type === "activity" ? line.item.activity.id : "")).join("-")}`} className="px-3">
+              <li key={entryKey(entry)} data-entry={entryKey(entry)} className="scroll-mt-16 px-3">
                 <Disclosure label={t("runtimeNotes", { count: entry.runtime.length })} className="gap-2">
                   {entry.runtime.map((line) =>
                     "item" in line && line.item.type === "activity" ? <ActivityLine key={line.item.activity.id} activity={line.item.activity} companyId={companyId} projectKeys={projectKeys} requests={requests.data} /> : null,
@@ -229,29 +213,29 @@ export function TaskConversation({
                 </Disclosure>
               </li>
             ) : "run" in entry ? (
-              <li key={`run-${entry.run.id}`}>
+              <li key={entryKey(entry)} data-entry={entryKey(entry)} className="scroll-mt-16">
                 <RunEntry run={entry.run} task={task} companyId={companyId} slug={slug} />
               </li>
             ) : "elsewhere" in entry ? (
-              <li key={`elsewhere-${entry.elsewhere.id}`}>
+              <li key={entryKey(entry)} data-entry={entryKey(entry)} className="scroll-mt-16">
                 <RunEntry run={entry.elsewhere} task={task} companyId={companyId} slug={slug} note={<ElsewhereNote run={entry.elsewhere} companyId={companyId} slug={slug} />} />
               </li>
             ) : "artifact" in entry ? (
-              <li key={`artifact-${entry.artifact.id}`}>
+              <li key={entryKey(entry)} data-entry={entryKey(entry)} className="scroll-mt-16">
                 <ArtifactEntry artifact={entry.artifact} slug={slug} onOpenDocument={onOpenDocument} />
               </li>
             ) : entry.item.type === "comment" ? (
-              <li key={`comment-${entry.item.comment.id}`}>
+              <li key={entryKey(entry)} data-entry={entryKey(entry)} className="scroll-mt-16">
                 <CommentEntry comment={entry.item.comment} companyId={companyId} own={own(entry.item.comment)} note={notes.get(entry.item.comment.id)} />
               </li>
             ) : entry.item.type === "activity" ? (
-              <li key={`activity-${entry.item.activity.id}`} className="px-3">
+              <li key={entryKey(entry)} data-entry={entryKey(entry)} className="scroll-mt-16 px-3">
                 <ActivityLine activity={entry.item.activity} companyId={companyId} projectKeys={projectKeys} requests={requests.data} />
                 {entry.item.activity.kind === "created" && task.createdByRunId ? <CreatingRun runId={task.createdByRunId} companyId={companyId} /> : null}
               </li>
             ) : (
               // The record of what was answered. The live form closes the thread, once.
-              <li key={`interaction-${entry.item.interaction.id}`}>
+              <li key={entryKey(entry)} data-entry={entryKey(entry)} className="scroll-mt-16">
                 <InteractionCard interaction={entry.item.interaction} companyId={companyId} slug={slug} />
               </li>
             ),
@@ -268,20 +252,46 @@ export function TaskConversation({
         keeps the top clear of the 48 px page header. A connect task shows the tools of its kind and the ways to connect
         them, above the request.
       */}
-      <div ref={requestsRef} data-testid="task-next-move" className="flex scroll-mt-16 flex-col gap-4 empty:hidden">
+      <div ref={reading.requestsRef} data-testid="task-next-move" className="flex scroll-mt-16 flex-col gap-4 empty:hidden">
         {task.setupSlotKey !== null ? <ConnectPanel companyId={companyId} slug={slug} task={task} /> : null}
-        <TaskRequests companyId={companyId} taskId={task.id} identifier={task.identifier} slug={slug} connectTask={task.setupSlotKey !== null} requestInBar={requestInBar} pageTitle={task.title} />
+        <TaskRequests companyId={companyId} requests={inPlace.shown} onDismiss={inPlace.dismiss} identifier={task.identifier} slug={slug} connectTask={task.setupSlotKey !== null} pageTitle={task.title} />
       </div>
       {/* The foot of the thread, which the page opens on when no request waits. */}
-      <div ref={endRef} data-testid="thread-end" aria-hidden />
+      <div ref={reading.endRef} data-testid="thread-end" aria-hidden />
       {/*
-        The composer is pinned when no request waits. Sticky rather than fixed so it never covers the rail. While a
-        request waits it stays in the flow, because the buttons of the form or the bar hold the foot of the window.
+        The composer is pinned when no form shows. Sticky rather than fixed so it never covers the rail. While a form
+        shows it stays in the flow, because the buttons of the form or the bar hold the foot of the window. A form the
+        agent withdrew still shows, so the composer does not cover the text the person reads.
       */}
-      <div className={cn("z-10 -mx-1 flex flex-col gap-3 bg-background/95 px-1 pb-1 pt-3 backdrop-blur supports-[backdrop-filter]:bg-background/80", !requestWaits && "sticky bottom-0")}>
+      <div className={cn("relative z-10 -mx-1 flex flex-col gap-3 bg-background/95 px-1 pb-1 pt-3 backdrop-blur supports-[backdrop-filter]:bg-background/80", !formShown && "sticky bottom-0")}>
+        {/* Something new arrived out of view. The page says so above the pinned composer, and moves only on a click. */}
+        {reading.fresh && !formShown ? (
+          <div className="pointer-events-none absolute inset-x-0 bottom-full flex justify-center pb-2">
+            <NewActivity onClick={reading.showFresh} />
+          </div>
+        ) : null}
         <CommentComposer companyId={companyId} taskId={task.id} liveRun={liveRun} assigneeName={assigneeName} />
       </div>
+      {/* With a form on screen the composer is in the flow, so the notice holds the foot of the window on its own. */}
+      {reading.fresh && formShown ? (
+        <div className="pointer-events-none sticky bottom-4 z-20 -mt-4 flex h-0 justify-center">
+          <div className="-translate-y-full">
+            <NewActivity onClick={reading.showFresh} />
+          </div>
+        </div>
+      ) : null}
     </div>
+  );
+}
+
+/** The notice that something new arrived out of view. A click scrolls to it. */
+function NewActivity({ onClick }: { onClick: () => void }) {
+  const t = useTranslations("task");
+  return (
+    <Button type="button" size="sm" variant="outline" onClick={onClick} className="pointer-events-auto gap-1.5 rounded-full bg-card shadow-md">
+      <ArrowDown className="size-3.5" aria-hidden />
+      {t("newActivity")}
+    </Button>
   );
 }
 
