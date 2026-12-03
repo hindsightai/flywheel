@@ -3,8 +3,8 @@
 import { useState } from "react";
 import { useTranslations } from "next-intl";
 import { useSearchParams } from "next/navigation";
-import { LayoutGrid } from "lucide-react";
-import { ANY_WORK_CATEGORY, FEATURED_SOLUTION_KEYS, SOLUTION_CATEGORIES, type SolutionCategory, type SolutionSummary } from "@hindsight-os/shared";
+import { ArrowUpRight, ChevronDown, LayoutGrid, Search } from "lucide-react";
+import { ANY_WORK_CATEGORY, FEATURED_SOLUTION_KEYS, SOLUTION_CATEGORIES, type SolutionSummary } from "@hindsight-os/shared";
 import { Button, cn, Input, Skeleton } from "@hindsight-os/ui";
 import { Link, useRouter } from "@/i18n/navigation";
 import { useCompanies } from "@/lib/api/companies";
@@ -12,47 +12,48 @@ import { useSolutions } from "@/lib/api/solutions";
 import { EmptyState } from "@/components/empty-state";
 import { ErrorState } from "@/components/error-state";
 import { CopySetupPrompt } from "@/components/catalog/copy-setup-prompt";
-import { OrganizationBar } from "@/components/catalog/organization-bar";
+import { ThemeToggle } from "@/components/theme-toggle";
 import { EntryCard } from "@/components/catalog/solution-card";
-import { catalogHref } from "@/components/nav-items";
+import { catalogHref, companyHref } from "@/components/nav-items";
 import { matches } from "@/components/catalog/search";
-import { readCategory } from "@/components/catalog/solution-lines";
+const GRID = "grid gap-3 min-[486px]:grid-cols-2 min-[1081px]:grid-cols-3";
 
-/** The grid of cards: four columns on a wide screen, two on a tablet, one on a phone. */
-const GRID = "grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4";
-
-/** The catalog link with the search in it, so a person can send a filtered page. */
-function catalogLink(organizationSlug: string, category: SolutionCategory | null, query: string): string {
-  const base = catalogHref(organizationSlug, category ?? undefined);
+function catalogLink(organizationSlug: string, key: string, query: string): string {
+  const base = catalogHref(organizationSlug, key === "all" ? undefined : key);
   const q = query.trim();
   if (!q) return base;
   return `${base}${base.includes("?") ? "&" : "?"}q=${encodeURIComponent(q)}`;
 }
 
-/**
- * The catalog, as a page of its own.
- *
- * The page answers one question: which work a team will run. The five featured entries come first and larger.
- * The rest is a list under one heading per category. "Build your own" is one quiet row at the end. With a
- * category or a search on, the page shows only the list. The category and the search are in the URL.
- *
- * It resolves the organization itself, because there is no organization shell here to read it from.
- */
 export function CatalogPage({ organizationSlug }: { organizationSlug: string }) {
   const t = useTranslations("catalog");
   const router = useRouter();
   const search = useSearchParams();
-  const category = readCategory(search?.get("category") ?? null);
+
   const [query, setQueryState] = useState(search?.get("q") ?? "");
   const organizations = useCompanies();
   const solutions = useSolutions();
   // The organization in the path. Reading "the first one" answered about the wrong organization.
   const organization = organizations.data?.find((row) => row.slug === organizationSlug) ?? null;
 
+  const items: SolutionSummary[] = solutions.data?.items ?? [];
+  const groups = [...SOLUTION_CATEGORIES, ANY_WORK_CATEGORY].map((key) => ({
+    key,
+    label: key === ANY_WORK_CATEGORY ? t("buildYourOwn") : t(`category.${key}`),
+    rows: items.filter((item) => item.category === key),
+  }));
+  const filters = [
+    { key: "all", label: t("everyCategory"), rows: items },
+    { key: "featured", label: t("featuredTeams"), rows: FEATURED_SOLUTION_KEYS.flatMap((key) => items.filter((item) => item.key === key)) },
+    ...groups,
+  ];
+  const selected = filters.find((filter) => filter.key === search?.get("category")) ?? filters[0]!;
+  const visibleFilters = filters.filter((filter) => filter.rows.length || filter === selected);
+
   // The box answers at once. The URL follows with replace, so each key press adds no history entry.
   const setQuery = (next: string) => {
     setQueryState(next);
-    router.replace(catalogLink(organizationSlug, category, next), { scroll: false });
+    router.replace(catalogLink(organizationSlug, selected.key, next), { scroll: false });
   };
 
   const body = () => {
@@ -60,19 +61,15 @@ export function CatalogPage({ organizationSlug }: { organizationSlug: string }) 
     if (solutions.error) return <ErrorState error={solutions.error} onRetry={solutions.refetch} />;
     if (organizations.error) return <ErrorState error={organizations.error} onRetry={organizations.refetch} />;
 
-    const items: SolutionSummary[] = solutions.data.items;
     if (items.length === 0) return <EmptyState icon={LayoutGrid} title={t("empty")} description={t("emptyDetail")} />;
 
     const searching = query.trim() !== "";
-    const anyWork = items.filter((item) => item.category === ANY_WORK_CATEGORY && matches(query, item));
-    const work = items.filter((item) => item.category !== ANY_WORK_CATEGORY && (category === null || item.category === category) && matches(query, item));
-    // The featured row shows on the whole catalog only. A filter or a search is a request for the list.
-    const showFeatured = category === null && !searching;
-    const featured = showFeatured ? FEATURED_SOLUTION_KEYS.flatMap((key) => work.filter((item) => item.key === key)) : [];
-    const listed = work.filter((item) => !featured.includes(item));
-    const groups = SOLUTION_CATEGORIES.map((name) => ({ name, rows: listed.filter((item) => item.category === name) })).filter((group) => group.rows.length > 0);
+    const displayed = searching || selected.key !== "all"
+      ? [{ ...selected, label: searching ? t("searchResults") : selected.label, rows: selected.rows.filter((item) => matches(query, item)) }]
+      : groups;
+    const sections = displayed.filter((group) => group.rows.length);
 
-    if (work.length === 0 && (searching || anyWork.length === 0))
+    if (sections.length === 0)
       return (
         /* A miss offers a way out. A sentence alone left the person with a filtered page and no next step. */
         <div className="flex flex-col items-center gap-4 rounded-lg border border-border bg-card px-6 py-10 text-center">
@@ -97,67 +94,73 @@ export function CatalogPage({ organizationSlug }: { organizationSlug: string }) 
         </div>
       );
 
-    // One grid. The featured entries lead, then the rest in category order, then "Build your own". Each card names its category.
-    const ordered = [...featured, ...groups.flatMap((group) => group.rows), ...anyWork];
     return (
-      <section aria-labelledby="catalog-entries">
-        <h2 id="catalog-entries" className="sr-only">
-          {t("entriesHeading")}
-        </h2>
-        <ul className={GRID}>
-          {ordered.map((item) => (
-            <EntryCard key={item.key} summary={item} organizationSlug={organizationSlug} />
-          ))}
-        </ul>
-      </section>
+      <div className="space-y-8">
+        {sections.map(({ key, label, rows }) => (
+          <section key={key} aria-labelledby={`catalog-${key}`}>
+            <div className="mb-3 flex items-baseline gap-2">
+              <h2 id={`catalog-${key}`} className="text-xl font-semibold tracking-tight">{label}</h2>
+              <span className="text-sm text-muted-foreground tabular-nums">{rows.length}</span>
+            </div>
+            <ul className={GRID}>
+              {rows.map((item) => <EntryCard key={item.key} summary={item} organizationSlug={organizationSlug} />)}
+            </ul>
+          </section>
+        ))}
+      </div>
     );
   };
 
   return (
-    <div className="min-h-dvh bg-background">
-      <div className="mx-auto flex w-full max-w-[1240px] flex-col gap-10 px-4 py-6 sm:px-6 sm:py-8">
-        <OrganizationBar organization={organization} />
-        <header className="flex flex-col gap-6 lg:flex-row lg:items-end lg:justify-between">
-          <div className="max-w-[60ch]">
-            <h1 className="text-2xl font-semibold tracking-tight text-balance text-foreground">{t("hero")}</h1>
-            <p className="mt-2 text-sm leading-relaxed text-muted-foreground">{t("heroDetail")}</p>
-          </div>
-          <div className="flex flex-col items-start gap-2 lg:shrink-0 lg:items-end lg:text-right">
-            <CopySetupPrompt />
-          </div>
-        </header>
-
-        <div className="flex flex-col gap-3 border-b border-border pb-4 md:flex-row md:items-center md:justify-between">
-          <nav aria-label={t("filterByCategory")} className="-mx-1 flex flex-wrap gap-1">
-            <Pill href={catalogLink(organizationSlug, null, query)} label={t("everyCategory")} active={category === null} />
-            {SOLUTION_CATEGORIES.map((name) => (
-              <Pill key={name} href={catalogLink(organizationSlug, name, query)} label={t(`category.${name}`)} active={category === name} />
+    <div className="mx-auto min-h-dvh max-w-[1240px] px-4 pt-2 pb-16 sm:px-8">
+      <div className="flex min-h-12 items-center justify-between gap-4 border-b border-border">
+        <span className="shrink-0 font-semibold tracking-tight">{t("product")}</span>
+        <div className="flex min-w-0 items-center gap-3">
+          <ThemeToggle />
+          {organization && (
+            <Link href={companyHref(organization.slug, "")} aria-label={t("backTo", { name: organization.name })}
+              className="flex min-h-11 min-w-0 items-center gap-1 text-sm text-muted-foreground hover:text-foreground">
+              <span className="truncate">{organization.name}</span>
+              <ArrowUpRight aria-hidden="true" className="size-3.5 shrink-0" />
+            </Link>
+          )}
+        </div>
+      </div>
+      <header className="flex flex-col gap-4 border-b border-border py-5 md:flex-row md:items-center md:justify-between md:py-8">
+        <div>
+          <h1 className="text-[clamp(2rem,4vw,3rem)] leading-tight font-semibold tracking-tight">{t("hero")}</h1>
+          <p className="mt-1 text-muted-foreground">{t("heroDetail")}</p>
+        </div>
+        <div className="relative md:w-[300px]">
+          <Search aria-hidden="true" className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
+          <Input type="search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder={t("searchPlaceholder")} aria-label={t("searchPlaceholder")} className="h-11 bg-card pl-9" />
+        </div>
+      </header>
+      <div className="grid items-start gap-4 pt-4 md:grid-cols-[160px_minmax(0,1fr)] md:gap-6 md:pt-6 min-[1081px]:grid-cols-[184px_minmax(0,1fr)] min-[1081px]:gap-8">
+        <aside className="flex flex-wrap items-center justify-between gap-2 md:sticky md:top-5 md:block">
+          <nav aria-label={t("filterByCategory")} className="hidden md:block">
+            {visibleFilters.map(({ key, label, rows }) => (
+              <Link key={key} href={catalogLink(organizationSlug, key, query)}
+                aria-current={key === selected.key ? "page" : undefined}
+                className={cn("flex min-h-10 items-center justify-between gap-2 rounded-md px-3 text-sm hover:bg-accent focus-visible:outline-ring",
+                  key === selected.key && "bg-accent font-semibold", key === "featured" && "mb-3")}>
+                {label}<span className="text-xs text-muted-foreground tabular-nums">{rows.length}</span>
+              </Link>
             ))}
           </nav>
-          <div className="w-full md:w-[280px]">
-            <Input type="search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder={t("searchPlaceholder")} aria-label={t("searchPlaceholder")} className="h-11 text-sm md:h-9" />
+          <div className="relative md:hidden">
+            <select aria-label={t("filterByCategory")} value={selected.key}
+              onChange={(event) => router.push(catalogLink(organizationSlug, event.target.value, query), { scroll: false })}
+              className="h-11 appearance-none rounded-md border border-input bg-card pr-9 pl-3 text-sm">
+              {visibleFilters.map(({ key, label, rows }) => <option key={key} value={key}>{label} ({rows.length})</option>)}
+            </select>
+            <ChevronDown aria-hidden="true" className="pointer-events-none absolute top-1/2 right-3 size-4 -translate-y-1/2" />
           </div>
-        </div>
-
-        {body()}
+          <div className="md:mt-3 md:border-t md:border-border md:pt-3"><CopySetupPrompt quiet /></div>
+        </aside>
+        <div className="min-w-0">{body()}</div>
       </div>
     </div>
-  );
-}
-
-/** One category link. The selected one carries the accent, because the accent marks selection. */
-function Pill({ href, label, active }: { href: string; label: string; active: boolean }) {
-  return (
-    <Link
-      href={href}
-      aria-current={active ? "page" : undefined}
-      className={cn(
-        "inline-flex min-h-11 items-center rounded-md px-3 text-sm transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring md:min-h-9",
-        active ? "bg-primary/10 font-medium text-info-text" : "text-muted-foreground hover:bg-accent hover:text-foreground",
-      )}
-    >
-      {label}
-    </Link>
   );
 }
 

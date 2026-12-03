@@ -13,14 +13,14 @@ import { useSetupPrompt } from "@/lib/api/setup-prompt";
  * sentence before it is copied, as text the person can select, so a browser that refuses the clipboard still works.
  * Spec: `docs/superpowers/specs/2026-11-04-setup-from-an-assistant.md`, section 4.
  */
-export function CopySetupPrompt() {
+export function CopySetupPrompt({ quiet = false }: { quiet?: boolean }) {
   const t = useTranslations("catalog.setupPrompt");
   const prompt = useSetupPrompt();
   const [open, setOpen] = useState(false);
   const sentence = prompt.data ? t("sentence", { url: prompt.data.setupUrl }) : null;
   return (
     <>
-      <Button variant="outline" className="h-11 sm:h-9" disabled={sentence === null} onClick={() => setOpen(true)}>
+      <Button variant={quiet ? "ghost" : "outline"} className={quiet ? "h-11 px-2 text-sm text-muted-foreground" : "h-11 sm:h-9"} disabled={sentence === null} onClick={() => setOpen(true)}>
         {t("open")}
       </Button>
       <Dialog open={open} onOpenChange={setOpen}>

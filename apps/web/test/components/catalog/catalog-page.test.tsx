@@ -14,7 +14,7 @@ const render = (extra: Parameters<typeof catalogRoutes>[0] = {}) => {
 };
 
 const cardNamed = async (name: string) => {
-  const heading = await screen.findByRole("heading", { name });
+  const heading = await screen.findByRole("heading", { name, level: 3 });
   const card = heading.closest("[data-testid='solution-card']");
   if (!card) throw new Error(`no card for ${name}`);
   return card as HTMLElement;
@@ -66,11 +66,11 @@ describe("CatalogPage", () => {
     expect([...card.querySelectorAll("img")].map((img) => img.getAttribute("src"))).toEqual(["/brands/youtube.svg", "/brands/vimeo.svg", "/brands/openai.svg"]);
   });
 
-  it("names the page in one heading and the entries in one list", async () => {
+  it("groups teams into named category sections", async () => {
     render();
-    expect(await screen.findByRole("heading", { level: 1, name: "Pick the work a team of agents will run." })).toBeInTheDocument();
-    expect(await screen.findByRole("heading", { level: 2, name: "Every entry" })).toBeInTheDocument();
-    expect(screen.getByText(/The rules decide whether you approve the plan before anyone is hired\./)).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { level: 1, name: "Team catalog" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { level: 2, name: "Marketing" })).toBeInTheDocument();
+    expect(screen.getByText(/Choose the work you want a team to take on/)).toBeInTheDocument();
   });
 
   /** The featured entries come first, and only on the whole catalog. */
@@ -81,10 +81,11 @@ describe("CatalogPage", () => {
   ];
   const cardNames = () => screen.getAllByRole("heading", { level: 3 }).map((heading) => heading.textContent);
 
-  it("shows the featured entries first, once each", async () => {
+  it("shows only featured entries in ranked order for the featured link", async () => {
+    globalThis.__hosTestSearch = "category=featured";
     render({ summaries: featuredSummaries() });
     await screen.findByRole("heading", { name: "Featured one" });
-    expect(cardNames()).toEqual(["Featured one", "Featured two", "Collect the money"]);
+    expect(cardNames()).toEqual(["Featured one", "Featured two"]);
   });
 
   it("keeps the category order with a category on", async () => {
@@ -146,10 +147,11 @@ describe("CatalogPage", () => {
     expect(within(card).queryByText(/What do you want this team to do first\?/)).not.toBeInTheDocument();
   });
 
-  it("shows the card for any work under every category", async () => {
+  it("keeps the custom team accessible from a filtered category", async () => {
     globalThis.__hosTestSearch = "category=finance";
     render({ summaries: [summary(), invoiceSummary(), blankSummary()], solutions: [videoSolution(), blankSolution()] });
-    expect(await screen.findByRole("heading", { name: "Build your own" })).toBeInTheDocument();
+    expect(await screen.findByRole("link", { name: /Build your own/ })).toHaveAttribute("href", "/catalog/acme?category=general");
+    expect(screen.queryByRole("heading", { name: "Build your own" })).toBeNull();
     expect(screen.queryByRole("heading", { name: "Publish a daily video" })).not.toBeInTheDocument();
   });
 
@@ -182,7 +184,7 @@ describe("CatalogPage", () => {
   /** The catalog has no rail, so the bar says which organization the team is built into, and the way back. */
   it("names the organization the team is built into, and the way back to it", async () => {
     render();
-    expect(await screen.findByText("Building in Acme Video")).toBeInTheDocument();
+    expect(await screen.findByText("Acme Video")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Back to Acme Video" })).toHaveAttribute("href", "/c/acme");
   });
 
