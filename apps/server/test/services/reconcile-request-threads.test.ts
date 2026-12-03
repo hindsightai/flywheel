@@ -1,6 +1,6 @@
-import { and, eq, sql } from "drizzle-orm";
+import { and, desc, eq, sql } from "drizzle-orm";
 import { ConfirmationPayload } from "@hindsight-os/shared";
-import { agentWakeupRequests, newId, requestThreadSources, taskInteractions, users } from "@hindsight-os/db";
+import { agentWakeupRequests, newId, requestThreadSources, taskActivity, taskInteractions, users } from "@hindsight-os/db";
 import { boundAgent, createCompany, createTask, hireAgent, startRun } from "../support/fixtures";
 import { createMailboxService } from "../../src/services/mailbox";
 import { createRequestThreadReconciler } from "../../src/services/reconcile-request-threads";
@@ -169,12 +169,21 @@ it("opens one new turn if a task is assigned back to its previous recipient", as
   const messageId = first && first.kind === "request" && first.messages[0]?.id;
   expect((await ctx.request("PUT", path + "/read", { messageId })).status).toBe(204);
   const assign = (id: string) => ctx.request("PATCH", `/api/v1/companies/${company.id}/tasks/${task.id}`, { assignee: { kind: "user", id } });
-  expect((await assign(otherUser)).status).toBe(200);
-  expect(await detail()).toMatchObject({ currentAttemptId: null, unread: false });
-  const other = await ctx.services.mailboxConversations.list({ ...actor, userId: otherUser });
-  expect(other.aliases?.[`task:${task.id}`]).toEqual(expect.any(String));
-  expect(other.aliases?.[`task:${task.id}`]).not.toBe(threadId);
-  expect((await assign(firstUser)).status).toBe(200);
+  // A transaction can start earlier and take its turn on the task after the move to the other user.
+  await ctx.db.transaction(async (tx) => {
+    await tx.execute(sql`select now()`);
+    expect((await assign(otherUser)).status).toBe(200);
+    expect(await detail()).toMatchObject({ currentAttemptId: null, unread: false });
+    const other = await ctx.services.mailboxConversations.list({ ...actor, userId: otherUser });
+    expect(other.aliases?.[`task:${task.id}`]).toEqual(expect.any(String));
+    expect(other.aliases?.[`task:${task.id}`]).not.toBe(threadId);
+    await ctx.services.tasks.patch(company.id, task.id, { assignee: { kind: "user", id: firstUser } },
+      { kind: "user", id: firstUser }, { reviewRequest: true, reviewTransaction: tx });
+  });
+  const [lastAssignment] = await ctx.db.select({ data: taskActivity.data }).from(taskActivity)
+    .where(and(eq(taskActivity.taskId, task.id), eq(taskActivity.kind, "assigned")))
+    .orderBy(desc(taskActivity.createdAt), desc(taskActivity.id)).limit(1);
+  expect(lastAssignment?.data).toMatchObject({ after: { kind: "user", id: firstUser } });
   await Promise.all([list(), list()]);
   const again = await detail();
   expect(again).toMatchObject({ currentAttemptId: expect.any(String), unread: true, needsAction: true });
