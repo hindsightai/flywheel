@@ -1467,6 +1467,7 @@ export const pendingConnects = hos.table(
     returnPath: text("return_path").notNull(),
     userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
     /** Set when the aggregator's own sign-in starts. The callback finds the row by it. */
+    accessRequest: jsonb("access_request").$type<{ requestId: string; expectedAttemptId: string }>(),
     oauthState: text("oauth_state"),
     createdAt: createdAt(),
   },
@@ -4554,6 +4555,17 @@ export const accessRequests = hos.table(
     id: uuid("id").primaryKey(),
     companyId: companyId(),
     account: text("account").notNull(),
+    target: jsonb("target").$type<{ resourceId: string; name: string }>(),
+    handoff: jsonb("handoff").$type<{
+      id: string;
+      attemptId: string;
+      userId: string;
+      connectionId: string;
+      identityId?: string;
+      browser?: { taskId: string; browserId: string };
+      connector?: { identity: string; provider: "composio"; alias: string; accountId?: string };
+      ready: boolean;
+    }>(),
     purpose: text("purpose").notNull(),
     /** The sign-in pages the account is used on, so the browser door opens on the right one. */
     origins: jsonb("origins").$type<string[]>().notNull().default([]),

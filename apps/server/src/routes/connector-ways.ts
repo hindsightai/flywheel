@@ -156,7 +156,8 @@ export function connectorWaysRoutes(deps: { waysToConnect: WaysToConnectService;
   });
   app.openapi(pendingReadRoute, async (c) => {
     const { companyId, id } = c.req.valid("param");
-    return c.json(await deps.pendingConnects.read(companyId, id), 200);
+    const user = await deps.currentUser(c);
+    return c.json(await deps.pendingConnects.read(companyId, id, user.id), 200);
   });
   app.openapi(pendingFinishRoute, async (c) => {
     const { companyId, id } = c.req.valid("param");

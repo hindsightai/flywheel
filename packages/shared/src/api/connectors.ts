@@ -236,6 +236,9 @@ export type ConnectorAppAccount = z.infer<typeof ConnectorAppAccount>;
  * The direct shape carries the method's field values. A `secret` field's value lands in the vault under a key
  * the server derives and is never read back; it is in this request and then nowhere a listing can reach.
  */
+export const AccessConnectBinding = z.object({ requestId: Id, expectedAttemptId: Id });
+export type AccessConnectBinding = z.infer<typeof AccessConnectBinding>;
+
 export const ConnectorConnectViaAggregator = z
   .object({
     provider: AggregatorProvider,
@@ -244,6 +247,7 @@ export const ConnectorConnectViaAggregator = z
      * the sign-in link of the new account. Composio only: Arcade holds one sign-in for each tool.
      */
     another: z.boolean().optional(),
+    accessRequest: AccessConnectBinding.optional(),
     /** The name of the new account in the aggregator. A team's connect task sends the team's name. */
     alias: z.string().trim().min(1).max(100).optional(),
   })
@@ -275,6 +279,7 @@ export const ConnectorConnectResult = z
     authorizationUrl: z.url().max(2048).nullable(),
     /** What the aggregator already holds for this toolkit, so a card can say which account is authorized. */
     accounts: z.array(ConnectorAppAccount),
+    accessHandoffMatched: z.boolean().optional(),
     messageCode: ConnectorConnectMessageCode,
     messageParams: z.record(z.string(), z.union([z.string(), z.number()])).default({}),
   })
@@ -358,6 +363,7 @@ export type ConnectTaskPick = z.infer<typeof ConnectTaskPick>;
 /** A connect through an aggregator, saved while the organization sets the aggregator up. */
 export const PendingConnectCreate = z
   .object({
+    accessRequest: AccessConnectBinding.optional(),
     provider: ConnectAggregator,
     identity: z.string().min(1).max(120),
     /**

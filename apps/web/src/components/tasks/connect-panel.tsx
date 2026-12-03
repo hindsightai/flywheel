@@ -142,7 +142,7 @@ export function ConnectPanel({ companyId, slug, task,onBrowser }: {onBrowser?:(s
   // The browser way: the organization's browser opens at the sign-in page. The person signs in there, then says
   // so with "I connected it". With no pending sign-in request, the server raises one for the task first.
   const startBrowser = (tool: ToolWays, url: string) => {
-    const start = (id: string) => signIn.mutate({ id, url }, { onSuccess: (where) => onBrowser?onBrowser(where):router.push(`/c/${slug}/tasks/${where.taskIdentifier}?tab=browser&browser=${where.browserId}`) });
+    const start = (id: string) => signIn.mutate({ id, url, expectedAttemptId: signInRequest?.expectedAttemptId }, { onSuccess: (where) => onBrowser?onBrowser(where):router.push(`/c/${slug}/tasks/${where.taskIdentifier}?tab=browser&browser=${where.browserId}`) });
     if (signInRequest) start(signInRequest.id);
     else raiseSignIn.mutate(tool.identity, { onSuccess: (request) => start(request.id) });
   };

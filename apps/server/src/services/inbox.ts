@@ -88,7 +88,7 @@ export const daysWaiting = (since: string, now: Date): number => Math.floor((now
  * `GET .../waiting` answers a narrower question beside it: which requests a person owes, under which function.
  * This answers what needs the operator across the whole organization.
  */
-export async function buildDecisions(deps: InboxServiceDeps, companyId: string, now = new Date()): Promise<InboxDecision[]> {
+export async function buildDecisions(deps: InboxServiceDeps, companyId: string, now = new Date(), userId?: string): Promise<InboxDecision[]> {
   const { db } = deps;
   const decisions: InboxDecision[] = [];
 
@@ -173,7 +173,7 @@ export async function buildDecisions(deps: InboxServiceDeps, companyId: string, 
    * connector catalogue holds no card for a site, so `connect` sent that ask to a search page. `connect`
    * stays for an ask that names no page, where the catalogue is still the only door there is.
    */
-  for (const request of await deps.accessRequests.pending(companyId)) {
+  for (const request of await deps.accessRequests.pending(companyId, userId)) {
     if (request.taskId && optionalTaskIds.has(request.taskId)) continue;
     const requester = await actorLabel(db, companyId, request.requestedBy);
     const first = request.origins.length > 0 ? "sign_in" : "connect";
@@ -241,7 +241,7 @@ function decidedElsewhere(decisions: readonly InboxDecision[]): Set<string> {
    */
   async function listForCompany(companyId: string, user: Pick<User, "id">): Promise<Inbox> {
     // The decisions come first so the items can leave out what they already say.
-    const [allDecisions,privateTasks]=await Promise.all([buildDecisions(deps,companyId),db.select({id:tasks.id}).from(tasks).where(and(eq(tasks.companyId,companyId),not(mailVisibleTo(user.id))))]);
+    const [allDecisions,privateTasks]=await Promise.all([buildDecisions(deps, companyId, undefined, user.id),db.select({id:tasks.id}).from(tasks).where(and(eq(tasks.companyId,companyId),not(mailVisibleTo(user.id))))]);
     const hidden=new Set(privateTasks.map(t=>t.id));
     const decisions=allDecisions.filter(d=>{
       const id=d.kind==="question"||d.kind==="promotion"?d.task?.id:d.kind==="secret_proposal"?d.proposal.taskId:d.kind==="access_request"?d.request.taskId:null;

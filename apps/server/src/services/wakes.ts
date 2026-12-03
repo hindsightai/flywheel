@@ -234,7 +234,16 @@ function mergePayload(existing: Record<string, unknown>, incoming: Record<string
     ...(Array.isArray(existing.requestThreadReplies) ? existing.requestThreadReplies : []),
     ...(Array.isArray(incoming?.requestThreadReplies) ? incoming.requestThreadReplies : []),
   ];
-  return { ...existing, ...(incoming ?? {}), ...(ids.size ? { commentIds: [...ids] } : {}), ...(replies.length ? { requestThreadReplies: replies } : {}) };
+  const access = [
+    ...(Array.isArray(existing.accessVerifications) ? existing.accessVerifications : []),
+    ...(Array.isArray(incoming?.accessVerifications) ? incoming.accessVerifications : []),
+  ];
+  return {
+    ...existing, ...(incoming ?? {}),
+    ...(ids.size ? { commentIds: [...ids] } : {}),
+    ...(replies.length ? { requestThreadReplies: replies } : {}),
+    ...(access.length ? { accessVerifications: access } : {}),
+  };
 }
 
 export type WakeService = ReturnType<typeof createWakeService>;

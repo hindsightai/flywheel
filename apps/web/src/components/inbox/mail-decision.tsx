@@ -9,7 +9,6 @@ import {
   type InboxDecision,
   type MailboxRow,
   type AccessRequest,
-  type AccessRequestSignInResult,
 } from "@hindsight-os/shared";
 import { Button, Input } from "@hindsight-os/ui";
 import { Link } from "@/i18n/navigation";
@@ -20,12 +19,12 @@ import { CommentComposer } from "@/components/tasks/comment-composer";
 import { BudgetIncidentCard } from "@/components/budgets/budget-incident-card";
 import { TrustOffer } from "@/components/teams/stop-asking";
 import { useAcceptRule, useRemoveRule } from "@/lib/api/rules";
-import { useSignInForAccessRequest, useDeclineAccessRequest, useUseSavedLogin } from "@/lib/api/access-requests";
+import { useSignInForAccessRequest } from "@/lib/api/access-requests";
 import { apiFetch } from "@/lib/api/client";
 import { reviewHref } from "@/components/nav-items";
 import { useSignInBrowserIdentity } from "@/lib/api/browser-identities";
 import { useTask, useThread } from "@/lib/api/tasks";
-import { RequestRow } from "@/components/connectors/access-requests-list";
+import { AccessRequestControls } from "@/components/connectors/access-requests-list";
 import { ConnectPanel } from "@/components/tasks/connect-panel";
 
 export function rowTitle(row: MailboxRow) {
@@ -109,51 +108,40 @@ function SavedLogin({ source }: { source: Extract<MailboxRow["source"], { kind: 
     </Button>
   );
 }
-function BrowserRequest({ ask }: { ask: AccessRequest }) {
+export function BrowserRequest({ ask, returnTo }: { ask: AccessRequest; returnTo?: string }) {
+  return <BrowserRequestTurn key={`${ask.id}:${ask.expectedAttemptId ?? "legacy"}`} ask={ask} returnTo={returnTo} />;
+}
+
+function BrowserRequestTurn({ ask, returnTo }: { ask: AccessRequest; returnTo?: string | undefined }) {
   const t = useTranslations("mailbox");
   const company = useCompany();
   const start = useSignInForAccessRequest(company.id);
-  const saved = useUseSavedLogin(company.id);
-  const decline = useDeclineAccessRequest(company.id);
   const cache = useQueryClient();
-  const key = ["company", company.id, "mail-browser", ask.id];
-  const [session, setSession] = useState(() => cache.getQueryData<AccessRequestSignInResult>(key) ?? readBrowser(key.join(":")));
+  const key = ["company", company.id, "mail-browser", ask.id, ask.expectedAttemptId ?? "legacy"];
+  const [session, setSession] = useState(() => cache.getQueryData<BrowserSignIn>(key) ?? readBrowser(key.join(":")));
+  const [browserUrl, setBrowserUrl] = useState<string>();
   const [open, setOpen] = useState(false);
-  const remember = (next: AccessRequestSignInResult) => {
+  const remember = (next: BrowserSignIn, url?: string) => {
     sessionStorage.setItem(key.join(":"), JSON.stringify(next));
     cache.setQueryData(key, next);
+    setBrowserUrl(url);
     setSession(next);
     setOpen(true);
   };
-  if (!session && !ask.origins.length && ask.ways)
-    return (
-      <ul>
-        <RequestRow
-          companyId={company.id}
-          slug={company.slug}
-          request={ask}
-          onBrowser={remember}
-          returnTo={`/c/${company.slug}/inbox?view=browser&item=access_request:${ask.id}`}
-        />
-      </ul>
-    );
   return (
     <section className="grid gap-3">
-      <p>{ask.purpose}</p>
-      {open && session ? (
+      {!ask.requestThreadId && <p>{ask.purpose}</p>}
+      {open && session && !ask.verifying ? (
         <>
-          <Button variant="outline" onClick={() => setOpen(false)}>
-            {t("backToRequest")}
-          </Button>
+          <Button variant="outline" onClick={() => setOpen(false)}>{t("backToRequest")}</Button>
           <TaskBrowserPanel
             companyId={company.id}
             taskId={session.taskId}
             browserId={session.browserId}
-            onReopen={(next) => {
-              setSession(next);
-              cache.setQueryData(key, next);
-              sessionStorage.setItem(key.join(":"), JSON.stringify(next));
-            }}
+            onReopen={(next) => remember(next, browserUrl)}
+            {...(ask.target ? { restartSignIn: () => start.mutate({
+              id: ask.id, expectedAttemptId: ask.expectedAttemptId, ...(browserUrl ? { url: browserUrl } : {}),
+            }, { onSuccess: (next) => remember(next, browserUrl) }) } : {})}
             onDone={() => {
               setOpen(false);
               void cache.invalidateQueries({ queryKey: ["company", company.id] });
@@ -161,37 +149,21 @@ function BrowserRequest({ ask }: { ask: AccessRequest }) {
           />
         </>
       ) : (
-        <div className="flex gap-2">
-          {ask.sameLogin && (
-            <Button variant="outline" disabled={saved.isPending} onClick={() => saved.mutate({ id: ask.id, identityId: ask.sameLogin!.identityId })}>
-              Use {ask.sameLogin.name}
-            </Button>
-          )}
-          {ask.origins.length || session ? (
-            <Button
-              disabled={start.isPending}
-              onClick={() => {
-                if (session) {
-                  setOpen(true);
-                  return;
-                }
-                start.mutate(
-                  { id: ask.id },
-                  {
-                    onSuccess: remember,
-                  },
-                );
-              }}
-            >
-              {session ? t("resumeBrowser") : t("openBuiltInBrowser")}
-            </Button>
-          ) : (
-            <Link href={`/c/${company.slug}/connectors`}>{t("connectAccount")}</Link>
-          )}
-          <Button variant="outline" disabled={decline.isPending} onClick={() => decline.mutate(ask.id)}>
-            {t("decline")}
-          </Button>
-        </div>
+        <AccessRequestControls
+          companyId={company.id}
+          slug={company.slug}
+          request={ask}
+          onBrowser={remember}
+          onResume={session ? () => {
+            if (!ask.target) {
+              setOpen(true);
+              return;
+            }
+            start.mutate({ id: ask.id, expectedAttemptId: ask.expectedAttemptId, ...(browserUrl ? { url: browserUrl } : {}) },
+              { onSuccess: (next) => remember(next, browserUrl) });
+          } : undefined}
+          returnTo={returnTo ?? `/c/${company.slug}/inbox?view=browser&item=access_request:${ask.id}`}
+        />
       )}
     </section>
   );

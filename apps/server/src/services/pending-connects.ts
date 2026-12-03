@@ -1,3 +1,4 @@
+import type { AccessRequestService } from "./access-requests";
 import catalogue from "@hindsight-os/shared/connectors/catalogue.json" with { type: "json" };
 import { and, eq, lt } from "drizzle-orm";
 import { newId, pendingConnects, type Executor } from "@hindsight-os/db";
@@ -19,6 +20,7 @@ export interface PendingConnectsServiceDeps {
   log: Pick<Logger, "info" | "warn">;
   connectorConnect: Pick<ConnectorConnectService, "connect" | "status">;
   connectTasks: Pick<ConnectTasksService, "connectedWithin">;
+  accessRequests?: Pick<AccessRequestService, "beginConnector" | "checkConnectorAction" | "checkConnector">;
 }
 
 /**
@@ -48,7 +50,9 @@ export function createPendingConnectsService(deps: PendingConnectsServiceDeps) {
       await expire();
       const entry = BY_IDENTITY.get(input.identity);
       if (!entry?.toolkits[input.provider]) throw new ValidationError("That tool is not offered through this aggregator", { field: "identity" });
-      const [row] = await db.insert(pendingConnects).values({ id: newId(), companyId, userId, provider: input.provider, identity: input.identity, returnPath: input.returnPath }).returning();
+      if (input.accessRequest) await deps.accessRequests?.checkConnectorAction(companyId, userId, input.accessRequest, input.identity, input.provider);
+      const [row] = await db.insert(pendingConnects).values({ id: newId(), companyId, userId, provider: input.provider,
+        identity: input.identity, returnPath: input.returnPath, accessRequest: input.accessRequest ?? null }).returning();
       return toPending(row!, "not_connected");
     },
 
@@ -76,12 +80,14 @@ export function createPendingConnectsService(deps: PendingConnectsServiceDeps) {
       if (row.userId !== userId) throw new NotFoundError("No connect is waiting", { id });
       let result: ConnectorConnectResult;
       try {
-        result = await deps.connectorConnect.connect(companyId, row.userId, row.identity, row.provider as ConnectAggregator);
+        result = row.accessRequest && deps.accessRequests
+          ? await deps.accessRequests.beginConnector(companyId, userId, row.accessRequest, row.identity, row.provider as ConnectAggregator)
+          : await deps.connectorConnect.connect(companyId, row.userId, row.identity, row.provider as ConnectAggregator);
       } catch (error) {
         await remove(row.id);
         throw error;
       }
-      if (result.status === "connected") await closeTasks(row);
+      if (result.status === "connected" && !row.accessRequest) await closeTasks(row);
       if (result.status !== "authorization_required") await remove(row.id);
       deps.log.info("pending connect finished", { companyId, id: row.id, provider: row.provider, identity: row.identity, status: result.status });
       return result;
@@ -93,8 +99,14 @@ export function createPendingConnectsService(deps: PendingConnectsServiceDeps) {
      * A row exists because the organization has no account on the aggregator yet. While that holds, the status
      * read refuses with a conflict, and the tool is not connected.
      */
-    async read(companyId: string, id: string): Promise<PendingConnect> {
+    async read(companyId: string, id: string, userId?: string): Promise<PendingConnect> {
       const row = await rowOf(companyId, id);
+      if (row.accessRequest && deps.accessRequests) {
+        if (userId !== row.userId) throw new NotFoundError("No connect is waiting", { id });
+        const ready = await deps.accessRequests.checkConnector(companyId, row.userId, row.accessRequest, row.identity, row.provider as ConnectAggregator);
+        if (ready) await remove(row.id);
+        return toPending(row, ready ? "connected" : "not_connected");
+      }
       let result: ConnectorConnectResult;
       try {
         result = await deps.connectorConnect.status(companyId, row.userId, row.identity, row.provider as ConnectAggregator);

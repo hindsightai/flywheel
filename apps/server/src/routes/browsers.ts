@@ -179,7 +179,7 @@ export function browserRoutes(deps: BrowserRouteDeps) {
     const { companyId, id, browserId } = c.req.valid("param");
     const identity = await browsers.saveLogin(companyId, id, browserId, c.req.valid("json"));
     // The person signed in, so each request that this saved login answers is connected.
-    await deps.accessRequests.noteSignedIn(companyId, identity, await deps.currentActor(c));
+    await deps.accessRequests.noteSignedIn(companyId, identity, await deps.currentActor(c), { taskId: id, browserId });
     return c.json(identity, 200);
   });
   app.openapi(r.signedIn, async (c) => {
@@ -187,7 +187,7 @@ export function browserRoutes(deps: BrowserRouteDeps) {
     const identity = await browsers.confirmSignIn(companyId, id, browserId);
     // The same answer the person's Save gave: each request that this saved login answers is connected, and its task done.
     const actor = await deps.currentActor(c);
-    await deps.accessRequests.noteSignedIn(companyId, identity, actor);
+    await deps.accessRequests.noteSignedIn(companyId, identity, actor, { taskId: id, browserId });
     /*
      * On 2026-11-25 the person signed in on MYORGA-1022 and pressed I have signed in. The Publisher had asked for the
      * sign-in as a question, so the task stayed blocked. Each open question on this task now gets the answer.

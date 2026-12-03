@@ -420,6 +420,7 @@ export function createConnectorConnectService(deps: ConnectorConnectDeps) {
   }
 
   return {
+    aggregatorConnection,
     /**
      * Authorize this service inside the chosen aggregator.
      *

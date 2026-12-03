@@ -837,7 +837,7 @@ describe("0037 who can reach a tool", () => {
     expect(await columnNames("connector_agent_off")).toEqual(["agent_id", "company_id", "connection_id", "created_at", "identity"]);
     expect(await columnNames("tool_connections")).not.toContain("scope");
     expect(await columnNames("access_requests")).toEqual(expect.arrayContaining(["identity", "kind"]));
-    expect(await columnNames("pending_connects")).toEqual(["company_id", "created_at", "id", "identity", "oauth_state", "provider", "return_path", "user_id"]);
+    expect(await columnNames("pending_connects")).toEqual(["access_request", "company_id", "created_at", "id", "identity", "oauth_state", "provider", "return_path", "user_id"]);
   });
 
   it("0037 refuses a scope other than organization or teams", async () => {

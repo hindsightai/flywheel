@@ -80,7 +80,11 @@ function renderAccount(a: AnsweredAccount): string[] {
   else if (a.savedLogin && a.connection) out.push(`The account is connected through the browser. The saved login ${JSON.stringify(a.savedLogin.name)} on the connection ${JSON.stringify(a.connection)} signs in at ${a.savedLogin.sites.join(", ")}.`);
   else if (a.connection) out.push(`The account is connected through the connection ${JSON.stringify(a.connection)}.`);
   else out.push("The boss connected the account. The connection that answered is no longer in the organization.");
-  if (a.status === "connected" && a.savedLogin) {
+  if (a.verifiedResource) {
+    out.push(`Access was verified for ${JSON.stringify(a.verifiedResource.name)} (${a.verifiedResource.resourceId}).`);
+    if (a.verifiedResource.identityId) out.push(`Use saved browser identity ${a.verifiedResource.identityId} for this resource.`);
+    if (a.verifiedResource.accountId) out.push(`Use connected account ${a.verifiedResource.accountId} for this resource.`);
+  } else if (a.status === "connected" && a.savedLogin) {
     if (a.seenInBrowser !== null) out.push(`When you asked, you said what the browser showed: ${JSON.stringify(a.seenInBrowser)}`);
     out.push(
       "Open the browser with that saved login. Check that the page shows the account that the work needs before you rely on it. If the sign-in cannot reach it, call request_access again and give seenInBrowser: which page you opened and what the page showed. If the wake identifies a request thread, include that threadId in the draft so the boss sees what changed.",

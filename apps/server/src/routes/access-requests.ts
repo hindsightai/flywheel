@@ -1,7 +1,7 @@
 import { createRoute, OpenAPIHono, z } from "@hono/zod-openapi";
-import { AccessRequest, AccessRequestCreate, AccessRequestDecide, AccessRequestList, AccessRequestSignIn, AccessRequestSignInResult, AccessRequestUseSavedLogin, AccessRequestView } from "@hindsight-os/shared";
+import { AccessRequest, AccessRequestCreate, AccessRequestDecide, AccessRequestList, AccessRequestSignIn, AccessRequestSignInResult, AccessRequestUseSavedLogin, AccessRequestVerification, AccessRequestView } from "@hindsight-os/shared";
 import type { CurrentActorResolver } from "../auth/current-actor";
-import { requireAgentPrincipal, type PrincipalResolver } from "../auth/current-actor";
+import { requireAgentPrincipal, requireUser, type PrincipalResolver } from "../auth/current-actor";
 import type { AppEnv } from "../env";
 import type { AccessRequestService } from "../services/access-requests";
 import type { TrustService } from "../services/trust";
@@ -25,6 +25,15 @@ const askRoute = createRoute({
     403: errorResponse("Missing claim"),
     409: errorResponse("You have already asked for that account and nobody has answered yet"),
   },
+});
+
+const verifyRoute = createRoute({
+  method: "post",
+  path: "/api/v1/agents/me/access-requests/{id}/verify",
+  tags: agentTags,
+  summary: "Record whether the completed sign-in reaches the requested resource",
+  request: { params: z.object({ id: z.uuid() }), body: { required: true, content: { "application/json": { schema: AccessRequestVerification } } } },
+  responses: { 200: { description: "Verification recorded", content: { "application/json": { schema: AccessRequest } } }, 404: errorResponse("Request not found"), 409: errorResponse("No matching sign-in"), 400: errorResponse("Observation does not match result") },
 });
 
 const mineRoute = createRoute({
@@ -91,7 +100,7 @@ export interface AccessRequestRouteDeps {
   principal: PrincipalResolver;
   currentActor: CurrentActorResolver;
   trust: Pick<TrustService, "requireClaims"> & Partial<Pick<TrustService, "assertInsideBoundary">>;
-  accessRequests: Pick<AccessRequestService, "raise" | "list" | "view" | "decide" | "signIn" | "useSavedLogin">;
+  accessRequests: Pick<AccessRequestService, "raise" | "list" | "view" | "decide" | "signIn" | "useSavedLogin" | "verify">;
 }
 
 /**
@@ -115,27 +124,39 @@ export function accessRequestRoutes(deps: AccessRequestRouteDeps) {
     return c.json(await deps.accessRequests.raise(p.companyId, c.req.valid("json"), { kind: "agent", id: p.agentId }, p.runId), 201);
   });
 
+  app.openapi(verifyRoute, async (c) => {
+    const p = await requireAgentPrincipal(deps.principal, c);
+    await deps.trust.requireClaims(p, ["tools:request"]);
+    if (p.taskId) await deps.trust.assertInsideBoundary?.(p, { taskId: p.taskId });
+    return c.json(await deps.accessRequests.verify(p.companyId, c.req.valid("param").id, p.agentId, p.taskId, c.req.valid("json")), 200);
+  });
+
   app.openapi(mineRoute, async (c) => {
     const p = await requireAgentPrincipal(deps.principal, c);
     await deps.trust.requireClaims(p, ["tools:request"]);
     return c.json({ items: await deps.accessRequests.list(p.companyId) }, 200);
   });
 
-  app.openapi(listRoute, async (c) => c.json(await deps.accessRequests.view(c.req.valid("param").companyId), 200));
+  app.openapi(listRoute, async (c) => {
+    const user = await requireUser(deps.principal, c);
+    return c.json(await deps.accessRequests.view(c.req.valid("param").companyId, user.id), 200);
+  });
 
   app.openapi(signInRoute, async (c) => {
     const { companyId, id } = c.req.valid("param");
-    const actor = await deps.currentActor(c);
+    const actor = await requireUser(deps.principal, c);
     // The browser runs on the company's sign-in task, which belongs to the person who opened it.
     return c.json(await deps.accessRequests.signIn(companyId, id, c.req.valid("json"), { id: actor.id }), 200);
   });
 
   app.openapi(decideRoute, async (c) => {
     const { companyId, id } = c.req.valid("param");
+    await requireUser(deps.principal, c);
     return c.json(await deps.accessRequests.decide(companyId, id, c.req.valid("json"), await deps.currentActor(c)), 200);
   });
   app.openapi(useSavedLoginRoute, async (c) => {
     const { companyId, id } = c.req.valid("param");
+    await requireUser(deps.principal, c);
     return c.json(await deps.accessRequests.useSavedLogin(companyId, id, c.req.valid("json"), await deps.currentActor(c)), 200);
   });
 

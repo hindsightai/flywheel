@@ -15,6 +15,7 @@ export function toAccessRequest(row: AccessRequestRow): AccessRequest {
     companyId: row.companyId,
     account: shownAccount(row),
     purpose: row.purpose,
+    ...(row.target ? { target: row.target, verifying: row.status === "pending" && row.handoff?.ready === true } : {}),
     origins: row.origins,
     requestedBy: toActor(row.requestedByKind, row.requestedById),
     status: row.status,

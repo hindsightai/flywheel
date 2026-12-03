@@ -3,7 +3,7 @@ import { z } from "zod";
 import { Id } from "../domain/slug";
 import { ConnectorKindKey } from "../connectors/kinds";
 import { Actor } from "./actors";
-import { KindTools, ToolWays } from "./connectors";
+import { ConnectAggregator, KindTools, ToolWays } from "./connectors";
 
 /** An ask for an account: `pending` until the operator connects it or says no. */
 export const AccessRequestStatus = z.enum(["pending", "connected", "declined"]);
@@ -18,6 +18,16 @@ const Origins = z.array(z.url().max(2048)).max(10);
 /** What the agent saw in the browser with a saved login that already signs in: the page it opened and what the page showed. */
 const SeenInBrowser = z.string().trim().min(1).max(600);
 
+const TargetResourceId = z.string().trim().min(1).max(240);
+export const AccessRequestTarget = z.object({ resourceId: TargetResourceId, name: z.string().trim().min(1).max(120) });
+export const AccessRequestVerification = z.object({
+  handoffId: Id,
+  status: z.enum(["verified", "mismatch"]),
+  observed: TargetResourceId,
+  evidence: SeenInBrowser,
+});
+export type AccessRequestVerification = z.infer<typeof AccessRequestVerification>;
+
 /**
  * P10b D7: "connect this account for me" — an agent naming an account the work needs, and why.
  *
@@ -31,6 +41,10 @@ export const AccessRequest = z
   .object({
     id: Id,
     requestThreadId: Id.optional(),
+    expectedAttemptId: Id.optional(),
+    target: AccessRequestTarget.optional(),
+    verifying: z.boolean().optional(),
+    connectorPending: z.object({ identity: z.string(), provider: ConnectAggregator }).optional(),
     companyId: Id,
     account: Account,
     purpose: Purpose,
@@ -69,6 +83,7 @@ export type AccessRequest = z.infer<typeof AccessRequest>;
 export const AccessRequestCreate = z
   .object({
     draft: RequestMessageDraft.optional(),
+    target: AccessRequestTarget.optional(),
     account: Account,
     purpose: Purpose,
     origins: Origins.default([]),
@@ -93,7 +108,7 @@ export type AccessRequestCreateInput = z.input<typeof AccessRequestCreate>;
  * The request already carries `origins`, so the body is empty for every ask whose asker named the sign-in page.
  * `url` is the fallback for an ask that named none, and it is the one thing the Boss types.
  */
-export const AccessRequestSignIn = z.object({ url: z.url().max(2048).optional() }).meta({ id: "AccessRequestSignIn" });
+export const AccessRequestSignIn = z.object({ url: z.url().max(2048).optional(), expectedAttemptId: Id.optional() }).meta({ id: "AccessRequestSignIn" });
 export type AccessRequestSignIn = z.infer<typeof AccessRequestSignIn>;
 
 /** Where the browser is: the sign-in task it runs on, and the saved login it writes to when the Boss keeps it. */
@@ -103,12 +118,13 @@ export const AccessRequestSignInResult = z
 export type AccessRequestSignInResult = z.infer<typeof AccessRequestSignInResult>;
 
 /** "Use your saved login for this site too": the yes to `sameLogin`. A no is a decline, through the decide route. */
-export const AccessRequestUseSavedLogin = z.object({ identityId: Id }).meta({ id: "AccessRequestUseSavedLogin" });
+export const AccessRequestUseSavedLogin = z.object({ identityId: Id, expectedAttemptId: Id.optional() }).meta({ id: "AccessRequestUseSavedLogin" });
 export type AccessRequestUseSavedLogin = z.infer<typeof AccessRequestUseSavedLogin>;
 
 export const AccessRequestDecide = z
   .object({
     status: z.enum(["connected", "declined"]),
+    expectedAttemptId: Id.optional(),
     connectionId: Id.optional(),
     /**
      * The operator's sentence, said back on the Chief's conversation beside the decision itself.

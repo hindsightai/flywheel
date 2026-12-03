@@ -1,6 +1,7 @@
+import { vi } from "vitest";
 import { eq } from "drizzle-orm";
-import { accessRequests, agentWakeupRequests, browserIdentities, newId, taskInteractions, toolApplications, toolConnections } from "@hindsight-os/db";
-import type { AccessRequest, AccessRequestView } from "@hindsight-os/shared";
+import { accessRequests, agentWakeupRequests, browserIdentities, browserSettings, newId, taskInteractions, toolApplications, toolConnections } from "@hindsight-os/db";
+import type { AccessRequest, AccessRequestView, BrowserIdentity, ConnectorConnectResult } from "@hindsight-os/shared";
 import { sectionNamed } from "../runtime/prompt/base";
 import { asAgent, boundAgent, createCompany, createTask, finishRun, hireAgent, startRun } from "../support/fixtures";
 import { createTestContext, type TestContext } from "../support/harness";
@@ -658,4 +659,222 @@ describe("the agent that asked is told the answer", () => {
     expect((await decide(company.id, request.id, { status: "declined" })).status).toBe(200);
     expect(await wakesOf(agent.id)).toEqual([]);
   });
+});
+
+it("keeps a targeted access request pending until its owner verifies the requested resource", async () => {
+  const { company, agent, token } = await anAgentWhoMayAsk();
+  const task = await createTask(ctx, company.id, { title: "Publish to Gopher", assignee: { kind: "agent", id: agent.id } });
+  const run = await startRun(ctx, company.id, agent.id, task.id);
+  const credentials = boundAgent(token, run.id);
+  const target = { resourceId: "@gopher8556", name: "Gopher" };
+  const request = await (await ctx.request("POST", "/api/v1/agents/me/access-requests", {
+    ...STUDIO, target,
+    draft: { subject: "Connect Gopher", body: "Please sign in to Gopher.", deliveryKey: newId() },
+  }, credentials)).json();
+  expect(request).toMatchObject({ target, status: "pending", connectionId: null });
+  const thread = await (await ctx.request("GET", `/api/v1/companies/${company.id}/mailbox/conversations/${request.requestThreadId}`)).json();
+  const connectionId = await aConnectionNamed(company.id, "Unrelated connection", "https://example.org");
+  expect((await decide(company.id, request.id, { status: "connected", connectionId, expectedAttemptId: thread.currentAttemptId })).status).toBe(409);
+  expect((await ctx.request("POST", `/api/v1/agents/me/access-requests/${request.id}/verify`, {
+    handoffId: newId(), status: "verified", observed: target.resourceId, evidence: "The channel appears in Studio.",
+  }, credentials)).status).toBe(409);
+});
+
+async function targetedAsk(options: Record<string, unknown> = {}) {
+  const { company, agent, token } = await anAgentWhoMayAsk();
+  const task = await createTask(ctx, company.id, {
+    title: "Publish to Gopher", assignee: { kind: "agent", id: agent.id }, status: "in_progress",
+  });
+  const run = await startRun(ctx, company.id, agent.id, task.id);
+  const permissions = boundAgent(token, run.id);
+  const target = { resourceId: "@gopher8556", name: "Gopher" };
+  const response = await ctx.request("POST", "/api/v1/agents/me/access-requests", {
+    ...STUDIO, target, ...options,
+    draft: { subject: "Connect Gopher", body: "Please sign in to Gopher.", deliveryKey: newId() },
+  }, permissions);
+  expect(response.status).toBe(201);
+  const request = await response.json() as AccessRequest;
+  const threadPath = `/api/v1/companies/${company.id}/mailbox/conversations/${request.requestThreadId}`;
+  const thread = () => ctx.request("GET", threadPath).then((result) => result.json());
+  const accessPath = `/api/v1/companies/${company.id}/access-requests/${request.id}`;
+  const result = () => ctx.db.select().from(accessRequests).where(eq(accessRequests.id, request.id)).then((rows) => rows[0]!);
+  const verify = (handoffId: string, status: "verified" | "mismatch", observed: string) =>
+    ctx.request("POST", `/api/v1/agents/me/access-requests/${request.id}/verify`, { handoffId, status, observed, evidence: `Studio showed ${observed}.` }, permissions);
+  return { company, agent, task, run, target, request, thread, accessPath, result, verify };
+}
+
+it("ignores an old browser callback after resuming and reopens the same thread after a mismatch", async () => {
+  const ask = await targetedAsk();
+  const { company, task, agent, target, thread, accessPath, result, verify } = ask;
+  const connectionId = await aConnectionNamed(company.id, "Browser", "hindsight://browser");
+  const firstBrowserId = newId();
+  const resumedBrowserId = newId();
+  const thirdBrowserId = newId();
+  const signIn = vi.spyOn(ctx.services.browsers, "signIn")
+    .mockResolvedValueOnce({ taskId: task.id, taskIdentifier: task.identifier, browserId: firstBrowserId })
+    .mockResolvedValueOnce({ taskId: task.id, taskIdentifier: task.identifier, browserId: resumedBrowserId })
+    .mockResolvedValueOnce({ taskId: task.id, taskIdentifier: task.identifier, browserId: thirdBrowserId });
+  const createIdentity = vi.spyOn(ctx.services.browsers, "createIdentity").mockImplementation(async (id, connection, input) => {
+    const [row] = await ctx.db.insert(browserIdentities).values({
+      id: newId(), companyId: id, connectionId: connection, name: input.name, origins: input.origins, checkUrl: input.checkUrl!,
+      device: { userAgent: "test", width: 1280, height: 800, timezone: "UTC", locale: "en-US" },
+    }).returning();
+    return { ...row!, status: "needs_sign_in", createdAt: "", updatedAt: "", lastSavedAt: null, lastUsedAt: null, lastCheckedAt: null };
+  });
+  const confirm = vi.spyOn(ctx.services.browsers, "confirmSignIn");
+  const start = (expectedAttemptId: string) => ctx.request("POST", accessPath + "/sign-in", { expectedAttemptId });
+  const complete = (browserId: string) => ctx.request("POST", `/api/v1/companies/${company.id}/tasks/${task.id}/browsers/${browserId}/signed-in`);
+  const finishBrowserSignIn = async (identityId: string) => {
+    const [login] = await ctx.db.update(browserIdentities).set({ hasState: true, status: "signed_in" })
+      .where(eq(browserIdentities.id, identityId)).returning();
+    await ctx.db.insert(browserSettings).values({ companyId: company.id, connectionId, allowedProfileIds: [identityId] })
+      .onConflictDoUpdate({ target: browserSettings.connectionId, set: { allowedProfileIds: [identityId] } });
+    confirm.mockResolvedValue({ ...login, createdAt: "", updatedAt: "" } as unknown as BrowserIdentity);
+  };
+  try {
+    const { currentAttemptId } = await thread();
+    expect((await start(newId())).status).toBe(409);
+    const first = await start(currentAttemptId);
+    expect(first.status).toBe(200);
+    const original = await first.json();
+    expect(original).toMatchObject({ connectionId, browserId: firstBrowserId });
+    expect(await result()).toMatchObject({ status: "pending", connectionId: null });
+
+    const resumed = await start(currentAttemptId);
+    expect(resumed.status).toBe(200);
+    const replacement = await resumed.json();
+    expect(replacement).toMatchObject({ browserId: resumedBrowserId, identityId: original.identityId });
+    await finishBrowserSignIn(replacement.identityId);
+    expect((await complete(firstBrowserId)).status).toBe(204);
+    expect((await result()).handoff?.ready).toBe(false);
+    expect((await complete(resumedBrowserId)).status).toBe(204);
+    expect((await complete(resumedBrowserId)).status).toBe(204);
+    const handoffId = (await result()).handoff!.id;
+    const wakes = () => ctx.db.select().from(agentWakeupRequests).where(eq(agentWakeupRequests.agentId, agent.id));
+    const asksToVerify = async () => (await wakes()).flatMap((wake) => wake.payload.accessVerifications ?? []);
+    expect(await asksToVerify()).toEqual([expect.objectContaining({ handoffId, identityId: original.identityId, target })]);
+    expect(await result()).toMatchObject({ status: "pending", connectionId: null });
+    expect((await thread()).currentAttemptId).toBeNull();
+    const other = await hireAgent(ctx, company.id, { role: "general", name: "Unassigned reviewer" }) as { id: string; apiKey: { token: string } };
+    await ctx.request("PATCH", `/api/v1/companies/${company.id}/agents/${other.id}/trust`, { extraClaims: ["tools:request"] });
+    expect((await ctx.request("POST", `/api/v1/agents/me/access-requests/${ask.request.id}/verify`, {
+      handoffId, status: "verified", observed: target.resourceId, evidence: "Reported the channel ID.",
+    }, asAgent(other.apiKey.token))).status).toBe(404);
+    expect((await verify(handoffId, "verified", "@wrong")).status).toBe(400);
+    expect((await verify(handoffId, "mismatch", "@wrong")).status).toBe(200);
+
+    const retry = await thread();
+    expect(retry.currentAttemptId).toEqual(expect.any(String));
+    expect(retry.currentAttemptId).not.toBe(currentAttemptId);
+    expect(JSON.stringify(retry)).toContain("I reached @wrong");
+    expect((await start(currentAttemptId)).status).toBe(409);
+    expect((await decide(company.id, ask.request.id, { status: "declined", expectedAttemptId: currentAttemptId })).status).toBe(409);
+    const next = await start(retry.currentAttemptId);
+    expect(next.status).toBe(200);
+    const nextBrowser = await next.json();
+    expect(nextBrowser.identityId).not.toBe(original.identityId);
+    await finishBrowserSignIn(nextBrowser.identityId);
+    expect((await complete(resumedBrowserId)).status).toBe(204);
+    expect((await result()).handoff?.ready).toBe(false);
+    expect((await complete(thirdBrowserId)).status).toBe(204);
+    const retryHandoffId = (await result()).handoff!.id;
+    expect(await asksToVerify()).toEqual(expect.arrayContaining([
+      expect.objectContaining({ handoffId }),
+      expect.objectContaining({ handoffId: retryHandoffId, identityId: nextBrowser.identityId }),
+    ]));
+    expect((await verify(handoffId, "verified", target.resourceId)).status).toBe(409);
+    expect((await verify(retryHandoffId, "verified", target.resourceId)).status).toBe(200);
+    expect(await result()).toMatchObject({ status: "connected", connectionId });
+    const verifiedThread = await thread();
+    expect(verifiedThread.currentAttemptId).toBeNull();
+    expect(JSON.stringify(verifiedThread)).toContain("I verified access to Gopher (@gopher8556).");
+  } finally {
+    signIn.mockRestore();
+    createIdentity.mockRestore();
+    confirm.mockRestore();
+  }
+});
+
+it("hands the exact saved login to the verifying agent", async () => {
+  const { company, agent, request, accessPath, thread, result } = await targetedAsk();
+  const connectionId = await aConnectionNamed(company.id, "Browser", "https://api.browser-use.com/api/v4");
+  const identityId = newId();
+  await ctx.db.insert(browserIdentities).values({
+    id: identityId, companyId: company.id, connectionId, name: "Google", origins: STUDIO.origins, checkUrl: STUDIO.origins[0]!,
+    hasState: true, status: "signed_in", device: { userAgent: "test", width: 1280, height: 800, timezone: "UTC", locale: "en-US" },
+  });
+  await ctx.db.insert(browserSettings).values({ companyId: company.id, connectionId, allowedProfileIds: [identityId] });
+  const { currentAttemptId } = await thread();
+  const choices = (await (await view(company.id)).json() as AccessRequestView).items;
+  expect(choices.find((row) => row.id === request.id)).toMatchObject({
+    sameLogin: { identityId, name: "Google" }, expectedAttemptId: currentAttemptId,
+  });
+  const select = (id: string) => ctx.request("POST", accessPath + "/use-saved-login", { identityId: id, expectedAttemptId: currentAttemptId });
+  expect((await select(newId())).status).toBe(400);
+  expect((await select(identityId)).status).toBe(200);
+  expect((await select(identityId)).status).toBe(409);
+  expect(await result()).toMatchObject({ status: "pending", connectionId: null, handoff: { ready: true, identityId } });
+  const wakes = await ctx.db.select().from(agentWakeupRequests).where(eq(agentWakeupRequests.agentId, agent.id));
+  expect(wakes.flatMap((wake) => wake.payload.accessVerifications ?? [])).toEqual([expect.objectContaining({ identityId })]);
+});
+
+it.each(["regular connector", "pending setup"])("accepts only the Composio account started for the active request through %s", async (flow) => {
+  const { company, request, thread, result, verify, target } = await targetedAsk({ identity: "youtube", origins: [] });
+  const connectionId = await aConnectionNamed(company.id, "Composio", "https://example.com/mcp");
+  const [connection] = (await ctx.services.toolConnections.listConnections(company.id)).filter((row) => row.id === connectionId);
+  const provider = vi.spyOn(ctx.services.connectorConnect, "aggregatorConnection").mockResolvedValue(connection);
+  const baseResult: ConnectorConnectResult = {
+    identity: "youtube", toolkit: "youtube", provider: "composio", status: "authorization_required",
+    authorizationUrl: "https://example.com/consent", accounts: [], messageCode: "authorization_required", messageParams: { service: "YouTube" },
+  };
+  let alias: string | undefined;
+  const connect = vi.spyOn(ctx.services.connectorConnect, "connect").mockImplementation(async (_companyId, _userId, _identity, _provider, options) => {
+    alias = options?.alias;
+    return baseResult;
+  });
+  const status = vi.spyOn(ctx.services.connectorConnect, "status");
+  try {
+    const { currentAttemptId } = await thread();
+    const binding = { requestId: request.id, expectedAttemptId: currentAttemptId };
+    const connectors = `/api/v1/companies/${company.id}/connectors`;
+    const base = connectors + "/youtube";
+    const start = (path: string, accessRequest = binding) => ctx.request("POST", path + "/connect", { provider: "composio", accessRequest });
+    expect((await start(connectors + "/slack")).status).toBe(400);
+    expect((await start(base, { ...binding, expectedAttemptId: newId() })).status).toBe(409);
+    let poll = () => ctx.request("GET", base + "/status?provider=composio");
+    if (flow === "pending setup") {
+      const pendingPath = `/api/v1/companies/${company.id}/pending-connects`;
+      const response = await ctx.request("POST", pendingPath, { provider: "composio", identity: "youtube", returnPath: "/c/dev/inbox?conversation=active", accessRequest: binding });
+      expect(response.status).toBe(201);
+      const pending = await response.json();
+      expect((await ctx.request("POST", pendingPath + "/" + pending.id + "/finish")).status).toBe(200);
+      poll = () => ctx.request("GET", pendingPath + "/" + pending.id);
+    } else {
+      expect((await start(base)).status).toBe(200);
+    }
+    const authorizationStatus = (reportedAlias: string) => status.mockResolvedValue({
+      ...baseResult, status: "connected", messageCode: "connected", authorizationUrl: null,
+      accounts: [{ id: "ca_123", alias: reportedAlias, status: "ACTIVE", isDefault: false }],
+    });
+    authorizationStatus("already connected elsewhere");
+    expect((await poll()).status).toBe(200);
+    expect((await result()).handoff?.ready).toBe(false);
+    const canceled = alias!;
+    expect((await start(base)).status).toBe(200);
+    expect(alias).not.toBe(canceled);
+    authorizationStatus(canceled);
+    await poll();
+    expect((await result()).handoff?.ready).toBe(false);
+    authorizationStatus(alias!);
+    const callback = await poll();
+    expect(callback.status).toBe(200);
+    const ready = await result();
+    expect(ready).toMatchObject({ status: "pending", connectionId: null, handoff: { ready: true, connector: { accountId: "ca_123" } } });
+    expect((await verify(ready.handoff!.id, "verified", target.resourceId)).status).toBe(200);
+    expect(await result()).toMatchObject({ status: "connected", connectionId });
+  } finally {
+    provider.mockRestore();
+    connect.mockRestore();
+    status.mockRestore();
+  }
 });

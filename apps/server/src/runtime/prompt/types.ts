@@ -289,6 +289,7 @@ export interface AnsweredAccount {
   /** The saved login of that connection that signs in for the account. Null when the connection is no browser. */
   savedLogin: { name: string; sites: readonly string[] } | null;
   /** What the agent said the browser showed when it asked. Null for a request that said nothing seen. */
+  verifiedResource?: { resourceId: string; name: string; identityId?: string; accountId?: string };
   seenInBrowser: string | null;
 }
 

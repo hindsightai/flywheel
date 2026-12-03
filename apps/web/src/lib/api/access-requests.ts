@@ -13,7 +13,7 @@ import { queryKeys } from "./keys";
  * the Connectors page, or a saved login on the company's browser connection — and these two writes only record
  * which connection answered the ask, or that the answer is no.
  */
-export const decideAccessRequest = (companyId: string, id: string, body: { status: "connected" | "declined"; connectionId?: string; note?: string }): Promise<unknown> =>
+export const decideAccessRequest = (companyId: string, id: string, body: { status: "connected" | "declined"; connectionId?: string; note?: string; expectedAttemptId?: string | undefined }): Promise<unknown> =>
   apiFetch(`/companies/${companyId}/access-requests/${id}/decide`, { method: "POST", body });
 
 export function fetchAccessRequests(companyId: string, signal?: AbortSignal): Promise<AccessRequestView> {
@@ -24,8 +24,8 @@ export function fetchAccessRequests(companyId: string, signal?: AbortSignal): Pr
  * The asks with the doors beside them. The Chief's own read already carries the pending asks, so this is read for
  * the one thing it cannot derive: which connection is the company's browser, whose page takes a saved login.
  */
-export function useAccessRequests(companyId: string, options: { enabled?: boolean } = {}) {
-  return useQuery({ queryKey: queryKeys.accessRequests(companyId), queryFn: ({ signal }) => fetchAccessRequests(companyId, signal), enabled: options.enabled ?? true });
+export function useAccessRequests(companyId: string, options: { enabled?: boolean; poll?: boolean } = {}) {
+  return useQuery({ queryKey: queryKeys.accessRequests(companyId), queryFn: ({ signal }) => fetchAccessRequests(companyId, signal), enabled: options.enabled ?? true, refetchInterval: options.poll ? 2500 : false });
 }
 
 /**
@@ -38,8 +38,8 @@ export function useAccessRequests(companyId: string, options: { enabled?: boolea
 export function useSignInForAccessRequest(companyId: string) {
   const toastError = useErrorToast();
   return useMutation({
-    mutationFn: ({ id, url }: { id: string; url?: string }) =>
-      apiFetch(`/companies/${companyId}/access-requests/${id}/sign-in`, { method: "POST", body: url ? { url } : {}, schema: AccessRequestSignInResult }),
+    mutationFn: ({ id, ...body }: { id: string; url?: string; expectedAttemptId?: string | undefined }) =>
+      apiFetch(`/companies/${companyId}/access-requests/${id}/sign-in`, { method: "POST", body, schema: AccessRequestSignInResult }),
     onError: (err) => toastError(err),
   });
 }
@@ -48,7 +48,7 @@ export function useDeclineAccessRequest(companyId: string) {
   const queryClient = useQueryClient();
   const toastError = useErrorToast();
   return useMutation({
-    mutationFn: (id: string) => decideAccessRequest(companyId, id, { status: "declined" }),
+    mutationFn: ({ id, expectedAttemptId }: { id: string; expectedAttemptId?: string | undefined }) => decideAccessRequest(companyId, id, { status: "declined", expectedAttemptId }),
     onSuccess: () => void queryClient.invalidateQueries({ queryKey: queryKeys.company(companyId) }),
     onError: (err) => toastError(err),
   });
@@ -62,7 +62,7 @@ export function useUseSavedLogin(companyId: string) {
   const queryClient = useQueryClient();
   const toastError = useErrorToast();
   return useMutation({
-    mutationFn: ({ id, identityId }: { id: string; identityId: string }) => apiFetch(`/companies/${companyId}/access-requests/${id}/use-saved-login`, { method: "POST", body: { identityId }, schema: AccessRequest }),
+    mutationFn: ({ id, ...body }: { id: string; identityId: string; expectedAttemptId?: string | undefined }) => apiFetch(`/companies/${companyId}/access-requests/${id}/use-saved-login`, { method: "POST", body, schema: AccessRequest }),
     onSuccess: () => void queryClient.invalidateQueries({ queryKey: queryKeys.company(companyId) }),
     onError: (err) => toastError(err),
   });

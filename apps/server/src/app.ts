@@ -591,7 +591,10 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
     pendingConnects: { attachState: (companyId, id, state) => pendingConnects.attachState(companyId, id, state) },
   });
   // A connect through an aggregator, saved while the organization sets the aggregator up.
-  const pendingConnects = createPendingConnectsService({ db: deps.db, log: deps.log, connectorConnect, connectTasks });
+  const accessConnectorRef: Pick<ReturnType<typeof createAccessRequestService>, "beginConnector" | "checkConnectorAction" | "checkConnector"> = {
+    beginConnector: notBuiltYet, checkConnectorAction: notBuiltYet, checkConnector: notBuiltYet,
+  };
+  const pendingConnects = createPendingConnectsService({ db: deps.db, log: deps.log, connectorConnect, connectTasks, accessRequests: accessConnectorRef });
   // A channel is a tool connection with a purpose, so it is built here with the aggregators for the same reason:
   // the bot token is bound to that connection, and binding needs the tool layer. The seam above is closed straight
   // after, which is what makes an agent's comment come out in Slack.
@@ -694,7 +697,10 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   const pipelines = createPipelineService({ db: deps.db, skillCatalog });
   // An agent reads how its team works. The team lead changes a stage through the checks of the person's change, and reads the notes of the person.
   const teamSetup = createTeamSetupService({ db: deps.db, log: deps.log, pipelines, notes: personNotes });
-  const accessRequests = createAccessRequestService({ db: deps.db, tasks, connectorDirect, browsers, setup, waysToConnect, wakes });
+  const accessRequests = createAccessRequestService({ db: deps.db, tasks, connectorDirect, connectorConnect, browsers, setup, waysToConnect, wakes });
+  accessConnectorRef.beginConnector = accessRequests.beginConnector;
+  accessConnectorRef.checkConnectorAction = accessRequests.checkConnectorAction;
+  accessConnectorRef.checkConnector = accessRequests.checkConnector;
   connectTaskAccessRef.raiseWithin = accessRequests.raiseWithin;
   // Part 1: ways to do better, and the lead's suggest_connection.
   const improvements = createImprovementService({ db: deps.db, log: deps.log, tasks, interactions, accessRequests, waysToConnect });
@@ -1072,7 +1078,7 @@ export function createApp({ config, deps, services = createServices({ config, de
   // Last, and the comment on `chatUnknownProviderRoute` says why: every provider's door names itself in its own
   // path pattern so none can shadow another, and this catches what none of them claimed.
   app.route("/", chatUnknownProviderRoute());
-  app.route("/", connectorRoutes({ db: deps.db, connectors, connectorConnect, connectorDirect, connectorApps, connectTasks, currentUser: deps.currentUser }));
+  app.route("/", connectorRoutes({ db: deps.db, connectors, connectorConnect, accessRequests, connectorDirect, connectorApps, connectTasks, currentUser: deps.currentUser }));
   app.route("/", connectorWaysRoutes({ waysToConnect, connectTasks, pendingConnects, currentUser: deps.currentUser }));
   app.route("/", connectionReachRoutes({ connectionReach }));
   app.route("/", secretProposalRoutes({ secretProposals, currentActor }));

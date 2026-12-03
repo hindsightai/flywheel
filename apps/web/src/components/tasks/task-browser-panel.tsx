@@ -28,7 +28,7 @@ const cents = (n: number) => `$${(n / 100).toFixed(2)}`;
 /**
  * `onDone` closes whatever holds the panel. Without it, Done is not shown: the Browser page has nothing to close.
  */
-export function TaskBrowserPanel({ companyId, taskId, browserId, onDone,onReopen }: {onReopen?:(session:BrowserSignIn)=>void; companyId: string; taskId: string; browserId?: string | undefined; onDone?: (() => void) | undefined }) {
+export function TaskBrowserPanel({ companyId, taskId, browserId, onDone, onReopen, restartSignIn }: {restartSignIn?: () => void; onReopen?:(session:BrowserSignIn)=>void; companyId: string; taskId: string; browserId?: string | undefined; onDone?: (() => void) | undefined }) {
   const t = useTranslations("browsers");
   const browsers = useTaskBrowsers(companyId, taskId, browserId);
   const viewer = useBrowserViewer(companyId, taskId);
@@ -62,6 +62,10 @@ export function TaskBrowserPanel({ companyId, taskId, browserId, onDone,onReopen
   const openAgain = () => {
     if (!closedHere) return;
     setReopenedFrom(closedHere.id);
+    if (restartSignIn) {
+      restartSignIn();
+      return;
+    }
     reopen.mutate({ taskId, ...(closedHere.identityId ? { identityId: closedHere.identityId } : {}) }, {
       onSuccess: (where) => onReopen?onReopen(where):router.push(`${companyHref(company.slug, `tasks/${where.taskIdentifier}`)}?tab=browser&browser=${where.browserId}`),
     });

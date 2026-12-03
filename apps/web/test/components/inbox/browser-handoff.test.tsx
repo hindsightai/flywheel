@@ -55,3 +55,45 @@ it("resumes only the browser started for this request", async () => {
   expect(screen.getByText(one + "/" + one)).toBeInTheDocument();
   expect(mockStart).toHaveBeenCalledTimes(2);
 });
+
+it("shows both the built-in browser and Composio when a request has an explicit sign-in URL", () => {
+  sessionStorage.clear();
+  const item = row("both");
+  item.access!.ways = {
+    identity: "youtube", name: "YouTube", logo: null, connected: false,
+    ways: [{ kind: "aggregator", provider: "composio", held: true }],
+  };
+  renderWithProviders(<MailDecision row={item} />, { company: company() });
+  expect(screen.getByRole("button", { name: "Open built-in browser" })).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Connect with Composio" })).toBeInTheDocument();
+});
+
+it("offers the saved login alongside a browser and refreshes browser controls for a new attempt", async () => {
+  const user = userEvent.setup();
+  const browserId = "7be93659-f8ac-4ddb-ba3b-6fd8f0a2fb98";
+  const item = row("retry");
+  item.access!.target = { resourceId: "@gopher8556", name: "Gopher" };
+  item.access!.expectedAttemptId = browserId;
+  item.access!.sameLogin = { identityId: browserId, name: "Google" };
+  mockStart.mockImplementation((_input, { onSuccess }) => onSuccess({
+    taskId: browserId, taskIdentifier: "TASK-1", browserId, connectionId: browserId, identityId: browserId,
+  }));
+  const { rerender } = renderWithProviders(<MailDecision row={item} />, { company: company() });
+  expect(screen.getByRole("button", { name: "Use Google" })).toBeInTheDocument();
+  await user.click(screen.getByRole("button", { name: "Open built-in browser" }));
+  expect(mockStart).toHaveBeenLastCalledWith({ id: item.access!.id, expectedAttemptId: browserId }, expect.anything());
+  const retry = { ...item, access: { ...item.access!, expectedAttemptId: "893a2008-233a-4338-b67b-80b6429e6d86" } };
+  rerender(<MailDecision row={retry} />);
+  expect(screen.getByRole("button", { name: "Open built-in browser" })).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Resume browser" })).toBeNull();
+});
+
+it("offers Composio without a browser when it is the only method", () => {
+  const item = row("connector-only");
+  item.access!.origins = [];
+  item.access!.ways = { identity: "youtube", name: "YouTube", logo: null, connected: false,
+    ways: [{ kind: "aggregator", provider: "composio", held: true }] };
+  renderWithProviders(<MailDecision row={item} />, { company: company() });
+  expect(screen.getByRole("button", { name: "Connect with Composio" })).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Open built-in browser" })).toBeNull();
+});

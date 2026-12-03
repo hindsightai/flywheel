@@ -96,6 +96,9 @@ export function wakeSection(input: PromptInput): string[] {
     if (requestThread.decision) lines.push("- The boss’s decision:", fence(JSON.stringify(requestThread.decision)));
     lines.push("- Use reply_to_request to follow up here, or give this threadId to the typed request tool if you need another decision.");
   }
+  for (const verification of Array.isArray(payload.accessVerifications) ? payload.accessVerifications : []) {
+    lines.push(`- Sign-in finished for access request ${String(verification.requestId)}. Verify the exact resource by reading it through the connection below before doing the dependent work. Call verify_access with the handoff ID, the resource ID you actually observed, and what the service showed. Report a mismatch when the target is unavailable, even if sign-in succeeded.`, fence(JSON.stringify(verification)));
+  }
   const replies = Array.isArray(payload.requestThreadReplies) ? payload.requestThreadReplies : [];
   for (const reply of replies) {
     lines.push("", "## Reply from the boss", `Request thread ${String(reply.threadId)}: ${JSON.stringify(reply.subject)}`);

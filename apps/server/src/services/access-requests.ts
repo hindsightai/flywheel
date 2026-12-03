@@ -3,6 +3,7 @@ import { and, eq, isNull } from "drizzle-orm";
 import {
   accessRequests,
   browserIdentities,
+  browserSettings,
   businessFunctions,
   newId,
   tasks,
@@ -15,12 +16,17 @@ import {
   LOCAL_BROWSER_METHOD,
   asksToReadTheWeb,
   skippedResolution,
+  type AccessConnectBinding,
+  type AggregatorProvider,
+  type ConnectorConnectResult,
+  type ToolWays,
   type AccessRequest,
   type AccessRequestCreate,
   type AccessRequestDecide,
   type AccessRequestSignIn,
   type AccessRequestSignInResult,
   type AccessRequestView,
+  type AccessRequestVerification,
   type AccessRequestUseSavedLogin,
   type Actor,
 } from "@hindsight-os/shared";
@@ -33,10 +39,12 @@ import { findCompanyById, lockCompany } from "../repos/companies";
 import { assertRequestAttemptOpenForSource, closeRequestAttemptForSource, findRequestThreadBySource, getOpenRequestAttempt, requestContextForSource } from "../repos/request-threads";
 import { withdrawBlockQuestion } from "../repos/interactions";
 import { accessRequestActions, priorAuthoredRequest, publishAuthoredRequest } from "./request-thread-authorship";
+import { mailVisibleTo } from "../repos/mail-recipient";
 import { findRun } from "../repos/runs";
 import { findTask } from "../repos/tasks";
 import type { BrowserService } from "./browsers";
 import { providerOf } from "./browsers";
+import type { ConnectorConnectService } from "./connector-connect";
 import type { ConnectorDirectService } from "./connector-direct";
 import { loginAnswers, loginHolds, originOf } from "./saved-login-answers";
 import type { SetupService } from "./setup";
@@ -68,6 +76,7 @@ export interface AccountAnswer {
   savedLogin: { name: string; sites: string[] } | null;
   /** What the agent said the browser showed when it asked. Null for a request that said nothing seen. */
   seenInBrowser: string | null;
+  verifiedResource?: { resourceId: string; name: string; identityId?: string; accountId?: string };
 }
 
 /**
@@ -86,7 +95,8 @@ export async function accountAnswersOfTask(db: Executor, companyId: string, task
       .where(and(eq(browserIdentities.companyId, companyId), eq(toolConnections.enabled, true))),
   ]);
   return rows.map((row) => {
-    const login = row.connectionId ? logins.find((held) => held.connectionId === row.connectionId && loginInScope(held, row.businessFunctionId) && loginAnswers(held, row)) : undefined;
+    const login = row.connectionId ? logins.find((held) => held.connectionId === row.connectionId && loginInScope(held, row.businessFunctionId) &&
+      (row.target ? row.handoff?.identityId === held.id : loginAnswers(held, row))) : undefined;
     return {
       account: repo.shownAccount(row),
       status: row.status === "connected" ? "connected" : "declined",
@@ -95,6 +105,11 @@ export async function accountAnswersOfTask(db: Executor, companyId: string, task
       connection: connections.find((connection) => connection.id === row.connectionId)?.name ?? null,
       savedLogin: login ? { name: login.name, sites: login.origins } : null,
       seenInBrowser: row.seenInBrowser,
+      ...(row.status === "connected" && row.target && row.handoff?.ready ? { verifiedResource: {
+        ...row.target,
+        ...(row.handoff.identityId ? { identityId: row.handoff.identityId } : {}),
+        ...(row.handoff.connector?.accountId ? { accountId: row.handoff.connector.accountId } : {}),
+      } } : {}),
     };
   });
 }
@@ -105,6 +120,7 @@ export interface AccessRequestDeps {
   tasks: Pick<TaskService, "addCommentInTx">;
   /** Opens the company's browser when it has none, by the same call the catalogue card makes. */
   connectorDirect: Pick<ConnectorDirectService, "connect">;
+  connectorConnect: Pick<ConnectorConnectService, "connect" | "status" | "aggregatorConnection">;
   /** The saved logins, and the live browser a person signs in with. */
   browsers: Pick<
     BrowserService,
@@ -151,7 +167,7 @@ function accountDomainOf(origin: string): string | null {
 /** The most sites one saved login holds. `BrowserIdentityPatch` in the shared schema has the same limit. */
 const MAX_LOGIN_SITES = 12;
 
-type SavedLogin = { id: string; name: string; connectionId: string; origins: string[]; hasState: boolean; status: string; lastSavedAt: Date | null; businessFunctionId: string | null };
+type SavedLogin = { id: string; name: string; connectionId: string; origins: string[]; hasState: boolean; status: string; lastSavedAt: Date | null; businessFunctionId: string | null; allowedProfileIds: string[] | null };
 
 /** The saved login a person finished a sign-in on. */
 export interface SignedInLogin {
@@ -202,12 +218,13 @@ export function createAccessRequestService(deps: AccessRequestDeps) {
   /** The company's browser connection, by the same predicate the browser service uses — never a second copy of the two URLs. */
   async function browserConnectionId(
     companyId: string,
+    localOnly = false,
   ): Promise<string | null> {
     const rows = await db
-      .select({ id: toolConnections.id, config: toolConnections.config })
+      .select({ id: toolConnections.id, config: toolConnections.config, enabled: toolConnections.enabled })
       .from(toolConnections)
       .where(eq(toolConnections.companyId, companyId));
-    return rows.find((row) => providerOf(row) !== null)?.id ?? null;
+    return rows.find((row) => localOnly ? row.enabled && providerOf(row) === "self_hosted" : providerOf(row) !== null)?.id ?? null;
   }
 
   async function requireConnection(
@@ -246,6 +263,7 @@ export function createAccessRequestService(deps: AccessRequestDeps) {
       shownAs: asked.shownAs,
       businessFunctionId: asked.scope,
       purpose: input.purpose,
+      target: input.target ?? null,
       origins: input.origins,
       identity: input.identity ?? null,
       kind: input.kind ?? null,
@@ -284,12 +302,12 @@ export function createAccessRequestService(deps: AccessRequestDeps) {
   }
 
   /** The company has no browser yet, so open one: the same connection the catalogue's own card makes. */
-  async function openBrowser(companyId: string): Promise<string> {
+  async function openBrowser(companyId: string, localOnly = false): Promise<string> {
     await deps.connectorDirect.connect(companyId, LOCAL_BROWSER_IDENTITY, {
       method: LOCAL_BROWSER_METHOD,
       values: {},
     });
-    const made = await browserConnectionId(companyId);
+    const made = await browserConnectionId(companyId, localOnly);
     if (!made)
       throw new ConflictError("The browser did not open", { companyId });
     return made;
@@ -307,29 +325,65 @@ export function createAccessRequestService(deps: AccessRequestDeps) {
         status: browserIdentities.status,
         lastSavedAt: browserIdentities.lastSavedAt,
         businessFunctionId: browserIdentities.businessFunctionId,
+        allowedProfileIds: browserSettings.allowedProfileIds,
       })
       .from(browserIdentities)
       .innerJoin(toolConnections, eq(toolConnections.id, browserIdentities.connectionId))
+      .leftJoin(browserSettings, eq(browserSettings.connectionId, browserIdentities.connectionId))
       .where(and(eq(browserIdentities.companyId, companyId), eq(toolConnections.enabled, true)));
   }
 
-  /**
-   * A person finished a sign-in on a saved login. Each pending request that the login answers closes as connected by
-   * the connection of the login. A request that somebody decided first keeps that decision. A saved login on a
-   * connection that is off closes nothing. No read of a page and no check of a saved login runs this.
-   *
-   * A request that says what the agent saw in the browser closes as each other request does. The agent then looks in
-   * the browser, and asks again when the sign-in still does not reach what the work needs.
-   */
-  async function noteSignedIn(companyId: string, login: SignedInLogin, by: Actor): Promise<AccessRequest[]> {
+  const accessSource = (id: string) => ({ kind: "access_request" as const, id });
+
+  async function visibleTo(executor: Executor, row: repo.AccessRequestRow, userId: string) {
+    const thread = await findRequestThreadBySource(executor, row.companyId, accessSource(row.id));
+    if (thread?.recipientUserId && thread.recipientUserId !== userId) return false;
+    if (!thread?.sourceTaskId) return true;
+    const [visible] = await executor.select({ id: tasks.id }).from(tasks)
+      .where(and(eq(tasks.companyId, row.companyId), eq(tasks.id, thread.sourceTaskId), mailVisibleTo(userId)));
+    return !!visible;
+  }
+
+  async function actionContext(tx: Executor, row: repo.AccessRequestRow, expectedAttemptId?: string, userId?: string) {
+    if (row.target && userId && !await visibleTo(tx, row, userId)) throw new NotFoundError("Access request not found");
+    if (row.status !== "pending") throw new ConflictError(`This ask was already ${row.status}`);
+    await assertRequestAttemptOpenForSource(tx, row.companyId, accessSource(row.id));
+    const context = await requestContextForSource(tx, row.companyId, accessSource(row.id));
+    if (((row.target || expectedAttemptId) && context?.attemptId !== expectedAttemptId) ||
+      (row.target && !expectedAttemptId)) {
+      throw new ConflictError("This access request has moved to another turn");
+    }
+    return context;
+  }
+
+  async function readyForVerification(tx: Executor, row: repo.AccessRequestRow, handoff: NonNullable<repo.AccessRequestRow["handoff"]>, by: Actor) {
+    const updated = await repo.updateAccessRequest(tx, row.id, { handoff: { ...handoff, ready: true } });
+    await closeRequestAttemptForSource(tx, row.companyId, accessSource(row.id), "answered", "sign_in_finished");
+    await wakeTheAskerWithin(tx, updated!, by);
+    return repo.toAccessRequest(updated!);
+  }
+
+  async function noteSignedIn(companyId: string, login: SignedInLogin, by: Actor, browser?: { taskId: string; browserId: string }): Promise<AccessRequest[]> {
     const answered: AccessRequest[] = [];
-    const held = (await savedLogins(db, companyId)).find((one) => one.id === login.id);
+    const held = (await savedLogins(db, companyId)).find((one) => one.id === login.id && one.connectionId === login.connectionId);
     if (!held) return answered;
     for (const row of await repo.listPendingAccessRequests(db, companyId)) {
-      // A login of one function never answers the ask of another, and a shared login never answers a function's own ask.
-      if (!loginInScope(held, row.businessFunctionId) || !loginAnswers(login, row)) continue;
+      if (!loginInScope(held, row.businessFunctionId)) continue;
       try {
-        answered.push(await decideRequest(companyId, row.id, { status: "connected", connectionId: login.connectionId }, by));
+        if (row.target) {
+          if (!browser || by.kind !== "user" || !loginHolds(held) || !held.allowedProfileIds?.includes(held.id)) continue;
+          await db.transaction(async (tx) => {
+            const current = await repo.lockAccessRequest(tx, companyId, row.id);
+            const handoff = current?.handoff;
+            if (!current || !handoff?.browser || handoff.ready || handoff.userId !== by.id ||
+              handoff.connectionId !== login.connectionId || handoff.identityId !== login.id ||
+              handoff.browser.taskId !== browser.taskId || handoff.browser.browserId !== browser.browserId) return;
+            await actionContext(tx, current, handoff.attemptId, by.id);
+            answered.push(await readyForVerification(tx, current, handoff, by));
+          });
+        } else if (loginAnswers(login, row)) {
+          answered.push(await decideRequest(companyId, row.id, { status: "connected", connectionId: login.connectionId }, by));
+        }
       } catch (err) {
         if (!(err instanceof ConflictError)) throw err;
       }
@@ -340,7 +394,7 @@ export function createAccessRequestService(deps: AccessRequestDeps) {
   /** The person's read of one ask: the ways to connect what it names, and the saved login question. */
   async function withWays(row: repo.AccessRequestRow, logins: readonly SavedLogin[]): Promise<AccessRequest> {
     const request = repo.toAccessRequest(row);
-    const ways = request.identity
+    const available = request.identity
       ? await deps.waysToConnect.waysFor(row.companyId, request.identity, row.businessFunctionId).catch((error: unknown) => {
           // An identity the catalogue no longer has lists no ways. The ask still reads as today.
           if (error instanceof NotFoundError) return null;
@@ -349,8 +403,79 @@ export function createAccessRequestService(deps: AccessRequestDeps) {
       : request.kind
         ? await deps.waysToConnect.toolsOfKind(row.companyId, request.kind, null, row.businessFunctionId)
         : null;
-    const same = row.status === "pending" ? sameLoginOf(row.origins, logins.filter((login) => loginInScope(login, row.businessFunctionId))) : null;
-    return { ...request, ways, sameLogin: same ? { identityId: same.id, name: same.name } : null };
+    const forTarget = (tool: ToolWays) => row.target ? {
+      ...tool, connected: false,
+      ways: tool.ways.flatMap((way): typeof tool.ways => {
+        if (way.kind === "browser" || (way.kind === "aggregator" && way.provider === "composio")) return [way];
+        if (way.kind === "connected" && way.through === "composio") return [{ kind: "aggregator", provider: "composio", held: true }];
+        return [];
+      }),
+    } : tool;
+    const ways = !available ? null : "tools" in available
+      ? { ...available, tools: available.tools.map(forTarget).filter((tool) => tool.ways.length) }
+      : forTarget(available);
+    const same = row.status === "pending" && !row.handoff?.ready ? savedChoice(row, logins) : null;
+    const context = await requestContextForSource(db, row.companyId, accessSource(row.id));
+    const attempt = context ? await getOpenRequestAttempt(db, context.threadId) : null;
+    const open = context?.attemptId === attempt?.id;
+    const connector = row.handoff?.connector;
+    return { ...request, ways,
+      ...(row.status === "pending" && connector && !row.handoff?.ready && open && context?.attemptId === row.handoff?.attemptId
+        ? { connectorPending: { identity: connector.identity, provider: connector.provider } } : {}),
+      sameLogin: same ? { identityId: same.id, name: same.name } : null,
+      ...(context ? { requestThreadId: context.threadId, ...(open ? { expectedAttemptId: context.attemptId } : {}) } : {}) };
+  }
+
+  function savedChoice(row: repo.AccessRequestRow, logins: readonly SavedLogin[]) {
+    const scoped = logins.filter((login) => loginInScope(login, row.businessFunctionId));
+    if (row.target) return scoped.find((login) => login.id !== row.identityId && login.allowedProfileIds?.includes(login.id) && loginHolds(login) && loginAnswers(login, { ...row, identityId: null })) ?? null;
+    return sameLoginOf(row.origins, scoped);
+  }
+
+  async function connectorAction(tx: Executor, companyId: string, userId: string, binding: AccessConnectBinding, identity: string, provider: AggregatorProvider) {
+    const row = await repo.lockAccessRequest(tx, companyId, binding.requestId);
+    if (!row?.target) throw new NotFoundError("Targeted access request not found");
+    await actionContext(tx, row, binding.expectedAttemptId, userId);
+    const { ways } = await withWays(row, []);
+    const tools = ways ? ("tools" in ways ? ways.tools : [ways]) : [];
+    if (!tools.some((tool) => tool.identity === identity && tool.ways.some((way) => way.kind === "aggregator" && way.provider === provider))) {
+      throw new ValidationError("Use a connection method offered for this request");
+    }
+    return row;
+  }
+
+  async function noteConnectorConnected(companyId: string, userId: string, result: ConnectorConnectResult, binding?: AccessConnectBinding): Promise<boolean> {
+    if (result.status !== "connected" || result.provider !== "composio") return false;
+    const connection = await deps.connectorConnect.aggregatorConnection(companyId, result.provider);
+    if (!connection) return false;
+    const rows = binding
+      ? [await repo.findAccessRequest(db, companyId, binding.requestId)]
+      : await repo.listPendingAccessRequests(db, companyId);
+    let matched = false;
+    for (const row of rows) {
+      const bound = row?.handoff;
+      if (!row || !bound?.connector || bound.userId !== userId || bound.connectionId !== connection.id ||
+        bound.connector.identity !== result.identity || (binding && bound.attemptId !== binding.expectedAttemptId)) continue;
+      const account = result.accounts.find((entry) => entry.status === "ACTIVE" && entry.alias === bound.connector?.alias);
+      if (!account?.id) continue;
+      await db.transaction(async (tx) => {
+        const current = await repo.lockAccessRequest(tx, companyId, row.id);
+        if (!current?.handoff || current.handoff.id !== bound.id || current.status !== "pending") return;
+        if (current.handoff.ready) {
+          matched = true;
+          return;
+        }
+        try {
+          await actionContext(tx, current, bound.attemptId, userId);
+        } catch (err) {
+          if (err instanceof ConflictError) return;
+          throw err;
+        }
+        await readyForVerification(tx, current, { ...bound, connector: { ...bound.connector!, accountId: account.id } }, { kind: "user", id: userId });
+        matched = true;
+      });
+    }
+    return matched;
   }
 
   return {
@@ -379,6 +504,10 @@ export function createAccessRequestService(deps: AccessRequestDeps) {
         const { draft, ...requestInput } = input;
         const taskId = runId ? (await findRun(tx, companyId, runId))?.taskId ?? null : null;
         const author = by?.kind === "agent" ? { companyId, agentId: by.id, taskId } : null;
+        if (input.target && (!author?.taskId || !draft)) throw new ValidationError("A target needs a request message from the task asking for access");
+        if (input.target && !input.origins.some((url) => /^https?:/i.test(url)) && !input.identity && !input.kind) {
+          throw new ValidationError("Name the sign-in page or a supported service for the target");
+        }
         if (author && input.draft) {
           const prior = await priorAuthoredRequest(tx, author, input.draft, "access_request", requestInput);
           if (prior?.sourceId) {
@@ -391,7 +520,7 @@ export function createAccessRequestService(deps: AccessRequestDeps) {
         const logins = (await savedLogins(tx, companyId)).filter((login) => loginHolds(login) && loginInScope(login, asked.scope));
         const wanted = { identityId: null, origins: input.origins, identity: input.identity ?? null };
         const held = logins.find((login) => loginAnswers(login, wanted));
-        if (held && !input.seenInBrowser) {
+        if (held && !input.seenInBrowser && !input.target) {
           const connection = await requireConnection(tx, companyId, held.connectionId);
           throw new ConflictError(alreadyConnected(input.account, held, connection.name), { account: input.account, identityId: held.id, connectionId: held.connectionId });
         }
@@ -404,11 +533,12 @@ export function createAccessRequestService(deps: AccessRequestDeps) {
           const mapped = await findRequestThreadBySource(tx, companyId, { kind: "access_request", id: existing.id });
           if (mapped?.id === draft.threadId && mapped.ownerAgentId === author.agentId) {
             const pending = await repo.lockAccessRequest(tx, companyId, existing.id);
-            if (pending?.status !== "pending" || await getOpenRequestAttempt(tx, mapped.id) ||
+            if (pending?.status !== "pending" || pending.handoff?.ready || await getOpenRequestAttempt(tx, mapped.id) ||
+              !isDeepStrictEqual(pending.target, input.target ?? null) ||
               pending.identity !== (input.identity ?? null) || pending.kind !== (input.kind ?? null) || !isDeepStrictEqual(pending.origins, input.origins)) {
               throw new ConflictError("This access request is already open or names different connection methods");
             }
-            const [updated] = await tx.update(accessRequests).set({ purpose: input.purpose, seenInBrowser: input.seenInBrowser ?? null })
+            const [updated] = await tx.update(accessRequests).set({ purpose: input.purpose, seenInBrowser: input.seenInBrowser ?? null, handoff: null })
               .where(eq(accessRequests.id, pending.id)).returning();
             const request = repo.toAccessRequest(updated!);
             const { threadId } = await publishAuthoredRequest(tx, author, draft, {
@@ -472,22 +602,25 @@ export function createAccessRequestService(deps: AccessRequestDeps) {
     },
 
     /** What the inbox and the Chief's desk read: the asks nobody has answered. */
-    async pending(companyId: string): Promise<AccessRequest[]> {
-      return (await repo.listPendingAccessRequests(db, companyId)).map(
-        repo.toAccessRequest,
-      );
+    async pending(companyId: string, userId?: string): Promise<AccessRequest[]> {
+      const [rows, logins] = await Promise.all([repo.listPendingAccessRequests(db, companyId), savedLogins(db, companyId)]);
+      const requests = await Promise.all(rows.filter((row) => !row.handoff?.ready).map(async (row) =>
+        row.target && userId && !await visibleTo(db, row, userId) ? null : withWays(row, logins)));
+      return requests.filter((row) => row !== null);
     },
 
     /** The operator's read: the asks, and which connection is this company's browser. Null when it has none. */
-    async view(companyId: string): Promise<AccessRequestView> {
+    async view(companyId: string, userId?: string): Promise<AccessRequestView> {
       await requireCompany(companyId);
       const [items, browser, logins] = await Promise.all([
         repo.listAccessRequests(db, companyId),
         browserConnectionId(companyId),
         savedLogins(db, companyId),
       ]);
+      const requests = await Promise.all(items.map(async (row) =>
+        row.target && userId && !await visibleTo(db, row, userId) ? null : withWays(row, logins)));
       return {
-        items: await Promise.all(items.map((row) => withWays(row, logins))),
+        items: requests.filter((row) => row !== null),
         browserConnectionId: browser,
       };
     },
@@ -511,16 +644,8 @@ export function createAccessRequestService(deps: AccessRequestDeps) {
     ): Promise<AccessRequestSignInResult> {
       await requireCompany(companyId);
       const row = await repo.findAccessRequest(db, companyId, id);
-      if (!row)
-        throw new NotFoundError("Access request not found", {
-          companyId,
-          accessRequestId: id,
-        });
-      if (row.status !== "pending")
-        throw new ConflictError(`This ask was already ${row.status}`, {
-          status: row.status,
-        });
-      await assertRequestAttemptOpenForSource(db, companyId, { kind: "access_request", id });
+      if (!row) throw new NotFoundError("Access request not found", { companyId, accessRequestId: id });
+      await actionContext(db, row, input.expectedAttemptId, user.id);
       /*
        * The asker names the sign-in pages in `origins`, and the saved login takes all of them. One account often
        * signs in on a second host: a YouTube Studio login is made at accounts.google.com, and a login saved for
@@ -530,11 +655,19 @@ export function createAccessRequestService(deps: AccessRequestDeps) {
        * suggested tool, so the person may give the site of another tool. Then the asked sites belong to the
        * other tool, and only the given site counts.
        */
+      const ways = row.target ? (await withWays(row, [])).ways : null;
+      const tools = ways ? ("tools" in ways ? ways.tools : [ways]) : [];
+      const advertised = tools.flatMap((tool) => tool.ways.flatMap((way) => way.kind === "browser" ? [way.signInUrl] : []));
+      const offered = [...new Set([...row.origins, ...advertised].filter((url) => /^https?:/i.test(url)))];
+      const requestedUrl = input.url ?? offered[0];
+      if (row.target && input.url && !offered.some((url) => new URL(url).href === new URL(input.url!).href)) {
+        throw new ValidationError("Use an offered sign-in page");
+      }
       const asked = row.origins.flatMap((origin) => originOf(origin) ?? []);
-      const given = input.url ? originOf(input.url) : null;
+      const given = originOf(requestedUrl);
       const sites = !given
         ? [...new Set(asked)]
-        : asked.includes(given)
+        : asked.includes(given) || row.target
           ? [...new Set([given, ...asked])]
           : [given];
       const site = sites[0];
@@ -544,8 +677,8 @@ export function createAccessRequestService(deps: AccessRequestDeps) {
           { accessRequestId: id },
         );
       const connectionId =
-        (await browserConnectionId(companyId)) ??
-        (await openBrowser(companyId));
+        (await browserConnectionId(companyId, !!row.target)) ??
+        (await openBrowser(companyId, !!row.target));
       // Only the saved logins of the ask's scope: a later install of an entry never signs in on another function's login.
       const ofScope = new Set(
         (
@@ -562,8 +695,8 @@ export function createAccessRequestService(deps: AccessRequestDeps) {
        * the next visit, because the overlap no longer matched.
        */
       const existing =
-        identities.find((identity) => identity.id === row.identityId) ??
-        identities.find((identity) => loginAnswers(identity, { identityId: null, origins: sites, identity: null }));
+        identities.find((identity) => identity.id === (row.target ? row.handoff?.userId === user.id && row.handoff.browser ? row.handoff.identityId : null : row.identityId)) ??
+        (row.target ? undefined : identities.find((identity) => loginAnswers(identity, { identityId: null, origins: sites, identity: null })));
       const identity =
         existing ??
         (await deps.browsers.createIdentity(
@@ -572,18 +705,32 @@ export function createAccessRequestService(deps: AccessRequestDeps) {
           {
             name: repo.shownAccount(row),
             origins: sites,
-            checkUrl: `${site}/`,
+            checkUrl: row.target ? requestedUrl ?? `${site}/` : `${site}/`,
           },
           row.businessFunctionId,
         ));
-      if (row.identityId !== identity.id)
-        await repo.updateAccessRequest(db, id, { identityId: identity.id });
+
       const where = await deps.browsers.signIn(
         companyId,
         connectionId,
         identity.id,
         user,
       );
+      // The native browser can create its own task and cannot run while this request holds a row lock.
+      await db.transaction(async (tx) => {
+        const current = await repo.lockAccessRequest(tx, companyId, id);
+        if (!current) throw new NotFoundError("Access request not found");
+        await actionContext(tx, current, input.expectedAttemptId, user.id);
+        if (current.handoff?.id !== row.handoff?.id) throw new ConflictError("Another sign-in has started for this request");
+        if (row.target && input.expectedAttemptId) {
+          await repo.updateAccessRequest(tx, id, { identityId: identity.id, handoff: {
+            id: newId(), attemptId: input.expectedAttemptId, userId: user.id, connectionId,
+            identityId: identity.id, browser: { taskId: where.taskId, browserId: where.browserId }, ready: false,
+          } });
+        } else if (current.identityId !== identity.id) {
+          await repo.updateAccessRequest(tx, id, { identityId: identity.id });
+        }
+      });
       return { ...where, connectionId, identityId: identity.id };
     },
 
@@ -604,10 +751,14 @@ export function createAccessRequestService(deps: AccessRequestDeps) {
       return db.transaction(async (tx) => {
         const row = await repo.lockAccessRequest(tx, companyId, id);
         if (!row) throw new NotFoundError("Access request not found", { companyId, accessRequestId: id });
-        if (row.status !== "pending") throw new ConflictError(`This ask was already ${row.status}`, { status: row.status });
-        await assertRequestAttemptOpenForSource(tx, companyId, { kind: "access_request", id });
-        const login = sameLoginOf(row.origins, (await savedLogins(tx, companyId)).filter((one) => loginInScope(one, row.businessFunctionId)));
+        await actionContext(tx, row, input.expectedAttemptId, by.kind === "user" ? by.id : undefined);
+        const login = savedChoice(row, await savedLogins(tx, companyId));
         if (!login || login.id !== input.identityId) throw new ValidationError("Use the saved login the question names", { field: "identityId" });
+        if (row.target && input.expectedAttemptId) {
+          return readyForVerification(tx, row, {
+            id: newId(), attemptId: input.expectedAttemptId, userId: by.id, connectionId: login.connectionId, identityId: login.id, ready: true,
+          }, by);
+        }
         // The saved login takes only the http and https sites of its own account. A browser holds no more than
         // 12 sites on one login, the same limit as `patchIdentity`.
         const domains = new Set(login.origins.map(accountDomainOf));
@@ -628,6 +779,90 @@ export function createAccessRequestService(deps: AccessRequestDeps) {
     },
 
     noteSignedIn,
+    noteConnectorConnected,
+
+    async checkConnectorAction(companyId: string, userId: string, binding: AccessConnectBinding, identity: string, provider: AggregatorProvider) {
+      await db.transaction((tx) => connectorAction(tx, companyId, userId, binding, identity, provider));
+    },
+
+    async beginConnector(companyId: string, userId: string, binding: AccessConnectBinding, identity: string, provider: AggregatorProvider): Promise<ConnectorConnectResult> {
+      const row = await db.transaction((tx) => connectorAction(tx, companyId, userId, binding, identity, provider));
+      const connection = await deps.connectorConnect.aggregatorConnection(companyId, provider);
+      if (!connection || provider !== "composio") throw new ConflictError("Set up Composio before connecting the account");
+      const id = newId();
+      const alias = `access-${id}`;
+      const result = await deps.connectorConnect.connect(companyId, userId, identity, provider, { another: true, alias });
+      if (result.status !== "not_connected") {
+        await db.transaction(async (tx) => {
+          const current = await connectorAction(tx, companyId, userId, binding, identity, provider);
+          if (current.handoff?.id !== row.handoff?.id) throw new ConflictError("Another sign-in has started for this request");
+          await repo.updateAccessRequest(tx, row.id, { handoff: {
+            id, attemptId: binding.expectedAttemptId, userId, connectionId: connection.id,
+            connector: { identity, provider, alias }, ready: false,
+          } });
+        });
+      }
+      if (result.status === "connected" && !await noteConnectorConnected(companyId, userId, result, binding)) {
+        return { ...result, status: "not_connected", messageCode: "not_connected", accounts: result.accounts.filter((account) => account.alias === alias) };
+      }
+      return result;
+    },
+
+    async checkConnector(companyId: string, userId: string, binding: AccessConnectBinding, identity: string, provider: AggregatorProvider) {
+      const row = await repo.findAccessRequest(db, companyId, binding.requestId);
+      const handoff = row?.handoff;
+      if (!handoff || handoff.attemptId !== binding.expectedAttemptId || handoff.userId !== userId ||
+        handoff.connector?.provider !== provider || handoff.connector.identity !== identity) return false;
+      if (handoff.ready || row.status === "connected") return true;
+      return noteConnectorConnected(companyId, userId, await deps.connectorConnect.status(companyId, userId, identity, provider), binding);
+    },
+
+    async verify(companyId: string, id: string, agentId: string, taskId: string | null, input: AccessRequestVerification) {
+      return db.transaction(async (tx) => {
+        await lockCompany(tx, companyId);
+        const row = await repo.lockAccessRequest(tx, companyId, id);
+        const context = row && await requestContextForSource(tx, companyId, accessSource(id));
+        if (!row?.target || !context || context.ownerAgentId !== agentId || !taskId || context.sourceTaskId !== taskId) {
+          throw new NotFoundError("Access request not found");
+        }
+        const handoff = row.handoff;
+        if (row.status !== "pending" || !handoff?.ready || handoff.id !== input.handoffId ||
+          handoff.attemptId !== context.attemptId || await getOpenRequestAttempt(tx, context.threadId)) {
+          throw new ConflictError("There is no matching sign-in to verify");
+        }
+        if ((input.status === "verified") !== (input.observed === row.target.resourceId)) {
+          throw new ValidationError("Report whether the observed resource matches the requested resource");
+        }
+        const by: Actor = { kind: "agent", id: agentId };
+        if (input.status === "verified") {
+          const [connection] = await tx.select({ enabled: toolConnections.enabled }).from(toolConnections)
+            .where(and(eq(toolConnections.companyId, companyId), eq(toolConnections.id, handoff.connectionId)));
+          if (!connection?.enabled) throw new ConflictError("The sign-in connection is no longer enabled");
+          if (handoff.identityId) {
+            const login = (await savedLogins(tx, companyId)).find((one) => one.id === handoff.identityId && one.connectionId === handoff.connectionId);
+            if (!login || !login.allowedProfileIds?.includes(login.id) || !loginHolds(login) || !loginInScope(login, row.businessFunctionId)) {
+              throw new ConflictError("The saved sign-in is no longer available");
+            }
+          }
+          const updated = await repo.decideAccessRequest(tx, id, "connected", by, handoff.connectionId);
+          if (row.taskId) await deps.setup.signInDecidedWithin(tx, companyId, row.taskId, `Connected ${repo.shownAccount(row)}.`, true, by);
+          await publishAuthoredRequest(tx, { companyId, agentId, taskId }, {
+            threadId: context.threadId, deliveryKey: handoff.id, subject: context.subject,
+            body: `I verified access to ${row.target.name} (${row.target.resourceId}). ${input.evidence}`,
+          });
+          return { ...repo.toAccessRequest(updated!), requestThreadId: context.threadId };
+        }
+        const observed = `I reached ${input.observed}. ${input.evidence}`;
+        const updated = await repo.updateAccessRequest(tx, id, { handoff: null, identityId: handoff.identityId ?? null, seenInBrowser: observed.slice(0, 600) });
+        const request = repo.toAccessRequest(updated!);
+        await publishAuthoredRequest(tx, { companyId, agentId, taskId }, {
+          threadId: context.threadId, deliveryKey: handoff.id, subject: context.subject,
+          body: `${observed} Please connect the account with access to ${row.target.name} (${row.target.resourceId}).`,
+        }, { source: accessSource(id), actions: accessRequestActions(request), input });
+        return { ...request, requestThreadId: context.threadId };
+      });
+    },
+
   };
 
   async function decideRequest(
@@ -648,7 +883,8 @@ export function createAccessRequestService(deps: AccessRequestDeps) {
         throw new ConflictError(`This ask was already ${row.status}`, {
           status: row.status,
         });
-      await assertRequestAttemptOpenForSource(tx, companyId, { kind: "access_request", id });
+      await actionContext(tx, row, input.expectedAttemptId, by.kind === "user" ? by.id : undefined);
+      if (row.target && input.status === "connected") throw new ConflictError("The requesting agent must verify the target");
       const connection =
         input.status === "connected" && input.connectionId
           ? await requireConnection(tx, companyId, input.connectionId)
@@ -689,10 +925,17 @@ export function createAccessRequestService(deps: AccessRequestDeps) {
       agentId,
       taskId: taskContext,
       reason: "question_answered",
-      detail: `access-request:${row.id}`,
+      detail: `access-request:${row.id}${row.handoff?.ready ? `:${row.handoff.id}` : ""}`,
       requestedBy: by,
       payload: {
         accessRequestId: row.id,
+        ...(row.target && row.handoff?.ready ? { accessVerifications: [{
+          requestId: row.id,
+          threadId: requestThread?.threadId,
+          handoffId: row.handoff.id, target: row.target, connectionId: row.handoff.connectionId,
+          ...(row.handoff.identityId ? { identityId: row.handoff.identityId } : {}),
+          ...(row.handoff.connector ? { connector: row.handoff.connector } : {}),
+        }] } : {}),
         ...(requestThread ? { requestThread } : {}),
       },
     });

@@ -41,6 +41,13 @@
     "couldnTSaveTheDecisionTryAgain": "Couldn’t save the decision. Try again.",
     "resumeBrowser": "Resume browser",
     "openBuiltInBrowser": "Open built-in browser",
+    "openBrowserAt": "Open built-in browser at {site}",
+    "connectWithProvider": "Connect with {provider, select, composio {Composio} arcade {Arcade} other {the provider}}",
+    "connectToolWithProvider": "Connect {tool} with {provider, select, composio {Composio} arcade {Arcade} other {the provider}}",
+    "useSavedAccessLogin": "Use {name}",
+    "verifyingAccess": "The team is checking access to the requested account.",
+    "openConnectionSignIn": "Open sign-in",
+    "waitingForConnection": "Finish signing in with the provider. You can try again if you closed the sign-in window.",
     "theBoss": "The boss",
     "publish": "Publish",
     "keepHidden": "Keep hidden"

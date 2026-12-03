@@ -106,7 +106,7 @@ export function createWaitingService(deps: WaitingServiceDeps) {
    */
   async function signIns(companyId: string, functions: Array<{ id: string; teamId: string | null }>): Promise<Map<string | null, WaitingSignIn[]>> {
     const byFunction = new Map<string | null, WaitingSignIn[]>();
-    const asks = await listPendingAccessRequests(db, companyId);
+    const asks = (await listPendingAccessRequests(db, companyId)).filter((row) => !row.handoff?.ready);
     if (asks.length === 0) return byFunction;
     const pending = await listPendingInteractions(db, companyId);
     // A question that does not stop its task does not hold it, so it hides no sign-in.
