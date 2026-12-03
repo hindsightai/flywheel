@@ -218,7 +218,12 @@ function sourceIsActive(actor: RequestThreadActor) {
         and coalesce(${taskInteractions.payload}->>'blocksTask', 'true') = 'true'))
       and (case when position(':' in ${id}) > 0 then
         (${tasks.assigneeKind} = 'user' and ${tasks.assigneeId} = ${userId} and split_part(${id}, ':', 2) = ${userId}::text
-          and ${tasks.status} <> 'in_review' and coalesce(${tasks.blockedReasonCode}, '') not in (${sql.join(NEEDS_YOU_CODES.map((code) => sql`${code}`), sql`, `)}))
+          and ${tasks.status} <> 'in_review' and coalesce(${tasks.blockedReasonCode}, '') not in (${sql.join(NEEDS_YOU_CODES.map((code) => sql`${code}`), sql`, `)})
+          and exists (select 1 from ${requestThreadSources}
+            where ${requestThreadSources.threadId} = ${requestThreads.id} and ${requestThreadSources.sourceKind} = 'assignment_episode'
+              and ${requestThreadSources.sourceId} = (${id} || ':' || coalesce((select ${taskActivity.id}::text from ${taskActivity}
+                where ${taskActivity.companyId} = ${companyId} and ${taskActivity.taskId} = ${tasks.id} and ${taskActivity.kind} = 'assigned'
+                order by ${taskActivity.createdAt} desc, ${taskActivity.id} desc limit 1), 'initial'))))
         else ((${tasks.status} = 'in_review' and ${tasks.conversationAgentId} is null and not exists (
           select 1 from ${agents} where ${agents.companyId} = ${companyId} and ${tasks.assigneeKind} = 'agent'
           and ${agents.id} = ${tasks.assigneeId} and ${agents.reportsToAgentId} is not null))
@@ -409,6 +414,23 @@ export async function closeRequestAttemptForSource(
   await tx.update(requestThreadAttempts).set({ status, outcome, closedAt: new Date() })
     .where(and(eq(requestThreadAttempts.status, "open"), inArray(requestThreadAttempts.threadId, ids),
       eq(requestThreadAttempts.sourceKind, source.kind), eq(requestThreadAttempts.sourceId, source.id)));
+}
+
+/** Persist the successful sign-in with the conversation's source transition. */
+export async function recordBrowserSignIn(
+  tx: Tx, companyId: string, identityId: string,
+  changes: Pick<typeof browserIdentities.$inferInsert, "statusDetail" | "lastCheckedAt" | "lastSavedAt" | "updatedAt">,
+) {
+  const [updated] = await tx.update(browserIdentities).set({ ...changes, status: "signed_in" })
+    .where(and(eq(browserIdentities.companyId, companyId), eq(browserIdentities.id, identityId))).returning();
+  if (!updated) throw new NotFoundError("Saved login not found");
+  const source = { kind: "login", id: identityId };
+  const thread = await findRequestThreadBySource(tx, companyId, source);
+  if (thread) {
+    await tx.insert(requestThreadSources).values({ companyId, threadId: thread.id, sourceKind: "login_resolved", sourceId: identityId }).onConflictDoNothing();
+    await closeRequestAttemptForSource(tx, companyId, source, "accepted", "connected");
+  }
+  return updated;
 }
 
 export async function getOpenRequestAttempt(tx: Executor, threadId: string) {

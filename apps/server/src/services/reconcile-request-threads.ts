@@ -1,9 +1,9 @@
 import {
   accessRequests, agentWakeupRequests, browserIdentities, budgetIncidents, companySecretProposals, documents, rules,
-  taskComments, taskInteractions, tasks, requestThreads, requestThreadSources, newId, type Database, type Tx,
+  taskActivity, taskComments, taskInteractions, tasks, requestThreads, requestThreadSources, newId, type Database, type Executor, type Tx,
 } from "@hindsight-os/db";
 import { can, type ApprovePayload, type InboxDecision, type MailboxRow } from "@hindsight-os/shared";
-import { and, eq, inArray, ne, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, ne, sql } from "drizzle-orm";
 import { retryOnLockConflict } from "../db/errors";
 import { ConflictError, NotFoundError, ValidationError } from "../errors";
 import type { Logger } from "../log";
@@ -20,7 +20,7 @@ import { findTask, toTask, toTaskSummary } from "../repos/tasks";
 import { inboxReason } from "./inbox";
 import type { InteractionService } from "./interactions";
 import type { createMailboxService } from "./mailbox";
-import { publishSystemRequest, requestNotice } from "./request-thread-notices";
+import { publishSystemRequest, republishSystemNotice, requestNotice } from "./request-thread-notices";
 import { resolveRequestOwner } from "./request-thread-authorship";
 import { isRuleNoticeLive } from "./rule-holds";
 import type { WakeService } from "./wakes";
@@ -71,6 +71,18 @@ async function liveSystemSource(tx: Tx, actor: RequestThreadActor, row: MailboxR
     }
     case "question": return false;
   }
+}
+
+async function assignments(db: Executor, companyId: string, taskIds: string[]) {
+  if (!taskIds.length) return new Map<string, string>();
+  const recent = await db.selectDistinctOn([taskActivity.taskId], { taskId: taskActivity.taskId, eventId: taskActivity.id })
+    .from(taskActivity).where(and(eq(taskActivity.companyId, companyId), eq(taskActivity.kind, "assigned"), inArray(taskActivity.taskId, taskIds)))
+    .orderBy(taskActivity.taskId, desc(taskActivity.createdAt), desc(taskActivity.id));
+  return new Map(recent.map(({ taskId, eventId }) => [taskId, eventId]));
+}
+
+function assignedTask(row: MailboxRow) {
+  return row.source.kind === "task" && row.source.item.reason === "assigned_to_you" ? row.source.item.task.id : null;
 }
 
 export function createRequestThreadReconciler(deps: {
@@ -167,6 +179,7 @@ export function createRequestThreadReconciler(deps: {
   async function reconcile(actor: RequestThreadActor, limit = 40) {
     const { companyId, userId, role } = actor;
     const [{ rows }, optional] = await Promise.all([deps.mailbox(companyId, userId, role), optionalRows(actor)]);
+    const assigned = await assignments(db, companyId, rows.flatMap((row) => assignedTask(row) ?? []));
     const keys = [...rows, ...optional].map((legacy) => {
       const row = accessRow(legacy);
       const alias = row !== legacy ? legacy.key : null;
@@ -175,18 +188,22 @@ export function createRequestThreadReconciler(deps: {
         : decision?.kind === "access_request" && decision.request.requestedBy?.kind === "agent";
       const source = requestNotice(row).source;
       const authoringKey = authoring ? `${source.kind}:${source.id}` : null;
-      return { row, source, alias, authoringKey };
+      const taskId = assignedTask(row);
+      const episode = taskId ? `${source.id}:${assigned.get(taskId) ?? "initial"}` : null;
+      return { row, source, alias, authoringKey, episode };
     });
     if (!keys.length) return rows;
     const norm = ({ kind, id }: { kind: string; id: string }) => `${kind === "question" ? "interaction" : kind}:${id}`;
     const prior = await db.select({ kind: requestThreadSources.sourceKind, id: requestThreadSources.sourceId })
       .from(requestThreadSources)
-      .where(and(eq(requestThreadSources.companyId, companyId), inArray(requestThreadSources.sourceId, keys.flatMap(({ source, alias, authoringKey }) => [source.id, ...(alias ? [alias] : []), ...(authoringKey ? [authoringKey] : [])]))));
+      .where(and(eq(requestThreadSources.companyId, companyId), inArray(requestThreadSources.sourceId, keys.flatMap(({ source, alias, authoringKey, episode }) => [source.id, ...(alias ? [alias] : []), ...(authoringKey ? [authoringKey] : []), ...(episode ? [episode] : [])]))));
     const mapped = new Set(prior.map(norm));
     const queued = new Set(keys.some(({ authoringKey }) => authoringKey)
       ? (await queuedAuthoring(db, companyId)).map(({ sourceKey }) => sourceKey) : []);
-    const pending = keys.filter(({ source, alias, authoringKey }) =>
+    const pending = keys.filter(({ source, alias, authoringKey, episode }) =>
       !mapped.has(norm(source)) || (alias && !mapped.has(`legacy_alias:${alias}`)) ||
+      (source.kind === "login" && mapped.has(`login_resolved:${source.id}`)) ||
+      (episode && !mapped.has(`assignment_episode:${episode}`)) ||
       (authoringKey && mapped.has(`legacy_authoring:${authoringKey}`) && !queued.has(authoringKey)))
       .sort((a, b) => a.row.key.localeCompare(b.row.key));
     const cursor = cursors.get(companyId);
@@ -212,6 +229,23 @@ export function createRequestThreadReconciler(deps: {
               if (sourceTaskId && (await findTask(tx, companyId, sourceTaskId))?.status === "cancelled") return;
               thread = await publishSystemRequest(tx, companyId, row, deliveryKey, sourceTaskId);
             }
+          }
+          if (thread && source.kind === "login" && alreadyMapped && await liveSystemSource(tx, actor, row)) {
+            const [resolved] = await tx.delete(requestThreadSources).where(and(
+              eq(requestThreadSources.companyId, companyId), eq(requestThreadSources.sourceKind, "login_resolved"), eq(requestThreadSources.sourceId, source.id),
+            )).returning();
+            if (resolved) await republishSystemNotice(tx, thread, row);
+          }
+          const assignedId = assignedTask(row);
+          if (thread && assignedId && await liveSystemSource(tx, actor, row)) {
+            const latest = (await assignments(tx, companyId, [assignedId])).get(assignedId) ?? "initial";
+            const episodeId = `${source.id}:${latest}`;
+            const [earlier] = await tx.select({ id: requestThreadSources.sourceId }).from(requestThreadSources).where(and(
+              eq(requestThreadSources.companyId, companyId), eq(requestThreadSources.threadId, thread.id), eq(requestThreadSources.sourceKind, "assignment_episode"),
+            )).limit(1);
+            const [episode] = await tx.insert(requestThreadSources)
+              .values({ companyId, threadId: thread.id, sourceKind: "assignment_episode", sourceId: episodeId }).onConflictDoNothing().returning();
+            if (earlier && episode) await republishSystemNotice(tx, thread, row);
           }
           if (thread && authoringKey) {
             const marker = { kind: "legacy_authoring", id: authoringKey };

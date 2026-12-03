@@ -1,7 +1,8 @@
 import { vi } from "vitest";
 import { eq } from "drizzle-orm";
-import { accessRequests, agentWakeupRequests, browserIdentities, browserSettings, newId, taskInteractions, toolApplications, toolConnections } from "@hindsight-os/db";
+import { accessRequests, agentWakeupRequests, browserIdentities, browserSettings, newId, taskInteractions, toolApplications, toolConnections, users } from "@hindsight-os/db";
 import type { AccessRequest, AccessRequestView, BrowserIdentity, ConnectorConnectResult } from "@hindsight-os/shared";
+import { recordBrowserSignIn } from "../../src/repos/request-threads";
 import { sectionNamed } from "../runtime/prompt/base";
 import { asAgent, boundAgent, createCompany, createTask, finishRun, hireAgent, startRun } from "../support/fixtures";
 import { createTestContext, type TestContext } from "../support/harness";
@@ -881,4 +882,72 @@ it.each(["regular connector", "pending setup"])("accepts only the Composio accou
     connect.mockRestore();
     status.mockRestore();
   }
+});
+
+it("keeps a shared saved-login notice visible to a reader outside a private handoff", async () => {
+  const { company, agent } = await anAgentWhoMayAsk();
+  const connectionId = await aConnectionNamed(company.id, "Shared Browser", "hindsight://browser");
+  const identityId = newId();
+  await ctx.db.insert(browserIdentities).values({
+    id: identityId, companyId: company.id, connectionId, name: "Shared Studio Login", origins: STUDIO.origins,
+    checkUrl: STUDIO.origins[0]!, status: "needs_sign_in",
+    device: { userAgent: "test", width: 1280, height: 800, timezone: "UTC", locale: "en-US" },
+  });
+  const recipient = ctx.operator.id;
+  const guest = newId();
+  await ctx.db.insert(users).values({ id: guest, slug: "separate-login-reader", displayName: "Separate reader", avatarSeed: "other" });
+  const { id: taskId } = await ctx.services.mail.compose(company.id, recipient, {
+    agentId: agent.id, subject: "Private channel", body: "Check my own channel", deliveryKey: newId(),
+  });
+  const access = await ctx.services.accessRequests.raiseWithin(ctx.db, company.id, { ...STUDIO, account: "Private Studio Channel" },
+    { kind: "agent", id: agent.id }, { taskId });
+  await ctx.db.update(accessRequests).set({
+    handoff: { id: newId(), attemptId: newId(), userId: recipient, connectionId, identityId, ready: true },
+  }).where(eq(accessRequests.id, access!.id));
+
+  const separate = { companyId: company.id, userId: guest, role: "owner" as const };
+  const view = await ctx.services.mailboxConversations.list(separate);
+  const threadId = view.aliases?.[`login:${identityId}`];
+  expect(threadId).toEqual(expect.any(String));
+  expect(view.items.find(({ id }) => id === threadId)).toMatchObject({ needsAction: true });
+  expect(view.aliases?.[`access_request:${access!.id}`]).toBeUndefined();
+  expect((await ctx.services.mailbox(company.id, guest, "owner")).needsActionCount).toBe(1);
+  expect((await ctx.services.mailbox(company.id, recipient, "owner")).needsActionCount).toBe(0);
+});
+
+it("marks a renewed login lapse unread with one fresh action in the original conversation", async () => {
+  const company = await createCompany(ctx);
+  await hireAgent(ctx, company.id, { role: "ceo", name: "Chief" });
+  const connectionId = await aConnectionNamed(company.id, "Browser", "hindsight://browser");
+  const identityId = newId();
+  await ctx.db.insert(browserIdentities).values({
+    id: identityId, companyId: company.id, connectionId, name: "Studio Login", origins: STUDIO.origins,
+    checkUrl: STUDIO.origins[0]!, status: "needs_sign_in",
+    device: { userAgent: "test", width: 1280, height: 800, timezone: "UTC", locale: "en-US" },
+  });
+  const base = `/api/v1/companies/${company.id}/mailbox/conversations`;
+  const list = async () => (await ctx.request("GET", base)).json();
+  const initial = await list();
+  const threadId = initial.aliases[`login:${identityId}`];
+  const path = `${base}/${threadId}`;
+  const detail = async () => (await ctx.request("GET", path)).json();
+  const first = await detail();
+  expect(first).toMatchObject({ currentAttemptId: expect.any(String), unread: true });
+  expect((await ctx.request("PUT", path + "/read", { messageId: first.messages[0].id })).status).toBe(204);
+  expect((await ctx.request("POST", path + "/reply", {
+    deliveryKey: newId(), expectedAttemptId: first.currentAttemptId, body: "Which account do you need?",
+  })).status).toBe(200);
+  await list();
+  expect(await detail()).toMatchObject({ currentAttemptId: null, unread: false });
+
+  await ctx.db.transaction((tx) => recordBrowserSignIn(tx, company.id, identityId, { lastCheckedAt: new Date() }));
+  await list();
+  await ctx.db.update(browserIdentities).set({ status: "needs_sign_in", lastCheckedAt: new Date() }).where(eq(browserIdentities.id, identityId));
+  await Promise.all([list(), list()]);
+  const renewed = await detail();
+  expect(renewed).toMatchObject({ currentAttemptId: expect.any(String), unread: true });
+  expect(renewed.currentAttemptId).not.toBe(first.currentAttemptId);
+  expect(renewed.messages).toHaveLength(3);
+  expect((await list()).aliases[`login:${identityId}`]).toEqual(threadId);
+  expect((await detail()).messages).toHaveLength(3);
 });

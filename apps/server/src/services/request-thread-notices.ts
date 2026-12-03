@@ -1,9 +1,9 @@
-import { agents, artifacts, businessFunctions, rules, tasks, teams, type Tx } from "@hindsight-os/db";
+import { agents, artifacts, businessFunctions, newId, requestThreads, rules, tasks, teams, type Tx } from "@hindsight-os/db";
 import { FeedbackContext, type Capability, type MailboxRow, type RequestThreadAction } from "@hindsight-os/shared";
 import { and, eq, inArray, sql } from "drizzle-orm";
 import { ConflictError } from "../errors";
 import { mailRecipient } from "../repos/mail-recipient";
-import { createRequestThreadWithin, type NewRequestThread } from "../repos/request-threads";
+import { appendRequestAttempt, appendRequestMessage, closeRequestAttemptForSource, createRequestThreadWithin, type NewRequestThread } from "../repos/request-threads";
 import { assertRequestFilesWithin, fileIdsOfRequest } from "./request-files";
 import { activeRequestOwner, accessRequestActions, interactionRequestActions, resolveRequestOwner } from "./request-thread-authorship";
 
@@ -87,6 +87,21 @@ export function requestNotice(row: MailboxRow): Notice {
         actions: [native("provide_secret", "Provide credential", "secrets:write"), native("decline", "Decline", "secrets:write")],
       };
   }
+}
+
+/** An authoritative new episode can reuse the thread without reviving its previous attempt. */
+export async function republishSystemNotice(tx: Tx, thread: typeof requestThreads.$inferSelect, row: MailboxRow) {
+  const { id: threadId, companyId, teamId } = thread;
+  const { source, subject, body, actions } = requestNotice(row);
+  const [team] = teamId ? await tx.select({ name: teams.name }).from(teams)
+    .where(and(eq(teams.companyId, companyId), eq(teams.id, teamId))) : [];
+  await closeRequestAttemptForSource(tx, companyId, source, "superseded", "replaced");
+  const message = await appendRequestMessage(tx, companyId, threadId, {
+    deliveryKey: newId(), sender: { kind: "system", id: null, role: "System", team: team?.name ?? null }, body,
+  });
+  const title = subject.slice(0, 200);
+  if (thread.subject !== title) await tx.update(requestThreads).set({ subject: title }).where(eq(requestThreads.id, threadId));
+  await appendRequestAttempt(tx, { threadId, messageId: message.id, source, actions });
 }
 
 /** Call on the source transaction after checking its live state. Keep any legacy entry until this commits. */

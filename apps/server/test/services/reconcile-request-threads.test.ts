@@ -150,3 +150,34 @@ it.each([false, true])("reconciles a setup pair with prior question conversion=%
   expect(visible.items.map((item) => item.id)).not.toContain(privateMail.id);
   expect(await conversations.detail({ companyId: company.id, userId: guest, role: "owner" }, privateId!)).toBeNull();
 });
+
+it("opens one new turn if a task is assigned back to its previous recipient", async () => {
+  const company = await createCompany(ctx);
+  const firstUser = ctx.operator.id;
+  const otherUser = newId();
+  await ctx.db.insert(users).values({ id: otherUser, slug: "second-assignee", displayName: "Second assignee", avatarSeed: "second" });
+  const task = await createTask(ctx, company.id, { title: "Check the address", assignee: { kind: "user", id: firstUser } });
+  const actor = { companyId: company.id, userId: firstUser, role: "owner" as const };
+  const list = () => ctx.services.mailboxConversations.list(actor);
+  const original = await list();
+  const threadId = original.aliases?.[`task:${task.id}`];
+  expect(threadId).toEqual(expect.any(String));
+  const detail = () => ctx.services.mailboxConversations.detail(actor, threadId!);
+  const first = await detail();
+  expect(first).toMatchObject({ currentAttemptId: expect.any(String), unread: true });
+  const path = `/api/v1/companies/${company.id}/mailbox/conversations/${threadId}`;
+  const messageId = first && first.kind === "request" && first.messages[0]?.id;
+  expect((await ctx.request("PUT", path + "/read", { messageId })).status).toBe(204);
+  const assign = (id: string) => ctx.request("PATCH", `/api/v1/companies/${company.id}/tasks/${task.id}`, { assignee: { kind: "user", id } });
+  expect((await assign(otherUser)).status).toBe(200);
+  expect(await detail()).toMatchObject({ currentAttemptId: null, unread: false });
+  const other = await ctx.services.mailboxConversations.list({ ...actor, userId: otherUser });
+  expect(other.aliases?.[`task:${task.id}`]).toEqual(expect.any(String));
+  expect(other.aliases?.[`task:${task.id}`]).not.toBe(threadId);
+  expect((await assign(firstUser)).status).toBe(200);
+  await Promise.all([list(), list()]);
+  const again = await detail();
+  expect(again).toMatchObject({ currentAttemptId: expect.any(String), unread: true, needsAction: true });
+  expect(again && again.kind === "request" && again.currentAttemptId).not.toBe(first && first.kind === "request" && first.currentAttemptId);
+  expect(again?.messages).toHaveLength(2);
+});

@@ -198,7 +198,7 @@ function sourceAliases(
       const key = `task:${sourceId.split(":")[0]}`;
       if (sourceId.includes(":")) preferredAliases[key] ??= threadId;
       else aliases[key] = threadId;
-    } else if (!["agent_message", "legacy_authoring"].includes(sourceKind)) {
+    } else if (!["agent_message", "legacy_authoring", "login_resolved", "assignment_episode"].includes(sourceKind)) {
       aliases[`${sourceKind}:${sourceId}`] = threadId;
       aliases[sourceId.split(":").at(-1)!] = threadId;
     }

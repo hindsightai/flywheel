@@ -9,6 +9,7 @@ import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from ".
 import type { Logger } from "../log";
 import type { McpSession, McpToolDescriptor } from "../mcp/client";
 import { findCompanyById, lockCompany, settingsOf, updateCompany } from "../repos/companies";
+import { recordBrowserSignIn } from "../repos/request-threads";
 import { insertActivity } from "../repos/task-activity";
 import type { ToolConnectionRow } from "../repos/tool-connections";
 import { BrowserUseError, cdpUrlOf, costCap, createBrowserUseClient, sanitizeProviderText, viewerUrlOf, type BrowserUseClient, type BrowserUseRequest } from "./browser-use-cloud";
@@ -785,7 +786,7 @@ export function createBrowserService(deps: BrowserServiceDeps) {
     // Only the logins of the browser's own scope: a browser of one function never signs another function's login in.
     for (const row of rows.filter((r) => loginInScope(r, s.businessFunctionId) && r.origins.some((o) => originOrNull(o) === origin))) {
       await writeBack(s, handle, row);
-      await db.update(browserIdentities).set({ status: "signed_in", statusDetail: "A browser of this connection showed the site signed in", lastCheckedAt: now, updatedAt: now }).where(eq(browserIdentities.id, row.id));
+      await db.transaction((tx) => recordBrowserSignIn(tx, s.companyId, row.id, { statusDetail: "A browser of this connection showed the site signed in", lastCheckedAt: now, updatedAt: now }));
       log.info("a saved login holds again: a browser showed its site signed in", { companyId: s.companyId, identityId: row.id, origin });
     }
   }
@@ -1965,7 +1966,12 @@ export function createBrowserService(deps: BrowserServiceDeps) {
         return judged;
       });
       const now = new Date();
-      const [updated] = await db.update(browserIdentities).set({ status: verdict.status, statusDetail: verdict.detail, lastCheckedAt: now, ...(verdict.status === "signed_in" ? { lastSavedAt: now } : {}), updatedAt: now }).where(eq(browserIdentities.id, id)).returning();
+      const checked = { statusDetail: verdict.detail, lastCheckedAt: now, updatedAt: now };
+      if (verdict.status === "signed_in") {
+        const updated = await db.transaction((tx) => recordBrowserSignIn(tx, companyId, id, { ...checked, lastSavedAt: now }));
+        return identityView(updated);
+      }
+      const [updated] = await db.update(browserIdentities).set({ ...checked, status: verdict.status }).where(eq(browserIdentities.id, id)).returning();
       return identityView(updated!);
     },
     /** A browser for a person to sign in with, on the company's sign-in task, already at the site. */
@@ -2015,7 +2021,7 @@ export function createBrowserService(deps: BrowserServiceDeps) {
       await writeBack(s, handle, identity);
       const now = new Date();
       await db.update(browserSessions).set({ identityId: identity.id, updatedAt: now }).where(eq(browserSessions.id, s.id));
-      const [updated] = await db.update(browserIdentities).set({ status: "signed_in", statusDetail: "Saved from the live view", lastCheckedAt: now, updatedAt: now }).where(eq(browserIdentities.id, identity.id)).returning();
+      const updated = await db.transaction((tx) => recordBrowserSignIn(tx, companyId, identity.id, { statusDetail: "Saved from the live view", lastCheckedAt: now, updatedAt: now }));
       // Allowed by default once a person has gone to the trouble of signing it in; the settings page can take it off.
       const [settings] = await db.select().from(browserSettings).where(eq(browserSettings.connectionId, s.connectionId)).limit(1);
       if (!settings) await db.insert(browserSettings).values({ connectionId: s.connectionId, companyId, allowedProfileIds: [identity.id], maxCostUsd: null });
@@ -2037,7 +2043,7 @@ export function createBrowserService(deps: BrowserServiceDeps) {
       const identity = await requireIdentity(companyId, s.connectionId, s.identityId);
       await writeBack(s, handle, identity);
       const now = new Date();
-      const [updated] = await db.update(browserIdentities).set({ status: "signed_in", statusDetail: "The boss said that they signed in", lastCheckedAt: now, lastSavedAt: now, updatedAt: now }).where(eq(browserIdentities.id, identity.id)).returning();
+      const updated = await db.transaction((tx) => recordBrowserSignIn(tx, companyId, identity.id, { statusDetail: "The boss said that they signed in", lastCheckedAt: now, lastSavedAt: now, updatedAt: now }));
       // Allowed to agents, as a saved login always was once a person signed it in.
       const [settings] = await db.select().from(browserSettings).where(eq(browserSettings.connectionId, s.connectionId)).limit(1);
       if (!settings) await db.insert(browserSettings).values({ connectionId: s.connectionId, companyId, allowedProfileIds: [identity.id], maxCostUsd: null });
