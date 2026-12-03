@@ -17,6 +17,7 @@ export const conversationPath = (companyId: string, id?: string) =>
 export function useConversations(companyId: string) {
   return useQuery({
     queryKey: ["company", companyId, "mail-conversations"],
+    enabled: !!companyId,
     refetchInterval: 5000,
     queryFn: ({ signal }) => apiFetch(conversationPath(companyId), { schema: ConversationList, signal }),
   });

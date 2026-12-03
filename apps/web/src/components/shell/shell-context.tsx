@@ -5,6 +5,9 @@ import { createContext, useContext, useEffect, useState } from "react";
 const STORAGE_KEY = "hos-sidebar";
 
 interface ShellState {
+  /** The open inbox filter. Empty means all teams, null means the inbox is closed. */
+  inboxTeam: string | null;
+  setInboxTeam: (team: string | null) => void;
   collapsed: boolean;
   toggle: () => void;
   /** True while the phone drawer shows the full rail. */
@@ -12,7 +15,7 @@ interface ShellState {
   setDrawerOpen: (open: boolean) => void;
 }
 
-const ShellContext = createContext<ShellState>({ collapsed: false, toggle: () => {}, drawerOpen: false, setDrawerOpen: () => {} });
+const ShellContext = createContext<ShellState>({ inboxTeam: null, setInboxTeam: () => {}, collapsed: false, toggle: () => {}, drawerOpen: false, setDrawerOpen: () => {} });
 
 /**
  * Whether the sidebar is the icon rail, and whether the phone drawer is open. Shared through context because the control that flips it lives in the page
@@ -20,6 +23,7 @@ const ShellContext = createContext<ShellState>({ collapsed: false, toggle: () =>
  * the eye already is.
  */
 export function ShellProvider({ children }: { children: React.ReactNode }) {
+  const [inboxTeam, setInboxTeam] = useState<string | null>(null);
   const [collapsed, setCollapsed] = useState(false);
   const [drawerOpen, setDrawerOpen] = useState(false);
 
@@ -40,7 +44,7 @@ export function ShellProvider({ children }: { children: React.ReactNode }) {
     });
   };
 
-  return <ShellContext.Provider value={{ collapsed, toggle, drawerOpen, setDrawerOpen }}>{children}</ShellContext.Provider>;
+  return <ShellContext.Provider value={{ inboxTeam, setInboxTeam, collapsed, toggle, drawerOpen, setDrawerOpen }}>{children}</ShellContext.Provider>;
 }
 
 export function useShell(): ShellState {

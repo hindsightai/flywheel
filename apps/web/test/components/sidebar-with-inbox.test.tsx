@@ -17,14 +17,10 @@ const routes = () => [
 ];
 
 describe("SidebarWithInbox", () => {
-  /**
-   * P2.6 took the Inbox row out of the rail, so the rail no longer asks for the badge counts. The one number
-   * it carries is what the person owes, and it reads that from the list the Inbox row opens.
-   */
-  it("reads the queue rather than the badge counts", async () => {
+  it("reads the same conversations as the inbox", async () => {
     mockFetch(routes());
     renderWithProviders(<SidebarWithInbox slug="acme" />, { company: company() });
-    await waitFor(() => expect(global.fetch).toHaveBeenCalledWith(expect.stringContaining("/mailbox"), expect.anything()));
+    await waitFor(() => expect(global.fetch).toHaveBeenCalledWith(expect.stringContaining("/mailbox/conversations"), expect.anything()));
     expect(global.fetch).not.toHaveBeenCalledWith(expect.stringContaining("/sidebar-badges"), expect.anything());
   });
 
@@ -45,15 +41,15 @@ describe("SidebarWithInbox", () => {
     mockFetch(routes());
     renderWithProviders(<SidebarWithInbox slug="acme" />, { company: company() });
     const [link] = await screen.findAllByRole("link", { name: /Inbox/ });
-    await waitFor(() => expect(link).toHaveAccessibleName("Inbox, 1 item"));
+    await waitFor(() => expect(link).toHaveAccessibleName("Inbox, 1 unread conversation"));
   });
 
-  it("shows no count when nothing waits, rather than a zero", async () => {
+  it("hides the badge when there are no unread conversations", async () => {
     // First match wins in the mock, so the empty queue goes before the table it replaces a row of.
-    mockFetch([{ path: api(`/companies/${ids.company}/mailbox`), body: { rows: [], needsActionCount:0 } }, ...routes()]);
+    mockFetch([{ path: api(`/companies/${ids.company}/mailbox/conversations`), body: { items: [] } }, ...routes()]);
     renderWithProviders(<SidebarWithInbox slug="acme" />, { company: company() });
     const [link] = await screen.findAllByRole("link", { name: /Inbox/ });
-    await waitFor(() => expect(global.fetch).toHaveBeenCalledWith(expect.stringContaining("/mailbox"), expect.anything()));
+    await waitFor(() => expect(global.fetch).toHaveBeenCalledWith(expect.stringContaining("/mailbox/conversations"), expect.anything()));
     expect(within(link!).queryByText("0")).toBeNull();
     expect(link).toHaveTextContent(/^Inbox$/);
   });
@@ -77,7 +73,7 @@ describe("SidebarWithInbox", () => {
     expect(await within(drawer).findByRole("button", { name: /^Change team\. Now showing Video Production in Acme Video/ })).toBeInTheDocument();
     expect(within(drawer).getByText("Video Production")).toBeInTheDocument();
     expect(await within(drawer).findByRole("link", { name: /^Casey Morgan,/ })).toBeInTheDocument();
-    expect(within(drawer).getByRole("link", { name: "Inbox, 1 item" })).toBeInTheDocument();
+    expect(within(drawer).getByRole("link", { name: "Inbox, 1 unread conversation" })).toBeInTheDocument();
     // The drawer draws the full rail at every width: its labels carry no breakpoint.
     expect(within(drawer).getByText("Tasks")).not.toHaveClass("hidden");
   });

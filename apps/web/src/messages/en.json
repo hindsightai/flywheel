@@ -147,6 +147,7 @@
     "settings": "Settings"
   },
   "nav": {
+    "inboxUnread": "Inbox, {count, plural, one {# unread conversation} other {# unread conversations}}",
     "sidebar": "Navigation",
     "overview": "Organization overview",
     "agents": "Agents",

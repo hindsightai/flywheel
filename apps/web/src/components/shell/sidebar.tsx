@@ -6,7 +6,7 @@ import { useTranslations } from "next-intl";
 import { cn } from "@hindsight-os/ui";
 import { Link, usePathname } from "@/i18n/navigation";
 import { setPaletteOpen } from "@/lib/palette-store";
-import { useMailbox } from "@/lib/api/mailbox";
+import { useConversations } from "@/lib/api/mailbox";
 import { useWorkingAgents } from "@/lib/api/runs";
 import { readLastTeam } from "@/lib/last-team";
 import { readRailOrigin, rememberRailOrigin } from "@/lib/rail-origin";
@@ -38,16 +38,14 @@ import { useShell } from "@/components/shell/shell-context";
 export function Sidebar({ slug, runningCount = 0, drawer = false }: { slug: string; runningCount?: number | undefined; drawer?: boolean }) {
   const t = useTranslations("nav");
   const pathname = usePathname();
-  const { collapsed } = useShell();
+  const { collapsed, inboxTeam } = useShell();
   const layout: RailLayout = drawer ? "full" : collapsed ? "icon" : "responsive";
   const icon = layout === "icon";
   const company = useCompanyMaybe();
   const { work, tasks, isPending: teamsLoading } = useTeamWork(company?.id ?? "");
   // The agents that work now. The team dot and the agent rows read the same set, so they agree.
   const working = useWorkingAgents(company?.id ?? "", { enabled: company !== null });
-  // What the whole organization owes. The rail counts it only while the organization has no team.
-  const queue = useMailbox(company?.id ?? "");
-  const organizationWaiting = queue.data?.needsActionCount ?? 0;
+  const conversations = useConversations(company?.id ?? "");
   // The Work row of each team counts its open work products. One request for the organization, split by function.
   const openWork = useWorkProducts(company?.id ?? "", { open: true, limit: 500 }, company !== null);
   // The Published work row counts the work products of PRODUCES types that went out, split the same way.
@@ -83,8 +81,8 @@ export function Sidebar({ slug, runningCount = 0, drawer = false }: { slug: stri
   // team. With no team, they open the organization root and the organization's list.
   const homeHref = shown ? teamHref(slug, shown.team.slug) : companyHref(slug, "");
   const waitingHref = companyHref(slug, "inbox");
-  // The count is the team's, from the same groups as the list the row opens and the badge beside the team's name.
-  const needsYou = shown?.waitingCount ?? organizationWaiting;
+  const badgeTeam = inboxTeam ?? shown?.team.slug;
+  const unread = conversations.data?.items.filter((item) => item.unread && (!badgeTeam || item.teamSlug === badgeTeam)).length ?? 0;
   useEffect(() => {
     if (!detail) rememberRailOrigin(slug, pathname);
   }, [detail, slug, pathname]);
@@ -103,26 +101,25 @@ export function Sidebar({ slug, runningCount = 0, drawer = false }: { slug: stri
     const location = !page && href === locationHref;
     const Icon = item.icon;
     const label = t(item.id);
-    const waitingRow = item.id === "needsYou" && needsYou > 0;
+    const showUnread = item.id === "needsYou" && unread > 0;
     return (
       <li key={item.id}>
         <Link
           href={item.id === "needsYou" && shown ? `${href}?team=${encodeURIComponent(shown.team.slug)}` : href}
           aria-current={page ? "page" : location ? "location" : undefined}
-          // The count has its own words in the name, so the name never reads "Waiting on you3".
-          aria-label={waitingRow ? t("countRow", { label, count: needsYou }) : undefined}
+          aria-label={showUnread ? t("inboxUnread", { count: unread }) : undefined}
           title={label}
           className={navRowClass(page || location, layout)}
         >
           <Icon className="size-4 shrink-0" />
           {icon ? null : <span className={cn("min-w-0 flex-1 truncate", wideOnly(layout))}>{label}</span>}
-          {waitingRow && layout !== "full" ? (
+          {showUnread && layout !== "full" ? (
             // The icon rail keeps the number. It sits on the icon's corner.
             <span aria-hidden className={cn("absolute left-1/2 top-0.5 ml-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-card", layout === "responsive" && "md:hidden")}>
-              <span className="flex h-4 min-w-4 items-center justify-center rounded-full border border-warning/40 bg-warning/10 px-1 text-[10px] font-semibold tabular-nums text-warning-text">{needsYou > 99 ? "99+" : needsYou}</span>
+              <span className="flex h-4 min-w-4 items-center justify-center rounded-full border border-warning/40 bg-warning/10 px-1 text-[10px] font-semibold tabular-nums text-warning-text">{unread > 99 ? "99+" : unread}</span>
             </span>
           ) : null}
-          {waitingRow && !icon ? <RailCount count={needsYou} tone="waiting" className={wideOnly(layout)} /> : null}
+          {showUnread && !icon ? <RailCount count={unread} tone="waiting" className={wideOnly(layout)} /> : null}
         </Link>
       </li>
     );

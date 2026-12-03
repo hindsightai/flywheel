@@ -5,7 +5,7 @@ import { mockFetch, type MockRoute } from "@test/mock-fetch";
 import { renderWithProviders } from "@test/render";
 import { rememberRecentTask, resetRecentTasksCache } from "@/lib/recent-tasks";
 import { usePaletteOpen } from "@/lib/palette-store";
-import { businessFunction, deliverable, oneOfEach, sreFunction, team, teamRoutes, waitingGroup, waitingQuestion, withTrait } from "@/components/teams/test-fixtures";
+import { businessFunction, deliverable, sreFunction, team, teamRoutes, waitingGroup, waitingQuestion, withTrait } from "@/components/teams/test-fixtures";
 import { workProductDetail, workProductIds, workProductItem } from "@/components/work-products/test-fixtures";
 import { ShellProvider } from "../../../src/components/shell/shell-context";
 import { Sidebar } from "../../../src/components/shell/sidebar";
@@ -194,24 +194,18 @@ describe("Sidebar, the top-level menu", () => {
     expect(await screen.findByRole("menuitem", { name: "Organization settings" })).toHaveAttribute("href", "/c/acme/settings");
   });
 
-  it("counts what the person owes beside Inbox", async () => {
+  it("counts unread conversations beside Inbox", async () => {
     renderSidebar("/c/acme/overview");
     const row = within(nav()).getByRole("link", { name: /Inbox/ });
     await waitFor(() => expect(row).toHaveAttribute("href", "/c/acme/inbox?team=video-production"));
-    await waitFor(() => expect(row).toHaveAccessibleName("Inbox, 1 item"));
-  });
-
-  /** The rail, the team tile, the board chip and the overview all say 2 for this queue. */
-  it("counts a held deliverable and a question as 2, and leaves out the sent-back deliverable", async () => {
-    renderSidebar("/c/acme/overview", oneOfEach());
-    await waitFor(() => expect(within(nav()).getByRole("link", { name: /Inbox/ })).toHaveAccessibleName("Inbox, 2 items"));
+    await waitFor(() => expect(row).toHaveAccessibleName("Inbox, 1 unread conversation"));
   });
 
   it("keeps a number on Inbox and a status dot on the team in the icon rail", async () => {
     window.localStorage.setItem("hos-sidebar", "collapsed");
     renderSidebar("/c/acme/overview");
     const row = within(nav()).getByRole("link", { name: /Inbox/ });
-    await waitFor(() => expect(row).toHaveAccessibleName("Inbox, 1 item"));
+    await waitFor(() => expect(row).toHaveAccessibleName("Inbox, 1 unread conversation"));
     expect(within(row).getByText("1")).toHaveClass("text-warning-text");
     const trigger = await screen.findByRole("button", { name: changeTeam("Video Production") });
     expect(trigger.querySelector("[aria-hidden] > .rounded-full")).not.toBeNull();
@@ -279,10 +273,10 @@ describe("Sidebar, what needs the person", () => {
     expect(items[1]).not.toHaveTextContent(/\d/);
   });
 
-  it("counts the shown team in both the Inbox link and team switcher", async () => {
+  it("scopes unread conversations and pending requests to the shown team", async () => {
     renderSidebar("/c/acme/teams/video-production", { teams: [team(), otherTeam], groups: [waitingGroup(), supportGroup()] });
     const row = within(nav()).getByRole("link", { name: /Inbox/ });
-    await waitFor(() => expect(row).toHaveAccessibleName("Inbox, 1 item"));
+    await waitFor(() => expect(row).toHaveAccessibleName("Inbox, 1 unread conversation"));
     expect(row).toHaveAttribute("href", "/c/acme/inbox?team=video-production");
     expect(await screen.findByRole("button", { name: /Change team.*1 item waits on you/ })).toBeInTheDocument();
   });
@@ -302,10 +296,12 @@ describe("Sidebar, what needs the person", () => {
     expect(within(screen.getByRole("button", { name: /Change team/ })).getByText("1").parentElement).toHaveClass("bg-warning/10");
   });
 
-  it("shows a wait with no team and no function in the shown team's count", async () => {
+  it("leaves another team's unread message out of Inbox even with a pending request", async () => {
     const signIn = waitingGroup({ teamId: null, businessFunctionId: null, businessFunctionName: null, businessFunctionSlug: null, businessFunctionStatus: null, questions: [waitingQuestion({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e9b72" })] });
     renderSidebar("/c/acme/teams/support", { teams: [team(), otherTeam], groups: [signIn] });
-    await waitFor(() => expect(within(nav()).getByRole("link", { name: /Inbox/ })).toHaveAccessibleName("Inbox, 1 item"));
+    const row = within(nav()).getByRole("link", { name: /Inbox/ });
+    await waitFor(() => expect(row).toHaveAttribute("href", "/c/acme/inbox?team=support"));
+    expect(row).toHaveAccessibleName("Inbox");
   });
 
   it("marks a team working only while one of its agents has a running run", async () => {

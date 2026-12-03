@@ -7,6 +7,8 @@ import { renderWithProviders } from "@test/render";
 import { useRouter } from "@/i18n/navigation";
 import { rememberLastTeam } from "@/lib/last-team";
 import { team } from "@/components/teams/test-fixtures";
+import { Sidebar } from "@/components/shell/sidebar";
+import { ShellProvider } from "@/components/shell/shell-context";
 import { MailboxPage } from "@/components/inbox/mailbox-page";
 
 jest.mock("react-markdown", () => jest.requireActual("react-markdown/actual"));
@@ -64,6 +66,28 @@ beforeEach(() => {
   localStorage.clear();
 });
 afterEach(() => { globalThis.__hosTestSearch = ""; });
+
+it("updates the navigation badge and inbox together when a pending request is read", async () => {
+  let thread = review();
+  mockFetch(routes(() => thread, [
+    { path: root + "/conversations", body: () => ({ items: [thread, { ...settings, teamSlug: "support" }] }) },
+    { path: path(thread.id) + "/read", method: "PUT", status: 204, body: () => { thread = { ...thread, unread: false }; } },
+  ]));
+  globalThis.__hosTestPathname = "/c/acme/inbox";
+  globalThis.__hosTestSearch = "team=";
+  const inbox = () => <ShellProvider><Sidebar slug="acme" /><MailboxPage /></ShellProvider>;
+  const { rerender } = renderWithProviders(inbox(), { company: company() });
+  await screen.findByRole("link", { name: "Inbox, 2 unread conversations" });
+  globalThis.__hosTestSearch = `team=&item=${thread.id}`;
+  rerender(inbox());
+  await screen.findByRole("link", { name: "Inbox, 1 unread conversation" });
+  expect(screen.getByRole("button", { name: /All.*1 unread/ })).toBeVisible();
+  expect(screen.getByRole("button", { name: /Needs action.*2/ })).toBeVisible();
+  globalThis.__hosTestSearch = "team=video";
+  rerender(inbox());
+  await waitFor(() => expect(screen.getByRole("link", { name: "Inbox" })).toBeVisible());
+  expect(screen.getByRole("button", { name: "All" })).toBeVisible();
+});
 
 it("opens on the current team and lets the boss switch teams or see all teams in the same view", async () => {
   const support = { ...settings, teamSlug: "support", subject: "Choose a support policy" };

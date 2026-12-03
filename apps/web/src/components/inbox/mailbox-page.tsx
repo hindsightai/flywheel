@@ -10,6 +10,7 @@ import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { FeedbackList, MailReceipts, type FeedbackItem } from "@hindsight-os/shared";
 import { Button, Textarea, cn, RelativeTime } from "@hindsight-os/ui";
 import { useRouter } from "@/i18n/navigation";
+import { useShell } from "@/components/shell/shell-context";
 import { PageContainer, PageHeader } from "@/components/app-shell";
 import { useCompany } from "@/components/company-context";
 import { ErrorState } from "@/components/error-state";
@@ -136,6 +137,11 @@ export function MailboxPage() {
   const defaultTeam = rawItem && rawItem !== "compose" ? linkedItem?.teamSlug : currentTeam?.slug;
   const requestedTeam = params.get("team");
   const team = requestedTeam === "" ? "" : availableTeams.find((entry) => entry.slug === requestedTeam)?.slug ?? defaultTeam ?? "";
+  const { setInboxTeam } = useShell();
+  useEffect(() => {
+    setInboxTeam(team);
+    return () => setInboxTeam(null);
+  }, [setInboxTeam, team]);
   const hasAccessThreads = Object.keys(aliases).some((key) => key.startsWith("access_request:"));
   const showAccessState = (view === "resolved" && hasAccessThreads) || selectedThread?.kind === "request";
   const accesses = useAccessRequests(company.id, { enabled: showAccessState, poll: true });

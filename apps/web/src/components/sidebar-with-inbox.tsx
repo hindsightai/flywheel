@@ -13,9 +13,6 @@ import { OrganizationEvents } from "@/components/organization-events";
 
 /**
  * The rail, with the organization resolved and the live-run signal attached. Below 768px it also holds the drawer.
- *
- * P2.6 took the Inbox row out of the rail, so this no longer reads the badge counts. The one number the rail
- * carries is what the person owes, and the rail reads that from the queue the row opens.
  */
 export function SidebarWithInbox({ slug }: { slug: string }) {
   const company = useCompanyBySlug(slug);
