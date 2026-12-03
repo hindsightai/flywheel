@@ -125,7 +125,7 @@ export const BlockedReasonCode = z.enum(BLOCKED_REASON_CODES);
  * P3's four `supervisor_*` "did it" codes stay out: the system handled them, and nothing is asked of the operator.
  */
 export const NEEDS_YOU_CODES: readonly BlockedReasonCode[] = [
-  "agent_paused", "agent_error", "auth_required", "heartbeat_disabled", "retry_exhausted", "restart_stopped", "run_incomplete", "stranded", "agent_blocked", "no_harness", "setup_invalid", "setup_invalid_default", "awaiting_reply", "daily_run_cap", "daily_cost_cap", "task_locked", "admission_lock", "hire_pending_approval",
+  "agent_paused", "agent_error", "auth_required", "heartbeat_disabled", "retry_exhausted", "restart_stopped", "run_incomplete", "stranded", "agent_blocked", "no_harness", "setup_invalid", "setup_invalid_default", "daily_run_cap", "daily_cost_cap", "task_locked", "admission_lock", "hire_pending_approval",
   "approval_pending", "question_pending", "confirmation_pending", "budget_hard_stop", "budget_would_exceed", "budget_unpriced", "usage_refused", "supervisor_retried_failed",
   "tool_approval_pending", "secret_proposal_pending",
 ];

@@ -86,8 +86,8 @@ describe("result contract", () => {
     expect(runs.items.map((r: { invocationSource: string }) => r.invocationSource)).toEqual(["continuation", "continuation", "continuation", "assigned"]);
     const reason = (await task(t.id)).blockedReason;
     expect(reason).toMatchObject({ code: "awaiting_reply", params: { agent: "Writer" } });
-    expect(isNeedsYou(reason)).toBe(true);
-    // Nothing more is queued: the fourth carry-on is the person's to start.
+    expect(isNeedsYou(reason)).toBe(false);
+    // The continuation limit stops the loop. The supervisor can see the stalled task.
     await run();
     expect((await (await ctx.request("GET", `/api/v1/companies/${companyId}/runs?taskId=${t.id}`)).json()).items).toHaveLength(4);
   });

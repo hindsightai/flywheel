@@ -14,13 +14,13 @@ describe("what kind of stop this is", () => {
    * A code the operator owns must never read as `waiting`, which is the kind that means "leave it alone".
    *
    * Two exceptions, and both are deliberate. `retry_exhausted`, `restart_stopped`, `run_incomplete`, `stranded`,
-   * `awaiting_reply`, `task_locked` and `admission_lock` are the operator's but have no category of their own —
+   * `task_locked` and `admission_lock` are the operator's but have no category of their own —
    * they are neither a decision, nor a stopped agent, nor a budget, nor a setup — so they fall to `waiting` and
    * keep their sentence. Naming a sixth kind for "something else is wrong" would tell an operator nothing.
    */
   it("never files a decision, a stopped agent, a budget or a setup as something to leave alone", () => {
     const leaveAlone = NEEDS_YOU_CODES.filter((code) => blockedKind(code) === "waiting").sort();
-    expect(leaveAlone).toEqual(["admission_lock", "awaiting_reply", "run_incomplete", "restart_stopped", "retry_exhausted", "stranded", "supervisor_retried_failed", "task_locked"].sort());
+    expect(leaveAlone).toEqual(["admission_lock", "run_incomplete", "restart_stopped", "retry_exhausted", "stranded", "supervisor_retried_failed", "task_locked"].sort());
   });
 
   it("files the codes an operator acts on under the act", () => {

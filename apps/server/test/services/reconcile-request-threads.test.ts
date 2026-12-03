@@ -190,3 +190,13 @@ it("opens one new turn if a task is assigned back to its previous recipient", as
   expect(again && again.kind === "request" && again.currentAttemptId).not.toBe(first && first.kind === "request" && first.currentAttemptId);
   expect(again?.messages).toHaveLength(2);
 });
+
+it("keeps a stalled agent with no outstanding question out of the boss's inbox", async () => {
+  const company = await createCompany(ctx);
+  const agent = await hireAgent(ctx, company.id, { role: "engineer", name: "Editor" });
+  const task = await createTask(ctx, company.id, { title: "Choose the audience", assignee: { kind: "agent", id: agent.id } });
+  await ctx.runtime.blockers.block(null, { companyId: company.id, taskId: task.id, cause: "awaiting_reply", params: { agent: "Editor" } });
+  const actor = { companyId: company.id, userId: ctx.operator.id, role: "owner" as const };
+  expect((await ctx.services.mailboxConversations.list(actor)).items).toHaveLength(0);
+  expect(await (await ctx.request("GET", `/api/v1/companies/${company.id}/mailbox`)).json()).toMatchObject({ needsActionCount: 0 });
+});

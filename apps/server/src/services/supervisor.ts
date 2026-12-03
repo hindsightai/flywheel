@@ -303,8 +303,8 @@ export function createSupervisorService(deps: SupervisorServiceDeps) {
         if (lastPage && now.getTime() - lastPage.at.getTime() < gapMs) continue;
         const stalls: Array<{ taskId: string; taskIdentifier: string; cause: string; stoppedForMinutes: number }> = [];
         const threshold = new Date(now.getTime() - PAGE_AFTER_MINUTES * 60_000);
-        // The "Needs you" stops that the person left alone.
-        const aged = await db.select({ blocker: taskBlockers, identifier: tasks.identifier }).from(taskBlockers).innerJoin(tasks, eq(tasks.id, taskBlockers.taskId)).where(and(eq(taskBlockers.companyId, companyId), isNull(taskBlockers.resolvedAt), inArray(taskBlockers.cause, [...NEEDS_YOU_CODES]), lt(taskBlockers.since, threshold), isNull(tasks.conversationAgentId))).limit(100);
+        // An exhausted continuation has no outstanding request, but the lead should still investigate it.
+        const aged = await db.select({ blocker: taskBlockers, identifier: tasks.identifier }).from(taskBlockers).innerJoin(tasks, eq(tasks.id, taskBlockers.taskId)).where(and(eq(taskBlockers.companyId, companyId), isNull(taskBlockers.resolvedAt), inArray(taskBlockers.cause, [...NEEDS_YOU_CODES, "awaiting_reply"]), lt(taskBlockers.since, threshold), isNull(tasks.conversationAgentId))).limit(100);
         for (const { blocker, identifier } of aged) {
           const [touched] = await db.select({ n: sql<number>`count(*)` }).from(taskActivity).where(and(eq(taskActivity.taskId, blocker.taskId), eq(taskActivity.actorKind, "user"), gte(taskActivity.createdAt, blocker.since)));
           if (Number(touched?.n ?? 0) > 0) continue;

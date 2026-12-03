@@ -792,20 +792,9 @@ export function createExecutor(deps: ExecutorDeps) {
   }
 
   /**
-   * A run that moved the work and then stopped is the one outcome that used to say nothing at all, and "nothing at
-   * all" is indistinguishable from "still working" to the person looking at it. A real first company proved it: the
-   * CEO introduced itself, asked the operator what the company was for — in a comment, not through the question tool
-   * — and the task sat "In progress" with no sentence, no pending question and no wake. Nothing was wrong by any
-   * measure the runtime had, so nothing was said, and the operator could not tell whether it was their move.
-   *
-   * It is their move, and that is provable rather than guessed: the task is still open, still assigned to the agent
-   * that just ran, carries no sentence of its own, and has no wake queued. Nothing in the system will touch it again
-   * until somebody does something. Any one of those being false means someone or something else is next, so nothing
-   * is said — a handoff to another agent, a task put in review, an approval the recompute just restated, a wake the
-   * agent scheduled for itself.
-   *
-   * Deliberately says only what is true. It does not claim to know what the agent wanted, because the agent did not
-   * say in any way the system can read; the thread is right there and says it in the agent's own words.
+   * Continue an open agent task when neither a wake nor a request explains what happens next.
+   * Once the continuation limit is reached, record the stall for the supervisor. The marker
+   * alone contains no question for the boss and must not create an inbox request.
    */
   async function sayIfNothingIsNext(run: RunRow, agent: AgentRow, task: TaskRow): Promise<void> {
     const fresh = await findTask(db, run.companyId, task.id);
