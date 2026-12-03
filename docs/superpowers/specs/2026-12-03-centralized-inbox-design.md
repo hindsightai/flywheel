@@ -1,23 +1,29 @@
 # Centralized inbox
 
-The operator should be able to open Inbox and see everything a team needs from them, understand why, and act. In the interview, finding an item under Waiting on You still left the person searching inside a task for the actual question. Success means a first-time operator can answer a question, review a decision, and find and resume a browser sign-in directly from Inbox.
+The boss should be able to open Inbox and see everything a team needs from them, understand why, and act. In the interview, finding an item under Waiting on You still left the person searching inside a task for the actual question. Success means a boss using Inbox for the first time can answer a question, review a decision, and find and resume a browser sign-in directly from Inbox.
 
 ## Approaches
 
-We considered a request list with a work pane and a list of expandable rows. The operator chose the work pane. Expandable rows make short answers quick, but opening a document or browser displaces the rest of the queue. On desktop the list stays visible as the person selects and answers requests. On mobile the request uses the screen and Back restores the list position.
+We considered a request list with a work pane and a list of expandable rows. We chose the work pane. Expandable rows make short answers quick, but opening a document or browser displaces the rest of the queue. On desktop the list stays visible as the person selects and answers requests. On mobile the request uses the screen and Back restores the list position.
 
 ## What goes where
 
 | View | Contents and actions |
 | --- | --- |
-| Needs action | Each outstanding obligation for this operator counts once, including assigned work, required questions, approvals, and browser handoffs. Opening an item leaves it pending. |
+| Needs action | Each outstanding obligation for the boss counts once, including assigned work, required questions, approvals, and browser handoffs. Opening an item leaves it pending. |
 | Optional feedback and suggestions | The team can continue. Show what it is doing, what can still change, and how to give feedback or dismiss. These items do not increase the inbox badge. |
-| Updates | Informational outcomes relevant to the operator. Routine activity stays in the activity feed. |
+| Updates | The catalog kickoff and relevant outcomes for the boss. Routine activity stays in the activity feed. |
 | Resolved | The outcome, who acted when applicable, and when it happened. Distinguish answered, approved, declined, dismissed, and feedback window closed. |
 
 The organization inbox spans teams. A team entry point can open a filtered view of the same items. A task, team screen, toast, or browser shortcut points to the same request. Answering from any entry point updates them all. Keep the underlying task and its history. A second genuinely distinct decision on that task gets its own item. If an agent expects an answer, it issues a structured request, even when the surrounding discussion lives in comments.
 
-## What the operator sees
+## From catalog start to the first request
+
+When the boss successfully starts a catalog entry, show a short message from the team lead on the confirmation screen and save that same message in Inbox → Updates. It must be visible before an agent run or first reply, including when the boss stays on the confirmation screen. Use the selected entry and its actual first step to say what the lead will do and what the boss can expect to see next. Describe planned work in the future tense until work has actually begun.
+
+If setup already requires the boss, the message names the prerequisite and opens the existing request. Otherwise it makes clear the boss can leave and the team will bring the next question or review to Inbox. Only underlying required actions affect the badge. A retry or refresh shows the same kickoff message. A failed start shows the failure at the point of submission.
+
+## What the boss sees
 
 The row names the action or feedback topic, team or requester, and age. The pane shows the question or decision first, the evidence needed to decide, and controls labeled with their effects. Source details are available on demand. Write for the person making the decision. Show the intended recipient and content for an external send, the proposed scope for a permission, and the actual version for a plan or deliverable.
 
@@ -34,15 +40,15 @@ Give feedback routes the response to the responsible team with its work context.
 - For browser sign-in, open the specific built-in session attached to the request. A discoverable browser requests control filters the existing queue. Leaving the browser preserves the pending item with Resume browser. Complete the item when the connection flow confirms success and the browser is handed back. On failure, show the recovery action on that same item.
 - Budget incidents and held content expose their existing decisions, including keeping a scope paused or content hidden. A warning that requires no decision goes to Updates.
 - Assigned work and human-fixable blockers identify the exact action owed. Automatic retries, missed routines and run failures alone do not create obligations. If a task and a request describe the same obligation, count once.
-- People can still initiate work, edit settings, or volunteer feedback from the relevant screen. Those actions generate inbox items only if someone subsequently owes a response.
+- People can still initiate work, edit settings, or volunteer feedback from the relevant screen. Create a request when someone owes a response. Starting a team from the catalog also creates the kickoff update described above.
 
 ## Constraints and decisions left to the builder
 
 Use the existing waiting, inbox, attention, and domain records as the inventory. Reconcile the sidebar count, redirects and notification targets. Preserve organization access, existing decision permissions, protected information, and browser session identity. Recheck the underlying request on submission so stale tabs, retries, or concurrent actions cannot apply a decision twice. Show the recorded outcome if somebody already acted.
 
-The builder may choose storage, indexing, migration mechanics, reuse of form components, and notification transport. Proposed defaults for design review are oldest outstanding first, one inbox per operator within an organization, and closed optional invitations available in history with their closure reason. Existing required requests must be visible at rollout. For older optional asks, derive validity from the source work before displaying them. This design covers the product inbox; delivery by email or push is outside this change.
+The builder may choose storage, indexing, migration mechanics, reuse of form components, and notification transport. Proposed defaults for design review are oldest outstanding first, an organization-scoped inbox for the boss, and closed optional invitations available in history with their closure reason. Existing required requests must be visible at rollout. For older optional asks, derive validity from the source work before displaying them. This design covers the product inbox; delivery by email or push is outside this change.
 
 Additional proposed defaults for review:
 
-- Route named requests to the recipient. For an organization-wide required decision, show it to each operator authorized to act. One decision resolves it for all of them. For optional feedback, dismissal or one successful reply closes the invitation for that person. Other eligible recipients can respond until the shared opportunity ends.
-- Updates include a relevant deliverable becoming available, the outcome of work the person requested, or a material warning affecting that work. A decision already visible in Resolved does not also generate an Update merely because another operator answered it.
+- Route named requests to the recipient. For an organization-wide required decision, show it to each authorized recipient. One decision resolves it for all of them. For optional feedback, dismissal or one successful reply closes the invitation for that person. Other eligible recipients can respond until the shared opportunity ends.
+- Updates include a relevant deliverable becoming available, the outcome of work the person requested, or a material warning affecting that work. A decision already visible in Resolved does not also generate an Update merely because another authorized recipient answered it.
