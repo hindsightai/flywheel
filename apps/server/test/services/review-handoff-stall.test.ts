@@ -13,7 +13,7 @@ afterAll(() => ctx.close());
 
 const afterMinutes = (n: number) => new Date(Date.now() + n * 60_000);
 
-async function replay() {
+async function replay(sameOwner = false) {
   const { id: companyId } = await createCompany(ctx);
   const base = `/api/v1/companies/${companyId}`;
   const lead = await hireAgent(ctx, companyId, { name: "Producer" });
@@ -34,9 +34,10 @@ async function replay() {
   expect(refused).toHaveLength(2);
   const [blocker] = await ctx.db.select().from(taskBlockers).where(eq(taskBlockers.taskId, rewrite.id));
   expect(blocker).toMatchObject({ cause: "dependency", runId: editorRun.id, wakeId: null });
-  expect((await ctx.request("PATCH", `${base}/tasks/${review.id}`, { assignee: { kind: "agent", id: reviewer.id } })).status).toBe(200);
+  const reviewOwner = sameOwner ? editor : reviewer;
+  expect((await ctx.request("PATCH", `${base}/tasks/${review.id}`, { assignee: { kind: "agent", id: reviewOwner.id } })).status).toBe(200);
   const check = async (effects: Partial<RunEffects> = {}) => {
-    const run = await startRun(ctx, companyId, reviewer.id, review.id, "scheduled");
+    const run = await startRun(ctx, companyId, reviewOwner.id, review.id, "scheduled");
     await ctx.runtime.runs.finish(run.id, { status: "completed", exitCode: 0, signal: null, usage: null, costCents: null, summary: null,
       failureCode: null, failureMessage: null, result: {}, outcome: "advanced",
       effects: { comments: 0, taskPatches: 0, documents: 0, childTasks: 0, blocked: false, reviewRequested: false, wakeScheduled: true, ...effects } });
@@ -64,6 +65,13 @@ it("pages the Producer once about the single review edge and the refused Editor 
   for (let i = 0; i < 4; i++) await check();
   await ctx.runtime.supervisor.pageLeads(afterMinutes(121));
   expect(await pages()).toHaveLength(1);
+});
+
+it("keeps the lead quiet when the same agent owns both dependent tasks", async () => {
+  const { check, pages } = await replay(true);
+  for (let i = 0; i < 3; i++) await check();
+  await ctx.runtime.supervisor.pageLeads(afterMinutes(31));
+  expect(await pages()).toHaveLength(0);
 });
 
 it.each(["revision", "title", "priority", "productive run"] as const)("requires three checks after an intervening %s", async change => {

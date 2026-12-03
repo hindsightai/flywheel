@@ -4,7 +4,7 @@ commented: Someone commented on your task.
 mentioned: You were mentioned.
 children_completed: Every subtask of this task is finished.
 continuation: Your last run ended and did not change the task.
-dependency_cleared: A task that was blocking this one is done.
+dependency_cleared: A dependency on this task has cleared.
 reopened: This task was reopened.
 cancelled: A related task was cancelled.
 approval_approved: Your request was approved.

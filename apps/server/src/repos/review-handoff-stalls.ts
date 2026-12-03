@@ -26,7 +26,7 @@ export async function nextReviewHandoffStall(db: Executor, companyId: string, te
     from ${taskRelations} edge
     join ${tasks} author on author.id = edge.related_task_id and author.assignee_kind = 'agent'
     join ${tasks} review on review.id = edge.task_id
-    join ${agents} owner on review.assignee_kind = 'agent' and owner.id = review.assignee_id
+    join ${agents} owner on review.assignee_kind = 'agent' and owner.id = review.assignee_id and owner.id <> author.assignee_id
     left join ${businessFunctions} fn on fn.id = review.business_function_id
     -- block_task can open a blocker without a wake_id. Admission leaves that row in place on repeat refusals.
     cross join lateral (
