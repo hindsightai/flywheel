@@ -11,6 +11,7 @@ import { useCan } from "@/lib/api/me";
 import { useCreateRule } from "@/lib/api/rules";
 import { Disclosure } from "@/components/disclosure";
 import { AskOnce } from "@/components/teams/ask-once";
+import { useCompanyMaybe } from "@/components/company-context";
 import { Markdown } from "@/components/markdown";
 import { AnswerOutcomeBlock } from "@/components/tasks/answer-outcome";
 import { RequestSubject } from "@/components/tasks/request-subject";
@@ -50,10 +51,34 @@ function repeats(title: string, prompt: string): boolean {
   return head !== "" && prompt.trim().startsWith(head);
 }
 
+/**
+ * Text an agent or a person wrote, as Markdown, with its paragraphs and lists. A task identifier in it links to the
+ * task, as in a comment.
+ */
+function Written({ text, className }: { text: string; className?: string | undefined }) {
+  const slug = useCompanyMaybe()?.slug;
+  return (
+    <Markdown slug={slug} className={className}>
+      {text}
+    </Markdown>
+  );
+}
+
 /** Agents often send the same words as the title and the prompt; the operator should read them once. */
 function Prompt({ title, prompt }: { title: string; prompt: string }) {
   if (repeats(title, prompt)) return null;
-  return <p className="text-[13px] leading-[19px] text-foreground">{prompt}</p>;
+  return <Written text={prompt} />;
+}
+
+/** A question longer than this, or one with a line break, is too long to name its group of choices. */
+const NAME_LIMIT = 200;
+const isOneLine = (text: string): boolean => !text.trim().includes("\n");
+const isShort = (text: string): boolean => isOneLine(text) && text.trim().length <= NAME_LIMIT;
+
+/** The first line of a long question, without its Markdown marks, cut to fit a name. */
+function firstLine(text: string): string {
+  const line = (text.trim().split("\n")[0] ?? "").replace(/\*\*|__|`/g, "").replace(/^(#{1,6}|>|[-*+]|\d+[.)])\s+/, "").trim();
+  return line.length > 120 ? `${line.slice(0, 119).trimEnd()}…` : line;
 }
 
 /**
@@ -152,7 +177,7 @@ function ApproveForm({ interaction, companyId, reviewHref }: { interaction: Task
       ) : null}
       {parsed.success ? null : <BlockedRequest />}
       {held ? <HeldRequestBody interaction={interaction} facts={held} subject={payload?.subject} agentName={agentName} companyId={companyId} rule={rule} answers={answers} /> : null}
-      {detail && !held && !runtimeFix ? <Markdown className="text-[13px] leading-[19px]">{detail}</Markdown> : null}
+      {detail && !held && !runtimeFix ? <Written text={detail} /> : null}
       <RequestFiles companyId={companyId} attachments={payload?.attachments} />
       {act && !held ? <RuleSection act={act} text={ruleText} href={rule.href} yours={isYours(rule)} /> : null}
       {effect && !held ? <ActAnswers effect={effect} /> : null}
@@ -343,8 +368,9 @@ function QuestionsForm({ interaction, companyId }: { interaction: TaskInteractio
   const answered = (id: string) => answerFor(id).optionIds.length > 0 || answerFor(id).otherText !== "";
   const ready = questions.every((question) => !question.required || answered(question.id));
   const numbered = questions.length > 1;
-  // One question whose title only repeats it: the card shows the whole question once, as its heading.
-  const asHeading = !numbered && repeats(interaction.title, questions[0]!.prompt);
+  // One question of one line whose title only repeats it: the card shows the whole question once, as its heading. A
+  // question with line breaks keeps the title as the heading and shows its own text as Markdown under it.
+  const asHeading = !numbered && repeats(interaction.title, questions[0]!.prompt) && isOneLine(questions[0]!.prompt);
 
   const submit = () => {
     const answers = questions
@@ -360,14 +386,26 @@ function QuestionsForm({ interaction, companyId }: { interaction: TaskInteractio
     <Shell title={asHeading ? questions[0]!.prompt : interaction.title}>
       <RequestFiles companyId={companyId} attachments={parsed.data.attachments} />
       {questions.map((question, index) => {
-        const prompt = numbered ? `${index + 1}. ${question.prompt}` : question.prompt;
+        // The legend names the group of choices, so it holds a short name. A long question names the group by the
+        // card's title or its first line, and its whole text, as Markdown, describes the group.
+        const short = isShort(question.prompt);
+        const words = short ? question.prompt : numbered ? firstLine(question.prompt) : interaction.title;
+        const name = numbered ? `${index + 1}. ${words}` : words;
+        const textId = `${interaction.id}-${question.id}-text`;
         const otherId = `${question.id}-${OTHER}`;
         return (
-          <fieldset key={question.id} className="flex flex-col gap-2 border-t border-border/60 pt-3 first-of-type:border-t-0 first-of-type:pt-0">
-            <legend className={asHeading ? "sr-only" : "pb-1 text-[13px] leading-[19px] text-foreground"}>{prompt}</legend>
+          <fieldset key={question.id} aria-describedby={asHeading || short ? undefined : textId} className="flex flex-col gap-2 border-t border-border/60 pt-3 first-of-type:border-t-0 first-of-type:pt-0">
+            <legend className="sr-only">{name}</legend>
+            {asHeading ? null : (
+              // A short question is the legend's own words, so a screen reader reads it once.
+              <div id={textId} aria-hidden={short ? true : undefined} className="flex gap-1 pb-1 text-[13px] leading-[19px] text-foreground">
+                {numbered ? <span className="shrink-0">{index + 1}.</span> : null}
+                <Written text={question.prompt} className="min-w-0 flex-1" />
+              </div>
+            )}
             {wordsOnly(question.id) ? null : question.selectionMode === "single" ? (
               <RadioGroup
-                aria-label={prompt}
+                aria-label={name}
                 value={otherOn[question.id] ? OTHER : (picked[question.id]?.[0] ?? "")}
                 onValueChange={(next) => {
                   setOtherOn((current) => ({ ...current, [question.id]: next === OTHER }));
@@ -471,7 +509,7 @@ function ConfirmationForm({ interaction, companyId, hideAccept }: { interaction:
       <Prompt title={interaction.title} prompt={payload.prompt} />
       {payload.details ? (
         <Disclosure label={t("details")}>
-          <p className="whitespace-pre-wrap text-[13px] leading-[19px] text-muted-foreground">{payload.details}</p>
+          <Written text={payload.details} className="text-muted-foreground" />
         </Disclosure>
       ) : null}
       {payload.inWords && reason === null ? (
@@ -532,7 +570,7 @@ function CheckboxForm({ interaction, companyId }: { interaction: TaskInteraction
       <Prompt title={interaction.title} prompt={payload.prompt} />
       {payload.details ? (
         <Disclosure label={t("details")}>
-          <p className="whitespace-pre-wrap text-[13px] leading-[19px] text-muted-foreground">{payload.details}</p>
+          <Written text={payload.details} className="text-muted-foreground" />
         </Disclosure>
       ) : null}
       <div className="flex flex-col gap-2">
@@ -588,7 +626,7 @@ function VerdictsForm({ interaction, companyId }: { interaction: TaskInteraction
       {payload.items.map((item) => (
         <div key={item.id} className="flex flex-col gap-2 border-t border-border/40 pt-3 first:border-t-0 first:pt-0">
           <p className="text-[13px] leading-[19px] text-foreground">{item.label}</p>
-          {item.description ? <p className="text-[12px] leading-[17px] text-muted-foreground">{item.description}</p> : null}
+          {item.description ? <Written text={item.description} className="gap-2 text-[12px] leading-[17px] text-muted-foreground" /> : null}
           <RadioGroup aria-label={item.label} className="flex flex-wrap gap-4" value={chosen[item.id] ?? ""} onValueChange={(next) => setChosen((current) => ({ ...current, [item.id]: next as Verdict }))}>
             {payload.verdicts.map((verdict) => (
               <label key={verdict} htmlFor={`${item.id}-${verdict}`} className="flex cursor-pointer items-center gap-2 text-[13px] text-foreground">
@@ -683,25 +721,26 @@ function ResolvedCard({ interaction, companyId, slug }: { interaction: TaskInter
   const labels = labelsOf(interaction);
   const name = (id: string) => labels.get(id) ?? id;
   const result = interaction.result ?? {};
-  const lines: { prompt: string | null; value: string }[] = [];
+  // `value` is the labels of the choices. `text` is what the person wrote, and `asked` is the question the agent
+  // wrote. Both are Markdown, so a note keeps its line breaks and lists.
+  const lines: { prompt: string | null; asked?: string; value: string; text?: string }[] = [];
 
   for (const answer of asRecords(result.answers)) {
     const chosen = asStrings(answer.optionIds).map(name);
     const free = typeof answer.otherText === "string" ? answer.otherText.trim() : "";
-    const prompt = QuestionsPayload.safeParse(interaction.payload).data?.questions.find((question) => question.id === answer.questionId)?.prompt ?? null;
-    const value = [...chosen, ...(free ? [free] : [])].join(", ");
-    if (value) lines.push({ prompt, value });
+    const asked = QuestionsPayload.safeParse(interaction.payload).data?.questions.find((question) => question.id === answer.questionId)?.prompt;
+    if (chosen.length > 0 || free) lines.push({ prompt: null, ...(asked ? { asked } : {}), value: chosen.join(", "), ...(free ? { text: free } : {}) });
   }
   for (const verdict of asRecords(result.verdicts)) {
     const kind = typeof verdict.verdict === "string" ? verdict.verdict : "";
     const reason = typeof verdict.reason === "string" ? verdict.reason.trim() : "";
-    lines.push({ prompt: name(String(verdict.id)), value: [kind ? t(`verdict.${kind}`) : "", reason].filter(Boolean).join(" — ") });
+    lines.push({ prompt: name(String(verdict.id)), value: kind ? t(`verdict.${kind}`) : "", ...(reason ? { text: reason } : {}) });
   }
   for (const id of [...asStrings(result.selectedOptionIds), ...asStrings(result.selectedClientKeys)]) lines.push({ prompt: null, value: name(id) });
-  if (typeof result.reason === "string" && result.reason.trim()) lines.push({ prompt: t("reason"), value: result.reason.trim() });
+  if (typeof result.reason === "string" && result.reason.trim()) lines.push({ prompt: t("reason"), value: "", text: result.reason.trim() });
   // A question answered in words holds the answer in the note.
   const inWords = interaction.kind === "confirmation" && ConfirmationPayload.safeParse(interaction.payload).data?.inWords === true;
-  if (typeof result.note === "string" && result.note.trim()) lines.push({ prompt: inWords ? t("otherAnswer") : t("yourNote"), value: result.note.trim() });
+  if (typeof result.note === "string" && result.note.trim()) lines.push({ prompt: inWords ? t("otherAnswer") : t("yourNote"), value: "", text: result.note.trim() });
 
   return (
     <Shell title={title}>
@@ -712,7 +751,9 @@ function ResolvedCard({ interaction, companyId, slug }: { interaction: TaskInter
         lines.map((line, index) => (
           <div key={`${index}-${line.value}`} className="flex flex-col gap-0.5">
             {line.prompt ? <p className="text-[12px] leading-[17px] text-muted-foreground">{line.prompt}</p> : null}
-            <p className="text-[13px] leading-[19px] text-foreground">{line.value}</p>
+            {line.asked ? <Written text={line.asked} className="gap-2 text-[12px] leading-[17px] text-muted-foreground" /> : null}
+            {line.value ? <p className="text-[13px] leading-[19px] text-foreground">{line.value}</p> : null}
+            {line.text ? <Written text={line.text} /> : null}
           </div>
         ))
       )}
