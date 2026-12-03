@@ -88,10 +88,10 @@ test.describe.serial("the Start form of a catalog entry", () => {
     const queue = await json<{ groups: { businessFunctionId: string }[] }>(request.get(`${api}/waiting`));
     expect(queue.groups.filter((group) => group.businessFunctionId === fn.id)).toEqual([]);
 
-    // The install set no north star. The team page says so.
+    // The install set no north star. A team that makes videos shows no north-star tile on its page (2026-11-19), so the
+    // check reads the function's progress.
     const progress = await json<{ northStar: unknown }>(request.get(`${api}/business-functions/${fn.id}/progress`));
     expect(progress.northStar).toBeNull();
-    await expect(page.getByTestId("north-star-tile")).toContainText("No north star yet. The lead researches first, then proposes one for you to approve.");
 
     // The routines read the browser's timezone.
     const routines = await json<{ items: { businessFunctionId: string | null; triggers: { schedule: { kind: string; timeZone?: string } | null }[] }[] }>(request.get(`${api}/routines`));

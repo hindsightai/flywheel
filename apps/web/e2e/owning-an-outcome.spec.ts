@@ -60,8 +60,17 @@ test.describe.serial("a team owns an outcome: north star, goals, schedule and de
   const settingsScreen = () => `/c/${company.slug}/teams/${team.slug}/settings/functions`;
   const teamScreen = () => `/c/${company.slug}/teams/${team.slug}`;
   const boardScreen = () => `/c/${company.slug}/teams/${team.slug}/board`;
-  // A task of no function keeps a run of the lead live. It is not work of the team, so the team page does not count it.
-  const wakeLead = () => json(request_.post(`${apiUrl}/api/v1/companies/${companyId}/tasks`, { data: { title: `Plan the next weeks ${(wakes += 1)}`, assignee: { kind: "agent", id: lead.id } } }));
+  // A task assigned to the lead keeps a run of the lead live. It takes the lead's function, so it is work of the team
+  // while it is open: a test that reads the team page as a quiet team closes these first (closeWakes).
+  const wakeTaskIds: string[] = [];
+  const wakeLead = async () => {
+    const task = await json<{ id: string }>(request_.post(`${apiUrl}/api/v1/companies/${companyId}/tasks`, { data: { title: `Plan the next weeks ${(wakes += 1)}`, assignee: { kind: "agent", id: lead.id } } }));
+    wakeTaskIds.push(task.id);
+    return task;
+  };
+  const closeWakes = async () => {
+    for (const id of wakeTaskIds.splice(0)) await json(request_.patch(`${apiUrl}/api/v1/companies/${companyId}/tasks/${id}`, { data: { status: "done" } }));
+  };
   const asLead = async () => ({ Authorization: `Bearer ${lead.apiKey.token}`, "x-hos-run-id": await liveRunOf({ request: request_, apiUrl, companyId, agentId: lead.id, sleepMs: SLEEP_MS, wake: wakeLead }) });
   const propose = async (body: Record<string, unknown>) =>
     request_.post(`${apiUrl}/api/v1/agents/me/goals`, { headers: await asLead(), data: { businessFunctionId: functionId, hypothesisId, measureKey: "readers", startValue: 0, shape: "linear", approach: "Two long pages each week.", reason: "Long pages test the hypothesis.", ...body } });
@@ -195,6 +204,8 @@ test.describe.serial("a team owns an outcome: north star, goals, schedule and de
     const column = page.locator('[data-board-column="scheduled"]');
     for (const task of scheduled) await expect(column.getByTestId("board-card").filter({ hasText: task.title })).toBeVisible();
 
+    // The line shows only while nothing is in progress, and the lead's wake tasks are in progress.
+    await closeWakes();
     await page.goto(teamScreen());
     await expect(page.getByTestId("next-work-starts")).toHaveText(`Next work starts ${shownDay(scheduled[0]!.startsAt)}.`);
   });
@@ -209,6 +220,7 @@ test.describe.serial("a team owns an outcome: north star, goals, schedule and de
     await page.goto(boardScreen());
     await expect(page.locator('[data-board-column="todo"]').getByTestId("board-card").filter({ hasText: scheduled[0]!.title })).toBeVisible();
     await expect(page.locator('[data-board-column="scheduled"]').getByTestId("board-card").filter({ hasText: scheduled[1]!.title })).toBeVisible();
+    await closeWakes();
     await page.goto(teamScreen());
     await expect(page.getByTestId("next-work-starts")).toHaveText(`Next work starts ${shownDay(scheduled[1]!.startsAt)}.`);
   });
