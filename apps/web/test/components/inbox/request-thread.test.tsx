@@ -67,7 +67,7 @@ it("keeps the two asks separate and opens the mapped thread with scoped evidence
   const user = userEvent.setup();
   const { rerender } = renderWithProviders(<MailboxPage />, { company: company() });
   expect(await screen.findByRole("button", { name: "Needs action · 2" })).toBeInTheDocument();
-  const row = await screen.findByRole("button", { name: /Review the Gopher trailer.*Publisher.*Video team.*shorter cut is ready/ });
+  const row = await screen.findByRole("button", { name: /Publisher.*Video team.*Review the Gopher trailer.*shorter cut is ready/ });
   expect(within(row).getByLabelText("Unread")).toBeVisible();
   expect(await screen.findByRole("button", { name: /Choose the title/ })).toBeInTheDocument();
   expect(calls.every((call) => !call.url.endsWith("/read"))).toBe(true);

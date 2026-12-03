@@ -1,5 +1,7 @@
 "use client";
 
+import { CornerUpLeft, Link2 } from "lucide-react";
+import { AgentAvatar } from "@/components/agent-character/agent-avatar";
 import { useEffect, useRef, useState } from "react";
 import { useTranslations } from "next-intl";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
@@ -167,8 +169,8 @@ function RequestReadingPane({ thread, rows, returnTo, access, feedback }: {
   return (
     <>
       {task.data && (
-        <Link className="justify-self-start text-sm text-primary hover:underline" href={`/c/${company.slug}/tasks/${task.data.identifier}`}>
-          {t("sourceTask")} · {task.data.identifier}
+        <Link className="inline-flex items-center gap-1.5 justify-self-start text-xs text-muted-foreground hover:text-primary hover:underline" href={`/c/${company.slug}/tasks/${task.data.identifier}`}>
+          <Link2 aria-hidden className="size-3.5" />{t("sourceTask")} · {task.data.identifier}
         </Link>
       )}
       <ol className="grid min-w-0 gap-5">
@@ -181,11 +183,12 @@ function RequestReadingPane({ thread, rows, returnTo, access, feedback }: {
             : [];
           return (
             <li key={message.id} className="grid min-w-0 gap-3 border-t border-border pt-4">
-              <div className="flex flex-wrap items-baseline justify-between gap-x-4 text-sm">
-                <p className="font-medium">{[message.sender.id === boss ? t("you") : message.sender.role, message.sender.team].filter(Boolean).join(" · ")}</p>
-                <span className="text-muted-foreground"><RelativeTime at={message.createdAt} /></span>
+              <div className="flex flex-wrap items-center gap-2 text-sm">
+                {message.sender.kind === "agent" && message.sender.id && <span aria-hidden><AgentAvatar id={message.sender.id} name={message.sender.role} size="md" /></span>}
+                <p className="font-semibold">{[message.sender.id === boss ? t("you") : message.sender.role, message.sender.team].filter(Boolean).join(" · ")}</p>
+                <span className="ml-auto text-xs text-muted-foreground"><RelativeTime at={message.createdAt} /></span>
               </div>
-              <Markdown slug={company.slug} topHeading={3} className="text-sm leading-6">{message.body}</Markdown>
+              <Markdown slug={company.slug} topHeading={3} className="max-w-[70ch] break-words text-[15px] leading-7">{message.body}</Markdown>
               {files.filter((file) => !inline.some((example) => example.attachmentId === file.id)).map((file) => (
                 <ThreadFile key={file.id} file={file} label={message.examples?.find((example) => example.attachmentId === file.id)?.label || file.filename || t("attachment")} />
               ))}
@@ -232,13 +235,13 @@ function RequestReadingPane({ thread, rows, returnTo, access, feedback }: {
       {(decision.error || dismiss.error) && <p role="alert">{(decision.error ?? dismiss.error)?.message}</p>}
       {access?.verifying && <p className="text-sm text-muted-foreground">{t("verifyingAccess")}</p>}
       {thread.ownerAgentId && canReply ? (
-        <form className="grid gap-2 border-t border-border pt-4" onSubmit={(event) => {
+        <form className="mt-1 grid gap-2 rounded-lg border border-border bg-background px-3 py-3 focus-within:border-ring" onSubmit={(event) => {
           event.preventDefault();
           if (stale || !body.trim() || busy || !boss || !canReply) return;
           reply.mutate();
         }}>
-          <label className="text-sm font-medium" htmlFor="request-reply">{recipient ? t("replyToRole", { role: recipient }) : t("reply")}</label>
-          <Textarea id="request-reply" value={body} maxLength={4000} rows={4} disabled={reply.isPending} onChange={(event) => store(
+          <label className="inline-flex items-center gap-2 text-xs font-medium text-muted-foreground" htmlFor="request-reply"><CornerUpLeft aria-hidden className="size-3.5" />{recipient ? t("replyToRole", { role: recipient }) : t("reply")}</label>
+          <Textarea id="request-reply" value={body} maxLength={4000} rows={2} className="min-h-12 border-0 bg-transparent px-1 shadow-none focus-visible:ring-0" disabled={reply.isPending} onChange={(event) => store(
             event.target.value, body.trim() ? draftAttempt : thread.currentAttemptId,
             reply.isError ? crypto.randomUUID() : deliveryKey,
           )} />
@@ -252,7 +255,7 @@ function RequestReadingPane({ thread, rows, returnTo, access, feedback }: {
               }}>{t("keepReply")}</Button>
             </div>
           )}
-          <Button className="justify-self-start" disabled={!boss || busy || stale || !body.trim()}>{t(reply.isPending ? "sending" : "sendReply")}</Button>
+          <Button size="sm" className="justify-self-end" disabled={!boss || busy || stale || !body.trim()}>{t(reply.isPending ? "sending" : "sendReply")}</Button>
         </form>
       ) : !viewer.isPending && <p className="text-sm text-muted-foreground">{t(thread.ownerAgentId ? "replyPermissionRequired" : "replyUnavailable")}</p>}
     </>
@@ -290,12 +293,12 @@ function RequestChoices({ thread, actions, busy, act, fileFor, hideAccept }: {
   return (
     <>
       {questions?.filter((question) => question.options.length).map((question) => (
-        <fieldset key={question.id} className="grid gap-2" disabled={busy}>
+        <fieldset key={question.id} className="grid gap-2 sm:grid-cols-2" disabled={busy}>
           <legend className="mb-2 text-sm font-medium"><Markdown>{question.prompt}</Markdown></legend>
           {question.options.map((option) => (
             <div key={option.id} className="grid gap-1">
-              <label className="flex items-center gap-2 text-sm">
-                <input
+              <label className="flex h-full cursor-pointer items-center gap-3 rounded-md border border-border px-3 py-3 text-sm hover:bg-muted/60 has-checked:border-primary has-checked:bg-primary/5">
+                <input className="accent-primary"
                   type={question.selectionMode === "multi" ? "checkbox" : "radio"}
                   name={`question-${question.id}`}
                   checked={answers[question.id]?.includes(option.id) ?? false}

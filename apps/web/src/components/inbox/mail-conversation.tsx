@@ -63,19 +63,19 @@ export function MailConversation({ companyId, thread, onSent }: { companyId: str
     <div className="grid gap-4">
       {thread ? (
         <>
-          <h2 className="text-xl font-semibold">{thread.subject}</h2>
-          <p>{[thread.role, thread.team].filter(Boolean).join(" · ")}</p>
+          <h2 className="text-balance text-2xl font-semibold leading-tight tracking-tight">{thread.subject}</h2>
+          <p className="text-sm text-muted-foreground">{[thread.role, thread.team].filter(Boolean).join(" · ")}</p>
           {conversation.error && <p role="alert">{conversation.error.message}</p>}
           {messages?.map((message) => (
             <section key={message.id} className="grid gap-2 border-t border-border pt-3">
               <strong>{message.author?.kind === "user" ? t("you") : thread.role}</strong>
-              <Markdown>{message.body}</Markdown>
+              <Markdown className="max-w-[70ch] break-words text-[15px] leading-7">{message.body}</Markdown>
             </section>
           ))}
         </>
       ) : (
         <>
-          <h2 className="text-xl font-semibold">{t("newMessage")}</h2>
+          <h2 className="text-balance text-2xl font-semibold leading-tight tracking-tight">{t("newMessage")}</h2>
           <label>
             {t("to")}
             <select
@@ -113,15 +113,16 @@ export function MailConversation({ companyId, thread, onSent }: { companyId: str
         </>
       )}
       <form
-        className="grid gap-2"
+        className="grid gap-2 rounded-lg border border-border bg-background p-3 focus-within:border-ring"
         onSubmit={(e) => {
           e.preventDefault();
           send.mutate();
         }}
       >
-        <label htmlFor="mail-body">{thread ? t("reply") : t("message")}</label>
+        <label className="text-xs font-medium text-muted-foreground" htmlFor="mail-body">{thread ? t("reply") : t("message")}</label>
         <Textarea
           id="mail-body"
+          rows={2} className="min-h-12 border-0 bg-transparent px-1 shadow-none focus-visible:ring-0"
           value={body}
           maxLength={10000}
           onChange={(e) => {
@@ -130,7 +131,7 @@ export function MailConversation({ companyId, thread, onSent }: { companyId: str
           }}
         />
         {send.error && <p role="alert">{send.error.message}</p>}
-        <Button className="justify-self-start" disabled={!boss || send.isPending || !body.trim() || (!thread && (!agentId || !subject.trim()))}>
+        <Button size="sm" className="justify-self-end" disabled={!boss || send.isPending || !body.trim() || (!thread && (!agentId || !subject.trim()))}>
           {send.isPending ? t("sending") : thread ? t("sendReply") : t("sendMessage")}
         </Button>
       </form>

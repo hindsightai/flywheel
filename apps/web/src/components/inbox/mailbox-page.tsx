@@ -1,4 +1,5 @@
 "use client";
+import { MailOpen, SquarePen } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { useMe } from "@/lib/api/me";
 import { useEffect, useRef, useState } from "react";
@@ -231,18 +232,23 @@ export function MailboxPage() {
   }, [fetching, selected]);
   return (
     <PageContainer>
-      <PageHeader title={t("inbox")} />
-      <div className="flex flex-wrap items-center gap-2" aria-label={t("inboxViews")}>
+      <PageHeader title={t("inbox")} actions={
+        <Button size="sm" onClick={() => go(view, "compose")}><SquarePen aria-hidden className="size-4" />{t("newMessage")}</Button>
+      } />
+      <nav className={cn("flex min-w-0 gap-4 overflow-x-auto border-b border-border md:gap-6", selected && "hidden md:flex")} aria-label={t("inboxViews")}>
         {Object.entries(views).map(([key, label]) => (
-          <Button key={key} variant={view === key ? "secondary" : "ghost"} aria-pressed={view === key} onClick={() => go(key as View)}>
+          <button type="button" key={key} aria-pressed={view === key} onClick={() => go(key as View)}
+            className={cn("flex shrink-0 items-center gap-1.5 border-b-2 border-transparent px-1 py-3 text-sm font-medium text-muted-foreground hover:text-foreground focus-visible:outline-offset-[-3px]",
+              view === key && "border-foreground text-foreground")}>
             {t(label)}
-            {key === "required" ? ` · ${needsActionCount}` : key === "all" && unreadCount ? ` · ${t("unreadCount", { count: unreadCount })}` : ""}
-          </Button>
+            {key === "required" || (key === "all" && unreadCount > 0) ? (
+              <span className="rounded bg-muted px-1.5 py-0.5 text-xs tabular-nums">
+                <span className="sr-only"> · </span>{key === "required" ? needsActionCount : t("unreadCount", { count: unreadCount })}
+              </span>
+            ) : null}
+          </button>
         ))}
-        <Button className="ml-auto" onClick={() => go(view, "compose")}>
-          {t("newMessage")}
-        </Button>
-      </div>
+      </nav>
       {fetching ? (
         <CardSkeleton />
       ) : error ? (
@@ -257,27 +263,23 @@ export function MailboxPage() {
           }}
         />
       ) : (
-        <section className="grid overflow-hidden rounded-lg border border-border bg-card md:grid-cols-[minmax(15rem,32%)_1fr]">
-          <aside className={cn("min-w-0 md:border-r md:border-border", selected && "hidden md:block")} aria-label={t(views[view])}>
+        <section className="grid overflow-hidden rounded-lg border border-border bg-card md:min-h-[62vh] md:grid-cols-[minmax(14rem,29%)_minmax(0,1fr)]">
+          <aside className={cn("min-w-0 bg-muted/25 md:border-r md:border-border", selected && "hidden md:block")} aria-label={t(views[view])}>
             {visible.map((row) => (
               <button
                 key={row.id}
                 ref={(button) => { if (button) rowButtons.current.set(row.id, button); else rowButtons.current.delete(row.id); }}
                 aria-current={active?.id === row.id}
                 onClick={() => go(view, row.id)}
-                className={cn("block w-full border-b border-border px-4 py-3 text-left hover:bg-muted", active?.id === row.id && "bg-muted")}
+                className={cn("grid w-full gap-1.5 border-b border-border px-5 py-4 text-left hover:bg-muted/70 focus-visible:outline-offset-[-3px]", active?.id === row.id && "bg-primary/[0.07]")}
               >
-                <span className="flex justify-between gap-2">
-                  <strong>
-                    {row.unread && <span aria-label={t("unread")} className="mr-2 text-primary">●</span>}
-                    {row.subject}
-                  </strong>
-                  <small>
-                    <RelativeTime at={row.time} />
-                  </small>
+                <span className="flex min-w-0 items-center gap-2 text-xs text-muted-foreground">
+                  {row.unread && <span role="img" aria-label={t("unread")} className="size-2 shrink-0 rounded-full bg-primary" />}
+                  <span className="min-w-0 flex-1 truncate font-medium">{row.by}</span>
+                  <span className="shrink-0 tabular-nums"><RelativeTime at={row.time} /></span>
                 </span>
-                <small className="mt-1 block truncate text-muted-foreground">{row.by}</small>
-                {row.preview && <small className="block truncate text-muted-foreground">{row.preview}</small>}
+                <span className={cn("line-clamp-2 text-sm leading-snug", row.unread || active?.id === row.id ? "font-semibold" : "font-medium")}>{row.subject}</span>
+                {row.preview && <span className="line-clamp-2 text-xs leading-relaxed text-muted-foreground">{row.preview}</span>}
               </button>
             ))}
             {!visible.length && (
@@ -286,7 +288,7 @@ export function MailboxPage() {
           </aside>
           <article
             aria-label={t("readingPane")}
-            className={cn("grid min-w-0 content-start gap-4 p-5 md:p-8", !selected && "hidden md:grid")}
+            className={cn("mx-auto grid w-full min-w-0 max-w-[50rem] content-start gap-5 p-5 lg:px-10 lg:py-8", !selected && "hidden md:grid")}
             key={selected ?? active?.id}
           >
             <div ref={heading} tabIndex={-1} className="sr-only">{active?.subject ?? t(compose ? "newMessage" : "readingPane")}</div>
@@ -301,19 +303,19 @@ export function MailboxPage() {
             ) : active ? (
               <>
                 {selectedThread?.kind !== "private" && (
-                  <h2 className="text-xl font-semibold">{active.subject}</h2>
+                  <h2 className="text-balance text-2xl font-semibold leading-tight tracking-tight">{active.subject}</h2>
                 )}
                 {active.detail}
               </>
             ) : receipt ? (
               <>
-                <h2 className="text-xl font-semibold">{receipt.title}</h2>
+                <h2 className="text-balance text-2xl font-semibold leading-tight tracking-tight">{receipt.title}</h2>
                 <p>{[receipt.outcome.replaceAll("_", " "), receipt.actor, new Date(receipt.at).toLocaleString()].filter(Boolean).join(" · ")}</p>
                 {receipt.taskId && <RequestDiscussion taskId={receipt.taskId} />}
               </>
             ) : selected ? (
               <p>{t("thisItemIsNoLongerInThisView")}</p>
-            ) : <p className="text-sm text-muted-foreground">{t("chooseConversation")}</p>}
+            ) : <div className="grid min-h-64 place-content-center justify-items-center gap-3 text-sm text-muted-foreground"><MailOpen aria-hidden className="size-7" strokeWidth={1.5} /><p>{t("chooseConversation")}</p></div>}
           </article>
         </section>
       )}
