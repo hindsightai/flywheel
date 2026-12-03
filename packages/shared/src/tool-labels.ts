@@ -92,6 +92,7 @@ const COMPANY: Record<string, string> = {
   edit_document: "Changed 1 part of a document",
   change_charter: "Changed a charter",
   suggest_tasks: "Suggested tasks",
+  request_task_changes: "Sent the work back for revision",
   request_review: "Asked for a review",
   block_task: "Marked the task blocked",
   set_dependencies: "Set the task's dependencies",
