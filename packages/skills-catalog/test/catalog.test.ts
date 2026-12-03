@@ -80,7 +80,7 @@ describe("the shipped skills", () => {
    */
   it("teach the Editor that only the final MP4 goes over with deliverable: true", () => {
     const playbook = solutionSkills("run-a-youtube-channel").find((skill) => skill.slug === "working-on-the-youtube-channel")!;
-    expect(String(playbook.frontmatter.version)).toBe("45");
+    expect(String(playbook.frontmatter.version)).toBe("46");
     // Plan 2026-12-01, task 1.1: the method of the Build and Upload stages moved from the role files to the skills of those stages.
     const editor = solutionSkills("run-a-youtube-channel").find((skill) => skill.slug === "designing-and-animating-a-video")!.files.find((file) => file.path === "building-the-video.md")!.body;
     expect(editor).toContain("Hand over the final MP4 with `hand_over`, its path in the shared directory and `deliverable: true`.");
@@ -956,7 +956,7 @@ describe("a solution's own skills", () => {
     const skills = solutionSkills("run-a-youtube-channel");
     const discovery = skills.find((skill) => skill.slug === "finding-the-channel-with-the-boss")!;
     expect(discovery).toBeDefined();
-    expect(String(discovery.frontmatter.version)).toBe("8");
+    expect(String(discovery.frontmatter.version)).toBe("9");
     expect(discovery.frontmatter.description).toMatch(/^Open this when /);
     expect(discovery.files[0]!.body).toContain("That pick settles the choice. Do not follow it with which one the boss likes least, or with why.");
     expect(discovery.files[0]!.body).not.toContain("which one least");
@@ -998,6 +998,12 @@ describe("a solution's own skills", () => {
     // Creating the channel is the Publisher's part, in the skill of the Upload stage.
     expect(skills.find((skill) => skill.slug === "uploading-a-video")!.files[0]!.body).toContain("## Creating the channel");
     expect(playbook.files.find((file) => file.path === "references/role-publisher.md")!.body).toContain("(`uploading-a-video`, Creating the channel)");
+    // Issue #13: the stage-skill sections are the team's own work. Neither the discovery skill nor the Producer asks the boss to approve them.
+    expect(body).toContain("A step whose task has no Checkpoint line is the team's own work: do it, and mark the task done.");
+    expect(body).toContain("These sections are how the team works. The boss does not approve them.");
+    expect(body).not.toContain("A section of a stage skill is its text.");
+    const producer = playbook.files.find((file) => file.path === "references/role-producer.md")!.body;
+    expect(producer).toContain("Do not ask the boss to approve those sections.");
   });
 
   /** The Boss's rule of 2026-11-12: the skills teach how to make a video. They hold no choice of the channel he runs. */

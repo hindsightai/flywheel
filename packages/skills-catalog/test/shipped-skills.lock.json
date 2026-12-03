@@ -48,8 +48,8 @@
     "sha256": "bf5cfec5b8d07d4ce96d96203d137b3841ed5bd14a44d2ab7f71b22a3ef478f9"
   },
   "finding-the-channel-with-the-boss": {
-    "version": "8",
-    "sha256": "358de88170fea0e95fe11650573a375dcc3bc253d4f663225f28f5eba0dd7173"
+    "version": "9",
+    "sha256": "7c8d9eb2531081f04ca878479e28017c757c77ad0b46b76f0a91aac2e2e198b5"
   },
   "getting-stopped-work-moving-again": {
     "version": "3",
@@ -208,8 +208,8 @@
     "sha256": "bcf169372f0af0866a904a675166722f16d184314216b3a2f757222225bf9fa6"
   },
   "working-on-the-youtube-channel": {
-    "version": "45",
-    "sha256": "eef7ec2f5179062511d84b92bc14a23551dd4dea807b30f4ebb13da4d1795c68"
+    "version": "46",
+    "sha256": "cef68c4941f302416a609b138d832dde47336375a6edb99e5fd9c6b9c7a03cb9"
   },
   "writing-a-channel-post-from-a-published-piece": {
     "version": "3",

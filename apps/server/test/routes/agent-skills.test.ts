@@ -477,7 +477,7 @@ describe("edit_skill changes 1 part of a skill of the team", () => {
     return step;
   }
 
-  it("the lead's change of a stage skill on the task of the step how-each-stage-is-done is not held: the checkpoint of the step shows the boss the result", async () => {
+  it("the lead's change of a stage skill on the task of the step how-each-stage-is-done is not held: the sections are the team's own work", async () => {
     await holdSkillChanges();
     const { taskId, key } = await onTheStepTask();
     const res = await edit(lead, "writing-a-hook", { file: "SKILL.md", mode: "replace", find: "Open with the question.", text: "Open with the answer.", reason: "From the channel study." }, key);

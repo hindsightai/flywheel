@@ -1,7 +1,7 @@
 ---
 name: finding-the-channel-with-the-boss
 description: "Open this when you lead the YouTube team and your task is the discovery with the boss, or a getting-started step that ends with the boss picking or approving something. Read here how to study the channels the boss likes before you ask, how to ask one or two questions at a time with a real example on every choice, when the discovery is done, and how to ask at a checkpoint."
-version: 8
+version: 9
 tags: [solution, youtube]
 requires: []
 ---
@@ -96,9 +96,9 @@ When the channel is new, pick a working name and a handle yourself once the four
 
 ## Asking at a checkpoint
 
-Some later getting-started steps end with the boss: the step's task names what to show and what to ask. Ask there the way you asked in the discovery.
+Some later getting-started steps end with the boss. The step's task then has a Checkpoint line that names what to show and what to ask. A step whose task has no Checkpoint line is the team's own work: do it, and mark the task done. Do not ask the boss to approve it. Where there is a checkpoint, ask the way you asked in the discovery.
 
-- Show the thing itself. A voice is a clip the boss can play. A look is a picture the boss can see. A section of a stage skill is its text. A list of topics is the list. Do not describe what the boss could see.
+- Show the thing itself. A voice is a clip the boss can play. A look is a picture the boss can see. Do not describe what the boss could see.
 - Put each sample on its choice, as above. A document goes in `attachments`.
 - Mark the request as the step's checkpoint: set `checkpoint` to the step's key on `ask_user_questions` or `request_approval`. The step ends only when the boss answers that request.
 - When the step asks several things, ask them one or two at a time, as in the discovery. Ask the earlier ones without `checkpoint`, and mark only the last request. The step ends with the answer to that one.
@@ -107,6 +107,8 @@ Some later getting-started steps end with the boss: the step's task names what t
 ## The section "How this channel does it"
 
 After the plan, a step has you write the section "How this channel does it" of each stage skill, from the channel study and what the boss said. Open `references/writing-how-this-channel-does-it.md` beside this file when you write or change one of those sections.
+
+These sections are how the team works. The boss does not approve them. When each stage skill has its section, mark the step's task done.
 
 ## Never
 

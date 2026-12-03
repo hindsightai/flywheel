@@ -744,8 +744,12 @@ describe("the getting-started steps of a function", () => {
       expect(await openSteps(made)).toEqual(["how-each-stage-is-done"]);
       expect(factOf((await taskOf((await stepRows(made))["how-each-stage-is-done"]!.taskId!)).description ?? "", "Skill")).toBe("changing-how-the-team-works");
 
+      // Issue #13: the sections are the team's own work. The step has no checkpoint, and it ends when the lead marks its task done.
+      const stagesTask = (await stepRows(made))["how-each-stage-is-done"]!.taskId!;
+      expect(factOf((await taskOf(stagesTask)).description ?? "", "Checkpoint")).toBeNull();
+      const marked = await ctx.request("PATCH", `/api/v1/companies/${companyId}/tasks/${stagesTask}`, { status: "done", resolution: "Each stage skill has its section." }, await leadOn(made, stagesTask));
+      expect(marked.status, await marked.clone().text()).toBe(200);
       // The team picks the pilot's topic itself, so no step asks the boss for topics.
-      await pass(made, "how-each-stage-is-done");
       expect(await openSteps(made)).toEqual(["pilot"]);
       // The pilot is the first video the team may make.
       const pilot = await video(made);

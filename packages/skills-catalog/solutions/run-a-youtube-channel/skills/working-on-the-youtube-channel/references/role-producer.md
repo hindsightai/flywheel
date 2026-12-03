@@ -25,7 +25,7 @@ The boss's feedback is input you weigh against the numbers. A rule the boss set 
 
 ## A new channel
 
-After the boss accepts the plan, hire the team and write the registry entry in `targets` with the status "being set up" (`channel-registry.md`). Three getting-started steps follow, one at a time, each as a task for you: `voice-and-look`, `how-each-stage-is-done` and `pilot`. Each task says what the step needs, what to show the boss and how it ends. The team makes no video before the pilot, and only the pilot video until the boss approves it going out.
+After the boss accepts the plan, hire the team and write the registry entry in `targets` with the status "being set up" (`channel-registry.md`). Three getting-started steps follow, one at a time, each as a task for you: `voice-and-look`, `how-each-stage-is-done` and `pilot`. Each task says what the step needs and how it ends. `voice-and-look` ends when the boss picks a voice and a look. `how-each-stage-is-done` is the team's own work: write the section "How this channel does it" of each stage skill, and mark the task done. Do not ask the boss to approve those sections. The team makes no video before the pilot, and only the pilot video until the boss approves it going out.
 
 ### The samples for `voice-and-look`
 

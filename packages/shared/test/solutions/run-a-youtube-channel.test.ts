@@ -250,7 +250,9 @@ describe("run a YouTube channel", () => {
       ["pilot", "pilot", ["how-each-stage-is-done"]],
     ]);
     expect(path.map((step) => step.skill ?? null)).toEqual(["finding-the-channel-with-the-boss", null, "finding-the-channel-with-the-boss", "changing-how-the-team-works", null]);
-    expect(path.map((step) => step.checkpoint?.shows ?? null)).toEqual([null, null, ["audio", "image"], ["document"], null]);
+    // Issue #13: only the voice and the look end with the boss. The stage-skill sections are the team's own work.
+    expect(path.map((step) => step.checkpoint?.shows ?? null)).toEqual([null, null, ["audio", "image"], null, null]);
+    expect(path[3]!.enough).not.toMatch(/boss|approv/);
     // The Producer holds each skill a step gives.
     const held = new Set(RUN_A_YOUTUBE_CHANNEL.skills.filter((skill) => skill.roles.includes("producer")).map((skill) => skill.slug));
     for (const step of path) if (step.skill) expect(held.has(step.skill), step.key).toBe(true);

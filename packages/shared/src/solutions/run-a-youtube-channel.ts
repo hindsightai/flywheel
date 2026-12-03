@@ -189,7 +189,8 @@ const definition: SolutionInput = {
         "reason and never made up. Stop starting new videos while the finished ones wait.",
         "",
         "In the step how-each-stage-is-done, write the section \"How this channel does it\" of each stage skill from the",
-        "channel study and what the boss said, and keep each one current after. The method is in",
+        "channel study and what the boss said, and keep each one current after. The boss does not approve them: mark",
+        "the step's task done when each one is written. The method is in",
         "references/writing-how-this-channel-does-it.md of the skill finding-the-channel-with-the-boss. The Editor writes",
         "channel.json from the section of designing-and-animating-a-video. A choice about one video goes in its brief.",
         "The work product of a video has a field for each choice a channel may compare.",
@@ -428,9 +429,9 @@ const definition: SolutionInput = {
     {
       key: "how-each-stage-is-done",
       goal: "Write the section \"How this channel does it\" in the skill of each of the four stages, from the channel study, the discovery and the boss's picks.",
-      enough: "The research, script, build and upload skills each have the section written, and the boss approved them.",
+      // Issue #13: the sections are the team's own work, so the boss is not asked. The step ends when the lead marks its task done.
+      enough: "The research, script, build and upload skills each have the section written.",
       skill: "changing-how-the-team-works",
-      checkpoint: { shows: ["document"], asks: "Do you approve the section \"How this channel does it\" of each stage skill?" },
       after: ["voice-and-look"],
     },
     {

@@ -175,7 +175,7 @@ function checkSummary(summary: string | undefined): void {
 
 /**
  * The getting-started step whose task writes the section of each stage skill that says how the team does the stage.
- * Its checkpoint shows the boss each section, so no rule holds a change made on its task.
+ * The sections are the team's own work, which the boss does not review (issue #13), so no rule holds a change made on its task.
  */
 const STEP_THAT_SHOWS_EACH_SKILL = "how-each-stage-is-done";
 
@@ -701,7 +701,7 @@ export function createSkillService(deps: SkillServiceDeps) {
    * written at once. A rule with the act `change_skill` holds the write on an `approve` request, and the yes writes
    * it. A second write while the request waits puts the new files on the same request. The version keeps the task
    * of the run, also when the yes writes it. The lead's change of a stage skill on the task of the step
-   * `how-each-stage-is-done` is not held: the checkpoint of that step shows the boss the result.
+   * `how-each-stage-is-done` is not held: the sections are the team's own work.
    *
    * `files` is every file, or for `edit_skill` the change that makes them from the files it reads.
    */
@@ -793,7 +793,7 @@ export function createSkillService(deps: SkillServiceDeps) {
 
   /**
    * True when the write is the lead's change of a stage skill on the task of the getting-started step
-   * `how-each-stage-is-done`. The checkpoint of that step shows the boss each section, so no rule holds the change.
+   * `how-each-stage-is-done`. The sections are the team's own work, so no rule holds the change.
    * Each other write on that task is held as usual.
    */
   async function shownAtStepCheckpoint(companyId: string, author: { agentId: string; taskId: string | null }, slug: string): Promise<boolean> {
@@ -971,7 +971,7 @@ export function createSkillService(deps: SkillServiceDeps) {
      * is made on the files of a change that waits for the boss, else on the current version. The first change of a
      * built-in slug makes the team's copy, as `write_skill` does. The written files go through `write_skill`, so a
      * rule with the act `change_skill` holds the whole skill after the change. A change made on the task of the
-     * getting-started step `how-each-stage-is-done` is not held: the checkpoint of that step shows the boss the result.
+     * getting-started step `how-each-stage-is-done` is not held: the sections are the team's own work.
      */
     async editByAgent(companyId: string, author: { agentId: string; taskId: string | null; runId: string | null }, slug: string, input: AgentSkillEdit): Promise<{ held: boolean; result: AgentSkillWriteResult }> {
       const { file: path, mode: _mode, find: _find, text: _text, ...rest } = input;
