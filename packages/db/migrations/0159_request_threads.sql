@@ -13,6 +13,9 @@ CREATE TABLE "hindsight_os"."request_thread_attempts" (
 	"actions" jsonb NOT NULL,
 	"outcome" text,
 	"closed_at" timestamp with time zone,
+	"source_kind" text,
+	"source_id" text,
+	CONSTRAINT "request_attempt_source_pair" CHECK (("hindsight_os"."request_thread_attempts"."source_kind" is null) = ("hindsight_os"."request_thread_attempts"."source_id" is null)),
 	CONSTRAINT "request_thread_attempts_message_id_unique" UNIQUE("message_id"),
 	CONSTRAINT "request_attempt_status" CHECK ("hindsight_os"."request_thread_attempts"."status" in ('open', 'answered', 'accepted', 'refused', 'superseded', 'cancelled'))
 );

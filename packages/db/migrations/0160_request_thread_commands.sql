@@ -11,8 +11,6 @@ CREATE TABLE "hindsight_os"."request_thread_commands" (
 	CONSTRAINT "request_thread_commands_company_id_delivery_key_pk" PRIMARY KEY("company_id","delivery_key")
 );
 --> statement-breakpoint
-ALTER TABLE "hindsight_os"."request_thread_attempts" ADD COLUMN "source_kind" text;--> statement-breakpoint
-ALTER TABLE "hindsight_os"."request_thread_attempts" ADD COLUMN "source_id" text;--> statement-breakpoint
 UPDATE "hindsight_os"."request_thread_attempts" AS attempt
 SET "source_kind" = source."source_kind", "source_id" = source."source_id"
 FROM (
@@ -24,5 +22,4 @@ FROM (
 WHERE attempt."thread_id" = source."thread_id";--> statement-breakpoint
 ALTER TABLE "hindsight_os"."request_thread_commands" ADD CONSTRAINT "request_thread_commands_company_id_companies_id_fk" FOREIGN KEY ("company_id") REFERENCES "hindsight_os"."companies"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "hindsight_os"."request_thread_commands" ADD CONSTRAINT "request_command_thread_fk" FOREIGN KEY ("company_id","thread_id") REFERENCES "hindsight_os"."request_threads"("company_id","id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
-CREATE INDEX "request_command_wake_due_idx" ON "hindsight_os"."request_thread_commands" USING btree ("next_wake_at") WHERE "hindsight_os"."request_thread_commands"."next_wake_at" is not null;--> statement-breakpoint
-ALTER TABLE "hindsight_os"."request_thread_attempts" ADD CONSTRAINT "request_attempt_source_pair" CHECK (("hindsight_os"."request_thread_attempts"."source_kind" is null) = ("hindsight_os"."request_thread_attempts"."source_id" is null));
+CREATE INDEX "request_command_wake_due_idx" ON "hindsight_os"."request_thread_commands" USING btree ("next_wake_at") WHERE "hindsight_os"."request_thread_commands"."next_wake_at" is not null;
