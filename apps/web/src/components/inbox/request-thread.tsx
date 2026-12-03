@@ -147,6 +147,7 @@ function RequestReadingPane({ thread, rows, returnTo, access, feedback }: {
   const live = thread.currentAttemptId ? thread.actions : [];
   const sourceAction = live.some((action) => action.mode === "source");
   const setup = thread.interaction?.payload.setup === true;
+  const canSkipConnection = setup && thread.interaction?.payload.optional === true && !sourceAction && live.some((action) => action.key === "reject");
   const slot = setup && task.data?.setupSlotKey;
   const approval = thread.interaction?.kind === "approve" ? thread.interaction : null;
   const busy = reply.isPending || decision.isPending || dismiss.isPending;
@@ -224,12 +225,12 @@ function RequestReadingPane({ thread, rows, returnTo, access, feedback }: {
         <div key={thread.currentAttemptId} className="grid gap-3">
           {sourceAction && ask && !ask.verifying && (!ask.expectedAttemptId || ask.expectedAttemptId === thread.currentAttemptId) && <BrowserRequest ask={{ ...ask, requestThreadId: thread.id, expectedAttemptId: thread.currentAttemptId }} returnTo={returnTo} />}
           {approval && !activeMessage?.review && <InteractionCard interaction={approval} companyId={company.id} threadMode={sourceAction ? "native" : "details"} />}
-          {slot && task.data && canAnswer && !ask && <MailConnection taskId={task.data.id} />}
+          {slot && task.data && canAnswer && !ask && <MailConnection taskId={task.data.id} hideSkip={canSkipConnection} />}
           {sourceAction && !ask && !thread.interaction && row && <MailDecision row={row} inThread />}
           {!sourceAction && <RequestChoices thread={thread} actions={live} busy={busy} act={act} fileFor={fileFor} hideAccept={setup && (!task.data || !!slot)} />}
         </div>
       )}
-      {feedback?.outcome ? <p className="text-sm text-muted-foreground">{feedback.outcome}</p> : feedback && (
+      {feedback?.outcome ? <p className="text-sm text-muted-foreground">{feedback.outcome}</p> : feedback && !canSkipConnection && (
         <Button variant="outline" className="justify-self-start" disabled={busy || !canAnswer} onClick={() => dismiss.mutate()}>{t("dismiss")}</Button>
       )}
       {(decision.error || dismiss.error) && <p role="alert">{(decision.error ?? dismiss.error)?.message}</p>}
@@ -354,7 +355,7 @@ function RequestChoices({ thread, actions, busy, act, fileFor, hideAccept }: {
             (key === "accept" && checklist && (checks.length < checklist.minSelected || checks.length > (checklist.maxSelected ?? Infinity))) ||
             (key === "accept" && suggested && !checks.length) ||
             (key === "reject" && reason !== null && !reason.trim());
-          return <Button key={key} type="button" variant={key === "reject" || key === "refuse" ? "outline" : "default"} disabled={!!disabled} onClick={() => {
+          return <Button key={key} type="button" variant={key === "reject" && payload?.setup === true ? "ghost" : key === "reject" || key === "refuse" ? "outline" : "default"} disabled={!!disabled} onClick={() => {
             if (key === "reject" && rejectReason && reason === null) return setReason("");
             if (key === "reject") return act(key, { reason: reason ?? "" });
             if (key === "respond") return act(key, { answers: Object.entries(answers).filter(([, value]) => value.length).map(([questionId, optionIds]) => ({ questionId, optionIds })) });
@@ -362,7 +363,7 @@ function RequestChoices({ thread, actions, busy, act, fileFor, hideAccept }: {
             if (key === "accept" && checklist) return act(key, { selectedOptionIds: checks });
             if (key === "accept" && suggested) return act(key, { selectedClientKeys: checks });
             act(key, review ? { shownRevision: review.revisionId } : undefined);
-          }}>{key === "reject" ? confirmation?.rejectLabel ?? checklist?.rejectLabel ?? label :
+          }}>{key === "reject" ? (payload?.setup === true && payload.optional === true ? t("skipConnection") : confirmation?.rejectLabel ?? checklist?.rejectLabel ?? label) :
             key === "approve" && approval?.effect?.kind === "accept_plan" ? t("acceptPlan") : label}</Button>;
         })}
       </div>

@@ -2,6 +2,7 @@
   "mailbox": {
     "team": "Team",
     "allTeams": "All teams",
+    "skipConnection": "Skip this connection",
     "readingPane": "Inbox message",
     "allConversations": "All",
     "unread": "Unread",
@@ -1038,6 +1039,9 @@
       "isConnected": "{tool} is connected",
       "connectTool": "Connect {tool}",
       "connectedIt": "I connected it",
+      "connectionOptions": "Connection options",
+      "signInToTool": "Sign in to {tool}",
+      "resumeBrowser": "Resume browser",
       "notNow": "Not now",
       "notAgain": "The team will not ask again for 30 days.",
       "signInStep": "{provider} is connected. Sign in to {tool} to finish.",

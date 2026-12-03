@@ -1,4 +1,4 @@
-import { screen } from "@testing-library/react";
+import { screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { company } from "@test/fixtures";
 import { renderWithProviders } from "@test/render";
@@ -46,7 +46,16 @@ it("resumes only the browser started for this request", async () => {
     second = row("two");
   const { rerender } = renderWithProviders(<MailDecision key={first.key} row={first} />, { company: company() });
   await user.click(screen.getByRole("button", { name: "Open built-in browser" }));
-  expect(screen.getByText(one + "/" + one)).toBeInTheDocument();
+  const dialog = screen.getByRole("dialog", { name: "Live browser" });
+  expect(within(dialog).getByText(one + "/" + one)).toBeVisible();
+  await user.click(within(dialog).getByRole("button", { name: "Close" }));
+  expect(screen.queryByRole("dialog")).toBeNull();
+  const resume = screen.getByRole("button", { name: "Resume browser" });
+  expect(resume).toHaveFocus();
+  await user.click(resume);
+  expect(within(screen.getByRole("dialog")).getByText(one + "/" + one)).toBeVisible();
+  await user.keyboard("{Escape}");
+  expect(screen.queryByRole("dialog")).toBeNull();
   rerender(<MailDecision key={second.key} row={second} />);
   await user.click(screen.getByRole("button", { name: "Open built-in browser" }));
   expect(screen.getByText(one + "/" + two)).toBeInTheDocument();

@@ -48,7 +48,12 @@ const wayKey = (way: ConnectWay, at: number) => `${wayTestId(way)}-${at}`;
  * Part 1: an optional connect task holds nothing. Its foot has "Not now", which declines the setup request. The
  * task closes, and the team does not ask for the same kind of tool for 30 days.
  */
-export function ConnectPanel({ companyId, slug, task,onBrowser }: {onBrowser?:(session:BrowserSignIn)=>void; companyId: string; slug: string; task: TaskDetail }) {
+export function ConnectPanel({ companyId, slug, task, onBrowser, resume, hideSkip = false }: {
+  onBrowser?: (session: BrowserSignIn, url: string) => void;
+  resume?: { url: string; open: () => void } | undefined;
+  hideSkip?: boolean;
+  companyId: string; slug: string; task: TaskDetail;
+}) {
   const t = useTranslations("task.connect");
   const ways = useTranslations("connectors.ways");
   const accounts = useTranslations("connectors.accounts");
@@ -129,7 +134,7 @@ export function ConnectPanel({ companyId, slug, task,onBrowser }: {onBrowser?:(s
       },
     });
   // Only an optional task with its request still open can be declined here.
-  const showsNotNow = !closed && view.data.optional && setupRequest !== null && !declined;
+  const showsNotNow = !hideSkip && !closed && view.data.optional && setupRequest !== null && !declined;
   // The connection the picked tool is connected on. A browser sign-in holds no scope of its own here.
   const connectedOn = toolWays.flatMap((option) => (option.kind === "connected" && option.through !== "browser" && option.connectionId ? [option.connectionId] : []))[0] ?? null;
 
@@ -142,7 +147,8 @@ export function ConnectPanel({ companyId, slug, task,onBrowser }: {onBrowser?:(s
   // The browser way: the organization's browser opens at the sign-in page. The person signs in there, then says
   // so with "I connected it". With no pending sign-in request, the server raises one for the task first.
   const startBrowser = (tool: ToolWays, url: string) => {
-    const start = (id: string) => signIn.mutate({ id, url, expectedAttemptId: signInRequest?.expectedAttemptId }, { onSuccess: (where) => onBrowser?onBrowser(where):router.push(`/c/${slug}/tasks/${where.taskIdentifier}?tab=browser&browser=${where.browserId}`) });
+    if (resume?.url === url) return resume.open();
+    const start = (id: string) => signIn.mutate({ id, url, expectedAttemptId: signInRequest?.expectedAttemptId }, { onSuccess: (where) => onBrowser ? onBrowser(where, url) : router.push(`/c/${slug}/tasks/${where.taskIdentifier}?tab=browser&browser=${where.browserId}`) });
     if (signInRequest) start(signInRequest.id);
     else raiseSignIn.mutate(tool.identity, { onSuccess: (request) => start(request.id) });
   };
@@ -153,16 +159,23 @@ export function ConnectPanel({ companyId, slug, task,onBrowser }: {onBrowser?:(s
     else connectWay.run(picked, way);
   };
 
-  return (
-    <section aria-labelledby="connect-panel" data-testid="connect-panel" className="overflow-hidden rounded-[12px] border border-border/60 bg-card">
-      <div className="flex flex-col gap-5 p-5">
-        <div>
-          <SectionLabel id="connect-panel" className="[&_h2]:text-primary">
-            {t(answered ? "connectedHeading" : "heading")}
-          </SectionLabel>
-          <p className="mt-2 text-[18px] font-semibold tracking-[-0.01em] text-foreground">{view.data.tools.label}</p>
-          <p className="mt-1 text-[13px] leading-[19px] text-muted-foreground">{view.data.purpose}</p>
-        </div>
+  const manualConfirmation = way?.kind === "browser" && setupRequest && showsConnect ? (
+    <Button variant="outline" disabled={accept.isPending} onClick={() => accept.mutate({ interactionId: setupRequest.id, body: {} })}>
+      {t("connectedIt")}
+    </Button>
+  ) : null;
+  let connectLabel = picked ? t("connectTool", { tool: picked.name }) : "";
+  if (picked && way?.kind === "browser") {
+    connectLabel = onBrowser ? t("signInToTool", { tool: picked.name }) : ways("signInButton");
+    if (resume?.url === way.signInUrl) connectLabel = t("resumeBrowser");
+  }
+  const connectButton = showsConnect && (
+    <Button className="justify-self-start" disabled={busy} onClick={onConnect}>
+      {connectLabel}<ArrowRight className="size-4" aria-hidden />
+    </Button>
+  );
+  const choices = (
+    <div className="grid gap-4">
         <RadioGroup value={picked?.identity ?? ""} onValueChange={choose} aria-label={t(answered ? "connectedHeading" : "heading")} className="grid grid-cols-2 gap-2 sm:grid-cols-4">
           {tools.map((tool) => (
             <div
@@ -218,7 +231,27 @@ export function ConnectPanel({ companyId, slug, task,onBrowser }: {onBrowser?:(s
             </RadioGroup>
           </div>
         ) : null}
-      </div>
+      {onBrowser && manualConfirmation && <div>{manualConfirmation}</div>}
+    </div>
+  );
+  return (
+    <section aria-label={t("heading")} data-testid="connect-panel" className={onBrowser ? "grid gap-3" : "overflow-hidden rounded-[12px] border border-border/60 bg-card"}>
+      {onBrowser && connectButton}
+      {onBrowser && !picked?.connected && picked ? (
+        <details className="text-sm">
+          <summary className="cursor-pointer font-medium text-muted-foreground">{t("connectionOptions")}</summary>
+          <div className="pt-3">{choices}</div>
+        </details>
+      ) : (
+        <div className="flex flex-col gap-5 p-5">
+          <div>
+            <SectionLabel className="[&_h2]:text-primary">{t(answered ? "connectedHeading" : "heading")}</SectionLabel>
+            <p className="mt-2 text-[18px] font-semibold tracking-[-0.01em] text-foreground">{view.data.tools.label}</p>
+            <p className="mt-1 text-[13px] leading-[19px] text-muted-foreground">{view.data.purpose}</p>
+          </div>
+          {choices}
+        </div>
+      )}
       {picked && toolSignIn ? (
         <div data-testid="connect-tool-sign-in" className="flex flex-wrap items-center gap-3 border-t border-border/60 bg-muted/40 px-5 py-3">
           <p role="status" className="min-w-0 flex-1 text-[13px] text-foreground">
@@ -266,26 +299,19 @@ export function ConnectPanel({ companyId, slug, task,onBrowser }: {onBrowser?:(s
           </p>
         </div>
       ) : null}
-      {!declined && (showsConnect || showsNotNow) ? (
-        <div className="flex flex-wrap items-center gap-3 border-t border-border/60 bg-muted/40 px-5 py-3">
+      {!declined && ((!onBrowser && showsConnect) || showsNotNow) ? (
+        <div className={onBrowser ? "flex flex-wrap items-center gap-2" : "flex flex-wrap items-center gap-3 border-t border-border/60 bg-muted/40 px-5 py-3"}>
           {showsNotNow && setupRequest ? (
             <Button variant="ghost" disabled={busy} onClick={() => decline.mutate({ interactionId: setupRequest.id, body: { reason: "" } }, { onSuccess: () => setDeclined(true) })}>
               {t("notNow")}
             </Button>
           ) : null}
-          {showsConnect && picked && way ? (
-          <div className="ml-auto flex shrink-0 items-center gap-2">
-            {way.kind === "browser" && setupRequest ? (
-              <Button variant="outline" disabled={accept.isPending} onClick={() => accept.mutate({ interactionId: setupRequest.id, body: {} })}>
-                {t("connectedIt")}
-              </Button>
-            ) : null}
-            <Button disabled={busy} onClick={onConnect}>
-              {way.kind === "browser" ? ways("signInButton") : t("connectTool", { tool: picked.name })}
-              <ArrowRight className="size-4" aria-hidden />
-            </Button>
-          </div>
-          ) : null}
+          {!onBrowser && showsConnect && (
+            <div className="ml-auto flex shrink-0 items-center gap-2">
+              {manualConfirmation}
+              {connectButton}
+            </div>
+          )}
         </div>
       ) : null}
     </section>

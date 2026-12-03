@@ -29,7 +29,7 @@ export function socketUrlOf(path: string, location: { protocol: string; host: st
  * one HTTP request per batch both lagged and arrived out of order when two were in flight, which turned a typed
  * email into nonsense. The socket carries bytes, needs no parse, and is ordered by construction.
  */
-export function LocalBrowserView({ streamUrl, style, placeholderStyle }: { streamUrl: string; style: CSSProperties; placeholderStyle?: CSSProperties }) {
+export function LocalBrowserView({ streamUrl, style, placeholderStyle, expanded = false }: { expanded?: boolean; streamUrl: string; style: CSSProperties; placeholderStyle?: CSSProperties }) {
   const t = useTranslations("browsers");
   const [ready, setReady] = useState(false);
   const [lost, setLost] = useState(false);
@@ -258,7 +258,7 @@ export function LocalBrowserView({ streamUrl, style, placeholderStyle }: { strea
       role="application"
       aria-label={t("viewTitle")}
       tabIndex={0}
-      className="relative overflow-auto rounded-[10px] border border-border/60 bg-muted/30 outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      className={`relative overflow-auto rounded-[10px] border border-border/60 bg-muted/30 outline-none focus-visible:ring-2 focus-visible:ring-ring ${expanded ? "min-h-48 flex-1 [container-type:size]" : ""}`}
       onKeyDown={onKey("down")}
       onKeyUp={onKey("up")}
       onPaste={onPaste}

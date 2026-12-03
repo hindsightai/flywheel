@@ -1,7 +1,7 @@
 import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { RequestThreadDetail, RequestThreadMessage } from "@hindsight-os/shared";
-import { accessRequest, company, ids, me, taskDetail } from "@test/fixtures";
+import { accessRequest, company, ids, interaction, me, taskDetail } from "@test/fixtures";
 import { apiError, mockFetch, type MockRoute } from "@test/mock-fetch";
 import { renderWithProviders } from "@test/render";
 import { useRouter } from "@/i18n/navigation";
@@ -246,6 +246,40 @@ it("keeps evidence and hides decision inputs for a viewer", async () => {
   expect(await screen.findByText(/You can read this conversation/)).toBeVisible();
   expect(screen.queryByRole("textbox")).toBeNull();
   expect(screen.queryByRole("button", { name: "Approve for publishing" })).toBeNull();
+});
+
+it("offers one skip action on an optional connection that also surfaces as feedback", async () => {
+  const request = interaction({ kind: "confirmation", title: "Connect video hosting", payload: {
+    setup: true, optional: true, prompt: "Connect video hosting.", details: "", acceptLabel: "I connected it", rejectLabel: "Decline",
+  } });
+  const thread = { ...review(), subject: request.title, interaction: request, messages: [], actions: [
+    { key: "accept", label: "I connected it", capability: "decisions:answer" },
+    { key: "reject", label: "Decline", capability: "decisions:answer" },
+  ] } satisfies RequestThreadDetail;
+  const invitation = { id: request.id, taskId: ids.task1, identifier: "ACME-1", connection: true, teamSlug: "video",
+    sender: "Publisher", subject: request.title, course: "", question: "Connect?", outcome: null, at: createdAt, agentId: sender.id };
+  const taskBase = `/api/v1/companies/${ids.company}/tasks/${ids.task1}`;
+  const calls = mockFetch(routes(() => thread, [
+    { path: root + "/conversations", body: { items: [thread], aliases: { [request.id]: thread.id } } },
+    { path: root + "/feedback", body: { items: [invitation] } },
+    { path: taskBase, body: taskDetail({ setupSlotKey: "hosting" }) },
+    { path: taskBase + "/interactions", body: { items: [request] } },
+    { path: taskBase + "/connect", body: { taskId: ids.task1, slotKey: "hosting", label: "Video hosting", purpose: "Publish videos",
+      optional: true, teamName: "Video", picked: null, suggested: "youtube", connection: null,
+      tools: { kind: "video-hosting", label: "Video hosting", tools: [{ identity: "youtube", name: "YouTube", logo: null, connected: false,
+        ways: [{ kind: "browser", signInUrl: "https://youtube.com" }] }] } } },
+    { path: path(thread.id) + "/act", method: "POST", body: { messageId: null, attemptId: thread.currentAttemptId, status: "refused" } },
+  ]));
+  globalThis.__hosTestSearch = `item=${thread.id}`;
+  renderWithProviders(<MailboxPage />, { company: company() });
+  const user = userEvent.setup();
+  expect(await screen.findByRole("button", { name: "Sign in to YouTube" })).toBeVisible();
+  expect(screen.queryByRole("button", { name: /^(Decline|Dismiss|Not now)$/ })).toBeNull();
+  expect(screen.getByText("Connection options").closest("details")).not.toHaveAttribute("open");
+  await user.click(screen.getByText("Connection options"));
+  expect(screen.getByRole("button", { name: "I connected it" })).toBeVisible();
+  await user.click(screen.getByRole("button", { name: "Skip this connection" }));
+  expect(calls.find(call => call.url.endsWith("/act"))?.body).toMatchObject({ action: "reject", attemptId: thread.currentAttemptId });
 });
 
 it("keeps optional feedback dismissible without adding it to Needs action", async () => {

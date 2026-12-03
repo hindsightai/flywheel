@@ -1,6 +1,6 @@
 "use client";
 import { useTranslations } from "next-intl";
-import { useState } from "react";
+import { useRef, useState, type ComponentProps, type ReactNode } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import {
   heldRequestFacts,
@@ -10,7 +10,7 @@ import {
   type MailboxRow,
   type AccessRequest,
 } from "@hindsight-os/shared";
-import { Button, Input } from "@hindsight-os/ui";
+import { Button, Dialog, DialogContent, DialogTitle, Input } from "@hindsight-os/ui";
 import { Link } from "@/i18n/navigation";
 import { useCompany } from "@/components/company-context";
 import { InteractionCard } from "@/components/tasks/interaction-card";
@@ -56,6 +56,35 @@ function readBrowser(key: string) {
     return undefined;
   }
 }
+function InboxBrowserDialog({ children, open, onClose, panel }: {
+  children: ReactNode;
+  open: boolean;
+  onClose: () => void;
+  panel: ComponentProps<typeof TaskBrowserPanel> | null;
+}) {
+  const t = useTranslations("browsers");
+  const controls = useRef<HTMLDivElement>(null);
+  const launcher = useRef<HTMLElement | null>(null);
+  return (
+    <Dialog open={open && !!panel} onOpenChange={(next) => { if (!next) onClose(); }}>
+      <div ref={controls}>{children}</div>
+      <DialogContent aria-describedby={undefined}
+        className="flex h-dvh max-h-dvh w-screen max-w-none flex-col gap-3 overflow-hidden rounded-none p-3 sm:h-[96dvh] sm:w-[96vw] sm:rounded-lg sm:p-4"
+        onOpenAutoFocus={() => { launcher.current = document.activeElement instanceof HTMLElement ? document.activeElement : null; }}
+        onCloseAutoFocus={(event) => {
+          event.preventDefault();
+          const previous = launcher.current;
+          const target = previous && controls.current?.contains(previous) ? previous : controls.current?.querySelector<HTMLElement>("button:not(:disabled)");
+          target?.focus();
+        }}>
+        <DialogTitle className="shrink-0 pr-10">{t("viewTitle")}</DialogTitle>
+        <div className="flex min-h-0 flex-1 flex-col overflow-auto">
+          {panel && <TaskBrowserPanel {...panel} expanded />}
+        </div>
+      </DialogContent>
+    </Dialog>
+  );
+}
 function SavedLogin({ source }: { source: Extract<MailboxRow["source"], { kind: "login" }> }) {
   const t = useTranslations("mailbox");
   const company = useCompany(),
@@ -64,48 +93,39 @@ function SavedLogin({ source }: { source: Extract<MailboxRow["source"], { kind: 
   const key = ["company", company.id, "mail-login", source.identityId];
   const [session, setSession] = useState(() => cache.getQueryData<BrowserSignIn>(key) ?? readBrowser(key.join(":")));
   const [open, setOpen] = useState(false);
-  if (open && session)
-    return (
-      <>
-        <Button variant="outline" onClick={() => setOpen(false)}>
-          {t("backToRequest")}
-        </Button>
-        <TaskBrowserPanel
-          companyId={company.id}
-          taskId={session.taskId}
-          browserId={session.browserId}
-          onReopen={(next) => {
-            setSession(next);
-            cache.setQueryData(key, next);
-            sessionStorage.setItem(key.join(":"), JSON.stringify(next));
-          }}
-          onDone={() => {
-            setOpen(false);
-            void cache.invalidateQueries({ queryKey: ["company", company.id] });
-          }}
-        />
-      </>
-    );
   return (
-    <Button
-      disabled={start.isPending}
-      onClick={() => {
-        if (session) {
-          setOpen(true);
-          return;
-        }
-        start.mutate(source.identityId, {
-          onSuccess: (data) => {
-            sessionStorage.setItem(key.join(":"), JSON.stringify(data));
-            cache.setQueryData(key, data);
-            setSession(data);
+    <InboxBrowserDialog open={open} onClose={() => setOpen(false)} panel={session ? {
+      companyId: company.id, taskId: session.taskId, browserId: session.browserId,
+      onReopen: (next) => {
+        setSession(next);
+        cache.setQueryData(key, next);
+        sessionStorage.setItem(key.join(":"), JSON.stringify(next));
+      },
+      onDone: () => {
+        setOpen(false);
+        void cache.invalidateQueries({ queryKey: ["company", company.id] });
+      },
+    } : null}>
+      <Button
+        disabled={start.isPending}
+        onClick={() => {
+          if (session) {
             setOpen(true);
-          },
-        });
-      }}
-    >
-      {session ? t("resumeBrowser") : t("openBuiltInBrowser")}
-    </Button>
+            return;
+          }
+          start.mutate(source.identityId, {
+            onSuccess: (data) => {
+              sessionStorage.setItem(key.join(":"), JSON.stringify(data));
+              cache.setQueryData(key, data);
+              setSession(data);
+              setOpen(true);
+            },
+          });
+        }}
+      >
+        {session ? t("resumeBrowser") : t("openBuiltInBrowser")}
+      </Button>
+    </InboxBrowserDialog>
   );
 }
 export function BrowserRequest({ ask, returnTo }: { ask: AccessRequest; returnTo?: string }) {
@@ -113,7 +133,6 @@ export function BrowserRequest({ ask, returnTo }: { ask: AccessRequest; returnTo
 }
 
 function BrowserRequestTurn({ ask, returnTo }: { ask: AccessRequest; returnTo?: string | undefined }) {
-  const t = useTranslations("mailbox");
   const company = useCompany();
   const start = useSignInForAccessRequest(company.id);
   const cache = useQueryClient();
@@ -131,24 +150,17 @@ function BrowserRequestTurn({ ask, returnTo }: { ask: AccessRequest; returnTo?: 
   return (
     <section className="grid gap-3">
       {!ask.requestThreadId && <p>{ask.purpose}</p>}
-      {open && session && !ask.verifying ? (
-        <>
-          <Button variant="outline" onClick={() => setOpen(false)}>{t("backToRequest")}</Button>
-          <TaskBrowserPanel
-            companyId={company.id}
-            taskId={session.taskId}
-            browserId={session.browserId}
-            onReopen={(next) => remember(next, browserUrl)}
-            {...(ask.target ? { restartSignIn: () => start.mutate({
-              id: ask.id, expectedAttemptId: ask.expectedAttemptId, ...(browserUrl ? { url: browserUrl } : {}),
-            }, { onSuccess: (next) => remember(next, browserUrl) }) } : {})}
-            onDone={() => {
-              setOpen(false);
-              void cache.invalidateQueries({ queryKey: ["company", company.id] });
-            }}
-          />
-        </>
-      ) : (
+      <InboxBrowserDialog open={open && !ask.verifying} onClose={() => setOpen(false)} panel={session ? {
+        companyId: company.id, taskId: session.taskId, browserId: session.browserId,
+        onReopen: (next) => remember(next, browserUrl),
+        ...(ask.target ? { restartSignIn: () => start.mutate({
+          id: ask.id, expectedAttemptId: ask.expectedAttemptId, ...(browserUrl ? { url: browserUrl } : {}),
+        }, { onSuccess: (next) => remember(next, browserUrl) }) } : {}),
+        onDone: () => {
+          setOpen(false);
+          void cache.invalidateQueries({ queryKey: ["company", company.id] });
+        },
+      } : null}>
         <AccessRequestControls
           companyId={company.id}
           slug={company.slug}
@@ -164,7 +176,7 @@ function BrowserRequestTurn({ ask, returnTo }: { ask: AccessRequest; returnTo?: 
           } : undefined}
           returnTo={returnTo ?? `/c/${company.slug}/inbox?view=browser&item=access_request:${ask.id}`}
         />
-      )}
+      </InboxBrowserDialog>
     </section>
   );
 }
@@ -188,21 +200,22 @@ export function RequestDiscussion({ taskId }: { taskId: string }) {
     </details>
   );
 }
-export function MailConnection({ taskId }: { taskId: string }) {
+export function MailConnection({ taskId, hideSkip = false }: { taskId: string; hideSkip?: boolean }) {
   const company = useCompany(),
     task = useTask(company.id, taskId);
   const [browser, setBrowser] = useState<BrowserSignIn | null>(null);
-  if (browser)
-    return (
-      <TaskBrowserPanel
-        companyId={company.id}
-        taskId={browser.taskId}
-        browserId={browser.browserId}
-        onReopen={setBrowser}
-        onDone={() => setBrowser(null)}
-      />
-    );
-  return task.data?.setupSlotKey ? <ConnectPanel companyId={company.id} slug={company.slug} task={task.data} onBrowser={setBrowser} /> : null;
+  const [browserUrl, setBrowserUrl] = useState("");
+  const [open, setOpen] = useState(false);
+  return (
+    <InboxBrowserDialog open={open} onClose={() => setOpen(false)} panel={browser ? {
+      companyId: company.id, taskId: browser.taskId, browserId: browser.browserId,
+      onReopen: setBrowser, onDone: () => { setOpen(false); setBrowser(null); },
+    } : null}>
+      {task.data?.setupSlotKey && <ConnectPanel companyId={company.id} slug={company.slug} task={task.data} hideSkip={hideSkip}
+        resume={browser ? { url: browserUrl, open: () => setOpen(true) } : undefined}
+        onBrowser={(session, url) => { setBrowser(session); setBrowserUrl(url); setOpen(true); }} />}
+    </InboxBrowserDialog>
+  );
 }
 function Question({ decision: d, sender }: { sender: string; decision: Extract<InboxDecision, { kind: "question" }> }) {
   const company = useCompany();
@@ -217,7 +230,7 @@ function Question({ decision: d, sender }: { sender: string; decision: Extract<I
         reviewHref={reviewHref(company.slug, d.task.identifier, d.interaction.id)}
         hideAccept={setup && (!task.data || !!task.data.setupSlotKey)}
       />
-      {setup && task.data?.setupSlotKey && <MailConnection taskId={task.data.id} />}
+      {setup && task.data?.setupSlotKey && <MailConnection taskId={task.data.id} hideSkip={d.interaction.kind === "confirmation"} />}
       <RequestDiscussion taskId={d.task.id} />
       <Link href={`/c/${company.slug}/tasks/${d.task.identifier}`}>View source task · {d.task.identifier}</Link>
     </>

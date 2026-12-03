@@ -28,7 +28,15 @@ const cents = (n: number) => `$${(n / 100).toFixed(2)}`;
 /**
  * `onDone` closes whatever holds the panel. Without it, Done is not shown: the Browser page has nothing to close.
  */
-export function TaskBrowserPanel({ companyId, taskId, browserId, onDone, onReopen, restartSignIn }: {restartSignIn?: () => void; onReopen?:(session:BrowserSignIn)=>void; companyId: string; taskId: string; browserId?: string | undefined; onDone?: (() => void) | undefined }) {
+export function TaskBrowserPanel({ companyId, taskId, browserId, onDone, onReopen, restartSignIn, expanded = false }: {
+  companyId: string;
+  taskId: string;
+  browserId?: string | undefined;
+  onDone?: (() => void) | undefined;
+  onReopen?: (session: BrowserSignIn) => void;
+  restartSignIn?: () => void;
+  expanded?: boolean;
+}) {
   const t = useTranslations("browsers");
   const browsers = useTaskBrowsers(companyId, taskId, browserId);
   const viewer = useBrowserViewer(companyId, taskId);
@@ -114,13 +122,13 @@ export function TaskBrowserPanel({ companyId, taskId, browserId, onDone, onReope
    * the page sideways whenever the panel is wider than the browser. On Fit the frame draws at its own size and
    * only shrinks: blowing a 1280-wide page up to fill the panel is a blurry copy of the same thing.
    */
-  const frameStyle = size ? { width: `${size.width}px`, height: `${size.height}px`, maxWidth: "100%" } : { width: "100%", aspectRatio: "16 / 10" };
-  const imageStyle = size ? { width: `${size.width}px`, maxWidth: "100%", height: "auto" } : { maxWidth: "100%", height: "auto" };
+  const frameStyle = size ? { width: `${size.width}px`, height: `${size.height}px`, maxWidth: "100%" } : expanded ? { width: "100%", height: "100%" } : { width: "100%", aspectRatio: "16 / 10" };
+  const imageStyle = size ? { width: `${size.width}px`, maxWidth: "100%", height: "auto" } : expanded ? { maxWidth: "100%", maxHeight: "100cqh", width: "auto", height: "auto" } : { maxWidth: "100%", height: "auto" };
   const signingIn = current.agentId === null && current.identityId !== null;
   const hint = signingIn ? t("takeoverHintSignIn") : current.provider === "self_hosted" ? t("takeoverHintLocal") : t("takeoverHint");
 
   return (
-    <section className="flex flex-col gap-3" data-testid="task-browser-panel">
+    <section className={expanded ? "flex flex-1 flex-col gap-3" : "flex flex-col gap-3"} data-testid="task-browser-panel">
       {/* First, above the browser: what blocks the agent, and the one button that finishes the sign-in. */}
       {current.identityId ? (
         <SignInStatus inInbox={!!onReopen} companyId={companyId} taskId={taskId} connectionId={current.connectionId} identityId={current.identityId} browserId={watchableId} agentId={current.agentId} live={isLiveBrowser(current)} onDone={onDone} />
@@ -155,9 +163,9 @@ export function TaskBrowserPanel({ companyId, taskId, browserId, onDone, onReope
       {watchable ? (
         view ? (
           watchable.provider === "self_hosted" ? (
-            <LocalBrowserView streamUrl={view.url} style={imageStyle} placeholderStyle={frameStyle} />
+            <LocalBrowserView expanded={expanded} streamUrl={view.url} style={imageStyle} placeholderStyle={frameStyle} />
           ) : (
-            <div className="overflow-auto rounded-[10px] border border-border/60 bg-muted/30">
+            <div className={expanded ? "min-h-48 flex-1 overflow-auto rounded-lg border border-border/60 bg-muted/30 [contain:size]" : "overflow-auto rounded-[10px] border border-border/60 bg-muted/30"}>
               <iframe title={t("viewTitle")} src={view.url} style={frameStyle} className="block bg-background" sandbox="allow-scripts allow-same-origin allow-forms allow-popups" allow="clipboard-read; clipboard-write" />
             </div>
           )
