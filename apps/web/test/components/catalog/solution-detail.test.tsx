@@ -75,6 +75,27 @@ describe("SolutionDetail", () => {
     expect(screen.getAllByTestId("solution-number")[0]).toHaveTextContent("Video views");
   });
 
+  /**
+   * Issue #15: the form ended the page, and a new user had to scroll to find it. It comes right after the title
+   * and the one line, before the roles, the numbers, the harness line and the tools.
+   */
+  it("puts the form right under the title and the one line, before every other section", async () => {
+    render();
+    const follows = (first: Element, second: Element) => (first.compareDocumentPosition(second) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
+    const title = await screen.findByRole("heading", { level: 1, name: "Publish a daily video" });
+    const oneLine = screen.getByText("Makes a short video every day and reports how it did.");
+    const build = screen.getByRole("button", { name: "Build this team" });
+    expect(follows(title, oneLine)).toBe(true);
+    expect(follows(oneLine, build)).toBe(true);
+    for (const later of [
+      screen.getByText("The team starts with its lead, the Producer. The lead can hire these roles:"),
+      screen.getByRole("heading", { name: "What this team will improve" }),
+      screen.getByRole("region", { name: "Runs on" }),
+      screen.getByRole("heading", { name: "Tools to connect" }),
+    ])
+      expect(follows(build, later)).toBe(true);
+  });
+
   /** The install hires the lead only. The entry has 1 producer and 2 editors, and the line counts the producer. */
   it("says the team starts with 1 agent, its lead, and what the lead runs on", async () => {
     render();

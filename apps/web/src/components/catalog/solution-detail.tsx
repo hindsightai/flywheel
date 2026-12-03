@@ -28,9 +28,9 @@ const H2 = "text-xl font-semibold tracking-tight text-foreground";
 /**
  * One catalog entry, before anybody picks it.
  *
- * The outcome first: the numbers the team will improve, then one line saying what the
- * team runs on, with Change to open the choice. Then the tools to connect, the team the function joins, and the
- * one button, with what setup asks of the person named item by item.
+ * The form first, under the title: the start questions, the team the function joins, and the one button, with
+ * what setup asks of the person named item by item. Then the roles, the numbers the team will improve, one line
+ * saying what the team runs on with Change to open the choice, and the tools to connect.
  */
 export function SolutionDetail({ organizationSlug, solutionKey }: { organizationSlug: string; solutionKey: string }) {
   const t = useTranslations("catalog");
@@ -120,8 +120,68 @@ export function SolutionDetail({ organizationSlug, solutionKey }: { organization
       <header className="mt-4">
         <h1 className="text-3xl font-semibold tracking-tight text-balance text-foreground">{entry.identity.name}</h1>
         <p className="mt-3 max-w-[60ch] text-base leading-relaxed text-muted-foreground">{entry.identity.oneLine}</p>
-        {/* The lead the team starts with, then each role the lead can hire. */}
-        <p className="mt-5 text-sm leading-relaxed text-foreground">{t("startsWithLead", { lead: lead!.title, hires: hires.length })}</p>
+      </header>
+
+      {/*
+       * The form: the team the function joins, what the button builds, and what setup asks.
+       *
+       * It sits right under the title, so a person sees it without scrolling. At the end of the page, a new user
+       * had to scroll to find it.
+       *
+       * Running already: this organization has the team, and the way to it sits under the button.
+       */}
+      <section className="mt-8 rounded-lg border border-border bg-card p-5 sm:p-8">
+        {/* The team the function joins. Above the button, because the button builds into it. */}
+        {/* The entry's start questions. Each one is optional. */}
+        <StartForm entry={entry} value={startChoice} onChange={setStartChoice} />
+        <TeamChoice teams={teamOptions} defaultName={defaultTeamName(entry.identity.category)} value={team} onChange={setTeamChosen} className="border-b border-border pb-6" />
+        <div className="mt-6 flex flex-col gap-6 md:flex-row md:items-end md:justify-between">
+          <div className="min-w-0">
+            {running.length > 0 ? <p className="mb-1 text-sm text-muted-foreground">{t("alreadyRunning", { count: running.length })}</p> : null}
+            <p className="text-xl font-semibold tracking-tight text-foreground">
+              {harnessName ? t("teamLine", { harness: harnessName }) : t("teamLinePlain")}
+            </p>
+            {/* What setup asks of the person, by kind, and then each item by name. */}
+            <p className="mt-2 text-sm leading-relaxed text-muted-foreground">
+              {asks === 0 ? t("setupNeedsNothing") : t("setupNeeds", { asks })}
+            </p>
+            {asks > 0 ? (
+              <ul className="mt-1 flex flex-col gap-1 text-sm leading-relaxed text-foreground" data-testid="setup-items">
+                {blockingJobs.map((job) => (
+                  <li key={job.key}>{t("setupAsk", { title: job.title })}</li>
+                ))}
+              </ul>
+            ) : null}
+            {later > 0 ? <p className="mt-2 text-sm leading-relaxed text-muted-foreground">{t("setupLater", { count: later })}</p> : null}
+            {homes > 0 ? <p className="mt-1 text-sm leading-relaxed text-muted-foreground">{t("homesLine", { homes })}</p> : null}
+            {entry.firstOutputWithin ? <p className="mt-1 text-sm leading-relaxed text-muted-foreground">{t("firstOutput", { when: entry.firstOutputWithin })}</p> : null}
+            {/* The install grants these roles code access by itself. The person reads it here and ticks nothing. */}
+            {codeRoles.length > 0 ? <p className="mt-1 text-sm leading-relaxed text-muted-foreground">{t("runsPrograms", { roles: new Intl.ListFormat(locale, { type: "conjunction" }).format(codeRoles), count: codeRoles.length })}</p> : null}
+          </div>
+          <div className="flex shrink-0 flex-col items-stretch gap-2 md:items-end">
+            <Button className="h-11 px-6 text-sm" disabled={!organization || !teamNamed || !ready || pick.isPending} onClick={start}>
+              {pick.isPending ? t("settingUp") : t("setUpThisProcess")}
+            </Button>
+            {ready ? null : <p className="text-sm text-muted-foreground md:text-right">{t("start.wantMissing")}</p>}
+            <p className="text-sm text-muted-foreground md:text-right">{t("nobodyHired")}</p>
+            {/*
+             * A way to what exists already, under the button rather than in place of it.
+             *
+             * The link names the act. A team's name is whatever the pick was given, so a control reading "Go to
+             * Example channel" tells a person nothing about where it goes.
+             */}
+            {running.length > 0 ? (
+              <Link href={functionHref(organization?.slug ?? "", running[0]!.slug)} className="inline-flex min-h-11 items-center text-sm text-info-text underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring md:justify-end sm:min-h-0">
+                {t("goToExisting", { count: running.length })}
+              </Link>
+            ) : null}
+          </div>
+        </div>
+      </section>
+
+      {/* The lead the team starts with, then each role the lead can hire. */}
+      <div className="mt-12">
+        <p className="text-sm leading-relaxed text-foreground">{t("startsWithLead", { lead: lead!.title, hires: hires.length })}</p>
         {hires.length > 0 ? (
           <ul className="mt-2 flex flex-wrap gap-2" aria-label={t("leadCanHire")}>
             {hires.map((role) => (
@@ -131,7 +191,7 @@ export function SolutionDetail({ organizationSlug, solutionKey }: { organization
             ))}
           </ul>
         ) : null}
-      </header>
+      </div>
 
       {/*
        * The numbers it reports back.
@@ -180,59 +240,6 @@ export function SolutionDetail({ organizationSlug, solutionKey }: { organization
         </section>
       ) : null}
 
-      {/*
-       * The end of the page: the team the function joins, what the button builds, and what setup asks.
-       *
-       * Running already: this organization has the team, and the way to it sits under the button.
-       */}
-      <section className="mt-12 rounded-lg border border-border bg-card p-5 sm:p-8">
-        {/* The team the function joins. Above the button, because the button builds into it. */}
-        {/* The entry's start questions. Each one is optional. */}
-        <StartForm entry={entry} value={startChoice} onChange={setStartChoice} />
-        <TeamChoice teams={teamOptions} defaultName={defaultTeamName(entry.identity.category)} value={team} onChange={setTeamChosen} className="border-b border-border pb-6" />
-        <div className="mt-6 flex flex-col gap-6 md:flex-row md:items-end md:justify-between">
-          <div className="min-w-0">
-            {running.length > 0 ? <p className="mb-1 text-sm text-muted-foreground">{t("alreadyRunning", { count: running.length })}</p> : null}
-            <p className="text-xl font-semibold tracking-tight text-foreground">
-              {harnessName ? t("teamLine", { harness: harnessName }) : t("teamLinePlain")}
-            </p>
-            {/* What setup asks of the person, by kind, and then each item by name. */}
-            <p className="mt-2 text-sm leading-relaxed text-muted-foreground">
-              {asks === 0 ? t("setupNeedsNothing") : t("setupNeeds", { asks })}
-            </p>
-            {asks > 0 ? (
-              <ul className="mt-1 flex flex-col gap-1 text-sm leading-relaxed text-foreground" data-testid="setup-items">
-                {blockingJobs.map((job) => (
-                  <li key={job.key}>{t("setupAsk", { title: job.title })}</li>
-                ))}
-              </ul>
-            ) : null}
-            {later > 0 ? <p className="mt-2 text-sm leading-relaxed text-muted-foreground">{t("setupLater", { count: later })}</p> : null}
-            {homes > 0 ? <p className="mt-1 text-sm leading-relaxed text-muted-foreground">{t("homesLine", { homes })}</p> : null}
-            {entry.firstOutputWithin ? <p className="mt-1 text-sm leading-relaxed text-muted-foreground">{t("firstOutput", { when: entry.firstOutputWithin })}</p> : null}
-            {/* The install grants these roles code access by itself. The person reads it here and ticks nothing. */}
-            {codeRoles.length > 0 ? <p className="mt-1 text-sm leading-relaxed text-muted-foreground">{t("runsPrograms", { roles: new Intl.ListFormat(locale, { type: "conjunction" }).format(codeRoles), count: codeRoles.length })}</p> : null}
-          </div>
-          <div className="flex shrink-0 flex-col items-stretch gap-2 md:items-end">
-            <Button className="h-11 px-6 text-sm" disabled={!organization || !teamNamed || !ready || pick.isPending} onClick={start}>
-              {pick.isPending ? t("settingUp") : t("setUpThisProcess")}
-            </Button>
-            {ready ? null : <p className="text-sm text-muted-foreground md:text-right">{t("start.wantMissing")}</p>}
-            <p className="text-sm text-muted-foreground md:text-right">{t("nobodyHired")}</p>
-            {/*
-             * A way to what exists already, under the button rather than in place of it.
-             *
-             * The link names the act. A team's name is whatever the pick was given, so a control reading "Go to
-             * Example channel" tells a person nothing about where it goes.
-             */}
-            {running.length > 0 ? (
-              <Link href={functionHref(organization?.slug ?? "", running[0]!.slug)} className="inline-flex min-h-11 items-center text-sm text-info-text underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring md:justify-end sm:min-h-0">
-                {t("goToExisting", { count: running.length })}
-              </Link>
-            ) : null}
-          </div>
-        </div>
-      </section>
     </Shell>
   );
 }
