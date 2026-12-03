@@ -31,9 +31,9 @@ export interface NewTaskDefaults {
 /**
  * Roadmap P0 Create task: title and description; project, priority, assignee, parent, and due date behind More. Status is the server default, todo.
  *
- * The dialog has no field for the business function. When the assignee is an agent, the function is the function of
- * the agent's team. The field Documents then lists the documents of that function. With no such function, the dialog
- * has no field Documents.
+ * The dialog has no field for the business function and sends none. When the assignee is an agent, the server gives
+ * the task that agent's function (issue #7). The field Documents lists the documents of the function of the agent's
+ * team. With no such function, the dialog has no field Documents.
  */
 export function NewTaskDialog({ open, onOpenChange, companyId, defaults = {} }: { open: boolean; onOpenChange: (open: boolean) => void; companyId: string; defaults?: NewTaskDefaults | undefined }) {
   const t = useTranslations("tasks.newDialog");

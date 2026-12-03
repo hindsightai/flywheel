@@ -113,10 +113,18 @@ export function markOptional<T extends Task>(items: readonly T[], optionalIds: R
   return items.map((item) => (item.setupOptional || !optionalIds.has(item.id) ? item : { ...item, setupOptional: true }));
 }
 
-/** The tasks of a team's Task Board: every task of its functions that `onBoard` keeps. */
-export function boardTasks<T extends Task>(items: readonly T[], functions: readonly BusinessFunction[]): T[] {
+/** Issue #7: a task with no function that one of these agents holds. It shows on the board of the holder's team. */
+export const heldWithoutFunction = (item: Pick<Task, "businessFunctionId" | "assignee">, agentIds: readonly string[]): boolean =>
+  item.businessFunctionId === null && item.assignee?.kind === "agent" && agentIds.includes(item.assignee.id);
+
+/**
+ * The tasks of a team's Task Board: every task of its functions that `onBoard` keeps, and every task with no
+ * function that one of `agentIds` holds.
+ */
+export function boardTasks<T extends Task>(items: readonly T[], functions: readonly BusinessFunction[], agentIds: readonly string[] = []): T[] {
   const byId = new Map(functions.map((fn) => [fn.id, fn]));
   return items.filter((item) => {
+    if (heldWithoutFunction(item, agentIds)) return !item.setupOptional;
     const fn = item.businessFunctionId ? byId.get(item.businessFunctionId) : undefined;
     return fn !== undefined && onBoard(item, fn);
   });
@@ -152,7 +160,7 @@ export function splitByTeam(input: {
   return teams.map((team) => {
     const own = functions.filter((fn) => fn.teamId === team.id);
     const ownIds = new Set(own.map((fn) => fn.id));
-    const items = tasks.filter((item) => item.businessFunctionId !== null && ownIds.has(item.businessFunctionId));
+    const items = tasks.filter((item) => (item.businessFunctionId !== null && ownIds.has(item.businessFunctionId)) || heldWithoutFunction(item, team.agentIds));
     const waiting = waitingOnPerson(queue, { kind: "team", teamId: team.id, functionIds: ownIds });
     return {
       team,
@@ -163,7 +171,7 @@ export function splitByTeam(input: {
       waitingTaskIds: waiting.taskIds,
       waitingVerbs: waiting.verbs,
       changingTaskIds: changing,
-      boardCount: boardTasks(items, own).filter(isOpenTask).length,
+      boardCount: boardTasks(items, own, team.agentIds).filter(isOpenTask).length,
       runningCount: own.filter((fn) => fn.status === "running").length,
       pausedFunctions: own.filter((fn) => fn.status === "paused"),
       showsGallery: own.some(showsGallery),

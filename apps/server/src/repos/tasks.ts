@@ -118,6 +118,8 @@ export interface TaskFilter {
   deliverableTypeId?: string;
   /** Only the tasks that belong to a business function. */
   inFunction?: boolean;
+  /** The tasks of a function, and the tasks with no function that an agent on a team holds. */
+  teamWork?: boolean;
 }
 
 /** Always scoped by company (spec §5): an id from another company is simply not found. */
@@ -221,6 +223,11 @@ export async function listTasks(db: Executor, companyId: string, filter: TaskFil
   // A type names the work products of that type. Their tasks are the tasks of the type.
   if (filter.deliverableTypeId) conditions.push(inArray(tasks.workProductId, db.select({ id: workProducts.id }).from(workProducts).where(and(eq(workProducts.companyId, companyId), eq(workProducts.typeId, filter.deliverableTypeId)))));
   if (filter.inFunction) conditions.push(isNotNull(tasks.businessFunctionId));
+  if (filter.teamWork) {
+    const onTeams = db.select({ id: agents.id }).from(agents).where(and(eq(agents.companyId, companyId), isNotNull(agents.teamId)));
+    const teamWork = or(isNotNull(tasks.businessFunctionId), and(eq(tasks.assigneeKind, "agent"), inArray(tasks.assigneeId, onTeams)));
+    if (teamWork) conditions.push(teamWork);
+  }
   if (filter.parentTaskId) conditions.push(eq(tasks.parentTaskId, filter.parentTaskId));
   if (filter.blocked) conditions.push(isNotNull(tasks.blockedReasonCode));
   // The two are each other's inverse and are never both set by the route; if both arrive, the narrower wins.

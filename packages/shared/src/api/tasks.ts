@@ -246,6 +246,11 @@ export const TaskListQuery = z.object({
   deliverableTypeId: Id.optional(),
   /** Only the tasks that belong to a business function. The team screens read every one of them. */
   inFunction: z.coerce.boolean().optional(),
+  /**
+   * The tasks the team screens read: every task of a function, and every task with no function that an agent on a
+   * team holds. A task with no function shows on the board of its holder's team.
+   */
+  teamWork: z.coerce.boolean().optional(),
   limit: z.coerce.number().int().min(1).max(200).default(50),
   /** Opaque; returned as `nextCursor` by the previous page. */
   cursor: z.string().min(1).optional(),

@@ -564,6 +564,51 @@ describe("a task and its work product", () => {
   });
 });
 
+/** Issue #7: a task assigned from an agent's page names no function. It takes the agent's, and shows on the team's board. */
+describe("a new task assigned to an agent, with no function of its own", () => {
+  let teamId: string;
+  let functionId: string;
+  let producer: { id: string };
+  beforeEach(async () => {
+    producer = (await hireAgent(ctx, companyId, { role: "engineer", name: "Producer" })) as typeof producer;
+    teamId = (await createTeam(ctx, companyId, { name: "Video Production", slug: "video-production", agentIds: [producer.id] })).id;
+    functionId = (await createBusinessFunction(ctx, companyId, { teamId, name: "Videos", slug: "videos" })).id;
+  });
+  const assigned = (body: Record<string, unknown> = {}) => post({ title: "Cut the trailer", assignee: { kind: "agent", id: producer.id }, ...body });
+
+  it("takes the function of the agent's team when the team has one", async () => {
+    const { res, body } = await assigned();
+    expect(res.status).toBe(201);
+    expect(body.businessFunctionId).toBe(functionId);
+  });
+
+  it("takes the agent's own function before its team's", async () => {
+    const other = (await createBusinessFunction(ctx, companyId, { teamId, name: "Shorts", slug: "shorts" })).id;
+    await ctx.db.update(agentsTable).set({ businessFunctionId: other }).where(eq(agentsTable.id, producer.id));
+    expect((await assigned()).body.businessFunctionId).toBe(other);
+  });
+
+  it("keeps the function the request names, and the parent's", async () => {
+    const other = (await createBusinessFunction(ctx, companyId, { teamId, name: "Shorts", slug: "shorts" })).id;
+    expect((await assigned({ businessFunctionId: other })).body.businessFunctionId).toBe(other);
+    const parent = await post({ title: "A loose parent" });
+    expect((await assigned({ parentTaskId: parent.body.id })).body.businessFunctionId).toBeNull();
+  });
+
+  it("has no function when the team has two and the agent none, and the team's list still holds it", async () => {
+    await createBusinessFunction(ctx, companyId, { teamId, name: "Shorts", slug: "shorts" });
+    const held = await assigned();
+    expect(held.body.businessFunctionId).toBeNull();
+    const loose = await post({ title: "Buy a stapler" });
+    const outsider = (await hireAgent(ctx, companyId, { role: "engineer", name: "Freelancer" })) as { id: string };
+    const elsewhere = await post({ title: "Not on a team", assignee: { kind: "agent", id: outsider.id } });
+    const listed = (await (await ctx.request("GET", `${base()}?teamWork=true`)).json()).items.map((item: { id: string }) => item.id);
+    expect(listed).toContain(held.body.id);
+    expect(listed).not.toContain(loose.body.id);
+    expect(listed).not.toContain(elsewhere.body.id);
+  });
+});
+
 /** Spec 2026-11-03, rule 4: a done task can move its work product on. */
 describe("a done task moves its work product", () => {
   let functionId: string;

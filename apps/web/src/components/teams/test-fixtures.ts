@@ -589,8 +589,8 @@ export const improvement = (overrides: Partial<Improvement> = {}): Improvement =
   ...overrides,
 });
 
-/** The one read of every task under a function. */
-export const functionTasksPath = api(`/companies/${ids.company}/tasks?inFunction=true&limit=200`);
+/** The one read of the tasks the team screens show: every task of a function, and the tasks with no function an agent of a team holds. */
+export const functionTasksPath = api(`/companies/${ids.company}/tasks?teamWork=true&limit=200`);
 
 export const ruleIds = {
   entry: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e8a01",

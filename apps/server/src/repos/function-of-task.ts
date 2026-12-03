@@ -575,6 +575,21 @@ export async function functionsOfItsTeam(db: Executor, companyId: string, agentI
   return own && ids.includes(own) ? [own] : ids;
 }
 
+/**
+ * Issue #7: the function a new task takes from the agent it is assigned to, when the task has none of its own. That
+ * is the agent's own function (see `functionOfAgent`), else its team's function when the team has exactly one. Null
+ * when the agent has neither, or its team has several and nothing says which.
+ */
+export async function functionOfAssignee(db: Executor, companyId: string, agentId: string): Promise<string | null> {
+  const [agent] = await db.select({ teamId: agents.teamId, businessFunctionId: agents.businessFunctionId }).from(agents).where(and(eq(agents.companyId, companyId), eq(agents.id, agentId))).limit(1);
+  if (!agent) return null;
+  const own = await functionOfAgent(db, companyId, { id: agentId, businessFunctionId: agent.businessFunctionId });
+  if (own) return own;
+  if (!agent.teamId) return null;
+  const ofTeam = await db.select({ id: businessFunctions.id }).from(businessFunctions).where(and(eq(businessFunctions.companyId, companyId), eq(businessFunctions.teamId, agent.teamId))).limit(2);
+  return ofTeam.length === 1 ? ofTeam[0]!.id : null;
+}
+
 /** The lead agent of the function whose pipeline this is. Null when there is none. */
 export async function leadOfPipeline(db: Executor, companyId: string, pipelineId: string): Promise<string | null> {
   const [row] = await db

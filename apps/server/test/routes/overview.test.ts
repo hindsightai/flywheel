@@ -46,6 +46,8 @@ async function aQuestion(agentId: string, functionId: string | null, since: stri
     { title: "Pick one", description: "", status: "in_progress", priority: 0, assignee: { kind: "agent", id: agentId }, parentTaskId: null, projectId: null, dueDate: null, businessFunctionId: functionId },
     person(),
   );
+  // A task assigned to an agent takes the agent's function (issue #7). A request under no function needs a task with none.
+  if (functionId === null) await ctx.db.execute(`update hindsight_os.tasks set business_function_id = null where id = '${task.id}'`);
   const asked = await ctx.services.interactions.ask(companyId, agentId, task.id, null, {
     kind: "questions",
     title: "Which one?",

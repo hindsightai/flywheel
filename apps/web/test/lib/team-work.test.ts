@@ -1,7 +1,8 @@
 import { connectionWorkTitle, findSolution, type Task, type TaskListItem } from "@hindsight-os/shared";
 import { businessFunction, functionIds, oneOfEach, solution as videoSolution, team, teamIds, waitingGroup, waitingQuestion, workProduct } from "@/components/teams/test-fixtures";
 import { workProductItem } from "@/components/work-products/test-fixtures";
-import { connectionStates, isPublishedWork, markOptional, onBoard, platformOf, splitByTeam, waitingOnPerson } from "../../src/lib/team-work";
+import { ids } from "@test/fixtures";
+import { boardTasks, connectionStates, isPublishedWork, markOptional, onBoard, platformOf, splitByTeam, waitingOnPerson } from "../../src/lib/team-work";
 
 /** A task as the list read answers it. */
 const listed = (item: Task): TaskListItem => ({ ...item, workProduct: null, waitsOnPerson: false, goal: null });
@@ -114,6 +115,20 @@ describe("boardCount", () => {
     expect(work!.boardCount).toBe(1);
     expect(onBoard(tasks[0]!, fn)).toBe(false);
     expect(onBoard(tasks[1]!, fn)).toBe(true);
+  });
+
+  /** Issue #7: a task with no function shows on the board of the team whose agent holds it, and on no other. */
+  it("holds a task with no function that an agent of the team holds", () => {
+    const held = workProduct({ id: ids2.a, businessFunctionId: null, assignee: { kind: "agent", id: ids.cmo } });
+    const elsewhere = workProduct({ id: ids2.b, businessFunctionId: null, assignee: { kind: "agent", id: ids.writer } });
+    const nobody = workProduct({ id: ids2.c, businessFunctionId: null, assignee: null });
+    const other = team({ id: teamIds.marketing, slug: "marketing", agentIds: [ids.writer] });
+    const [video, marketing] = splitByTeam({ teams: [team(), other], functions: [fn], tasks: [held, elsewhere, nobody].map(listed), queue: { groups: [], changeRequestedTaskIds: [] } });
+    expect(video!.items.map((item) => item.id)).toEqual([ids2.a]);
+    expect(video!.boardCount).toBe(1);
+    expect(boardTasks(video!.items, video!.functions, video!.team.agentIds).map((item) => item.id)).toEqual([ids2.a]);
+    expect(marketing!.items.map((item) => item.id)).toEqual([ids2.b]);
+    expect(marketing!.boardCount).toBe(1);
   });
 });
 

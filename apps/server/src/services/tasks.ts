@@ -38,7 +38,7 @@ import type { Logger } from "../log";
 import { decideAccessRequest, lockPendingByTask } from "../repos/access-requests";
 import { findAgent, findAgentBySlug } from "../repos/agents";
 import { findFunction } from "../repos/business-functions";
-import { solutionOfTask } from "../repos/function-of-task";
+import { functionOfAssignee, solutionOfTask } from "../repos/function-of-task";
 import { findMeasure } from "../repos/facts";
 import { findCheckout, toTaskCheckout } from "../repos/checkouts";
 import { findCompanyById, lockCompany, setCompanyNextTaskNumber } from "../repos/companies";
@@ -920,7 +920,10 @@ export function createTaskService(deps: TaskServiceDeps) {
     const linkedFunctionId = joined?.businessFunctionId ?? null;
     // A child names no function of its own, so it works for its parent's function. A work product names its own function.
     const parentFunctionId = !input.businessFunctionId && !linkedFunctionId && input.parentTaskId ? ((await repo.findTask(tx, companyId, input.parentTaskId))?.businessFunctionId ?? null) : null;
-    const work = await workOf(tx, companyId, { businessFunctionId: input.businessFunctionId ?? linkedFunctionId ?? parentFunctionId, fields: input.fields ?? {} });
+    // Issue #7: a task that names no function, work product or parent takes the function of the agent it is assigned to.
+    const assigneeFunctionId =
+      !input.businessFunctionId && !linked && !input.parentTaskId && input.assignee?.kind === "agent" ? await functionOfAssignee(tx, companyId, input.assignee.id) : null;
+    const work = await workOf(tx, companyId, { businessFunctionId: input.businessFunctionId ?? linkedFunctionId ?? parentFunctionId ?? assigneeFunctionId, fields: input.fields ?? {} });
     const parentTaskId = input.parentTaskId ?? null;
     const assigneeActor: Actor | null = input.assignee;
     const identifier = await allocateIdentifier(tx, companyId, input.projectId);
@@ -995,6 +998,7 @@ export function createTaskService(deps: TaskServiceDeps) {
       if (query.businessFunctionId) filter.businessFunctionId = query.businessFunctionId;
       if (query.deliverableTypeId) filter.deliverableTypeId = query.deliverableTypeId;
       if (query.inFunction) filter.inFunction = true;
+      if (query.teamWork) filter.teamWork = true;
       // One extra row says whether a next page exists, without a count query.
       const rows = await repo.listTasks(db, companyId, filter, query.limit + 1, beforeId);
       const page = rows.slice(0, query.limit);

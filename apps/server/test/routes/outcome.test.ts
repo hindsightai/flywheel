@@ -255,7 +255,10 @@ describe("POST /agents/me/north-star/changes", () => {
       const { task, request } = await proposed();
       const refused = await ctx.request("POST", `/api/v1/companies/${companyId}/interactions/${request.id}/reject`, { reason: "Readers stay the measure." });
       expect(await refused.json()).toMatchObject({ status: "rejected", delivery: "pending" });
-      expect((await wakesOfLead()).map((wake) => [wake.reason, wake.status, wake.taskId])).toEqual([["question_answered", "pending", task.id]]);
+      // The task is the lead's, so it takes the lead's function (issue #7). The answer ends setup, and the function's
+      // "Setup is done" comment on the task folds into the same wake.
+      const pending = (await wakesOfLead()).filter((wake) => wake.status !== "coalesced");
+      expect(pending.map((wake) => [wake.reason, wake.status, wake.taskId])).toEqual([["question_answered", "pending", task.id]]);
       await ctx.runtime.tick();
       await ctx.runtime.drain();
       const answered = sectionNamed(ctx.fakeAdapter.calls.find((call) => call.env.HOS_TASK_ID === task.id)!.prompt, "## What the boss answered");

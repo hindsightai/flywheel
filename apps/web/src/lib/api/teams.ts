@@ -118,12 +118,15 @@ export function useBusinessFunctions(companyId: string, options: { enabled?: boo
 /** The most pages one read follows. 20 pages of 200 is 4,000 tasks. */
 const MAX_PAGES = 20;
 
-/** Every task under a business function, in every status, newest first. The read follows the cursor to the end. */
+/**
+ * Every task under a business function, and every task with no function that an agent on a team holds, in every
+ * status, newest first. The read follows the cursor to the end.
+ */
 export async function fetchFunctionTasks(companyId: string, signal?: AbortSignal): Promise<TaskListItem[]> {
   const items: TaskListItem[] = [];
   let cursor: string | null = null;
   for (let page = 0; page < MAX_PAGES; page += 1) {
-    const search = new URLSearchParams({ inFunction: "true", limit: "200" });
+    const search = new URLSearchParams({ teamWork: "true", limit: "200" });
     if (cursor) search.set("cursor", cursor);
     const body: TaskList = await apiFetch(`/companies/${companyId}/tasks?${search.toString()}`, { schema: TaskList, ...(signal ? { signal } : {}) });
     items.push(...body.items);

@@ -102,7 +102,7 @@ export function TaskBoardPage({ teamSlug }: { teamSlug: string }) {
       <PageHeader title={t("title")} crumbs={[{ label: team.team.name }]} />
       <Board
         company={{ id: company.id, slug: company.slug }}
-        items={boardTasks(team.items, team.functions)}
+        items={boardTasks(team.items, team.functions, team.team.agentIds)}
         verbs={team.waitingVerbs}
         working={working}
         routines={routineRuns.names}
