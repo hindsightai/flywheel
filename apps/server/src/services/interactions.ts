@@ -92,8 +92,9 @@ export type ApproveRequestInput = ApprovePayload;
 export interface RequestHooks {
   draft?: RequestMessageDraft | undefined;
   checkpoint?: string | undefined;
+  command?: { kind: "review"; summary: string };
   before?: (tx: Executor) => Promise<void>;
-  after?: (tx: Executor, made: TaskInteraction) => Promise<void>;
+  after?: (tx: Tx, made: TaskInteraction) => Promise<void>;
 }
 
 /** What the setup service does when the person answers one of its requests. */
@@ -745,12 +746,13 @@ export function createInteractionService(deps: InteractionServiceDeps) {
     async requestFromAgent(companyId: string, agentId: string, taskId: string, runId: string | null, input: ApproveRequestInput, hooks: RequestHooks = {}): Promise<TaskInteraction> {
       // A request that finishes or sends out the work shows its file. The file must be the one it names (MYORGA-801).
       const kind = input.effect?.kind;
-      if (kind === "complete_task") await assertVersionMediaWithin(db, companyId, taskId);
-      if (kind === "send_out") await assertSignOffMediaWithin(db, companyId, taskId);
-      await assertRequestFilesWithin(db, companyId, taskId, agentId, input);
+      const command = hooks.command ?? { input, checkpoint: hooks.checkpoint };
       return retryOnLockConflict(() => db.transaction(async (tx) => {
-        const prior = await priorInteraction(tx, companyId, agentId, taskId, hooks.draft, { input, checkpoint: hooks.checkpoint });
+        const prior = await priorInteraction(tx, companyId, agentId, taskId, hooks.draft, command);
         if (prior) return prior;
+        if (kind === "complete_task") await assertVersionMediaWithin(tx, companyId, taskId);
+        if (kind === "send_out") await assertSignOffMediaWithin(tx, companyId, taskId);
+        await assertRequestFilesWithin(tx, companyId, taskId, agentId, input);
         await hooks.before?.(tx);
         const made = await (async () => {
           const pending = await repo.findOpenOwnApprove(tx, companyId, taskId, agentId, input.effect?.kind ?? null);
@@ -768,7 +770,7 @@ export function createInteractionService(deps: InteractionServiceDeps) {
           return requestApprovalWithin(tx, companyId, taskId, input, { kind: "agent", id: agentId }, runId);
         })();
         await hooks.after?.(tx, made);
-        return publishInteraction(tx, companyId, agentId, made, hooks.draft, { input, checkpoint: hooks.checkpoint });
+        return publishInteraction(tx, companyId, agentId, made, hooks.draft, command);
       }));
     },
     /** Approve only when the row is still pending under its lock. Null when it is not, and nothing changes. */

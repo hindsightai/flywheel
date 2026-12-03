@@ -1,4 +1,4 @@
-import { agentWakeupRequests, decisions, newId, runs, taskComments, tasks as taskRows, type Database, type Executor } from "@hindsight-os/db";
+import { agentWakeupRequests, decisions, newId, runs, taskComments, tasks as taskRows, type Database, type Executor, type Tx } from "@hindsight-os/db";
 import { and, desc, eq, gte, inArray, notExists, notInArray, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import type {
@@ -1045,7 +1045,7 @@ export function createTaskService(deps: TaskServiceDeps) {
     },
 
     /** `options.reviewRequest` is request_review's own `in_review`. An agent's `in_review` by hand is refused. */
-    async patch(companyId: string, id: string, patch: TaskPatch, actor: RequestActor, options: { reviewRequest?: boolean } = {}): Promise<Task> {
+    async patch(companyId: string, id: string, patch: TaskPatch, actor: RequestActor, options: { reviewRequest?: boolean } | { reviewRequest: true; reviewTransaction: Tx } = {}): Promise<Task> {
       // An agent changes a task through `update_task`. It changes only what that tool offers, and the assignee.
       if (actor.kind === "agent") {
         const refused = Object.keys(patch).filter((key) => !AGENT_PATCH_FIELDS.has(key));
@@ -1054,10 +1054,11 @@ export function createTaskService(deps: TaskServiceDeps) {
       let cancelled = false;
       let held: TaskHold | null = null;
       let askedOwner: string | null = null;
-      const row = await db.transaction(async (tx) => {
+      const write = async (tx: Tx) => {
         // Re-parenting is serialized per company so two concurrent moves cannot close a cycle; other edits need no lock.
         if (patch.parentTaskId !== undefined && !(await lockCompany(tx, companyId))) throw new NotFoundError("Organization not found", { companyId });
-        const asked = await load(tx, companyId, id);
+        const asked = "reviewTransaction" in options ? await repo.lockTask(tx, companyId, id) : await load(tx, companyId, id);
+        if (!asked) throw new NotFoundError("Task not found", { companyId, taskId: id });
         if (actor.kind === "agent" && patch.fields !== undefined) patch = { ...patch, fields: await agentFieldsOf(tx, companyId, asked, patch.fields, actor.id) };
         // The agent's resolution is part of what goes out, so the hold reads the task with it.
         const current = patch.resolution !== undefined ? { ...asked, resolution: patch.resolution } : asked;
@@ -1247,7 +1248,10 @@ export function createTaskService(deps: TaskServiceDeps) {
           await onClosed(tx, companyId, updated, actor, current.status);
         }
         return (await repo.findTask(tx, companyId, id)) ?? updated;
-      });
+      };
+      const row = "reviewTransaction" in options
+        ? await write(options.reviewTransaction)
+        : await db.transaction(write);
       if (held) {
         const hold: TaskHold = held;
         throw new ConflictError(hold.refusal, { code: "held", ruleId: hold.ruleId, requestId: hold.requestId, taskId: id });

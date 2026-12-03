@@ -1,6 +1,6 @@
 import { eq } from "drizzle-orm";
 import { generateAgentKey } from "../../src/auth/agent-keys";
-import { agentApiKeys, agents, businessFunctions, tasks, teams } from "@hindsight-os/db";
+import { agentApiKeys, agents, businessFunctions, newId, taskComments, taskInteractions, tasks, teams } from "@hindsight-os/db";
 import { asAgent, boundAgent, createBusinessFunction, createCompany, createTask, createTeam, hireAgent, startRun, UNKNOWN_ID, wakesFor } from "../support/fixtures";
 import { createTestContext, type TestContext } from "../support/harness";
 import { confirmNorthStar, seedPlan } from "../support/open-the-plan";
@@ -126,6 +126,34 @@ describe("requesting review", () => {
     const { task, requests } = await aReview();
     expect(requests).toHaveLength(1);
     expect(requests[0]).toMatchObject({ kind: "approve", status: "pending", title: "Review Thirty cited profiles", payload: { detail: "Thirty profiles, each with a source.", effect: { kind: "complete_task", taskId: task.id } } });
+  });
+
+  it("commits the authored review atomically and retries after the source task is renamed", async () => {
+    const worker = await hireAgent(ctx, companyId, { role: "researcher", name: "Writer" });
+    const task = await createTask(ctx, companyId, { title: "Review the profile", assignee: { kind: "agent", id: worker.id } });
+    const run = await startRun(ctx, companyId, worker.id, task.id);
+    const key = boundAgent(worker.apiKey.token, run.id);
+    const path = `/api/v1/agents/me/tasks/${task.id}/request-review`;
+    const [before] = await ctx.db.select().from(tasks).where(eq(tasks.id, task.id));
+    const draft = { subject: "Approve the profile", body: "The profile is ready for approval.", deliveryKey: newId() };
+    const input = { summary: "Checked the supporting sources.", draft };
+
+    const invalid = await ctx.request("POST", path, { ...input, draft: { ...draft, threadId: newId() } }, key);
+    expect(invalid.status).toBe(404);
+    expect(await ctx.db.select().from(tasks).where(eq(tasks.id, task.id))).toMatchObject([{ status: before!.status }]);
+    expect(await ctx.db.select().from(taskInteractions).where(eq(taskInteractions.taskId, task.id))).toHaveLength(0);
+    expect(await ctx.db.select().from(taskComments).where(eq(taskComments.taskId, task.id))).toHaveLength(0);
+
+    const accepted = await ctx.request("POST", path, input, key);
+    expect(accepted.status).toBe(200);
+    const { requestThreadId } = await accepted.json();
+    expect(requestThreadId).toEqual(expect.any(String));
+    expect((await ctx.request("PATCH", `/api/v1/companies/${companyId}/tasks/${task.id}`, { title: "The renamed profile" })).status).toBe(200);
+    const replay = await ctx.request("POST", path, input, key);
+    expect(replay.status).toBe(200);
+    expect(await replay.json()).toMatchObject({ requestThreadId });
+    expect(await ctx.db.select().from(taskInteractions).where(eq(taskInteractions.taskId, task.id))).toHaveLength(1);
+    expect(await ctx.db.select().from(taskComments).where(eq(taskComments.taskId, task.id))).toHaveLength(1);
   });
 
   it("marks the task done when the boss approves", async () => {

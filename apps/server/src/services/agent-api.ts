@@ -908,7 +908,7 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
      * review it. Their yes marks the task done. A change asked wakes the agent with the note. A second request
      * after a change puts the same request in front of the person again.
      */
-    async requestReview(p: BoundAgent, taskId: string, summary: string, draft?: RequestMessageDraft): Promise<Task> {
+    async requestReview(p: BoundAgent, taskId: string, summary: string, draft?: RequestMessageDraft): Promise<Task & { requestThreadId?: string }> {
       const actor: RequestActor = { kind: "agent", id: p.agentId, runId: p.runId };
       /*
        * Run six: the stale card sweep ran on day one with no card, and asked the person to review an empty report.
@@ -918,9 +918,9 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
       const asked = await findTask(db, p.companyId, taskId);
       if (!asked) throw new NotFoundError("Task not found");
       const approval = { title: clip(`Review ${asked.title}`, LABEL_200), detail: summary, effect: { kind: "complete_task" as const, taskId } };
-      if (draft && await db.transaction((tx) => priorAuthoredRequest(tx, { companyId: p.companyId, agentId: p.agentId, taskId }, draft, "interaction", { input: approval }))) {
-        return deps.tasks.getPlain(p.companyId, taskId);
-      }
+      const command = { kind: "review" as const, summary };
+      const prior = draft ? await db.transaction((tx) => priorAuthoredRequest(tx, { companyId: p.companyId, agentId: p.agentId, taskId }, draft, "interaction", command)) : null;
+      if (prior) return { ...await deps.tasks.getPlain(p.companyId, taskId), requestThreadId: prior.threadId };
       const filedWork = async (id: string) =>
         (await listChildren(db, p.companyId, id)).length > 0 ||
         (await db.select({ id: workProducts.id }).from(workProducts).where(and(eq(workProducts.companyId, p.companyId), eq(workProducts.createdByTaskId, id))).limit(1)).length > 0;
@@ -944,14 +944,22 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
       if (approvedAt && runStart && approvedAt.getTime() >= runStart.getTime()) {
         throw new ConflictError(`The boss approved this task at ${approvedAt.toISOString().slice(11, 16)} UTC, after your run started, and it is done. Do not ask again. If something changed after the approval, say what in a comment on the task.`, { code: "approved_during_run", taskId });
       }
-      if (!draft) await deps.tasks.addComment(p.companyId, taskId, { body: summary }, actor, { silent: true });
-      // The task service refuses `in_review` on a conversation: it is a chat, not work to be reviewed.
-      await deps.tasks.patch(p.companyId, taskId, { status: "in_review" }, actor, { reviewRequest: true });
-      await deps.requests.requestFromAgent(p.companyId, p.agentId, taskId, p.runId, approval, draft ? {
-        draft, before: async (tx) => { await deps.tasks.addCommentInTx(tx, p.companyId, taskId, { body: summary }, actor, { silent: true }); },
+      const review = { status: "in_review" as const };
+      if (!draft) {
+        await deps.tasks.addComment(p.companyId, taskId, { body: summary }, actor, { silent: true });
+        await deps.tasks.patch(p.companyId, taskId, review, actor, { reviewRequest: true });
+      }
+      const requested = await deps.requests.requestFromAgent(p.companyId, p.agentId, taskId, p.runId, approval, draft ? {
+        draft, command,
+        after: async (tx, made) => {
+          if (made.status !== "pending") return;
+          await deps.tasks.patch(p.companyId, taskId, review, actor, { reviewRequest: true, reviewTransaction: tx });
+          await deps.tasks.addCommentInTx(tx, p.companyId, taskId, { body: summary }, actor, { silent: true });
+        },
       } : undefined);
       await mergeMarks(db, p.runId, { reviewRequested: true });
-      return deps.tasks.getPlain(p.companyId, taskId);
+      const result = await deps.tasks.getPlain(p.companyId, taskId);
+      return requested.requestThreadId ? { ...result, requestThreadId: requested.requestThreadId } : result;
     },
     /**
      * block_task: status blocked, the reason as a comment, the checkout released.
