@@ -44,6 +44,15 @@ describe("WaitingPage", () => {
     unmount();
   });
 
+  /** Issue 6: a wait with no team and no function belongs to every team, so each team's list shows it. */
+  it("lists a request in no team and no function on a team's page", async () => {
+    const loose = waitingGroup({ businessFunctionId: null, businessFunctionName: null, businessFunctionSlug: null, teamId: null });
+    mockFetch(routes({ groups: [loose] }));
+    renderWithProviders(<WaitingPage teamSlug="video-production" />, { company: company() });
+    expect(await screen.findByRole("heading", { name: "1 thing waits on you" })).toBeInTheDocument();
+    expect(screen.getAllByTestId("waiting-card")).toHaveLength(1);
+  });
+
   /** The Video Production team of 2026-11-18: the Producer waited on a sign-in, and this page said nothing waits. */
   it("lists a sign-in an agent asked for, counts it, and opens its row on Connectors", async () => {
     const signIn = { id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e9a01", kind: "sign_in" as const, account: "YouTube channel @example", purpose: "The team uploads to the channel.", seenInBrowser: null, agentId: ids.cmo, agentName: "Producer", since: "2026-11-18T20:08:17.617Z" };

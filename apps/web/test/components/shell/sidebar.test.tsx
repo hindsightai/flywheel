@@ -71,7 +71,7 @@ describe("Sidebar, the top-level menu", () => {
     // Home opens the team's dashboard, so the team has no Dashboard row of its own.
     expect(links).toEqual([
       "/c/acme/teams/video-production",
-      "/c/acme/waiting",
+      "/c/acme/teams/video-production/waiting",
       "/c/acme/teams/video-production/work",
       "/c/acme/teams/video-production/board",
       "/c/acme/teams/video-production/published",
@@ -110,17 +110,22 @@ describe("Sidebar, the top-level menu", () => {
   it("shows only the team the page is inside when there are several teams", async () => {
     renderSidebar("/c/acme/teams/support", { teams: twoTeams });
     expect(await screen.findByRole("button", { name: changeTeam("Support") })).toBeInTheDocument();
-    // Two teams: Home opens the organization overview, and the switcher keeps every team.
-    expect(within(nav()).getByRole("link", { name: "Home" })).toHaveAttribute("href", "/c/acme/overview");
-    expect(within(nav()).getByRole("link", { name: "Home" })).not.toHaveAttribute("aria-current");
+    // Two teams: Home opens the shown team's dashboard, and the switcher keeps every team.
+    await waitFor(() => expect(within(nav()).getByRole("link", { name: "Home" })).toHaveAttribute("href", "/c/acme/teams/support"));
+    expect(within(nav()).getByRole("link", { name: "Home" })).toHaveAttribute("aria-current", "page");
+    expect(within(nav()).getByRole("link", { name: /Waiting on you/ })).toHaveAttribute("href", "/c/acme/teams/support/waiting");
     expect(within(nav()).queryByRole("link", { name: "Video Production" })).toBeNull();
   });
 
-  it("marks Home on the organization overview when there are two teams", async () => {
+  it("opens the organization overview from the organization's name, and marks it there", async () => {
     renderSidebar("/c/acme/overview", { teams: twoTeams });
     await screen.findByRole("button", { name: changeTeam("Video Production") });
-    await waitFor(() => expect(within(nav()).getByRole("link", { name: "Home" })).toHaveAttribute("aria-current", "page"));
-    expect(within(nav()).getByRole("link", { name: "Home" })).toHaveAttribute("href", "/c/acme/overview");
+    const overview = await screen.findByRole("link", { name: "Acme Video. Open the overview of every team" });
+    expect(overview).toHaveAttribute("href", "/c/acme/overview");
+    expect(overview).toHaveAttribute("aria-current", "page");
+    // Home is the team's, so the overview does not mark it.
+    expect(within(nav()).getByRole("link", { name: "Home" })).toHaveAttribute("href", "/c/acme/teams/video-production");
+    expect(within(nav()).getByRole("link", { name: "Home" })).not.toHaveAttribute("aria-current");
   });
 
   it("keeps Home on the team dashboard with one team, and marks it there", async () => {
@@ -192,7 +197,7 @@ describe("Sidebar, the top-level menu", () => {
   it("counts what the person owes beside Waiting on you", async () => {
     renderSidebar("/c/acme/overview");
     const row = within(nav()).getByRole("link", { name: /Waiting on you/ });
-    expect(row).toHaveAttribute("href", "/c/acme/waiting");
+    await waitFor(() => expect(row).toHaveAttribute("href", "/c/acme/teams/video-production/waiting"));
     await waitFor(() => expect(row).toHaveAccessibleName("Waiting on you, 1 item"));
   });
 
@@ -252,6 +257,15 @@ describe("Sidebar, what needs the person", () => {
   });
 
   const otherTeam = team({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f99", name: "Support", slug: "support", agentIds: [] });
+  /** Two questions on Support, under no function. */
+  const supportGroup = () =>
+    waitingGroup({
+      teamId: otherTeam.id,
+      businessFunctionId: null,
+      businessFunctionName: null,
+      businessFunctionSlug: null,
+      questions: [waitingQuestion({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e9b72" }), waitingQuestion({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e9b73" })],
+    });
 
   it("counts what waits on each team beside the team's name and in the team menu", async () => {
     renderSidebar("/c/acme/teams/video-production", { teams: [team(), otherTeam], groups: [waitingGroup()] });
@@ -263,6 +277,35 @@ describe("Sidebar, what needs the person", () => {
     expect(items[0]).toHaveAccessibleName(/Video Production.*1 item/);
     // Nothing waits on Support, so its item carries no count.
     expect(items[1]).not.toHaveTextContent(/\d/);
+  });
+
+  it("counts only the shown team's items on Waiting on you, the same as beside the team's name", async () => {
+    renderSidebar("/c/acme/teams/video-production", { teams: [team(), otherTeam], groups: [waitingGroup(), supportGroup()] });
+    const row = within(nav()).getByRole("link", { name: /Waiting on you/ });
+    await waitFor(() => expect(row).toHaveAccessibleName("Waiting on you, 1 item"));
+    expect(row).toHaveAttribute("href", "/c/acme/teams/video-production/waiting");
+    expect(await screen.findByRole("button", { name: /Change team.*1 item waits on you/ })).toBeInTheDocument();
+  });
+
+  it("shows a filled badge for each other team with something waiting, and the badge switches to that team", async () => {
+    const quiet = team({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f98", name: "Triage", slug: "triage", agentIds: [] });
+    renderSidebar("/c/acme/teams/video-production", { teams: [team(), otherTeam, quiet], groups: [waitingGroup(), supportGroup()] });
+    const others = await screen.findByRole("list", { name: "Other teams with something waiting on you" });
+    const badges = within(others).getAllByRole("link");
+    // Nothing waits on Triage, and Video Production is the shown team, so Support is the one badge.
+    expect(badges).toHaveLength(1);
+    expect(badges[0]).toHaveAccessibleName("Switch to Support. 2 items wait on you.");
+    expect(badges[0]).toHaveAttribute("href", "/c/acme/teams/support");
+    expect(badges[0]).toHaveTextContent("Support2");
+    // The badge is filled. The shown team's count is tinted.
+    expect(badges[0]).toHaveClass("bg-warning");
+    expect(within(screen.getByRole("button", { name: /Change team/ })).getByText("1").parentElement).toHaveClass("bg-warning/10");
+  });
+
+  it("shows a wait with no team and no function in the shown team's count", async () => {
+    const signIn = waitingGroup({ teamId: null, businessFunctionId: null, businessFunctionName: null, businessFunctionSlug: null, businessFunctionStatus: null, questions: [waitingQuestion({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e9b72" })] });
+    renderSidebar("/c/acme/teams/support", { teams: [team(), otherTeam], groups: [signIn] });
+    await waitFor(() => expect(within(nav()).getByRole("link", { name: /Waiting on you/ })).toHaveAccessibleName("Waiting on you, 1 item"));
   });
 
   it("marks a team working only while one of its agents has a running run", async () => {
@@ -302,7 +345,7 @@ describe("Sidebar, what needs the person", () => {
   });
 
   it("marks Waiting on you when the person opened the task from it", async () => {
-    window.sessionStorage.setItem("hos-rail-origin:acme", "/c/acme/waiting");
+    window.sessionStorage.setItem("hos-rail-origin:acme", "/c/acme/teams/video-production/waiting");
     renderSidebar("/c/acme/tasks/MEDA-387", { tasks: [deliverable()] });
     await waitFor(() => expect(within(nav()).getByRole("link", { name: /Waiting on you/ })).toHaveAttribute("aria-current", "location"));
   });
@@ -320,15 +363,15 @@ describe("Sidebar, the rows under a team", () => {
     window.localStorage.clear();
   });
 
-  it("keeps the organization rows inside a team: Search, Home and the organization queue", async () => {
+  it("keeps the top rows inside a team: Search, Home and the team's queue", async () => {
     // The Published work row counts the team's sent-out work products of PRODUCES types.
     renderSidebar("/c/acme/teams/video-production", { workProducts: [workProductItem({ sentOutAt: "2026-10-29T09:00:00.000Z" })] });
     await waitFor(() => expect(within(nav()).getByRole("link", { name: "Home" })).toHaveAttribute("aria-current", "page"));
     expect(within(nav()).getByRole("button", { name: "Search" })).toBeInTheDocument();
     expect(within(nav()).getByRole("link", { name: "Home" })).toHaveAttribute("href", "/c/acme/teams/video-production");
-    // One queue row, the organization's. The team has no row for it.
+    // One queue row, the team's, at the top. The team's own rows leave it out.
     expect(within(nav()).getAllByRole("link", { name: /Waiting on you/ })).toHaveLength(1);
-    expect(within(nav()).getByRole("link", { name: /Waiting on you/ })).toHaveAttribute("href", "/c/acme/waiting");
+    expect(within(nav()).getByRole("link", { name: /Waiting on you/ })).toHaveAttribute("href", "/c/acme/teams/video-production/waiting");
     await waitFor(() => expect(within(nav()).getByRole("link", { name: /Published work/ })).toHaveTextContent("Published work1"));
     expect(within(nav()).getByRole("link", { name: "Team settings" })).toHaveAttribute("href", "/c/acme/teams/video-production/settings");
     // No back row and no Plan row inside the team.

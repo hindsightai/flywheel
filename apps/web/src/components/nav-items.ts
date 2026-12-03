@@ -85,9 +85,10 @@ export interface NavItem {
  * UX spec section 4. The rail is read top to bottom and the person's own queue is the second thing on it,
  * because the one question they open the product with is what the team cannot do without them.
  *
- * Home is the one start, and it opens where `/c/<slug>` lands. With two teams or more, that is the organization
- * overview. With one team, it is the dashboard of that team. The rail supplies that path, so the segment here is
- * the organization root, which redirects to the same page. The organization overview is also in the palette.
+ * Both rows belong to the team the rail shows. Home opens that team's dashboard, and Waiting on you opens that
+ * team's list. The rail supplies those paths. The segments here are used only when the organization has no team.
+ * The organization overview opens from the organization's name at the top of the rail, and from the palette. The
+ * list across every team, `/c/<slug>/waiting`, opens from the overview.
  */
 export const RAIL_ITEMS: readonly NavItem[] = [
   { id: "home", icon: Home, group: "rail", segment: "" },
@@ -95,8 +96,8 @@ export const RAIL_ITEMS: readonly NavItem[] = [
 ];
 
 /**
- * The rows under one team in the rail. The rail leaves out Waiting on you, because the organization row counts it.
- * The team's dashboard has no row, because Home opens it.
+ * The rows under one team in the rail. The rail leaves out Waiting on you and the team's dashboard, because the
+ * Waiting on you and Home rows at the top open them.
  */
 export type TeamNavId = "teamWork" | "teamWaiting" | "teamBoard" | "teamPublished";
 

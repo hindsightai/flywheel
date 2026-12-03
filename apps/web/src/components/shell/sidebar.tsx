@@ -26,10 +26,11 @@ import { useShell } from "@/components/shell/shell-context";
 /**
  * The rail.
  *
- * One menu on every page. At the top, one switcher names the organization over the team. Then come Search, Home
- * and Waiting on you. Then one team: its work rows, its business functions, its agents and its settings. The
- * account menu at the foot holds Organization settings. The organization's Agents, Connectors, Audit and plugin
- * pages are in the settings sections.
+ * One menu on every page. At the top, the organization's name opens the organization overview, and the switcher
+ * under it names the team and changes it. Each other team with something waiting on the person has a badge there.
+ * Then come Search, Home and Waiting on you, which are the shown team's. Then the rest of that team: its work rows,
+ * its business functions, its agents and its settings. The account menu at the foot holds Organization settings.
+ * The organization's Agents, Connectors, Audit and plugin pages are in the settings sections.
  *
  * The rail is 240px wide, or 56px as the icon rail. Below `md` it is the icon rail, and the page header opens the
  * full rail as a drawer. `drawer` draws the full rail at every width.
@@ -44,9 +45,9 @@ export function Sidebar({ slug, runningCount = 0, drawer = false }: { slug: stri
   const { work, tasks, isPending: teamsLoading } = useTeamWork(company?.id ?? "");
   // The agents that work now. The team dot and the agent rows read the same set, so they agree.
   const working = useWorkingAgents(company?.id ?? "", { enabled: company !== null });
-  // What the person owes, counted from the list the Waiting on you row opens. The two can never disagree.
+  // What the whole organization owes. The rail counts it only while the organization has no team.
   const queue = useWaiting(company?.id ?? "");
-  const needsYou = waitingOnPerson(queue.data, { kind: "organization" }).count;
+  const organizationWaiting = waitingOnPerson(queue.data, { kind: "organization" }).count;
   // The Work row of each team counts its open work products. One request for the organization, split by function.
   const openWork = useWorkProducts(company?.id ?? "", { open: true, limit: 500 }, company !== null);
   // The Published work row counts the work products of PRODUCES types that went out, split the same way.
@@ -78,22 +79,26 @@ export function Sidebar({ slug, runningCount = 0, drawer = false }: { slug: stri
   // A task page or a work product page sits under no row. The rail marks the row the person came from, when the
   // rail shows it, and the team's Work row otherwise.
   const detail = place !== null && ("taskIdentifier" in place || "workProductId" in place);
-  // Home opens the organization overview when there are two teams or more. With one team it opens that team's dashboard.
-  const homeHref = work.length >= 2 ? companyHref(slug, "overview") : shown ? teamHref(slug, shown.team.slug) : companyHref(slug, "");
+  // Home and Waiting on you are the shown team's. The organization's name in the switcher opens the overview of every
+  // team. With no team, they open the organization root and the organization's list.
+  const homeHref = shown ? teamHref(slug, shown.team.slug) : companyHref(slug, "");
+  const waitingHref = shown ? teamHref(slug, shown.team.slug, "waiting") : companyHref(slug, "waiting");
+  // The count is the team's, from the same groups as the list the row opens and the badge beside the team's name.
+  const needsYou = shown ? shown.waitingCount : organizationWaiting;
   useEffect(() => {
     if (!detail) rememberRailOrigin(slug, pathname);
   }, [detail, slug, pathname]);
   const locationHref = useMemo(() => {
     if (!detail || shown === null) return null;
     const origin = readRailOrigin(slug);
-    const exact = [homeHref, companyHref(slug, "waiting"), ...TEAM_ITEMS.map((item) => teamHref(slug, shown.team.slug, item.segment))];
+    const exact = [homeHref, waitingHref, ...TEAM_ITEMS.map((item) => teamHref(slug, shown.team.slug, item.segment))];
     const functions = shown.functions.map((fn) => functionHref(slug, fn.slug));
     const fromOrigin = origin === null ? undefined : (exact.find((href) => href === origin) ?? functions.find((href) => origin === href || origin.startsWith(`${href}/`)));
     return fromOrigin ?? teamHref(slug, shown.team.slug, "work");
-  }, [detail, shown, slug, homeHref]);
+  }, [detail, shown, slug, homeHref, waitingHref]);
 
   const renderItem = (item: NavItem) => {
-    const href = item.id === "home" ? homeHref : companyHref(slug, item.segment);
+    const href = item.id === "home" ? homeHref : item.id === "needsYou" ? waitingHref : companyHref(slug, item.segment);
     const page = pathname === href || (item.id !== "home" && pathname.startsWith(`${href}/`));
     const location = !page && href === locationHref;
     const Icon = item.icon;

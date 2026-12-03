@@ -73,12 +73,14 @@ const VERB_OF: Partial<Record<string, AskVerb>> = { questions: "decide", confirm
  *
  * The server builds the queue. This function only filters it and counts it. The rail, the team tile, the
  * board and the waiting page all read this, so they show the same number. A group with no team reaches a
- * team through its function, when the caller names the team's functions.
+ * team through its function, when the caller names the team's functions. A group with no team and no function,
+ * such as a sign-in, belongs to every team, so each team's list shows it.
  */
 export function waitingOnPerson(queue: WaitingQueue | undefined, scope: WaitingScope): WaitingOnPerson {
   const groups = (queue?.groups ?? []).filter((group) => {
     if (scope.kind === "organization") return true;
     if (scope.kind === "function") return group.businessFunctionId === scope.functionId;
+    if (group.teamId === null && group.businessFunctionId === null) return true;
     return group.teamId === scope.teamId || (group.businessFunctionId !== null && (scope.functionIds?.has(group.businessFunctionId) ?? false));
   });
   const taskIds = new Set<string>();

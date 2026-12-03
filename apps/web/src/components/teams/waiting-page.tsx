@@ -39,7 +39,8 @@ interface SignInRow {
  * answer. A row opens the place where the person decides. The requests to answer come first, with the
  * rules an agent proposed. The requests to approve follow. The filter narrows the list to one business function.
  *
- * `teamSlug` narrows it to one team. Without it the list is the whole organization, which the rail opens.
+ * `teamSlug` narrows it to one team, which the rail's Waiting on you row opens. Without it the list is the whole
+ * organization, which the organization overview opens.
  */
 export function WaitingPage({ teamSlug }: { teamSlug?: string }) {
   const company = useCompany();

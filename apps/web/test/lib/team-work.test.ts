@@ -31,6 +31,15 @@ describe("waitingOnPerson", () => {
     expect(waitingOnPerson(undefined, { kind: "organization" }).count).toBe(0);
   });
 
+  it("counts a wait with no team and no function in every team, and in no function", () => {
+    const orphan = waitingGroup({ teamId: null, businessFunctionId: null, businessFunctionName: null, businessFunctionSlug: null, businessFunctionStatus: null, questions: [waitingQuestion()] });
+    const withOrphan = { groups: [...groups, orphan], changeRequestedTaskIds: [] };
+    expect(waitingOnPerson(withOrphan, { kind: "team", teamId: teamIds.video }).count).toBe(3);
+    expect(waitingOnPerson(withOrphan, { kind: "team", teamId: teamIds.marketing }).count).toBe(1);
+    expect(waitingOnPerson(withOrphan, { kind: "function", functionId: functionIds.shorts }).count).toBe(2);
+    expect(waitingOnPerson(withOrphan, { kind: "organization" }).count).toBe(3);
+  });
+
   it("gives the team tile the same count", () => {
     const [work] = splitByTeam({ teams: [team()], functions: [businessFunction()], tasks: tasks.map(listed), queue });
     expect(work?.waitingCount).toBe(2);

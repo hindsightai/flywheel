@@ -45,10 +45,14 @@ describe("The switcher at the top of the rail", () => {
     window.sessionStorage.clear();
   });
 
-  it("is one control that reads as the organization over the team", async () => {
+  it("reads as the organization over the team: the organization's name opens the overview, and the team's name opens the menu", async () => {
     render();
     const button = await trigger();
-    expect(within(button).getByText("Acme Video")).toHaveClass("text-[11px]");
+    const organization = await screen.findByRole("link", { name: "Acme Video. Open the overview of every team" });
+    expect(organization).toHaveAttribute("href", "/c/acme/overview");
+    expect(organization).toHaveClass("text-[11px]");
+    expect(within(organization).getByText("Acme Video")).toBeInTheDocument();
+    expect(within(button).queryByText("Acme Video")).toBeNull();
     expect(within(button).getByText("Video Production")).toHaveClass("font-semibold");
     // The organization's mark is a picture. It stays out of the control's name.
     expect(button.querySelector("[aria-hidden] [role=img], [aria-hidden][role=img]")).not.toBeNull();
