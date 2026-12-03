@@ -174,11 +174,9 @@ test.describe.serial("P5a flow: secrets, a connected tool, the rules, and what a
       // Task 3.16: the held call waits on a task of its own, "Approve <tool> for <team>", with an approve request.
       await page.goto(`/c/${company.slug}/waiting`);
       // WORKPR-46: the row names who wants what, in words, and links to the call itself.
-      const row = page.getByTestId("waiting-card").filter({ hasText: "CTO wants to create page in Notion" });
-      await expect(row).toHaveAttribute("data-verb", "approve");
-      // The title is the row's link: it covers the whole card.
-      await row.getByRole("link", { name: "CTO wants to create page in Notion" }).click();
-      const card = page.getByRole("article").filter({ has: page.getByRole("button", { name: "Decline" }) });
+      const row=page.getByRole("complementary",{name:"Needs action"}).getByRole("button",{name:/create page in Notion/i});
+      await row.click();
+      const card = page.getByRole("article").filter({ has: page.getByRole("button", { name: "Decline" }) }).last();
       // Allowed enhancement 2: the thing itself, on the card, with nothing to navigate to before deciding.
       await expect(card.getByText("Q4 plan", { exact: true })).toBeVisible();
       // The call is sealed, so the person approves it or declines it. Nobody can change it.
@@ -188,7 +186,7 @@ test.describe.serial("P5a flow: secrets, a connected tool, the rules, and what a
       await card.getByRole("button", { name: "Approve once", exact: true }).click();
       expect((await accepted).ok()).toBe(true);
       await page.goto(`/c/${company.slug}/waiting`);
-      await expect(page.getByRole("heading", { name: "Nothing waits on you" })).toBeVisible();
+      await expect(page.getByText("Your teams have everything they need.",{exact:true})).toBeVisible();
     });
 
     /** The one request that waits on the person. */
@@ -224,7 +222,7 @@ test.describe.serial("P5a flow: secrets, a connected tool, the rules, and what a
       const next = await runAgentTool(request, await asCto(request), "notion__run_code", { code: 'print("rows", 2)' });
       expect(next.status).toBe("ok");
       await page.goto(`/c/${company.slug}/waiting`);
-      await expect(page.getByRole("heading", { name: "Nothing waits on you" })).toBeVisible();
+      await expect(page.getByText("Your teams have everything they need.",{exact:true})).toBeVisible();
     });
 
     await test.step("an agent under review reaches none of it, and the page says so in a sentence", async () => {

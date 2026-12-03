@@ -58,7 +58,8 @@ test.describe.serial("the Start form of a catalog entry", () => {
 
     const started = Date.now();
     await build.click();
-    await expect(page).toHaveURL(/\/teams\/[^/]+$/);
+    await expect(page).toHaveURL(/\/inbox\?view=messages&item=/);
+    await expect(page.getByRole("article",{name:"Inbox message"})).toContainText("Hi boss, I’m your team lead");
 
     const functions = await json<{ items: { id: string; status: string; pipelineId: string | null; solutionKey: string | null }[] }>(request.get(`${api}/business-functions`));
     const fn = functions.items.find((item) => item.solutionKey === "run-a-youtube-channel")!;
@@ -236,7 +237,8 @@ test.describe.serial("the Start form of a catalog entry", () => {
     const form = page.getByTestId("start-form");
     await form.getByRole("textbox", { name: "What will the channel be about?" }).fill("Woodworking for beginners");
     await page.getByRole("button", { name: "Build this team" }).click();
-    await expect(page).toHaveURL(/\/teams\/[^/]+$/);
+    await expect(page).toHaveURL(/\/inbox\?view=messages&item=/);
+    await expect(page.getByRole("article",{name:"Inbox message"})).toContainText("Hi boss, I’m your team lead");
 
     // The second team of the entry is the one whose answers hold the topic.
     const functions = await json<{ items: { id: string; pipelineId: string | null; solutionKey: string | null }[] }>(request.get(`${api}/business-functions`));

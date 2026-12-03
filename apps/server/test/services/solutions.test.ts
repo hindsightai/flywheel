@@ -1,6 +1,8 @@
-import { and, eq, inArray, sql } from "drizzle-orm";
+import { and, eq, inArray, isNull, sql } from "drizzle-orm";
 import { accessRequests, agentSkills, agentWakeupRequests, agents, businessFunctions, deliverableTypes, documents, facts, pipelineStages, pipelineTransitions, pipelines, routineTriggers, routines, skills, taskInteractions, tasks, teams, users, workProducts } from "@hindsight-os/db";
 import { ORDER_TO_CASH, ORGANIZATION_DEFAULT_RULES, ORGANIZATION_GUARDRAILS, RUN_A_YOUTUBE_CHANNEL, SOLUTIONS, STANDARD_GUARDRAILS, Solution, WATCH_COMPETITORS, findSolution, pacingOf, teamSizeOf, type SolutionInstantiate, type SolutionInstantiated } from "@hindsight-os/shared";
+import {createMailThreads} from "../../src/services/mail-threads";
+import {createMailFeedback} from "../../src/services/mail-feedback";
 import { listCommentsForTask } from "../../src/repos/task-comments";
 import { expectFactLines } from "../support/fact-lines";
 import { FIRST_TASK, createCompany } from "../support/fixtures";
@@ -51,7 +53,7 @@ async function counts() {
     functions: (await ctx.db.select().from(businessFunctions).where(eq(businessFunctions.companyId, companyId))).length,
     agents: (await ctx.db.select().from(agents).where(eq(agents.companyId, companyId))).length,
     routines: (await ctx.db.select().from(routines).where(eq(routines.companyId, companyId))).length,
-    tasks: (await ctx.db.select().from(tasks).where(eq(tasks.companyId, companyId))).length,
+    tasks: (await ctx.db.select().from(tasks).where(and(eq(tasks.companyId, companyId),isNull(tasks.conversationAgentId)))).length,
   };
 }
 
@@ -358,7 +360,7 @@ describe("picking a solution", () => {
     // A setup task is the person's. No agent holds it, and it waits in todo for the answer.
     for (const { task } of owed) expect([task.assigneeKind, task.assigneeId, task.status], task.title).toEqual([null, null, "todo"]);
     // Every task names the function, which is what the Waiting on you queue groups by.
-    const rows = await ctx.db.select().from(tasks).where(eq(tasks.companyId, companyId));
+    const rows = await ctx.db.select().from(tasks).where(and(eq(tasks.companyId, companyId),isNull(tasks.conversationAgentId)));
     for (const row of rows) expect(row.businessFunctionId).toBe(made.businessFunctionId);
   });
 
@@ -408,7 +410,7 @@ describe("picking a solution", () => {
    */
   it("raises one access request per connector slot that names a sign-in page, each naming its task", async () => {
     const asks = await ctx.db.select().from(accessRequests).where(eq(accessRequests.companyId, companyId));
-    const rows = await ctx.db.select().from(tasks).where(eq(tasks.companyId, companyId));
+    const rows = await ctx.db.select().from(tasks).where(and(eq(tasks.companyId, companyId),isNull(tasks.conversationAgentId)));
     const titleOf = (taskId: string | null) => rows.find((row) => row.id === taskId)?.title ?? null;
     expect(asks.map((ask) => [ask.account, ask.origins, titleOf(ask.taskId)])).toEqual([["Google", ["https://accounts.google.com"], "Connect video hosting"]]);
     for (const ask of asks) expect(ask.status).toBe("pending");
@@ -447,6 +449,7 @@ describe("picking a solution", () => {
    */
   it("hires on the harness the pick names, and takes one model for the whole team only when asked", async () => {
     await ctx.reset();
+    operatorId=ctx.operator.id;
     companyId = (await createCompany(ctx)).id;
     const haiku = await ctx.services.solutions.instantiate(
       companyId,
@@ -469,6 +472,7 @@ describe("picking a solution", () => {
    */
   it("hires on the harness default when the harness cannot run the role's model and nobody picked one", async () => {
     await ctx.reset();
+    operatorId=ctx.operator.id;
     companyId = (await createCompany(ctx)).id;
     await ctx.services.solutions.instantiate(
       companyId,
@@ -799,7 +803,7 @@ describe("a case solution beside the video one", () => {
 
   /** Both functions' work is rows in `tasks`, each naming the function that owns it. */
   it("keeps the work of both functions in tasks, under the function that owns it", async () => {
-    const rows = await ctx.db.select().from(tasks).where(eq(tasks.companyId, companyId));
+    const rows = await ctx.db.select().from(tasks).where(and(eq(tasks.companyId, companyId),isNull(tasks.conversationAgentId)));
     const mine = (id: string) => rows.filter((row) => row.businessFunctionId === id).length;
     // Each function's setup tasks and its plan task. UX fixes, Task 3: no standing task.
     expect(mine(video.businessFunctionId)).toBe(2);
@@ -1218,20 +1222,20 @@ describe("the team starts working", () => {
    * the discovery with the boss, the first getting-started step, and no other agent a task.
    */
   it("gives the lead the discovery at install, and no agent any other task", async () => {
-    const rows = await ctx.db.select().from(tasks).where(and(eq(tasks.companyId, companyId), eq(tasks.assigneeKind, "agent")));
+    const rows = await ctx.db.select().from(tasks).where(and(isNull(tasks.conversationAgentId),eq(tasks.companyId, companyId), eq(tasks.assigneeKind, "agent")));
     expect(rows.map((row) => [row.title, row.assigneeId, row.status])).toEqual([[RUN_A_YOUTUBE_CHANNEL.gettingStarted[0]!.goal, made.agentIds[0], "todo"]]);
   });
 
   /** P24: nobody set a priority on these tasks, so they carry none. Priority 1 is urgent. */
   it("gives each of those tasks no priority", async () => {
-    const rows = await ctx.db.select().from(tasks).where(eq(tasks.companyId, companyId));
+    const rows = await ctx.db.select().from(tasks).where(and(eq(tasks.companyId, companyId),isNull(tasks.conversationAgentId)));
     expect(rows.length).toBeGreaterThan(0);
     for (const row of rows) expect(row.priority, row.title).toBe(0);
   });
 
   /** B16: the person never wrote these lines. The catalog entry wrote them, so the product signs them. */
   it("signs each of those tasks with the system, and names the entry on the task", async () => {
-    const rows = await ctx.db.select().from(tasks).where(eq(tasks.companyId, companyId));
+    const rows = await ctx.db.select().from(tasks).where(and(eq(tasks.companyId, companyId),isNull(tasks.conversationAgentId)));
     expect(rows.length).toBeGreaterThan(0);
     for (const row of rows) expect(row.createdByKind, row.title).toBe("system");
     const begun = rows.find((row) => row.title === "Connect video hosting")!;
@@ -1822,4 +1826,98 @@ describe("code access a catalog role declares", () => {
     await open(await ctx.services.solutions.instantiate(companyId, "run-a-youtube-channel", { name: "Example channel", variables: { team_name: "Media Network" }, harness: { kind: "fake", model: null } }, user()));
     expect((await configOf("Editor")).codeAccess).toBeUndefined();
   });
+});
+
+it("introduces the lead in a replyable inbox subject before any run", async () => {
+  const made = await pick();
+  expect(made.introductionTaskId).toBeTruthy();
+  const messages = await listCommentsForTask(ctx.db, companyId, made.introductionTaskId!);
+  expect(messages[0]?.body).toContain("Hi boss, I’m your team lead");
+  expect(messages[0]?.authorKind).toBe("agent");
+  expect(messages[0]?.body).toContain(`[agent profile](/c/${made.organizationSlug}/agents/${messages[0]?.authorId})`);
+});
+
+it("keeps subjects separate and delivers a retried boss reply only once", async () => {
+  const made = await pick();
+  const base = "/api/v1/companies/" + companyId + "/mailbox/threads";
+  const inbox = await ctx.request("GET", base);
+  expect(inbox.status).toBe(200);
+  const intro = (await inbox.json()).items.find((r: { id: string }) => r.id === made.introductionTaskId);
+  expect(intro.unread).toBe(true);
+  const draft = { subject: "Audience", agentId: intro.agentId, body: "Focus on founders", deliveryKey: crypto.randomUUID() };
+  const sent = await ctx.request("POST", base, draft);
+  expect(sent.status, await sent.clone().text()).toBe(200);
+  const { id } = await sent.json();
+  expect(id).not.toBe(intro.id);
+  expect(await (await ctx.request("POST", base, draft)).json()).toEqual({ id });
+  const reply = { body: "Founders hiring their first team", deliveryKey: crypto.randomUUID() };
+  expect((await ctx.request("POST", base + "/" + id, reply)).status).toBe(200);
+  expect((await ctx.request("POST", base + "/" + id, reply)).status).toBe(200);
+  expect((await (await ctx.request("GET", base + "/" + id)).json()).items.map((r: { body: string }) => r.body)).toEqual([draft.body, reply.body]);
+  await ctx.services.tasks.addComment(companyId, id, { body: "I’ll use that audience for the pilot." }, { kind: "agent", id: intro.agentId });
+  const afterReply = (await (await ctx.request("GET", base)).json()).items.find((r: { id: string }) => r.id === id);
+  expect(afterReply).toMatchObject({ subject: "Audience", unread: true, preview: "I’ll use that audience for the pilot." });
+  const messages = await (await ctx.request("GET", base + "/" + id)).json();
+  expect(messages.items.at(-1)).toMatchObject({ body: afterReply.preview, author: { kind: "agent", id: intro.agentId } });
+});
+
+it("delivers optional feedback once and rejects replies after the window closes", async () => {
+  const made = await pick();
+  const taskId = made.introductionTaskId!;
+  const [intro] = await listCommentsForTask(ctx.db, companyId, taskId);
+  const invite = (closesAt: string) =>
+    ctx.services.interactions.ask(companyId, intro!.authorId!, taskId, null, {
+      kind: "questions",
+      title: "Which audience should we start with?",
+      payload: {
+        blocksTask: false,
+        feedback: { currentCourse: "I’m planning the first video for founders.", closesAt },
+        questions: [
+          {
+            id: "audience",
+            prompt: "Would another audience be a better fit?",
+            selectionMode: "single",
+            required: false,
+            allowOther: true,
+            options: [
+              { id: "yes", label: "Yes" },
+              { id: "no", label: "No" },
+            ],
+          },
+        ],
+      },
+    });
+  const path = "/api/v1/companies/" + companyId + "/mailbox/feedback";
+  const active = await invite(new Date(Date.now() + 86400000).toISOString());
+  const otherBoss = crypto.randomUUID();
+  const privateMail = createMailThreads(ctx.db, ctx.services.tasks);
+  expect(await privateMail.list(companyId, otherBoss)).toEqual([]);
+  await expect(privateMail.messages(companyId, otherBoss, taskId)).rejects.toThrow("Conversation not found");
+  await expect(privateMail.reply(companyId, otherBoss, taskId, { body: "Private reply", deliveryKey: crypto.randomUUID() })).rejects.toThrow("Conversation not found");
+  const feedback = createMailFeedback(ctx.db, ctx.services.tasks);
+  expect((await feedback.list(companyId, otherBoss)).map((item) => item.id)).not.toContain(active.id);
+  await expect(feedback.respond(companyId, otherBoss, active.id, "Other recipient")).rejects.toThrow("Feedback invitation not found");
+
+  const read = async () => {
+    const response = await ctx.request("GET", path);
+    expect(response.status, await response.clone().text()).toBe(200);
+    return (await response.json()).items as Array<{ id: string; outcome: string | null }>;
+  };
+  expect(await read()).toContainEqual(expect.objectContaining({ id: active.id, outcome: null }));
+  const answers = await Promise.all([1, 2].map(() => ctx.request("POST", path + "/" + active.id, { body: "Start with first-time founders." })));
+  for (const answer of answers) expect(answer.status, await answer.clone().text()).toBe(204);
+  expect((await listCommentsForTask(ctx.db, companyId, taskId)).filter((c) => c.body === "Start with first-time founders.")).toHaveLength(1);
+  const expired = await invite(new Date(Date.now() - 60000).toISOString());
+  expect((await ctx.request("POST", path + "/" + expired.id, { body: "Late answer" })).status).toBe(409);
+  const dismiss = await invite(new Date(Date.now() + 86400000).toISOString());
+  expect((await ctx.request("POST", path + "/" + dismiss.id, { body: null })).status).toBe(204);
+  expect(await read()).toContainEqual(expect.objectContaining({ id: dismiss.id, outcome: "dismissed" }));
+});
+
+it("returns the original catalog introduction after a retried start", async () => {
+  const input = { name: "Channel", variables: { team_name: "Studio" }, deliveryKey: crypto.randomUUID() };
+  const start = () => ctx.services.solutions.instantiate(companyId, "run-a-youtube-channel", input, { kind: "user", id: operatorId });
+  const [first, second] = await Promise.all([start(), start()]);
+  expect(second).toEqual(first);
+  expect(await listCommentsForTask(ctx.db, companyId, first.introductionTaskId!)).toHaveLength(1);
 });

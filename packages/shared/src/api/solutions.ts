@@ -863,6 +863,7 @@ export type SolutionSummaryList = z.infer<typeof SolutionSummaryList>;
 /** What picking a solution made. Enough for a screen to go straight to the function it just created. */
 export const SolutionInstantiated = z
   .object({
+    introductionTaskId: z.uuid().nullable().optional(),
     teamId: z.uuid(),
     businessFunctionId: z.uuid(),
     /**
@@ -907,6 +908,7 @@ export type SolutionTeamChoice = z.infer<typeof SolutionTeamChoice>;
 /** What the person called the function, the holes they filled, and what they set on the Start form. */
 export const SolutionInstantiate = z
   .object({
+    deliveryKey:z.uuid().optional(),
     /** What this copy of the solution is called. Empty takes the entry's function name. */
     name: z.string().trim().max(120).default(""),
     /** A value per variable the solution declares. A hole nothing fills stays as it was written. */

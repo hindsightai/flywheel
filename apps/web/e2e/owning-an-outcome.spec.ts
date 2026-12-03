@@ -157,8 +157,8 @@ test.describe.serial("a team owns an outcome: north star, goals, schedule and de
     expect(first.status).toBe("proposed");
 
     await page.goto(`/c/${company.slug}/waiting`);
-    await page.getByTestId("waiting-card").getByRole("link", { name: new RegExp(`Set a goal: ${fnName}`, "u") }).click();
-    const card = page.getByRole("article").filter({ has: page.getByRole("button", { name: "Decline" }) });
+    await page.getByRole("complementary",{name:"Needs action"}).getByRole("button", { name: new RegExp(`Set a goal: ${fnName}`, "u") }).click();
+    const card = page.getByRole("article").filter({ has: page.getByRole("button", { name: "Decline" }) }).last();
     await expect(card.getByTestId("held-rule-words")).toHaveText(`A rule holds every new goal and every change to a goal by an agent. It says: "${GOAL_RULE}"`);
     const accepted = page.waitForResponse((res) => res.url().includes("/accept") && res.request().method() === "POST");
     await card.getByRole("button", { name: "Approve", exact: true }).click();

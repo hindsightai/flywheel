@@ -82,12 +82,10 @@ test("P3 flow: an approval, a question, and a budget hard stop, asked by an agen
 
     await test.step("Waiting on you lists one request to approve, and the row opens its task", async () => {
       await page.goto(`/c/${company.slug}/waiting`);
-      // The row names its task. The request's own title sits under it.
-      const row = page.getByTestId("waiting-card").filter({ hasText: "Publish the launch post" });
+      const row=page.getByRole("complementary",{name:"Needs action"}).getByRole("button",{name:/Publish the launch post/});
       await expect(row).toHaveCount(1);
-      await expect(row).toHaveAttribute("data-verb", "approve");
-      await row.getByRole("link", { name: "Publish the launch post" }).click();
-      await expect(page).toHaveURL(new RegExp(`/c/${company.slug}/tasks/${task.identifier}`));
+      await row.click();
+      await expect(page.getByRole("article",{name:"Inbox message"})).toContainText("The new site is live.");
     });
 
     await test.step("the task opens on the request card, which shows the post and the reason", async () => {
@@ -109,7 +107,7 @@ test("P3 flow: an approval, a question, and a budget hard stop, asked by an agen
       await expect(page.getByRole("article", { name: "Publish the launch post" }).getByRole("button", { name: "Approve" })).toHaveCount(0);
       await expect(page.locator('[data-blocked-code="approval_pending"]')).toHaveCount(0);
       await page.goto(`/c/${company.slug}/waiting`);
-      await expect(page.getByTestId("waiting-card").filter({ hasText: "Publish the launch post" })).toHaveCount(0);
+      await expect(page.getByRole("complementary",{name:"Needs action"}).getByRole("button",{name:/Publish the launch post/})).toHaveCount(0);
     });
 
     /**

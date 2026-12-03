@@ -171,6 +171,9 @@ export function normalizeRelation(taskId: string, relatedTaskId: string, kind: T
 
 /** What a comment write may carry besides its body: no wake, and the quarantine stamp a reviewed agent's words get. */
 export interface AddCommentOptions {
+  /** Agent who explicitly invited this feedback. */
+  feedbackRecipient?:string|null;
+  deliveryId?: string;
   silent?: boolean | undefined;
   sourceTrust?: SourceTrust | undefined;
   /** A delivered queued comment keeps the time the person sent it, so it sorts above the run it started. */
@@ -754,7 +757,7 @@ export function createTaskService(deps: TaskServiceDeps) {
    */
   async function addCommentInTx(tx: Executor, companyId: string, taskId: string, input: TaskCommentCreate, actor: RequestActor | null, options: AddCommentOptions = {}): Promise<TaskComment> {
     const task = await load(tx, companyId, taskId);
-    const inserted = await comments.insertComment(tx, { id: newId(), companyId, taskId, authorKind: actor?.kind ?? null, authorId: actor?.id ?? null, body: input.body, ...(options.sourceTrust ? { sourceTrust: options.sourceTrust } : {}), ...(options.at ? { createdAt: options.at } : {}) });
+    const inserted = await comments.insertComment(tx, { id: options.deliveryId ?? newId(), companyId, taskId, authorKind: actor?.kind ?? null, authorId: actor?.id ?? null, body: input.body, ...(options.sourceTrust ? { sourceTrust: options.sourceTrust } : {}), ...(options.at ? { createdAt: options.at } : {}) });
     // Part 1: an agent's first comment on a function's work is the first finding the person sees.
     if (actor?.kind === "agent" && task.businessFunctionId) await reach(tx, log, companyId, task.businessFunctionId, "first_finding", { taskId, commentId: inserted.id, agentId: actor.id });
     // A quarantined comment wakes nobody: until the operator publishes it there is nothing anyone else may read.
@@ -762,7 +765,7 @@ export function createTaskService(deps: TaskServiceDeps) {
     // Spec §5: `commented` rows exist so the overview feed can show comments without a second query.
     await record(tx, companyId, taskId, actor, { kind: "commented", data: { commentId: inserted.id, ...(options.queuedCommentId ? { queuedCommentId: options.queuedCommentId } : {}) } });
     // Wake triggers. The assignee agent's own comments wake nobody.
-    const assigneeAgent = task.assigneeKind === "agent" ? task.assigneeId : null;
+    const assigneeAgent = options.feedbackRecipient ?? (task.assigneeKind === "agent" ? task.assigneeId : null);
     const selfComment = actor?.kind === "agent" && actor.id === assigneeAgent;
     /**
      * A person's comment on a closed task opens it again, and wakes the agent with the comment.
@@ -906,7 +909,7 @@ export function createTaskService(deps: TaskServiceDeps) {
    *
    * `extra.waitsForStage` marks a task that an agent wrote for the next stage of its work product.
    */
-  async function createWithin(tx: Executor, companyId: string, input: TaskCreateArgs, actor: RequestActor | null, extra: { routineRunId?: string; silentAssign?: boolean; createdBy?: Actor; movesMeasureId?: string; setupSlotKey?: string; setupSlot?: SolutionConnection; setupOptional?: boolean; workProduct?: { id: string; stageId: string | null };   startsAt?: Date; goalId?: string | null; resultOfWorkProductId?: string; resultOffsetHours?: number; openedWith?: WakeReason; fromPerson?: boolean; noteSourceId?: string; ruleId?: string; waitsForStage?: boolean } = {}): Promise<Task & { reused?: true }> {
+  async function createWithin(tx: Executor, companyId: string, input: TaskCreateArgs, actor: RequestActor | null, extra: { mailSubject?:boolean; routineRunId?: string; silentAssign?: boolean; createdBy?: Actor; movesMeasureId?: string; setupSlotKey?: string; setupSlot?: SolutionConnection; setupOptional?: boolean; workProduct?: { id: string; stageId: string | null };   startsAt?: Date; goalId?: string | null; resultOfWorkProductId?: string; resultOffsetHours?: number; openedWith?: WakeReason; fromPerson?: boolean; noteSourceId?: string; ruleId?: string; waitsForStage?: boolean } = {}): Promise<Task & { reused?: true }> {
     // Spec 2026-11-03: a task has no type. The work product carries the type, the fields and the stage.
     if (input.deliverableTypeId) {
       throw new ValidationError("A task has no deliverable type. Create the deliverable with create_work_product.", { field: "deliverableTypeId" });
@@ -922,7 +925,7 @@ export function createTaskService(deps: TaskServiceDeps) {
     const parentFunctionId = !input.businessFunctionId && !linkedFunctionId && input.parentTaskId ? ((await repo.findTask(tx, companyId, input.parentTaskId))?.businessFunctionId ?? null) : null;
     // Issue #7: a task that names no function, work product or parent takes the function of the agent it is assigned to.
     const assigneeFunctionId =
-      !input.businessFunctionId && !linked && !input.parentTaskId && input.assignee?.kind === "agent" ? await functionOfAssignee(tx, companyId, input.assignee.id) : null;
+      !extra.mailSubject && !input.businessFunctionId && !linked && !input.parentTaskId && input.assignee?.kind === "agent" ? await functionOfAssignee(tx, companyId, input.assignee.id) : null;
     const work = await workOf(tx, companyId, { businessFunctionId: input.businessFunctionId ?? linkedFunctionId ?? parentFunctionId ?? assigneeFunctionId, fields: input.fields ?? {} });
     const parentTaskId = input.parentTaskId ?? null;
     const assigneeActor: Actor | null = input.assignee;

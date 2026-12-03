@@ -1,6 +1,6 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { and, asc, eq, inArray, isNotNull } from "drizzle-orm";
+import { isNull,and, asc, eq, inArray, isNotNull } from "drizzle-orm";
 import { agentApiKeys, agents, newId, pipelineStages, runEvents, runs as runRows, taskInteractions, tasks, workProductActivity, workProducts } from "@hindsight-os/db";
 import { findSolution, type ScheduleResult } from "@hindsight-os/shared";
 import { generateAgentKey } from "../../src/auth/agent-keys";
@@ -103,7 +103,7 @@ describe("1 article of the SEO entry, from the schedule to out", () => {
     expect(activity.map((event) => [event.kind, keyOf(event.toStageId)])).toEqual([["created", "brief"], ["moved", "outline"], ["moved", "draft"], ["moved", "review"], ["moved", "published"], ["sent_out", "published"]]);
 
     // The owner of the stage before wrote each stage task. The Editor wrote the first one through the schedule.
-    const all = await ctx.db.select().from(tasks).where(eq(tasks.companyId, companyId));
+    const all = await ctx.db.select().from(tasks).where(and(eq(tasks.companyId, companyId),isNull(tasks.conversationAgentId)));
     const stageTasks = STAGES.map((step) => all.filter((task) => task.workProductStageId === stageId(step.key)));
     expect(stageTasks.map((list) => list.length)).toEqual([1, 1, 1, 1, 1]);
     expect(stageTasks.map(([task]) => [task!.status, task!.assigneeId, task!.createdByKind, task!.createdById])).toEqual([

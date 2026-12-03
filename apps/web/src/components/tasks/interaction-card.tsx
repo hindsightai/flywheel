@@ -95,12 +95,14 @@ export function InteractionCard({
   interaction,
   companyId,
   reviewHref = null,
+  sender,
   hideAccept = false,
   slug = null,
   pageTitle = null,
 }: {
   interaction: TaskInteraction;
   companyId: string;
+  sender?: string | undefined;
   reviewHref?: string | null | undefined;
   /** A connect task draws "I connected it" beside the browser way, so the card draws no accept. The decline stays. */
   hideAccept?: boolean | undefined;
@@ -113,7 +115,7 @@ export function InteractionCard({
   switch (interaction.kind) {
     case "approve": {
       const northStar = northStarAskOf(interaction);
-      return northStar ? <NorthStarRequest interaction={interaction} companyId={companyId} ask={northStar} pageTitle={pageTitle} /> : <ApproveForm interaction={interaction} companyId={companyId} reviewHref={reviewHref} />;
+      return northStar ? <NorthStarRequest interaction={interaction} companyId={companyId} ask={northStar} pageTitle={pageTitle} /> : <ApproveForm sender={sender} interaction={interaction} companyId={companyId} reviewHref={reviewHref} />;
     }
     case "questions":
       return <QuestionsForm interaction={interaction} companyId={companyId} />;
@@ -133,7 +135,7 @@ export function InteractionCard({
  *
  * The card names the act, shows the thing, and draws the chain. A deliverable it sends out links to its review screen.
  */
-function ApproveForm({ interaction, companyId, reviewHref }: { interaction: TaskInteraction; companyId: string; reviewHref: string | null }) {
+function ApproveForm({ interaction, companyId, reviewHref,sender }: { sender?:string|undefined; interaction: TaskInteraction; companyId: string; reviewHref: string | null }) {
   const t = useTranslations("interactions");
   const accept = useAcceptInteraction(companyId);
   const change = useRequestChange(companyId);
@@ -150,7 +152,7 @@ function ApproveForm({ interaction, companyId, reviewHref }: { interaction: Task
   const effect = payload?.effect;
   const sealed = effect ? !TAKES_A_CHANGE[effect.kind] : false;
   // A held tool call or a held hire reads from its payload: who asks, why, why it waits, and what each answer does.
-  const { held, agentName, title } = useRequestWords(interaction, companyId);
+  const { held, agentName, title } = useRequestWords(interaction, companyId,sender);
   // The act a rule held, and the rule as the server reads it now. Every held request names its rule.
   const act = heldActOf(interaction.payload);
   const rule = useHoldingRule(companyId, act ? (payload?.ruleId ?? null) : null);
@@ -181,7 +183,7 @@ function ApproveForm({ interaction, companyId, reviewHref }: { interaction: Task
       <RequestFiles companyId={companyId} attachments={payload?.attachments} />
       {act && !held ? <RuleSection act={act} text={ruleText} href={rule.href} yours={isYours(rule)} /> : null}
       {effect && !held ? <ActAnswers effect={effect} /> : null}
-      {payload?.subject && !held ? <RequestSubject subject={payload.subject} compact tests={payload.effect?.kind === "accept_plan" ? payload.effect.tests : undefined} /> : null}
+      {payload?.subject && !held ? <RequestSubject subject={payload.subject} compact={sender===undefined} tests={payload.effect?.kind === "accept_plan" ? payload.effect.tests : undefined} /> : null}
       {sendsOut && reviewHref ? (
         <Link href={reviewHref} className="self-start text-[13px] text-primary hover:underline">
           {t("seeTheDeliverable")}

@@ -72,7 +72,7 @@ export type AgentTrustPatch = z.infer<typeof AgentTrustPatch>;
  * it since 2026-11-26, when the server's GitHub code went. A comment from before that day can hold it.
  */
 export const SourceTrust = z
-  .object({ state: z.enum(["quarantined", "promoted", "external"]), sourceAgentId: Id, sourceRunId: Id.nullable(), promotedBy: Actor.nullable(), promotedAt: z.iso.datetime().nullable(), keptHidden: z.boolean().optional() })
+  .object({ state: z.enum(["quarantined", "promoted", "external"]), sourceAgentId: Id, sourceRunId: Id.nullable(), promotedBy: Actor.nullable(), promotedAt: z.iso.datetime().nullable(), keptHidden: z.boolean().optional(), hiddenAt:z.iso.datetime().optional() })
   .meta({ id: "SourceTrust" });
 export type SourceTrust = z.infer<typeof SourceTrust>;
 

@@ -1,18 +1,6 @@
-import type { Metadata } from "next";
 import { setRequestLocale } from "next-intl/server";
-import { WaitingPage } from "@/components/teams/waiting-page";
-import { pageTitle } from "@/lib/page-title";
-
-type Params = Promise<{ locale: string; slug: string }>;
-
-export async function generateMetadata({ params }: { params: Params }): Promise<Metadata> {
-  const { locale } = await params;
-  return pageTitle(locale, "waiting", "title");
-}
-
-/** Waiting on you: the whole organization's list, which the organization overview opens. */
-export default async function Page({ params }: { params: Params }) {
-  const { locale } = await params;
-  setRequestLocale(locale);
-  return <WaitingPage />;
+import { redirect } from "@/i18n/navigation";
+export default async function Page({params}:{params:Promise<{locale:string;slug:string}>}){
+  const {locale,slug}=await params;setRequestLocale(locale);
+  redirect({href:`/c/${slug}/inbox`,locale});
 }

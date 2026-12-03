@@ -105,7 +105,7 @@ describe("TeamDashboard", () => {
     render({ groups: [waitingGroup({ questions: [ask(1)], rules: [rule] })] });
     const next = await screen.findByTestId("next-action");
     expect(next).toHaveTextContent("Never name a customer in a card.");
-    expect(within(next).getByRole("link", { name: "Decide" })).toHaveAttribute("href", "/c/acme/teams/video-production/settings/rules");
+    expect(within(next).getByRole("link", { name: "Decide" })).toHaveAttribute("href", "/c/acme/inbox?view=required&item=rule:01a19270-0000-7000-8000-0000000000a1");
     expect(within(next).getByRole("link", { name: "1 more waits on you" })).toBeInTheDocument();
   });
 
@@ -116,7 +116,7 @@ describe("TeamDashboard", () => {
     const next = await screen.findByTestId("next-action");
     expect(next).toHaveTextContent("Sign in to YouTube channel @example");
     expect(next).toHaveTextContent("The team uploads to the channel.");
-    expect(within(next).getByRole("link", { name: "Sign in" })).toHaveAttribute("href", `/c/acme/connectors#access-request-${signIn.id}`);
+    expect(within(next).getByRole("link", { name: "Sign in" })).toHaveAttribute("href", "/c/acme/inbox?view=browser&item=access_request:019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e9a01");
     expect(screen.queryByTestId("nothing-waits")).toBeNull();
     expect(screen.queryByText("Nothing waits on you")).toBeNull();
   });
@@ -171,7 +171,7 @@ describe("TeamDashboard", () => {
     const next = await screen.findByTestId("next-action");
     expect(next).toHaveTextContent("Task 2");
     expect(next).not.toHaveTextContent("Task 1");
-    expect(within(next).getByRole("link", { name: "Answer" })).toHaveAttribute("href", "/c/acme/tasks/ACME-12");
+    expect(within(next).getByRole("link", { name: "Answer" })).toHaveAttribute("href", "/c/acme/inbox?view=required&item=question:019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e9a02");
   });
 
   /** The agent's name is its role, so nothing else says which agent leads the team. */
@@ -189,7 +189,7 @@ describe("TeamDashboard", () => {
     const next = await screen.findByTestId("next-action");
     expect(within(next).getByText("Accept the plan of SEO content")).toBeInTheDocument();
     expect(next).toHaveTextContent(/Write the plan\. Example channel\. It has waited/);
-    expect(within(next).getByRole("link", { name: "Read the plan" })).toHaveAttribute("href", `/c/acme/tasks/MYORGA-3?document=${documentId}`);
+    expect(within(next).getByRole("link", { name: "Read the plan" })).toHaveAttribute("href", "/c/acme/inbox?view=required&item=question:019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e9b71");
   });
 
   /** WORKPR-46: a held tool call reads from its payload. The stored title "Approve <tool> for <team>" said nothing. */
@@ -207,7 +207,7 @@ describe("TeamDashboard", () => {
     const question = waitingQuestion({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f72", kind: "approve", reads: "deliverable", title: "Send out the Ford video", taskIdentifier: "MEDA-387", taskTitle: "Ford Model T" });
     render({ groups: [waitingGroup({ questions: [question] })] });
     const next = await screen.findByTestId("next-action");
-    expect(within(next).getByRole("link", { name: "Review the deliverable" })).toHaveAttribute("href", "/c/acme/review/MEDA-387?request=019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f72");
+    expect(within(next).getByRole("link", { name: "Review the deliverable" })).toHaveAttribute("href", "/c/acme/inbox?view=required&item=question:019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f72");
     expect(screen.queryByTestId("cause-bar")).toBeNull();
   });
 
@@ -215,7 +215,7 @@ describe("TeamDashboard", () => {
   it("opens a request with nothing to read on its task", async () => {
     render({ groups: [waitingGroup({ questions: [waitingQuestion({ kind: "approve", title: "Approve it", taskIdentifier: "MEDA-387" })] })] });
     const next = await screen.findByTestId("next-action");
-    expect(within(next).getByRole("link", { name: "Approve or send back" })).toHaveAttribute("href", "/c/acme/tasks/MEDA-387");
+    expect(within(next).getByRole("link", { name: "Approve or send back" })).toHaveAttribute("href", "/c/acme/inbox?view=required&item=question:019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e9b71");
   });
 
   /**

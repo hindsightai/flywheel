@@ -1,8 +1,10 @@
+import {createHash} from "node:crypto";
+import { insertComment } from "../repos/task-comments";
 import catalogue from "@hindsight-os/shared/connectors/catalogue.json" with { type: "json" };
 import { and, eq, inArray, isNull, ne } from "drizzle-orm";
-import { agents as agentRows, businessFunctions as functionRows, deliverableTypes as typeRows, pipelineStages, routines as routineRows, teams as teamRows, users as userRows, type Database, type Executor } from "@hindsight-os/db";
+import { inboxSubjects,catalogStartReceipts,tasks as taskRows, newId, agents as agentRows, businessFunctions as functionRows, deliverableTypes as typeRows, pipelineStages, routines as routineRows, teams as teamRows, users as userRows, type Database, type Executor } from "@hindsight-os/db";
 import {
-  Slug,
+  stableStringify,Slug,
   composeRoleCharter,
   fillVariables,
   ANSWERS_DOCUMENT,
@@ -867,7 +869,46 @@ export function createSolutionService(deps: SolutionServiceDeps) {
     // Part 1: the first milestone. Its write never fails the install.
     await reach(tx, log, companyId, businessFunctionId, "installed", { solutionKey: solution.key });
     log.info("solution instantiated", { companyId, solutionKey: solution.key, businessFunctionId, teamId, agents: agentIds.length, routines: routineIds.length, tasks: taskIds.length, measures: measureIds.length, skills: skillIds.length, rules: ruleIds.length });
-    return { teamId, businessFunctionId, organizationSlug: organization.slug, teamSlug: team.slug, businessFunctionSlug: slug, pipelineId: pipeline.id, agentIds, skillIds, routineIds, documentIds, taskIds, measureIds, kpiIds, ruleIds };
+    let introductionTaskId: string | null = null;
+    const introductionLeadId = team.leadAgentId ?? leadAgentId;
+    if (actor.kind === "user" && introductionLeadId) {
+      const teamName = (await findTeam(tx, companyId, teamId))!.name;
+      const subject = await deps.tasks.createWithin(
+        tx,
+        companyId,
+        {
+          title: "Getting started with " + teamName,
+          description: "",
+          status: "in_review",
+          priority: 0,
+          assignee: { kind: "agent", id: introductionLeadId },
+          projectId: null,
+          parentTaskId: null,
+          dueDate: null,
+        },
+        actor,
+        { mailSubject: true, silentAssign: true, createdBy: SYSTEM_ACTOR },
+      );
+      introductionTaskId = subject.id;
+      await tx.insert(inboxSubjects).values({ taskId: subject.id, companyId, userId: actor.id, origin: businessFunctionId });
+      await tx.update(taskRows).set({ conversationAgentId: introductionLeadId, conversationState: "answered" }).where(eq(taskRows.id, subject.id));
+      const intendedWork = solution.key === "run-a-youtube-channel" ? "a plan for your YouTube channel" : "a plan for " + name;
+      await insertComment(tx, {
+        id: newId(),
+        companyId,
+        taskId: subject.id,
+        authorKind: "agent",
+        authorId: introductionLeadId,
+        body: [
+          `Hi boss, I’m your team lead for ${teamName}.`,
+          `I’m going to start working on ${intendedWork}.`,
+          "I’ll send you a message when I need your feedback.",
+          `If you want to see what I’m working on, you can visit my [agent profile](/c/${organization.slug}/agents/${introductionLeadId}).`,
+          "If you have any questions, you can always send me a message or reply to this one.",
+        ].join("\n\n"),
+      });
+    }
+    return { introductionTaskId, teamId, businessFunctionId, organizationSlug: organization.slug, teamSlug: team.slug, businessFunctionSlug: slug, pipelineId: pipeline.id, agentIds, skillIds, routineIds, documentIds, taskIds, measureIds, kpiIds, ruleIds };
   }
 
   /**
@@ -1005,14 +1046,35 @@ export function createSolutionService(deps: SolutionServiceDeps) {
       const solution = solutionOr404(solutionKey);
       // Read before the transaction opens: a probe inside it would hold the company lock while it ran.
       const prepared = await prepare(input);
+      let replay = false;
       let installed: SolutionInstantiated;
       try {
-        installed = await db.transaction((tx) => instantiateWithin(tx, companyId, solution, input, actor, prepared.harness, prepared.known));
+        installed = await db.transaction(async (tx) => {
+          if (!input.deliveryKey || actor.kind !== "user") return instantiateWithin(tx, companyId, solution, input, actor, prepared.harness, prepared.known);
+          await lockCompany(tx, companyId);
+          const inputHash = createHash("sha256")
+            .update(stableStringify([solutionKey, input]))
+            .digest("hex");
+          const [receipt] = await tx
+            .select()
+            .from(catalogStartReceipts)
+            .where(
+              and(eq(catalogStartReceipts.companyId, companyId), eq(catalogStartReceipts.userId, actor.id), eq(catalogStartReceipts.deliveryKey, input.deliveryKey)),
+            );
+          if (receipt) {
+            if (receipt.inputHash !== inputHash) throw new ConflictError("This start request has already been used");
+            replay = true;
+            return receipt.result;
+          }
+          const result = await instantiateWithin(tx, companyId, solution, input, actor, prepared.harness, prepared.known);
+          await tx.insert(catalogStartReceipts).values({ companyId, userId: actor.id, deliveryKey: input.deliveryKey, inputHash, result });
+          return result;
+        });
       } catch (err) {
         if (err instanceof ConflictError) throw new ConflictError(`${err.message}. Nothing was created.`, err.details);
         throw err;
       }
-      await afterPick(companyId, solution, installed);
+      if (!replay) await afterPick(companyId, solution, installed);
       return installed;
     },
 

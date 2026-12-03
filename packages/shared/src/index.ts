@@ -97,3 +97,4 @@ export * from "./api/change-reasons";
 export * from "./api/team-changes";
 export * from "./api/setup-changes";
 export * from "./api/person-notes";
+export * from "./api/mailbox";

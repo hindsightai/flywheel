@@ -248,7 +248,7 @@ describe("ReviewDeliverablePage", () => {
     const bar = await screen.findByTestId("decided-bar");
     expect(bar).toHaveTextContent("You approved it.");
     expect(bar).not.toHaveTextContent("Send out the Ford video");
-    expect(within(bar).getByRole("link", { name: /^Next request \(\d+ waits?\)$/ })).toHaveAttribute("href", `/c/acme/review/MEDA-389?request=${next.id}`);
+    expect(within(bar).getByRole("link", { name: /^Next request \(\d+ waits?\)$/ })).toHaveAttribute("href", "/c/acme/inbox?view=required&item=question:019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f49");
     expect(useRouter().push).not.toHaveBeenCalled();
     expect(screen.queryByTestId("decision-bar")).toBeNull();
   });

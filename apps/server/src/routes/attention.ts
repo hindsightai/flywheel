@@ -7,6 +7,7 @@ import {
   SidebarBadges,
   UpdateInboxAgentPolicy,
 } from "@hindsight-os/shared";
+import {actingMember,type CapabilityDeps} from "../auth/capabilities";
 import { requireUser, type PrincipalResolver } from "../auth/current-actor";
 import type { AppEnv } from "../env";
 import type { AttentionService } from "../services/attention";
@@ -14,6 +15,7 @@ import { CompanyIdParam } from "./params";
 import { errorResponse } from "./responses";
 
 export interface AttentionRouteDeps {
+  capabilities:CapabilityDeps;
   attention: AttentionService;
   principal: PrincipalResolver;
 }
@@ -37,7 +39,7 @@ export function attentionRoutes(deps: AttentionRouteDeps) {
   const app = new OpenAPIHono<AppEnv>();
   const me = (c: Parameters<Parameters<typeof app.openapi>[1]>[0]) => requireUser(deps.principal, c as never);
 
-  app.openapi(r.badges, async (c) => c.json(await deps.attention.badges(c.req.valid("param").companyId, (await me(c)).id), 200));
+  app.openapi(r.badges, async c=>{const {companyId}=c.req.valid("param"); const {role,user}=await actingMember(deps.capabilities,c,companyId);return c.json(await deps.attention.badges(companyId,user.id,role),200)});
   app.openapi(r.attention, async (c) => c.json(await deps.attention.attention(c.req.valid("param").companyId, (await me(c)).id), 200));
   app.openapi(r.policy, async (c) => c.json(await deps.attention.policy(c.req.valid("param").companyId, (await me(c)).id), 200));
   app.openapi(r.setPolicy, async (c) => c.json(await deps.attention.setPolicy(c.req.valid("param").companyId, (await me(c)).id, c.req.valid("json")), 200));

@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
 import { ArrowRight, CheckCircle2, Globe, Plug } from "lucide-react";
-import type { ConnectTaskView, ConnectWay, PendingConnect, TaskDetail, ToolWays } from "@hindsight-os/shared";
+import type { BrowserSignIn,ConnectTaskView, ConnectWay, PendingConnect, TaskDetail, ToolWays } from "@hindsight-os/shared";
 import { Button, Label, RadioGroup, RadioGroupItem, SectionLabel } from "@hindsight-os/ui";
 import { useAggregators } from "@/lib/api/aggregators";
 import { useConnectTask, useFinishPendingConnect, usePickConnectTool, useRaiseConnectSignIn, useSetConnectTaskConnection } from "@/lib/api/connector-ways";
@@ -48,7 +48,7 @@ const wayKey = (way: ConnectWay, at: number) => `${wayTestId(way)}-${at}`;
  * Part 1: an optional connect task holds nothing. Its foot has "Not now", which declines the setup request. The
  * task closes, and the team does not ask for the same kind of tool for 30 days.
  */
-export function ConnectPanel({ companyId, slug, task }: { companyId: string; slug: string; task: TaskDetail }) {
+export function ConnectPanel({ companyId, slug, task,onBrowser }: {onBrowser?:(session:BrowserSignIn)=>void; companyId: string; slug: string; task: TaskDetail }) {
   const t = useTranslations("task.connect");
   const ways = useTranslations("connectors.ways");
   const accounts = useTranslations("connectors.accounts");
@@ -142,7 +142,7 @@ export function ConnectPanel({ companyId, slug, task }: { companyId: string; slu
   // The browser way: the organization's browser opens at the sign-in page. The person signs in there, then says
   // so with "I connected it". With no pending sign-in request, the server raises one for the task first.
   const startBrowser = (tool: ToolWays, url: string) => {
-    const start = (id: string) => signIn.mutate({ id, url }, { onSuccess: (where) => router.push(`/c/${slug}/tasks/${where.taskIdentifier}?tab=browser&browser=${where.browserId}`) });
+    const start = (id: string) => signIn.mutate({ id, url }, { onSuccess: (where) => onBrowser?onBrowser(where):router.push(`/c/${slug}/tasks/${where.taskIdentifier}?tab=browser&browser=${where.browserId}`) });
     if (signInRequest) start(signInRequest.id);
     else raiseSignIn.mutate(tool.identity, { onSuccess: (request) => start(request.id) });
   };

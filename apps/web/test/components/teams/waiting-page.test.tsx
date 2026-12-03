@@ -60,7 +60,7 @@ describe("WaitingPage", () => {
     renderWithProviders(<WaitingPage />, { company: company() });
     expect(await screen.findByRole("heading", { name: "1 thing waits on you" })).toBeInTheDocument();
     const row = screen.getByTestId("waiting-sign-in");
-    expect(within(row).getByRole("link", { name: "Sign in to YouTube channel @example" })).toHaveAttribute("href", `/c/${company().slug}/connectors#access-request-${signIn.id}`);
+    expect(within(row).getByRole("link", { name: "Sign in to YouTube channel @example" })).toHaveAttribute("href", `/c/${company().slug}/inbox?view=browser&item=access_request:${signIn.id}`);
     expect(row).toHaveTextContent("The team uploads to the channel.");
     expect(row).toHaveTextContent("Sign in or decline on Connectors");
     expect(row).not.toHaveTextContent("What the agent saw");
@@ -114,7 +114,7 @@ describe("WaitingPage", () => {
     const answer = rows.find((row) => row.dataset.verb === "answer")!;
     const approve = rows.find((row) => row.dataset.verb === "approve")!;
     expect(within(answer).getByTestId("waiting-verb")).toHaveTextContent("Answer");
-    expect(within(answer).getByRole("link", { name: "DevRel asks for the 2 November slot on your profile" })).toHaveAttribute("href", "/c/acme/tasks/MEDA-428");
+    expect(within(answer).getByRole("link", { name: "DevRel asks for the 2 November slot on your profile" })).toHaveAttribute("href", "/c/acme/inbox?view=required&item=question:019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f91");
     expect(within(answer).getByText(/Keep the site up/)).toBeInTheDocument();
     expect(within(answer).getByText(/^Waiting /)).toBeInTheDocument();
     expect(within(approve).getByTestId("waiting-verb")).toHaveTextContent("Approve");
@@ -142,17 +142,17 @@ describe("WaitingPage", () => {
       renderWithProviders(<WaitingPage />, { company: company() });
       return within(await screen.findByTestId("waiting-card"));
     };
-    const cases: [string, Parameters<typeof waitingQuestion>[0], string, string][] = [
-      ["a plan opens its task with the plan expanded", { kind: "approve", reads: "plan", documentId, readFirst: true }, `/c/acme/tasks/MYORGA-3?document=${documentId}`, "Read the plan"],
-      ["a document opens its task with the document expanded", { kind: "approve", reads: "document", documentId }, `/c/acme/tasks/MYORGA-3?document=${documentId}`, "Read the document"],
-      ["a deliverable opens the review page", { kind: "approve", reads: "deliverable" }, "/c/acme/review/MYORGA-3?request=019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f72", "Review the deliverable"],
-      ["a hire opens its task", { kind: "approve", reads: "hire", readFirst: true }, "/c/acme/tasks/MYORGA-3", "Review the hire"],
-      ["a question opens its task", { kind: "questions" }, "/c/acme/tasks/MYORGA-3", "Answer"],
-      ["a confirmation opens its task", { kind: "confirmation" }, "/c/acme/tasks/MYORGA-3", "Answer"],
+    const cases: [string, Parameters<typeof waitingQuestion>[0], string][] = [
+      ["a plan opens its task with the plan expanded", { kind: "approve", reads: "plan", documentId, readFirst: true }, "Read the plan"],
+      ["a document opens its task with the document expanded", { kind: "approve", reads: "document", documentId }, "Read the document"],
+      ["a deliverable opens the review page", { kind: "approve", reads: "deliverable" }, "Review the deliverable"],
+      ["a hire opens its task", { kind: "approve", reads: "hire", readFirst: true }, "Review the hire"],
+      ["a question opens its task", { kind: "questions" }, "Answer"],
+      ["a confirmation opens its task", { kind: "confirmation" }, "Answer"],
     ];
-    it.each(cases)("%s", async (_name, overrides, href, action) => {
+    it.each(cases)("%s", async (_name, overrides, action) => {
       const card = await row(overrides);
-      expect(card.getByRole("link", { name: "The request" })).toHaveAttribute("href", href);
+      expect(card.getByRole("link", { name: "The request" })).toHaveAttribute("href", "/c/acme/inbox?view=required&item=question:019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f72");
       expect(card.getByTestId("waiting-action")).toHaveTextContent(action);
     });
   });
@@ -182,7 +182,7 @@ describe("WaitingPage", () => {
     const row = await screen.findByTestId("waiting-card");
     expect(within(row).getByText("Daily start")).toBeInTheDocument();
     expect(within(row).getByRole("img", { name: "Producer" })).toBeInTheDocument();
-    expect(within(row).getByRole("link", { name: "The channel registry is empty. 5 answers start the pipeline." })).toHaveAttribute("href", "/c/acme/tasks/ACME-12");
+    expect(within(row).getByRole("link", { name: "The channel registry is empty. 5 answers start the pipeline." })).toHaveAttribute("href", "/c/acme/inbox?view=required&item=question:019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e9b71");
   });
 
   /** P3: a blocked agent wrote 20 lines of raw text, and the row grew three times taller than its neighbours. */
@@ -227,7 +227,7 @@ describe("WaitingPage", () => {
     expect(within(card).getByText("Never name a customer in a card.")).toBeInTheDocument();
     expect(within(card).getByText("The person said so in the setup answers.")).toBeInTheDocument();
     expect(within(card).getByText("Proposed rule")).toBeInTheDocument();
-    expect(within(card).getByRole("link", { name: /Accept or remove it/ })).toHaveAttribute("href", "/c/acme/teams/video-production/settings/rules");
+    expect(within(card).getByRole("link", { name: /Accept or remove it/ })).toHaveAttribute("href", "/c/acme/inbox?view=required&item=rule:01a19270-0000-7000-8000-0000000000a1");
     expect(within(screen.getByRole("region", { name: "To answer" })).getByTestId("waiting-rule")).toBe(card);
     expect(screen.getByText("1 thing waits on you")).toBeInTheDocument();
   });
@@ -251,7 +251,7 @@ describe("WaitingPage", () => {
     const card = await screen.findByTestId("waiting-offer");
     expect(within(card).getByText("Hold every video for my approval before it goes out.")).toBeInTheDocument();
     expect(within(card).getByTestId("rule-offer")).toHaveTextContent("Approved 5 in a row with no change.");
-    expect(within(card).getByRole("link", { name: "See the rule" })).toHaveAttribute("href", `/c/acme/teams/video-production/settings/rules#rule-${RULE}`);
+    expect(within(card).getByRole("link", { name: "See the rule" })).toHaveAttribute("href", "/c/acme/inbox?view=required&item=rule:01a19270-0000-7000-8000-0000000000b1");
     expect(within(card).getByRole("button", { name: "Hold one in 5" })).toBeInTheDocument();
     await userEvent.click(within(card).getByRole("button", { name: "Stop asking for this" }));
     const ask = await within(card).findByRole("group", { name: "Stop asking for this in Shorts? Nothing waits on this rule now." });

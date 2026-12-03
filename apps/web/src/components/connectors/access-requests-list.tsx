@@ -1,7 +1,7 @@
 "use client";
 
 import { useTranslations } from "next-intl";
-import type { AccessRequest, ConnectWay, ToolWays } from "@hindsight-os/shared";
+import type { AccessRequestSignInResult,AccessRequest, ConnectWay, ToolWays } from "@hindsight-os/shared";
 import { Button } from "@hindsight-os/ui";
 import { Link, useRouter } from "@/i18n/navigation";
 import { useAccessRequests, useDeclineAccessRequest, useSignInForAccessRequest, useUseSavedLogin } from "@/lib/api/access-requests";
@@ -37,18 +37,18 @@ export function AccessRequestsList({ companyId, slug }: { companyId: string; slu
   );
 }
 
-function RequestRow({ companyId, slug, request }: { companyId: string; slug: string; request: AccessRequest }) {
+export function RequestRow({ companyId, slug, request,onBrowser,returnTo }: {onBrowser?:(where:AccessRequestSignInResult)=>void;returnTo?:string; companyId: string; slug: string; request: AccessRequest }) {
   const t = useTranslations("connectors.asked");
   const router = useRouter();
   const useSaved = useUseSavedLogin(companyId);
   const decline = useDeclineAccessRequest(companyId);
   const signIn = useSignInForAccessRequest(companyId);
-  const connectWay = useConnectWay(companyId, slug, `/c/${slug}/connectors`);
+  const connectWay = useConnectWay(companyId, slug,returnTo??`/c/${slug}/connectors`);
 
   const onConnect = (tool: ToolWays) => (way: ConnectWay) => {
     // The browser way: the organization's browser opens at the sign-in page, and the person signs in there.
     if (way.kind === "browser")
-      signIn.mutate({ id: request.id, url: way.signInUrl }, { onSuccess: (where) => router.push(`/c/${slug}/tasks/${where.taskIdentifier}?tab=browser&browser=${where.browserId}`) });
+      signIn.mutate({ id: request.id, url: way.signInUrl }, { onSuccess: (where) => onBrowser?onBrowser(where):router.push(`/c/${slug}/tasks/${where.taskIdentifier}?tab=browser&browser=${where.browserId}`) });
     else connectWay.run(tool, way);
   };
   const ways = request.ways;
@@ -77,7 +77,7 @@ function RequestRow({ companyId, slug, request }: { companyId: string; slug: str
           size="sm"
           className="self-start"
           disabled={busy || signIn.isPending}
-          onClick={() => signIn.mutate({ id: request.id }, { onSuccess: (where) => router.push(`/c/${slug}/tasks/${where.taskIdentifier}?tab=browser&browser=${where.browserId}`) })}
+          onClick={() => signIn.mutate({ id: request.id }, { onSuccess: (where) => onBrowser?onBrowser(where):router.push(`/c/${slug}/tasks/${where.taskIdentifier}?tab=browser&browser=${where.browserId}`) })}
         >
           {t("signIn", { site: hostOf(request.origins[0]!) })}
         </Button>

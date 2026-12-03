@@ -42,12 +42,12 @@ export function explanationOf(comments: readonly TaskComment[], interaction: Pic
  * The facts and the title of a request. A held tool call or a held hire gets its title from the payload, so an old
  * request reads the same as a new one. Every other request keeps its stored title.
  */
-export function useRequestWords(interaction: TaskInteraction, companyId: string): { held: HeldRequestFacts | null; agentName: string | null; title: string } {
+export function useRequestWords(interaction: TaskInteraction, companyId: string, sender?:string): { held: HeldRequestFacts | null; agentName: string | null; title: string } {
   const t = useTranslations("interactions.held");
   const agentLabel = useAgentLabel(companyId);
   const held = interaction.kind === "approve" ? heldRequestFacts(interaction.payload) : null;
   const askerId = interaction.requestedByAgentId ?? (held?.kind === "tool_call" ? held.agentId : null);
-  const agentName = askerId ? agentLabel({ id: askerId }) : null;
+  const agentName = sender ?? (askerId ? agentLabel({ id: askerId }) : null);
   return { held, agentName, title: held ? heldTitle(t, held, agentName) : interaction.title };
 }
 

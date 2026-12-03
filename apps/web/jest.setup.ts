@@ -1,3 +1,4 @@
+import {randomUUID} from "node:crypto";
 import "@testing-library/jest-dom";
 import { configure } from "@testing-library/react";
 import "@hindsight-os/ui/testing/jsdom-shims";
@@ -167,3 +168,6 @@ beforeEach(() => {
   document.cookie = "hos-last-company=; path=/; max-age=0";
   window.localStorage.clear();
 });
+
+// JSDOM lacks the browser delivery-key API.
+if(typeof window!=="undefined" && !window.crypto.randomUUID) Object.defineProperty(window.crypto,"randomUUID",{value:randomUUID,configurable:true});

@@ -1,4 +1,6 @@
-import type { Database, Executor } from "@hindsight-os/db";
+import {mailVisibleTo} from "../repos/mail-recipient";
+import { and,eq,not } from "drizzle-orm";
+import { tasks, type Database, type Executor } from "@hindsight-os/db";
 import {
   heldRequestFacts,
   heldRequestTitle,
@@ -239,10 +241,16 @@ function decidedElsewhere(decisions: readonly InboxDecision[]): Set<string> {
    */
   async function listForCompany(companyId: string, user: Pick<User, "id">): Promise<Inbox> {
     // The decisions come first so the items can leave out what they already say.
-    const decisions = await buildDecisions(deps, companyId);
+    const [allDecisions,privateTasks]=await Promise.all([buildDecisions(deps,companyId),db.select({id:tasks.id}).from(tasks).where(and(eq(tasks.companyId,companyId),not(mailVisibleTo(user.id))))]);
+    const hidden=new Set(privateTasks.map(t=>t.id));
+    const decisions=allDecisions.filter(d=>{
+      const id=d.kind==="question"||d.kind==="promotion"?d.task?.id:d.kind==="secret_proposal"?d.proposal.taskId:d.kind==="access_request"?d.request.taskId:null;
+      return !id || !hidden.has(id);
+    });
     const decided = decidedElsewhere(decisions);
     const items: InboxItem[] = [];
     for (const row of await listInboxRows(db, companyId, user.id)) {
+      if(hidden.has(row.task.id)) continue;
       const task = toTask(row.task);
       const reason = inboxReason(task, user.id);
       if (!reason) continue;

@@ -1,3 +1,4 @@
+import type {SolutionInstantiated} from "@hindsight-os/shared";
 import { sql } from "drizzle-orm";
 import {
   bigint,
@@ -5580,4 +5581,50 @@ export const actSamples = hos.table(
     updatedAt: updatedAt(),
   },
   (t) => [primaryKey({ columns: [t.companyId, t.act, t.scope] })],
+);
+
+/** The boss's response to an invitation that lets the team continue. */
+export const inboxFeedbackReceipts = hos.table(
+  "inbox_feedback_receipts",
+  {
+    requestId: uuid("request_id")
+      .notNull()
+      .references(() => taskInteractions.id, { onDelete: "cascade" }),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    outcome: text("outcome").notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [primaryKey({ columns: [t.requestId, t.userId] })],
+);
+
+export const catalogStartReceipts = hos.table(
+  "catalog_start_receipts",
+  {
+    companyId: companyId(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    deliveryKey: uuid("delivery_key").notNull(),
+    inputHash: text("input_hash").notNull(),
+    result: jsonb("result").$type<SolutionInstantiated>().notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.companyId, t.userId, t.deliveryKey] })],
+);
+
+/** Subject threads share the task comment stream. A separate recipient preserves the one legacy chat per boss and agent. */
+export const inboxSubjects = hos.table(
+  "inbox_subjects",
+  {
+    taskId: uuid("task_id")
+      .primaryKey()
+      .references(() => tasks.id, { onDelete: "cascade" }),
+    companyId: companyId(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    origin: uuid("origin").notNull(),
+  },
+  (t) => [unique("inbox_subject_origin_uq").on(t.companyId, t.userId, t.origin)],
 );
