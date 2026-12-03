@@ -14,7 +14,7 @@ const NOTHING: AnswerOutcome = { interactionId: null, started: null, startsWhen:
  *
  * An answer made since this change names the task on its activity row. An older answer has no name there. For it,
  * the plan task of the same function counts when its `created` row has the same timestamp as the answer's row.
- * Postgres gives every row of one transaction the same `now()`, so the two rows come from the one write.
+ * Those installations used PostgreSQL's transaction timestamp for both activity rows.
  */
 async function startedTaskIdOf(db: Executor, companyId: string, businessFunctionId: string, answerRow: { id: string; data: Record<string, unknown> }): Promise<string | null> {
   const named = answerRow.data.startedTaskId;

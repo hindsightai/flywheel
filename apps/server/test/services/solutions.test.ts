@@ -1736,7 +1736,16 @@ describe("what a setup answer did", () => {
     const made = await install();
     const site = (await setupRequestsOf(ctx, companyId, made.businessFunctionId)).find(({ task }) => task.title === SITE)!;
     await answerSetupRequest(ctx, companyId, site.request, "https://example.com");
-    await ctx.db.execute(sql`update hindsight_os.task_activity set data = data - 'startedTaskId' where task_id = ${site.task.id} and kind = 'question_answered'`);
+    // Legacy activity used transaction time for both writes and did not record the started task ID.
+    const legacy = await ctx.db.execute(sql`
+      update hindsight_os.task_activity as answer
+      set data = answer.data - 'startedTaskId', created_at = creation.created_at
+      from hindsight_os.task_activity as creation
+      where answer.task_id = ${site.task.id} and answer.kind = 'question_answered'
+        and creation.task_id = (answer.data->>'startedTaskId')::uuid and creation.kind = 'created'
+      returning answer.id
+    `);
+    expect(legacy).toHaveLength(1);
     expect((await ctx.services.interactions.outcome(companyId, site.task.id)).started?.title).toBe("Write the plan");
   });
 
