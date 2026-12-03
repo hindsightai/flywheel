@@ -1,9 +1,10 @@
 import { taskRequiresReview, withdrawReviewsForTask } from "../repos/request-reviews";
-import { agentWakeupRequests, decisions, newId, runs, taskComments, tasks as taskRows, type Database, type Executor, type Tx } from "@hindsight-os/db";
+import { agentWakeupRequests, decisions, newId, runs, taskActivity, taskComments, tasks as taskRows, type Database, type Executor, type Tx } from "@hindsight-os/db";
 import { and, desc, eq, gte, inArray, notExists, notInArray, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import type {
   Actor,
+  BlockedReasonCode,
   SourceTrust,
   Task,
   TaskActivity,
@@ -57,7 +58,7 @@ import { reasonKindOf } from "./change-reasons";
 import { validateTaskFields } from "./deliverable-fields";
 import { originOf } from "./task-origin";
 import type { BlockerService } from "./blockers";
-import { assertDoneAllowed, isReviewer } from "./reviews";
+import { assertDoneAllowed, assertSendBackAnswered, isReviewer, writeCheckFailedHits } from "./reviews";
 import type { TaskHold } from "./rule-holds";
 import { RUN_RESOLVED_CODES, type GovernanceBlockers } from "./governance-blockers";
 import { declineUndecidedGoalsWithin } from "./goals";
@@ -72,6 +73,9 @@ import { attachDocumentsWithin, listAttachedDocuments, toAttachedDocument } from
 import { taskReadsOf } from "../repos/work-product-reads";
 import type { NoteRouter } from "./feedback-router";
 import * as workProductRepo from "../repos/work-products";
+
+/** Wake bookkeeping can replace the dependency sentence between a refusal and the reviewer's handoff. */
+const REVISION_WAIT_CODES: readonly BlockedReasonCode[] = ["dependency", "awaiting_reply", "coalesced", "deferred"];
 
 /** Part C5: an agent cancels a task another agent or a person created only through cancel_task. */
 const CANCEL_WITH_THE_TOOL = "Cancel a task you did not create with cancel_task. The rules decide whether the boss approves.";
@@ -374,12 +378,12 @@ export function createTaskService(deps: TaskServiceDeps) {
         await deps.blockers.block(tx, { companyId, taskId: blocked.id, cause: "dependency", params: { agent: owner?.name ?? "The agent", blocker: stillOpen.map((b) => b.identifier).join(", ") } });
         continue;
       }
+      // Recompute before enqueue: a deferred wake can replace a dependency sentence and hide the boss's pending question.
+      const hold = await deps.governance.release(tx, { companyId, taskId: blocked.id, codes: REVISION_WAIT_CODES, resolvedBy: actor.kind === "user" ? "operator" : "run_advanced" });
+      if (hold) continue;
+      await unblockStatus(tx, companyId, blocked.id, actor);
       const sentBack = await sentBackHeldBy(tx, companyId, blocked.id, blocked.assigneeId);
       await deps.wakes.enqueue(tx, { companyId, agentId: blocked.assigneeId, taskId: blocked.id, reason: "dependency_cleared", detail: finish, requestedBy: actor, payload: { blockerTaskId: closed.id, ...(sentBack ? { sentBack } : {}) } });
-      // The dependency is what closing this task resolved, and only that: whatever else the task is waiting on is
-      // restated by the recompute, so an open approval's sentence is not wiped by a blocker going away.
-      await deps.governance.release(tx, { companyId, taskId: blocked.id, codes: ["dependency"], resolvedBy: actor.kind === "user" ? "operator" : "run_advanced" });
-      await unblockStatus(tx, companyId, blocked.id, actor);
     }
     if (closed.status === "done") await afterWorkProductTaskDone(tx, companyId, closed, actor);
     // Part 3: the task of a getting-started step. Done moves the step on, and a cancel opens the step again.
@@ -419,11 +423,12 @@ export function createTaskService(deps: TaskServiceDeps) {
    * both tasks' threads, as `addRelation` writes it. A blocked task with an agent is refused by admission until the
    * blocker closes. The close wakes its agent with `dependency_cleared`.
    */
-  async function addBlockerWithin(tx: Executor, companyId: string, blockerId: string, blockedId: string, actor: RequestActor | null): Promise<void> {
+  async function addBlockerWithin(tx: Executor, companyId: string, blockerId: string, blockedId: string, actor: RequestActor | null): Promise<string> {
     const inserted = await relations.insertRelation(tx, { id: newId(), companyId, taskId: blockerId, relatedTaskId: blockedId, kind: "blocks" });
     const event: ActivityEvent = { kind: "relation_added", data: { relationId: inserted.id, kind: inserted.kind, taskId: inserted.taskId, relatedTaskId: inserted.relatedTaskId } };
     await record(tx, companyId, inserted.taskId, actor, event);
     await record(tx, companyId, inserted.relatedTaskId, actor, event);
+    return inserted.id;
   }
 
   /**
@@ -603,6 +608,14 @@ export function createTaskService(deps: TaskServiceDeps) {
     }
     await deps.governance.release(tx, { companyId, taskId: blocked.id, codes: ["dependency"], resolvedBy: actor.kind === "user" ? "operator" : "run_advanced" });
     await unblockStatus(tx, companyId, blocked.id, actor);
+  }
+
+  /** todo/in_progress → blocked with activity; the scheduler's dependency gate (Task 6) and block_task (Task 12) call this. */
+  async function blockStatus(tx: Executor, companyId: string, taskId: string, actor: RequestActor): Promise<void> {
+    const current = await load(tx, companyId, taskId);
+    if (current.status !== "todo" && current.status !== "in_progress") return;
+    await repo.updateTask(tx, companyId, taskId, { status: "blocked" });
+    await record(tx, companyId, taskId, actor, { kind: "status_changed", data: { before: current.status, after: "blocked" } });
   }
 
   async function unblockStatus(tx: Executor, companyId: string, taskId: string, actor: RequestActor): Promise<void> {
@@ -1278,13 +1291,7 @@ export function createTaskService(deps: TaskServiceDeps) {
       return repo.toTask(row);
     },
 
-    /** todo/in_progress → blocked with activity; the scheduler's dependency gate (Task 6) and block_task (Task 12) call this. */
-    async blockStatus(tx: Executor, companyId: string, taskId: string, actor: RequestActor): Promise<void> {
-      const current = await load(tx, companyId, taskId);
-      if (current.status !== "todo" && current.status !== "in_progress") return;
-      await repo.updateTask(tx, companyId, taskId, { status: "blocked" });
-      await record(tx, companyId, taskId, actor, { kind: "status_changed", data: { before: current.status, after: "blocked" } });
-    },
+    blockStatus,
     unblockStatus,
     sendOutWithin,
     doneWithin,
@@ -1295,6 +1302,70 @@ export function createTaskService(deps: TaskServiceDeps) {
     sendBackWithin,
     reworkerOf,
     addBlockerWithin,
+
+    /** A review can release only the author task its own open task directly blocks. */
+    async requestChangesWithin(tx: Executor, companyId: string, reviewId: string, authorId: string, instructions: string, actor: { kind: "agent"; id: string; runId: string }): Promise<{ task: Task; failedRuleKeys: string[] }> {
+      const [run] = await tx.select({ id: runs.id }).from(runs).where(and(
+        eq(runs.id, actor.runId), eq(runs.companyId, companyId), eq(runs.agentId, actor.id), eq(runs.taskId, reviewId), eq(runs.status, "running"),
+      )).for("share");
+      if (!run) throw new ForbiddenError("Request changes from the run assigned to this review.");
+
+      const review = await repo.lockTask(tx, companyId, reviewId);
+      const author = await repo.lockTask(tx, companyId, authorId);
+      if (!review || !author) throw new NotFoundError("Review or author task not found");
+      if (review.assigneeKind !== "agent" || review.assigneeId !== actor.id) throw new ForbiddenError("This review is assigned to another owner.");
+      if (isClosed(review.status) || isClosed(author.status) || author.assigneeKind !== "agent" || !author.assigneeId || author.assigneeId === actor.id) {
+        throw new ConflictError("Request changes on an open task assigned to another agent.");
+      }
+      const links = await relations.listRelationsForTask(tx, companyId, reviewId);
+      const blocks = links.find(r => r.kind === "blocks" && r.taskId === reviewId && r.relatedTaskId === authorId);
+      const waits = links.find(r => r.kind === "blocks" && r.taskId === authorId && r.relatedTaskId === reviewId);
+      if (!blocks) {
+        // Only this handoff's return edge and original instructions constitute a replay.
+        const [receipt] = waits ? await tx.select({ id: taskActivity.id }).from(taskActivity)
+          .innerJoin(taskComments, sql`${taskComments.id}::text = ${taskActivity.data}->>'revisionCommentId'`)
+          .where(and(eq(taskActivity.companyId, companyId), eq(taskActivity.taskId, reviewId), eq(taskActivity.kind, "relation_removed"),
+            eq(taskActivity.actorId, actor.id), sql`${taskActivity.data}->>'returnRelationId' = ${waits.id}`, eq(taskComments.body, instructions))).limit(1) : [];
+        if (receipt) return { task: repo.toTask(author), failedRuleKeys: [] };
+        throw new ConflictError("Your review must directly block the author's task.");
+      }
+      const failed = await assertSendBackAnswered(tx, companyId, review, actor, instructions);
+      if (failed.length && review.workProductId) {
+        const product = await workProductRepo.findWorkProduct(tx, companyId, review.workProductId);
+        if (product) await writeCheckFailedHits(tx, companyId, product.businessFunctionId, failed);
+      }
+      const removed = await relations.deleteRelation(tx, companyId, blocks.id);
+      if (!removed) throw new ConflictError("The review dependency has changed.");
+      if (await relations.hasOpenBlockingPath(tx, companyId, reviewId, authorId)) {
+        throw new ConflictError("The author's task still depends on your review through another open task.");
+      }
+      const returnRelationId = waits?.id ?? await addBlockerWithin(tx, companyId, authorId, reviewId, actor);
+      // The reviewer can end this run. The author's completion releases the review through onClosed.
+      if (!review.blockedReasonCode || REVISION_WAIT_CODES.some(code => code === review.blockedReasonCode)) {
+        const reviewer = await findAgent(tx, companyId, actor.id);
+        const pending = await relations.listOpenBlockersForTask(tx, companyId, reviewId);
+        await blockStatus(tx, companyId, reviewId, actor);
+        await deps.blockers.block(tx, { companyId, taskId: reviewId, cause: "dependency", runId: actor.runId,
+          params: { agent: reviewer?.name ?? "The reviewer", blocker: pending.map(b => b.identifier).join(", ") } });
+      }
+      const comment = await addCommentInTx(tx, companyId, authorId, { body: instructions }, actor, { silent: true });
+      const event: ActivityEvent = { kind: "relation_removed", data: { relationId: blocks.id, kind: "blocks", taskId: reviewId, relatedTaskId: authorId, revisionCommentId: comment.id, returnRelationId } };
+      await record(tx, companyId, authorId, actor, event);
+      await record(tx, companyId, reviewId, actor, event);
+      const remaining = await relations.listOpenBlockersForTask(tx, companyId, authorId);
+      if (remaining.length) {
+        if (author.blockedReasonCode === "dependency") await restateDependency(tx, companyId, authorId, actor, blocks.id);
+      } else {
+        const hold = await deps.governance.release(tx, { companyId, taskId: authorId, codes: REVISION_WAIT_CODES, resolvedBy: "run_advanced", runId: actor.runId });
+        if (!hold && REVISION_WAIT_CODES.some(code => code === author.blockedReasonCode)) await unblockStatus(tx, companyId, authorId, actor);
+        const ready = await load(tx, companyId, authorId);
+        if (!hold && !ready.waitsForStage && !ready.waitingOn && ["todo", "in_progress"].includes(ready.status) && !ready.blockedReasonCode) {
+          await deps.wakes.enqueue(tx, { companyId, taskId: authorId, agentId: author.assigneeId, reason: "dependency_cleared",
+            detail: blocks.id, requestedBy: actor, payload: { blockerTaskId: reviewId, commentIds: [comment.id] } });
+        }
+      }
+      return { task: repo.toTask(await load(tx, companyId, authorId)), failedRuleKeys: failed.map(check => check.ruleKey) };
+    },
 
     /** Why the task stopped, newest first (P7 slice one). */
     async blockers(companyId: string, taskId: string): Promise<TaskBlockerList> {

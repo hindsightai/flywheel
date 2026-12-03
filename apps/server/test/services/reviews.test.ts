@@ -128,6 +128,19 @@ async function failTheCheck(cardId: string, review: Task, note: string): Promise
   await settle();
 }
 
+it("requires the current revision's rule checks before sending an existing author task back", async () => {
+  const { card, review } = await aCardInReview("Mem0 battlecard", "Mem0");
+  const author = await createTask(ctx, companyId, { title: "Fix the sources", assignee: { kind: "agent", id: writer.id } });
+  await ctx.services.tasks.addRelation(companyId, review.id, { relatedTaskId: author.id, kind: "blocks" }, { kind: "user", id: ctx.operator.id });
+  const key = await keyOn(analyst, review.id);
+  const request = () => ctx.request("POST", `/api/v1/agents/me/tasks/${review.id}/request-changes`, { authorTaskId: author.id, instructions: "Add a price source." }, key);
+  expect((await request()).status).toBe(422);
+  expect(await commentsOn(author.id)).toHaveLength(0);
+  expect((await ctx.request("POST", `/api/v1/agents/me/work-products/${card.id}/review`, { checks: [{ ruleKey, passed: false, note: "The price has no source." }] }, key)).status).toBe(200);
+  expect((await request()).status).toBe(200);
+  expect(await failedHits()).toHaveLength(1);
+});
+
 describe("a check that fails twice", () => {
   it("1 failure opens no task", async () => {
     const { card, review } = await aCardInReview("Mem0 battlecard", "Mem0");
