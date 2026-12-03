@@ -755,8 +755,8 @@ describe("tool catalog", () => {
     // 2026-11-30: a saved login closed a request for an account that the login could not reach, and each further ask was refused.
     expect(ask.description).toContain("Give seenInBrowser when a saved login already signs in to the site: which page the browser opened with that saved login, and what the page showed.");
     expect(ask.description).toContain("With seenInBrowser, the ask goes to the boss");
-    expect(ask.description).toContain("include target with its exact resourceId");
-    expect(ask.description).toContain("Use verify_access to report what the service actually shows.");
+    expect(ask.description).toContain("target identifies its resourceId and display name");
+    expect(ask.description).toContain("The verify_access tool reports which resource the service actually shows.");
     expect(ask.description).not.toMatch(/YouTube|Stripe|Studio/);
     expect(ask.description).toMatch(/identity/);
     expect(ask.description).toMatch(/kind/);

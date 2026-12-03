@@ -2974,6 +2974,14 @@
         "done": "{agent} asked for a credential",
         "tried": "{agent} tried to ask for a credential"
       },
+      "replyToRequest": {
+        "done": "{agent} replied in the request thread",
+        "tried": "{agent} tried to reply in the request thread"
+      },
+      "reportAccountAccess": {
+        "done": "{agent} reported which account it could access",
+        "tried": "{agent} tried to report which account it could access"
+      },
       "requestAccess": {
         "done": "{agent} asked for access to an account",
         "tried": "{agent} tried to ask for access to an account"
