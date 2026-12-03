@@ -1,4 +1,5 @@
-import { supervisorActions } from "@hindsight-os/db";
+import { newId, supervisorActions, taskBlockers } from "@hindsight-os/db";
+import { listOpenBlockersByCause } from "../../src/repos/task-blockers";
 import { desc, eq, sql } from "drizzle-orm";
 import { createCompany, createTask, createTeam, hireAgent, startRun, wakesFor } from "../support/fixtures";
 import { createTestContext, type TestContext } from "../support/harness";
@@ -104,6 +105,20 @@ describe("the job", () => {
     expect((await blocked(companyId, taskId)).code).toBe("orphaned");
     expect(await actions(companyId)).toHaveLength(0);
     void agentId;
+  });
+
+  it("reserves recovery slots for open tasks even when older terminal blockers remain", async () => {
+    const { companyId, taskId } = await scene();
+    for (const status of ["done", "cancelled"] as const) {
+      const closed = await createTask(ctx, companyId, { title: "Archived work" });
+      expect((await ctx.request("PATCH", `/api/v1/companies/${companyId}/tasks/${closed.id}`, { status })).status).toBe(200);
+      await ctx.db.insert(taskBlockers).values({ id: newId(), companyId, taskId: closed.id, cause: "stranded", since: new Date(0), params: {} });
+    }
+    await ctx.runtime.blockers.block(null, { companyId, taskId, cause: "stranded", params: { agent: "Writer" } });
+    const candidates = await listOpenBlockersByCause(ctx.db, ["stranded"], 1);
+    expect(candidates.map(row => row.taskId)).toEqual([taskId]);
+    await ctx.runtime.supervisor.sweep(new Date());
+    expect((await actions(companyId)).map(action => action.code)).toEqual(["supervisor_released"]);
   });
 
   it("force-releases a stranded task and wakes the agent once", async () => {

@@ -1,5 +1,5 @@
-import { and, asc, desc, eq, inArray, isNull } from "drizzle-orm";
-import { taskBlockers, type Executor } from "@hindsight-os/db";
+import { and, asc, desc, eq, getTableColumns, inArray, isNull, notInArray } from "drizzle-orm";
+import { taskBlockers, tasks, type Executor } from "@hindsight-os/db";
 import type { BlockedReasonCode, BlockedReasonParams, TaskBlocker } from "@hindsight-os/shared";
 
 export type BlockerRow = typeof taskBlockers.$inferSelect;
@@ -57,9 +57,10 @@ export async function resolveOpenBlockers(db: Executor, companyId: string, taskI
 export async function listOpenBlockersByCause(db: Executor, causes: readonly BlockedReasonCode[], limit: number): Promise<BlockerRow[]> {
   if (causes.length === 0) return [];
   return db
-    .select()
+    .select(getTableColumns(taskBlockers))
     .from(taskBlockers)
-    .where(and(isNull(taskBlockers.resolvedAt), inArray(taskBlockers.cause, [...causes])))
+    .innerJoin(tasks, eq(tasks.id, taskBlockers.taskId))
+    .where(and(isNull(taskBlockers.resolvedAt), inArray(taskBlockers.cause, [...causes]), notInArray(tasks.status, ["done", "cancelled"])))
     .orderBy(asc(taskBlockers.since), asc(taskBlockers.id))
     .limit(limit);
 }
