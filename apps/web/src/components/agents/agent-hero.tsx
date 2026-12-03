@@ -50,7 +50,7 @@ export function AgentHero({ agent, managerName }: { agent: Agent; managerName: s
       </div>
       {agent.status !== "retired" ? (
         <div className="flex flex-wrap items-center gap-2">
-          <Button variant="outline" onClick={() => setAssignOpen(true)}>
+          <Button onClick={() => setAssignOpen(true)}>
             <Plus />
             {t("assignTask")}
           </Button>
