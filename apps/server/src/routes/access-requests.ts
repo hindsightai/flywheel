@@ -90,7 +90,7 @@ const useSavedLoginRoute = createRoute({
 export interface AccessRequestRouteDeps {
   principal: PrincipalResolver;
   currentActor: CurrentActorResolver;
-  trust: Pick<TrustService, "requireClaims">;
+  trust: Pick<TrustService, "requireClaims"> & Partial<Pick<TrustService, "assertInsideBoundary">>;
   accessRequests: Pick<AccessRequestService, "raise" | "list" | "view" | "decide" | "signIn" | "useSavedLogin">;
 }
 
@@ -111,6 +111,7 @@ export function accessRequestRoutes(deps: AccessRequestRouteDeps) {
   app.openapi(askRoute, async (c) => {
     const p = await requireAgentPrincipal(deps.principal, c);
     await deps.trust.requireClaims(p, ["tools:request"]);
+    if (c.req.valid("json").draft && p.taskId) await deps.trust.assertInsideBoundary?.(p, { taskId: p.taskId });
     return c.json(await deps.accessRequests.raise(p.companyId, c.req.valid("json"), { kind: "agent", id: p.agentId }, p.runId), 201);
   });
 

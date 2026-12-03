@@ -83,7 +83,7 @@ function renderAccount(a: AnsweredAccount): string[] {
   if (a.status === "connected" && a.savedLogin) {
     if (a.seenInBrowser !== null) out.push(`When you asked, you said what the browser showed: ${JSON.stringify(a.seenInBrowser)}`);
     out.push(
-      "Open the browser with that saved login. Check that the page shows the account that the work needs before you rely on it. If the sign-in cannot reach it, call request_access again and give seenInBrowser: which page you opened and what the page showed.",
+      "Open the browser with that saved login. Check that the page shows the account that the work needs before you rely on it. If the sign-in cannot reach it, call request_access again and give seenInBrowser: which page you opened and what the page showed. If the wake identifies a request thread, include that threadId in the draft so the boss sees what changed.",
     );
   }
   return out;

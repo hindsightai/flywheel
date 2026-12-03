@@ -1,5 +1,5 @@
 import { eq } from "drizzle-orm";
-import { accessRequests, agentWakeupRequests, browserIdentities, newId, toolApplications, toolConnections } from "@hindsight-os/db";
+import { accessRequests, agentWakeupRequests, browserIdentities, newId, taskInteractions, toolApplications, toolConnections } from "@hindsight-os/db";
 import type { AccessRequest, AccessRequestView } from "@hindsight-os/shared";
 import { sectionNamed } from "../runtime/prompt/base";
 import { asAgent, boundAgent, createCompany, createTask, finishRun, hireAgent, startRun } from "../support/fixtures";
@@ -30,6 +30,35 @@ const ask = (token: string, body: unknown = STUDIO) => ctx.request("POST", "/api
 const mine = (token: string) => ctx.request("GET", "/api/v1/agents/me/access-requests", undefined, asAgent(token));
 const view = (companyId: string) => ctx.request("GET", `/api/v1/companies/${companyId}/access-requests`);
 const decide = (companyId: string, id: string, body: unknown) => ctx.request("POST", `/api/v1/companies/${companyId}/access-requests/${id}/decide`, body);
+
+it("replaces the fromBlock fallback with a typed access request and can continue it after a reply", async () => {
+  const { company, agent, token } = await anAgentWhoMayAsk();
+  const task = await createTask(ctx, company.id, { title: "Measure Gopher retention", assignee: { kind: "agent", id: agent.id } });
+  const run = await startRun(ctx, company.id, agent.id, task.id);
+  const key = boundAgent(token, run.id);
+  const blockPath = `/api/v1/agents/me/tasks/${task.id}/block`;
+  const block = { reason: "I need access to the Gopher channel.", needsPerson: true };
+  expect((await ctx.request("POST", blockPath, block, key)).status).toBe(200);
+  const [original] = await ctx.db.select().from(taskInteractions).where(eq(taskInteractions.taskId, task.id));
+  expect(original).toMatchObject({ status: "pending", payload: { fromBlock: true } });
+  const draft = { subject: "Connect the Gopher channel", body: "I need Gopher's watch time in **Studio**.", deliveryKey: newId() };
+  const body = { ...STUDIO, account: "Gopher", draft };
+  const raised = await ctx.request("POST", "/api/v1/agents/me/access-requests", body, key);
+  expect(raised.status).toBe(201);
+  const request = await raised.json();
+  expect(request.requestThreadId).toEqual(expect.any(String));
+  expect(await ctx.db.select().from(taskInteractions).where(eq(taskInteractions.taskId, task.id))).toMatchObject([{ status: "withdrawn" }]);
+  expect((await ctx.request("POST", blockPath, block, key)).status).toBe(200);
+  expect(await ctx.db.select().from(taskInteractions).where(eq(taskInteractions.taskId, task.id))).toHaveLength(1);
+
+  const path = `/api/v1/companies/${company.id}/mailbox/conversations/${request.requestThreadId}`;
+  const thread = await (await ctx.request("GET", path)).json();
+  expect(thread).toMatchObject({ sourceTaskId: task.id, source: { kind: "access_request", id: request.id },
+    actions: expect.arrayContaining([{ key: "sign_in", label: "Sign in", capability: "tools:configure", mode: "source" }]) });
+  expect((await ctx.request("POST", path + "/reply", { deliveryKey: newId(), expectedAttemptId: thread.currentAttemptId, body: "Which channel?" })).status).toBe(200);
+  const updated = await ctx.request("POST", "/api/v1/agents/me/access-requests", { ...body, draft: { ...draft, body: "Please choose Gopher.", threadId: request.requestThreadId, deliveryKey: newId() } }, key);
+  expect(await updated.json()).toMatchObject({ id: request.id, requestThreadId: request.requestThreadId });
+});
 
 /** A connection of this company, inserted straight in: nothing here is about how a connection is made. */
 async function aConnectionNamed(companyId: string, name: string, url: string): Promise<string> {

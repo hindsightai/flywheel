@@ -1,3 +1,4 @@
+import { publishSystemRequest } from "../../src/services/request-thread-notices";
 import { eq } from "drizzle-orm";
 import { agents, artifacts, newId, taskInteractions } from "@hindsight-os/db";
 import { ASK_AT_MOST_TWO, ASK_PROMPT_MAX, ASK_SHORT_PROMPT, ASK_WITH_OPTIONS, QuestionsPayload } from "@hindsight-os/shared";
@@ -25,6 +26,90 @@ async function scene() {
   await ctx.runtime.drain();
   return { companyId: company.id, agent, task };
 }
+
+describe("agent-authored request conversations", () => {
+  it("keeps an authored reply and a fresh decision on the same thread, and separates a second ask", async () => {
+    const { companyId, agent, task } = await scene();
+    const key = asAgent(agent.apiKey.token);
+    const threadBase = `/api/v1/companies/${companyId}/mailbox/conversations`;
+    const askPath = `/api/v1/agents/me/tasks/${task.id}/interactions`;
+    const draft = { deliveryKey: newId(), subject: "Choose the channel name", body: "I shortlisted **Northstar** and **Lodestar**." };
+    const request = { kind: "questions", title: "Which channel name?", draft, payload: {
+      questions: [{ id: "name", prompt: "Which name?", options: [{ id: "a", label: "Northstar" }, { id: "b", label: "Lodestar" }] }],
+    } };
+    const sent = await ctx.request("POST", askPath, request, key);
+    expect(sent.status).toBe(201);
+    const initial = await sent.json();
+    expect(initial.requestThreadId).toEqual(expect.any(String));
+    const path = `${threadBase}/${initial.requestThreadId}`;
+    const first = await (await ctx.request("GET", path)).json();
+    expect(first).toMatchObject({ subject: draft.subject, sourceTaskId: task.id, source: { kind: "interaction", id: initial.id },
+      actions: [{ key: "respond" }], messages: [{ body: draft.body, sender: { kind: "agent", id: agent.id } }] });
+    expect(await (await ctx.request("POST", askPath, request, key)).json()).toMatchObject({ requestThreadId: initial.requestThreadId, id: initial.id });
+    expect((await ctx.request("POST", askPath, { ...request, title: "A different decision" }, key)).status).toBe(409);
+
+    await ctx.request("PATCH", `/api/v1/companies/${companyId}/tasks/${task.id}`, { assignee: null });
+    const boss = await ctx.request("POST", path + "/reply", { body: "Can we use Northstar for both channels?", expectedAttemptId: first.currentAttemptId, deliveryKey: newId() });
+    expect(boss.status).toBe(200);
+    expect((await wakesFor(ctx, companyId, agent.id)).find((wake) => wake.reason === "question_answered")).toMatchObject({ taskId: null,
+      payload: { requestThreadReplies: [{ threadId: initial.requestThreadId, body: "Can we use Northstar for both channels?" }] } });
+
+    const followUp = { subject: draft.subject, deliveryKey: newId(), body: "Northstar is available for both." };
+    const followUpPath = `/api/v1/agents/me/request-threads/${initial.requestThreadId}/messages`;
+    const other = await hireAgent(ctx, companyId, { role: "engineer", name: "Other Writer" }) as { apiKey: { token: string } };
+    expect((await ctx.request("POST", followUpPath, followUp, asAgent(other.apiKey.token))).status).toBe(404);
+    expect((await ctx.request("POST", followUpPath, followUp, key)).status).toBe(201);
+    const revised = await ctx.request("POST", askPath, { ...request, draft: { ...draft, body: "Ready to choose?", deliveryKey: newId(), threadId: initial.requestThreadId } }, key);
+    expect(await revised.json()).toMatchObject({ requestThreadId: initial.requestThreadId });
+    const unrelated = await ctx.request("POST", askPath, { ...request, draft: { ...draft, subject: "Independent ask", deliveryKey: newId() } }, key);
+    expect((await unrelated.json()).requestThreadId).not.toBe(initial.requestThreadId);
+    expect((await (await ctx.request("GET", path)).json()).messages).toHaveLength(4);
+  });
+
+  it("keeps expired optional feedback out of the required count and removes its action", async () => {
+    const { companyId, agent, task } = await scene();
+    const response = await ctx.request("POST", `/api/v1/agents/me/tasks/${task.id}/interactions`, {
+      kind: "questions", title: "Optional feedback", draft: { deliveryKey: newId(), subject: "Optional feedback", body: "I can keep editing while you consider these names." },
+      payload: { questions: [{ id: "name", prompt: "Which name?", options: [{ id: "a", label: "Northstar" }, { id: "b", label: "Lodestar" }] }],
+        feedback: { currentCourse: "Keep editing", closesAt: "2020-01-01T00:00:00.000Z" } },
+    }, asAgent(agent.apiKey.token));
+    expect(response.status).toBe(201);
+    const source = await response.json();
+    const path = `/api/v1/companies/${companyId}/mailbox/conversations/${source.requestThreadId}`;
+    const detail = await (await ctx.request("GET", path)).json();
+    expect(detail).toMatchObject({ needsAction: false, currentAttemptId: null, actions: [] });
+    expect((await ctx.request("POST", path + "/reply", { body: "Thanks for the update.", expectedAttemptId: null, deliveryKey: newId() })).status).toBe(200);
+  });
+
+  it("routes a system notice reply to the responsible agent", async () => {
+    const { companyId, agent } = await scene();
+    const thread = await ctx.db.transaction((tx) => publishSystemRequest(tx, companyId, {
+      key: "rule:test", view: "required", since: new Date().toISOString(), access: null,
+      source: { kind: "rule", rule: { id: newId(), kind: "rule", text: "Ask before publishing.", reason: "Publishing is public.",
+        agentId: agent.id, agentName: "Writer", businessFunctionId: null, teamSlug: null, cleanInARow: 0, offers: [], since: new Date().toISOString() } },
+    }, newId()));
+    const path = `/api/v1/companies/${companyId}/mailbox/conversations/${thread.id}`;
+    const detail = await (await ctx.request("GET", path)).json();
+    expect(detail).toMatchObject({ ownerAgentId: agent.id, messages: [{ sender: { kind: "system", role: "System" } }],
+      actions: [{ mode: "source", key: "review_rule" }] });
+    expect((await ctx.request("POST", path + "/reply", { deliveryKey: newId(), expectedAttemptId: detail.currentAttemptId, body: "Where will this apply?" })).status).toBe(200);
+    expect(await wakesFor(ctx, companyId, agent.id)).toContainEqual(expect.objectContaining({ reason: "question_answered", taskId: null }));
+  });
+
+  it("rejects a source task from another team", async () => {
+    const company = await createCompany(ctx);
+    const first = await createTeam(ctx, company.id, { name: "First", slug: "first" });
+    const second = await createTeam(ctx, company.id, { name: "Second", slug: "second" });
+    const fn = await createBusinessFunctionWithNoGuardrails(ctx, company.id, { teamId: second.id, name: "Editorial", slug: "editorial" });
+    const agent = await hireAgent(ctx, company.id, { role: "engineer", name: "Writer", teamId: first.id });
+    await ctx.db.update(agents).set({ teamId: first.id }).where(eq(agents.id, agent.id));
+    const task = await createTask(ctx, company.id, { title: "A task on the second team", businessFunctionId: fn.id });
+    const sent = await ctx.request("POST", `/api/v1/agents/me/tasks/${task.id}/interactions`,
+      { kind: "confirmation", title: "Confirm", payload: { prompt: "Confirm?" }, draft: { subject: "Confirm", body: "Please confirm.", deliveryKey: newId() } },
+      asAgent(agent.apiKey.token));
+    expect(sent.status).toBe(404);
+  });
+});
 
 describe("interactions", () => {
   it("asks one question that stops the task, blocks the task, answers it, and wakes the agent once", async () => {

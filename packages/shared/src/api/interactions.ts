@@ -1,3 +1,4 @@
+import { RequestMessageDraft } from "./request-message";
 import {MilestoneKey} from "./business-functions";
 import { z } from "zod";
 import { ActKind, RuleTool } from "../domain/guardrails";
@@ -450,6 +451,7 @@ export type ApprovePayload = z.infer<typeof ApprovePayload>;
  */
 export const ApproveRequestCreate = z
   .object({
+    draft: RequestMessageDraft.optional(),
     kind: z.literal("generic").optional(),
     title: Label,
     rationale: z.string().trim().max(2000).default(""),
@@ -479,7 +481,7 @@ export type InteractionCreate = z.infer<typeof InteractionCreate>;
 export type InteractionCreateInput = z.input<typeof InteractionCreate>;
 
 /** What an agent posts to ask the boss. Its questions take the limits of `AskedQuestionsPayload`. */
-export const InteractionAsk = z.discriminatedUnion("kind", [z.object({ kind: z.literal("questions"), title: Label, payload: AskedQuestionsPayload }), ...OTHER_REQUESTS]).meta({ id: "InteractionAsk" });
+export const InteractionAsk = z.discriminatedUnion("kind", [z.object({ kind: z.literal("questions"), title: Label, payload: AskedQuestionsPayload, draft: RequestMessageDraft.optional() }), ...OTHER_REQUESTS.map((schema) => schema.extend({ draft: RequestMessageDraft.optional() }))]).meta({ id: "InteractionAsk" });
 export type InteractionAsk = z.infer<typeof InteractionAsk>;
 
 /**
@@ -537,6 +539,7 @@ export const TaskInteraction = z
     title: Label,
     payload: z.record(z.string(), z.unknown()),
     result: z.record(z.string(), z.unknown()).nullable(),
+    requestThreadId: Id.optional(),
     requestedByAgentId: Id.nullable(),
     sourceRunId: Id.nullable(),
     resolvedBy: Actor.nullable(),

@@ -89,12 +89,23 @@ export function wakeSection(input: PromptInput): string[] {
   lines.push("", "## Why you run", filedWords ?? carryOn ?? blockedForTheLead ?? answeredAfterDone ?? accountAnswered ?? WAKE_FACTS[input.wakeReason]);
   if (input.wake) lines.push(`- Asked by ${input.wake.by ? JSON.stringify(input.wake.by) : "the server"} at ${input.wake.at}.`);
   lines.push(...decisionLines(input.wakeReason, payload));
+  const requestThread = payload.requestThread && typeof payload.requestThread === "object" ? payload.requestThread as Record<string, unknown> : null;
+  if (requestThread) {
+    lines.push(`- Request thread ${String(requestThread.threadId)}: ${JSON.stringify(requestThread.subject)}. Attempt: ${String(requestThread.attemptId)}.`);
+    if (requestThread.revisionId) lines.push(`- The decision was for revision ${String(requestThread.revisionId)}.`);
+    if (requestThread.decision) lines.push("- The boss’s decision:", fence(JSON.stringify(requestThread.decision)));
+    lines.push("- Use reply_to_request to follow up here, or give this threadId to the typed request tool if you need another decision.");
+  }
   const replies = Array.isArray(payload.requestThreadReplies) ? payload.requestThreadReplies : [];
   for (const reply of replies) {
     lines.push("", "## Reply from the boss", `Request thread ${String(reply.threadId)}: ${JSON.stringify(reply.subject)}`);
     if (reply.sourceTaskId) lines.push(`Source task: ${String(reply.sourceTaskId)}`);
     if (reply.attemptId) lines.push(`The boss's reply closed request attempt ${String(reply.attemptId)} and hands the turn to you.`);
+    if (reply.revisionId) lines.push(`Version shown: ${String(reply.revisionId)}`);
     if (typeof reply.body === "string") lines.push(fence(reply.body));
+    lines.push("Answer a factual question with reply_to_request in this thread. Example: ‘The opening uses the lower voice; the ending uses the original recording.’",
+      "For a new decision about this same work, send the typed request tool with draft.threadId and the original subject. Example: ‘I replaced the opening narration. Please approve the revised cut.’",
+      "Use request_access for sign-in. Name the account and the specific channel or workspace, why this work needs it, and the sign-in page. Example: ‘Please connect the Gopher channel in YouTube Studio so I can review retention on the latest video.’");
   }
   lines.push(...bookedWakeLines(payload));
   if (input.wakeReason === "supervision") {

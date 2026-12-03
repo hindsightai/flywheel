@@ -1,3 +1,4 @@
+import type { RequestMessageDraft } from "@hindsight-os/shared";
 import { artifacts, assets, deliverableTypes, documentRevisions, documents, newId, workProducts, type Database, type Executor } from "@hindsight-os/db";
 import { checkpointBeforeReview, checkpointOwedWithin } from "./getting-started";
 import { and, asc, eq } from "drizzle-orm";
@@ -11,6 +12,8 @@ import { findAgent } from "../repos/agents";
 import { findDeliverableType, type DeliverableTypeRow } from "../repos/business-functions";
 import { listMeasures } from "../repos/facts";
 import { functionOfTask, functionsOfItsTeam, leadOfFunction, scopeOfCall, teamsLedBy } from "../repos/function-of-task";
+import { priorAuthoredRequest } from "./request-thread-authorship";
+import { findAgentAccessRequestForTask } from "../repos/access-requests";
 import { findPendingForTask, lastReviewAcceptedAt } from "../repos/interactions";
 import { deleteCheckout, findCheckout, isStaleCheckout, lockCheckout, toTaskCheckout, tryInsertCheckout, updateCheckoutRun } from "../repos/checkouts";
 import { discardQueued, insertQueuedComment, listQueuedForTask, markDelivered, nextPosition, setPositions, toQueuedComment } from "../repos/queued-comments";
@@ -905,7 +908,7 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
      * review it. Their yes marks the task done. A change asked wakes the agent with the note. A second request
      * after a change puts the same request in front of the person again.
      */
-    async requestReview(p: BoundAgent, taskId: string, summary: string): Promise<Task> {
+    async requestReview(p: BoundAgent, taskId: string, summary: string, draft?: RequestMessageDraft): Promise<Task> {
       const actor: RequestActor = { kind: "agent", id: p.agentId, runId: p.runId };
       /*
        * Run six: the stale card sweep ran on day one with no card, and asked the person to review an empty report.
@@ -913,6 +916,11 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
        * task or a work product the run created.
        */
       const asked = await findTask(db, p.companyId, taskId);
+      if (!asked) throw new NotFoundError("Task not found");
+      const approval = { title: clip(`Review ${asked.title}`, LABEL_200), detail: summary, effect: { kind: "complete_task" as const, taskId } };
+      if (draft && await db.transaction((tx) => priorAuthoredRequest(tx, { companyId: p.companyId, agentId: p.agentId, taskId }, draft, "interaction", { input: approval }))) {
+        return deps.tasks.getPlain(p.companyId, taskId);
+      }
       const filedWork = async (id: string) =>
         (await listChildren(db, p.companyId, id)).length > 0 ||
         (await db.select({ id: workProducts.id }).from(workProducts).where(and(eq(workProducts.companyId, p.companyId), eq(workProducts.createdByTaskId, id))).limit(1)).length > 0;
@@ -936,10 +944,12 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
       if (approvedAt && runStart && approvedAt.getTime() >= runStart.getTime()) {
         throw new ConflictError(`The boss approved this task at ${approvedAt.toISOString().slice(11, 16)} UTC, after your run started, and it is done. Do not ask again. If something changed after the approval, say what in a comment on the task.`, { code: "approved_during_run", taskId });
       }
-      await deps.tasks.addComment(p.companyId, taskId, { body: summary }, actor, { silent: true });
+      if (!draft) await deps.tasks.addComment(p.companyId, taskId, { body: summary }, actor, { silent: true });
       // The task service refuses `in_review` on a conversation: it is a chat, not work to be reviewed.
-      const task = await deps.tasks.patch(p.companyId, taskId, { status: "in_review" }, actor, { reviewRequest: true });
-      await deps.requests.requestFromAgent(p.companyId, p.agentId, taskId, p.runId, { title: clip(`Review ${task.title}`, LABEL_200), detail: summary, effect: { kind: "complete_task", taskId } });
+      await deps.tasks.patch(p.companyId, taskId, { status: "in_review" }, actor, { reviewRequest: true });
+      await deps.requests.requestFromAgent(p.companyId, p.agentId, taskId, p.runId, approval, draft ? {
+        draft, before: async (tx) => { await deps.tasks.addCommentInTx(tx, p.companyId, taskId, { body: summary }, actor, { silent: true }); },
+      } : undefined);
       await mergeMarks(db, p.runId, { reviewRequested: true });
       return deps.tasks.getPlain(p.companyId, taskId);
     },
@@ -968,13 +978,18 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
       const asks = needsPerson && open.length === 0;
       // One open request at a time on a task. An agent that blocks twice for the person asks once. The read counts only
       // requests that hold the task, so a question that does not stop the task does not count.
-      if (asks && !(await findPendingForTask(db, p.companyId, taskId))) {
-        await deps.requests.ask(p.companyId, p.agentId, taskId, p.runId, {
-          kind: "questions",
-          title: clip(detail || "The agent needs you", LABEL_200),
-          // `fromBlock`: a later question of this agent on this task replaces this one.
-          payload: { questions: [{ id: "answer", prompt: clip(reason.trim(), 4000), selectionMode: "single", required: true, allowOther: true, options: [] }], fromBlock: true },
-        });
+      const typedAccess = asks && await findAgentAccessRequestForTask(db, p.companyId, taskId, p.agentId);
+      if (asks && !typedAccess && !(await findPendingForTask(db, p.companyId, taskId))) {
+        try {
+          await deps.requests.ask(p.companyId, p.agentId, taskId, p.runId, {
+            kind: "questions",
+            title: clip(detail || "The agent needs you", LABEL_200),
+            // `fromBlock`: a later question of this agent on this task replaces this one.
+            payload: { questions: [{ id: "answer", prompt: clip(reason.trim(), 4000), selectionMode: "single", required: true, allowOther: true, options: [] }], fromBlock: true },
+          });
+        } catch (error) {
+          if (!(error instanceof ConflictError) || error.details?.code !== "typed_access_pending") throw error;
+        }
       }
       const heldByRequest = (await findPendingForTask(db, p.companyId, taskId)) !== null;
       /*

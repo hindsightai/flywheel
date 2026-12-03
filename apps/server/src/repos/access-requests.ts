@@ -115,3 +115,14 @@ export async function decideAccessRequest(db: Executor, id: string, status: Acce
   const decider = actorPair(by);
   return updateAccessRequest(db, id, { status, connectionId, decidedByKind: decider.kind, decidedById: decider.id, decidedAt: new Date() });
 }
+
+
+/** A run-bound access request can hold work without claiming its source task as a setup task. */
+export async function findAgentAccessRequestForTask(db: Executor, companyId: string, taskId: string, agentId: string) {
+  const [row] = await db.select({ id: accessRequests.id }).from(accessRequests)
+    .innerJoin(runs, eq(runs.id, accessRequests.sourceRunId))
+    .where(and(eq(accessRequests.companyId, companyId), eq(accessRequests.requestedByKind, "agent"),
+      eq(accessRequests.requestedById, agentId), eq(accessRequests.status, "pending"), eq(runs.taskId, taskId)))
+    .limit(1);
+  return row ?? null;
+}

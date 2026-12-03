@@ -1,8 +1,10 @@
 import { createRoute, OpenAPIHono } from "@hono/zod-openapi";
 import { and, eq, gt } from "drizzle-orm";
-import { toolActionRequests, toolInvocations, type Database, type Executor } from "@hindsight-os/db";
+import { requestThreads, toolActionRequests, toolInvocations, type Database, type Executor } from "@hindsight-os/db";
 import {
   AgentHireByAgent,
+  AgentRequestMessage,
+  RequestMessageDraft,
   AgentHireRequested,
   AgentSecretList,
   ApproveRequestCreate,
@@ -14,7 +16,7 @@ import {
   requestOfAsk,
 } from "@hindsight-os/shared";
 import { requireAgentPrincipal, type PrincipalResolver } from "../auth/current-actor";
-import { ConflictError, ForbiddenError, ValidationError } from "../errors";
+import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from "../errors";
 import { checkpointRefusalWithin, recordCheckpointWithin } from "../services/getting-started";
 import { findRunById } from "../repos/runs";
 import type { AppEnv } from "../env";
@@ -24,6 +26,7 @@ import type { SecretProposalService } from "../services/secret-proposals";
 import type { SecretsService } from "../services/secrets";
 import type { TrustService } from "../services/trust";
 import { IdParam } from "./params";
+import { priorAuthoredRequest, publishAuthoredRequest } from "../services/request-thread-authorship";
 import { errorResponse } from "./responses";
 
 const tags = ["Agent (governance)"];
@@ -35,6 +38,7 @@ const tags = ["Agent (governance)"];
 function checkpointHooks(companyId: string, agentId: string, taskId: string, key: string | undefined): RequestHooks {
   if (!key) return {};
   return {
+    checkpoint: key,
     before: (tx) => refuseCheckpoint(tx, companyId, agentId, taskId, key),
     after: (tx, made) => recordCheckpointWithin(tx, companyId, taskId, key, made.id),
   };
@@ -60,6 +64,15 @@ const askRoute = createRoute({
     403: errorResponse("Missing claim"),
     404: errorResponse("Task not found"),
   },
+});
+
+const followUpRoute = createRoute({
+  method: "post",
+  path: "/api/v1/agents/me/request-threads/{id}/messages",
+  tags,
+  summary: "Reply in a request conversation you own",
+  request: { params: IdParam, body: { required: true, content: { "application/json": { schema: RequestMessageDraft.omit({ threadId: true }) } } } },
+  responses: { 201: { description: "Sent", content: { "application/json": { schema: AgentRequestMessage } } }, 404: errorResponse("Conversation not found") },
 });
 
 const hireRoute = createRoute({
@@ -183,6 +196,22 @@ async function refuseSystemQuestion(db: Database, companyId: string, agentId: st
 /** The governance door: an agent key, no run. A run is bound only when the header happens to be there. */
 export function agentGovernanceRoutes(deps: AgentGovernanceRouteDeps) {
   const app = new OpenAPIHono<AppEnv>();
+  app.openapi(followUpRoute, async (c) => {
+    const p = await requireAgentPrincipal(deps.principal, c);
+    if (!deps.db) throw new NotFoundError("Conversation not found");
+    const draft = { ...c.req.valid("json"), threadId: c.req.valid("param").id };
+    const [target] = await deps.db.select({ taskId: requestThreads.sourceTaskId }).from(requestThreads).where(and(
+      eq(requestThreads.companyId, p.companyId), eq(requestThreads.id, draft.threadId), eq(requestThreads.ownerAgentId, p.agentId),
+    ));
+    if (!target) throw new NotFoundError("Conversation not found");
+    if (target.taskId) await deps.trust.assertInsideBoundary(p, { taskId: target.taskId });
+    const author = { companyId: p.companyId, agentId: p.agentId, taskId: target.taskId };
+    const result = await deps.db.transaction(async (tx) => {
+      const prior = await priorAuthoredRequest(tx, author, draft, null);
+      return prior ?? publishAuthoredRequest(tx, author, draft);
+    });
+    return c.json({ threadId: result.threadId, messageId: result.messageId }, 201);
+  });
   app.openapi(askRoute, async (c) => {
     const p = await requireAgentPrincipal(deps.principal, c);
     await deps.trust.requireClaims(p, ["governance:approvals:request"]);
@@ -205,7 +234,7 @@ export function agentGovernanceRoutes(deps: AgentGovernanceRouteDeps) {
         ...(body.subject.kind !== "unrenderable" ? { subject: body.subject } : {}),
         ...(body.attachments.length > 0 ? { attachments: body.attachments } : {}),
       },
-      checkpointHooks(p.companyId, p.agentId, taskId, body.checkpoint),
+      { ...checkpointHooks(p.companyId, p.agentId, taskId, body.checkpoint), draft: body.draft },
     );
     return c.json(request, 201);
   });
@@ -217,9 +246,9 @@ export function agentGovernanceRoutes(deps: AgentGovernanceRouteDeps) {
     const body = c.req.valid("json");
     if (deps.db && ASKING_KINDS.has(body.kind)) await refuseSystemQuestion(deps.db, p.companyId, p.agentId, p.runId, taskId);
     const checkpoint = body.kind === "questions" ? body.payload.checkpoint : undefined;
-    if (!checkpoint) return c.json(await deps.interactions.ask(p.companyId, p.agentId, taskId, p.runId, requestOfAsk(body)), 201);
+    if (!checkpoint) return c.json(await deps.interactions.ask(p.companyId, p.agentId, taskId, p.runId, requestOfAsk(body), body.draft ? { draft: body.draft } : undefined), 201);
     // Part 3: a checkpoint is what the step waits for, so the task always waits on the boss's answer.
-    const asked = await deps.interactions.ask(p.companyId, p.agentId, taskId, p.runId, requestOfAsk({ ...body, payload: { ...body.payload, stopsTheTask: true } } as typeof body), checkpointHooks(p.companyId, p.agentId, taskId, checkpoint));
+    const asked = await deps.interactions.ask(p.companyId, p.agentId, taskId, p.runId, requestOfAsk({ ...body, payload: { ...body.payload, stopsTheTask: true } } as typeof body), { ...checkpointHooks(p.companyId, p.agentId, taskId, checkpoint), draft: body.draft });
     return c.json(asked, 201);
   });
   app.openapi(withdrawRoute, async (c) => {

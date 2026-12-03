@@ -1,3 +1,4 @@
+import { RequestMessageDraft } from "./request-message";
 import { z } from "zod";
 import { Id } from "../domain/slug";
 import { ConnectorKindKey } from "../connectors/kinds";
@@ -29,6 +30,7 @@ const SeenInBrowser = z.string().trim().min(1).max(600);
 export const AccessRequest = z
   .object({
     id: Id,
+    requestThreadId: Id.optional(),
     companyId: Id,
     account: Account,
     purpose: Purpose,
@@ -66,6 +68,7 @@ export type AccessRequest = z.infer<typeof AccessRequest>;
 
 export const AccessRequestCreate = z
   .object({
+    draft: RequestMessageDraft.optional(),
     account: Account,
     purpose: Purpose,
     origins: Origins.default([]),

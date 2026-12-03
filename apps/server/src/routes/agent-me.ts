@@ -1,5 +1,5 @@
 import { createRoute, OpenAPIHono, z } from "@hono/zod-openapi";
-import { AgentInbox, AgentMe, Artifact, AttachedCount, AttachedDocumentIds, DOCUMENT_MAX_CHARS, DocumentDetail, DocumentEdited, DocumentKey, DocumentOwnerKind, Id, PLAN_DOCUMENT, Slug, Task, TaskAttachment, TaskCheckout, TaskDetail, TaskPriority, TaskWritten, WakeupResult, WorkProductDeliverable, WorkProductDetail, WorkProductList } from "@hindsight-os/shared";
+import { RequestMessageDraft, AgentInbox, AgentMe, Artifact, AttachedCount, AttachedDocumentIds, DOCUMENT_MAX_CHARS, DocumentDetail, DocumentEdited, DocumentKey, DocumentOwnerKind, Id, PLAN_DOCUMENT, Slug, Task, TaskAttachment, TaskCheckout, TaskDetail, TaskPriority, TaskWritten, WakeupResult, WorkProductDeliverable, WorkProductDetail, WorkProductList } from "@hindsight-os/shared";
 import type { Database } from "@hindsight-os/db";
 import { requireAgentPrincipal, requireRun, type PrincipalResolver } from "../auth/current-actor";
 import type { AppEnv } from "../env";
@@ -127,7 +127,7 @@ const UpsertDocumentBody = z.object({ ownerKind: DocumentOwnerKind.default("task
 /** Exactly one of path, documentId or body, which is the rule the artifacts table already enforces. */
 /** `deliverable`: the file at `path` is the file of the deliverable. `text` and `note` describe the new version. */
 const HandOverBody = z.object({ title: z.string().trim().min(1).max(200), path: z.string().trim().min(1).max(1024).optional(), documentId: Id.optional(), body: z.string().max(50000).optional(), taskId: Id.optional(), workProductId: Id.optional(), deliverable: z.boolean().optional(), text: z.string().max(500000).optional(), note: z.string().trim().max(500).optional() });
-const ReviewBody = z.object({ summary: z.string().trim().min(1).max(20000) });
+const ReviewBody = z.object({ summary: z.string().trim().min(1).max(20000), draft: RequestMessageDraft.optional() });
 /** `needsPerson`: only the person can unblock it. The reason becomes a request to answer in Waiting on you. */
 const BlockBody = z.object({ reason: z.string().trim().min(1).max(2000), blockedByTaskIds: z.array(Id).max(200).default([]), needsPerson: z.boolean().default(false) });
 const DependenciesBody = z.object({ blockedByTaskIds: z.array(Id).max(200) });
@@ -289,7 +289,8 @@ export function agentMeRoutes(deps: AgentMeRouteDeps) {
   app.openapi(requestReviewRoute, async (c) => {
     const p = requireRun(await requireAgentPrincipal(deps.principal, c));
     await deps.trust.assertInsideBoundary(p, { taskId: c.req.valid("param").id });
-    return c.json(await deps.agentApi.requestReview(p, c.req.valid("param").id, c.req.valid("json").summary), 200);
+    const { summary, draft } = c.req.valid("json");
+    return c.json(await deps.agentApi.requestReview(p, c.req.valid("param").id, summary, draft), 200);
   });
   app.openapi(blockRoute, async (c) => {
     const p = requireRun(await requireAgentPrincipal(deps.principal, c));

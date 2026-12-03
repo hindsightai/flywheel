@@ -5656,6 +5656,7 @@ export const requestThreadMessages = hos.table(
     threadId: uuid("thread_id").notNull(),
     sequence: bigint("sequence", { mode: "number" }).generatedAlwaysAsIdentity(),
     sender: jsonb("sender").$type<RequestMessageSender>().notNull(),
+    requestFingerprint: text("request_fingerprint"),
     body: text("body").notNull(),
     deliveryKey: uuid("delivery_key").notNull(),
     createdAt: createdAt(),

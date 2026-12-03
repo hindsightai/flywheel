@@ -1,4 +1,5 @@
 import { Capability } from "../domain/capabilities";
+import { TaskInteraction } from "./interactions";
 import { TaskComment } from "./tasks";
 import { z } from "zod";
 import { AccessRequest } from "./access-requests";
@@ -81,7 +82,7 @@ export const RequestMessageSender = z.discriminatedUnion("kind", [
 ]);
 export type RequestMessageSender = z.infer<typeof RequestMessageSender>;
 
-export const RequestThreadAction = z.object({ key: z.string(), label: z.string(), capability: Capability });
+export const RequestThreadAction = z.object({ key: z.string(), label: z.string(), capability: Capability, optional: z.boolean().optional(), mode: z.literal("source").optional() });
 export type RequestThreadAction = z.infer<typeof RequestThreadAction>;
 export const RequestAttemptStatus = z.enum(["open", "answered", "accepted", "refused", "superseded", "cancelled"]);
 export type RequestAttemptStatus = z.infer<typeof RequestAttemptStatus>;
@@ -129,6 +130,8 @@ export const RequestThreadDetail = RequestThreadSummary.extend({
   messages: z.array(RequestThreadMessage),
   currentAttemptId: z.uuid().nullable(),
   actions: z.array(RequestThreadAction),
+  source: z.object({ kind: z.string(), id: z.string() }).nullable().optional(),
+  interaction: TaskInteraction.nullable().optional(),
 });
 export type RequestThreadDetail = z.infer<typeof RequestThreadDetail>;
 export const ConversationDetail = z.discriminatedUnion("kind", [

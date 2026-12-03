@@ -1,0 +1,167 @@
+import { createHash } from "node:crypto";
+import { agents, requestThreadAttempts, requestThreadMessages, requestThreadSources, requestThreads, tasks, teams, type Executor, type Tx } from "@hindsight-os/db";
+import type { AccessRequest, RequestMessageDraft, RequestMessageSender, RequestThreadAction, TaskInteraction } from "@hindsight-os/shared";
+import { and, eq } from "drizzle-orm";
+import { ConflictError, NotFoundError } from "../errors";
+import { lockCompany } from "../repos/companies";
+import { leadOfFunction } from "../repos/function-of-task";
+import { mailRecipient } from "../repos/mail-recipient";
+import {
+  appendRequestAttempt, appendRequestMessage, createRequestThreadWithin, getOpenRequestAttempt, type NewRequestThread,
+} from "../repos/request-threads";
+
+export type RequestAuthor = { companyId: string; agentId: string; taskId: string | null };
+
+export async function activeRequestOwner(tx: Executor, companyId: string, candidate: string | null) {
+  if (!candidate) return null;
+  const [owner] = await tx.select({ id: agents.id, role: agents.title, teamId: agents.teamId, team: teams.name }).from(agents)
+    .leftJoin(teams, eq(teams.id, agents.teamId))
+    .where(and(eq(agents.id, candidate), eq(agents.companyId, companyId), eq(agents.status, "active")));
+  return owner ?? null;
+}
+
+async function sourceTask(tx: Executor, companyId: string, taskId: string | null) {
+  if (!taskId) return null;
+  const [task] = await tx.select({
+    recipientUserId: mailRecipient, conversationAgentId: tasks.conversationAgentId,
+    assigneeId: tasks.assigneeId, assigneeKind: tasks.assigneeKind, businessFunctionId: tasks.businessFunctionId,
+  }).from(tasks).where(and(eq(tasks.companyId, companyId), eq(tasks.id, taskId)));
+  if (!task) throw new NotFoundError("Source task not found");
+  return task;
+}
+
+async function ownedThread(tx: Tx, author: RequestAuthor, threadId: string) {
+  const [thread] = await tx.select().from(requestThreads)
+    .where(and(eq(requestThreads.companyId, author.companyId), eq(requestThreads.id, threadId), eq(requestThreads.ownerAgentId, author.agentId)))
+    .for("update");
+  if (!thread || (author.taskId && thread.sourceTaskId !== author.taskId)) throw new NotFoundError("Conversation not found");
+  return thread;
+}
+
+export async function priorAuthoredRequest(tx: Tx, author: RequestAuthor, draft: RequestMessageDraft, sourceKind: string | null, requestInput?: unknown) {
+  if (!(await lockCompany(tx, author.companyId))) throw new NotFoundError("Organization not found");
+  const [prior] = await tx.select({ message: requestThreadMessages, attempt: requestThreadAttempts, thread: requestThreads })
+    .from(requestThreadMessages)
+    .innerJoin(requestThreads, eq(requestThreads.id, requestThreadMessages.threadId))
+    .leftJoin(requestThreadAttempts, eq(requestThreadAttempts.messageId, requestThreadMessages.id))
+    .where(and(eq(requestThreadMessages.companyId, author.companyId), eq(requestThreadMessages.deliveryKey, draft.deliveryKey)));
+  if (!prior) return null;
+  const owner = await activeRequestOwner(tx, author.companyId, author.agentId);
+  if (!owner || (prior.thread.teamId && owner.teamId !== prior.thread.teamId)) throw new NotFoundError("Conversation not found");
+  if (prior.thread.ownerAgentId !== author.agentId || prior.message.sender.kind !== "agent" ||
+    prior.message.sender.id !== author.agentId || (author.taskId && prior.thread.sourceTaskId !== author.taskId) ||
+    (draft.threadId && prior.thread.id !== draft.threadId) ||
+    draft.body !== prior.message.body || sourceKind !== (prior.attempt?.sourceKind ?? null) ||
+    prior.message.requestFingerprint !== fingerprint({ subject: draft.subject, threadId: draft.threadId, input: requestInput })) {
+    throw new ConflictError("Message delivery key already used");
+  }
+  return { threadId: prior.thread.id, messageId: prior.message.id, sourceId: prior.attempt?.sourceId ?? null };
+}
+
+function fingerprint(input: unknown): string {
+  const canonical = JSON.stringify(input, (_key, value) => {
+    if (!value || typeof value !== "object" || Array.isArray(value)) return value;
+    return Object.fromEntries(Object.keys(value).sort().map((key) => [key, value[key]]));
+  });
+  return createHash("sha256").update(canonical).digest("hex");
+}
+
+export async function publishAuthoredRequest(tx: Tx, author: RequestAuthor, draft: RequestMessageDraft, request?: {
+  source: NewRequestThread["source"]; actions: RequestThreadAction[]; input: unknown; attachments?: string[];
+}) {
+  const { companyId, agentId } = author;
+  const owner = await activeRequestOwner(tx, companyId, agentId);
+  if (!owner) throw new NotFoundError("Request owner not found");
+  const sender: RequestMessageSender = { kind: "agent", id: agentId, role: owner.role, team: owner.team };
+  const key = fingerprint({ subject: draft.subject, threadId: draft.threadId, input: request?.input });
+  const message = { body: draft.body, deliveryKey: draft.deliveryKey, sender,
+    ...(request?.attachments ? { attachments: request.attachments } : {}), requestFingerprint: key,
+  };
+  const source = request?.source ?? { kind: "agent_message", id: draft.deliveryKey };
+  let threadId = draft.threadId;
+  if (!threadId) {
+    if (!request) throw new ConflictError("A follow-up needs a conversation");
+    const task = await sourceTask(tx, companyId, author.taskId);
+    if (task?.conversationAgentId && task.conversationAgentId !== agentId) throw new NotFoundError("Source task not found");
+    const thread = await createRequestThreadWithin(tx, {
+      companyId, ownerAgentId: agentId, teamId: owner.teamId, recipientUserId: task?.recipientUserId ?? null, readCapability: "company:read",
+      sourceTaskId: author.taskId, subject: draft.subject, source, message, attempt: { actions: request.actions },
+    });
+    threadId = thread.id;
+  } else {
+    const thread = await ownedThread(tx, author, threadId);
+    if (thread.teamId && thread.teamId !== owner.teamId) throw new NotFoundError("Conversation not found");
+    if (thread.subject !== draft.subject) await tx.update(requestThreads).set({ subject: draft.subject }).where(eq(requestThreads.id, thread.id));
+    if (request) {
+      const open = await getOpenRequestAttempt(tx, threadId);
+      if (open) {
+        if (open.sourceKind !== source.kind || open.sourceId !== source.id) throw new ConflictError("This conversation already has an open request");
+        await tx.update(requestThreadAttempts).set({ status: "superseded", outcome: "replaced", closedAt: new Date() })
+          .where(eq(requestThreadAttempts.id, open.id));
+      }
+      const [mapping] = await tx.insert(requestThreadSources).values({
+        companyId, threadId, sourceKind: source.kind, sourceId: source.id,
+      }).onConflictDoNothing().returning();
+      if (!mapping) {
+        const [existing] = await tx.select().from(requestThreadSources).where(and(
+          eq(requestThreadSources.companyId, companyId), eq(requestThreadSources.sourceKind, source.kind), eq(requestThreadSources.sourceId, source.id),
+        ));
+        if (existing?.threadId !== threadId) throw new ConflictError("This decision belongs to another conversation");
+      }
+    }
+    const appended = await appendRequestMessage(tx, companyId, threadId, message);
+    if (request) await appendRequestAttempt(tx, { threadId, messageId: appended.id, actions: request.actions, source });
+    return { threadId, messageId: appended.id };
+  }
+  const [initial] = await tx.select({ id: requestThreadMessages.id }).from(requestThreadMessages)
+    .where(and(eq(requestThreadMessages.threadId, threadId), eq(requestThreadMessages.deliveryKey, draft.deliveryKey)));
+  if (!initial) throw new ConflictError("This decision already belongs to a conversation. Include its threadId to follow up.", { threadId });
+  return { threadId, messageId: initial.id };
+}
+
+const decisions = (key: string, label: string): RequestThreadAction => ({ key, label, capability: "decisions:answer" });
+
+export function interactionRequestActions(interaction: TaskInteraction): RequestThreadAction[] {
+  const payload = interaction.payload as Record<string, unknown>;
+  const effect = payload.effect as { kind?: string } | undefined;
+  const actions = (() => {
+    switch (interaction.kind) {
+      case "questions": return [decisions("respond", "Answer")];
+      case "item_verdicts": return [decisions("verdicts", "Submit verdicts")];
+      case "approve":
+        if (effect?.kind === "run_tool_call") return [{ ...decisions("held_tool", "Decide tool permission"), mode: "source" as const }];
+        return [decisions("approve", "Approve"), decisions("refuse", "Decline")];
+      case "confirmation":
+      case "checkbox_confirmation":
+      case "suggested_tasks":
+        return [
+          decisions("accept", typeof payload.acceptLabel === "string" ? payload.acceptLabel : "Accept"),
+          decisions("reject", typeof payload.declineLabel === "string" ? payload.declineLabel : "Decline"),
+        ];
+    }
+  })();
+  return actions.map((action) => ({ ...action, ...(payload.optional === true || payload.blocksTask === false || payload.feedback ? { optional: true } : {}) }));
+}
+
+/** The original requester owns the reply after reassignment. Use the current assignee or the function lead if the requester is unavailable. */
+export async function resolveRequestOwner(tx: Executor, companyId: string, taskId: string | null, preferredId: string | null, scope?: { teamId: string | null; recipientUserId: string | null }) {
+  const preferred = await activeRequestOwner(tx, companyId, preferredId);
+  if (preferred && (!scope?.teamId || preferred.teamId === scope.teamId)) return preferred;
+  const task = await sourceTask(tx, companyId, taskId);
+  const assignee = await activeRequestOwner(tx, companyId, task?.assigneeKind === "agent" ? task.assigneeId : null);
+  if (scope?.recipientUserId) return null;
+  if (assignee && (!scope?.teamId || scope.teamId === assignee.teamId)) return assignee;
+  const leadId = task?.businessFunctionId ? await leadOfFunction(tx, companyId, task.businessFunctionId) : null;
+  const lead = await activeRequestOwner(tx, companyId, leadId);
+  return !scope?.teamId || scope.teamId === lead?.teamId ? lead : null;
+}
+
+
+export function accessRequestActions(request: AccessRequest): RequestThreadAction[] {
+  const action = (key: string, label: string): RequestThreadAction => ({ key, label, capability: "tools:configure", mode: "source" });
+  return [
+    action("sign_in", "Sign in"),
+    ...(request.kind || request.identity ? [action("connect", "Connect account")] : []),
+    action("decline", "Decline"),
+  ];
+}

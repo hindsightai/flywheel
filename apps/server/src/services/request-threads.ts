@@ -1,13 +1,16 @@
 import { isDeepStrictEqual } from "node:util";
 import { agentWakeupRequests, requestThreadAttempts, requestThreadCommands, requestThreads, type Database, type Tx } from "@hindsight-os/db";
 import {
-  can, InteractionAccept, InteractionReject, InteractionRespond,
+  can, InteractionAccept, InteractionReject, InteractionRespond, InteractionVerdicts,
   type Actor, type RequestThreadAct, type RequestThreadMutationResult, type RequestThreadReply,
 } from "@hindsight-os/shared";
 import { and, asc, eq, lte } from "drizzle-orm";
 import { retryOnLockConflict } from "../db/errors";
 import { ConflictError, ForbiddenError, NotFoundError } from "../errors";
 import { appendRequestMessage, findRequestThread, getOpenRequestAttempt, type RequestThreadActor } from "../repos/request-threads";
+import { isRequestFeedbackOpen } from "../repos/request-feedback";
+import { lockAccessRequest } from "../repos/access-requests";
+import { resolveRequestOwner } from "./request-thread-authorship";
 import { findTask } from "../repos/tasks";
 import { DELIVERY_MAX_ATTEMPTS, DELIVERY_RETRY_AFTER_MS, type InteractionService } from "./interactions";
 import { waitsForStage } from "./stage-graph";
@@ -22,17 +25,21 @@ export function createRequestThreadService(
   interactions: Pick<InteractionService, "prepareApprovalForThread" | "lockSourceForThread" | "answerByThreadReplyWithin" | "actOnInteractionWithin">,
 ) {
   async function deliver(
-    tx: Tx, thread: Thread, messageId: string, attemptId: string | null, body: string, by: Actor, generation: number, fallback = false,
+    tx: Tx, thread: Thread, messageId: string, attemptId: string | null, body: string, by: Actor, generation: number, fallback = false, revisionId?: string,
   ): Promise<string | null> {
-    if (!thread.ownerAgentId) return null;
+    const owner = await resolveRequestOwner(tx, thread.companyId, thread.sourceTaskId, thread.ownerAgentId, thread);
+    if (!owner) return null;
+    if (thread.ownerAgentId !== owner.id) {
+      await tx.update(requestThreads).set({ ownerAgentId: owner.id }).where(eq(requestThreads.id, thread.id));
+    }
     const task = thread.sourceTaskId ? await findTask(tx, thread.companyId, thread.sourceTaskId) : null;
-    const owned = !fallback && task?.assigneeKind === "agent" && task.assigneeId === thread.ownerAgentId && task.status !== "cancelled" &&
+    const owned = !fallback && task?.assigneeKind === "agent" && task.assigneeId === owner.id && task.status !== "cancelled" &&
       task.status !== "scheduled" && !waitsForStage(task);
     const wake = await wakes.enqueue(tx, {
-      companyId: thread.companyId, agentId: thread.ownerAgentId, taskId: owned ? task.id : null,
+      companyId: thread.companyId, agentId: owner.id, taskId: owned ? task.id : null,
       reason: "question_answered", detail: `request-thread-reply:${messageId}:${generation}`, requestedBy: by,
       payload: {
-        requestThreadReplies: [{ threadId: thread.id, subject: thread.subject, messageId, attemptId, sourceTaskId: thread.sourceTaskId, body }],
+        requestThreadReplies: [{ threadId: thread.id, subject: thread.subject, messageId, attemptId, sourceTaskId: thread.sourceTaskId, body, revisionId }],
         ...(owned && task.status === "done" ? { answeredAfterDone: true } : {}),
       },
     });
@@ -77,6 +84,8 @@ export function createRequestThreadService(
       const observed = await getOpenRequestAttempt(tx, id);
       const interaction = observed?.sourceKind === "interaction" && observed.sourceId
         ? await interactions.lockSourceForThread(tx, companyId, observed.sourceId, input.kind === "act" && ["reject", "refuse"].includes(input.action)) : null;
+      const access = observed?.sourceKind === "access_request" && observed.sourceId
+        ? await lockAccessRequest(tx, companyId, observed.sourceId) : null;
       const thread = await findRequestThread(tx, actor, id, { lock: true });
       const [prior] = await tx.select().from(requestThreadCommands)
         .where(and(eq(requestThreadCommands.companyId, companyId), eq(requestThreadCommands.deliveryKey, input.deliveryKey)));
@@ -87,17 +96,21 @@ export function createRequestThreadService(
         return prior.result;
       }
 
-      const attempt = await getOpenRequestAttempt(tx, id);
+      const open = await getOpenRequestAttempt(tx, id);
+      const feedbackClosed = interaction && open?.id === observed?.id && open?.actions.some((action) => action.optional) &&
+        !(await isRequestFeedbackOpen(tx, companyId, userId, interaction.id));
+      const attempt = feedbackClosed ? undefined : open;
       const expected = input.kind === "reply" ? input.expectedAttemptId : input.attemptId;
       if ((attempt?.id ?? null) !== expected || (attempt && attempt.id !== observed?.id) ||
-        (attempt?.sourceKind === "interaction" && interaction?.status !== "pending")) throw stale(attempt, actor);
+        (attempt?.sourceKind === "interaction" && interaction?.status !== "pending") ||
+        (attempt?.sourceKind === "access_request" && access?.status !== "pending")) throw stale(attempt, actor);
 
       let outcome: RequestThreadMutationResult;
       let wakeId: string | null = null;
       let nextWakeAt: Date | null = null;
       if (input.kind === "reply") {
         if (attempt && !can(role, "decisions:answer")) throw new ForbiddenError("You cannot answer this request");
-        if (!thread.ownerAgentId) throw new ConflictError("This conversation has no agent who can receive a reply");
+        if (!(await resolveRequestOwner(tx, companyId, thread.sourceTaskId, thread.ownerAgentId, thread))) throw new ConflictError("This conversation has no active agent who can receive a reply");
         const message = await appendRequestMessage(tx, companyId, id, {
           body: input.body, deliveryKey: input.deliveryKey, sender: { kind: "user", id: userId, role, team: null },
         });
@@ -106,13 +119,16 @@ export function createRequestThreadService(
           await tx.update(requestThreadAttempts).set({ status: "answered", outcome: "answered", closedAt: new Date() })
             .where(and(eq(requestThreadAttempts.id, attempt.id), eq(requestThreadAttempts.status, "open")));
         }
-        wakeId = await deliver(tx, thread, message.id, attempt?.id ?? null, input.body, by, 1);
+        const revisionId = interaction?.payload.revisionId;
+        wakeId = await deliver(tx, thread, message.id, attempt?.id ?? null, input.body, by, 1, false,
+          typeof revisionId === "string" ? revisionId : undefined);
         nextWakeAt = new Date(Date.now() + DELIVERY_RETRY_AFTER_MS);
         outcome = { messageId: message.id, attemptId: attempt?.id ?? null, status: attempt ? "answered" : null };
       } else {
         if (!attempt) throw stale(attempt, actor);
         const action = attempt.actions.find(({ key }) => key === input.action);
         if (!action || !can(role, action.capability) || !can(role, "decisions:answer")) throw new ForbiddenError("You cannot perform this action");
+        if (action.mode === "source") throw new ConflictError("Use the source controls for this request");
         if (!interaction) throw new NotFoundError("The source decision is unavailable");
         const args = input.input ?? {};
         const scope = { tx, afterCommit, preparation };
@@ -135,6 +151,9 @@ export function createRequestThreadService(
             break;
           case "respond":
             await interactions.actOnInteractionWithin(scope, interaction, { kind: "respond", input: InteractionRespond.parse(args) }, by);
+            break;
+          case "verdicts":
+            await interactions.actOnInteractionWithin(scope, interaction, { kind: "verdicts", input: InteractionVerdicts.parse(args) }, by);
             break;
           default:
             throw new ConflictError("Use the source decision for this request");

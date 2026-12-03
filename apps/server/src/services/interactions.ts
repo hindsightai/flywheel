@@ -1,5 +1,5 @@
-import { newId, workProducts, type Database, type Executor, type Tx } from "@hindsight-os/db";
-import { and, eq } from "drizzle-orm";
+import { artifacts, newId, workProducts, type Database, type Executor, type Tx } from "@hindsight-os/db";
+import { and, eq, inArray } from "drizzle-orm";
 import type {
   AnswerOutcome,
   Actor,
@@ -14,12 +14,16 @@ import type {
   TaskCreateArgs,
   TaskInteraction,
   TaskInteractionList,
+  RequestMessageDraft,
 } from "@hindsight-os/shared";
 import { SYSTEM_ACTOR, TAKES_A_CHANGE, interactionHoldsTask } from "@hindsight-os/shared";
+import { retryOnLockConflict } from "../db/errors";
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from "../errors";
 import type { Logger } from "../log";
+import { findAgentAccessRequestForTask } from "../repos/access-requests";
+import { lockCompany } from "../repos/companies";
 import { findAgent } from "../repos/agents";
-import { assertRequestAttemptOpenForSource } from "../repos/request-threads";
+import { assertRequestAttemptOpenForSource, closeRequestAttemptForSource, findRequestThreadBySource, requestContextForSource } from "../repos/request-threads";
 import { findRun } from "../repos/runs";
 import * as repo from "../repos/interactions";
 import { countActivityOfKind, insertActivity } from "../repos/task-activity";
@@ -40,7 +44,8 @@ import { answerOutcomeOf } from "./answer-outcome";
 import type { RecordAnswer } from "./answers-document";
 import type { NoteRouter } from "./feedback-router";
 import { assertChangedFile, assertSignOffMediaWithin, assertVersionMediaWithin } from "./version-media";
-import { assertRequestFilesWithin } from "./request-files";
+import { interactionRequestActions, priorAuthoredRequest, publishAuthoredRequest } from "./request-thread-authorship";
+import { assertRequestFilesWithin, fileIdsOfRequest } from "./request-files";
 
 export interface InteractionServiceDeps {
   db: Database;
@@ -85,6 +90,8 @@ export type ApproveRequestInput = ApprovePayload;
 
 /** Part 3: work on the transaction of an agent's request, before it is written and after. A throw in either undoes the request. */
 export interface RequestHooks {
+  draft?: RequestMessageDraft | undefined;
+  checkpoint?: string | undefined;
   before?: (tx: Executor) => Promise<void>;
   after?: (tx: Executor, made: TaskInteraction) => Promise<void>;
 }
@@ -245,7 +252,7 @@ export function createInteractionService(deps: InteractionServiceDeps) {
    * The wake carries `answeredAfterDone`, and admission lets that one wake through. The run reads the answer, and
    * the agent opens a new task when the answer changes the work.
    */
-  async function deliver(tx: Executor, row: repo.InteractionRow, by: Actor): Promise<"pending" | "failed" | "not_applicable"> {
+  async function deliver(tx: Executor, row: repo.InteractionRow, by: Actor, decision?: { status: string; result: Record<string, unknown> }): Promise<"pending" | "failed" | "not_applicable"> {
     if (!row.requestedByAgentId) return "failed";
     const waitingTaskId = await waitingTaskIdOf(tx, row);
     const task = waitingTaskId ? await findTask(tx, row.companyId, waitingTaskId) : null;
@@ -257,15 +264,21 @@ export function createInteractionService(deps: InteractionServiceDeps) {
      * person a question on the Publisher's task. The answer woke the Producer, admission refused the wake because
      * the task is the Publisher's, and nobody was woken. An answer on another agent's task wakes that agent.
      */
-    const agentId = task.assigneeKind === "agent" && task.assigneeId ? task.assigneeId : row.requestedByAgentId;
+    const requestThread = await requestContextForSource(tx, row.companyId, { kind: "interaction", id: row.id });
+    const agentId = requestThread?.ownerAgentId ?? (task.assigneeKind === "agent" && task.assigneeId ? task.assigneeId : row.requestedByAgentId);
+    const taskContext = requestThread && (task.assigneeKind !== "agent" || task.assigneeId !== agentId) ? null : task.id;
     const outcome = await deps.wakes.enqueue(tx, {
       companyId: row.companyId,
       agentId,
-      taskId: task.id,
+      taskId: taskContext,
       reason: "question_answered",
       detail: `interaction:${row.id}`,
       requestedBy: by,
-      payload: { interactionId: row.id, ...(answeredAfterDone ? { answeredAfterDone: true } : {}) },
+      payload: { interactionId: row.id, ...(answeredAfterDone && taskContext ? { answeredAfterDone: true } : {}),
+        ...(requestThread ? { requestThread: { ...requestThread, revisionId: row.payload.revisionId,
+          ...(taskContext ? {} : { decision: decision ?? { status: row.status, result: row.result } }),
+        } } : {}),
+      },
     });
     return outcome.kind === "enqueued" || outcome.kind === "coalesced" || outcome.kind === "deferred" || outcome.kind === "duplicate" ? "pending" : "failed";
   }
@@ -334,7 +347,7 @@ export function createInteractionService(deps: InteractionServiceDeps) {
       if (status === "answered" && row.kind === "questions" && row.requestedByAgentId && (row.payload as { setup?: unknown }).setup !== true) await recordAgentQuestionWithin(tx, row, result, by);
       if (onAccept) await onAccept(tx, row, by);
       // A request the install made has no agent to wake. Nothing is owed a delivery.
-      const delivery = row.requestedByAgentId ? await deliver(tx, row, by) : "not_applicable";
+      const delivery = row.requestedByAgentId ? await deliver(tx, row, by, { status, result }) : "not_applicable";
       const updated = (await repo.updateInteraction(tx, id, {
         status,
         result,
@@ -528,7 +541,7 @@ export function createInteractionService(deps: InteractionServiceDeps) {
     const result = outcome === "approved" ? { effectState: "done", effectError: null } : { effectState: "failed", effectError: "The boss refused it, so the act did not happen." };
     // Part E1: a decision on the agent's page counts on the rule that held the hire, as a decision on the request does.
     await countDecisionWithin(tx, deps.log, companyId, (row.payload as unknown as ApprovePayload).ruleId, outcome === "approved" ? "clean" : "change", by);
-    const delivery = row.requestedByAgentId ? await deliver(tx, row, by) : "not_applicable";
+    const delivery = row.requestedByAgentId ? await deliver(tx, row, by, { status, result }) : "not_applicable";
     await repo.updateInteraction(tx, row.id, { status, result, resolvedByKind: by.kind, resolvedById: by.id, resolvedAt: new Date(), delivery, deliveryAttempts: delivery === "not_applicable" ? 0 : 1, ...(delivery === "pending" ? { deliveredAt: new Date() } : {}) });
     await insertActivity(tx, { id: newId(), companyId, taskId: row.taskId, actorKind: by.kind, actorId: by.id, kind: "approval_decided", data: { interactionId: row.id, status } });
     await deps.governance.release(tx, { companyId, taskId: row.taskId, codes: REQUEST_CODES, resolvedBy: "operator" });
@@ -599,7 +612,7 @@ export function createInteractionService(deps: InteractionServiceDeps) {
       afterAct = settled.after ?? null;
       const result = { ...(note ? { note } : {}), effectState: settled.effectState, effectError: settled.effectError };
       // A change asked waits on the agent. The wake below carries the note, so nothing is owed a delivery.
-      const delivery = next !== "revision_requested" && row.requestedByAgentId ? await deliver(tx, row, by) : "not_applicable";
+      const delivery = next !== "revision_requested" && row.requestedByAgentId ? await deliver(tx, row, by, { status, result }) : "not_applicable";
       const updated = (await repo.updateInteraction(tx, id, {
         status,
         result,
@@ -693,6 +706,26 @@ export function createInteractionService(deps: InteractionServiceDeps) {
     return decided;
   }
 
+  async function priorInteraction(tx: Tx, companyId: string, agentId: string, taskId: string, draft: RequestMessageDraft | undefined, input: unknown) {
+    if (!draft) return null;
+    const prior = await priorAuthoredRequest(tx, { companyId, agentId, taskId }, draft, "interaction", input);
+    if (!prior?.sourceId) return null;
+    const row = await repo.findInteraction(tx, companyId, prior.sourceId);
+    if (!row) throw new ConflictError("The original request no longer exists");
+    return { ...repo.toTaskInteraction(row), requestThreadId: prior.threadId };
+  }
+
+  async function publishInteraction(tx: Tx, companyId: string, agentId: string, made: TaskInteraction, draft: RequestMessageDraft | undefined, input: unknown) {
+    if (!draft || made.status !== "pending") return made;
+    const ids = fileIdsOfRequest(made.payload);
+    const attachments = ids.length ? await tx.select({ id: artifacts.assetId }).from(artifacts)
+      .where(and(eq(artifacts.companyId, companyId), inArray(artifacts.id, ids))) : [];
+    const { threadId } = await publishAuthoredRequest(tx, { companyId, agentId, taskId: made.taskId }, draft, {
+      source: { kind: "interaction", id: made.id }, actions: interactionRequestActions(made), input, attachments: attachments.flatMap(({ id }) => id ?? []),
+    });
+    return { ...made, requestThreadId: threadId };
+  }
+
   return {
     requestApprovalWithin,
     reopenWithin,
@@ -715,10 +748,14 @@ export function createInteractionService(deps: InteractionServiceDeps) {
       if (kind === "complete_task") await assertVersionMediaWithin(db, companyId, taskId);
       if (kind === "send_out") await assertSignOffMediaWithin(db, companyId, taskId);
       await assertRequestFilesWithin(db, companyId, taskId, agentId, input);
-      return db.transaction(async (tx) => {
+      return retryOnLockConflict(() => db.transaction(async (tx) => {
+        const prior = await priorInteraction(tx, companyId, agentId, taskId, hooks.draft, { input, checkpoint: hooks.checkpoint });
+        if (prior) return prior;
         await hooks.before?.(tx);
         const made = await (async () => {
-          const open = await repo.findOpenOwnApprove(tx, companyId, taskId, agentId, input.effect?.kind ?? null);
+          const pending = await repo.findOpenOwnApprove(tx, companyId, taskId, agentId, input.effect?.kind ?? null);
+          const mapping = pending && hooks.draft ? await findRequestThreadBySource(tx, companyId, { kind: "interaction", id: pending.id }) : null;
+          const open = !hooks.draft || input.effect || (mapping && mapping.id === hooks.draft.threadId) ? pending : null;
           if (open?.status === "change_requested") {
             const run = runId && open.resolvedAt ? await findRun(tx, companyId, runId) : null;
             if (run?.startedAt && open.resolvedAt && run.startedAt < open.resolvedAt) return repo.toTaskInteraction(open);
@@ -731,8 +768,8 @@ export function createInteractionService(deps: InteractionServiceDeps) {
           return requestApprovalWithin(tx, companyId, taskId, input, { kind: "agent", id: agentId }, runId);
         })();
         await hooks.after?.(tx, made);
-        return made;
-      });
+        return publishInteraction(tx, companyId, agentId, made, hooks.draft, { input, checkpoint: hooks.checkpoint });
+      }));
     },
     /** Approve only when the row is still pending under its lock. Null when it is not, and nothing changes. */
     approveIfStillPending: (companyId: string, id: string, note: string, by: Actor) => decideApprove(companyId, id, "approved", note, by, { onlyIfPending: true }),
@@ -760,11 +797,20 @@ export function createInteractionService(deps: InteractionServiceDeps) {
     async ask(companyId: string, agentId: string, taskId: string, runId: string | null, input: InteractionCreate, hooks: RequestHooks = {}): Promise<TaskInteraction> {
       if (!(await findTask(db, companyId, taskId))) throw new NotFoundError("Task not found", { taskId });
       await assertRequestFilesWithin(db, companyId, taskId, agentId, input.payload);
-      return db.transaction(async (tx) => {
+      return retryOnLockConflict(() => db.transaction(async (tx) => {
+        const prior = await priorInteraction(tx, companyId, agentId, taskId, hooks.draft, { input, checkpoint: hooks.checkpoint });
+        if (prior) return prior;
         await hooks.before?.(tx);
         // The agent asks properly now, so the question its own block made on this task goes.
         const fromBlock = (input.payload as { fromBlock?: unknown }).fromBlock === true;
-        if (!fromBlock) await repo.withdrawBlockQuestion(tx, companyId, taskId, agentId);
+        if (fromBlock) {
+          await lockCompany(tx, companyId);
+          if (await findAgentAccessRequestForTask(tx, companyId, taskId, agentId)) {
+            throw new ConflictError("The account request already gives the boss a way to connect it", { code: "typed_access_pending" });
+          }
+          const existing = await repo.findPendingForTask(tx, companyId, taskId);
+          if (existing) return repo.toTaskInteraction(existing);
+        } else await repo.withdrawBlockQuestion(tx, companyId, taskId, agentId);
         const row = await repo.insertInteraction(tx, {
           id: newId(),
           companyId,
@@ -775,7 +821,7 @@ export function createInteractionService(deps: InteractionServiceDeps) {
           payload: input.payload as unknown as Record<string, unknown>,
           requestedByAgentId: agentId,
           sourceRunId: runId,
-          idempotencyKey: runId ? `${runId}:${input.title}` : null,
+          idempotencyKey: hooks.draft ? null : runId ? `${runId}:${input.title}` : null,
           delivery: "not_applicable",
         });
         await insertActivity(tx, { id: newId(), companyId, taskId, actorKind: "agent", actorId: agentId, kind: "question_asked", data: { interactionId: row.id, kind: input.kind, title: input.title } });
@@ -784,8 +830,8 @@ export function createInteractionService(deps: InteractionServiceDeps) {
         else await deps.governance.recompute(tx, companyId, taskId);
         const made = repo.toTaskInteraction(row);
         await hooks.after?.(tx, made);
-        return made;
-      });
+        return publishInteraction(tx, companyId, agentId, made, hooks.draft, { input, checkpoint: hooks.checkpoint });
+      }));
     },
 
     /**
@@ -849,10 +895,11 @@ export function createInteractionService(deps: InteractionServiceDeps) {
 
     async actOnInteractionWithin(
       scope: InteractionTransaction, row: repo.InteractionRow,
-      decision: { kind: "accept"; input: InteractionAccept } | { kind: "reject"; input: InteractionReject } | { kind: "respond"; input: InteractionRespond },
+      decision: { kind: "accept"; input: InteractionAccept } | { kind: "reject"; input: InteractionReject } | { kind: "respond"; input: InteractionRespond } | { kind: "verdicts"; input: InteractionVerdicts },
       by: Actor,
     ): Promise<TaskInteraction> {
       const { companyId, id } = row;
+      if (decision.kind === "verdicts") return resolve(companyId, id, "answered", { verdicts: decision.input.verdicts }, by, undefined, scope);
       if (decision.kind === "respond") return resolve(companyId, id, "answered", { answers: decision.input.answers }, by, undefined, scope);
       if (decision.kind === "reject") {
         if (row.kind === "approve") return (await decideApprove(companyId, id, "rejected", decision.input.reason, by, {}, scope))!;
@@ -877,6 +924,7 @@ export function createInteractionService(deps: InteractionServiceDeps) {
       if (!row || row.status !== "pending") return;
       await repo.updateInteraction(tx, id, { status, result, resolvedByKind: by.kind, resolvedById: by.id, resolvedAt: new Date(), delivery: "not_applicable" });
       await insertActivity(tx, { id: newId(), companyId, taskId: row.taskId, actorKind: by.kind, actorId: by.id, kind: "question_answered", data: { interactionId: id, status, kind: row.kind } });
+      await closeRequestAttemptForSource(tx, companyId, { kind: "interaction", id }, status === "accepted" ? "accepted" : "refused", status);
       await deps.governance.release(tx, { companyId, taskId: row.taskId, codes: REQUEST_CODES, resolvedBy: "operator" });
     },
 
@@ -927,6 +975,7 @@ export function createInteractionService(deps: InteractionServiceDeps) {
         // Issue #9: an agent withdraws a question it thinks is still open. Say what happened to it instead.
         if (row.status !== "pending") throw new ConflictError(sentences.notOpenAnyMore(row.status), { status: row.status, code: "not_open" });
         const updated = (await repo.updateInteraction(tx, id, { status: "withdrawn", resolvedByKind: "agent", resolvedById: agentId, resolvedAt: new Date(), delivery: "not_applicable" }))!;
+        await closeRequestAttemptForSource(tx, companyId, { kind: "interaction", id }, "cancelled", "withdrawn");
         await deps.governance.release(tx, { companyId, taskId: row.taskId, codes: REQUEST_CODES, resolvedBy: "run_advanced" });
         // PRD 4.2: a withdrawn request for a new goal declines the goal, as a person's no does.
         const effect = (row.payload as unknown as ApprovePayload).effect ?? null;

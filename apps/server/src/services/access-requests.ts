@@ -1,5 +1,7 @@
+import { isDeepStrictEqual } from "node:util";
 import { and, eq, isNull } from "drizzle-orm";
 import {
+  accessRequests,
   browserIdentities,
   businessFunctions,
   newId,
@@ -27,7 +29,10 @@ import { ConflictError, NotFoundError, ValidationError } from "../errors";
 import * as repo from "../repos/access-requests";
 import { entryInstalledBefore, loginInScope } from "../repos/browser-scope";
 import { functionIdOfTask } from "../repos/function-of-task";
-import { findCompanyById } from "../repos/companies";
+import { findCompanyById, lockCompany } from "../repos/companies";
+import { assertRequestAttemptOpenForSource, closeRequestAttemptForSource, findRequestThreadBySource, getOpenRequestAttempt, requestContextForSource } from "../repos/request-threads";
+import { withdrawBlockQuestion } from "../repos/interactions";
+import { accessRequestActions, priorAuthoredRequest, publishAuthoredRequest } from "./request-thread-authorship";
 import { findRun } from "../repos/runs";
 import { findTask } from "../repos/tasks";
 import type { BrowserService } from "./browsers";
@@ -369,37 +374,73 @@ export function createAccessRequestService(deps: AccessRequestDeps) {
     ): Promise<AccessRequest> {
       await requireCompany(companyId);
       if (asksToReadTheWeb(input)) throw new ConflictError(WEB_IS_A_TOOL, { account: input.account });
-      const asked = await askedOf(db, companyId, input.account, { runId });
-      const logins = (await savedLogins(db, companyId)).filter((login) => loginHolds(login) && loginInScope(login, asked.scope));
-      const wanted = { identityId: null, origins: input.origins, identity: input.identity ?? null };
-      const held = logins.find((login) => loginAnswers(login, wanted));
-      if (held && !input.seenInBrowser) {
-        const connection = await requireConnection(db, companyId, held.connectionId);
-        throw new ConflictError(alreadyConnected(input.account, held, connection.name), { account: input.account, identityId: held.id, connectionId: held.connectionId });
-      }
-      const existing = await repo.findPendingByAccount(
-        db,
-        companyId,
-        asked.account,
-      );
-      if (existing)
-        throw new ConflictError(
-          `You have already asked for ${input.account} and nobody has answered yet`,
-          { account: input.account, accessRequestId: existing.id },
+      return db.transaction(async (tx) => {
+        await lockCompany(tx, companyId);
+        const { draft, ...requestInput } = input;
+        const taskId = runId ? (await findRun(tx, companyId, runId))?.taskId ?? null : null;
+        const author = by?.kind === "agent" ? { companyId, agentId: by.id, taskId } : null;
+        if (author && input.draft) {
+          const prior = await priorAuthoredRequest(tx, author, input.draft, "access_request", requestInput);
+          if (prior?.sourceId) {
+            const row = await repo.lockAccessRequest(tx, companyId, prior.sourceId);
+            if (!row) throw new ConflictError("The original access request no longer exists");
+            return { ...repo.toAccessRequest(row), requestThreadId: prior.threadId };
+          }
+        }
+        const asked = await askedOf(tx, companyId, input.account, { runId });
+        const logins = (await savedLogins(tx, companyId)).filter((login) => loginHolds(login) && loginInScope(login, asked.scope));
+        const wanted = { identityId: null, origins: input.origins, identity: input.identity ?? null };
+        const held = logins.find((login) => loginAnswers(login, wanted));
+        if (held && !input.seenInBrowser) {
+          const connection = await requireConnection(tx, companyId, held.connectionId);
+          throw new ConflictError(alreadyConnected(input.account, held, connection.name), { account: input.account, identityId: held.id, connectionId: held.connectionId });
+        }
+        const existing = await repo.findPendingByAccount(
+          tx,
+          companyId,
+          asked.account,
         );
-      const sites = new Set(input.origins.flatMap((origin) => originOf(origin) ?? []));
-      for (const pending of sites.size > 0 ? await repo.listPendingAccessRequests(db, companyId) : []) {
-        // The ask of another scope signs in another profile, so it does not answer this one.
-        if (pending.businessFunctionId !== asked.scope) continue;
-        const site = pending.origins.flatMap((origin) => originOf(origin) ?? []).find((origin) => sites.has(origin));
-        if (!site) continue;
-        const [task] = pending.taskId ? await db.select({ identifier: tasks.identifier, title: tasks.title }).from(tasks).where(eq(tasks.id, pending.taskId)).limit(1) : [];
-        throw new ConflictError(
-          `The request "${repo.shownAccount(pending)}" already asks the boss to sign in at ${site}.${task ? ` That request is on the task ${task.identifier}, "${task.title}".` : ""} Do not ask again. Wait for the boss to answer that request.`,
-          { account: input.account, accessRequestId: pending.id, taskId: pending.taskId },
-        );
-      }
-      return insertWithin(db, companyId, input, by, { runId }, asked);
+        if (existing && author && draft?.threadId) {
+          const mapped = await findRequestThreadBySource(tx, companyId, { kind: "access_request", id: existing.id });
+          if (mapped?.id === draft.threadId && mapped.ownerAgentId === author.agentId) {
+            const pending = await repo.lockAccessRequest(tx, companyId, existing.id);
+            if (pending?.status !== "pending" || await getOpenRequestAttempt(tx, mapped.id) ||
+              pending.identity !== (input.identity ?? null) || pending.kind !== (input.kind ?? null) || !isDeepStrictEqual(pending.origins, input.origins)) {
+              throw new ConflictError("This access request is already open or names different connection methods");
+            }
+            const [updated] = await tx.update(accessRequests).set({ purpose: input.purpose, seenInBrowser: input.seenInBrowser ?? null })
+              .where(eq(accessRequests.id, pending.id)).returning();
+            const request = repo.toAccessRequest(updated!);
+            const { threadId } = await publishAuthoredRequest(tx, author, draft, {
+              source: { kind: "access_request", id: request.id }, actions: accessRequestActions(request), input: requestInput,
+            });
+            return { ...request, requestThreadId: threadId };
+          }
+        }
+        if (existing)
+          throw new ConflictError(
+            `You have already asked for ${input.account} and nobody has answered yet`,
+            { account: input.account, accessRequestId: existing.id },
+          );
+        const sites = new Set(input.origins.flatMap((origin) => originOf(origin) ?? []));
+        for (const pending of sites.size > 0 ? await repo.listPendingAccessRequests(tx, companyId) : []) {
+          // The ask of another scope signs in another profile, so it does not answer this one.
+          if (pending.businessFunctionId !== asked.scope) continue;
+          const site = pending.origins.flatMap((origin) => originOf(origin) ?? []).find((origin) => sites.has(origin));
+          if (!site) continue;
+          const [task] = pending.taskId ? await db.select({ identifier: tasks.identifier, title: tasks.title }).from(tasks).where(eq(tasks.id, pending.taskId)).limit(1) : [];
+          throw new ConflictError(
+            `The request "${repo.shownAccount(pending)}" already asks the boss to sign in at ${site}.${task ? ` That request is on the task ${task.identifier}, "${task.title}".` : ""} Do not ask again. Wait for the boss to answer that request.`,
+            { account: input.account, accessRequestId: pending.id, taskId: pending.taskId },
+          );
+        }
+        const request = await insertWithin(tx, companyId, input, by, { runId }, asked);
+        if (author && taskId) await withdrawBlockQuestion(tx, companyId, taskId, author.agentId);
+        const authored = author && input.draft ? await publishAuthoredRequest(tx, author, input.draft, {
+          source: { kind: "access_request", id: request.id }, actions: accessRequestActions(request), input: requestInput,
+        }) : null;
+        return authored ? { ...request, requestThreadId: authored.threadId } : request;
+      });
     },
 
     /**
@@ -479,6 +520,7 @@ export function createAccessRequestService(deps: AccessRequestDeps) {
         throw new ConflictError(`This ask was already ${row.status}`, {
           status: row.status,
         });
+      await assertRequestAttemptOpenForSource(db, companyId, { kind: "access_request", id });
       /*
        * The asker names the sign-in pages in `origins`, and the saved login takes all of them. One account often
        * signs in on a second host: a YouTube Studio login is made at accounts.google.com, and a login saved for
@@ -563,6 +605,7 @@ export function createAccessRequestService(deps: AccessRequestDeps) {
         const row = await repo.lockAccessRequest(tx, companyId, id);
         if (!row) throw new NotFoundError("Access request not found", { companyId, accessRequestId: id });
         if (row.status !== "pending") throw new ConflictError(`This ask was already ${row.status}`, { status: row.status });
+        await assertRequestAttemptOpenForSource(tx, companyId, { kind: "access_request", id });
         const login = sameLoginOf(row.origins, (await savedLogins(tx, companyId)).filter((one) => loginInScope(one, row.businessFunctionId)));
         if (!login || login.id !== input.identityId) throw new ValidationError("Use the saved login the question names", { field: "identityId" });
         // The saved login takes only the http and https sites of its own account. A browser holds no more than
@@ -577,6 +620,7 @@ export function createAccessRequestService(deps: AccessRequestDeps) {
           throw new ValidationError(`${login.name} already holds ${login.origins.length} sites. A saved login holds at most ${MAX_LOGIN_SITES} sites. Remove a site from ${login.name} first.`, { field: "identityId", origins: origins.length });
         await tx.update(browserIdentities).set({ origins, updatedAt: new Date() }).where(and(eq(browserIdentities.id, login.id), eq(browserIdentities.companyId, companyId)));
         const updated = await repo.decideAccessRequest(tx, id, "connected", by, login.connectionId);
+        await closeRequestAttemptForSource(tx, companyId, { kind: "access_request", id }, "accepted", "connected");
         if (row.taskId) await deps.setup.signInDecidedWithin(tx, companyId, row.taskId, `Connected ${repo.shownAccount(row)}.`, true, by);
         await wakeTheAskerWithin(tx, row, by);
         return repo.toAccessRequest(updated!);
@@ -604,11 +648,13 @@ export function createAccessRequestService(deps: AccessRequestDeps) {
         throw new ConflictError(`This ask was already ${row.status}`, {
           status: row.status,
         });
+      await assertRequestAttemptOpenForSource(tx, companyId, { kind: "access_request", id });
       const connection =
         input.status === "connected" && input.connectionId
           ? await requireConnection(tx, companyId, input.connectionId)
           : null;
       const updated = await repo.decideAccessRequest(tx, id, input.status, by, connection?.id ?? null);
+      await closeRequestAttemptForSource(tx, companyId, { kind: "access_request", id }, input.status === "connected" ? "accepted" : "refused", input.status);
       /*
        * The connect task the ask names closes with the answer, on this transaction.
        *
@@ -630,18 +676,25 @@ export function createAccessRequestService(deps: AccessRequestDeps) {
    * On 2026-11-30 a lead asked for YouTube from its task. A saved login answered the request, and the lead was not told.
    */
   async function wakeTheAskerWithin(tx: Executor, row: repo.AccessRequestRow, by: Actor): Promise<void> {
-    if (row.requestedByKind !== "agent" || !row.requestedById || !row.sourceRunId) return;
-    const run = await findRun(tx, row.companyId, row.sourceRunId);
+    const requestThread = await requestContextForSource(tx, row.companyId, { kind: "access_request", id: row.id });
+    const agentId = requestThread?.ownerAgentId ?? (row.requestedByKind === "agent" ? row.requestedById : null);
+    if (!agentId) return;
+    const run = row.sourceRunId ? await findRun(tx, row.companyId, row.sourceRunId) : null;
     const task = run?.taskId ? await findTask(tx, row.companyId, run.taskId) : null;
-    if (!task || task.status === "done" || task.status === "cancelled") return;
+    if ((!task || task.status === "done" || task.status === "cancelled") && !requestThread) return;
+    const taskContext = task?.assigneeKind === "agent" && task.assigneeId === agentId && task.status !== "done" && task.status !== "cancelled"
+      ? task.id : null;
     await deps.wakes.enqueue(tx, {
       companyId: row.companyId,
-      agentId: row.requestedById,
-      taskId: task.id,
+      agentId,
+      taskId: taskContext,
       reason: "question_answered",
       detail: `access-request:${row.id}`,
       requestedBy: by,
-      payload: { accessRequestId: row.id },
+      payload: {
+        accessRequestId: row.id,
+        ...(requestThread ? { requestThread } : {}),
+      },
     });
   }
 }

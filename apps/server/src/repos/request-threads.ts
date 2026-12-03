@@ -1,7 +1,7 @@
 import { isDeepStrictEqual } from "node:util";
 import {
   agents, artifacts, assets, businessFunctions, newId, requestThreadAttachments, requestThreadAttempts, requestThreadMessages,
-  requestThreadReaders, requestThreadSources, requestThreads, taskAttachments, tasks, teams, type Database, type Executor, type Tx,
+  requestThreadReaders, requestThreadSources, requestThreads, taskAttachments, taskInteractions, tasks, teams, type Database, type Executor, type Tx,
 } from "@hindsight-os/db";
 import {
   can, capabilitiesFor, type MemberRole, type RequestMessageSender, type RequestThreadAction,
@@ -10,6 +10,8 @@ import {
 import { and, asc, desc, eq, inArray, isNull, or, sql } from "drizzle-orm";
 import { ConflictError, NotFoundError } from "../errors";
 import { lockCompany } from "./companies";
+import { isRequestFeedbackOpen } from "./request-feedback";
+import { toTaskInteraction } from "./interactions";
 import { mailRecipient, mailVisibleTo } from "./mail-recipient";
 
 export type RequestThreadActor = { companyId: string; userId: string; role: MemberRole };
@@ -19,6 +21,7 @@ export type RequestMessageInput = {
   sender: RequestMessageSender;
   deliveryKey: string;
   attachments?: string[];
+  requestFingerprint?: string;
 };
 
 export type NewRequestThread = Pick<
@@ -133,7 +136,7 @@ export async function appendRequestMessage(tx: Tx, companyId: string, threadId: 
   if (!inserted) {
     const [prior] = await tx.select().from(requestThreadMessages)
       .where(and(eq(requestThreadMessages.companyId, companyId), eq(requestThreadMessages.deliveryKey, message.deliveryKey)));
-    if (!prior || prior.threadId !== threadId || prior.body !== message.body || !isDeepStrictEqual(prior.sender, message.sender)) {
+    if (!prior || prior.threadId !== threadId || prior.body !== message.body || prior.requestFingerprint !== (message.requestFingerprint ?? null) || !isDeepStrictEqual(prior.sender, message.sender)) {
       throw new ConflictError("Message delivery key already used");
     }
     const priorAssets = await tx.select({ id: requestThreadAttachments.assetId }).from(requestThreadAttachments)
@@ -171,7 +174,7 @@ async function summaries(tx: Executor, actor: RequestThreadActor, id?: string) {
     id: requestThreads.id, subject: requestThreads.subject, ownerAgentId: requestThreads.ownerAgentId,
     teamSlug: teams.slug, sourceTaskId: requestThreads.sourceTaskId, sender: latest.sender, preview: latest.body, at: latest.at,
     incoming: incoming.sequence, read: requestThreadReaders.sequence, currentAttemptId: requestThreadAttempts.id,
-    actions: requestThreadAttempts.actions,
+    actions: requestThreadAttempts.actions, sourceKind: requestThreadAttempts.sourceKind, sourceId: requestThreadAttempts.sourceId,
   }).from(requestThreads)
     .innerJoinLateral(latest, sql`true`)
     .leftJoinLateral(incoming, sql`true`)
@@ -180,14 +183,16 @@ async function summaries(tx: Executor, actor: RequestThreadActor, id?: string) {
     .leftJoin(requestThreadAttempts, and(eq(requestThreadAttempts.threadId, requestThreads.id), eq(requestThreadAttempts.status, "open")))
     .where(and(visible(actor), id ? eq(requestThreads.id, id) : undefined))
     .orderBy(desc(latest.at), asc(requestThreads.id));
-  return rows.map(({ at, incoming, read, actions, currentAttemptId, ...rest }) => {
-    const authorized = (actions ?? []).filter((action) => can(actor.role, action.capability));
+  return Promise.all(rows.map(async ({ at, incoming, read, actions, currentAttemptId, sourceKind, sourceId, ...rest }) => {
+    const feedbackOpen = sourceKind !== "interaction" || !sourceId || !actions?.some((action) => action.optional) ||
+      await isRequestFeedbackOpen(tx, actor.companyId, actor.userId, sourceId);
+    const authorized = (feedbackOpen ? actions ?? [] : []).filter((action) => can(actor.role, action.capability));
     const summary: RequestThreadSummary = {
       kind: "request", ...rest, updatedAt: at.toISOString(),
-      unread: incoming !== null && incoming > (read ?? 0), needsAction: authorized.length > 0,
+      unread: incoming !== null && incoming > (read ?? 0), needsAction: authorized.some((action) => !action.optional),
     };
-    return { summary, currentAttemptId, actions: authorized };
-  });
+    return { summary, currentAttemptId: feedbackOpen ? currentAttemptId : null, actions: authorized, source: feedbackOpen && sourceKind && sourceId ? { kind: sourceKind, id: sourceId } : null };
+  }));
 }
 
 const attachmentFields = {
@@ -236,8 +241,10 @@ export function createRequestThreadReads(db: Database) {
           bucket.push(attachmentMetadata(actor.companyId, id, value));
           byMessage.set(messageId, bucket);
         }
+        const [interaction] = result.source?.kind === "interaction" ? await tx.select().from(taskInteractions)
+          .where(and(eq(taskInteractions.companyId, actor.companyId), eq(taskInteractions.id, result.source.id))) : [];
         return {
-          ...result.summary, currentAttemptId: result.currentAttemptId, actions: result.actions,
+          ...result.summary, source: result.source, interaction: interaction ? toTaskInteraction(interaction) : null, currentAttemptId: result.currentAttemptId, actions: result.actions,
           messages: messages.map((message) => ({
             ...message, createdAt: message.createdAt.toISOString(), attachments: byMessage.get(message.id) ?? [],
           })),
@@ -293,4 +300,17 @@ export async function assertRequestAttemptOpenForSource(tx: Executor, companyId:
       eq(requestThreadAttempts.sourceId, source.id)))
     .orderBy(desc(requestThreadMessages.sequence)).limit(1);
   if (latest && latest.status !== "open") throw new ConflictError("The conversation has already moved on", { status: latest.status });
+}
+
+
+export async function requestContextForSource(tx: Executor, companyId: string, source: NewRequestThread["source"]) {
+  const [context] = await tx.select({
+    threadId: requestThreadMessages.threadId, attemptId: requestThreadAttempts.id, subject: requestThreads.subject,
+    sourceTaskId: requestThreads.sourceTaskId, ownerAgentId: requestThreads.ownerAgentId,
+  }).from(requestThreadAttempts)
+    .innerJoin(requestThreadMessages, eq(requestThreadMessages.id, requestThreadAttempts.messageId))
+    .innerJoin(requestThreads, eq(requestThreads.id, requestThreadMessages.threadId))
+    .where(and(eq(requestThreadMessages.companyId, companyId), eq(requestThreadAttempts.sourceKind, source.kind), eq(requestThreadAttempts.sourceId, source.id)))
+    .orderBy(desc(requestThreadMessages.sequence)).limit(1);
+  return context;
 }

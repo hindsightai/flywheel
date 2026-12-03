@@ -66,7 +66,7 @@ describe("tool catalog", () => {
   it("lists the P2 tool set with unique names, each with a declared claim set and a side-effect class", () => {
     expect(CATALOG.map((t) => t.name)).toEqual([
       "me", "inbox", "list_agents", "get_agent", "list_tasks", "get_task", "get_task_context", "list_comments", "list_documents", "get_document", "list_document_revisions", "list_projects", "get_project",
-      "create_task", "update_task", "cancel_task", "create_work_product", "move_work_product", "record_review", "stop_work_product", "list_work_products", "get_work_product", "update_work_product", "read_deliverable", "write_deliverable", "checkout_task", "release_task", "add_comment", "report_progress", "upsert_document", "edit_document", "change_charter", "attach_file", "hand_over", "suggest_tasks", "request_review", "block_task", "set_dependencies", "schedule_wake", "reassign_task", "hire_agent", "retire_agent", "create_team", "create_function", "install_catalog_entry", "ask_user_questions", "withdraw_question", "request_approval",
+      "create_task", "update_task", "cancel_task", "create_work_product", "move_work_product", "record_review", "stop_work_product", "list_work_products", "get_work_product", "update_work_product", "read_deliverable", "write_deliverable", "checkout_task", "release_task", "add_comment", "report_progress", "upsert_document", "edit_document", "change_charter", "attach_file", "hand_over", "suggest_tasks", "request_review", "block_task", "set_dependencies", "schedule_wake", "reassign_task", "hire_agent", "retire_agent", "create_team", "create_function", "install_catalog_entry", "ask_user_questions", "reply_to_request", "withdraw_question", "request_approval",
       "request_credential", "request_access", "list_connections",
       "create_project",
       "propose_rule",
@@ -746,7 +746,7 @@ describe("tool catalog", () => {
     expect(ask.stub).toBeUndefined();
     expect(ask.claims).toEqual(["tools:request"]);
     expect(ask.sideEffect).toBe("write");
-    expect(Object.keys(ask.input).sort()).toEqual(["account", "identity", "kind", "origins", "purpose", "seenInBrowser"]);
+    expect(Object.keys(ask.input).sort()).toEqual(["account", "draft", "identity", "kind", "origins", "purpose", "seenInBrowser"]);
     expect(ask.description).toMatch(/account the team needs/i);
     expect(ask.description).toMatch(/request_credential/);
     // 2026-11-30: a lead asked for a new sign-in and never opened the browser with the saved login.
