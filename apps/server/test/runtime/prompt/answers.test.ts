@@ -36,6 +36,27 @@ describe("what the boss answered, in the prompt", () => {
     expect(at).toBeLessThan(prompt.indexOf("## Your task"));
   });
 
+  /** Issue #8: the card shows the boss's note with its line breaks, and the agent that reads it gets the same lines. */
+  it("keeps the line breaks and the list of a note the boss wrote on an approval", () => {
+    const note = "Two changes:\n\n1. Cut the second paragraph.\n2. Name the source:\n   - the 2024 report";
+    const { prompt } = buildRunPrompt({
+      ...base,
+      wakeReason: "question_answered" as const,
+      answers: [
+        {
+          kind: "approve" as const,
+          status: "accepted" as const,
+          title: "Approve the script",
+          payload: { title: "Approve the script" },
+          result: { note },
+          answeredBy: "Dana",
+          answeredAt: "2026-10-21T10:00:00.000Z",
+        },
+      ],
+    });
+    expect(prompt).toContain(`The boss wrote:\n\`\`\`\n${note}\n\`\`\``);
+  });
+
   it("gives each question that still waits: what was asked, who asked, when, and that no answer has come", () => {
     const prompt = buildRunPrompt(kinds["open-questions"]!).prompt;
     const section = sectionNamed(prompt, "## What the boss has not answered yet");
