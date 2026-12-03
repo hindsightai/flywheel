@@ -23,13 +23,13 @@ import type { Logger } from "../log";
 import { findAgentAccessRequestForTask } from "../repos/access-requests";
 import { lockCompany } from "../repos/companies";
 import { findAgent } from "../repos/agents";
-import { assertRequestAttemptOpenForSource, closeRequestAttemptForSource, findRequestThreadBySource, requestContextForSource } from "../repos/request-threads";
+import { assertRequestAttemptOpenForSource, closeRequestAttemptForSource, findRequestThreadBySource, getOpenRequestAttempt, requestContextForSource } from "../repos/request-threads";
 import { findRun } from "../repos/runs";
 import * as repo from "../repos/interactions";
 import { countActivityOfKind, insertActivity } from "../repos/task-activity";
 import { listOpenBlockersForTask } from "../repos/task-relations";
 import { findTask } from "../repos/tasks";
-import { existingReviewThread, moveReviewToReworker, recordReadyReview, reviewForInteraction, settleReview } from "../repos/request-reviews";
+import { existingReviewThread, hasReissuedReview, moveReviewToReworker, recordReadyReview, reviewForInteraction, settleReview } from "../repos/request-reviews";
 import { deliverableReviewEvidence, currentDeliverableRevisionOfTask } from "../repos/work-product-reads";
 import type { AccessRequestRow } from "../repos/access-requests";
 import type { ApprovalDecision, RequestEffectsSeam } from "./approval-effects";
@@ -559,7 +559,7 @@ export function createInteractionService(deps: InteractionServiceDeps) {
    *
    * A held tool call goes to the tool layer whole, which checks the signature and makes the call.
    */
-  async function decideApprove(companyId: string, id: string, next: ApprovalDecision, note: string, by: Actor, options: { onlyIfPending?: boolean; rememberForThisTool?: boolean; allowTool?: boolean; allowConnection?: boolean; shownRevision?: string | undefined; releasedByRule?: boolean } = {}, scope?: InteractionTransaction): Promise<TaskInteraction | null> {
+  async function decideApprove(companyId: string, id: string, next: ApprovalDecision, note: string, by: Actor, options: { onlyIfPending?: boolean; rememberForThisTool?: boolean; allowTool?: boolean; allowConnection?: boolean; shownRevision?: string | undefined; shownAttemptId?: string | undefined; releasedByRule?: boolean } = {}, scope?: InteractionTransaction): Promise<TaskInteraction | null> {
     const found = await repo.findInteraction(scope?.tx ?? db, companyId, id);
     if (!found) throw new NotFoundError("Interaction not found", { interactionId: id });
     if (found.kind !== "approve") throw new ConflictError("Only a request to approve takes this answer.", { code: "not_an_approve_request" });
@@ -599,6 +599,13 @@ export function createInteractionService(deps: InteractionServiceDeps) {
        * A version other than the one shown is refused, and the request then names the newest version.
        */
       const review = await reviewForInteraction(tx, companyId, id);
+      if (review && by.kind === "user") {
+        const attempt = await getOpenRequestAttempt(tx, review.threadId);
+        if (!attempt || attempt.sourceId !== id ||
+          (options.shownAttemptId ? options.shownAttemptId !== attempt.id : await hasReissuedReview(tx, review.threadId, id))) {
+          throw new ConflictError("The review request changed. Reopen the current review before deciding.", { currentAttemptId: attempt?.id ?? null });
+        }
+      }
       if (review && next === "approved" && (review.status !== "ready" ||
         payload.revisionId !== review.revisionId || payload.effect?.kind !== review.effectKind ||
         payload.effect.taskId !== review.taskId || (options.shownRevision && options.shownRevision !== review.revisionId))) {
@@ -747,7 +754,7 @@ export function createInteractionService(deps: InteractionServiceDeps) {
       const [product] = await tx.select({ closedAt: workProducts.closedAt, sentOutAt: workProducts.sentOutAt })
         .from(workProducts).where(and(eq(workProducts.companyId, companyId), eq(workProducts.id, revision.workProductId)));
       const task = await findTask(tx, companyId, made.taskId);
-      if (product?.closedAt || product?.sentOutAt || task?.status === "cancelled") throw new ConflictError("The reviewed work was closed");
+      if (product?.closedAt || product?.sentOutAt || task?.status === "done" || task?.status === "cancelled") throw new ConflictError("The reviewed work was closed");
     }
     const evidence = revision && await deliverableReviewEvidence(tx, companyId, revision.workProductId, revision.revisionId);
     if (revision && (revision.revisionId !== (made.payload as ApprovePayload).revisionId || !evidence)) {
@@ -765,11 +772,16 @@ export function createInteractionService(deps: InteractionServiceDeps) {
       threadId: draft.threadId ?? (prior ? prior.id : existingThreadId),
       attachments: [...attachments.flatMap(({ id }) => id ?? []), ...(review?.assetId ? [review.assetId] : [])],
     });
-    if (review) await recordReadyReview(tx, {
+    if (!review) return { ...made, requestThreadId: threadId };
+    const attempt = await getOpenRequestAttempt(tx, threadId);
+    if (!attempt || attempt.sourceId !== made.id) throw new ConflictError("The review request was not opened");
+    const payload = { ...made.payload, requestAttemptId: attempt.id };
+    await repo.updateInteraction(tx, made.id, { payload }, "pending");
+    await recordReadyReview(tx, {
       companyId, threadId, taskId: made.taskId, interactionId: made.id, ownerAgentId: agentId,
       workProductId: review.workProductId, revisionId: review.revisionId, effectKind: review.effectKind,
     });
-    return { ...made, requestThreadId: threadId };
+    return { ...made, payload, requestThreadId: threadId };
   }
 
   return {
@@ -838,7 +850,7 @@ export function createInteractionService(deps: InteractionServiceDeps) {
       return decideApprove(companyId, id, next, note, SYSTEM_ACTOR, { onlyIfPending: true, releasedByRule: true });
     },
     /** The person sends an `approve` request back with a note. The agent that asked is woken with the note. */
-    requestChange: async (companyId: string, id: string, input: InteractionRequestChange, by: Actor) => (await decideApprove(companyId, id, "revision_requested", input.note, by))!,
+    requestChange: async (companyId: string, id: string, input: InteractionRequestChange, by: Actor) => (await decideApprove(companyId, id, "revision_requested", input.note, by, { shownAttemptId: input.shownAttemptId }))!,
     provider,
 
     /**
@@ -955,12 +967,12 @@ export function createInteractionService(deps: InteractionServiceDeps) {
       if (decision.kind === "verdicts") return resolve(companyId, id, "answered", { verdicts: decision.input.verdicts }, by, undefined, scope);
       if (decision.kind === "respond") return resolve(companyId, id, "answered", { answers: decision.input.answers }, by, undefined, scope);
       if (decision.kind === "reject") {
-        if (row.kind === "approve") return (await decideApprove(companyId, id, "rejected", decision.input.reason, by, {}, scope))!;
+        if (row.kind === "approve") return (await decideApprove(companyId, id, "rejected", decision.input.reason, by, { shownAttemptId: decision.input.shownAttemptId }, scope))!;
         return resolve(companyId, id, "rejected", { reason: decision.input.reason }, by, undefined, scope);
       }
       const input = decision.input;
       if (row.kind === "approve") {
-        return (await decideApprove(companyId, id, "approved", input.note ?? "", by, { shownRevision: input.shownRevision }, scope))!;
+        return (await decideApprove(companyId, id, "approved", input.note ?? "", by, { shownRevision: input.shownRevision, shownAttemptId: input.shownAttemptId }, scope))!;
       }
       return resolve(companyId, id, "accepted", {
         ...(input.selectedOptionIds ? { selectedOptionIds: input.selectedOptionIds } : {}),
@@ -992,7 +1004,7 @@ export function createInteractionService(deps: InteractionServiceDeps) {
     respond: (companyId: string, id: string, input: InteractionRespond, by: Actor) => resolve(companyId, id, "answered", { answers: input.answers }, by),
     verdicts: (companyId: string, id: string, input: InteractionVerdicts, by: Actor) => resolve(companyId, id, "answered", { verdicts: input.verdicts }, by),
     async reject(companyId: string, id: string, input: InteractionReject, by: Actor): Promise<TaskInteraction> {
-      if ((await repo.findInteraction(db, companyId, id))?.kind === "approve") return (await decideApprove(companyId, id, "rejected", input.reason, by))!;
+      if ((await repo.findInteraction(db, companyId, id))?.kind === "approve") return (await decideApprove(companyId, id, "rejected", input.reason, by, { shownAttemptId: input.shownAttemptId }))!;
       return resolve(companyId, id, "rejected", { reason: input.reason }, by);
     },
     /** Part E, Task E3b: the kind of act a yes to this request does, or null. The route reads it for the capability. */
@@ -1001,7 +1013,7 @@ export function createInteractionService(deps: InteractionServiceDeps) {
       return typeof payload?.effect?.kind === "string" ? payload.effect.kind : null;
     },
     async accept(companyId: string, id: string, input: InteractionAccept, by: Actor): Promise<TaskInteraction> {
-      if ((await repo.findInteraction(db, companyId, id))?.kind === "approve") return (await decideApprove(companyId, id, "approved", input.note ?? "", by, { rememberForThisTool: input.rememberForThisTool === true, allowTool: input.allowTool === true, allowConnection: input.allowConnection === true, shownRevision: input.shownRevision }))!;
+      if ((await repo.findInteraction(db, companyId, id))?.kind === "approve") return (await decideApprove(companyId, id, "approved", input.note ?? "", by, { rememberForThisTool: input.rememberForThisTool === true, allowTool: input.allowTool === true, allowConnection: input.allowConnection === true, shownRevision: input.shownRevision, shownAttemptId: input.shownAttemptId }))!;
       return resolve(
         companyId,
         id,

@@ -37,6 +37,16 @@ const questions = (overrides: Record<string, unknown> = {}) =>
   });
 
 describe("InteractionCard", () => {
+  it("opens version-bound decisions with the deliverable", () => {
+    const row = interaction({ kind: "approve", title: "Review the article", payload: {
+      title: "Review the article", effect: { kind: "complete_task", taskId: ids.task1 },
+      revisionId: ids.task1, requestAttemptId: ids.interaction,
+    } });
+    open(row);
+    expect(screen.getByRole("link", { name: "See the deliverable" }).getAttribute("href")).toContain(`/review/${row.taskId}?request=${row.id}`);
+    expect(screen.queryByRole("button", { name: "Approve" })).toBeNull();
+  });
+
   it("asks a questions card one control per question: a radio group for single, checkboxes for multi, and one Submit", async () => {
     const calls = open(questions());
     expect(screen.getAllByRole("radiogroup")).toHaveLength(1);

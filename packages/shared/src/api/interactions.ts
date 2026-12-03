@@ -435,6 +435,7 @@ export const ApprovePayload = z.object({
    * exists, and the request then names the newest version (MYORGA-818).
    */
   revisionId: Id.optional(),
+  requestAttemptId: Id.optional(),
   subject: ApprovalSubject.optional(),
   /** Only on a held tool call. */
   call: HeldCall.optional(),
@@ -514,15 +515,15 @@ export type InteractionRespond = z.infer<typeof InteractionRespond>;
  * `shownRevision` is the version of the deliverable the person saw. The server refuses the yes when it is not the newest.
  */
 export const InteractionAccept = z
-  .object({ selectedOptionIds: z.array(Key).optional(), selectedClientKeys: z.array(Key).optional(), note: z.string().trim().max(4000).optional(), rememberForThisTool: z.boolean().optional(), allowTool: z.boolean().optional(), allowConnection: z.boolean().optional(), shownRevision: Id.optional() })
+  .object({ selectedOptionIds: z.array(Key).optional(), selectedClientKeys: z.array(Key).optional(), note: z.string().trim().max(4000).optional(), rememberForThisTool: z.boolean().optional(), allowTool: z.boolean().optional(), allowConnection: z.boolean().optional(), shownRevision: Id.optional(), shownAttemptId: Id.optional() })
   .meta({ id: "InteractionAccept" });
 export type InteractionAccept = z.infer<typeof InteractionAccept>;
 
-export const InteractionReject = z.object({ reason: z.string().trim().max(4000).default("") }).meta({ id: "InteractionReject" });
+export const InteractionReject = z.object({ reason: z.string().trim().max(4000).default(""), shownAttemptId: Id.optional() }).meta({ id: "InteractionReject" });
 export type InteractionReject = z.infer<typeof InteractionReject>;
 
 /** The person sends an `approve` request back. The note says what to change. */
-export const InteractionRequestChange = z.object({ note: z.string().trim().min(1).max(4000) }).meta({ id: "InteractionRequestChange" });
+export const InteractionRequestChange = z.object({ note: z.string().trim().min(1).max(4000), shownAttemptId: Id.optional() }).meta({ id: "InteractionRequestChange" });
 export type InteractionRequestChange = z.infer<typeof InteractionRequestChange>;
 
 export const Verdict = z.object({ id: Key, verdict: z.enum(["approve", "reject", "defer"]), reason: z.string().trim().max(4000).default("") });

@@ -307,7 +307,7 @@ export function createTaskService(deps: TaskServiceDeps) {
    * task this one blocked that now has no other open blocker (clearing its `dependency` reason and `blocked` status).
    * A done task of a work product can move it on (spec 2026-11-03, rule 4).
    */
-  async function onClosed(tx: Executor, companyId: string, closed: repo.TaskRow, actor: RequestActor, before?: TaskStatus): Promise<void> {
+  async function onClosed(tx: Executor, companyId: string, closed: repo.TaskRow, actor: RequestActor, before?: TaskStatus, winningInteractionId?: string): Promise<void> {
     /*
      * The wake detail names this finish, not only the task. A reviewer can reopen a task, and the task can finish again.
      * The speed check of 2026-11-02 (F1) found that the second finish had the key of the first and made no wake.
@@ -318,7 +318,7 @@ export function createTaskService(deps: TaskServiceDeps) {
     // Its pending requests are withdrawn, and its sentence is restated. A done task keeps each question that did
     // not stop it, so the boss still answers a question that the agent finished on a guess for.
     const withdrawn = await withdrawPendingForTask(tx, companyId, closed.id, closed.status === "cancelled" ? "cancelled" : "done");
-    if (closed.status === "cancelled") await withdrawReviewsForTask(tx, companyId, closed.id);
+    await withdrawReviewsForTask(tx, companyId, closed.id, closed.status === "cancelled" ? "cancelled" : "done", winningInteractionId);
     if (withdrawn.length > 0) {
       await deps.governance.release(tx, { companyId, taskId: closed.id, codes: ["question_pending", "confirmation_pending", "approval_pending"], resolvedBy: "superseded" });
     }
@@ -608,7 +608,7 @@ export function createTaskService(deps: TaskServiceDeps) {
    * The approval effect `send_out` calls this when a person approves. It never asks the rule again: the person
    * has just said yes. The agent's own resolution stays when it gave one. The approval's sentence fills it otherwise.
    */
-  async function sendOutWithin(tx: Executor, companyId: string, taskId: string, resolution: string, by: Actor): Promise<void> {
+  async function sendOutWithin(tx: Executor, companyId: string, taskId: string, resolution: string, by: Actor, winningInteractionId?: string): Promise<void> {
     const current = await load(tx, companyId, taskId);
     if (current.status === "done") throw new ConflictError("That task is already done", { taskId });
     if (current.status === "cancelled") throw new ConflictError("That task was cancelled, so it does not go out", { taskId });
@@ -620,7 +620,7 @@ export function createTaskService(deps: TaskServiceDeps) {
     // Part 5: the mark counts the times this task went out.
     await record(tx, companyId, taskId, by, { kind: "status_changed", data: { before: current.status, after: "done", ...(goesOut ? { sentOut: true } : {}) } });
     // Rule 4: the done moves the work product into its terminal stage, which reaches `first_published`.
-    await onClosed(tx, companyId, updated, by, current.status);
+    await onClosed(tx, companyId, updated, by, current.status, winningInteractionId);
     log.info("a deliverable task went out", { companyId, taskId, identifier: updated.identifier });
   }
 
@@ -629,7 +629,7 @@ export function createTaskService(deps: TaskServiceDeps) {
    *
    * A task already done or cancelled is left as it is, and the answer is false.
    */
-  async function doneWithin(tx: Executor, companyId: string, taskId: string, resolution: string, by: Actor, options: { sentBack?: boolean } = {}): Promise<boolean> {
+  async function doneWithin(tx: Executor, companyId: string, taskId: string, resolution: string, by: Actor, options: { sentBack?: boolean; winningInteractionId?: string } = {}): Promise<boolean> {
     const current = await repo.findTask(tx, companyId, taskId);
     if (!current || isClosed(current.status)) return false;
     // A send-back finishes the task that sent the work back. That is not the end of a step, so no checkpoint is owed.
@@ -637,7 +637,7 @@ export function createTaskService(deps: TaskServiceDeps) {
     const updated = await repo.updateTask(tx, companyId, taskId, { status: "done", completedAt: new Date(), resolution: current.resolution ?? resolution, waitingOn: null, waitingSince: null });
     if (!updated) return false;
     await record(tx, companyId, taskId, by, { kind: "status_changed", data: { before: current.status, after: "done" } });
-    await onClosed(tx, companyId, updated, by, current.status);
+    await onClosed(tx, companyId, updated, by, current.status, options.winningInteractionId);
     return true;
   }
 

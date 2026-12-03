@@ -12,6 +12,7 @@ import { useCreateRule } from "@/lib/api/rules";
 import { Disclosure } from "@/components/disclosure";
 import { AskOnce } from "@/components/teams/ask-once";
 import { useCompanyMaybe } from "@/components/company-context";
+import { reviewHref as deliverableReviewHref } from "@/components/nav-items";
 import { Markdown } from "@/components/markdown";
 import { AnswerOutcomeBlock } from "@/components/tasks/answer-outcome";
 import { RequestSubject } from "@/components/tasks/request-subject";
@@ -146,7 +147,10 @@ function ApproveForm({ interaction, companyId, reviewHref,sender }: { sender?:st
   const parsed = ApprovePayload.safeParse(interaction.payload);
   const payload = parsed.success ? parsed.data : null;
   const busy = accept.isPending || change.isPending || decline.isPending;
+  const company = useCompanyMaybe();
   const sendsOut = payload?.effect?.kind === "send_out";
+  const versionedReview = !!payload?.revisionId && (sendsOut || payload.effect?.kind === "complete_task");
+  const reviewLink = reviewHref ?? (company && versionedReview ? deliverableReviewHref(company.slug, interaction.taskId, interaction.id) : null);
   // Most held acts take only a yes or a no, and the server refuses a change on them. The card offers a decline in its
   // place. A no declines a new goal (PRD 4.2). The shared list says which acts take a change.
   const effect = payload?.effect;
@@ -184,8 +188,8 @@ function ApproveForm({ interaction, companyId, reviewHref,sender }: { sender?:st
       {act && !held ? <RuleSection act={act} text={ruleText} href={rule.href} yours={isYours(rule)} /> : null}
       {effect && !held ? <ActAnswers effect={effect} /> : null}
       {payload?.subject && !held ? <RequestSubject subject={payload.subject} compact={sender===undefined} tests={payload.effect?.kind === "accept_plan" ? payload.effect.tests : undefined} /> : null}
-      {sendsOut && reviewHref ? (
-        <Link href={reviewHref} className="self-start text-[13px] text-primary hover:underline">
+      {(sendsOut || versionedReview) && reviewLink ? (
+        <Link href={reviewLink} className="self-start text-[13px] text-primary hover:underline">
           {t("seeTheDeliverable")}
         </Link>
       ) : null}
@@ -212,7 +216,7 @@ function ApproveForm({ interaction, companyId, reviewHref,sender }: { sender?:st
           onKeep={() => setConfirmEveryTool(false)}
         />
       ) : null}
-      <Actions>
+      {versionedReview ? null : <Actions>
         {note === null ? (
           <>
             {sealed ? (
@@ -245,7 +249,7 @@ function ApproveForm({ interaction, companyId, reviewHref,sender }: { sender?:st
             </Button>
           </>
         )}
-      </Actions>
+      </Actions>}
     </Shell>
   );
 }

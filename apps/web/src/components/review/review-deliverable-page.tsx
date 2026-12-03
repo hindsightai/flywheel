@@ -182,6 +182,7 @@ export function ReviewDeliverablePage({ taskId, requestId }: { taskId: string; r
   const workChanged = askedRevisionId !== undefined && newestRevisionId !== null && askedRevisionId !== newestRevisionId;
   // A yes approves the version on screen. The server refuses it when that is not the newest.
   const seenRevisionId = onScreen ?? newestRevisionId;
+  const shownAttempt = parsedHold.data?.requestAttemptId ? { shownAttemptId: parsedHold.data.requestAttemptId } : {};
   const shownRevision = askedRevisionId !== undefined && seenRevisionId !== null ? { shownRevision: seenRevisionId } : {};
 
   if (item.isPending || workPending) {
@@ -356,7 +357,7 @@ export function ReviewDeliverablePage({ taskId, requestId }: { taskId: string; r
           busy={busy}
           onApprove={() =>
             approve.mutate(
-              { interactionId: step.id, body: { ...shownRevision } },
+              { interactionId: step.id, body: { ...shownRevision, ...shownAttempt } },
               {
                 onSuccess: () => after(step.id, t("approvedToast", { title: stepTitle ?? step.title })),
                 // A refusal, such as a newer version, reads the work product and the request again, so the page shows the newest.
@@ -364,7 +365,7 @@ export function ReviewDeliverablePage({ taskId, requestId }: { taskId: string; r
               },
             )
           }
-          onAskForAChange={(note) => revise.mutate({ interactionId: step.id, body: { note } }, { onSuccess: () => after(step.id, t("changeToast", { title: stepTitle ?? step.title })) })}
+          onAskForAChange={(note) => revise.mutate({ interactionId: step.id, body: { note, ...shownAttempt } }, { onSuccess: () => after(step.id, t("changeToast", { title: stepTitle ?? step.title })) })}
         >
           {missing ? (
             <p role="status" className="text-[12px] text-danger-text">

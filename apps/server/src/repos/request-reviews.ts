@@ -38,8 +38,17 @@ export function withdrawReviewsForWorkProduct(db: Executor, companyId: string, w
   return changeReviews(db, companyId, eq(requestReviewObligations.workProductId, workProductId), "withdrawn");
 }
 
-export function withdrawReviewsForTask(db: Executor, companyId: string, taskId: string) {
-  return changeReviews(db, companyId, eq(requestReviewObligations.taskId, taskId), "withdrawn");
+export function withdrawReviewsForTask(
+  db: Executor, companyId: string, taskId: string, status: "done" | "cancelled", winningInteractionId?: string,
+) {
+  // A rework task can finish without settling the review of the later work product stage.
+  const isSource = db.select({ id: taskInteractions.id }).from(taskInteractions)
+    .where(and(eq(taskInteractions.id, requestReviewObligations.interactionId), eq(taskInteractions.taskId, taskId)));
+  return changeReviews(db, companyId, and(
+    eq(requestReviewObligations.taskId, taskId),
+    status === "done" ? exists(isSource) : undefined,
+    winningInteractionId ? ne(requestReviewObligations.interactionId, winningInteractionId) : undefined,
+  )!, "withdrawn");
 }
 
 export async function reviewForThread(db: Executor, companyId: string, threadId: string) {
@@ -68,4 +77,12 @@ export async function taskRequiresReview(db: Executor, companyId: string, taskId
     .innerJoin(taskInteractions, and(eq(taskInteractions.id, requestReviewObligations.interactionId), eq(taskInteractions.taskId, taskId)))
     .where(and(eq(requestReviewObligations.companyId, companyId), eq(requestReviewObligations.taskId, taskId), active)).limit(1);
   return !!row;
+}
+
+/** Reissued decisions must identify the attempt even when the deliverable itself did not change. */
+export async function hasReissuedReview(db: Executor, threadId: string, interactionId: string): Promise<boolean> {
+  const attempts = await db.select({ id: requestThreadAttempts.id }).from(requestThreadAttempts)
+    .where(and(eq(requestThreadAttempts.threadId, threadId), eq(requestThreadAttempts.sourceKind, "interaction"),
+      eq(requestThreadAttempts.sourceId, interactionId), sql`${requestThreadAttempts.review} is not null`)).limit(2);
+  return attempts.length === 2;
 }

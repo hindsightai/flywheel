@@ -151,12 +151,12 @@ export function createApprovalEffects(deps: ApprovalEffectsDeps) {
       await tx.transaction(async (inner) => {
         switch (effect.kind) {
           case "send_out":
-            await deps.tasks.sendOutWithin(inner, companyId, effect.taskId, resolutionOf(request.action, request.note, by), by);
+            await deps.tasks.sendOutWithin(inner, companyId, effect.taskId, resolutionOf(request.action, request.note, by), by, request.id);
             // Part 3: the boss's yes to the pilot's send-out ends the pilot step.
             await deps.gettingStarted?.pilotApprovedWithin(inner, companyId, effect.taskId, by);
             break;
           case "complete_task":
-            if (!(await deps.tasks.doneWithin(inner, companyId, effect.taskId, resolutionOf(request.action, request.note, by), by))) throw new Error("That task is already closed, so it was not marked done.");
+            if (!(await deps.tasks.doneWithin(inner, companyId, effect.taskId, resolutionOf(request.action, request.note, by), by, { winningInteractionId: request.id }))) throw new Error("That task is already closed, so it was not marked done.");
             // Part 3: the boss's yes to the review of the pilot's last stage ends the pilot step.
             await deps.gettingStarted?.pilotApprovedWithin(inner, companyId, effect.taskId, by);
             break;

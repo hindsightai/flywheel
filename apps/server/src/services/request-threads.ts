@@ -141,6 +141,7 @@ export function createRequestThreadService(
             if (attempt.review) {
               if (accept.shownRevision && accept.shownRevision !== attempt.review.revisionId) throw stale(attempt, actor);
               accept.shownRevision = attempt.review.revisionId;
+              accept.shownAttemptId = attempt.id;
             }
             if ((interaction.payload as { effect?: { kind?: string } }).effect?.kind === "turn_on_shell_network" && !can(role, "agents:configure")) {
               throw new ForbiddenError("You cannot change agent settings");
@@ -153,7 +154,7 @@ export function createRequestThreadService(
           }
           case "reject":
           case "refuse":
-            await interactions.actOnInteractionWithin(scope, interaction, { kind: "reject", input: InteractionReject.parse(args) }, by);
+            await interactions.actOnInteractionWithin(scope, interaction, { kind: "reject", input: InteractionReject.parse({ ...args, shownAttemptId: attempt.id }) }, by);
             break;
           case "respond":
             await interactions.actOnInteractionWithin(scope, interaction, { kind: "respond", input: InteractionRespond.parse(args) }, by);

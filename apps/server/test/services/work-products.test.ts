@@ -1,5 +1,5 @@
 import { eq } from "drizzle-orm";
-import { deliverableTypes, newId } from "@hindsight-os/db";
+import { deliverableTypes, newId, requestReviewObligations } from "@hindsight-os/db";
 import { WORK_PRODUCT_DELIVERABLE_KEY } from "@hindsight-os/shared";
 import { createRequestThreadReads } from "../../src/repos/request-threads";
 import type { TestContext } from "../support/harness";
@@ -40,20 +40,67 @@ describe("a function whose entry has no pilot step", () => {
 });
 
 describe("a version-bound inbox review", () => {
-  it("keeps the exact Markdown and deployment for earlier messages and rejects a stale review", async () => {
+  async function reviewFixture() {
     const stages = await articleStages();
     const { workProduct: work } = await t.anArticle("Article preview");
     const [task] = await t.tasksOf(work.id);
+    if (!task) throw new Error("Article task was not opened");
     const agent = { kind: "agent" as const, id: t.writer.id };
     const auth = { companyId, userId: ctx.operator.id, role: "owner" as const };
     const write = (body: string) => ctx.db.transaction((tx) => ctx.services.documents.upsertWithin(tx, companyId, {
       ownerKind: "work_product", ownerId: work.id, key: WORK_PRODUCT_DELIVERABLE_KEY,
       title: work.title, body, summary: "Updated the article",
-    }, agent, { taskId: task!.id }));
-    const ask = (path: string, threadId?: string) => ctx.services.interactions.requestFromAgent(companyId, agent.id, task!.id, null, {
-      title: "Review the article", effect: { kind: "complete_task", taskId: task!.id },
+    }, agent, { taskId: task.id }));
+    const ask = (path: string, threadId?: string) => ctx.services.interactions.requestFromAgent(companyId, agent.id, task.id, null, {
+      title: "Review the article", effect: { kind: "complete_task", taskId: task.id },
     }, { draft: { deliveryKey: newId(), subject: "Article review", body: "Please review this draft.", threadId, previewUrl: `https://site.example.test/${path}/posts/article?draft=1` } });
     const reads = createRequestThreadReads(ctx.db);
+    return { stages, work, task, auth, write, ask, reads };
+  }
+
+  it("rejects a stale legacy approval when the same revision was reissued", async () => {
+    const { stages, work, auth, write, ask, reads } = await reviewFixture();
+
+    const draft = await write("# Draft");
+    const first = await ask("deploy-a");
+    const second = await ask("deploy-b", first.requestThreadId);
+    const thread = (await reads.detail(auth, first.requestThreadId!))!;
+    expect(second.id).toBe(first.id);
+    expect(thread.messages[0]?.review?.revisionId).toBe(thread.messages[1]?.review?.revisionId);
+    const accept = (shownAttemptId: string) => ctx.request("POST", `/api/v1/companies/${companyId}/interactions/${first.id}/accept`, {
+      shownRevision: draft.row.currentRevisionId, shownAttemptId,
+    });
+    const stale = thread.messages[0]!.attempt!.id;
+    expect(second.payload.requestAttemptId).toBe(thread.currentAttemptId);
+    expect((await accept(stale)).status).toBe(409);
+    const endpoint = `/api/v1/companies/${companyId}/interactions/${first.id}`;
+    expect((await ctx.request("POST", `${endpoint}/accept`, { shownRevision: draft.row.currentRevisionId })).status).toBe(409);
+    expect((await ctx.request("POST", `${endpoint}/reject`, { shownAttemptId: stale })).status).toBe(409);
+    expect((await ctx.request("POST", `${endpoint}/request-change`, { note: "Still needs work", shownAttemptId: stale })).status).toBe(409);
+    await t.aWrittenTask(work.id, stages.get("review")!, t.editor.id);
+    expect((await accept(thread.currentAttemptId!)).status).toBe(200);
+  });
+
+  it("withdraws the approval requirement when the source task is closed directly after a reply", async () => {
+    const { stages, work, task, auth, write, ask, reads } = await reviewFixture();
+
+    await write("# Draft");
+    const first = await ask("deploy-a");
+    const thread = (await reads.detail(auth, first.requestThreadId!))!;
+    await ctx.services.requestThreadMutations.replyToRequest(thread.id, {
+      deliveryKey: newId(), expectedAttemptId: thread.currentAttemptId, body: "Is the preview ready?",
+    }, auth);
+    await t.aWrittenTask(work.id, stages.get("review")!, t.editor.id);
+    await ctx.services.tasks.patch(companyId, task!.id, { status: "done" }, by());
+    const [review] = await ctx.db.select().from(requestReviewObligations).where(eq(requestReviewObligations.threadId, thread.id));
+    expect(review?.status).toBe("withdrawn");
+    expect((await reads.detail(auth, thread.id))?.currentAttemptId).toBeNull();
+    await expect(ask("closed", thread.id)).rejects.toMatchObject({ status: 409 });
+    expect(await ctx.db.select().from(requestReviewObligations).where(eq(requestReviewObligations.threadId, thread.id))).toEqual([review]);
+  });
+
+  it("keeps the exact Markdown and deployment for earlier messages and rejects a stale review", async () => {
+    const { stages, work, auth, write, ask, reads } = await reviewFixture();
 
     const a = await write("# First draft");
     const first = await ask("deploy-a");

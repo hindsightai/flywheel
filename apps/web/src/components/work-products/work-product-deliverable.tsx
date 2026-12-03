@@ -90,7 +90,8 @@ function ApproveActions({ request, companyId, act, newestRevisionId, onScreenRev
   const sealed = effect?.kind === "run_tool_call" || effect?.kind === "hire_agent";
   const changed = payload?.revisionId !== undefined && newestRevisionId !== null && payload.revisionId !== newestRevisionId;
   const seen = onScreenRevisionId ?? newestRevisionId;
-  const shown = payload?.revisionId !== undefined && seen !== null ? { shownRevision: seen } : {};
+  const shownAttempt = payload?.requestAttemptId ? { shownAttemptId: payload.requestAttemptId } : {};
+  const shown = { ...shownAttempt, ...(payload?.revisionId !== undefined && seen !== null ? { shownRevision: seen } : {}) };
   const busy = accept.isPending || change.isPending || decline.isPending;
 
   if (note !== null) {
@@ -101,7 +102,7 @@ function ApproveActions({ request, companyId, act, newestRevisionId, onScreenRev
           <Button variant="outline" size="sm" disabled={busy} onClick={() => setNote(null)}>
             {t("cancel")}
           </Button>
-          <Button size="sm" disabled={busy || note.trim() === ""} onClick={() => change.mutate({ interactionId: request.id, body: { note: note.trim() } }, { onSuccess: () => setNote(null) })}>
+          <Button size="sm" disabled={busy || note.trim() === ""} onClick={() => change.mutate({ interactionId: request.id, body: { note: note.trim(), ...shownAttempt } }, { onSuccess: () => setNote(null) })}>
             {t("sendBack")}
           </Button>
         </div>
@@ -118,7 +119,7 @@ function ApproveActions({ request, companyId, act, newestRevisionId, onScreenRev
       ) : null}
       <div className="flex shrink-0 flex-wrap gap-2">
         {sealed ? (
-          <Button variant="outline" disabled={busy} onClick={() => decline.mutate({ interactionId: request.id, body: { reason: "" } })}>
+          <Button variant="outline" disabled={busy} onClick={() => decline.mutate({ interactionId: request.id, body: { reason: "", ...shownAttempt } })}>
             {t("decline")}
           </Button>
         ) : (
