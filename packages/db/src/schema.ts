@@ -5676,13 +5676,36 @@ export const requestThreadAttempts = hos.table(
     messageId: uuid("message_id").notNull().unique(),
     status: text("status").$type<RequestAttemptStatus>().notNull().default("open"),
     actions: jsonb("actions").$type<RequestThreadAction[]>().notNull(),
+    sourceKind: text("source_kind"),
+    sourceId: text("source_id"),
     outcome: text("outcome"),
     closedAt: tz("closed_at"),
   },
   (t) => [
     foreignKey({ columns: [t.threadId, t.messageId], foreignColumns: [requestThreadMessages.threadId, requestThreadMessages.id], name: "request_attempt_message_fk" }).onDelete("cascade"),
     uniqueIndex("request_attempt_open_uq").on(t.threadId).where(sql`${t.status} = 'open'`),
+    check("request_attempt_source_pair", sql`(${t.sourceKind} is null) = (${t.sourceId} is null)`),
     check("request_attempt_status", sql`${t.status} in ('open', 'answered', 'accepted', 'refused', 'superseded', 'cancelled')`),
+  ],
+);
+
+export const requestThreadCommands = hos.table(
+  "request_thread_commands",
+  {
+    companyId: companyId(),
+    threadId: uuid("thread_id").notNull(),
+    deliveryKey: uuid("delivery_key").notNull(),
+    actorUserId: uuid("actor_user_id").notNull(),
+    input: jsonb("input").notNull(),
+    result: jsonb("result").$type<{ messageId: string | null; attemptId: string | null; status: RequestAttemptStatus | null }>().notNull(),
+    wakeId: uuid("wake_id"),
+    wakeAttempts: integer("wake_attempts").notNull().default(0),
+    nextWakeAt: tz("next_wake_at"),
+  },
+  (t) => [
+    primaryKey({ columns: [t.companyId, t.deliveryKey] }),
+    foreignKey({ columns: [t.companyId, t.threadId], foreignColumns: [requestThreads.companyId, requestThreads.id], name: "request_command_thread_fk" }).onDelete("cascade"),
+    index("request_command_wake_due_idx").on(t.nextWakeAt).where(sql`${t.nextWakeAt} is not null`),
   ],
 );
 

@@ -137,3 +137,25 @@ export const ConversationDetail = z.discriminatedUnion("kind", [
 ]);
 
 export const RequestThreadRead = z.object({ messageId: z.uuid() });
+
+export const RequestThreadReply = z.object({
+  deliveryKey: z.uuid(),
+  expectedAttemptId: z.uuid().nullable(),
+  body: z.string().max(4000).refine((body) => body.trim().length > 0, "Reply cannot be blank"),
+});
+export type RequestThreadReply = z.infer<typeof RequestThreadReply>;
+
+export const RequestThreadAct = z.object({
+  deliveryKey: z.uuid(),
+  attemptId: z.uuid(),
+  action: z.string().min(1).max(100),
+  input: z.record(z.string(), z.unknown()).optional(),
+});
+export type RequestThreadAct = z.infer<typeof RequestThreadAct>;
+
+export const RequestThreadMutationResult = z.object({
+  messageId: z.uuid().nullable(),
+  attemptId: z.uuid().nullable(),
+  status: RequestAttemptStatus.nullable(),
+});
+export type RequestThreadMutationResult = z.infer<typeof RequestThreadMutationResult>;

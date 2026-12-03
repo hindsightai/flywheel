@@ -1,6 +1,7 @@
 import { and, asc, eq, exists, inArray, isNotNull, lt, not, notInArray, or, sql } from "drizzle-orm";
 import { artifacts, documentRevisions, documents, rules, runs, taskInteractions, tasks, type Executor } from "@hindsight-os/db";
 import { interactionHoldsTask, WORK_PRODUCT_DELIVERABLE_KEY, type DeliveryStatus, type InteractionKind, type InteractionStatus, type RequestEffect, type TaskInteraction } from "@hindsight-os/shared";
+import { closeRequestAttemptForSource } from "./request-threads";
 import { toActor } from "../db/actors";
 
 export type InteractionRow = typeof taskInteractions.$inferSelect;
@@ -63,6 +64,13 @@ export async function updateInteraction(db: Executor, id: string, changes: Parti
     .set({ ...changes, updatedAt: new Date() })
     .where(onlyIfStatus ? and(eq(taskInteractions.id, id), eq(taskInteractions.status, onlyIfStatus)) : eq(taskInteractions.id, id))
     .returning();
+  if (row && changes.status && changes.status !== "pending") {
+    const status = {
+      answered: "answered", accepted: "accepted", rejected: "refused",
+      change_requested: "superseded", withdrawn: "cancelled",
+    } as const;
+    await closeRequestAttemptForSource(db, row.companyId, { kind: "interaction", id }, status[changes.status], changes.status);
+  }
   return row ?? null;
 }
 
@@ -139,7 +147,8 @@ export async function withdrawPendingForTask(db: Executor, companyId: string, ta
         closedAs === "done" ? not(outlivesItsTaskSql) : undefined,
       ),
     )
-    .returning({ payload: taskInteractions.payload });
+    .returning({ id: taskInteractions.id, payload: taskInteractions.payload });
+  for (const { id } of rows) await closeRequestAttemptForSource(db, companyId, { kind: "interaction", id }, "cancelled", "withdrawn");
   return rows.map((row) => (row.payload as { effect?: RequestEffect | null }).effect ?? null);
 }
 
@@ -162,6 +171,7 @@ export async function withdrawBlockQuestion(db: Executor, companyId: string, tas
       ),
     )
     .returning({ id: taskInteractions.id });
+  for (const { id } of rows) await closeRequestAttemptForSource(db, companyId, { kind: "interaction", id }, "cancelled", "withdrawn");
   return rows.length;
 }
 

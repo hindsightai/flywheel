@@ -1,4 +1,4 @@
-import { newId, workProducts, type Database, type Executor } from "@hindsight-os/db";
+import { newId, workProducts, type Database, type Executor, type Tx } from "@hindsight-os/db";
 import { and, eq } from "drizzle-orm";
 import type {
   AnswerOutcome,
@@ -19,6 +19,7 @@ import { SYSTEM_ACTOR, TAKES_A_CHANGE, interactionHoldsTask } from "@hindsight-o
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from "../errors";
 import type { Logger } from "../log";
 import { findAgent } from "../repos/agents";
+import { assertRequestAttemptOpenForSource } from "../repos/request-threads";
 import { findRun } from "../repos/runs";
 import * as repo from "../repos/interactions";
 import { countActivityOfKind, insertActivity } from "../repos/task-activity";
@@ -27,6 +28,7 @@ import { findTask } from "../repos/tasks";
 import { currentDeliverableRevisionOfTask } from "../repos/work-product-reads";
 import type { AccessRequestRow } from "../repos/access-requests";
 import type { ApprovalDecision, RequestEffectsSeam } from "./approval-effects";
+import type { PreparedAct } from "./held-acts";
 import type { GovernanceBlockers } from "./governance-blockers";
 import { declineUndecidedGoalsWithin } from "./goals";
 import type { PlanHook } from "./outcome-loop";
@@ -188,6 +190,12 @@ class DeliverableChanged extends Error {
 const DELIVERABLE_CHANGED = "This work changed after you opened this request. The page now shows the newest version. Look at it, then approve again.";
 
 
+type InteractionTransaction = {
+  tx: Tx;
+  afterCommit: Array<() => void | Promise<void>>;
+  preparation?: { effect: ApprovePayload["effect"]; prepared: PreparedAct | null } | undefined;
+};
+
 export function createInteractionService(deps: InteractionServiceDeps) {
   const { db } = deps;
 
@@ -206,6 +214,7 @@ export function createInteractionService(deps: InteractionServiceDeps) {
     const row = await repo.lockInteraction(tx, companyId, id);
     if (!row) throw new NotFoundError("Interaction not found", { interactionId: id });
     if (row.status !== "pending") throw new ConflictError(`This was already ${row.status}`, { status: row.status });
+    await assertRequestAttemptOpenForSource(tx, companyId, { kind: "interaction", id });
     return row;
   }
 
@@ -310,12 +319,15 @@ export function createInteractionService(deps: InteractionServiceDeps) {
     result: Record<string, unknown>,
     by: Actor,
     onAccept?: (tx: Executor, row: repo.InteractionRow, by: Actor) => Promise<void>,
+    scope?: InteractionTransaction,
   ): Promise<TaskInteraction> {
     let answered: repo.InteractionRow | null = null;
-    const done = await db.transaction(async (tx) => {
+    const run = async (tx: Tx) => {
       const request = status === "rejected" && deps.setup ? await deps.setup.lockDeclineWithin(tx, companyId, id) : null;
       const row = await load(tx, companyId, id);
       refuseApprove(row);
+      // Setup can finish its task while applying a valid answer. Record which request won before that cleanup.
+      if (deps.setup && (row.payload as { setup?: unknown }).setup === true) await repo.updateInteraction(tx, id, { status });
       const setupOutcome = deps.setup ? await deps.setup.answeredWithin(tx, row, status, result, by, request) : undefined;
       const startedTaskId = setupOutcome ? setupOutcome.startedTaskId : null;
       // Before the wake and the release, which lock the task: the answers document takes the company lock, and the company row comes first.
@@ -342,10 +354,15 @@ export function createInteractionService(deps: InteractionServiceDeps) {
       }
       answered = row;
       return repo.toTaskInteraction(updated);
-    });
+    };
+    const done = await (scope ? run(scope.tx) : db.transaction(run));
     const asked = answered as repo.InteractionRow | null;
     // The router gets the answer. It sorts only an answer in words to a question that the server asked.
-    if (asked && by.kind === "user" && deps.notes) void deps.notes.route({ companyId, sourceId: `answer:${asked.id}` });
+    if (asked && by.kind === "user" && deps.notes) {
+      const route = () => { void deps.notes?.route({ companyId, sourceId: `answer:${asked.id}` }); };
+      if (scope) scope.afterCommit.push(route);
+      else route();
+    }
     return done;
   }
 
@@ -527,8 +544,8 @@ export function createInteractionService(deps: InteractionServiceDeps) {
    *
    * A held tool call goes to the tool layer whole, which checks the signature and makes the call.
    */
-  async function decideApprove(companyId: string, id: string, next: ApprovalDecision, note: string, by: Actor, options: { onlyIfPending?: boolean; rememberForThisTool?: boolean; allowTool?: boolean; allowConnection?: boolean; shownRevision?: string | undefined; releasedByRule?: boolean } = {}): Promise<TaskInteraction | null> {
-    const found = await repo.findInteraction(db, companyId, id);
+  async function decideApprove(companyId: string, id: string, next: ApprovalDecision, note: string, by: Actor, options: { onlyIfPending?: boolean; rememberForThisTool?: boolean; allowTool?: boolean; allowConnection?: boolean; shownRevision?: string | undefined; releasedByRule?: boolean } = {}, scope?: InteractionTransaction): Promise<TaskInteraction | null> {
+    const found = await repo.findInteraction(scope?.tx ?? db, companyId, id);
     if (!found) throw new NotFoundError("Interaction not found", { interactionId: id });
     if (found.kind !== "approve") throw new ConflictError("Only a request to approve takes this answer.", { code: "not_an_approve_request" });
     const held = (found.payload as unknown as ApprovePayload).effect;
@@ -537,6 +554,7 @@ export function createInteractionService(deps: InteractionServiceDeps) {
       throw new ConflictError("This request can only be approved or refused. Write a comment on the task to ask for something else.", { code: "no_change_here" });
     }
     if (held?.kind === "run_tool_call") {
+      if (scope) throw new ConflictError("Use the authorized tool decision for this request.");
       if (!deps.toolCalls) throw new ConflictError("Tool calls cannot be approved on this server.", { code: "no_tool_layer" });
       if (found.status !== "pending") throw new ConflictError(`This was already ${found.status}`, { status: found.status });
       await deps.toolCalls.decide(companyId, held.toolActionRequestId, next === "approved" ? "approved" : "rejected", by, { rememberForThisTool: options.rememberForThisTool === true, allowTool: options.allowTool === true, allowConnection: options.allowConnection === true, ...(options.releasedByRule ? { note } : next === "rejected" && note.trim() ? { reason: note } : {}) });
@@ -546,17 +564,20 @@ export function createInteractionService(deps: InteractionServiceDeps) {
     }
     // Part C5b: a read that the act needs, such as a harness probe, runs here with no lock held. An agent can
     // write the request again before the lock below. Then the read is dropped, and the act reads what it needs itself.
-    const prepared = next === "approved" && held && deps.effects.prepareBeforeDecision ? await deps.effects.prepareBeforeDecision(companyId, held) : null;
+    const prepared = scope
+      ? (JSON.stringify(held) === JSON.stringify(scope.preparation?.effect) ? scope.preparation?.prepared ?? null : null)
+      : next === "approved" && held && deps.effects.prepareBeforeDecision ? await deps.effects.prepareBeforeDecision(companyId, held) : null;
     let after: { row: repo.InteractionRow; round: number } | null = null;
     // Part C5b: work the act left for after the commit. A new team gets its bank, and so does the team of an install.
     let afterAct: (() => Promise<void>) | null = null;
     let approvedVersion: { workProductId: string; revisionId: string } | null = null;
-    const decide = () => db.transaction(async (tx) => {
+    const decideWithin = async (tx: Tx) => {
       const row = await repo.lockInteraction(tx, companyId, id);
       if (!row) throw new NotFoundError("Interaction not found", { interactionId: id });
       if (options.onlyIfPending && row.status !== "pending") return null;
       if (row.status !== "pending" && row.status !== "change_requested") throw new ConflictError(`This was already ${row.status}`, { status: row.status });
       const payload = row.payload as unknown as ApprovePayload;
+      if (row.status === "pending") await assertRequestAttemptOpenForSource(tx, companyId, { kind: "interaction", id });
       /*
        * MYORGA-818: a person approves the version of the deliverable they saw. A newer version can arrive while the
        * card is open. The document row stays locked to the commit, so no version lands between this check and the yes.
@@ -568,11 +589,14 @@ export function createInteractionService(deps: InteractionServiceDeps) {
         if (current && current.revisionId !== seen) throw new DeliverableChanged(current.revisionId);
         if (current) approvedVersion = { workProductId: current.workProductId, revisionId: current.revisionId };
       }
+      const status = next === "approved" ? "accepted" : next === "rejected" ? "rejected" : "change_requested";
+      // Some effects close their own task, which withdraws all other pending requests on it.
+      // Record the winning decision before that cleanup. A failing effect rolls back both writes.
+      await repo.updateInteraction(tx, id, { status });
       const settled = await deps.effects.settleRequestWithin(tx, companyId, { id, effect: payload.effect ?? null, ruleId: payload.ruleId ?? null, action: actionOf(payload), note: note || null, prepared: JSON.stringify(payload.effect) === JSON.stringify(held) ? prepared : null }, next, by);
       // The version the person saw is the version the publish step uploads (MYORGA-818).
       if (approvedVersion && settled.effectState === "done") await tx.update(workProducts).set({ approvedRevisionId: approvedVersion.revisionId }).where(and(eq(workProducts.companyId, companyId), eq(workProducts.id, approvedVersion.workProductId)));
       afterAct = settled.after ?? null;
-      const status = next === "approved" ? "accepted" : next === "rejected" ? "rejected" : "change_requested";
       const result = { ...(note ? { note } : {}), effectState: settled.effectState, effectError: settled.effectError };
       // A change asked waits on the agent. The wake below carries the note, so nothing is owed a delivery.
       const delivery = next !== "revision_requested" && row.requestedByAgentId ? await deliver(tx, row, by) : "not_applicable";
@@ -643,9 +667,10 @@ export function createInteractionService(deps: InteractionServiceDeps) {
         if (reworkTaskId && by.kind === "user" && note.trim() && deps.notes?.holdFixWithin) await deps.notes.holdFixWithin(tx, { companyId, sourceId: `verdict:${row.taskId}:r${after.round}` }, reworkTaskId);
       }
       return repo.toTaskInteraction(updated);
-    });
-    const decided = await decide().catch(async (err: unknown) => {
+    };
+    const decided = await (scope ? decideWithin(scope.tx) : db.transaction(decideWithin)).catch(async (err: unknown) => {
       if (err instanceof DeliverableChanged) {
+        if (scope) throw new ConflictError(DELIVERABLE_CHANGED, { code: "deliverable_changed", interactionId: id, revisionId: err.revisionId });
         // The request now names the newest version. The person looks at it, then approves again.
         await db.transaction(async (tx) => {
           const row = await repo.lockInteraction(tx, companyId, id);
@@ -655,12 +680,16 @@ export function createInteractionService(deps: InteractionServiceDeps) {
       }
       throw err;
     });
-    if (decided) deps.log.info("an approve request was decided", { companyId, interactionId: id, next });
-    const leftOver = afterAct as (() => Promise<void>) | null;
-    if (decided && leftOver) await leftOver().catch((err: unknown) => deps.log.warn("the work after an approved act failed", { companyId, interactionId: id, error: err instanceof Error ? err.message : String(err) }));
-    // The work product moves after the decision is written, because the move closes the task that holds the request.
-    const outcome = after as { row: repo.InteractionRow; round: number } | null;
-    if (decided && outcome && by.kind === "user" && note.trim() && deps.notes) void deps.notes.route({ companyId, sourceId: `verdict:${outcome.row.taskId}:r${outcome.round}` });
+    const finish = async () => {
+      if (decided) deps.log.info("an approve request was decided", { companyId, interactionId: id, next });
+      const leftOver = afterAct as (() => Promise<void>) | null;
+      if (decided && leftOver) await leftOver().catch((err: unknown) => deps.log.warn("the work after an approved act failed", { companyId, interactionId: id, error: err instanceof Error ? err.message : String(err) }));
+      // The work product moves after the decision is written, because the move closes the task that holds the request.
+      const outcome = after as { row: repo.InteractionRow; round: number } | null;
+      if (decided && outcome && by.kind === "user" && note.trim() && deps.notes) void deps.notes.route({ companyId, sourceId: `verdict:${outcome.row.taskId}:r${outcome.round}` });
+    };
+    if (scope) scope.afterCommit.push(finish);
+    else await finish();
     return decided;
   }
 
@@ -785,6 +814,59 @@ export function createInteractionService(deps: InteractionServiceDeps) {
       await insertActivity(tx, { id: newId(), companyId, taskId, actorKind: null, actorId: null, kind: "question_asked", data: { interactionId: row.id, kind: input.kind, title: input.title } });
       await deps.governance.recompute(tx, companyId, taskId);
       return repo.toTaskInteraction(row);
+    },
+
+    /** A conversation reply hands off the turn without answering any structured question or authorizing an effect. */
+    async prepareApprovalForThread(companyId: string, id: string) {
+      const row = await repo.findInteraction(db, companyId, id);
+      if (row?.status !== "pending" || row.kind !== "approve" || !deps.effects.prepareBeforeDecision) return undefined;
+      const effect = (row.payload as unknown as ApprovePayload).effect;
+      if (!effect || effect.kind === "run_tool_call") return undefined;
+      return { effect, prepared: await deps.effects.prepareBeforeDecision(companyId, effect) };
+    },
+
+    async lockSourceForThread(tx: Tx, companyId: string, id: string, reject: boolean) {
+      // The legacy reject path locks the connected access request before this interaction.
+      if (reject && deps.setup) await deps.setup.lockDeclineWithin(tx, companyId, id);
+      return repo.lockInteraction(tx, companyId, id);
+    },
+
+    async answerByThreadReplyWithin(tx: Tx, row: repo.InteractionRow, by: Actor, messageId: string): Promise<void> {
+      if (row.status !== "pending") throw new ConflictError("The request is no longer open");
+      const payload = row.payload as { setup?: unknown; effect?: { kind?: string } };
+      // These source rows also carry an underlying obligation. Keep them for authorized setup/native evidence,
+      // and let the attempt close so another tab cannot treat the old conversation as an approval.
+      if (payload.setup === true || payload.effect?.kind === "run_tool_call") return;
+      await repo.updateInteraction(tx, row.id, {
+        status: "answered", result: { requestMessageId: messageId }, resolvedByKind: by.kind,
+        resolvedById: by.id, resolvedAt: new Date(), delivery: "not_applicable",
+      });
+      if (interactionHoldsTask(row.payload)) {
+        if (row.kind !== "approve" && row.requestedByAgentId && (row.payload as { setup?: unknown }).setup !== true) await releaseAgentTask(tx, row, by);
+        else await deps.governance.release(tx, { companyId: row.companyId, taskId: row.taskId, codes: REQUEST_CODES, resolvedBy: "operator" });
+      }
+    },
+
+    async actOnInteractionWithin(
+      scope: InteractionTransaction, row: repo.InteractionRow,
+      decision: { kind: "accept"; input: InteractionAccept } | { kind: "reject"; input: InteractionReject } | { kind: "respond"; input: InteractionRespond },
+      by: Actor,
+    ): Promise<TaskInteraction> {
+      const { companyId, id } = row;
+      if (decision.kind === "respond") return resolve(companyId, id, "answered", { answers: decision.input.answers }, by, undefined, scope);
+      if (decision.kind === "reject") {
+        if (row.kind === "approve") return (await decideApprove(companyId, id, "rejected", decision.input.reason, by, {}, scope))!;
+        return resolve(companyId, id, "rejected", { reason: decision.input.reason }, by, undefined, scope);
+      }
+      const input = decision.input;
+      if (row.kind === "approve") {
+        return (await decideApprove(companyId, id, "approved", input.note ?? "", by, { shownRevision: input.shownRevision }, scope))!;
+      }
+      return resolve(companyId, id, "accepted", {
+        ...(input.selectedOptionIds ? { selectedOptionIds: input.selectedOptionIds } : {}),
+        ...(input.selectedClientKeys ? { selectedClientKeys: input.selectedClientKeys } : {}),
+        ...(input.note ? { note: input.note } : {}),
+      }, by, createSuggested(input.selectedClientKeys), scope);
     },
 
     /**

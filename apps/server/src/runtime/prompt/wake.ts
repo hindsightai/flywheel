@@ -89,6 +89,13 @@ export function wakeSection(input: PromptInput): string[] {
   lines.push("", "## Why you run", filedWords ?? carryOn ?? blockedForTheLead ?? answeredAfterDone ?? accountAnswered ?? WAKE_FACTS[input.wakeReason]);
   if (input.wake) lines.push(`- Asked by ${input.wake.by ? JSON.stringify(input.wake.by) : "the server"} at ${input.wake.at}.`);
   lines.push(...decisionLines(input.wakeReason, payload));
+  const replies = Array.isArray(payload.requestThreadReplies) ? payload.requestThreadReplies : [];
+  for (const reply of replies) {
+    lines.push("", "## Reply from the boss", `Request thread ${String(reply.threadId)}: ${JSON.stringify(reply.subject)}`);
+    if (reply.sourceTaskId) lines.push(`Source task: ${String(reply.sourceTaskId)}`);
+    if (reply.attemptId) lines.push(`The boss's reply closed request attempt ${String(reply.attemptId)} and hands the turn to you.`);
+    if (typeof reply.body === "string") lines.push(fence(reply.body));
+  }
   lines.push(...bookedWakeLines(payload));
   if (input.wakeReason === "supervision") {
     const stalls = Array.isArray(payload.stalls) ? (payload.stalls as Array<Record<string, unknown>>) : [];

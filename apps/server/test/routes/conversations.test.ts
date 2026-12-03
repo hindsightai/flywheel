@@ -1,7 +1,8 @@
+import { createRequestThread } from "../../src/repos/request-threads";
 import { beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { eq } from "drizzle-orm";
-import { tasks } from "@hindsight-os/db";
-import { createCompany, hireAgent } from "../support/fixtures";
+import { agentWakeupRequests, newId, tasks, taskInteractions } from "@hindsight-os/db";
+import { createCompany, createTask, hireAgent, wakesFor } from "../support/fixtures";
 import { createTestContext, type TestContext } from "../support/harness";
 
 let ctx: TestContext;
@@ -109,5 +110,88 @@ describe("the board-room conversation", () => {
     await enable();
     await hireAgent(ctx, companyId, { role: "engineer", name: "Nora" });
     expect((await ctx.request("POST", `${base()}/board-chat`)).status).toBe(404);
+  });
+});
+
+describe("request thread decisions", () => {
+  async function requestThread() {
+    const agent = await hireAgent(ctx, companyId, { role: "engineer", name: "Writer" });
+    const task = await createTask(ctx, companyId, { title: "Review", assignee: { kind: "agent", id: agent.id } });
+    const source = await ctx.db.transaction((tx) => ctx.services.interactions.requestApprovalWithin(tx, companyId, task.id, {
+      title: "Go?", effect: { kind: "complete_task", taskId: task.id },
+    }, { kind: "agent", id: agent.id }));
+    const thread = await createRequestThread(ctx.db, {
+      companyId, subject: "Go?", ownerAgentId: agent.id, sourceTaskId: task.id,
+      readCapability: "decisions:answer", source: { kind: "interaction", id: source.id },
+      message: { deliveryKey: newId(), sender: { kind: "agent", id: agent.id, role: "Writer", team: null }, body: "Approve to continue" },
+      attempt: { actions: [{ key: "accept", label: "Approve", capability: "decisions:answer" }] },
+    });
+    const path = `${base()}/mailbox/conversations/${thread.id}`;
+    const detail = await (await ctx.request("GET", path)).json();
+    return { path, agentId: agent.id, taskId: task.id, sourceId: source.id, attemptId: detail.currentAttemptId as string };
+  }
+
+  it("closes a free-text reply and retries with one durable wake and no acceptance", async () => {
+    const { path, agentId, taskId, sourceId, attemptId } = await requestThread();
+    const input = { deliveryKey: newId(), expectedAttemptId: attemptId, body: "looks good" };
+    const sent = await ctx.request("POST", path + "/reply", input);
+    expect(sent.status).toBe(200);
+    expect(await (await ctx.request("POST", path + "/reply", input)).json()).toEqual(await sent.json());
+    expect((await ctx.request("POST", path + "/reply", { ...input, body: "something else" })).status).toBe(409);
+    expect((await ctx.request("POST", `${base()}/interactions/${sourceId}/accept`, {})).status).toBe(409);
+    const detail = await (await ctx.request("GET", path)).json();
+    expect(detail).toMatchObject({ actions: [], currentAttemptId: null });
+    expect(detail.messages).toHaveLength(2);
+    expect(detail.messages[0].attempt.status).toBe("answered");
+    const [source] = await ctx.db.select().from(taskInteractions).where(eq(taskInteractions.id, sourceId));
+    expect(source?.status).toBe("answered");
+    const [task] = await ctx.db.select().from(tasks).where(eq(tasks.id, taskId));
+    expect(task?.status).not.toBe("done");
+    expect((await wakesFor(ctx, companyId, agentId)).filter((wake) => wake.reason === "question_answered")).toHaveLength(1);
+  });
+
+  it("serializes a reply and an explicit approval and returns current state to the stale tab", async () => {
+    const { path, attemptId } = await requestThread();
+    const act = { deliveryKey: newId(), attemptId, action: "accept" };
+    const reply = { deliveryKey: newId(), expectedAttemptId: attemptId, body: "Question before deciding" };
+    const [acted, sent] = await Promise.all([
+      ctx.request("POST", path + "/act", act),
+      ctx.request("POST", path + "/reply", reply),
+    ]);
+    expect([acted.status, sent.status].sort()).toEqual([200, 409]);
+    const stale = acted.status === 409 ? acted : sent;
+    expect(await stale.json()).toMatchObject({ error: { details: { currentAttemptId: null, actions: [] } } });
+    if (acted.status === 200) expect(await (await ctx.request("POST", path + "/act", act)).json()).toEqual(await acted.json());
+  });
+
+  it("recovers a task wake refused after reassignment and delivers the reply to the thread owner", async () => {
+    const { path, agentId, taskId, attemptId } = await requestThread();
+    const body = "What changed?";
+    const input = { deliveryKey: newId(), expectedAttemptId: attemptId, body };
+    expect((await ctx.request("POST", path + "/reply", input)).status).toBe(200);
+    const initial = (await wakesFor(ctx, companyId, agentId)).find((wake) => wake.reason === "question_answered")!;
+    expect(initial.taskId).toBe(taskId);
+    const other = await hireAgent(ctx, companyId, { role: "engineer", name: "Publisher" });
+    await ctx.db.update(tasks).set({ assigneeId: other.id }).where(eq(tasks.id, taskId));
+    await ctx.runtime.tick();
+    const [receipt] = await ctx.db.select().from(agentWakeupRequests).where(eq(agentWakeupRequests.id, initial.id));
+    const [refused] = await ctx.db.select().from(agentWakeupRequests).where(eq(agentWakeupRequests.id, receipt?.coalescedIntoId ?? initial.id));
+    expect(refused).toMatchObject({ status: "refused", refusedCode: "task_reassigned" });
+    await ctx.runtime.tick(new Date(Date.now() + 61_000));
+    const wakes = (await wakesFor(ctx, companyId, agentId)).filter((wake) => wake.reason === "question_answered" && wake.taskId === null);
+    expect(wakes).toHaveLength(1);
+    expect(wakes[0]).toMatchObject({ taskId: null, payload: { requestThreadReplies: [{ sourceTaskId: taskId, body }] } });
+  });
+
+  it("reflects a legacy decision and refuses a draft composed on the closed action", async () => {
+    const { path, sourceId, taskId, attemptId } = await requestThread();
+    expect((await ctx.request("POST", `${base()}/interactions/${sourceId}/accept`, {})).status).toBe(200);
+    const detail = await (await ctx.request("GET", path)).json();
+    expect(detail.messages[0].attempt.status).toBe("accepted");
+    const [task] = await ctx.db.select().from(tasks).where(eq(tasks.id, taskId));
+    expect(task?.status).toBe("done");
+    const reply = { deliveryKey: newId(), expectedAttemptId: attemptId, body: "Draft kept by the operator" };
+    expect((await ctx.request("POST", path + "/reply", reply)).status).toBe(409);
+    expect((await ctx.request("POST", path + "/reply", { ...reply, expectedAttemptId: null })).status).toBe(200);
   });
 });

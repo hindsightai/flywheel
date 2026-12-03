@@ -1,3 +1,4 @@
+import { createRequestThreadService } from "./services/request-threads";
 import { createRequestThreadReads } from "./repos/request-threads";
 import {privateMailGuard} from "./auth/private-mail";
 import { createMailboxConversations, createMailboxService } from "./services/mailbox";
@@ -705,6 +706,7 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   const mailbox = createMailboxService(deps.db, inbox, waiting, browsers);
   const mail = createMailThreads(deps.db, tasks);
   const requestThreadReads = createRequestThreadReads(deps.db);
+  const requestThreadMutations = createRequestThreadService(deps.db, wakes, interactions);
   const mailboxConversations = createMailboxConversations(mail, requestThreadReads);
   const attention = createAttentionService({ db: deps.db, inbox, browsers,mailbox });
   // Labels, uploads, attachments and folders. The bytes land beside the backups, under the instance
@@ -848,6 +850,7 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   const runtime = createRuntime({ db: deps.db, log: deps.log, config, registry, services: { blockers, governance, wakes, keys, agents, tasks, agentApi, secrets, trust, budgets, costs, environments, skills: skillsService, connections: connectionReach, interactions }, bus, runs, autoKick, claimLockTimeoutMs: deps.runtime?.claimLockTimeoutMs, instanceDraining: async () => (await instance.drain()).draining, usage: slots.USAGE });
   if (autoKick) kicker.kick = runtime.kick;
   // An answer whose wake was refused (the agent was paused, say) is delivered again every minute, at most five times.
+  runtime.registerPhase("request-thread-delivery", { everyMs: 60_000, run: (now) => requestThreadMutations.retryDeliveries(now) });
   runtime.registerPhase("interaction-delivery", { everyMs: 60_000, run: (now) => interactions.retryDeliveries(now).then(() => undefined) });
   // A credential question nobody answered in seven days is not a question any more. Task 10 adds the action-request
   // sweep to this same phase, because both are the same kind of deadline.
@@ -932,7 +935,7 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
       await pluginsService.pruneLogs();
     },
   });
-  return { slots, provides, principal, currentActor, instance, mailbox, mail, requestThreadReads, mailboxConversations, attention, attachments, audit, artifacts, conversations, statusCards, routines, keptRoutines, routineFireLimit, annotations, pipelines, teamSetup, setup, waiting, teams: companyTeams, businessFunctions, functionRemoval, progress, decisions, reviews, experiments, teamTests, northStars, hypotheses: hypothesesService, goals: goalsService, schedule, outcomeLoop, facts, kpis, rules, personNotes, decide, feedbackRouter, setupChanges, teamChanges, taskSkill, ruleHolds, plans, solutions, skills: skillsService, plugins: pluginsService, portability, connectorDirect, publicMcpExtras, browsers, learnings, companies, keys, blockers, trust, governance, interactions, bus, organizationEvents, runs, costs, budgets, wakes, agents, agentApi, projects, tasks, workProducts, stageMoves, documents, environments, inbox, overview, activity, teamBanks, registry, secrets, secretProposals, accessRequests, aggregators, channels, emailChannels, connectors, waysToConnect, connectionReach, connectTasks, improvements, heldActs, pendingConnects, connectorConnect, connectorApps, toolConnections, toolProfiles, toolPolicies, toolPermissions, toolPermissionSettings, toolInvocations, toolActionRequests, toolCatalogStart, toolGateways, publicMcp, toolRuntime, harnesses, claudeLogin, supervisor, runtime };
+  return { slots, provides, principal, currentActor, instance, mailbox, mail, requestThreadReads, requestThreadMutations, mailboxConversations, attention, attachments, audit, artifacts, conversations, statusCards, routines, keptRoutines, routineFireLimit, annotations, pipelines, teamSetup, setup, waiting, teams: companyTeams, businessFunctions, functionRemoval, progress, decisions, reviews, experiments, teamTests, northStars, hypotheses: hypothesesService, goals: goalsService, schedule, outcomeLoop, facts, kpis, rules, personNotes, decide, feedbackRouter, setupChanges, teamChanges, taskSkill, ruleHolds, plans, solutions, skills: skillsService, plugins: pluginsService, portability, connectorDirect, publicMcpExtras, browsers, learnings, companies, keys, blockers, trust, governance, interactions, bus, organizationEvents, runs, costs, budgets, wakes, agents, agentApi, projects, tasks, workProducts, stageMoves, documents, environments, inbox, overview, activity, teamBanks, registry, secrets, secretProposals, accessRequests, aggregators, channels, emailChannels, connectors, waysToConnect, connectionReach, connectTasks, improvements, heldActs, pendingConnects, connectorConnect, connectorApps, toolConnections, toolProfiles, toolPolicies, toolPermissions, toolPermissionSettings, toolInvocations, toolActionRequests, toolCatalogStart, toolGateways, publicMcp, toolRuntime, harnesses, claudeLogin, supervisor, runtime };
 }
 export type Services = ReturnType<typeof createServices>;
 
@@ -958,7 +961,7 @@ function selfHostedBrowserHost(config: Config, log: Logger, dataDir: string): Lo
 }
 
 export function createApp({ config, deps, services = createServices({ config, deps }) }: { config: Config; deps: AppDeps; services?: Services }) {
-  const { slots, provides, principal, currentActor, instance, mailbox, mail, requestThreadReads, mailboxConversations, attention, attachments, audit, artifacts, conversations, statusCards, routines, routineFireLimit, annotations, pipelines, waiting, teams, businessFunctions, functionRemoval, progress, decisions, experiments, teamTests, northStars, hypotheses, goals, outcomeLoop, facts, kpis, rules, ruleHolds, plans, solutions, skills: skillsService, plugins: pluginsService, portability, connectorDirect, publicMcpExtras, browsers, learnings, companies, keys, trust, interactions, bus, organizationEvents, runs, costs, budgets, agents, agentApi, projects, tasks, workProducts, documents, environments, inbox, overview, activity, secrets, secretProposals, accessRequests, aggregators, channels, emailChannels, connectors, waysToConnect, connectionReach, connectTasks, improvements, heldActs, pendingConnects, connectorConnect, connectorApps, toolConnections, toolProfiles, toolPolicies, toolPermissionSettings, toolInvocations, toolActionRequests, toolGateways, publicMcp, toolRuntime, harnesses, claudeLogin, runtime } = services;
+  const { slots, provides, principal, currentActor, instance, mailbox, mail, requestThreadReads, requestThreadMutations, mailboxConversations, attention, attachments, audit, artifacts, conversations, statusCards, routines, routineFireLimit, annotations, pipelines, waiting, teams, businessFunctions, functionRemoval, progress, decisions, experiments, teamTests, northStars, hypotheses, goals, outcomeLoop, facts, kpis, rules, ruleHolds, plans, solutions, skills: skillsService, plugins: pluginsService, portability, connectorDirect, publicMcpExtras, browsers, learnings, companies, keys, trust, interactions, bus, organizationEvents, runs, costs, budgets, agents, agentApi, projects, tasks, workProducts, documents, environments, inbox, overview, activity, secrets, secretProposals, accessRequests, aggregators, channels, emailChannels, connectors, waysToConnect, connectionReach, connectTasks, improvements, heldActs, pendingConnects, connectorConnect, connectorApps, toolConnections, toolProfiles, toolPolicies, toolPermissionSettings, toolInvocations, toolActionRequests, toolGateways, publicMcp, toolRuntime, harnesses, claudeLogin, runtime } = services;
   const app = new OpenAPIHono<AppEnv>({
     defaultHook: (result, c) => {
       if (!result.success) {
@@ -1042,7 +1045,7 @@ export function createApp({ config, deps, services = createServices({ config, de
   app.route("/", attachmentRoutes({ attachments, currentActor }));
   app.route("/", artifactRoutes({ artifacts, currentActor }));
   app.route("/", conversationRoutes({
-    conversations, mail, mailboxConversations, attachments, requests: requestThreadReads,
+    conversations, mail, mailboxConversations, attachments, requests: requestThreadReads, requestMutations: requestThreadMutations,
     feedback: createMailFeedback(deps.db, tasks), principal, capabilities: { db: deps.db, principal, tenancy: slots.TENANCY },
   }));
   app.route("/", statusCardRoutes({ statusCards, currentActor }));

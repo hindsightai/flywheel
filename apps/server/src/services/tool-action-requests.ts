@@ -1,3 +1,4 @@
+import { assertRequestAttemptOpenForSource, closeRequestAttemptForSource } from "../repos/request-threads";
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { and, asc, eq } from "drizzle-orm";
 import { businessFunctions, newId, type Database, type Executor } from "@hindsight-os/db";
@@ -8,7 +9,7 @@ import { ConflictError, DomainError, NotFoundError, ValidationError } from "../e
 import type { Logger } from "../log";
 import { findAgent } from "../repos/agents";
 import { scopeOfCall } from "../repos/function-of-task";
-import { findRequestOfToolAction } from "../repos/interactions";
+import { findRequestOfToolAction, lockInteraction } from "../repos/interactions";
 import { insertActivity } from "../repos/task-activity";
 import { findTask } from "../repos/tasks";
 import * as repo from "../repos/tool-action-requests";
@@ -124,6 +125,16 @@ const aad = (id: string) => `action_request:${id}`;
 export function createToolActionRequestService(deps: ToolActionRequestDeps) {
   const { db } = deps;
   const box: SecretBox | null = deps.instanceKey ? createSecretBox(deps.instanceKey) : null;
+
+  async function lockDecisionSource(tx: Executor, companyId: string, id: string) {
+    const linked = await findRequestOfToolAction(tx, companyId, id);
+    if (!linked) return null;
+    const row = await lockInteraction(tx, companyId, linked.id);
+    if (!row) return null;
+    const source = { kind: "interaction", id: row.id };
+    await assertRequestAttemptOpenForSource(tx, companyId, source);
+    return source;
+  }
 
   /**
    * The oldest call still waiting on this task, as one sentence the operator owes an answer to.
@@ -318,6 +329,7 @@ export function createToolActionRequestService(deps: ToolActionRequestDeps) {
       if (!box || !deps.instanceKey) throw new DomainError("secrets_unavailable", 503, "This instance has no secrets key, so an approval cannot be signed");
       const instanceKey = deps.instanceKey;
       const prepared = await db.transaction(async (tx) => {
+        const source = await lockDecisionSource(tx, companyId, id);
         const row = await repo.lockActionRequest(tx, companyId, id);
         if (!row) throw new NotFoundError("No such request", { toolActionRequestId: id });
         if (row.status !== "pending") throw new ConflictError(`This was already ${row.status}`, { status: row.status });
@@ -335,6 +347,7 @@ export function createToolActionRequestService(deps: ToolActionRequestDeps) {
         // The Allow rows are planned before the call runs, so a refusal sends nothing.
         const allow = body.allowTool || body.allowConnection ? await allowPlanOf(tx, companyId, row.id, args, body.allowConnection) : null;
         await repo.updateActionRequest(tx, row.id, { status: "approved", signature, decidedAt: new Date() });
+        if (source) await closeRequestAttemptForSource(tx, companyId, source, "accepted", "approved");
         return { row, args, signature, allow };
       });
 
@@ -376,12 +389,14 @@ export function createToolActionRequestService(deps: ToolActionRequestDeps) {
      */
     async reject(companyId: string, id: string, by: Actor, note: string | null = null, reason: string | null = null): Promise<ToolActionRequest> {
       const row = await db.transaction(async (tx) => {
+        const source = await lockDecisionSource(tx, companyId, id);
         const locked = await repo.lockActionRequest(tx, companyId, id);
         if (!locked) throw new NotFoundError("No such request", { toolActionRequestId: id });
         if (locked.status !== "pending") throw new ConflictError(`This was already ${locked.status}`, { status: locked.status });
         // Claimed inside the lock: the row stops being pending before the lock is let go, so a reject arriving
         // from the inbox and one from the Approvals page cannot both decide it.
         await repo.updateActionRequest(tx, locked.id, { status: "rejected", decidedAt: new Date() });
+        if (source) await closeRequestAttemptForSource(tx, companyId, source, "refused", "rejected");
         return locked;
       });
       const v = (await repo.findActionRequest(db, companyId, id))!;

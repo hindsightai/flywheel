@@ -3,10 +3,11 @@ import { serveAssetContent } from "./attachments";
 import { actingMember, type CapabilityDeps } from "../auth/capabilities";
 import type { createRequestThreadReads } from "../repos/request-threads";
 import type { createMailboxConversations } from "../services/mailbox";
+import type { createRequestThreadService } from "../services/request-threads";
 import type { createMailThreads } from "../services/mail-threads";
 import type { createMailFeedback } from "../services/mail-feedback";
 import { createRoute, OpenAPIHono, z } from "@hono/zod-openapi";
-import { ConversationDetail, RequestThreadAttachment, RequestThreadRead, ChatList, Task, TaskComment, MailThreadList, FeedbackList, MailCompose, MailReply } from "@hindsight-os/shared";
+import { ConversationDetail, RequestThreadAttachment, RequestThreadRead, RequestThreadReply, RequestThreadAct, RequestThreadMutationResult, ChatList, Task, TaskComment, MailThreadList, FeedbackList, MailCompose, MailReply } from "@hindsight-os/shared";
 import { requireUser, type PrincipalResolver } from "../auth/current-actor";
 import type { AppEnv } from "../env";
 import { NotFoundError } from "../errors";
@@ -17,6 +18,7 @@ import { errorResponse } from "./responses";
 export interface ConversationRouteDeps {
   mailboxConversations: ReturnType<typeof createMailboxConversations>;
   requests: ReturnType<typeof createRequestThreadReads>;
+  requestMutations: ReturnType<typeof createRequestThreadService>;
   capabilities: CapabilityDeps;
   attachments: AttachmentService;
   feedback: ReturnType<typeof createMailFeedback>;
@@ -131,6 +133,30 @@ export function conversationRoutes(deps: ConversationRouteDeps) {
       const detail = await deps.mailboxConversations.detail({ companyId, userId: user.id, role }, id);
       if (!detail) throw new NotFoundError("Conversation not found");
       return c.json(detail, 200);
+    },
+  );
+  app.openapi(
+    createRoute({
+      method: "post", path: conversationPath + "/reply", tags,
+      request: { params: threadParam, body: { ...json("Reply", RequestThreadReply), required: true } },
+      responses: { 200: json("Sent reply", RequestThreadMutationResult), 409: errorResponse("Request changed") },
+    }),
+    async (c) => {
+      const { id, companyId } = c.req.valid("param");
+      const { user, role } = await actingMember(deps.capabilities, c, companyId);
+      return c.json(await deps.requestMutations.replyToRequest(id, c.req.valid("json"), { companyId, userId: user.id, role }), 200);
+    },
+  );
+  app.openapi(
+    createRoute({
+      method: "post", path: conversationPath + "/act", tags,
+      request: { params: threadParam, body: { ...json("Decision", RequestThreadAct), required: true } },
+      responses: { 200: json("Decision recorded", RequestThreadMutationResult), 409: errorResponse("Request changed") },
+    }),
+    async (c) => {
+      const { id, companyId } = c.req.valid("param");
+      const { user, role } = await actingMember(deps.capabilities, c, companyId);
+      return c.json(await deps.requestMutations.actOnRequest(id, c.req.valid("json"), { companyId, userId: user.id, role }), 200);
     },
   );
   app.openapi(

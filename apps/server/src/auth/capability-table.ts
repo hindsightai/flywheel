@@ -183,6 +183,8 @@ export const ROUTE_CAPABILITIES: readonly (readonly [method: string, path: strin
   ["POST", "mailbox/threads", "tasks:write"],
   ["POST", "mailbox/threads/{id}", "tasks:write"],
   ["PUT", "mailbox/conversations/{id}/read", "company:read"],
+  ["POST", "mailbox/conversations/{id}/reply", "tasks:write"],
+  ["POST", "mailbox/conversations/{id}/act", "decisions:answer"],
   ["POST", "mailbox/feedback/{id}", "decisions:answer"],
   ["POST", "chats/{agentRef}", "tasks:write"],
   ["POST", "board-chat", "tasks:write"],

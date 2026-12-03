@@ -5,7 +5,7 @@ import {
 } from "@hindsight-os/db";
 import {
   can, capabilitiesFor, type MemberRole, type RequestMessageSender, type RequestThreadAction,
-  type RequestThreadAttachment, type RequestThreadDetail, type RequestThreadSummary,
+  type RequestAttemptStatus, type RequestThreadAttachment, type RequestThreadDetail, type RequestThreadSummary,
 } from "@hindsight-os/shared";
 import { and, asc, desc, eq, inArray, isNull, or, sql } from "drizzle-orm";
 import { ConflictError, NotFoundError } from "../errors";
@@ -93,8 +93,26 @@ export async function createRequestThreadWithin(tx: Tx, input: NewRequestThread)
   const [thread] = await tx.insert(requestThreads).values({ ...requested, companyId, teamId, id: newId() }).returning();
   await tx.insert(requestThreadSources).values({ companyId, threadId: thread!.id, sourceKind: source.kind, sourceId: source.id });
   const initial = await appendRequestMessage(tx, companyId, thread!.id, message);
-  if (attempt) await tx.insert(requestThreadAttempts).values({ id: newId(), threadId: thread!.id, messageId: initial.id, actions: attempt.actions });
+  if (attempt) await appendRequestAttempt(tx, { threadId: thread!.id, messageId: initial.id, actions: attempt.actions, source });
   return thread!;
+}
+
+/** The producer holds the thread lock and maps its source before attaching an attempt to the message. */
+export async function appendRequestAttempt(tx: Tx, input: {
+  threadId: string; messageId: string; actions: RequestThreadAction[]; source?: NewRequestThread["source"];
+}) {
+  const { source, ...attempt } = input;
+  if (source) {
+    const [mapping] = await tx.select({ threadId: requestThreadSources.threadId }).from(requestThreadSources).where(and(
+      eq(requestThreadSources.threadId, attempt.threadId),
+      eq(requestThreadSources.sourceKind, source.kind), eq(requestThreadSources.sourceId, source.id),
+    ));
+    if (!mapping) throw new NotFoundError("Request source is not mapped to this conversation");
+  }
+  const [row] = await tx.insert(requestThreadAttempts).values({
+    ...attempt, id: newId(), sourceKind: source?.kind ?? null, sourceId: source?.id ?? null,
+  }).returning();
+  return row!;
 }
 
 export function createRequestThread(db: Database, input: NewRequestThread) {
@@ -246,4 +264,33 @@ export function createRequestThreadReads(db: Database) {
       });
     },
   };
+}
+
+/** Domain operations call this on the same executor that records their source outcome. */
+export async function closeRequestAttemptForSource(
+  tx: Executor, companyId: string, source: NewRequestThread["source"],
+  status: Exclude<RequestAttemptStatus, "open">, outcome: string,
+) {
+  const ids = tx.select({ id: requestThreadSources.threadId }).from(requestThreadSources)
+    .where(and(eq(requestThreadSources.companyId, companyId), eq(requestThreadSources.sourceKind, source.kind), eq(requestThreadSources.sourceId, source.id)));
+  await tx.update(requestThreadAttempts).set({ status, outcome, closedAt: new Date() })
+    .where(and(eq(requestThreadAttempts.status, "open"), inArray(requestThreadAttempts.threadId, ids),
+      eq(requestThreadAttempts.sourceKind, source.kind), eq(requestThreadAttempts.sourceId, source.id)));
+}
+
+export async function getOpenRequestAttempt(tx: Executor, threadId: string) {
+  const [row] = await tx.select().from(requestThreadAttempts)
+    .where(and(eq(requestThreadAttempts.threadId, threadId), eq(requestThreadAttempts.status, "open")));
+  return row;
+}
+
+/** A source can still owe structured input after its conversation turn closed. */
+export async function assertRequestAttemptOpenForSource(tx: Executor, companyId: string, source: NewRequestThread["source"]) {
+  const [latest] = await tx.select({ status: requestThreadAttempts.status })
+    .from(requestThreadAttempts)
+    .innerJoin(requestThreadMessages, eq(requestThreadMessages.id, requestThreadAttempts.messageId))
+    .where(and(eq(requestThreadMessages.companyId, companyId), eq(requestThreadAttempts.sourceKind, source.kind),
+      eq(requestThreadAttempts.sourceId, source.id)))
+    .orderBy(desc(requestThreadMessages.sequence)).limit(1);
+  if (latest && latest.status !== "open") throw new ConflictError("The conversation has already moved on", { status: latest.status });
 }

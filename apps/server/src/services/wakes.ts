@@ -230,7 +230,11 @@ function withBooked(payload: Record<string, unknown>, booked: readonly WakeRow[]
 /** Comment ids accumulate so the run prompt can show every comment that woke it. */
 function mergePayload(existing: Record<string, unknown>, incoming: Record<string, unknown> | undefined): Record<string, unknown> {
   const ids = new Set<string>([...(Array.isArray(existing.commentIds) ? (existing.commentIds as string[]) : []), ...(Array.isArray(incoming?.commentIds) ? (incoming.commentIds as string[]) : [])]);
-  return { ...existing, ...(incoming ?? {}), ...(ids.size ? { commentIds: [...ids] } : {}) };
+  const replies = [
+    ...(Array.isArray(existing.requestThreadReplies) ? existing.requestThreadReplies : []),
+    ...(Array.isArray(incoming?.requestThreadReplies) ? incoming.requestThreadReplies : []),
+  ];
+  return { ...existing, ...(incoming ?? {}), ...(ids.size ? { commentIds: [...ids] } : {}), ...(replies.length ? { requestThreadReplies: replies } : {}) };
 }
 
 export type WakeService = ReturnType<typeof createWakeService>;

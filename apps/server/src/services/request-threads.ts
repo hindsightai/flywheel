@@ -1,0 +1,208 @@
+import { isDeepStrictEqual } from "node:util";
+import { agentWakeupRequests, requestThreadAttempts, requestThreadCommands, requestThreads, type Database, type Tx } from "@hindsight-os/db";
+import {
+  can, InteractionAccept, InteractionReject, InteractionRespond,
+  type Actor, type RequestThreadAct, type RequestThreadMutationResult, type RequestThreadReply,
+} from "@hindsight-os/shared";
+import { and, asc, eq, lte } from "drizzle-orm";
+import { retryOnLockConflict } from "../db/errors";
+import { ConflictError, ForbiddenError, NotFoundError } from "../errors";
+import { appendRequestMessage, findRequestThread, getOpenRequestAttempt, type RequestThreadActor } from "../repos/request-threads";
+import { findTask } from "../repos/tasks";
+import { DELIVERY_MAX_ATTEMPTS, DELIVERY_RETRY_AFTER_MS, type InteractionService } from "./interactions";
+import { waitsForStage } from "./stage-graph";
+import type { WakeService } from "./wakes";
+
+type Thread = typeof requestThreads.$inferSelect;
+type Command = typeof requestThreadCommands.$inferSelect;
+type Input = ({ kind: "reply" } & RequestThreadReply) | ({ kind: "act" } & RequestThreadAct);
+
+export function createRequestThreadService(
+  db: Database, wakes: Pick<WakeService, "enqueue">,
+  interactions: Pick<InteractionService, "prepareApprovalForThread" | "lockSourceForThread" | "answerByThreadReplyWithin" | "actOnInteractionWithin">,
+) {
+  async function deliver(
+    tx: Tx, thread: Thread, messageId: string, attemptId: string | null, body: string, by: Actor, generation: number, fallback = false,
+  ): Promise<string | null> {
+    if (!thread.ownerAgentId) return null;
+    const task = thread.sourceTaskId ? await findTask(tx, thread.companyId, thread.sourceTaskId) : null;
+    const owned = !fallback && task?.assigneeKind === "agent" && task.assigneeId === thread.ownerAgentId && task.status !== "cancelled" &&
+      task.status !== "scheduled" && !waitsForStage(task);
+    const wake = await wakes.enqueue(tx, {
+      companyId: thread.companyId, agentId: thread.ownerAgentId, taskId: owned ? task.id : null,
+      reason: "question_answered", detail: `request-thread-reply:${messageId}:${generation}`, requestedBy: by,
+      payload: {
+        requestThreadReplies: [{ threadId: thread.id, subject: thread.subject, messageId, attemptId, sourceTaskId: thread.sourceTaskId, body }],
+        ...(owned && task.status === "done" ? { answeredAfterDone: true } : {}),
+      },
+    });
+    switch (wake.kind) {
+      case "enqueued":
+      case "deferred":
+        return wake.wake.id;
+      case "coalesced":
+        return wake.into.id;
+      default:
+        return null;
+    }
+  }
+
+  function stale(attempt: Awaited<ReturnType<typeof getOpenRequestAttempt>>, actor: RequestThreadActor): ConflictError {
+    return new ConflictError("The request changed. Review the latest decision before sending.", {
+      currentAttemptId: attempt?.id ?? null,
+      actions: attempt?.actions.filter(({ capability }) => can(actor.role, capability)) ?? [],
+    });
+  }
+
+  async function mutate(id: string, input: Input, actor: RequestThreadActor): Promise<RequestThreadMutationResult> {
+    const { companyId, userId, role } = actor;
+    const by: Actor = { kind: "user", id: userId };
+    if (input.kind === "reply" && !can(role, "tasks:write")) throw new ForbiddenError("You cannot send replies");
+    const afterCommit: Array<() => void | Promise<void>> = [];
+    let preparation: Awaited<ReturnType<InteractionService["prepareApprovalForThread"]>>;
+    if (input.kind === "act" && ["accept", "approve"].includes(input.action) && can(role, "decisions:answer")) {
+      await findRequestThread(db, actor, id);
+      const [prior] = await db.select({ id: requestThreadCommands.deliveryKey }).from(requestThreadCommands)
+        .where(and(eq(requestThreadCommands.companyId, companyId), eq(requestThreadCommands.deliveryKey, input.deliveryKey)));
+      const attempt = prior ? null : await getOpenRequestAttempt(db, id);
+      if (attempt?.id === input.attemptId && attempt.sourceKind === "interaction" && attempt.sourceId &&
+        attempt.actions.some((action) => action.key === input.action && can(role, action.capability))) {
+        preparation = await interactions.prepareApprovalForThread(companyId, attempt.sourceId);
+      }
+    }
+    const run = async (tx: Tx) => {
+      afterCommit.length = 0;
+      await findRequestThread(tx, actor, id);
+      // The legacy decision paths already lock the interaction before changing it. Use the same order.
+      const observed = await getOpenRequestAttempt(tx, id);
+      const interaction = observed?.sourceKind === "interaction" && observed.sourceId
+        ? await interactions.lockSourceForThread(tx, companyId, observed.sourceId, input.kind === "act" && ["reject", "refuse"].includes(input.action)) : null;
+      const thread = await findRequestThread(tx, actor, id, { lock: true });
+      const [prior] = await tx.select().from(requestThreadCommands)
+        .where(and(eq(requestThreadCommands.companyId, companyId), eq(requestThreadCommands.deliveryKey, input.deliveryKey)));
+      if (prior) {
+        if (prior.threadId !== id || prior.actorUserId !== userId || !isDeepStrictEqual(prior.input, input)) {
+          throw new ConflictError("Delivery key already used");
+        }
+        return prior.result;
+      }
+
+      const attempt = await getOpenRequestAttempt(tx, id);
+      const expected = input.kind === "reply" ? input.expectedAttemptId : input.attemptId;
+      if ((attempt?.id ?? null) !== expected || (attempt && attempt.id !== observed?.id) ||
+        (attempt?.sourceKind === "interaction" && interaction?.status !== "pending")) throw stale(attempt, actor);
+
+      let outcome: RequestThreadMutationResult;
+      let wakeId: string | null = null;
+      let nextWakeAt: Date | null = null;
+      if (input.kind === "reply") {
+        if (attempt && !can(role, "decisions:answer")) throw new ForbiddenError("You cannot answer this request");
+        if (!thread.ownerAgentId) throw new ConflictError("This conversation has no agent who can receive a reply");
+        const message = await appendRequestMessage(tx, companyId, id, {
+          body: input.body, deliveryKey: input.deliveryKey, sender: { kind: "user", id: userId, role, team: null },
+        });
+        if (attempt && interaction) await interactions.answerByThreadReplyWithin(tx, interaction, by, message.id);
+        if (attempt) {
+          await tx.update(requestThreadAttempts).set({ status: "answered", outcome: "answered", closedAt: new Date() })
+            .where(and(eq(requestThreadAttempts.id, attempt.id), eq(requestThreadAttempts.status, "open")));
+        }
+        wakeId = await deliver(tx, thread, message.id, attempt?.id ?? null, input.body, by, 1);
+        nextWakeAt = new Date(Date.now() + DELIVERY_RETRY_AFTER_MS);
+        outcome = { messageId: message.id, attemptId: attempt?.id ?? null, status: attempt ? "answered" : null };
+      } else {
+        if (!attempt) throw stale(attempt, actor);
+        const action = attempt.actions.find(({ key }) => key === input.action);
+        if (!action || !can(role, action.capability) || !can(role, "decisions:answer")) throw new ForbiddenError("You cannot perform this action");
+        if (!interaction) throw new NotFoundError("The source decision is unavailable");
+        const args = input.input ?? {};
+        const scope = { tx, afterCommit, preparation };
+        switch (input.action) {
+          case "accept":
+          case "approve": {
+            const accept = InteractionAccept.parse(args);
+            if ((interaction.payload as { effect?: { kind?: string } }).effect?.kind === "turn_on_shell_network" && !can(role, "agents:configure")) {
+              throw new ForbiddenError("You cannot change agent settings");
+            }
+            if (accept.allowTool || accept.allowConnection || accept.rememberForThisTool) {
+              throw new ForbiddenError("Use the authorized tool decision to change tool permissions");
+            }
+            await interactions.actOnInteractionWithin(scope, interaction, { kind: "accept", input: accept }, by);
+            break;
+          }
+          case "reject":
+          case "refuse":
+            await interactions.actOnInteractionWithin(scope, interaction, { kind: "reject", input: InteractionReject.parse(args) }, by);
+            break;
+          case "respond":
+            await interactions.actOnInteractionWithin(scope, interaction, { kind: "respond", input: InteractionRespond.parse(args) }, by);
+            break;
+          default:
+            throw new ConflictError("Use the source decision for this request");
+        }
+        const [settled] = await tx.select({ status: requestThreadAttempts.status }).from(requestThreadAttempts)
+          .where(eq(requestThreadAttempts.id, attempt.id));
+        if (!settled || settled.status === "open") throw new ConflictError("The decision did not close this request");
+        outcome = { messageId: null, attemptId: attempt.id, status: settled.status };
+      }
+
+      const [saved] = await tx.insert(requestThreadCommands).values({
+        companyId, threadId: id, deliveryKey: input.deliveryKey, actorUserId: userId, input, result: outcome,
+        wakeAttempts: input.kind === "reply" ? 1 : 0, nextWakeAt, wakeId,
+      }).onConflictDoNothing().returning({ key: requestThreadCommands.deliveryKey });
+      if (!saved) throw new ConflictError("Delivery key already used");
+      return outcome;
+    };
+    const result = await retryOnLockConflict(() => db.transaction(run));
+    for (const finish of afterCommit) await finish();
+    return result;
+  }
+
+  return {
+    replyToRequest: (id: string, input: RequestThreadReply, actor: RequestThreadActor) => mutate(id, { kind: "reply", ...input }, actor),
+    actOnRequest: (id: string, input: RequestThreadAct, actor: RequestThreadActor) => mutate(id, { kind: "act", ...input }, actor),
+    async retryDeliveries(now: Date) {
+      // Different runtime instances may see the same work. Lock and recheck each command before enqueue.
+      const due = await db.select({ companyId: requestThreadCommands.companyId, key: requestThreadCommands.deliveryKey })
+        .from(requestThreadCommands).where(lte(requestThreadCommands.nextWakeAt, now))
+        .orderBy(asc(requestThreadCommands.nextWakeAt)).limit(100);
+      for (const { companyId, key } of due) {
+        await db.transaction(async (tx) => {
+          const where = and(eq(requestThreadCommands.companyId, companyId), eq(requestThreadCommands.deliveryKey, key));
+          const [command]: Command[] = await tx.select().from(requestThreadCommands)
+            .where(and(where, lte(requestThreadCommands.nextWakeAt, now))).for("update", { skipLocked: true });
+          if (!command?.result.messageId) return;
+          const [thread] = await tx.select().from(requestThreads)
+            .where(and(eq(requestThreads.companyId, companyId), eq(requestThreads.id, command.threadId)));
+          if (!thread) return;
+          let wakeId = command.wakeId;
+          const nextWakeAt = new Date(now.getTime() + DELIVERY_RETRY_AFTER_MS);
+          while (wakeId) {
+            const [wake] = await tx.select({ status: agentWakeupRequests.status, into: agentWakeupRequests.coalescedIntoId })
+              .from(agentWakeupRequests).where(and(eq(agentWakeupRequests.companyId, companyId), eq(agentWakeupRequests.id, wakeId)));
+            if (wake?.status === "coalesced" && wake.into) {
+              wakeId = wake.into;
+              continue;
+            }
+            if (wake && wake.status !== "refused") {
+              const admitted = wake.status === "claimed" || wake.status === "done";
+              await tx.update(requestThreadCommands).set({ wakeId, nextWakeAt: admitted ? null : nextWakeAt }).where(where);
+              return;
+            }
+            break;
+          }
+          if (command.wakeAttempts >= DELIVERY_MAX_ATTEMPTS) {
+            await tx.update(requestThreadCommands).set({ nextWakeAt: null }).where(where);
+            return;
+          }
+          const input = command.input as RequestThreadReply;
+          const wakeAttempts = command.wakeAttempts + 1;
+          // A task-scoped wake can become inadmissible after reassignment, closure, or another blocker.
+          // Retry outside that task while preserving the source and reply in the prompt.
+          const replacement = await deliver(tx, thread, command.result.messageId, command.result.attemptId, input.body,
+            { kind: "user", id: command.actorUserId }, wakeAttempts, true);
+          await tx.update(requestThreadCommands).set({ wakeId: replacement, wakeAttempts, nextWakeAt }).where(where);
+        });
+      }
+    },
+  };
+}
