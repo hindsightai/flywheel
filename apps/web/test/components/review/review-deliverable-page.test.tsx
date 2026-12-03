@@ -179,6 +179,17 @@ describe("ReviewDeliverablePage", () => {
     await waitFor(() => expect(calls.some((call) => call.method === "POST" && call.url.endsWith(`/interactions/${approvalId}/accept`))).toBe(true));
   });
 
+  it("offers a plain approval for an intermediate review of a publishable deliverable", async () => {
+    const review = sendOutRequest({
+      payload: { title: "Review the cut", effect: { kind: "complete_task", taskId: deliverableTaskId } },
+    });
+    mockFetch(routes({}, held(), [review]));
+    renderWithProviders(<ReviewDeliverablePage taskId="MEDA-387" requestId={review.id} />, { company: company() });
+
+    expect(await screen.findByRole("button", { name: "Approve", exact: true })).toBeEnabled();
+    expect(screen.queryByRole("button", { name: "Approve and publish" })).toBeNull();
+  });
+
   it("asks for a change, and sends the note with it", async () => {
     const calls = render();
     const user = userEvent.setup();

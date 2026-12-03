@@ -352,7 +352,7 @@ export function ReviewDeliverablePage({ taskId, requestId }: { taskId: string; r
         <DecisionBar
           key={step.id}
           title={stepTitle ?? step.title}
-          approveLabel={type?.completedBy ? t("approveAnd", { act: type.completedBy }) : t("approve")}
+          approveLabel={parsedHold.data?.effect?.kind === "send_out" && type?.completedBy ? t("approveAnd", { act: type.completedBy }) : t("approve")}
           approveDisabled={unreadable || loading || missing}
           busy={busy}
           onApprove={() =>
