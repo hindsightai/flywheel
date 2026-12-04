@@ -1012,9 +1012,14 @@ describe("the company's browsers", () => {
     const path = `/api/v1/companies/${companyId}/tasks/${where.taskId}/browsers/${where.browserId}`;
     const viewer = await (await ctx.request("GET", `${path}/viewer?viewport=fit`)).json();
     // A socket, because the view it replaces was base64 inside JSON inside events, with a request per keystroke.
-    expect(viewer.url).toMatch(new RegExp(`^wss?://[^/]+${path}/live\\?ticket=[A-Za-z0-9._-]+$`));
+    expect(viewer.url).toMatch(new RegExp(`^wss?://[^/]+${path}/live\\?ticket=[0-9]{13}[.][a-f0-9]{32}[.][a-f0-9]{64}$`));
     const ticket = new URL(viewer.url).searchParams.get("ticket")!;
 
+    const scope = { companyId, taskId: where.taskId, browserId: where.browserId };
+    expect(ctx.services.browsers.acceptTicket(ticket, { ...scope, taskId: newId() })).toBe(false);
+    expect(ctx.services.browsers.acceptTicket(ticket, { ...scope, companyId: newId() })).toBe(false);
+    const tampered = ticket.slice(0, -1) + (ticket.endsWith("f") ? "0" : "f");
+    expect(ctx.services.browsers.acceptTicket(tampered, scope)).toBe(false);
     const served = await ctx.listen();
     try {
       const socket = new WebSocket(`ws://127.0.0.1:${new URL(served.url).port}${path}/live?ticket=${ticket}`);
@@ -1779,7 +1784,7 @@ describe("the boss watches and takes over", () => {
     const row = (await list())[0]!;
     const viewer = await (await ctx.request("GET", `/api/v1/companies/${companyId}/tasks/${task.id}/browsers/${row.id}/viewer`)).json();
     // The live view is a socket on this server, with a ticket for the one browser it names.
-    expect(viewer.url).toMatch(new RegExp(`^wss?://[^/]+/api/v1/companies/${companyId}/tasks/${task.id}/browsers/${row.id}/live\\?ticket=[A-Za-z0-9._-]+$`));
+    expect(viewer.url).toMatch(new RegExp(`^wss?://[^/]+/api/v1/companies/${companyId}/tasks/${task.id}/browsers/${row.id}/live\\?ticket=[0-9]{13}[.][a-f0-9]{32}[.][a-f0-9]{64}$`));
 
     const frames: ArrayBuffer[] = [];
     const seen = await ctx.services.browsers.watch(companyId, task.id, row.id, (frame) => frames.push(Buffer.from(frame.data, "base64").buffer as ArrayBuffer));
