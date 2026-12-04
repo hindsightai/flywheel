@@ -998,10 +998,6 @@ export const taskInteractions = hos.table(
     index("task_interactions_task_idx").on(t.taskId, t.createdAt),
     index("task_interactions_pending_since_idx").on(t.kind, t.status, t.pendingSince),
     index("task_interactions_company_status_idx").on(t.companyId, t.status),
-    uniqueIndex("task_approval_decision_pending_uq").on(t.companyId, t.taskId, t.requestedByAgentId,
-      sql`(${t.payload}->>'decisionKey')`, sql`coalesce(${t.payload}->>'checkpoint', '')`,
-      sql`coalesce(${t.payload}->'subject'->>'documentId', '')`)
-      .where(sql`${t.kind} = 'approve' AND ${t.status} = 'pending' AND ${t.payload}->>'decisionKey' IS NOT NULL AND ${t.payload}->'effect' IS NULL`),
     uniqueIndex("task_interactions_idempotency_unique").on(t.companyId, t.taskId, t.idempotencyKey).where(sql`${t.idempotencyKey} IS NOT NULL`),
     actorPair("task_interactions_resolved_by_pair", t.resolvedByKind, t.resolvedById),
   ],

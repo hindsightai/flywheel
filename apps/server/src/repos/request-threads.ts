@@ -459,12 +459,15 @@ export async function getOpenRequestAttempt(tx: Executor, threadId: string) {
 
 /** A source can still owe structured input after its conversation turn closed. */
 export async function assertRequestAttemptOpenForSource(tx: Executor, companyId: string, source: NewRequestThread["source"]) {
-  const [latest] = await tx.select({ status: requestThreadAttempts.status })
+  const [latest] = await tx.select({ status: requestThreadAttempts.status, outcome: requestThreadAttempts.outcome })
     .from(requestThreadAttempts)
     .innerJoin(requestThreadMessages, eq(requestThreadMessages.id, requestThreadAttempts.messageId))
     .where(and(eq(requestThreadMessages.companyId, companyId), eq(requestThreadAttempts.sourceKind, source.kind),
       eq(requestThreadAttempts.sourceId, source.id)))
     .orderBy(desc(requestThreadMessages.sequence)).limit(1);
+  if (latest?.status === "superseded" && latest.outcome === "new_revision") {
+    throw new ConflictError("This work changed after you opened this request. The new version needs its own approval.", { code: "deliverable_changed", status: latest.status });
+  }
   if (latest && latest.status !== "open") throw new ConflictError("The conversation has already moved on", { status: latest.status });
 }
 

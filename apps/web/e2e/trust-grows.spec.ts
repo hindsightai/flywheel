@@ -2,6 +2,7 @@ import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
 import { PACING_DEFAULTS, slugify, type WaitingQueue } from "@hindsight-os/shared";
+import { openNeedsAction } from "./inbox";
 import { endEveryRun, liveRunOf } from "./live-run";
 
 // Part E4: a person removes stops as trust grows. The person approves the same kind of act with no change, as many times as the setting says.
@@ -157,9 +158,9 @@ test.describe.serial("trust grows: a person approves the same act until the rule
     // Every tool of a connection is Allow by default. The person sets the code runner to Ask me first for the team.
     await json(request.put(`${apiUrl}/api/v1/companies/${companyId}/tool-permissions`, { data: { businessFunctionId: functionId, connectionId, toolName: "run_code", permission: "ask" } }));
     expect((await runCode(request, await asWriter(request), 'print("rows", 1)')).status).toBe("awaiting_approval");
-    await page.goto(`/c/${company.slug}/waiting`);
-    await page.getByRole("complementary",{name:"Needs action"}).getByRole("button", { name: /run code in Sandbox/i }).click();
-    const card = page.getByRole("article").filter({ has: page.getByRole("button", { name: "Decline" }) }).last();
+    const list = await openNeedsAction(page, company.slug);
+    await list.getByRole("button", { name: /run code in Sandbox/i }).click();
+    const card = page.getByRole("article", { name: "Inbox message" });
     await expect(card.getByRole("button", { name: "Approve once" })).toBeVisible();
     // No offer of a rule shows on the card of a tool call.
     await expect(card.getByTestId("rule-offer")).toHaveCount(0);
@@ -209,9 +210,9 @@ test.describe.serial("trust grows: a person approves the same act until the rule
     // The person sets the tool to Ask me first for the team. The next card says that the person set it.
     await json(request.put(`${apiUrl}/api/v1/companies/${companyId}/tool-permissions`, { data: { businessFunctionId: functionId, connectionId, toolName: "run_code", permission: "ask" } }));
     expect((await runCode(request, await asWriter(request), 'print("rows", 3)')).status).toBe("awaiting_approval");
-    await page.goto(`/c/${company.slug}/waiting`);
-    await page.getByRole("complementary",{name:"Needs action"}).getByRole("button", { name: /run code in Sandbox/i }).click();
-    const again = page.getByRole("article").filter({ has: page.getByRole("button", { name: "Decline" }) }).last();
+    const reopened = await openNeedsAction(page, company.slug);
+    await reopened.getByRole("button", { name: /run code in Sandbox/i }).click();
+    const again = page.getByRole("article", { name: "Inbox message" });
     await expect(again.getByTestId("held-why")).toContainText("You set this.");
     await expect(again.getByRole("button", { name: "Approve and allow this tool" })).toBeVisible();
     await shotBothThemes(page, "card-setting-person", "Approve and allow this tool");

@@ -48,7 +48,7 @@ describe("agent-authored request conversations", () => {
     expect(thread.actions.filter((action: { key: string }) => action.key === "approve")).toHaveLength(1);
     const [source] = await ctx.db.select().from(taskInteractions).where(eq(taskInteractions.id, a.id));
     await expect(ctx.db.insert(taskInteractions).values({ ...source!, id: newId() })).rejects.toMatchObject({
-      cause: expect.objectContaining({ code: "23505", constraint_name: "task_approval_decision_pending_uq" }),
+      cause: expect.objectContaining({ code: "23505", constraint_name: "task_interactions_idempotency_unique" }),
     });
     const script = await ask(0, "script");
     expect(script.requestThreadId).not.toBe(a.requestThreadId);
@@ -64,6 +64,35 @@ describe("agent-authored request conversations", () => {
     expect((await act(revised.currentAttemptId)).status).toBe(409);
     expect(await ask(0, "concept")).toMatchObject({ disposition: "already_closed", requestThreadId: a.requestThreadId });
     expect((await wakesFor(ctx, companyId, agent.id)).filter(wake => wake.reason === "question_answered")).toHaveLength(1);
+  });
+
+  it("adopts an older unkeyed approval, replays its delivery, and can ask again after the verdict", async () => {
+    const { companyId, agent, task } = await scene();
+    const firstRun = await startRun(ctx, companyId, agent.id, task.id);
+    const draft = { subject: "Pick a name", body: "Should we use Northstar?", deliveryKey: newId() };
+    const input = { title: draft.subject, taskIds: [task.id] };
+    const send = async (runId: string, message: typeof draft & { threadId?: string }, keyed: boolean) => {
+      const sent = await ctx.request("POST", "/api/v1/agents/me/approvals", {
+        ...input, ...(keyed ? { decisionKey: "name" } : {}), draft: message,
+      }, boundAgent(agent.apiKey.token, runId));
+      expect(sent.status, await sent.clone().text()).toBe(201);
+      return sent.json();
+    };
+    const legacy = await send(firstRun.id, draft, false);
+    const secondRun = await startRun(ctx, companyId, agent.id, task.id);
+    expect(await send(secondRun.id, draft, false)).toMatchObject({ id: legacy.id, requestThreadId: legacy.requestThreadId });
+    const adopted = await send(secondRun.id, { ...draft, deliveryKey: newId() }, true);
+    expect(adopted).toMatchObject({ id: legacy.id, requestThreadId: legacy.requestThreadId,
+      payload: { decisionKey: "name" }, disposition: "already_pending" });
+    const path = `/api/v1/companies/${companyId}/mailbox/conversations/${legacy.requestThreadId}`;
+    expect((await (await ctx.request("GET", path)).json()).messages).toHaveLength(1);
+    const accepted = await ctx.request("POST", path + "/act", { action: "approve", attemptId: adopted.requestAttemptId, deliveryKey: newId() });
+    expect(accepted.status).toBe(200);
+    const followUpRun = await startRun(ctx, companyId, agent.id, task.id);
+    const fresh = await send(followUpRun.id, { ...draft, threadId: legacy.requestThreadId, deliveryKey: newId() }, true);
+    expect(fresh).toMatchObject({ requestThreadId: legacy.requestThreadId, status: "pending" });
+    expect(fresh.id).not.toBe(legacy.id);
+    expect(fresh.requestAttemptId).not.toBe(adopted.requestAttemptId);
   });
 
   it("recognizes legacy inline concept drafts and reissues an answered decision in its original thread", async () => {

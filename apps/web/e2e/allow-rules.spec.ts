@@ -2,6 +2,7 @@ import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
 import { slugify, type WaitingQueue } from "@hindsight-os/shared";
+import { openNeedsAction } from "./inbox";
 import { endEveryRun, liveRunOf } from "./live-run";
 
 // Task D5, changed by Task A5 of the tool permissions plan: the tool's permission lets a team use a tool without
@@ -181,8 +182,8 @@ test.describe.serial("allow rules: a person lets a team use a tool without askin
 
     // The next call of the same tool runs, and nothing waits on the person.
     expect((await runCode(request, { token: writer.apiKey.token, runId: await writerRun(request) }, 'print("rows", 13)')).status).toBe("ok");
-    await page.goto(`/c/${company.slug}/waiting`);
-    await expect(page.getByText("Your teams have everything they need.",{exact:true})).toBeVisible();
+    const remaining = await openNeedsAction(page, company.slug);
+    await expect(remaining.getByText("Your teams have everything they need.", { exact: true })).toBeVisible();
 
     // The hold row stops asking with the same confirm as the card. It counts what goes ahead, then drops the rule.
     await page.goto(rulesScreen());

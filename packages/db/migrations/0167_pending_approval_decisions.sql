@@ -1,1 +1,3 @@
-CREATE UNIQUE INDEX "task_approval_decision_pending_uq" ON "hindsight_os"."task_interactions" USING btree ("company_id","task_id","requested_by_agent_id",("payload"->>'decisionKey'),coalesce("payload"->>'checkpoint', ''),coalesce("payload"->'subject'->>'documentId', '')) WHERE "hindsight_os"."task_interactions"."kind" = 'approve' AND "hindsight_os"."task_interactions"."status" = 'pending' AND "hindsight_os"."task_interactions"."payload"->>'decisionKey' IS NOT NULL AND "hindsight_os"."task_interactions"."payload"->'effect' IS NULL;
+-- Reserve this unpublished migration's journal position for source checkouts that already applied it.
+-- Authored approvals use the existing task_interactions_idempotency_unique index.
+SELECT 1;

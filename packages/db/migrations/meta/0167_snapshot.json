@@ -23291,52 +23291,6 @@
           "method": "btree",
           "with": {}
         },
-        "task_approval_decision_pending_uq": {
-          "name": "task_approval_decision_pending_uq",
-          "columns": [
-            {
-              "expression": "company_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "task_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "requested_by_agent_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "(\"payload\"->>'decisionKey')",
-              "asc": true,
-              "isExpression": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "coalesce(\"payload\"->>'checkpoint', '')",
-              "asc": true,
-              "isExpression": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "coalesce(\"payload\"->'subject'->>'documentId', '')",
-              "asc": true,
-              "isExpression": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "where": "\"hindsight_os\".\"task_interactions\".\"kind\" = 'approve' AND \"hindsight_os\".\"task_interactions\".\"status\" = 'pending' AND \"hindsight_os\".\"task_interactions\".\"payload\"->>'decisionKey' IS NOT NULL AND \"hindsight_os\".\"task_interactions\".\"payload\"->'effect' IS NULL",
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
         "task_interactions_idempotency_unique": {
           "name": "task_interactions_idempotency_unique",
           "columns": [

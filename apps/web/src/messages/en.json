@@ -5055,6 +5055,7 @@
     },
     "decision": {
       "label": "Waiting on you",
+      "newReviewNeeded": "This approval was for an earlier version. The team will send a new request when the updated work is ready.",
       "workChanged": "This work changed after the request. The page shows the newest version. Look at it before you approve.",
       "asks": "{name} asks",
       "asksNobody": "An agent asks",

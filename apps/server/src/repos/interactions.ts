@@ -1,6 +1,6 @@
-import { and, asc, desc, eq, exists, inArray, isNotNull, isNull, lt, not, notInArray, or, sql } from "drizzle-orm";
-import { agents, requestThreads, artifacts, documentRevisions, documents, requestThreadSources, rules, runs, taskInteractions, tasks, type Executor } from "@hindsight-os/db";
-import { interactionHoldsTask, WORK_PRODUCT_DELIVERABLE_KEY, type DeliveryStatus, type InteractionKind, type InteractionStatus, type RequestEffect, type TaskInteraction } from "@hindsight-os/shared";
+import { and, asc, desc, eq, exists, inArray, isNotNull, isNull, lt, ne, not, notInArray, or, sql } from "drizzle-orm";
+import { agents, requestThreads, artifacts, documentRevisions, documents, requestThreadSources, rules, runs, taskInteractions, tasks, type Executor, type Tx } from "@hindsight-os/db";
+import { interactionHoldsTask, WORK_PRODUCT_DELIVERABLE_KEY, type ApprovePayload, type DeliveryStatus, type InteractionKind, type InteractionStatus, type RequestEffect, type TaskInteraction } from "@hindsight-os/shared";
 import { closeRequestAttemptForSource } from "./request-threads";
 import { toActor } from "../db/actors";
 
@@ -422,6 +422,23 @@ export async function findOpenSkillWrite(db: Executor, companyId: string, teamId
     .orderBy(asc(taskInteractions.createdAt), asc(taskInteractions.id))
     .limit(1);
   return row ?? null;
+}
+
+/** Claim a pending decision on the same transaction that publishes or reuses it. */
+export async function claimApprovalDecision(tx: Tx, row: TaskInteraction, agentId: string, decisionKey: string): Promise<TaskInteraction> {
+  const payload = row.payload as ApprovePayload;
+  const documentId = payload.subject?.kind === "document" ? payload.subject.documentId : null;
+  // The index already scopes keys by company and task. The remaining parts are slugs or UUIDs.
+  const key = ["approval", agentId, decisionKey, payload.checkpoint ?? "", documentId ?? ""].join(":");
+  // An older server may have handled the previous verdict. Release its claim before binding the next one.
+  await tx.update(taskInteractions).set({ idempotencyKey: null }).where(and(
+    eq(taskInteractions.companyId, row.companyId), eq(taskInteractions.taskId, row.taskId),
+    eq(taskInteractions.idempotencyKey, key), ne(taskInteractions.status, "pending"),
+  ));
+  const [claimed] = await tx.update(taskInteractions).set({ idempotencyKey: key, payload: { ...row.payload, decisionKey } })
+    .where(and(eq(taskInteractions.id, row.id), eq(taskInteractions.status, "pending"))).returning();
+  if (!claimed) throw new Error("The pending approval could not be claimed");
+  return toTaskInteraction(claimed);
 }
 
 /** Agent-authored decisions only. System holds can carry effects a generic approval must never replace. */

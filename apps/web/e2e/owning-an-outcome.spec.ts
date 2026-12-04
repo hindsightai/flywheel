@@ -1,9 +1,10 @@
 import { expect, test, type APIRequestContext } from "@playwright/test";
 import { slugify } from "@hindsight-os/shared";
+import { openNeedsAction } from "./inbox";
 import { endEveryRun, liveRunOf } from "./live-run";
 
 // Plan Task O1: a team that owns an outcome. The person sets the north star and the pacing in the team's settings.
-// The lead proposes a goal, and the person approves it from Waiting on you. The person removes the goal guardrail,
+// The lead proposes a goal, and the person approves it from Needs action. The person removes the goal guardrail,
 // and the next goal is active at once. The lead schedules work, and the work starts at its time. The team page
 // shows the north star, the goals, the hypotheses and the decisions. The lead calls the agent API with its own key
 // and a live run.
@@ -143,7 +144,7 @@ test.describe.serial("a team owns an outcome: north star, goals, schedule and de
     expect(fn.pacing).toMatchObject({ planAheadDays: 10, reviewsPerWeek: 3 });
   });
 
-  test("the lead proposes a goal, and the person approves it from Waiting on you; the card names the rule", async ({ page }) => {
+  test("the lead proposes a goal, and the person approves it from Needs action; the card names the rule", async ({ page }) => {
     const hypothesis = await json<{ id: string }>(
       request_.post(`${apiUrl}/api/v1/agents/me/hypotheses`, {
         headers: await asLead(),
@@ -156,11 +157,11 @@ test.describe.serial("a team owns an outcome: north star, goals, schedule and de
     const first = ((await held.json()) as { goal: Goal }).goal;
     expect(first.status).toBe("proposed");
 
-    await page.goto(`/c/${company.slug}/waiting`);
-    await page.getByRole("complementary",{name:"Needs action"}).getByRole("button", { name: new RegExp(`Set a goal: ${fnName}`, "u") }).click();
-    const card = page.getByRole("article").filter({ has: page.getByRole("button", { name: "Decline" }) }).last();
+    const inbox = await openNeedsAction(page, company.slug);
+    await inbox.getByRole("button", { name: new RegExp(`Set a goal: ${fnName}`, "u") }).click();
+    const card = page.getByRole("article", { name: "Inbox message" });
     await expect(card.getByTestId("held-rule-words")).toHaveText(`A rule holds every new goal and every change to a goal by an agent. It says: "${GOAL_RULE}"`);
-    const accepted = page.waitForResponse((res) => res.url().includes("/accept") && res.request().method() === "POST");
+    const accepted = page.waitForResponse((res) => res.url().endsWith("/act") && res.request().method() === "POST");
     await card.getByRole("button", { name: "Approve", exact: true }).click();
     expect((await accepted).ok()).toBe(true);
 

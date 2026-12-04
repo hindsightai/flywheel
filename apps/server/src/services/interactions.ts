@@ -835,7 +835,9 @@ export function createInteractionService(deps: InteractionServiceDeps) {
     }
     if (existing && !hooks.replacesAttemptId) {
       if (existing.row.status === "pending" && open?.sourceId === existing.row.id) {
-        return { ...repo.toTaskInteraction(existing.row), requestThreadId: existing.threadId, requestAttemptId: open.id, disposition: "already_pending" as const };
+        let interaction = repo.toTaskInteraction(existing.row);
+        if (!existing.row.idempotencyKey && input.decisionKey) interaction = await repo.claimApprovalDecision(tx, interaction, agentId, input.decisionKey);
+        return { ...interaction, requestThreadId: existing.threadId, requestAttemptId: open.id, disposition: "already_pending" as const };
       }
       const run = runId && existing.row.resolvedAt ? await findRun(tx, companyId, runId) : null;
       const beforeAnswer = run && existing.row.resolvedAt && (run.startedAt ?? run.createdAt) < existing.row.resolvedAt;
@@ -851,8 +853,9 @@ export function createInteractionService(deps: InteractionServiceDeps) {
     const made = existing?.row.status === "change_requested" && draft.threadId
       ? await reopenWithin(tx, companyId, existing.row.id, { title: input.title, payload: input })
       : await requestApprovalWithin(tx, companyId, taskId, input, { kind: "agent", id: agentId }, runId);
-    await hooks.after?.(tx, made);
-    const published = await publishInteraction(tx, companyId, agentId, made, draft, command);
+    const claimed = input.decisionKey ? await repo.claimApprovalDecision(tx, made, agentId, input.decisionKey) : made;
+    await hooks.after?.(tx, claimed);
+    const published = await publishInteraction(tx, companyId, agentId, claimed, draft, command);
     const attempt = published.requestThreadId && await getOpenRequestAttempt(tx, published.requestThreadId);
     return attempt ? { ...published, requestAttemptId: attempt.id } : published;
   }

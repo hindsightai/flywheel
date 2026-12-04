@@ -56,6 +56,7 @@ async function removeCompany(request: APIRequestContext, id: string | null) {
 
 test("P0 flow: company, settings, agents by role, org chart, project, task, thread, documents", async ({ page, request }) => {
   let companyId: string | null = null;
+  let engineerId: string;
   try {
     await test.step("create the company; it keeps no memory bank of its own", async () => {
       // The create form went with the onboarding wizard on 2026-10-28. An install opens on an organization that
@@ -103,6 +104,7 @@ test("P0 flow: company, settings, agents by role, org chart, project, task, thre
       expect(ceo?.charter).toContain("# Chief Executive Officer");
       expect(wren).toMatchObject({ role: "engineer", title: "Software Engineer", status: "active", reportsToAgentId: ceo?.id });
       expect(wren?.charter).toContain("# Software Engineer");
+      engineerId = wren!.id;
     });
 
     await test.step("org chart shows the tree", async () => {
@@ -115,7 +117,7 @@ test("P0 flow: company, settings, agents by role, org chart, project, task, thre
     });
 
     await test.step("the engineer's page shows the role, the seeded charter, its manager, and no memory internals", async () => {
-      await expect(page).toHaveURL(new RegExp(`/c/${company.slug}/agents/[0-9a-f-]+$`));
+      await expect(page).toHaveURL(`/c/${company.slug}/agents/${engineerId}/overview`);
       await expect(page.getByRole("heading", { name: "Wren Ito" })).toBeVisible();
       await expect(page.getByText("Engineer", { exact: true }).first()).toBeVisible();
       await expect(page.getByText(/once runs arrive/)).toHaveCount(0);
@@ -124,8 +126,7 @@ test("P0 flow: company, settings, agents by role, org chart, project, task, thre
       await expect(page.getByText("agent:wren-ito")).toHaveCount(0);
       await expect(page.getByText(bankId)).toHaveCount(0);
       // The charter has its own section of the agent page.
-      const agentId = /\/agents\/([0-9a-f-]+)/.exec(page.url())?.[1] ?? "";
-      await page.goto(`/c/${company.slug}/agents/${agentId}/charter`);
+      await page.goto(`/c/${company.slug}/agents/${engineerId}/charter`);
       await expect(page.getByRole("textbox", { name: "Charter" })).toHaveValue(/# Software Engineer/);
     });
 

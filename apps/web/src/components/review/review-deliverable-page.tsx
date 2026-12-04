@@ -175,11 +175,12 @@ export function ReviewDeliverablePage({ taskId, requestId }: { taskId: string; r
   const client = useQueryClient();
   /*
    * MYORGA-818: the request names the version it shows. When a newer version exists, the bar says the work changed,
-   * and Approve names the newest version: the one this page plays.
+   * and a version-bound attempt stays closed until the agent asks for approval of the new version.
    */
   const newestRevisionId = workProduct.data?.deliverable?.revisions[0]?.id ?? null;
   const askedRevisionId = parsedHold.data?.revisionId;
   const workChanged = askedRevisionId !== undefined && newestRevisionId !== null && askedRevisionId !== newestRevisionId;
+  const outdatedAttempt = workChanged && Boolean(parsedHold.data?.requestAttemptId);
   // A yes approves the version on screen. The server refuses it when that is not the newest.
   const seenRevisionId = onScreen ?? newestRevisionId;
   const shownAttempt = parsedHold.data?.requestAttemptId ? { shownAttemptId: parsedHold.data.requestAttemptId } : {};
@@ -355,6 +356,7 @@ export function ReviewDeliverablePage({ taskId, requestId }: { taskId: string; r
           approveLabel={parsedHold.data?.effect?.kind === "send_out" && type?.completedBy ? t("approveAnd", { act: type.completedBy }) : t("approve")}
           approveDisabled={unreadable || loading || missing}
           busy={busy}
+          closed={outdatedAttempt ? <span role="status" className="rounded-md border border-border bg-background px-3 py-2 text-[13px] text-warning-text">{td("newReviewNeeded")}</span> : undefined}
           onApprove={() =>
             approve.mutate(
               { interactionId: step.id, body: { ...shownRevision, ...shownAttempt } },
@@ -372,7 +374,7 @@ export function ReviewDeliverablePage({ taskId, requestId }: { taskId: string; r
               {t("cannotApproveUnseen")}
             </p>
           ) : null}
-          {workChanged ? (
+          {workChanged && !outdatedAttempt ? (
             <p data-testid="decision-changed" role="status" className="text-[12px] text-warning-text">
               {td("workChanged")}
             </p>

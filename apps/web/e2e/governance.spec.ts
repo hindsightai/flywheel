@@ -1,5 +1,6 @@
 import { expect, test, type APIRequestContext } from "@playwright/test";
 import { slugify } from "@hindsight-os/shared";
+import { openNeedsAction } from "./inbox";
 import { endEveryRun } from "./live-run";
 
 // Roadmap P3 as one flow: hire an agent, take its key from the 201, have it ask for an approval over the agent door
@@ -80,16 +81,16 @@ test("P3 flow: an approval, a question, and a budget hard stop, asked by an agen
       expect(asked.status()).toBe(201);
     });
 
-    await test.step("Waiting on you lists one request to approve, and the row opens its task", async () => {
-      await page.goto(`/c/${company.slug}/waiting`);
-      const row=page.getByRole("complementary",{name:"Needs action"}).getByRole("button",{name:/Publish the launch post/});
+    await test.step("Needs action lists one request to approve, and the message links to its task", async () => {
+      const list = await openNeedsAction(page, company.slug);
+      const row = list.getByRole("button", { name: /Publish the launch post/ });
       await expect(row).toHaveCount(1);
       await row.click();
-      await expect(page.getByRole("article",{name:"Inbox message"})).toContainText("The new site is live.");
+      await expect(page.getByRole("article", { name: "Inbox message" })).toContainText("The new site is live.");
     });
 
     await test.step("the task opens on the request card, which shows the post and the reason", async () => {
-      await page.goto(`/c/${company.slug}/tasks/${task.identifier}`);
+      await page.getByRole("link", { name: `View source task · ${task.identifier}` }).click();
       const card = page.getByRole("article", { name: "Publish the launch post" });
       // Allowed enhancement 2: the thing itself, not an identifier.
       // The act line quotes the post too, so the post's own text is matched exactly.
@@ -106,8 +107,8 @@ test("P3 flow: an approval, a question, and a budget hard stop, asked by an agen
       expect((await accepted).ok()).toBe(true);
       await expect(page.getByRole("article", { name: "Publish the launch post" }).getByRole("button", { name: "Approve" })).toHaveCount(0);
       await expect(page.locator('[data-blocked-code="approval_pending"]')).toHaveCount(0);
-      await page.goto(`/c/${company.slug}/waiting`);
-      await expect(page.getByRole("complementary",{name:"Needs action"}).getByRole("button",{name:/Publish the launch post/})).toHaveCount(0);
+      const list = await openNeedsAction(page, company.slug);
+      await expect(list.getByRole("button", { name: /Publish the launch post/ })).toHaveCount(0);
     });
 
     /**

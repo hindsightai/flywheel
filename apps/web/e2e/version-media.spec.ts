@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { mkdir, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
@@ -118,24 +119,42 @@ test("the review page plays the file each version names, through drafts, a later
     });
 
     await test.step("the person opens the card for version 4, the Editor hands over version 5, and the yes is refused", async () => {
-      await json(request.post(`${apiUrl}/api/v1/agents/me/tasks/${runTask}/request-review`, { headers: await asEditor(), data: { summary: "Short 6 is ready." } }));
+      const askForReview = async (summary: string, threadId?: string) => json<{ requestThreadId: string }>(
+        request.post(`${apiUrl}/api/v1/agents/me/tasks/${runTask}/request-review`, {
+          headers: await asEditor(),
+          data: { summary, draft: { subject: "Review Short 6", body: summary, deliveryKey: randomUUID(), threadId } },
+        }),
+      );
+      const initial = await askForReview("The new cut of Short 6 is ready to review.");
+      expect(initial.requestThreadId).toBeTruthy();
       // The request waits on the run's task.
       const asked = await json<{ identifier: string }>(request.get(at(`/tasks/${runTask}`)));
       const pending = (await json<{ items: Array<{ id: string; status: string }> }>(request.get(at(`/tasks/${runTask}/interactions`)))).items.find((item) => item.status === "pending")!;
-      // Waiting on you links the card to the request the person pressed.
+      // Open the exact approval that is about to be superseded.
       await page.goto(`/c/${company.slug}/review/${asked.identifier}?request=${pending.id}`);
       await expect(box).toBeVisible();
       await expect(box.getByTestId("deliverable-video")).toHaveAttribute("src", rerender);
       const bar = page.getByTestId("decision-bar");
       await expect(bar.getByRole("button", { name: "Approve", exact: true })).toBeEnabled();
-      // The card stays open on version 4 while the Editor hands over version 5.
-      const newer = await handOver("short-6-v6-final.mp4", { deliverable: true, text: "Script v3" });
+      // Deliver the real version-4 click after version 5 lands, independent of when the page receives live updates.
+      let newer = "";
+      await page.route(`**/interactions/${pending.id}/accept`, async (route) => {
+        newer = await handOver("short-6-v6-final.mp4", { deliverable: true, text: "Script v3" });
+        await route.continue();
+      }, { times: 1 });
+      const rejection = page.waitForResponse(response => response.request().method() === "POST" && response.url().endsWith(`/interactions/${pending.id}/accept`));
       await bar.getByRole("button", { name: "Approve", exact: true }).click();
+      expect((await rejection).status()).toBe(409);
       await expect(page.getByRole("alert").filter({ hasText: "This work changed after you opened this request." })).toBeVisible();
       await expect(box.getByTestId("deliverable-version")).toHaveText("Version 5 of 5");
       await expect(box.getByTestId("deliverable-video")).toHaveAttribute("src", newer);
-      // Nothing was approved. The request now names version 5, so a second yes approves what the page shows.
+      await expect(bar.getByRole("button", { name: "Approve", exact: true })).toBeDisabled();
+      expect((await json<{ approved: unknown }>(request.get(at(`/work-products/${workProduct.id}`)))).approved).toBeNull();
       expect((await json<{ status: string }>(request.get(at(`/tasks/${runTask}`)))).status).toBe("in_review");
+      const updated = await askForReview("Please review the updated cut of Short 6.", initial.requestThreadId);
+      expect(updated.requestThreadId).toBe(initial.requestThreadId);
+      await page.reload();
+      await expect(box.getByTestId("deliverable-video")).toHaveAttribute("src", newer);
       await bar.getByRole("button", { name: "Approve", exact: true }).click();
       await expect.poll(async () => (await json<{ status: string }>(request.get(at(`/tasks/${runTask}`)))).status).toBe("done");
       const approved = await json<{ approved: { number: number } | null }>(request.get(at(`/work-products/${workProduct.id}`)));
