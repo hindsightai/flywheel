@@ -20,6 +20,7 @@ import { apiFetch } from "@/lib/api/client";
 import { useConversations, useMailbox } from "@/lib/api/mailbox";
 import { useAccessRequests } from "@/lib/api/access-requests";
 import { RequestThread } from "./request-thread";
+import { NewMessage, useNewMessageDraft } from "./new-message";
 import { MailConversation } from "./mail-conversation";
 import { MailConnection, MailDecision, RequestDiscussion, rowTitle } from "./mail-decision";
 
@@ -107,6 +108,7 @@ export function MailboxPage() {
   const company = useCompany(),
     router = useRouter(),
     params = useSearchParams();
+  const draft = useNewMessageDraft(company.id);
   const mailbox = useMailbox(company.id);
   const conversations = useConversations(company.id);
   const feedback = useQuery({
@@ -304,6 +306,12 @@ export function MailboxPage() {
       ) : (
         <section className="grid overflow-hidden rounded-lg border border-border bg-card md:min-h-[62vh] md:grid-cols-[minmax(14rem,29%)_minmax(0,1fr)]">
           <aside className={cn("min-w-0 bg-muted/25 md:border-r md:border-border", selected && "hidden md:block")} aria-label={t(views[view])}>
+            {(compose || draft.hasContent) && <button type="button" aria-current={compose} onClick={() => go(view, "compose")}
+              className={cn("grid w-full gap-1 border-b border-border px-5 py-4 text-left hover:bg-muted/70", compose && "bg-primary/[0.07]")}>
+              <span className="text-xs font-medium text-muted-foreground">{t("draftLabel")}</span>
+              <span className="truncate text-sm font-semibold">{draft.fields.subject || t("newMessage")}</span>
+              {draft.fields.body && <span className="truncate text-xs text-muted-foreground">{draft.fields.body}</span>}
+            </button>}
             {visible.map((row) => (
               <button
                 key={row.id}
@@ -322,7 +330,7 @@ export function MailboxPage() {
                 {row.preview && <span className="line-clamp-2 text-xs leading-relaxed text-muted-foreground">{row.preview}</span>}
               </button>
             ))}
-            {!visible.length && (
+            {!visible.length && !compose && !draft.hasContent && (
               <p className="p-5 text-muted-foreground">{view === "required" ? t("yourTeamsHaveEverythingTheyNeed") : t("nothingHereYet")}</p>
             )}
           </aside>
@@ -332,14 +340,14 @@ export function MailboxPage() {
             key={selected ?? active?.id}
           >
             <div ref={heading} tabIndex={-1} className="sr-only">{active?.subject ?? t(compose ? "newMessage" : "readingPane")}</div>
-            <Button variant="ghost" className="justify-self-start md:hidden" onClick={() => {
+            {!compose && <Button variant="ghost" className="justify-self-start md:hidden" onClick={() => {
               returnFocus.current = selected;
               go(view);
             }}>
               {t("backToInbox")}
-            </Button>
+            </Button>}
             {compose ? (
-              <MailConversation companyId={company.id} thread={null} onSent={(id) => router.push(href(view, id, team ? null : ""), { scroll: false })} />
+              <NewMessage companyId={company.id} draft={draft} teamSlug={team} onClose={() => go(view)} onSent={(id) => router.push(href(view, id, team ? null : ""), { scroll: false })} />
             ) : active ? (
               <>
                 {selectedThread?.kind !== "private" && (

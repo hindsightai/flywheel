@@ -1,7 +1,7 @@
 import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { RequestThreadDetail, RequestThreadMessage } from "@hindsight-os/shared";
-import { accessRequest, comment, company, ids, interaction, me, taskDetail } from "@test/fixtures";
+import { accessRequest, agent, comment, company, ids, interaction, me, taskDetail } from "@test/fixtures";
 import { apiError, mockFetch, type MockRoute } from "@test/mock-fetch";
 import { renderWithProviders } from "@test/render";
 import { useRouter } from "@/i18n/navigation";
@@ -9,6 +9,7 @@ import { rememberLastTeam } from "@/lib/last-team";
 import { team } from "@/components/teams/test-fixtures";
 import { Sidebar } from "@/components/shell/sidebar";
 import { ShellProvider } from "@/components/shell/shell-context";
+import { paletteColorForSeed } from "@/components/agent-character/colors";
 import { MailboxPage } from "@/components/inbox/mailbox-page";
 
 jest.mock("react-markdown", () => jest.requireActual("react-markdown/actual"));
@@ -66,6 +67,44 @@ beforeEach(() => {
   localStorage.clear();
 });
 afterEach(() => { globalThis.__hosTestSearch = ""; });
+
+it("restores a new message draft and sends it to the selected agent with its assigned avatar", async () => {
+  globalThis.__hosTestSearch = "view=all&team=video&item=compose";
+  const recipient = agent({ id: ids.writer, title: "Editor", avatarSeed: "composer-color" });
+  const calls = mockFetch(routes(review, [
+    { path: `/api/v1/companies/${ids.company}/agents`, body: { items: [recipient] } },
+    { path: `/api/v1/companies/${ids.company}/teams`, body: { items: [team({ slug: "video", name: "Video team", agentIds: [recipient.id] })] } },
+    { path: root + "/threads", method: "POST", body: { id: uid(61) } },
+  ]));
+  const user = userEvent.setup();
+  const mount = () => renderWithProviders(<MailboxPage />, { company: company() });
+  const first = mount();
+  const picker = await screen.findByRole("combobox", { name: "To" });
+  await user.click(picker);
+  const option = within(screen.getByRole("group", { name: "Video team" })).getByRole("option", { name: "Editor" });
+  const image = "/agents/" + paletteColorForSeed(recipient.avatarSeed!).name + ".png";
+  expect(option.querySelector("img")).toHaveAttribute("src", image);
+  await user.click(option);
+  expect(picker.querySelector("img")).toHaveAttribute("src", image);
+  await user.type(screen.getByLabelText("Subject"), "Publishing schedule");
+  await user.type(screen.getByLabelText("Message", { exact: true }), "When does it go live?");
+  await user.click(screen.getByRole("button", { name: "Close" }));
+  first.unmount();
+  globalThis.__hosTestSearch = "view=all&team=video";
+  const second = mount();
+  const row = await screen.findByRole("button", { name: /Draft Publishing schedule/ });
+  await user.click(row);
+  expect(useRouter().push).toHaveBeenLastCalledWith("/c/acme/inbox?view=all&team=video&item=compose", { scroll: false });
+  globalThis.__hosTestSearch += "&item=compose";
+  second.rerender(<MailboxPage />);
+  expect(screen.getByLabelText("Subject")).toHaveValue("Publishing schedule");
+  expect(screen.getByLabelText("Message", { exact: true })).toHaveValue("When does it go live?");
+  await user.click(screen.getByRole("button", { name: "Send message" }));
+  await waitFor(() => expect(calls.find(call => call.method === "POST" && call.url.endsWith("/threads"))?.body).toMatchObject({
+    agentId: recipient.id, subject: "Publishing schedule", body: "When does it go live?", deliveryKey: expect.any(String),
+  }));
+  await waitFor(() => expect(screen.queryByText("Draft saved in this tab")).toBeNull());
+});
 
 it("keeps consecutive private replies individually attributed and timestamped", async () => {
   const thread = {
