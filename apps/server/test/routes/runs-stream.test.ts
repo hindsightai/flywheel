@@ -1,9 +1,13 @@
+import postgres from "postgres";
+import { createDatabase, newId } from "@hindsight-os/db";
+import { DEFAULT_DATABASE_URL } from "@hindsight-os/db/testing";
+import { insertRunEvent, toRunEvent } from "../../src/repos/run-events";
 import { Hono } from "hono";
 import type { AppEnv } from "../../src/env";
 import { RunEventBus } from "../../src/runtime/event-bus";
 import { createCompany, hireAgent } from "../support/fixtures";
 import { streamRunEvents } from "../../src/routes/runs";
-import { createTestContext, type TestContext } from "../support/harness";
+import { createTestContext, silentLog, type TestContext } from "../support/harness";
 
 let ctx: TestContext;
 beforeAll(async () => {
@@ -54,6 +58,44 @@ describe("GET .../runs/{id}/events/stream", () => {
     ]);
     await vi.waitFor(() => expect(ctx.runtime.bus.listenerCount(run.id)).toBe(0));
   });
+  it("receives only committed events across independent connections and resumes with the browser cursor", async () => {
+    await ctx.reset();
+    const companyId = (await createCompany(ctx)).id;
+    const agentId = (await hireAgent(ctx, companyId, { name: "Writer", title: "Writer" })).id;
+    const run = await ctx.runtime.runs.create(null, { companyId, agentId, taskId: null, wakeId: null, invocationSource: "manual", harness: "fake" });
+    await ctx.runtime.runs.appendEvent(run.id, "system", { message: "seen" });
+    const url = new URL(process.env.HOS_DATABASE_URL ?? DEFAULT_DATABASE_URL);
+    const [database] = await ctx.sql`select current_database() as name`;
+    url.pathname = database!.name;
+    const peer = postgres(url.href, { max: 2 });
+    const peerDb = createDatabase(peer);
+    const reader = new RunEventBus({ db: ctx.db, sql: ctx.sql, log: silentLog });
+    const writer = new RunEventBus({ db: peerDb, sql: peer, log: silentLog });
+    try {
+      const app = new Hono<AppEnv>().get("/", c => streamRunEvents(c, reader, { channel: run.id, after: 1, replay: async after => (await ctx.runtime.runs.events(companyId, run.id, after, 1000)).items }));
+      await reader.listen();
+      const response = await app.request("/");
+      const pending = readFrames(response, 1);
+      const text = "large response ".repeat(1000);
+      async function append(value: string, rollback = false) {
+        await peerDb.transaction(async tx => {
+          const row = await insertRunEvent(tx, newId(), companyId, run.id, "assistant", { text: value });
+          await writer.publish(run.id, companyId, toRunEvent(row), tx);
+          if (rollback) throw new Error("rollback");
+        });
+      }
+      await expect(append("discarded", true)).rejects.toThrow("rollback");
+      await append(text);
+      expect(await pending).toEqual([{ event: "assistant", id: "2", data: expect.objectContaining({ data: { text } }) }]);
+      await append("missed while disconnected");
+      const resumed = await ctx.app.request(`/api/v1/companies/${companyId}/runs/${run.id}/events/stream?after=0`, { headers: { "Last-Event-ID": "2" } });
+      expect((await readFrames(resumed, 1))[0]).toMatchObject({ id: "3", data: { data: { text: "missed while disconnected" } } });
+    } finally {
+      await reader.stop();
+      await peer.end();
+    }
+  });
+
 });
 
 describe("SSE keepalive", () => {

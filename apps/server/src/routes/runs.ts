@@ -50,7 +50,9 @@ export interface StreamOptions {
   /** The bus channel to subscribe to: a run id, or `company:<id>` for a task's runs. */
   channel: string;
   /** Persisted events to replay before the live frames (empty for a task-wide stream). */
-  replay: () => Promise<RunEvent[]>;
+  replay: (after: number) => Promise<RunEvent[]>;
+  /** Only a single run has a reconnect cursor: its seq is local to that run. */
+  after?: number;
   /** Keeps only the frames this stream is about; the run stream takes everything on its channel. */
   accept?: ((event: RunEvent) => boolean) | undefined;
   /**
@@ -73,43 +75,60 @@ export interface StreamOptions {
  */
 export function streamRunEvents(c: Context<AppEnv>, bus: RunEventBus, options: StreamOptions): Response {
   const response = streamSSE(c, async (stream) => {
-    let cursor = 0;
+    let cursor = options.after ?? 0;
     const queue: RunEvent[] = [];
-    let notify: (() => void) | null = null;
+    let notify: (() => void) | undefined;
     const off = bus.subscribe(options.channel, (event) => {
       if (options.accept && !options.accept(event)) return;
       queue.push(event);
       notify?.();
     });
-    stream.onAbort(() => {
-      off();
-      notify?.();
-    });
-    try {
-      // Replay first, so nothing between the GET and the subscribe is lost; the bus queue catches up after.
-      for (const event of await options.replay()) {
-        await stream.writeSSE({ event: event.kind, id: String(event.seq), data: JSON.stringify(event) });
-        cursor = event.seq;
+    stream.onAbort(() => { off(); notify?.(); });
+    const write = async (event: RunEvent) => {
+      if (options.allow && !await options.allow(event)) return;
+      // Setting id to zero on a log hint would erase the browser's last durable cursor.
+      await stream.writeSSE({ event: event.kind, ...(event.seq > 0 ? { id: String(event.seq) } : {}), data: JSON.stringify(event) });
+    };
+    const catchUp = async () => {
+      while (!stream.aborted) {
+        const page = await options.replay(cursor);
+        for (const event of page) {
+          if (stream.aborted) return;
+          await write(event);
+          cursor = event.seq;
+        }
+        if (page.length < 1000) return;
       }
+    };
+    try {
+      await bus.listen();
+      await catchUp();
       let lastPing = Date.now();
       while (!stream.aborted) {
         const event = queue.shift();
         if (event) {
-          if ((event.seq === 0 || event.seq > cursor) && (!options.allow || (await options.allow(event)))) {
-            await stream.writeSSE({ event: event.kind, id: String(event.seq), data: JSON.stringify(event) });
-            if (event.seq > 0) cursor = event.seq;
+          if (options.after === undefined || event.seq === 0) {
+            // A task can contain multiple runs whose first events each have seq=1.
+            await write(event);
+          } else if (event.seq === cursor + 1) {
+            await write(event);
+            cursor = event.seq;
+          } else if (event.seq > cursor) {
+            await catchUp();
           }
           continue;
         }
         if (Date.now() - lastPing > (options.pingMs ?? 15_000)) {
-          await stream.write(": ping\n\n"); // a comment frame: keeps proxies awake and is never dispatched to an EventSource listener
+          // LISTEN reconnects can miss a commit. Replay it even if no newer event arrives.
+          if (options.after !== undefined) await catchUp();
+          await stream.write(": ping\n\n");
           lastPing = Date.now();
         }
         await new Promise<void>((resolve) => {
-          notify = resolve;
-          setTimeout(resolve, 250); // short, so an aborted client is noticed and its listener dropped promptly
+          const timer = setTimeout(resolve, 250);
+          notify = () => { clearTimeout(timer); resolve(); };
         });
-        notify = null;
+        notify = undefined;
       }
     } finally {
       off();
@@ -165,7 +184,9 @@ export function runRoutes(deps: { runs: RunService; bus: RunEventBus; watchdog: 
     const { companyId, id } = c.req.valid("param");
     const { after } = c.req.valid("query");
     await deps.runs.get(companyId, id); // 404 before the stream opens
-    return streamRunEvents(c, deps.bus, { channel: id, replay: async () => (await deps.runs.events(companyId, id, after, 1000)).items });
+    const lastId = Number(c.req.header("Last-Event-ID"));
+    const cursor = Number.isSafeInteger(lastId) ? Math.max(after, lastId) : after;
+    return streamRunEvents(c, deps.bus, { channel: id, after: cursor, replay: async (seq) => (await deps.runs.events(companyId, id, seq, 1000)).items });
   });
   return app;
 }
