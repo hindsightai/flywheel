@@ -1,4 +1,5 @@
 import { and, asc, desc, eq, gt, inArray, isNotNull, isNull, or, sql, type SQL } from "drizzle-orm";
+import { publicationWaitsOf } from "./publication-waits";
 import { holdsTaskSql } from "./interactions";
 import { graphOfPipeline, isTerminal, type StageGraph } from "./work-products";
 import { agents, artifacts, assets, businessFunctions, deliverableTypes, documentRevisions, documents, facts, goals, measures, pipelineStages, runs, skills, taskInteractions, tasks, users, workProducts, type Executor } from "@hindsight-os/db";
@@ -449,10 +450,10 @@ export async function taskReadsOf(
   db: Executor,
   companyId: string,
   rows: ReadonlyArray<{ id: string; status: TaskStatus; assigneeKind: ActorKind | null; workProductId: string | null; goalId?: string | null }>,
-): Promise<Map<string, { workProduct: TaskWorkProduct | null; waitsOnPerson: boolean; goal: TaskGoal | null }>> {
+): Promise<Map<string, { publicationWait?: { releaseAt: string | null }; workProduct: TaskWorkProduct | null; waitsOnPerson: boolean; goal: TaskGoal | null }>> {
   const workProductIds = [...new Set(rows.flatMap((row) => (row.workProductId ? [row.workProductId] : [])))];
   const goalIds = [...new Set(rows.flatMap((row) => (row.goalId ? [row.goalId] : [])))];
-  const [waiting, named, goalRows] = await Promise.all([
+  const [waiting, named, goalRows, publicationWaits] = await Promise.all([
     tasksWaitingOnPerson(db, companyId, rows),
     workProductIds.length > 0
       ? db
@@ -465,13 +466,15 @@ export async function taskReadsOf(
     goalIds.length > 0
       ? db.select({ id: goals.id, measureKey: goals.measureKey, target: goals.target, endOn: goals.endOn, status: goals.status }).from(goals).where(and(eq(goals.companyId, companyId), inArray(goals.id, goalIds)))
       : Promise.resolve([]),
+    publicationWaitsOf(db, companyId, rows.filter(row => row.workProductId && (row.status === "todo" || row.status === "in_progress")).map(row => row.id)),
   ]);
   const byId = new Map(named.map((row) => [row.id, row]));
   const goalById = new Map(goalRows.map((row) => [row.id, { id: row.id, measureKey: row.measureKey, target: row.target, endOn: row.endOn, proposed: row.status === "proposed" }]));
   return new Map(
     rows.map((row) => {
       const workProduct = row.workProductId ? byId.get(row.workProductId) : undefined;
-      return [row.id, { workProduct: workProduct ? { id: workProduct.id, title: workProduct.title, typeLabel: workProduct.typeLabel, stageId: workProduct.stageId, stageName: workProduct.stageName } : null, waitsOnPerson: waiting.has(row.id), goal: row.goalId ? (goalById.get(row.goalId) ?? null) : null }];
+      const wait = publicationWaits.get(row.id);
+      return [row.id, { ...(wait ? { publicationWait: wait } : {}), workProduct: workProduct ? { id: workProduct.id, title: workProduct.title, typeLabel: workProduct.typeLabel, stageId: workProduct.stageId, stageName: workProduct.stageName } : null, waitsOnPerson: waiting.has(row.id), goal: row.goalId ? (goalById.get(row.goalId) ?? null) : null }];
     }),
   );
 }

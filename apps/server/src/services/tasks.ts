@@ -418,12 +418,48 @@ export function createTaskService(deps: TaskServiceDeps) {
     return typeof sentBack === "object" && sentBack !== null ? (sentBack as Record<string, unknown>) : null;
   }
 
+  async function removeRelationWithin(tx: Executor, companyId: string, relationId: string, actor: RequestActor) {
+    const removed = await relations.deleteRelation(tx, companyId, relationId);
+    if (!removed) throw new NotFoundError("Relation not found", { companyId, relationId });
+    const event: ActivityEvent = { kind: "relation_removed", data: { relationId: removed.id, kind: removed.kind, taskId: removed.taskId, relatedTaskId: removed.relatedTaskId } };
+    await record(tx, companyId, removed.taskId, actor, event);
+    await record(tx, companyId, removed.relatedTaskId, actor, event);
+    return removed;
+  }
+
+  async function releaseRevisionAuthor(tx: Executor, companyId: string, author: repo.TaskRow, reviewId: string, edgeId: string, commentId: string, actor: RequestActor) {
+    const authorId = author.id;
+    if (!author.assigneeId) return;
+    const remaining = await relations.listOpenBlockersForTask(tx, companyId, authorId);
+    if (remaining.length) {
+      if (author.blockedReasonCode === "dependency") await restateDependency(tx, companyId, authorId, actor, edgeId);
+    } else {
+      const hold = await deps.governance.release(tx, { companyId, taskId: authorId, codes: REVISION_WAIT_CODES, resolvedBy: "run_advanced", ...(actor.runId ? { runId: actor.runId } : {}) });
+      if (!hold && REVISION_WAIT_CODES.some(code => code === author.blockedReasonCode)) await unblockStatus(tx, companyId, authorId, actor);
+      const ready = await load(tx, companyId, authorId);
+      if (!hold && !ready.waitsForStage && !ready.waitingOn && ["todo", "in_progress"].includes(ready.status) && !ready.blockedReasonCode) {
+        await deps.wakes.enqueue(tx, { companyId, taskId: authorId, agentId: author.assigneeId, reason: "dependency_cleared",
+          detail: edgeId, requestedBy: actor, payload: { blockerTaskId: reviewId, commentIds: [commentId] } });
+      }
+    }
+  }
+
+  async function assertNoDependencyCycle(tx: Executor, companyId: string, blocker: string, blocked: string): Promise<void> {
+    if (!(await relations.hasBlockingPath(tx, companyId, blocked, blocker))) return;
+    const revision = (await relations.reviewsAwaitingRevision(tx, companyId, blocked)).some(r => r.id === blocker);
+    throw new ConflictError(revision
+      ? "Your reviewer is waiting for this revision. Finish the requested changes, then mark your task done with update_task and a resolution. That wakes the reviewer."
+      : "This dependency would create a cycle. The proposed blocker already depends on the task.",
+    { code: "dependency_cycle", blockerTaskId: blocker, blockedTaskId: blocked });
+  }
+
   /**
    * One task waits for another, on the caller's transaction: `blocker` blocks `blocked`. The relation is written on
    * both tasks' threads, as `addRelation` writes it. A blocked task with an agent is refused by admission until the
    * blocker closes. The close wakes its agent with `dependency_cleared`.
    */
   async function addBlockerWithin(tx: Executor, companyId: string, blockerId: string, blockedId: string, actor: RequestActor | null): Promise<string> {
+    await assertNoDependencyCycle(tx, companyId, blockerId, blockedId);
     const inserted = await relations.insertRelation(tx, { id: newId(), companyId, taskId: blockerId, relatedTaskId: blockedId, kind: "blocks" });
     const event: ActivityEvent = { kind: "relation_added", data: { relationId: inserted.id, kind: inserted.kind, taskId: inserted.taskId, relatedTaskId: inserted.relatedTaskId } };
     await record(tx, companyId, inserted.taskId, actor, event);
@@ -1071,7 +1107,7 @@ export function createTaskService(deps: TaskServiceDeps) {
     },
 
     /** `options.reviewRequest` is request_review's own `in_review`. An agent's `in_review` by hand is refused. */
-    async patch(companyId: string, id: string, patch: TaskPatch, actor: RequestActor, options: { reviewRequest?: boolean } | { reviewRequest: true; reviewTransaction: Tx } = {}): Promise<Task> {
+    async patch(companyId: string, id: string, patch: TaskPatch, actor: RequestActor, options: { reviewRequest?: boolean; transaction?: Tx } = {}): Promise<Task> {
       // An agent changes a task through `update_task`. It changes only what that tool offers, and the assignee.
       if (actor.kind === "agent") {
         const refused = Object.keys(patch).filter((key) => !AGENT_PATCH_FIELDS.has(key));
@@ -1083,7 +1119,7 @@ export function createTaskService(deps: TaskServiceDeps) {
       const write = async (tx: Tx) => {
         // Re-parenting is serialized per company so two concurrent moves cannot close a cycle; other edits need no lock.
         if (patch.parentTaskId !== undefined && !(await lockCompany(tx, companyId))) throw new NotFoundError("Organization not found", { companyId });
-        const asked = "reviewTransaction" in options ? await repo.lockTask(tx, companyId, id) : await load(tx, companyId, id);
+        const asked = options.transaction ? await repo.lockTask(tx, companyId, id) : await load(tx, companyId, id);
         if (!asked) throw new NotFoundError("Task not found", { companyId, taskId: id });
         if (actor.kind === "agent" && patch.fields !== undefined) patch = { ...patch, fields: await agentFieldsOf(tx, companyId, asked, patch.fields, actor.id) };
         // The agent's resolution is part of what goes out, so the hold reads the task with it.
@@ -1278,9 +1314,7 @@ export function createTaskService(deps: TaskServiceDeps) {
         }
         return (await repo.findTask(tx, companyId, id)) ?? updated;
       };
-      const row = "reviewTransaction" in options
-        ? await write(options.reviewTransaction)
-        : await db.transaction(write);
+      const row = options.transaction ? await write(options.transaction) : await db.transaction(write);
       if (held) {
         const hold: TaskHold = held;
         throw new ConflictError(hold.refusal, { code: "held", ruleId: hold.ruleId, requestId: hold.requestId, taskId: id });
@@ -1336,8 +1370,8 @@ export function createTaskService(deps: TaskServiceDeps) {
       }
       const removed = await relations.deleteRelation(tx, companyId, blocks.id);
       if (!removed) throw new ConflictError("The review dependency has changed.");
-      if (await relations.hasOpenBlockingPath(tx, companyId, reviewId, authorId)) {
-        throw new ConflictError("The author's task still depends on your review through another open task.");
+      if (await relations.hasBlockingPath(tx, companyId, reviewId, authorId)) {
+        throw new ConflictError("The author's task still depends on your review through another task.");
       }
       const returnRelationId = waits?.id ?? await addBlockerWithin(tx, companyId, authorId, reviewId, actor);
       // The reviewer can end this run. The author's completion releases the review through onClosed.
@@ -1352,19 +1386,20 @@ export function createTaskService(deps: TaskServiceDeps) {
       const event: ActivityEvent = { kind: "relation_removed", data: { relationId: blocks.id, kind: "blocks", taskId: reviewId, relatedTaskId: authorId, revisionCommentId: comment.id, returnRelationId } };
       await record(tx, companyId, authorId, actor, event);
       await record(tx, companyId, reviewId, actor, event);
-      const remaining = await relations.listOpenBlockersForTask(tx, companyId, authorId);
-      if (remaining.length) {
-        if (author.blockedReasonCode === "dependency") await restateDependency(tx, companyId, authorId, actor, blocks.id);
-      } else {
-        const hold = await deps.governance.release(tx, { companyId, taskId: authorId, codes: REVISION_WAIT_CODES, resolvedBy: "run_advanced", runId: actor.runId });
-        if (!hold && REVISION_WAIT_CODES.some(code => code === author.blockedReasonCode)) await unblockStatus(tx, companyId, authorId, actor);
-        const ready = await load(tx, companyId, authorId);
-        if (!hold && !ready.waitsForStage && !ready.waitingOn && ["todo", "in_progress"].includes(ready.status) && !ready.blockedReasonCode) {
-          await deps.wakes.enqueue(tx, { companyId, taskId: authorId, agentId: author.assigneeId, reason: "dependency_cleared",
-            detail: blocks.id, requestedBy: actor, payload: { blockerTaskId: reviewId, commentIds: [comment.id] } });
-        }
-      }
+      await releaseRevisionAuthor(tx, companyId, author, reviewId, blocks.id, comment.id, actor);
       return { task: repo.toTask(await load(tx, companyId, authorId)), failedRuleKeys: failed.map(check => check.ruleKey) };
+    },
+
+    async repairReciprocalRevisions(): Promise<number> {
+      return retryOnLockConflict(() => db.transaction(async tx => {
+        const pairs = await relations.reciprocalRevisionHandoffs(tx);
+        for (const pair of pairs) {
+          const author = await load(tx, pair.companyId, pair.authorId);
+          await removeRelationWithin(tx, pair.companyId, pair.reverseId, SYSTEM_ACTOR);
+          await releaseRevisionAuthor(tx, pair.companyId, author, pair.reviewId, pair.reverseId, pair.commentId, SYSTEM_ACTOR);
+        }
+        return pairs.length;
+      }, { isolationLevel: "serializable" }));
     },
 
     /** Why the task stopped, newest first (P7 slice one). */
@@ -1386,6 +1421,7 @@ export function createTaskService(deps: TaskServiceDeps) {
         if (!(await repo.findTask(tx, companyId, input.relatedTaskId))) {
           throw new NotFoundError("Related task not found in this organization", { field: "relatedTaskId", relatedTaskId: input.relatedTaskId });
         }
+        if (input.kind === "blocks") await assertNoDependencyCycle(tx, companyId, taskId, input.relatedTaskId);
         const ends = normalizeRelation(taskId, input.relatedTaskId, input.kind);
         let inserted: relations.TaskRelationRow;
         try {
@@ -1405,18 +1441,36 @@ export function createTaskService(deps: TaskServiceDeps) {
          */
         if (inserted.kind === "blocks") await restateDependency(tx, companyId, inserted.relatedTaskId, actor, `relation:${inserted.id}`);
         return inserted;
-      }));
+      }, { isolationLevel: "serializable" }));
       return relations.toTaskRelation(row);
+    },
+
+    /** Replace or extend the incoming edges as one edit. A rejected edge rolls back the entire batch. */
+    async changeDependencies(companyId: string, taskId: string, blockerIds: string[], actor: RequestActor, mode: "add" | "replace"): Promise<void> {
+      await retryOnLockConflict(() => db.transaction(async tx => {
+        await load(tx, companyId, taskId);
+        const incoming = (await relations.listRelationsForTask(tx, companyId, taskId)).filter(r => r.kind === "blocks" && r.relatedTaskId === taskId);
+        let changed: string | undefined;
+        for (const blockerId of new Set(blockerIds)) {
+          if (blockerId === taskId) throw new ValidationError("A task cannot block itself", { field: "blockedByTaskIds" });
+          if (incoming.some(r => r.taskId === blockerId)) continue;
+          await load(tx, companyId, blockerId);
+          changed = await addBlockerWithin(tx, companyId, blockerId, taskId, actor);
+        }
+        if (mode === "replace") {
+          for (const r of incoming.filter(r => !blockerIds.includes(r.taskId))) {
+            await removeRelationWithin(tx, companyId, r.id, actor);
+            changed = r.id;
+          }
+        }
+        if (changed) await restateDependency(tx, companyId, taskId, actor, `relation:${changed}`);
+      }, { isolationLevel: "serializable" }));
     },
 
     async removeRelation(companyId: string, relationId: string, actor: RequestActor): Promise<void> {
       await requireCompany(companyId);
       await retryOnLockConflict(() => db.transaction(async (tx) => {
-        const removed = await relations.deleteRelation(tx, companyId, relationId);
-        if (!removed) throw new NotFoundError("Relation not found", { companyId, relationId });
-        const event: ActivityEvent = { kind: "relation_removed", data: { relationId: removed.id, kind: removed.kind, taskId: removed.taskId, relatedTaskId: removed.relatedTaskId } };
-        await record(tx, companyId, removed.taskId, actor, event);
-        await record(tx, companyId, removed.relatedTaskId, actor, event);
+        const removed = await removeRelationWithin(tx, companyId, relationId, actor);
         if (removed.kind === "blocks") await restateDependency(tx, companyId, removed.relatedTaskId, actor, `relation:${removed.id}`);
       }));
     },

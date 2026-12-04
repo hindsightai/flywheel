@@ -30,22 +30,21 @@ async function activity(taskId: string) {
 }
 
 describe("POST .../tasks/{id}/relations", () => {
-  it("stores blocks as given, shows it on both tasks, and writes relation_added on each", async () => {
+  it("records a dependency on both tasks and rejects the reverse edge without recording it", async () => {
     const a = await createTask(ctx, companyId, { title: "a" });
     const b = await createTask(ctx, companyId, { title: "b" });
     const { res, body: relation } = await relate(a.id, { relatedTaskId: b.id, kind: "blocks" });
     expect(res.status).toBe(201);
     expect(relation).toMatchObject({ companyId, taskId: a.id, relatedTaskId: b.id, kind: "blocks" });
-    // The reverse direction is a different relation (b blocks a) and is allowed.
     const reverse = await relate(b.id, { relatedTaskId: a.id, kind: "blocks" });
-    expect(reverse.res.status).toBe(201);
+    expect(reverse.res.status).toBe(409);
+    expect(reverse.body.error.details.code).toBe("dependency_cycle");
     for (const id of [a.id, b.id]) {
-      expect((await detail(id)).relations.map((r: { id: string }) => r.id).sort()).toEqual([relation.id, reverse.body.id].sort());
+      expect((await detail(id)).relations.map((r: { id: string }) => r.id)).toEqual([relation.id]);
     }
     const data = { relationId: relation.id, kind: "blocks", taskId: a.id, relatedTaskId: b.id };
-    const reverseData = { relationId: reverse.body.id, kind: "blocks", taskId: b.id, relatedTaskId: a.id };
-    expect(await activity(a.id)).toEqual([["relation_added", data], ["relation_added", reverseData]]);
-    expect(await activity(b.id)).toEqual([["relation_added", data], ["relation_added", reverseData]]);
+    expect(await activity(a.id)).toEqual([["relation_added", data]]);
+    expect(await activity(b.id)).toEqual([["relation_added", data]]);
   });
 
   it("normalizes relates_to and duplicates so the lower id comes first and rejects the pair again from either side", async () => {

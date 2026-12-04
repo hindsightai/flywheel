@@ -1,5 +1,5 @@
 import { and, asc, eq, inArray, notInArray, or, sql } from "drizzle-orm";
-import { taskRelations, tasks, type Executor } from "@hindsight-os/db";
+import { runs, taskActivity, taskRelations, tasks, type Executor } from "@hindsight-os/db";
 import type { TaskRelation } from "@hindsight-os/shared";
 import type { TaskRow } from "./tasks";
 
@@ -45,19 +45,49 @@ export async function listBlockedByTask(db: Executor, companyId: string, blocker
   return rows.map((row) => row.task);
 }
 
-/** Would making the author block the review keep the author waiting on that same review through another open task? */
-export async function hasOpenBlockingPath(db: Executor, companyId: string, from: string, to: string): Promise<boolean> {
+/** Include closed tasks: a task can reopen while its dependency edges still exist. */
+export async function hasBlockingPath(db: Executor, companyId: string, from: string, to: string): Promise<boolean> {
   const rows = await db.execute(sql`
     with recursive blocked(id) as (
       values (${from}::uuid)
       union
       select r.related_task_id from blocked b
       join ${taskRelations} r on r.company_id = ${companyId} and r.task_id = b.id and r.kind = 'blocks'
-      join ${tasks} t on t.id = r.related_task_id and t.status not in ('done', 'cancelled')
     )
     select 1 from blocked where id = ${to}
   `);
   return rows.length > 0;
+}
+
+/** A revision handoff records the exact return edge on the review's thread. */
+export async function reviewsAwaitingRevision(db: Executor, companyId: string, authorId: string) {
+  return db.execute<{ id: string; identifier: string }>(sql`
+    select distinct review.id, review.identifier from ${taskRelations} r join ${taskActivity} receipt
+      on receipt.company_id = r.company_id and receipt.task_id = r.related_task_id and receipt.kind = 'relation_removed'
+      and receipt.data->>'returnRelationId' = r.id::text and receipt.data ? 'revisionCommentId'
+    join ${tasks} review on review.id = r.related_task_id and review.status not in ('done','cancelled')
+    where r.company_id = ${companyId} and r.task_id = ${authorId} and r.kind = 'blocks'
+    order by review.id
+  `);
+}
+
+/** Match both exact edge IDs and the agent run that re-blocked its own revision after the handoff. */
+export async function reciprocalRevisionHandoffs(tx: Executor) {
+  return tx.execute<{ companyId: string; authorId: string; reviewId: string; reverseId: string; commentId: string }>(sql`
+    select distinct on (rev.id) rev.company_id as "companyId", rev.related_task_id as "authorId", rev.task_id as "reviewId",
+      rev.id as "reverseId", receipt.data->>'revisionCommentId' as "commentId"
+    from ${taskRelations} rev join ${taskRelations} ret on ret.company_id = rev.company_id
+      and ret.kind = 'blocks' and ret.task_id = rev.related_task_id and ret.related_task_id = rev.task_id
+    join ${tasks} author on author.id = ret.task_id and author.assignee_kind = 'agent' and author.status = 'blocked'
+    join ${tasks} review on review.id = rev.task_id and review.assignee_kind = 'agent' and review.status = 'blocked'
+    join ${taskActivity} receipt on receipt.task_id = review.id and receipt.actor_kind = 'agent' and receipt.actor_id = review.assignee_id
+      and receipt.kind = 'relation_removed' and receipt.data->>'returnRelationId' = ret.id::text and receipt.data ? 'revisionCommentId'
+    join ${taskActivity} added on added.task_id = author.id and added.kind = 'relation_added' and added.data->>'relationId' = rev.id::text
+      and added.actor_kind = 'agent' and added.actor_id = author.assignee_id
+    join ${runs} run on run.id::text = added.data->>'runId' and run.task_id = author.id and run.agent_id = author.assignee_id
+    where rev.kind = 'blocks' and rev.created_at >= receipt.created_at and run.status in ('completed', 'failed', 'cancelled')
+    order by rev.id, receipt.created_at desc, receipt.id desc limit 50
+  `);
 }
 
 /** Tasks that `block` this one and are not done or cancelled: the dependency gate and the agent inbox read this. */

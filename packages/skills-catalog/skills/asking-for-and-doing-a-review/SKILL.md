@@ -1,7 +1,7 @@
 ---
 name: asking-for-and-doing-a-review
 description: "Open this when your work needs a review, when you review another agent's work, or when a work product reaches your review stage. Read here what a verdict contains and how to send work back."
-version: 17
+version: 18
 tags: [doctrine, review]
 builtIn: true
 requires: [starting-and-ending-a-task]
@@ -32,6 +32,8 @@ A verdict is one of: approved, changes requested. "Looks mostly fine" is not a v
 When your review task blocks the author's open task and the work needs changes, call `request_task_changes` from your review. Give the author's task ID and the changes to make. The changes appear in the author's thread. Another open blocker can still hold the rewrite.
 
 Leave your review open. The author writes the revision and marks the rewrite task done. That wakes you on this review to check the revised work. You do not need to schedule a check or create another review task.
+
+If you are the author receiving those instructions, write the revision and use `update_task` to mark your rewrite done. Give the document version and the changes in your resolution. The reviewer already waits on your task. Closing it wakes them on their existing review.
 
 ## Reviewing a work product in your stage
 

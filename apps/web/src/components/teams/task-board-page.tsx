@@ -10,7 +10,7 @@ import { useAgents } from "@/lib/api/agents";
 import { useRoutineRuns, useRoutines } from "@/lib/api/routines";
 import { useLiveRuns } from "@/lib/api/runs";
 import { useMoveTask } from "@/lib/api/tasks";
-import { formatDate, formatDay, formatTime } from "@/lib/format";
+import { formatDate, formatDateTime, formatDay, formatTime } from "@/lib/format";
 import { boardTasks, useTeamWork } from "@/lib/team-work";
 import { PageContainer, PageHeader } from "@/components/app-shell";
 import { useActorLabel } from "@/components/actor-chip";
@@ -61,7 +61,7 @@ const DRAG_TYPE = "application/x-hos-task";
 export function TaskBoardPage({ teamSlug }: { teamSlug: string }) {
   const company = useCompany();
   const t = useTranslations("taskBoard");
-  const { work, isPending, error, refetch } = useTeamWork(company.id);
+  const { work, now, isPending, error, refetch } = useTeamWork(company.id);
   const live = useLiveRuns(company.id);
   // Warms the agents cache with the first request, so the names arrive with the cards and not one round trip later.
   useAgents(company.id);
@@ -101,6 +101,7 @@ export function TaskBoardPage({ teamSlug }: { teamSlug: string }) {
     <PageContainer>
       <PageHeader title={t("title")} crumbs={[{ label: team.team.name }]} />
       <Board
+        now={now}
         company={{ id: company.id, slug: company.slug }}
         items={boardTasks(team.items, team.functions, team.team.agentIds)}
         verbs={team.waitingVerbs}
@@ -128,6 +129,7 @@ function agentColumns(cards: readonly BoardCard[], agentIds: readonly string[]):
 }
 
 function Board({
+  now,
   company,
   items,
   verbs,
@@ -140,6 +142,7 @@ function Board({
   view,
   onView,
 }: {
+  now: number;
   company: { id: string; slug: string };
   items: readonly TaskListItem[];
   /** What the person owes on each waiting task. */
@@ -171,18 +174,18 @@ function Board({
     });
   }, [items]);
 
-  const today = startOfToday(Date.now());
+  const today = startOfToday(now);
   const cards = useMemo(() => {
-    const now = new Date().toISOString();
+    const updatedAt = new Date(now).toISOString();
     return items
       .map((item) => {
         const status = moved[item.id];
         // A task dropped on Done is done now. A task dropped anywhere else no longer waits on the person.
-        return status ? { ...item, status, completedAt: status === "done" ? now : null, waitsOnPerson: false } : item;
+        return status ? { ...item, status, completedAt: status === "done" ? updatedAt : null, waitsOnPerson: false } : item;
       })
-      .map((item) => cardOf(item, today, { verbs, working, routines }))
+      .map((item) => cardOf(item, today, { verbs, working, routines }, now))
       .filter((card) => card.column !== null);
-  }, [items, moved, today, verbs, working, routines]);
+  }, [items, moved, today, verbs, working, routines, now]);
   const shown = useMemo(() => cards.filter((card) => passesFilter(card, filter)), [cards, filter]);
   const counts = boardCounts(shown);
   const filters: BoardFilter[] = [
@@ -452,6 +455,7 @@ function TaskCard({
       </Link>
       <Origin card={card} slug={company.slug} />
       {item.status === "scheduled" ? <Planned item={item} /> : null}
+      <PublicationStatus card={card} />
       <StateTags verb={card.verb} blocked={card.blocked} after={card.after} cancelled={item.status === "cancelled"} />
       {/* The stall is a full sentence. It does not fit a tag in a narrow column, so it has its own line. */}
       {card.stall ? <span className="line-clamp-2 text-[11.5px] leading-[1.4] text-danger-text">{card.stall}</span> : null}
@@ -461,6 +465,17 @@ function TaskCard({
       </span>
     </li>
   );
+}
+
+function PublicationStatus({ card }: { card: BoardCard }) {
+  const t = useTranslations("taskBoard");
+  const wait = card.item.publicationWait;
+  if (!wait || (card.item.status !== "in_progress" && card.item.status !== "todo")) return null;
+  return <span className="block text-[11.5px] text-muted-foreground">
+    {card.column === "scheduled" && wait.releaseAt
+      ? t("publicationScheduled", { date: formatDateTime(wait.releaseAt) })
+      : t("publicationNeedsVerification")}
+  </span>;
 }
 
 /** PRD 4.4: a scheduled card says its day in the reader's clock, the goal it serves, and when the goal waits for a yes. */
@@ -508,6 +523,7 @@ function TaskList({ groups, company }: { groups: BoardColumn[]; company: { id: s
                     <span className="font-mono text-[12px] text-muted-foreground">{card.item.identifier}</span>
                     <Link href={taskHref(company.slug, card.item.identifier)} className="truncate text-foreground after:absolute after:inset-0 hover:underline">
                       {card.item.title}
+                      <PublicationStatus card={card} />
                     </Link>
                     <Origin card={card} slug={company.slug} />
                     <Holder card={card} companyId={company.id} />

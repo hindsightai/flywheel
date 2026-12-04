@@ -75,6 +75,7 @@ import { environmentRoutes } from "./routes/environments";
 import { factRoutes } from "./routes/facts";
 import { agentSkillRoutes } from "./routes/agent-skills";
 import { agentTeamSetupRoutes } from "./routes/agent-team-setup";
+import { agentYoutubePublicationRoutes } from "./routes/agent-youtube-publications";
 import { agentReviewRoutes } from "./routes/agent-reviews";
 import { taskSkillRoutes } from "./routes/task-skill";
 import { experimentRoutes } from "./routes/experiments";
@@ -893,7 +894,7 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   runtime.registerPhase("browser-pools", { everyMs: 60_000, run: (now) => environments.ensureBrowserPools(now).then(() => undefined) });
   const learnings = createLearningsService({ db: deps.db });
   // Built after the runtime, because the job needs the recovery pass, the executor's map of live runs and the run service.
-  const supervisor = createSupervisorService({ db: deps.db, log: deps.log, blockers, runs, recovery: runtime.recovery, executor: runtime.executor, agentApi, wakes });
+  const supervisor = createSupervisorService({ db: deps.db, log: deps.log, blockers, tasks, runs, recovery: runtime.recovery, executor: runtime.executor, agentApi, wakes });
   runtime.attachSupervisor(supervisor);
   runtime.registerPhase("supervisor", { everyMs: 60_000, run: (now) => supervisor.sweep(now).then(() => undefined) });
   // Part F: a running test whose review day has come gets one task for the lead. Once an hour is enough for a day.
@@ -1040,6 +1041,7 @@ export function createApp({ config, deps, services = createServices({ config, de
   app.route("/", teamRoutes({ teams, functionRemoval, currentActor }));
   app.route("/", businessFunctionRoutes({ businessFunctions, progress, decisions, functionRemoval, currentActor, principal }));
   app.route("/", factRoutes({ facts, currentActor, principal }));
+  app.route("/", agentYoutubePublicationRoutes({ db: deps.db, principal, tasks, trust }));
   app.route("/", agentReviewRoutes({ principal, trust, reviews: services.reviews }));
   app.route("/", taskSkillRoutes({ principal, trust, taskSkill: services.taskSkill }));
   app.route("/", agentSkillRoutes({ skills: skillsService, principal }));

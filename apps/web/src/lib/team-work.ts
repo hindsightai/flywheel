@@ -3,7 +3,8 @@
 import { useMemo } from "react";
 import type { Artifact, BusinessFunction, DeliverableType, Solution, SolutionConnection, Task, TaskListItem, Team, WaitingGroup, WaitingQueue, WorkProductListItem } from "@hindsight-os/shared";
 import { isSkippedResolution, kindToolName } from "@hindsight-os/shared";
-import type { AskVerb } from "@/components/teams/board-lanes";
+import { useNow } from "next-intl";
+import { futurePublication, type AskVerb } from "@/components/teams/board-lanes";
 import {useMailbox} from "@/lib/api/mailbox";
 import { useImprovements } from "@/lib/api/improvements";
 import { useSolution, useSolutionsByKey } from "@/lib/api/solutions";
@@ -132,7 +133,8 @@ export function boardTasks<T extends Task>(items: readonly T[], functions: reado
 }
 
 /** A task that is not done, not cancelled and not scheduled. A scheduled task waits for its day, so the stall check leaves it out. */
-export const isOpenTask = (item: Pick<Task, "status">): boolean => item.status !== "done" && item.status !== "cancelled" && item.status !== "scheduled";
+export const isOpenTask = (item: Pick<TaskListItem, "status" | "publicationWait">, now = Date.now()): boolean =>
+  item.status !== "done" && item.status !== "cancelled" && item.status !== "scheduled" && !futurePublication(item, now);
 
 /**
  * PRD 4.4: when the next planned work starts, for tasks with work on the schedule and none in progress. Null when
@@ -155,6 +157,7 @@ export function splitByTeam(input: {
   functions: readonly BusinessFunction[];
   tasks: readonly TaskListItem[];
   queue: WaitingQueue | undefined;
+  now?: number;
 }): TeamWork[] {
   const { teams, functions, tasks, queue } = input;
   const changing = sentBackTaskIds(queue);
@@ -172,7 +175,7 @@ export function splitByTeam(input: {
       waitingTaskIds: waiting.taskIds,
       waitingVerbs: waiting.verbs,
       changingTaskIds: changing,
-      boardCount: boardTasks(items, own, team.agentIds).filter(isOpenTask).length,
+      boardCount: boardTasks(items, own, team.agentIds).filter(item => isOpenTask(item, input.now)).length,
       runningCount: own.filter((fn) => fn.status === "running").length,
       pausedFunctions: own.filter((fn) => fn.status === "paused"),
       showsGallery: own.some(showsGallery),
@@ -200,9 +203,10 @@ export function useTeamWork(companyId: string) {
     () => markOptional(tasks.data ?? [], new Set((improvements.data?.items ?? []).map((item) => item.taskId))),
     [tasks.data, improvements.data],
   );
+  const now = useNow({ updateInterval: 30_000 }).getTime();
   const work = useMemo(
-    () => splitByTeam({ teams: teams.data?.items ?? [], functions: functions.data?.items ?? [], tasks: marked, queue: queue.data }).map(entry=>counts?{...entry,waitingCount:counts[entry.team.slug]??0}:entry),
-    [teams.data, functions.data, marked, queue.data,counts],
+    () => splitByTeam({ teams: teams.data?.items ?? [], functions: functions.data?.items ?? [], tasks: marked, queue: queue.data, now }).map(entry=>counts?{...entry,waitingCount:counts[entry.team.slug]??0}:entry),
+    [teams.data, functions.data, marked, queue.data,counts, now],
   );
   const types = useMemo(() => indexTypes(functions.data?.items ?? []), [functions.data]);
   return {
@@ -211,6 +215,7 @@ export function useTeamWork(companyId: string) {
     tasks: marked,
     queue: queue.data,
     types,
+    now,
     work,
     isPending: teams.isPending || functions.isPending || tasks.isPending,
     error: teams.error ?? functions.error ?? tasks.error,

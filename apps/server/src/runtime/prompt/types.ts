@@ -91,6 +91,8 @@ export interface PromptInput {
     workProduct?: TaskWorkProduct | null | undefined;
     /** What each finished child task produced. */
     childResults?: TaskResults | null | undefined;
+    /** Existing reviews that asked this task's author for a revision. */
+    revisionReviews?: string[];
     /** What each finished task that blocks this task produced. These are the task's inputs. */
     inputResults?: TaskResults | null | undefined;
   } | null;

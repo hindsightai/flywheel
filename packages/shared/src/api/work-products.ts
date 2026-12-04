@@ -183,7 +183,21 @@ export const WorkProductDeliverable = z
   .meta({ id: "WorkProductDeliverable" });
 export type WorkProductDeliverable = z.infer<typeof WorkProductDeliverable>;
 
+export const YoutubePublicationObservation = z.object({
+  revisionId: Id,
+  channelId: z.string().regex(/^UC[A-Za-z0-9_-]{22}$/),
+  videoId: z.string().regex(/^[A-Za-z0-9_-]{11}$/),
+  visibility: z.enum(["private", "unlisted", "scheduled", "public"]),
+  releaseAt: z.iso.datetime({ offset: true }).nullable(),
+  observedAt: z.iso.datetime({ offset: true }),
+  evidence: z.string().trim().min(1).max(2000),
+});
+export type YoutubePublicationObservation = z.infer<typeof YoutubePublicationObservation>;
+export const YoutubePublication = YoutubePublicationObservation.extend({ sourceTaskId: Id, sourceRunId: Id });
+export type YoutubePublication = z.infer<typeof YoutubePublication>;
+
 export const WorkProductDetail = WorkProductListItem.extend({
+  youtubePublication: YoutubePublication.nullable().optional(),
   /** The type's stages, first stage first. Empty for a type with no stages. */
   stages: z.array(WorkProductStage),
   /** The edges between the type's stages. A forward move needs one. Empty for a type with no stages. */

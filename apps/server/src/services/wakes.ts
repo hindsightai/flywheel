@@ -119,6 +119,8 @@ export function createWakeService(deps: WakeServiceDeps) {
         // runs now and each booked wake is folded into the wake that runs. Folded the other way, a person's answer waited a day.
         // The server's own nudge brings nothing new, so it leaves a booked wake as it is.
         if (input.reason !== "continuation") booked = await lockBookedWakesForTask(tx, input.companyId, input.agentId, input.taskId, now);
+        // A verification check carries no authority to move a separate publishing action to an earlier time.
+        if (input.payload?.publicationVerification) booked = booked.filter(isPublicationCheck);
         // A carry-on is the runtime's own nudge. Any other wake replaces it, so a person's answer or comment keeps its reason.
         const carryOn = pending?.reason === "continuation" && pending.payload.carryOn === true && input.reason !== "continuation";
         if (pending && !carryOn) {
@@ -214,6 +216,15 @@ export function createWakeService(deps: WakeServiceDeps) {
 }
 
 const isClosed = (task: { status: string } | null | undefined): boolean => task?.status === "done" || task?.status === "cancelled";
+
+/** Only a known check can be folded by an earlier publication check. Preserve publishing actions and other reminders. */
+export function isPublicationCheck(wake: Pick<WakeRow, "payload">): boolean {
+  if (wake.payload.publicationVerification) return true;
+  const note = wake.payload.note;
+  return typeof note === "string" && /\b(?:verify|check|confirm)\b[^.!?\n]{0,120}\b(?:public|visibility|plays)\b/i.test(note)
+    && !/\b(?:publish|reschedule)\b/i.test(note)
+    && !/\b(?:make|set|switch|turn)\b[^.!?\n]{0,60}\bpublic\b/i.test(note);
+}
 
 /** Each of these wakes ends here: the wake `intoId` runs for it. */
 async function foldInto(tx: Executor, rows: readonly WakeRow[], intoId: string): Promise<void> {

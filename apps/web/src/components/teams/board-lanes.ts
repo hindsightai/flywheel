@@ -79,6 +79,12 @@ export const AFTER_SHOWN = 3;
 /** The status a glyph draws. A task that waits for an earlier task is not blocked, so it draws as To do. */
 export const shownStatus = (item: Task): TaskStatus => (waitsForEarlier(item) ? "todo" : item.status);
 
+/** An observed future release is a scheduled wait, even while its upload task is open. */
+export function futurePublication(item: Pick<TaskListItem, "status" | "publicationWait">, now: number): boolean {
+  const releaseAt = item.publicationWait?.releaseAt;
+  return (item.status === "todo" || item.status === "in_progress") && !!releaseAt && Date.parse(releaseAt) > now;
+}
+
 /** Midnight in the reader's own clock, so "today" means their today. */
 export const startOfToday = (now: number): number => new Date(new Date(now).setHours(0, 0, 0, 0)).getTime();
 
@@ -88,7 +94,8 @@ export const startOfToday = (now: number): number => new Date(new Date(now).setH
  * A cancelled task has no `completedAt`, so its last change says when it was cancelled.
  * `waitsOnPerson` comes from the server, so the board never works it out.
  */
-export function columnOf(item: TaskListItem, today: number): TaskColumn | null {
+export function columnOf(item: TaskListItem, today: number, now = Date.now()): TaskColumn | null {
+  if (futurePublication(item, now)) return "scheduled";
   switch (item.status) {
     case "scheduled":
       return "scheduled";
@@ -163,13 +170,13 @@ function firstSentence(text: unknown): string | null {
 }
 
 /** One card from one task. */
-export function cardOf(item: TaskListItem, today: number, context: CardContext = {}): BoardCard {
+export function cardOf(item: TaskListItem, today: number, context: CardContext = {}, now = Date.now()): BoardCard {
   const blocked = isBlocked(item);
   const detail = blocked ? (item.blockedReason!.params as { detail?: unknown }).detail : null;
   return {
     id: item.id,
     item,
-    column: columnOf(item, today),
+    column: columnOf(item, today, now),
     workProduct: item.workProduct,
     blocked,
     after: afterOf(item),

@@ -22,7 +22,7 @@ import { keyOfRule, listActiveRules, stageKeyOf } from "../repos/rules";
 import { findRunById, listOpenRuntimeFaults, listPastDeadline, listRecentRunsForTask, recordRuntimeFault, updateRun, type RunRow } from "../repos/runs";
 import { deleteSession, findSession, lastSessionRecordOf, upsertSession } from "../repos/sessions";
 import { listCommentsForTask } from "../repos/task-comments";
-import { listDoneBlockersForTask } from "../repos/task-relations";
+import { listDoneBlockersForTask, reviewsAwaitingRevision } from "../repos/task-relations";
 import { findRoutineOfRun, findTask, listChildren, listTasksBlockedByCodes, openConnectTasksOf, type TaskRow } from "../repos/tasks";
 import { findUserById } from "../repos/users";
 import { findPendingWakeForTask, findWake, listDeferredForTask } from "../repos/wakes";
@@ -638,6 +638,7 @@ export function createExecutor(deps: ExecutorDeps) {
             workProduct,
             childResults,
             inputResults,
+            revisionReviews: (await reviewsAwaitingRevision(db, run.companyId, task.id)).map(review => review.identifier),
           }
         : null,
       wakeReason: run.invocationSource as WakeReason,

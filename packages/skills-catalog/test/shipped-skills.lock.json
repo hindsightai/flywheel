@@ -4,8 +4,8 @@
     "sha256": "338bc0f1fecfc0401535d588026d2d70a1605eadd648492c602a7997d1a946fd"
   },
   "asking-for-and-doing-a-review": {
-    "version": "17",
-    "sha256": "abaa9e655e8228cd896a4d65474744315f56334079d22038a6f5c8d7f60b8d7f"
+    "version": "18",
+    "sha256": "09b693f1d6238b723507befb3368c03a4c71206ddcf131972db82070374b5eb9"
   },
   "asking-the-person-to-answer-or-approve": {
     "version": "23",
@@ -132,8 +132,8 @@
     "sha256": "a3123656f9f79f9639d5800cb1d5a3f200db5eb7a119dc0970defa2716bf1448"
   },
   "uploading-a-video": {
-    "version": "8",
-    "sha256": "3ebc26442b4c946999701ad119a4d6b66c63550cce5b6a409b193d3ed452e9a5"
+    "version": "9",
+    "sha256": "bd57e86480871ba3a9431fdbbc3a89cf91bd2c1130934ce5f5e8bc6f3435961d"
   },
   "what-is-normal-in-a-newsletter": {
     "version": "2",
@@ -208,8 +208,8 @@
     "sha256": "bcf169372f0af0866a904a675166722f16d184314216b3a2f757222225bf9fa6"
   },
   "working-on-the-youtube-channel": {
-    "version": "47",
-    "sha256": "bdcaf183b184cebc641616544763b363d23436aa88b1ac2cae17fc025eea35ca"
+    "version": "48",
+    "sha256": "53e0e7acd5fbf6c1831a36919ad2e4fa84fe1c48c88228c9be42a3c7aa2cb6e3"
   },
   "writing-a-channel-post-from-a-published-piece": {
     "version": "3",

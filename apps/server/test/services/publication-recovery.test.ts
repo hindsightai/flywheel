@@ -1,0 +1,107 @@
+import { agentWakeupRequests, businessFunctions, deliverableTypes, documentRevisions, documents, newId, taskInteractions, tasks, workProducts, youtubePublications } from "@hindsight-os/db";
+import { eq } from "drizzle-orm";
+import { publicationWaitsOf } from "../../src/repos/publication-waits";
+import { finishRun, startRun } from "../support/fixtures";
+import { setUpArticleStages } from "../support/article-stages";
+
+const t = setUpArticleStages();
+
+async function upload() {
+  await t.ctx.db.update(businessFunctions).set({ solutionKey: "run-a-youtube-channel", status: "running" }).where(eq(businessFunctions.id, t.functionId));
+  await t.ctx.db.update(deliverableTypes).set({ key: "short-video" }).where(eq(deliverableTypes.id, t.articleTypeId));
+  await t.stagesFor(t.articleTypeId, "video", [{ key: "upload", ownerAgentId: t.writer.id }], []);
+  const { workProduct, openedTask } = await t.anArticle("Toll booths");
+  const taskId = openedTask!.id;
+  const documentId = newId();
+  const revisionId = newId();
+  await t.ctx.db.insert(documents).values({ id: documentId, companyId: t.companyId, ownerKind: "work_product", ownerId: workProduct.id, key: "deliverable", title: "Approved video" });
+  await t.ctx.db.insert(documentRevisions).values({ id: revisionId, documentId, companyId: t.companyId, revisionNumber: 1, body: "Approved" });
+  await t.ctx.db.update(documents).set({ currentRevisionId: revisionId }).where(eq(documents.id, documentId));
+  await t.ctx.db.update(workProducts).set({ approvedRevisionId: revisionId, fields: { slot: "Tuesday afternoon" } }).where(eq(workProducts.id, workProduct.id));
+  await t.ctx.db.update(tasks).set({ status: "in_progress" }).where(eq(tasks.id, taskId));
+  await t.ctx.db.update(agentWakeupRequests).set({ status: "done" }).where(eq(agentWakeupRequests.taskId, taskId));
+  const run = await startRun(t.ctx, t.companyId, t.writer.id, taskId);
+  await finishRun(t.ctx, run.id);
+  return { workProduct, taskId, revisionId };
+}
+
+it("recovers a legacy upload immediately despite conflicting future reminders and concurrent sweeps", async () => {
+  const { taskId, workProduct } = await upload();
+  const now = new Date();
+  for (const days of [2, 3]) {
+    await t.ctx.runtime.wakes.enqueue(null, { companyId: t.companyId, agentId: t.writer.id, taskId, reason: "scheduled", detail: String(days), requestedBy: null, payload: { note: "Verify public visibility on the channel" }, notBefore: new Date(+now + days * 86_400_000) });
+  }
+  await t.ctx.runtime.wakes.enqueue(null, { companyId: t.companyId, agentId: t.writer.id, taskId, reason: "scheduled", detail: "backup",
+    requestedBy: null, payload: { note: "Review the backup report" }, notBefore: new Date(+now + 86_400_000) });
+  await Promise.all([t.ctx.runtime.supervisor.sweep(now), t.ctx.runtime.supervisor.sweep(now)]);
+  const pending = (await t.wakesOf(taskId)).filter(wake => wake.status === "pending");
+  expect(pending).toHaveLength(2);
+  expect(pending.some(w => w.payload.note === "Review the backup report")).toBe(true);
+  expect(pending.find(w => w.payload.publicationVerification)).toMatchObject({ notBefore: null, payload: { publicationVerification: { releaseAt: null } } });
+  expect((await t.tasksOf(workProduct.id))[0]?.status).toBe("in_progress");
+});
+
+it("honors an observed Studio slot, restores a consumed wake, and replaces a superseded verification", async () => {
+  const { taskId, workProduct, revisionId } = await upload();
+  const now = new Date();
+  const releaseAt = new Date(+now + 86_400_000);
+  await t.ctx.db.insert(youtubePublications).values({ workProductId: workProduct.id, companyId: t.companyId, revisionId,
+    channelId: "UC123", videoId: "video123", visibility: "scheduled", releaseAt, observedAt: now,
+    sourceTaskId: taskId, sourceRunId: newId(), evidence: "Studio shows Scheduled." });
+  const pending = async () => (await t.wakesOf(taskId)).filter(wake => wake.status === "pending");
+  await t.ctx.runtime.supervisor.sweep(now);
+  expect(await pending()).toMatchObject([{ notBefore: releaseAt, payload: { publicationVerification: { videoId: "video123" } } }]);
+  const changed = new Date(+releaseAt + 86_400_000);
+  await t.ctx.db.update(youtubePublications).set({ releaseAt: changed }).where(eq(youtubePublications.workProductId, workProduct.id));
+  await t.ctx.runtime.supervisor.sweep(now);
+  expect(await pending()).toMatchObject([{ notBefore: changed }]);
+  const [wake] = await pending();
+  await t.ctx.db.update(agentWakeupRequests).set({ status: "coalesced" }).where(eq(agentWakeupRequests.id, wake!.id));
+  await t.ctx.runtime.supervisor.sweep(now);
+  await t.ctx.runtime.supervisor.sweep(changed);
+  expect(await pending()).toMatchObject([{ notBefore: changed }]);
+  expect((await publicationWaitsOf(t.ctx.db, t.companyId, [taskId])).get(taskId)).toEqual({ releaseAt: changed.toISOString() });
+});
+
+it("preserves pending approval, ignores new unstaged uploads and refuses a superseded approved revision", async () => {
+  const { taskId, workProduct } = await upload();
+  const [request] = await t.ctx.db.insert(taskInteractions).values({ id: newId(), companyId: t.companyId, taskId, kind: "approve", title: "Approve", payload: {} }).returning();
+  await t.ctx.runtime.supervisor.sweep();
+  expect((await t.wakesOf(taskId)).filter(w => w.status === "pending")).toHaveLength(0);
+  await t.ctx.db.delete(taskInteractions).where(eq(taskInteractions.id, request!.id));
+  await t.ctx.db.update(workProducts).set({ fields: {} }).where(eq(workProducts.id, workProduct.id));
+  expect((await publicationWaitsOf(t.ctx.db, t.companyId, [taskId])).size).toBe(0);
+  await t.ctx.db.update(workProducts).set({ fields: { slot: "Thursday" }, approvedRevisionId: null }).where(eq(workProducts.id, workProduct.id));
+  await t.ctx.runtime.supervisor.sweep();
+  expect((await t.wakesOf(taskId)).filter(w => w.status === "pending")).toHaveLength(0);
+});
+
+it("keeps a legacy check one hour after an unambiguous zoned future release", async () => {
+  const { taskId, workProduct } = await upload();
+  const now = new Date("2026-12-03T17:01:00Z");
+  const bookedFor = new Date("2026-12-04T18:01:00Z");
+  await t.ctx.db.update(workProducts).set({ fields: { slot: "2026-12-04 10:00 America/Denver" } }).where(eq(workProducts.id, workProduct.id));
+  await t.ctx.runtime.wakes.enqueue(null, { companyId: t.companyId, agentId: t.writer.id, taskId, reason: "scheduled", detail: "old",
+    requestedBy: null, notBefore: bookedFor, payload: { note: "Check it went Public and plays, then complete the task" } });
+  await t.ctx.runtime.supervisor.sweep(now);
+  const pending = (await t.wakesOf(taskId)).filter(w => w.status === "pending");
+  expect(pending).toMatchObject([{ notBefore: bookedFor, payload: { publicationVerification: { releaseAt: "2026-12-04T17:00:00.000Z" } } }]);
+  expect((await publicationWaitsOf(t.ctx.db, t.companyId, [taskId])).get(taskId)).toEqual({ releaseAt: "2026-12-04T17:00:00.000Z" });
+});
+
+it("asks the Producer to review two unsuccessful attempts instead of checking the same missing evidence forever", async () => {
+  const { taskId } = await upload();
+  const now = new Date();
+  await t.ctx.runtime.supervisor.sweep(now);
+  const pending = async () => (await t.wakesOf(taskId)).filter(w => w.status === "pending");
+  const finish = async (at: Date) => t.ctx.db.update(agentWakeupRequests).set({ status: "done", resolvedAt: at }).where(eq(agentWakeupRequests.id, (await pending())[0]!.id));
+  await finish(now);
+  await t.ctx.runtime.supervisor.sweep(new Date(+now + 60_000));
+  expect(await pending()).toHaveLength(0);
+  const later = new Date(+now + 3_601_000);
+  await t.ctx.runtime.supervisor.sweep(later);
+  await finish(later);
+  await t.ctx.runtime.supervisor.sweep(new Date(+later + 3_601_000));
+  expect(await pending()).toHaveLength(0);
+  expect((await t.ctx.db.select().from(tasks).where(eq(tasks.id, taskId)))[0]).toMatchObject({ blockedReasonCode: "supervisor_retried_failed" });
+});

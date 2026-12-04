@@ -8,7 +8,7 @@ The Upload stage gives you a task on the work product of each approved video. Th
 
 ## The numbers
 
-The Studio reading routine names the numbers and the page. Read each number in Studio for each published video, and record it with `record_reading` on the video's work product, at the time you read it.
+When Studio shows that a video with an open Upload task is Public, follow the verification steps in `uploading-a-video` and call `record_youtube_publication` for its work product from the reading task. The Studio reading routine names the numbers and the page. Read each number in Studio for each published video, and record it with `record_reading` on the video's work product, at the time you read it.
 
 ## Comments
 

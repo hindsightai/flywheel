@@ -51,6 +51,15 @@ const patchPath = (taskId: string) => api(`/companies/${ids.company}/tasks/${tas
 const column = (name: string) => screen.getByRole("region", { name });
 
 describe("TaskBoardPage", () => {
+  it("shows the scheduled release separately from uploads that need verification", async () => {
+    render({ tasks: [
+      item({ status: "todo", publicationWait: { releaseAt: "2099-12-04T17:00:00Z" } }),
+      item({ ...second, status: "in_progress", publicationWait: { releaseAt: "2020-12-03T17:00:00Z" } }),
+    ] });
+    expect(await within(await screen.findByRole("region", { name: "Scheduled" })).findByText(/Scheduled for Dec 4, 2099/)).toBeVisible();
+    expect(within(column("In progress")).getByText("Publication needs verification")).toBeVisible();
+  });
+
   /** Spec 2026-11-03, section 4: six status columns, the same in every team. */
   it("draws the six status columns, with each task in the column of its status", async () => {
     render({

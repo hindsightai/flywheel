@@ -178,7 +178,7 @@ it("opens one new turn if a task is assigned back to its previous recipient", as
     expect(other.aliases?.[`task:${task.id}`]).toEqual(expect.any(String));
     expect(other.aliases?.[`task:${task.id}`]).not.toBe(threadId);
     await ctx.services.tasks.patch(company.id, task.id, { assignee: { kind: "user", id: firstUser } },
-      { kind: "user", id: firstUser }, { reviewRequest: true, reviewTransaction: tx });
+      { kind: "user", id: firstUser }, { reviewRequest: true, transaction: tx });
   });
   const [lastAssignment] = await ctx.db.select({ data: taskActivity.data }).from(taskActivity)
     .where(and(eq(taskActivity.taskId, task.id), eq(taskActivity.kind, "assigned")))

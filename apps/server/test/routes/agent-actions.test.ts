@@ -1,5 +1,8 @@
+import { reviewsAwaitingRevision } from "../../src/repos/task-relations";
+import { taskSection } from "../../src/runtime/prompt/task";
+import type { PromptInput } from "../../src/runtime/prompt/types";
 import { eq } from "drizzle-orm";
-import { agentApiKeys, tasks } from "@hindsight-os/db";
+import { agentApiKeys, newId, taskActivity, taskRelations, tasks } from "@hindsight-os/db";
 import { BusinessFunctionCreate, InteractionCreate } from "@hindsight-os/shared";
 import { boundAgent, createCompany, createTask, finishRun, hireAgent, startRun, UNKNOWN_ID } from "../support/fixtures";
 import { createTestContext, type TestContext } from "../support/harness";
@@ -89,6 +92,70 @@ describe("agent action routes", () => {
       expect(done.status).toBe(200);
       expect(await wakes(writer.id, task.id)).toEqual([expect.objectContaining({ status: expect.stringMatching(/pending|coalesced/), payload: { blockerTaskId: author.id } })]);
       expect((await getTask(task.id)).status).not.toBe("done");
+    });
+
+    it("refuses a revision author blocking on the reviewer, without recording a partial block", async () => {
+      const author = await authorWithBlocker();
+      expect((await send(author.id)).status).toBe(200);
+      const editing = await startRun(ctx, companyId, editor.id, author.id, "dependency_cleared");
+      const other = await createTask(ctx, companyId, { title: "Unrelated" });
+      const revisionReviews = (await reviewsAwaitingRevision(ctx.db, companyId, author.id)).map(r => r.identifier);
+      const prompt = taskSection({ task: { ...author, description: "", revisionReviews } } as PromptInput).join("\n");
+      expect(prompt).toContain(task.identifier);
+      expect(prompt).toContain("submit it by marking this task done with update_task");
+      const before = await thread(author.id);
+      const res = await ctx.request("POST", `/api/v1/agents/me/tasks/${author.id}/block`,
+        { reason: "Review my revision", blockedByTaskIds: [other.id, task.id] }, boundAgent(editor.apiKey.token, editing.id));
+      expect(res.status).toBe(409);
+      expect(await res.text()).toContain("update_task");
+      expect(await thread(author.id)).toEqual(before);
+      expect((await getTask(author.id)).relations).toHaveLength(1);
+    });
+
+    it("preserves the existing dependency set when a replacement would form a cycle", async () => {
+      const author = await authorWithBlocker();
+      const earlier = await createTask(ctx, companyId, { title: "Earlier work" });
+      const proposed = await createTask(ctx, companyId, { title: "New prerequisite" });
+      const replace = (ids: string[]) => me(`/tasks/${task.id}/dependencies`, { blockedByTaskIds: ids }, "PUT");
+      expect((await replace([earlier.id])).status).toBe(200);
+      const before = (await getTask()).relations;
+      expect((await replace([proposed.id, author.id])).status).toBe(409);
+      expect((await getTask()).relations).toEqual(before);
+    });
+
+    it("rejects competing edges that together close a transitive cycle", async () => {
+      const a = await authorWithBlocker();
+      const b = await createTask(ctx, companyId, { title: "Middle" });
+      const add = (from: string, to: string) => ctx.request("POST", `/api/v1/companies/${companyId}/tasks/${from}/relations`, { relatedTaskId: to, kind: "blocks" });
+      const res = await Promise.all([add(a.id, b.id), add(b.id, task.id)]);
+      expect(res.map(r => r.status).sort()).toEqual([201, 409]);
+    });
+
+    it.each(["agent", "user"] as const)("recovers a legacy reciprocal revision edge only with author evidence (%s)", async kind => {
+      const author = await authorWithBlocker();
+      expect((await send(author.id)).status).toBe(200);
+      await finishRun(ctx, runId);
+      const editing = await startRun(ctx, companyId, editor.id, author.id, "dependency_cleared");
+      const edge = newId();
+      await ctx.db.insert(taskRelations).values({ id: edge, companyId, taskId: task.id, relatedTaskId: author.id, kind: "blocks" });
+      await ctx.db.insert(taskActivity).values({ id: newId(), companyId, taskId: author.id, kind: "relation_added",
+        actorId: kind === "agent" ? editor.id : ctx.operator.id, actorKind: kind, data: { relationId: edge, runId: editing.id } });
+      await ctx.db.update(tasks).set({ status: "blocked" }).where(eq(tasks.id, author.id));
+      await ctx.services.blockers.block(null, { companyId, taskId: author.id, cause: "dependency", params: { blocker: task.identifier }, runId: editing.id });
+      await finishRun(ctx, editing.id, { outcome: "blocked" });
+      const wakeCount = (await wakes(editor.id, author.id)).length;
+      await Promise.all([ctx.runtime.supervisor.sweep(), ctx.runtime.supervisor.sweep()]);
+      const result = await getTask(author.id);
+      if (kind === "user") {
+        expect(result.relations).toHaveLength(2);
+        expect(result.status).toBe("blocked");
+        expect(await wakes(editor.id, author.id)).toHaveLength(wakeCount);
+      } else {
+        expect(result.relations).toEqual([expect.objectContaining({ taskId: author.id, relatedTaskId: task.id })]);
+        expect(result.status).toBe("todo");
+        expect(await wakes(editor.id, author.id)).toHaveLength(wakeCount + 1);
+        expect((await getTask()).status).toBe("blocked");
+      }
     });
 
     it("retains an unrelated blocker until its own work finishes", async () => {

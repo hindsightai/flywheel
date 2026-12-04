@@ -119,6 +119,8 @@ export type TaskGoal = z.infer<typeof TaskGoal>;
  * assignee. The board puts it under "Waiting on you". The defaults let a client parse an older answer.
  */
 const taskReadShape = {
+  /** An uploaded video awaiting publication verification. Older servers omit this field. */
+  publicationWait: z.object({ releaseAt: z.iso.datetime().nullable() }).optional(),
   workProduct: TaskWorkProduct.nullable().default(null),
   waitsOnPerson: z.boolean().default(false),
   /** The goal the task serves. Null for a task that serves none. */

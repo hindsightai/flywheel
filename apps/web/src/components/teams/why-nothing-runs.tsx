@@ -63,7 +63,7 @@ export function whyNothingRuns(slug: string, work: TeamWork, agents: readonly Ag
  * uses the team's lead.
  */
 function stalledLead(work: TeamWork, agents: readonly Agent[]): { id: string; name: string | null; paused: boolean } | null {
-  const open = work.functions.filter((fn) => boardTasks(work.items, [fn]).some(isOpenTask));
+  const open = work.functions.filter((fn) => boardTasks(work.items, [fn]).some(item => isOpenTask(item)));
   const leads = open.map((fn) => fn.leadAgentId ?? work.team.leadAgentId).filter((id): id is string => id !== null);
   const id = leads.find((lead) => agents.find((agent) => agent.id === lead)?.status === "paused") ?? leads[0] ?? work.team.leadAgentId;
   if (!id) return null;

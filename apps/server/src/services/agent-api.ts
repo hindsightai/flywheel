@@ -973,7 +973,7 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
         draft, command,
         after: async (tx, made) => {
           if (made.status !== "pending") return;
-          await deps.tasks.patch(p.companyId, taskId, review, actor, { reviewRequest: true, reviewTransaction: tx });
+          await deps.tasks.patch(p.companyId, taskId, review, actor, { reviewRequest: true, transaction: tx });
           await deps.tasks.addCommentInTx(tx, p.companyId, taskId, { body: summary }, actor, { silent: true });
         },
       } : undefined);
@@ -998,8 +998,8 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
       const actor: RequestActor = { kind: "agent", id: p.agentId, runId: p.runId };
       const agent = await findAgent(db, p.companyId, p.agentId);
       const detail = reason.trim().replace(/[.!?]+$/, "");
+      if (blockedByTaskIds.length) await deps.tasks.changeDependencies(p.companyId, taskId, blockedByTaskIds, actor, "add");
       const said = await deps.tasks.addComment(p.companyId, taskId, { body: `Blocked: ${reason.trim()}` }, actor, { silent: true });
-      for (const blockerId of blockedByTaskIds) await deps.tasks.addRelation(p.companyId, blockerId, { relatedTaskId: taskId, kind: "blocks" }, actor);
       // Only the ones still open hold this task up; a blocker that is already done is not a reason to wait.
       const open = blockedByTaskIds.length ? await listOpenBlockersForTask(db, p.companyId, taskId) : [];
       const who = agent?.name ?? "The agent";
@@ -1049,10 +1049,7 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
     },
     async setDependencies(p: BoundAgent, taskId: string, blockedByTaskIds: string[]): Promise<TaskDetail> {
       const actor: RequestActor = { kind: "agent", id: p.agentId, runId: p.runId };
-      const detail = await deps.tasks.get(p.companyId, taskId);
-      const incoming = detail.relations.filter((r) => r.kind === "blocks" && r.relatedTaskId === taskId);
-      for (const r of incoming) if (!blockedByTaskIds.includes(r.taskId)) await deps.tasks.removeRelation(p.companyId, r.id, actor);
-      for (const blockerId of blockedByTaskIds) if (!incoming.some((r) => r.taskId === blockerId)) await deps.tasks.addRelation(p.companyId, blockerId, { relatedTaskId: taskId, kind: "blocks" }, actor);
+      await deps.tasks.changeDependencies(p.companyId, taskId, blockedByTaskIds, actor, "replace");
       return deps.tasks.get(p.companyId, taskId);
     },
     async scheduleWake(p: BoundAgent, taskId: string, delaySec: number, note: string | null): Promise<WakeupResult> {

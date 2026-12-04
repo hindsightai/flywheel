@@ -4920,6 +4920,28 @@ export const workProducts = hos.table(
   ],
 );
 
+/** Studio identity and most recent verified observation of a team's approved upload. */
+export const youtubePublications = hos.table(
+  "youtube_publications",
+  {
+    workProductId: uuid("work_product_id").primaryKey().references(() => workProducts.id, { onDelete: "cascade" }),
+    companyId: companyId(),
+    revisionId: uuid("revision_id").notNull().references(() => documentRevisions.id),
+    channelId: text("channel_id").notNull(),
+    videoId: text("video_id").notNull(),
+    visibility: text("visibility").$type<"private" | "unlisted" | "scheduled" | "public">().notNull(),
+    releaseAt: tz("release_at"),
+    observedAt: tz("observed_at").notNull(),
+    evidence: text("evidence").notNull(),
+    sourceTaskId: uuid("source_task_id").notNull(),
+    sourceRunId: uuid("source_run_id").notNull(),
+  },
+  (t) => [
+    uniqueIndex("youtube_publications_video_idx").on(t.companyId, t.videoId),
+    check("youtube_publications_visibility", sql`${t.visibility} in ('private', 'unlisted', 'scheduled', 'public')`),
+  ],
+);
+
 /**
  * What happened to a work product: created, moved, sent back, sent out, closed, fields changed.
  *

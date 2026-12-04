@@ -39,6 +39,9 @@ export function taskSection(input: PromptInput): string[] {
   const t = input.task;
   if (!t) return lines;
   lines.push("", "## Your task", `- Identifier: ${t.identifier}`, `- Title: ${JSON.stringify(t.title)}`, `- Status: ${t.status}`, `- Priority: ${["none", "urgent", "high", "medium", "low"][t.priority] ?? "none"}`);
+  if (t.revisionReviews?.length) {
+    lines.push(`Your revision is due to the reviewer on ${t.revisionReviews.join(", ")}. Read the requested changes in your task thread. When the revision is ready, submit it by marking this task done with update_task. Name the revised work and what changed in your resolution. The reviewer wakes on the existing review.`);
+  }
   if (t.writtenBy) lines.push(`- Written by ${t.writtenBy.by ? JSON.stringify(t.writtenBy.by) : "the server"} at ${t.writtenBy.at}.`);
   if (t.description.trim()) lines.push("", "Description:", fence(t.description));
   return lines;

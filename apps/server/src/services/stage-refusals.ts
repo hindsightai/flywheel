@@ -1,7 +1,9 @@
-import { artifacts, tasks as taskTable, type Executor } from "@hindsight-os/db";
+import { businessFunctions, youtubePublications, artifacts, tasks as taskTable, type Executor } from "@hindsight-os/db";
 import { and, eq, inArray, or } from "drizzle-orm";
 import type { RequestActor } from "../auth/current-actor";
+import { ConflictError } from "../errors";
 import { findAgent } from "../repos/agents";
+import { currentDeliverableRevisionId } from "../repos/work-product-reads";
 import { writtenTaskRefusal } from "../repos/function-of-task";
 import type { TaskRow } from "../repos/tasks";
 import * as repo from "../repos/work-products";
@@ -42,6 +44,18 @@ export async function nextTaskRefusal(tx: Executor, task: Pick<TaskRow, "id" | "
   return { ...about, sentence: await noTaskYet(tx, workProduct, next) };
 }
 
+/** The agent's final Upload task can send out only the approved video observed Public in Studio. */
+export async function youtubeReleaseRefusal(tx: Executor, workProduct: repo.WorkProductRow, typeKey: string, stageKey: string): Promise<string | null> {
+  if (stageKey !== "upload" || typeKey !== "short-video") return null;
+  const [fn] = await tx.select({ solution: businessFunctions.solutionKey }).from(businessFunctions)
+    .where(and(eq(businessFunctions.id, workProduct.businessFunctionId), eq(businessFunctions.companyId, workProduct.companyId)));
+  if (fn?.solution !== "run-a-youtube-channel") return null;
+  const [record] = await tx.select({ revisionId: youtubePublications.revisionId }).from(youtubePublications)
+    .where(and(eq(youtubePublications.workProductId, workProduct.id), eq(youtubePublications.visibility, "public")));
+  if (record && record.revisionId === workProduct.approvedRevisionId && record.revisionId === await currentDeliverableRevisionId(tx, workProduct.companyId, workProduct.id)) return null;
+  return "Verify the approved video in YouTube Studio and call record_youtube_publication when it is Public.";
+}
+
 /**
  * Why the stage owner's done must wait for a handed-over file, or null. It applies to a type with a file field, in
  * the stage just before the last stage: that stage makes the file. On 2026-11-19 the Editor built a Short in Build
@@ -52,10 +66,16 @@ export async function fileRefusal(tx: Executor, task: Pick<TaskRow, "id" | "comp
   const workProduct = await repo.findWorkProduct(tx, task.companyId, task.workProductId);
   if (!workProduct || isOut(workProduct) || workProduct.stageId !== task.workProductStageId) return null;
   const type = await typeOf(tx, task.companyId, workProduct.typeId);
-  if (!type.fields.some((field) => field.kind === "file")) return null;
+  if (type.key !== "short-video" && !type.fields.some((field) => field.kind === "file")) return null;
   const graph = await graphOf(tx, type);
   const stage = graph?.stages.find((candidate) => candidate.id === workProduct.stageId);
   if (!graph || !stage || stage.ownerAgentId !== task.assigneeId) return null;
+  if (isTerminal(graph, stage)) {
+    const refusal = await youtubeReleaseRefusal(tx, workProduct, type.key, stage.key);
+    if (refusal) throw new ConflictError(refusal, { taskId: task.id });
+    return null;
+  }
+  if (!type.fields.some((field) => field.kind === "file")) return null;
   if (!forwardOf(graph, stage.id).some((next) => isTerminal(graph, next))) return null;
   const [shown] = await tx
     .select({ id: artifacts.id })

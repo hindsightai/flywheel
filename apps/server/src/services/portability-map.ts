@@ -233,4 +233,6 @@ export const TABLE_PORTABILITY: Readonly<Record<string, Portability>> = {
   work_product_activity: "exported",
   /** The things a function makes or tracks, with their stage. They travel with the tasks that work on them. */
   work_products: "exported",
+  // The source run and the Studio observation belong to the instance that verified the upload.
+  youtube_publications: "runtime",
 };

@@ -19,6 +19,8 @@ import type { Recovery } from "../runtime/recovery";
 import type { RunService } from "../runtime/runs";
 import type { AgentApiService } from "./agent-api";
 import type { BlockerService } from "./blockers";
+import type { TaskService } from "./tasks";
+import { recoverPublications } from "./publication-recovery";
 import type { WakeService } from "./wakes";
 
 /** The bounds of the job. After each one, a longer wait tells the person nothing new. */
@@ -33,6 +35,7 @@ export interface SupervisorServiceDeps {
   log: Logger;
   blockers: BlockerService;
   runs: Pick<RunService, "retryNow">;
+  tasks: Pick<TaskService, "repairReciprocalRevisions">;
   recovery: Pick<Recovery, "reconcileOrphans">;
   executor: Pick<RunExecutor, "isInflight">;
   agentApi: Pick<AgentApiService, "forceRelease">;
@@ -278,7 +281,9 @@ export function createSupervisorService(deps: SupervisorServiceDeps) {
         reservationsReleased += await releaseForRun(db, row.runId);
       }
       if (reservationsReleased > 0) deps.log.info("supervisor released budget held by terminal runs", { reservationsReleased });
+      acted += await deps.tasks.repairReciprocalRevisions();
       acted += await recoverStalledReviews(now);
+      acted += await recoverPublications(db, deps.wakes, deps.blockers, now);
       await this.pageLeads(now);
       return { acted, reservationsReleased };
     },

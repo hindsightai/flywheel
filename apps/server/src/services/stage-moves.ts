@@ -16,7 +16,7 @@ import type { RunService } from "../runtime/runs";
 import { reach } from "./milestones";
 import { putResultCheckWithin } from "./schedule";
 import { afterDone, changeGoesBackTo, graphOf, isOut, nextAfterDone, typeOf, waitsForStage, type Graph } from "./stage-graph";
-import { noOpenTask, noTaskYet } from "./stage-refusals";
+import { noOpenTask, noTaskYet, youtubeReleaseRefusal } from "./stage-refusals";
 import type { TaskService } from "./tasks";
 import { assertSignOffMedia } from "./version-media";
 import type { WakeService } from "./wakes";
@@ -151,6 +151,10 @@ export function createStageMoves(deps: StageMoveDeps) {
 
   /** The work product is out. A PRODUCES type is sent out and reaches `first_published`. A TRACKS type is closed. */
   async function goOut(tx: Executor, workProduct: repo.WorkProductRow, type: DeliverableTypeRow, stage: repo.StageRow, by: RequestActor | null, taskId: string | null): Promise<WorkProductOutcome> {
+    if (by?.kind === "agent") {
+      const refusal = await youtubeReleaseRefusal(tx, workProduct, type.key, stage.key);
+      if (refusal) throw new ConflictError(refusal);
+    }
     const at = now();
     const changes: repo.WorkProductChanges = type.isDeliverable ? { sentOutAt: at } : { closedAt: at };
     const updated = (await repo.updateWorkProduct(tx, workProduct.companyId, workProduct.id, changes)) ?? workProduct;

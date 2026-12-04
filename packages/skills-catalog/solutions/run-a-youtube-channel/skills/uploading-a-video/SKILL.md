@@ -1,7 +1,7 @@
 ---
 name: uploading-a-video
 description: "Open this when your task is the Upload stage of a video. Read here how to upload the approved file as Private, what to set while it waits, when it goes Public, and what to do after it is public."
-version: 8
+version: 9
 tags: [solution, youtube, stage]
 requires: []
 ---
@@ -44,9 +44,10 @@ Do these in the same run as the upload:
 - Set the altered or synthetic content setting as the platform's rule requires (`working-on-the-youtube-channel`, Disclosure on the platforms). When a required question blocks the upload, answer it truthfully, and say so in your comment.
 - Set the related video. A Short can carry one clickable link, the related video, set in YouTube Studio on the desktop, to a video of the same channel. Set it to the long video the Short was cut from. Otherwise set it to a published video of the channel on the closest subject. Otherwise leave it empty.
 - Set `slot` on the work product with `update_work_product`.
-- Write one line in the `release-record` document: the title, the work product, the video id and the expected slot.
+- After Studio saves the upload, call `record_youtube_publication` from the Upload task. Give the work product ID, approved revision ID, Studio channel ID, video ID, visibility, release slot with timezone, time checked and what you saw. Give a null slot when none is known. Use Scheduled only when Studio shows it and its release time. This saves the identity for the team.
+- Write the title, work product UUID, channel ID, video ID and expected slot on one line in `release-record`.
 
-While the video waits, keep the task open. Set a wake for one hour after its expected slot with `schedule_wake`. When the wake comes and the video still waits, set the next wake and stop. End that run with one short line that says why.
+While the video waits, keep the task open. The server wakes the Upload task to verify the recorded release. At that wake, check the existing video in Studio and record its current visibility and release time.
 
 ## Publishing at the slot
 
@@ -58,13 +59,15 @@ Keep a `Skipped slots` list at the top of the `release-record` document: the for
 
 ## After publishing
 
+When checking from a Studio reading, a release run or a later wake, open the work product first. Match the saved channel ID, video ID and approved revision to the video in Studio. For older uploads, match the exact video on the Upload task or in the release record and confirm the channel against `targets`. If the identity is unclear, keep the Upload task open and tell the Producer what is missing. Record the visibility you see. A scheduled, unlisted or private video still waits. A verification wake asks you to inspect the existing video. It gives no permission to upload a copy or change visibility. Use the publishing steps only when the plan independently authorizes this video for the current slot. If the video stayed Private past its slot, the match is unclear or Studio access fails, use `block_task` on the Upload task with the specific blocker and hand it to the Producer.
+
 When the video is public and plays on the channel:
 
 1. Record it in the registry (`working-on-the-youtube-channel`, `references/channel-registry.md`).
 2. Delete your upload copies, and say what and how much in your done comment.
 3. Create a backup task for the Editor who built it (`working-on-the-youtube-channel`, `references/backing-up-a-published-video.md`).
 4. Post a pinned comment only when the packaging names one.
-5. Mark the upload done.
+5. Call `record_youtube_publication` with the verified Public visibility. It closes the Upload task and starts the usual result checks.
 
 ## Creating the channel
 

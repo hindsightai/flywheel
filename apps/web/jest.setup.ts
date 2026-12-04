@@ -101,6 +101,7 @@ afterEach(() => {
 
 // Deliberately partial next-intl mock; extend as pages use more of the API.
 jest.mock("next-intl", () => ({
+  useNow: () => new Date(),
   useTranslations: (ns?: string) => mockBuildT(ns),
   useLocale: () => "en",
   NextIntlClientProvider: ({ children }: { children: React.ReactNode }) => children,

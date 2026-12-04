@@ -417,6 +417,16 @@ describe("TeamDashboard", () => {
       expect(within(why).getByRole("link", { name: "Open Wren Ito" })).toHaveAttribute("href", `/c/acme/agents/${ids.writer}`);
     });
 
+    it("counts only work that can move now when the team is also awaiting a release", async () => {
+      const upload = { ...workProduct({ status: "in_progress" }), publicationWait: { releaseAt: "2099-12-04T17:00:00Z" } };
+      mockFetch([
+        ...routes({ groups: [], tasks: [upload, workProduct({ id: ids.writer, title: "Verify the previous release" })] }),
+        { path: api(`/companies/${ids.company}/runs/live`), body: { items: [] } },
+      ]);
+      renderWithProviders(<TeamDashboard teamSlug="video-production" />, { company: company() });
+      expect(await screen.findByTestId("why-nothing-runs")).toHaveTextContent("1 task is open.");
+    });
+
     it("does not say the team has stalled while an agent on the team has a run queued or running", async () => {
       mockFetch([...routes({ groups: [] }), { path: api(`/companies/${ids.company}/runs/live`), body: { items: [liveRunItem({ agent: { id: ids.cmo, name: "Team lead", slug: "team-lead" } })] } }]);
       renderWithProviders(<TeamDashboard teamSlug="video-production" />, { company: company() });
