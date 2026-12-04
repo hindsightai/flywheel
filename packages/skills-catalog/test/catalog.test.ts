@@ -173,7 +173,7 @@ describe("the shipped skills", () => {
    */
   it("teach an agent to read the rules first and to post the steps of a task in its thread", () => {
     const skill = shippedSkills().find((candidate) => candidate.slug === "starting-and-ending-a-task")!;
-    expect(String(skill.frontmatter.version)).toBe("25");
+    expect(String(skill.frontmatter.version)).toBe("26");
     expect(String(skill.frontmatter.description)).toMatch(/^Open this when |^Open this before /);
     const body = skill.files[0]!.body;
     expect(body).toContain("The maker attached a document because the task needs it. Read it with `get_document` before the step that needs it.");

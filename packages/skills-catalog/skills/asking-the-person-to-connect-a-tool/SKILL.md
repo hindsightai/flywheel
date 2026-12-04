@@ -1,7 +1,7 @@
 ---
 name: asking-the-person-to-connect-a-tool
 description: "Open this when your task needs an outside tool or account that the organization has not connected, when a tool call fails because an account is not connected, or when a command needs a key in an environment variable. Read here how to ask the boss to connect the tool, what to do while you wait, how to use a key in an environment variable, and what to do when you find a password or a key."
-version: 9
+version: 10
 tags: [doctrine, access]
 builtIn: true
 requires: [starting-and-ending-a-task]
@@ -32,7 +32,7 @@ When the page shows that the sign-in cannot reach what the work needs, call `req
 
 ## While you wait
 
-The boss answers your request on Waiting on you. The server wakes you when the boss connects the tool. In your task comment, write which tool you wait for. Do the parts of the task that do not need the tool.
+The boss answers your request in the inbox. The server wakes you when the boss connects the tool. In your task comment, write which tool you wait for. Do the parts of the task that do not need the tool.
 
 Say in your comment what the team does until the boss connects the tool. The section "Tools you can reach" gives that for each slot with no tool.
 
@@ -44,7 +44,7 @@ The suggestion does not block your work. Do not wait for the answer.
 
 ## When a tool call fails because an account is not connected
 
-Write one sentence with the account and the work that you cannot do without the account. Then block the task with `block_task`. Do not write a value that you could not read from the account. Do not mark a step done that you could not do.
+Call `request_access` with the account, the service origin for browser sign-in, and a message explaining the work that needs it. If that tool is unavailable, call `block_task` with `needsPerson: false` and ask your team lead to request access for that account and site. Do not write a value that you could not read from the account. Do not mark a step done that you could not do.
 
 ## A key in an environment variable
 

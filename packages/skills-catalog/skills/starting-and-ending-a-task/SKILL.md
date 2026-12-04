@@ -1,7 +1,7 @@
 ---
 name: starting-and-ending-a-task
 description: "Open this when you start work on a task, before you do the work. Read here what to read first, how to write the steps of the task, which choices you make yourself, which choices only the boss makes, and what to write before your run ends."
-version: 25
+version: 26
 tags: [doctrine]
 builtIn: true
 ---
@@ -37,7 +37,8 @@ When a step needs something that you do not have:
 
 1. Read your skills and the list of tools you can reach.
 2. Try the team's usual way first.
-3. When you still do not have what you need, write on your task what you need, from whom, and why. Then call `block_task` with that sentence. The lead of your business function gets the task.
+3. For a required browser sign-in, use `request_access` with the service origin and a message to the boss. If you lack that tool, ask the lead to request access by blocking with `needsPerson: false`.
+4. When you still do not have what you need, write on your task what you need, from whom, and why. Then call `block_task` with that sentence. The lead of your business function gets the task.
 
 Then go on with the steps that you can do.
 

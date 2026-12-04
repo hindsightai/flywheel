@@ -12,8 +12,8 @@
     "sha256": "aa3dc4c86955e943912febbcbeca1890ece924c5ed6934fc6399b15c59fac19c"
   },
   "asking-the-person-to-connect-a-tool": {
-    "version": "9",
-    "sha256": "f6147243691ec86ded78fb6afc6a613cbeb9f91e8cb593111fd600238636328f"
+    "version": "10",
+    "sha256": "66826493d04203f4c0e780b41309d496f5a7f77d65d4fc57123526533340bc27"
   },
   "briefing-a-search-page": {
     "version": "3",
@@ -124,8 +124,8 @@
     "sha256": "bc84e9a0e49ca077aa3af5f4fe9fc6837da61ddad875ef2f3ceff1f13e25f632"
   },
   "starting-and-ending-a-task": {
-    "version": "25",
-    "sha256": "e3ce77962356d90fa70508b5001529bbfec6a87c02484bbcbfb3ec1e9c4b2af6"
+    "version": "26",
+    "sha256": "f14eac80dd4ff57775b7dbb3612910523b16f807663ebcb8e5a88c4b2aedf599"
   },
   "testing-two-values-of-a-choice": {
     "version": "9",
@@ -204,8 +204,8 @@
     "sha256": "2ed0fd69b34f00d4dd76e8fc71afae8107c793034d90e7248e8d2d548e642a21"
   },
   "working-in-a-browser": {
-    "version": "5",
-    "sha256": "cd367fbe4a7d1bdf7417a3413347f04bfe14df87d7ff54d202d81830fdfb1a43"
+    "version": "6",
+    "sha256": "84bc0aa884aff0cd8ebd252a662c0b3ec198d10da34f2ccee1e8e9aed55788e9"
   },
   "working-on-the-youtube-channel": {
     "version": "48",

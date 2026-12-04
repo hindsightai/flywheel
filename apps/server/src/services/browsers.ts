@@ -1,3 +1,5 @@
+import { findAgent } from "../repos/agents";
+import { grantedClaims } from "./trust";
 import { probeBrowserProfiles } from "./browser-processes";
 import type { WakeService } from "./wakes";
 import { hostname } from "node:os";
@@ -174,6 +176,10 @@ const DEFAULT_VIEWPORT = { width: 1280, height: 800 };
 const Ref = z.string().regex(/^e\d{1,4}$/, "a ref looks like e12");
 const LocalStartArgs = z.object({ url: z.string().url().optional(), identityId: z.string().min(1).max(200).optional(), profileId: z.string().min(1).max(200).optional() });
 /** Landing on one of these after loading an identity's check URL means the login has lapsed. */
+const REQUEST_SIGN_IN = "Use request_access with the service origin, the account, what you saw in seenInBrowser, and a message explaining why the boss should sign in. This adds a Sign in action to the inbox message.";
+const REFER_SIGN_IN = "Block the task for the team lead with needsPerson false. Include the site, account and reason so the lead can send the sign-in request.";
+const BROWSER_SIGN_IN_HANDOFF = `If the work requires signing in: ${REQUEST_SIGN_IN} If request_access is unavailable: ${REFER_SIGN_IN}`;
+
 const SIGN_IN_URL_PATTERNS = [/accounts\.google\.com/i, /\/login\b/i, /\/signin\b/i, /\/sign-in\b/i, /\/i\/flow\/login/i, /login\.microsoftonline\.com/i, /\/accounts\/login/i, /\/auth\//i, /\/checkpoint\//i, /\/oauth\//i];
 /**
  * A control that only a signed-in page shows: the account button, the avatar, Sign out. The name must start
@@ -277,7 +283,7 @@ const ContinueArgs = SessionArgs.extend({ task: z.string().min(1).max(30_000), r
  * each one. The self-hosted list below works the same way with `LOCAL_BROWSER_TOOL_NAMES`.
  */
 const HOSTED_TOOLS: Record<HostedBrowserToolName, Omit<McpToolDescriptor, "name">> = {
-  browser_start: { description: "Open a hosted browser and hand it a goal in plain words. Answers a sessionId to poll and continue with. Omit profileId for a fresh browser; only use a profile browser_profiles listed. Never ask for keys, addresses or live-view links: the boss watches and signs in from the task's Browser tab. Pass a fresh requestId per intended start and reuse it on a retry, so an uncertain answer never starts a second paid run.", inputSchema: { type: "object", properties: { task: { type: "string" }, profileId: { type: "string" }, maxCostUsd: { type: "number" }, requestId: { type: "string" } }, required: ["task"] }, annotations: { readOnlyHint: false, destructiveHint: false } },
+  browser_start: { description: "Open a hosted browser and hand it a goal in plain words. Answers a sessionId to poll and continue with. Omit profileId for a fresh browser; only use a profile browser_profiles listed. Never ask for keys, passwords, addresses or live-view links. " + BROWSER_SIGN_IN_HANDOFF + " Pass a fresh requestId per intended start and reuse it on a retry, so an uncertain answer never starts a second paid run.", inputSchema: { type: "object", properties: { task: { type: "string" }, profileId: { type: "string" }, maxCostUsd: { type: "number" }, requestId: { type: "string" } }, required: ["task"] }, annotations: { readOnlyHint: false, destructiveHint: false } },
   browser_status: { description: "How the browser run is going: its status, the last thing it reported, its result when done, and what it has cost. Poll this; keep your own run alive while the browser works.", inputSchema: { type: "object", properties: { sessionId: { type: "string" } }, required: ["sessionId"] }, annotations: { readOnlyHint: true, destructiveHint: false } },
   browser_continue: { description: "Give an idle browser session a follow-up goal, keeping its tabs and logins. Refused while a run is still going.", inputSchema: { type: "object", properties: { sessionId: { type: "string" }, task: { type: "string" }, requestId: { type: "string" } }, required: ["sessionId", "task"] }, annotations: { readOnlyHint: false, destructiveHint: false } },
   browser_cancel: { description: "Stop the current run and keep the browser open for a follow-up.", inputSchema: { type: "object", properties: { sessionId: { type: "string" } }, required: ["sessionId"] }, annotations: { readOnlyHint: false, destructiveHint: false } },
@@ -292,19 +298,19 @@ export const BROWSER_TOOLS: McpToolDescriptor[] = HOSTED_BROWSER_TOOL_NAMES.map(
  * page's accessibility tree with a ref on every element that can be acted on, and the actions name a ref.
  */
 const LOCAL_TOOLS: Record<LocalBrowserToolName, Omit<McpToolDescriptor, "name">> = {
-  browser_start: { description: "Open a browser on this machine, optionally at a URL, and answer a sessionId plus a snapshot of the page. Pass identityId to open it signed in as a saved login browser_profiles listed (a YouTube channel, a LinkedIn page); only those. The boss can watch and take over from the task's Browser tab; never ask the boss for passwords or links, ask the boss to sign in there. The browser closes after ten minutes without a call from you unless someone is watching.", inputSchema: { type: "object", properties: { url: { type: "string" }, identityId: { type: "string" } } }, annotations: { readOnlyHint: false, destructiveHint: false } },
+  browser_start: { description: "Open a browser on this machine, optionally at a URL, and answer a sessionId plus a snapshot of the page. Pass identityId to open it signed in as a saved login browser_profiles listed (a YouTube channel, a LinkedIn page); only those. Never ask for credentials. " + BROWSER_SIGN_IN_HANDOFF + " The browser closes after ten minutes without a call from you unless someone is watching.", inputSchema: { type: "object", properties: { url: { type: "string" }, identityId: { type: "string" } } }, annotations: { readOnlyHint: false, destructiveHint: false } },
   browser_status: { description: "A fresh snapshot of the page: its URL, title, and accessibility tree with refs (e12) on everything you can click or type into. Refs change when the page changes; take a fresh snapshot before acting.", inputSchema: { type: "object", properties: { sessionId: { type: "string" } }, required: ["sessionId"] }, annotations: { readOnlyHint: true, destructiveHint: false } },
   browser_navigate: { description: "Go to a URL on the public web and answer the snapshot once it has loaded.", inputSchema: { type: "object", properties: { sessionId: { type: "string" }, url: { type: "string" } }, required: ["sessionId", "url"] }, annotations: { readOnlyHint: false, destructiveHint: false } },
   browser_click: { description: "Click an element by its ref from the last snapshot (or a point by x,y) and answer the snapshot after.", inputSchema: { type: "object", properties: { sessionId: { type: "string" }, ref: { type: "string" }, x: { type: "number" }, y: { type: "number" } }, required: ["sessionId"] }, annotations: { readOnlyHint: false, destructiveHint: false } },
   browser_upload: { description: "Put files into the page, as a person picks them in a file dialog. Give ref: the button that opens the dialog (such as Select files) or the file input. Or give no ref to answer a dialog the page already opened; the snapshot says File dialog open. paths are absolute paths of files you can read: your own working directory or the organization's shared directory, as for hand_over. The browser reads each file from that path. On the task of a work product, give assetId: approved.assetId from get_work_product, and the server puts the approved file into the page. The server reads the bytes of every path. It refuses any file that is not the approved file, except a picture such as a thumbnail.", inputSchema: { type: "object", properties: { sessionId: { type: "string" }, paths: { type: "array", items: { type: "string" } }, assetId: { type: "string" }, ref: { type: "string" } }, required: ["sessionId"] }, annotations: { readOnlyHint: false, destructiveHint: false } },
-  browser_type: { description: "Type text, into the element at ref if given (it is clicked first). If clear is true, the field is emptied first, so the text replaces what is there. Press Enter if submit is true. Never type a credential; ask the boss to sign in from the Browser tab.", inputSchema: { type: "object", properties: { sessionId: { type: "string" }, text: { type: "string" }, ref: { type: "string" }, submit: { type: "boolean" }, clear: { type: "boolean" } }, required: ["sessionId", "text"] }, annotations: { readOnlyHint: false, destructiveHint: false } },
+  browser_type: { description: "Type text, into the element at ref if given (it is clicked first). If clear is true, the field is emptied first, so the text replaces what is there. Press Enter if submit is true. Never type a credential. " + BROWSER_SIGN_IN_HANDOFF, inputSchema: { type: "object", properties: { sessionId: { type: "string" }, text: { type: "string" }, ref: { type: "string" }, submit: { type: "boolean" }, clear: { type: "boolean" } }, required: ["sessionId", "text"] }, annotations: { readOnlyHint: false, destructiveHint: false } },
   browser_press: { description: "Press one key or a combination: Enter, Tab, Escape, ArrowDown, Backspace, a single character, or keys joined with +, such as Control+a or Shift+Home.", inputSchema: { type: "object", properties: { sessionId: { type: "string" }, key: { type: "string" } }, required: ["sessionId", "key"] }, annotations: { readOnlyHint: false, destructiveHint: false } },
   browser_scroll: { description: "Scroll the page by deltaY pixels (negative is up) and answer the snapshot.", inputSchema: { type: "object", properties: { sessionId: { type: "string" }, deltaY: { type: "number" } }, required: ["sessionId"] }, annotations: { readOnlyHint: false, destructiveHint: false } },
   browser_read: { description: "The page's visible text, for reading an article or a table rather than acting on it.", inputSchema: { type: "object", properties: { sessionId: { type: "string" } }, required: ["sessionId"] }, annotations: { readOnlyHint: true, destructiveHint: false } },
   browser_screenshot: { description: "A screenshot of the page, as an image, for when the tree is not enough.", inputSchema: { type: "object", properties: { sessionId: { type: "string" } }, required: ["sessionId"] }, annotations: { readOnlyHint: true, destructiveHint: false } },
   browser_end: { description: "Close the browser when the site is no longer needed. Ending the browser is not ending your run.", inputSchema: { type: "object", properties: { sessionId: { type: "string" } }, required: ["sessionId"] }, annotations: { readOnlyHint: false, destructiveHint: false } },
   browser_sessions: { description: "The browser sessions you own on this task.", inputSchema: { type: "object", properties: {} }, annotations: { readOnlyHint: true, destructiveHint: false } },
-  browser_profiles: { description: "The saved logins this connection lets you open, by id, with whether each still holds. A login that needs_sign_in still opens: the boss may have signed in since. If the page asks for a sign-in, ask the boss to sign in in the task's Browser tab rather than trying to sign in yourself.", inputSchema: { type: "object", properties: {} }, annotations: { readOnlyHint: true, destructiveHint: false } },
+  browser_profiles: { description: "The saved logins this connection lets you open, by id, with whether each still holds. A login that needs_sign_in still opens: the boss may have signed in since. " + BROWSER_SIGN_IN_HANDOFF, inputSchema: { type: "object", properties: {} }, annotations: { readOnlyHint: true, destructiveHint: false } },
 };
 export const LOCAL_BROWSER_TOOLS: McpToolDescriptor[] = LOCAL_BROWSER_TOOL_NAMES.map((name) => ({ name, ...LOCAL_TOOLS[name] }));
 
@@ -1544,7 +1550,26 @@ export function createBrowserService(deps: BrowserServiceDeps) {
 
     async executeLocal(caller: SlotCaller, connection: ToolConnectionRow, name: string, raw: Record<string, unknown>): Promise<unknown> {
       requireLocal();
-      const pageOf = async (s: SessionRow, snapshot: PageSnapshot) => ({ sessionId: s.id, status: "running", url: snapshot.url, title: snapshot.title, page: snapshot.fileChooser ? `File dialog open: answer it with browser_upload.\n${snapshot.tree}` : snapshot.tree });
+      const pageOf = async (s: SessionRow, snapshot: PageSnapshot, requestedUrl?: string, lapsedLogin?: string) => {
+        const location = URL.parse(snapshot.url);
+        const atLogin = location && SIGN_IN_URL_PATTERNS.some((pattern) => pattern.test(location.origin + location.pathname));
+        const site = requestedUrl && URL.parse(requestedUrl);
+        let signIn;
+        if (atLogin || lapsedLogin) {
+          const agent = caller.agentId && await findAgent(db, connection.companyId, caller.agentId);
+          const canRequest = agent && (await grantedClaims(db, connection.companyId, agent)).includes("tools:request");
+          signIn = {
+            ...(canRequest ? { tool: "request_access", guidance: REQUEST_SIGN_IN } : { tool: "block_task", needsPerson: false, guidance: REFER_SIGN_IN }),
+            ...(site && /^https?:$/.test(site.protocol) ? { origins: [site.origin] } : {}),
+          };
+        }
+        return {
+          sessionId: s.id, status: "running", url: snapshot.url, title: snapshot.title,
+          page: snapshot.fileChooser ? `File dialog open: answer it with browser_upload.\n${snapshot.tree}` : snapshot.tree,
+          ...(lapsedLogin ? { login: `The saved login "${lapsedLogin}" is not signed in on this page.` } : {}),
+          ...(signIn ? { signIn } : {}),
+        };
+      };
       const liveHandle = async (sessionId: string): Promise<{ s: SessionRow; handle: LocalBrowserSession }> => {
         const s = await owned(caller, connection, sessionId);
         const live = LIVE.includes(s.status as BrowserSessionStatus);
@@ -1594,12 +1619,12 @@ export function createBrowserService(deps: BrowserServiceDeps) {
           const lapsed = identity !== null && identity.status !== "signed_in";
           const url = args.url ?? (lapsed ? identity!.checkUrl : undefined);
           const { session, handle, page } = await openLocal(connection, { taskId: caller.taskId, agentId: caller.agentId, identity, scope, url, runId: caller.runId });
-          if (!lapsed || !page.url || page.url === "about:blank") return pageOf(session, page);
+          if (!lapsed || !page.url || page.url === "about:blank") return pageOf(session, page, url);
           if (judge(page.url, page.tree).status === "signed_in") {
             await noteSignedInSeen(session, handle, page.url);
-            return pageOf(session, page);
+            return pageOf(session, page, url);
           }
-          return { ...(await pageOf(session, page)), login: `The saved login "${identity!.name}" is not signed in on this page. Ask the boss to sign in in this task's Browser tab, then call browser_status.` };
+          return pageOf(session, page, url, identity!.name);
         }
         case "browser_status": {
           const { s, handle } = await liveHandle(SessionArgs.parse(raw).sessionId);
@@ -1612,7 +1637,7 @@ export function createBrowserService(deps: BrowserServiceDeps) {
           const args = NavigateArgs.parse(raw);
           const { s, handle } = await liveHandle(args.sessionId);
           try {
-            return pageOf(s, await handle.navigate(args.url));
+            return pageOf(s, await handle.navigate(args.url), args.url);
           } catch (err) {
             throw new ValidationError(err instanceof Error ? err.message : "The page could not be opened");
           }

@@ -42,7 +42,7 @@ function fakeChromium() {
     /** The cookies the fake browser holds; a sign-in sets one, an import brings them in. */
     cookies: [] as Array<Record<string, unknown>>,
     /** When set, every navigation to the site lands on a sign-in page instead. */
-    loginWall: false,
+    loginWall: false as boolean | string,
     /** When set, a launch waits on it before answering: a browser that takes its time to start. */
     holdLaunch: null as Promise<void> | null,
     /** When set, every navigation fails the way a proxy that is down or a name that does not resolve does. */
@@ -123,7 +123,7 @@ function fakeChromium() {
           case "Browser.getVersion": return answer({ userAgent: "Mozilla/5.0 (Macintosh) HeadlessChrome/155.0 Safari/537.36" });
           case "Page.navigate": {
             if (state.navigateFails) throw new Error("net::ERR_PROXY_CONNECTION_FAILED");
-            state.url = state.loginWall ? `${new URL(String(params.url)).origin}/login` : String(params.url);
+            state.url = typeof state.loginWall === "string" ? state.loginWall : state.loginWall ? `${new URL(String(params.url)).origin}/login` : String(params.url);
             state.title = state.loginWall ? "Sign in" : "Example Domain";
             setTimeout(() => state.emit({ method: "Page.loadEventFired", params: {}, sessionId }), 5);
             return answer({ frameId: "f1" });
@@ -1140,6 +1140,43 @@ describe("the company's browsers", () => {
 describe("the Boss signs in to an account the team asked for", () => {
   const signIn = (company: string, id: string, body: Record<string, unknown> = {}) => ctx.request("POST", `/api/v1/companies/${company}/access-requests/${id}/sign-in`, body);
   const askFor = (company: string, account: string, origins: string[]) => ctx.services.accessRequests.raise(company, { account, purpose: `The analyst reads ${account}`, origins }, null, null);
+
+  it("hands a browser sign-in redirect to the inbox and wakes the requesting task after sign-in", async () => {
+    await ctx.request("PATCH", `/api/v1/companies/${companyId}/agents/${agent.id}/trust`, { extraClaims: ["tools:read", "tools:use", "tools:request"] });
+    chromium.state.loginWall = "https://accounts.google.com/v3/signin/identifier?continue=private";
+    const { result } = await call("browser_start", { url: "https://studio.youtube.com/channel/videos?view=private" });
+    expect(result?.signIn).toMatchObject({ tool: "request_access", origins: ["https://studio.youtube.com"] });
+    const { origins } = result!.signIn as { origins: string[] };
+    const draft = { subject: "Sign in to Studio", body: "Please sign in so I can check the channel’s latest video.", deliveryKey: newId() };
+    const raised = await ctx.request("POST", "/api/v1/agents/me/access-requests", { account: "Studio", purpose: "Check the latest video", origins, draft }, key);
+    expect(raised.status, await raised.clone().text()).toBe(201);
+    const ask = await raised.json();
+    const thread = await (await ctx.request("GET", `/api/v1/companies/${companyId}/mailbox/conversations/${ask.requestThreadId}`)).json();
+    expect(thread).toMatchObject({ sourceTaskId: task.id, actions: expect.arrayContaining([expect.objectContaining({ key: "sign_in" })]) });
+    await finishRun(ctx, runId);
+    await ctx.db.delete(agentWakeupRequests).where(eq(agentWakeupRequests.agentId, agent.id));
+    const opened = await signIn(companyId, ask.id);
+    expect(opened.status, await opened.clone().text()).toBe(200);
+    const where = await opened.json();
+    expect(sent("Page.navigate").at(-1)!.params.url).toBe("https://studio.youtube.com/");
+    const done = await ctx.request("POST", `/api/v1/companies/${companyId}/tasks/${where.taskId}/browsers/${where.browserId}/signed-in`);
+    expect(done.status).toBe(204);
+    expect(await ctx.db.select().from(agentWakeupRequests).where(eq(agentWakeupRequests.agentId, agent.id))).toContainEqual(
+      expect.objectContaining({ taskId: task.id, reason: "question_answered", status: "pending", payload: expect.objectContaining({ accessRequestId: ask.id }) }));
+  });
+
+  it("directs a browser agent without access-request permission to the team lead", async () => {
+    chromium.state.loginWall = true;
+    const { result } = await call("browser_start", { url: "https://studio.youtube.com" });
+    expect(result?.signIn).toMatchObject({ tool: "block_task", needsPerson: false, origins: ["https://studio.youtube.com"] });
+  });
+
+  it("leaves a public page with an optional sign-in link alone", async () => {
+    chromium.state.signInButton = true;
+    const { result } = await call("browser_start", { url: "https://example.com/?next=/login" });
+    expect(result).toMatchObject({ status: "running" });
+    expect(result).not.toHaveProperty("signIn");
+  });
 
   it("opens the browser at the account's own page, names the saved login after the account, and says where the live view is", async () => {
     const ask = await askFor(companyId, "YouTube Studio", ["https://studio.youtube.com/channel/UC123", "https://accounts.google.com"]);

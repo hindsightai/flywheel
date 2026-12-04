@@ -1,7 +1,7 @@
 ---
 name: working-in-a-browser
 description: "Open this when your task needs a website and you have the `browser_` tools. Read here when to open a browser, how to brief or drive it, how to wait, and what never to ask for."
-version: 5
+version: 6
 tags: [tools]
 ---
 
@@ -26,13 +26,15 @@ Open a browser only for the step that needs it. Reading a public page is a fetch
 
 Pass a fresh `requestId` with every intended start and reuse it if you retry an uncertain answer. The same id never starts a second paid run.
 
-If the organization allows saved logins, `browser_profiles` lists them by id with whether each still holds. A saved login is a person's sign-in to a site, kept so a browser can open the site as that person; pass its id as `identityId` (self-hosted) or `profileId` (hosted) to `browser_start`, and only when the job needs that account. One marked `needs_sign_in` is for the boss to renew from the connection page: say so in a comment and carry on without it. A login you were not offered cannot be opened.
+If the organization allows saved logins, `browser_profiles` lists them by id with whether each still holds. A saved login is a person's sign-in to a site, kept so a browser can open the site as that person; pass its id as `identityId` (self-hosted) or `profileId` (hosted) to `browser_start`, and only when the job needs that account. Check a saved login on the site before asking the boss to renew it. A login you were not offered cannot be opened.
 
 ## While it works
 
 A run takes minutes. Poll `browser_status` and keep your own run alive while you wait. `progress` is the browser's last word on what it is doing; `result` arrives when `runStatus` is `completed`; `costCents` is what it has cost so far.
 
-When the browser stops on a sign-in page, a captcha, or a question only the boss can answer, say so in a comment on the task and keep polling. The boss opens the Browser tab, signs in, and the run carries on. Do not try to work around a sign-in yourself.
+When the site requires sign-in, use `request_access`. Give the origin of the site you were trying to use, even when it redirects to a separate identity provider. Name the account, explain what you saw in `seenInBrowser`, and draft a short message explaining what signing in will let you do. The boss opens the team's browser directly from your inbox message. Finish the run when you have done everything you can without access. The answer wakes the requesting task.
+
+If you cannot call `request_access`, use `block_task` with `needsPerson: false` and give your team lead the site, account and reason to request access. For a captcha or other manual step on an already open page, ask the boss to take over that session.
 
 ## Driving a browser this instance runs
 
@@ -56,6 +58,6 @@ Only the public web can be opened: an address inside the machine is refused by n
 
 ## Never
 
-- Never ask the boss for a password, a key, a card number, or the browser's live-view link. The boss signs in from the Browser tab. The link belongs to the boss.
-- Never put a credential into the brief. If a step needs one, ask for the boss to sign in from the tab.
+- Never ask the boss for a password, a key, a card number, or the browser's live-view link. The boss signs in through the inbox request. The link belongs to the boss.
+- Never put a credential into the brief. If a step needs one, use the sign-in request above.
 - Never open a second browser for a job the first can finish.
