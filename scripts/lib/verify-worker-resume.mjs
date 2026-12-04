@@ -57,5 +57,5 @@ try {
 } finally {
   fixture.closeAllConnections();
   await new Promise(resolve => fixture.close(resolve));
-  if (!keep) await rm(root, { recursive: true, force: true });
+  if (!keep) await rm(root, { recursive: true, force: true, maxRetries: 12, retryDelay: 200 });
 }

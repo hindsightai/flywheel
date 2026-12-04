@@ -1,7 +1,7 @@
 // Exercise two distinct API pods in a disposable deployment, including an API restart during a run.
 // Usage: KUBECONFIG=... node scripts/verify-kubernetes.mjs <disposable-namespace> <helm-release>
 import assert from "node:assert/strict";
-import { execFileSync, spawn } from "node:child_process";
+import { execFile, execFileSync, spawn } from "node:child_process";
 import { prepareBrowserRollout } from "./lib/verify-browser-rollout.mjs";
 import { until, verifyTwoApis } from "./lib/verify-two-apis.mjs";
 
@@ -10,6 +10,12 @@ const dnsLabel = /^[a-z0-9](?:[-a-z0-9]{0,61}[a-z0-9])?$/;
 if (!dnsLabel.test(namespace ?? "") || !dnsLabel.test(release ?? "")) throw new Error("Supply the disposable namespace and Helm release.");
 const kubectl = (...args) => execFileSync("kubectl", ["--namespace", namespace, ...args], {
   encoding: "utf8", maxBuffer: 4_000_000, timeout: 180_000,
+});
+const waitForRollout = resource => new Promise((resolve, reject) => {
+  execFile("kubectl", ["--namespace", namespace, "rollout", "status", resource, "--timeout=120s"], error => {
+    if (error) reject(error);
+    else resolve();
+  });
 });
 const forwards = new Set();
 
@@ -71,9 +77,9 @@ try {
     const address = await forward("pod/" + replacement.metadata.name);
     if (checkBrowser) await checkBrowser(address);
     return address;
-  }, () => {
+  }, async () => {
     kubectl("scale", workers, "--replicas=2");
-    kubectl("rollout", "status", workers, "--timeout=120s");
+    await waitForRollout(workers);
     if (process.env.HOS_VERIFY_MULTINODE === "1") {
       const workerPods = JSON.parse(kubectl("get", "pods", "-l",
         "app.kubernetes.io/instance=" + release + ",app.kubernetes.io/component=worker", "-o", "json")).items;

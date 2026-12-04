@@ -23,6 +23,8 @@ node scripts/verify-kubernetes.mjs "$NAMESPACE" hos
 
 This writes a synthetic organization, uploads a range fixture via API A, reads it through API B, starts two long tasks, scales the worker pool from one to two, verifies both tasks run concurrently, deletes one API pod, cancels the surviving run through B, and verifies a subsequent task finishes. The smoke does not exercise a real model or prove external publication idempotency.
 
+For a multi-node test, supply a ReadWriteMany PVC for `instanceClaim` and set `spreadWorkersAcrossNodes=true`. Start with one worker and two eligible nodes, then run the smoke with `HOS_VERIFY_MULTINODE=1`. It checks that the scaled workers land on different hosts. On GKE, a Filestore CSI `standard-rwx` claim provides the shared filesystem. The relay keeps its separate ReadWriteOnce volume.
+
 ### Browser profiles and resumed work
 
 To enable the optional relay, provision its own ReadWriteOnce PVC (default `hos-browser-profiles`), add a random `HOS_BROWSER_RELAY_TOKEN` to the runtime Secret and install with `--set browser.enabled=true --set-string browser.image=<browser-image>`. Build the image from `docker/browser` for the cluster's architecture. The relay receives only its own credential. The StatefulSet provides a stable hostname and one writer for its profile volume. A network policy limits relay access to the server roles. Confirm network policy enforcement, cluster DNS and support for the Chromium sandbox on the chosen node runtime. The live viewer connects through the authenticated API.

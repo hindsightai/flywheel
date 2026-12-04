@@ -69,8 +69,11 @@ describe("the update state", () => {
   });
 
   it("says no update when the file is missing, unreadable, or names no newer version", async () => {
-    for (const file of [join(dir, "missing.json"), releaseFile("broken.json", "{not json"), releaseFile("same.json", { ...check, latest: null, notes: null }), releaseFile("stale.json", { ...check, latest: "0.2.1" })]) {
-      const ctx = await context({ version: "0.2.1", releaseFile: file });
+    const name = "release-check.json";
+    const ctx = await context({ version: "0.2.1", releaseFile: join(dir, name) });
+    expect((await info(ctx)).update).toBeNull();
+    for (const contents of ["{not json", { ...check, latest: null, notes: null }, { ...check, latest: "0.2.1" }]) {
+      releaseFile(name, contents);
       expect((await info(ctx)).update).toBeNull();
     }
     const none = await context({ version: "0.2.1", releaseFile: undefined });
