@@ -41,8 +41,10 @@ describe("tool catalog", () => {
       return { id: "in1", status: "withdrawn" };
     }) as Parameters<typeof tool.call>[1];
     const env = { apiUrl: "http://hos.test", apiKey: "hos_ak_x", companyId: "c1", agentId: "a1", runId: "r1", taskId: "t1" };
-    await tool.call(z.object(tool.input).parse({ interactionId: "in1" }), api, env);
-    expect(calls).toEqual([{ method: "POST", path: "/api/v1/agents/me/interactions/in1/withdraw", body: {} }]);
+    const message = "I found the answer in the brief, so I’m withdrawing my question.";
+    expect(z.object(tool.input).safeParse({ interactionId: "in1" }).success).toBe(false);
+    await tool.call(z.object(tool.input).parse({ interactionId: "in1", message }), api, env);
+    expect(calls).toEqual([{ method: "POST", path: "/api/v1/agents/me/interactions/in1/withdraw", body: { message } }]);
   });
 
   it("request_task_changes sends the instructions from the bound review", async () => {

@@ -339,6 +339,36 @@ describe("interactions", () => {
     expect(children.map((t) => t.title)).toEqual(["Write the changelog"]);
   });
 
+  it("closes an approval and delivers the agent's withdrawal explanation in the same thread", async () => {
+    const { companyId, agent, task } = await scene();
+    const key = asAgent(agent.apiKey.token);
+    const sent = await ctx.request("POST", "/api/v1/agents/me/approvals", { title: "Review the ending", taskIds: [task.id],
+      draft: { subject: "Review the ending", body: "Can we use this ending?", deliveryKey: newId() } }, key);
+    const { id, requestThreadId } = await sent.json();
+    const message = "Hi Boss, I checked the sources again. They don't support this ending, so I’m withdrawing it. I'll send a revised draft.";
+    const withdraw = () => ctx.request("POST", `/api/v1/agents/me/interactions/${id}/withdraw`, { message }, key);
+    expect((await withdraw()).status).toBe(200);
+    const read = async () => (await ctx.request("GET", `/api/v1/companies/${companyId}/mailbox/conversations/${requestThreadId}`)).json();
+    expect(await read()).toMatchObject({ needsAction: false, currentAttemptId: null, actions: [],
+      messages: [{ attempt: { status: "cancelled" } }, { body: message, sender: { kind: "agent", id: agent.id }, attempt: null }] });
+    expect((await withdraw()).status).toBe(200);
+    expect((await read()).messages).toHaveLength(2);
+  });
+
+  it("delivers the explanation for an older request that has no inbox thread yet", async () => {
+    const { companyId, agent, task } = await scene();
+    const key = asAgent(agent.apiKey.token);
+    const response = await ctx.request("POST", "/api/v1/agents/me/approvals", { title: "Review the first ending", taskIds: [task.id] }, key);
+    const { id } = await response.json();
+    const message = "Hi Boss, I checked the interviews and found a better source. I’m withdrawing this draft.";
+    const withdrawn = await ctx.request("POST", `/api/v1/agents/me/interactions/${id}/withdraw`, { message }, key);
+    expect(withdrawn.status).toBe(200);
+    const list = await (await ctx.request("GET", `/api/v1/companies/${companyId}/mailbox/conversations`)).json();
+    const threadId = list.aliases[`question:${id}`];
+    const detail = await (await ctx.request("GET", `/api/v1/companies/${companyId}/mailbox/conversations/${threadId}`)).json();
+    expect(detail).toMatchObject({ currentAttemptId: null, needsAction: false, actions: [], messages: [{ body: message, sender: { id: agent.id } }] });
+  });
+
   it("lets the asking agent withdraw its own question and nobody else, and offers no operator cancel", async () => {
     const { companyId, agent, task } = await scene();
     const other = (await hireAgent(ctx, companyId, { role: "designer", name: "Intern" })) as { apiKey: { token: string } };

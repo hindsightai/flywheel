@@ -1,4 +1,4 @@
-import { createRoute, OpenAPIHono } from "@hono/zod-openapi";
+import { createRoute, OpenAPIHono, z } from "@hono/zod-openapi";
 import { and, eq, gt } from "drizzle-orm";
 import { requestThreads, toolActionRequests, toolInvocations, type Database, type Executor } from "@hindsight-os/db";
 import {
@@ -119,8 +119,10 @@ const withdrawRoute = createRoute({
   method: "post",
   path: "/api/v1/agents/me/interactions/{id}/withdraw",
   tags,
-  summary: "Take back a question you asked; the task stops waiting",
-  request: { params: IdParam },
+  summary: "Withdraw your request and explain why in its inbox conversation",
+  request: { params: IdParam, body: { required: false, content: { "application/json": {
+    schema: z.object({ message: z.string().trim().min(1).max(4000).optional() }),
+  } } } },
   responses: {
     200: { description: "Withdrawn", content: { "application/json": { schema: TaskInteraction } } },
     401: errorResponse("No agent key"),
@@ -255,7 +257,7 @@ export function agentGovernanceRoutes(deps: AgentGovernanceRouteDeps) {
   });
   app.openapi(withdrawRoute, async (c) => {
     const p = await requireAgentPrincipal(deps.principal, c);
-    return c.json(await deps.interactions.withdraw(p.companyId, c.req.valid("param").id, p.agentId), 200);
+    return c.json(await deps.interactions.withdraw(p.companyId, c.req.valid("param").id, p.agentId, c.req.valid("json")?.message), 200);
   });
   app.openapi(raiseProposalRoute, async (c) => {
     const p = await requireAgentPrincipal(deps.principal, c);

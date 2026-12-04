@@ -218,6 +218,14 @@ it("opens on the current team and lets the boss switch teams or see all teams in
   expect(await screen.findByRole("button", { name: "Reply to Publisher" })).toBeVisible();
 });
 
+it("opens a closed Needs action link in Resolved so the boss can read the explanation", async () => {
+  globalThis.__hosTestSearch = `view=required&team=video&item=question:${uid(32)}`;
+  mockFetch(routes(() => ({ ...review(), needsAction: false, hasOpenAttempt: false, currentAttemptId: null, actions: [] })));
+  renderWithProviders(<MailboxPage />, { company: company() });
+  await waitFor(() => expect(useRouter().replace).toHaveBeenCalledWith(
+    `/c/acme/inbox?view=resolved&team=video&item=${uid(1)}`, { scroll: false }));
+});
+
 it("keeps the two asks separate and opens the mapped thread with scoped evidence and a single reply", async () => {
   const calls = mockFetch(routes(review, [
     { path: path(uid(1)) + "/act", method: "POST", body: { messageId: null, attemptId: uid(32), status: "accepted" } },

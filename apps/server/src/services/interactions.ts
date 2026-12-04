@@ -1118,17 +1118,26 @@ export function createInteractionService(deps: InteractionServiceDeps) {
     },
 
     /** The asking agent takes its own question back; nobody else can, and the operator cannot cancel it at all. */
-    async withdraw(companyId: string, id: string, agentId: string): Promise<TaskInteraction> {
-      return db.transaction(async (tx) => {
+    async withdraw(companyId: string, id: string, agentId: string, message?: string): Promise<TaskInteraction> {
+      return retryOnLockConflict(() => db.transaction(async (tx) => {
+        if (message) await lockCompany(tx, companyId);
         const row = await repo.lockInteraction(tx, companyId, id);
         if (!row) throw new NotFoundError("Interaction not found", { interactionId: id });
         if (row.requestedByAgentId !== agentId) {
           const asker = row.requestedByAgentId ? await findAgent(tx, companyId, row.requestedByAgentId) : null;
           throw new ForbiddenError(sentences.notTheAsker(asker?.name ?? "the agent that asked"), { code: "not_the_asker" });
         }
+        if (message && row.status === "withdrawn" && row.result?.withdrawalMessage === message) return repo.toTaskInteraction(row);
         // Issue #9: an agent withdraws a question it thinks is still open. Say what happened to it instead.
         if (row.status !== "pending") throw new ConflictError(sentences.notOpenAnyMore(row.status), { status: row.status, code: "not_open" });
-        const updated = (await repo.updateInteraction(tx, id, { status: "withdrawn", resolvedByKind: "agent", resolvedById: agentId, resolvedAt: new Date(), delivery: "not_applicable" }))!;
+        if (message) {
+          const source = { kind: "interaction" as const, id };
+          const thread = await findRequestThreadBySource(tx, companyId, source);
+          const draft = { subject: thread?.subject ?? row.title, body: message, deliveryKey: newId(), threadId: thread?.id };
+          await publishAuthoredRequest(tx, { companyId, agentId, taskId: row.taskId }, draft,
+            thread ? undefined : { source, actions: [], input: { withdrawal: id } });
+        }
+        const updated = (await repo.updateInteraction(tx, id, { status: "withdrawn", ...(message ? { result: { withdrawalMessage: message } } : {}), resolvedByKind: "agent", resolvedById: agentId, resolvedAt: new Date(), delivery: "not_applicable" }))!;
         await closeRequestAttemptForSource(tx, companyId, { kind: "interaction", id }, "cancelled", "withdrawn");
         await settleReview(tx, companyId, id, "withdrawn");
         await deps.governance.release(tx, { companyId, taskId: row.taskId, codes: REQUEST_CODES, resolvedBy: "run_advanced" });
@@ -1136,7 +1145,7 @@ export function createInteractionService(deps: InteractionServiceDeps) {
         const effect = (row.payload as unknown as ApprovePayload).effect ?? null;
         await declineUndecidedGoalsWithin(tx, companyId, [effect], deps.plan);
         return repo.toTaskInteraction(updated);
-      });
+      }));
     },
 
     /** The 60 s phase: an answer whose wake was refused (the agent was paused, say) is delivered again when it can be. */

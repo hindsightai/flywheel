@@ -167,15 +167,22 @@ export function MailboxPage() {
   const isFeedback = (id: string) => feedback.data?.items.some((item) => aliases[item.id] === id && !item.outcome) ?? false;
   const required = inboxActionIds(team, conversations.data, rows, accesses.data?.items ?? []);
   const isRequired = (item: (typeof items)[number]) => required.has(item.id);
-  const matches = (item: (typeof items)[number]) => {
-    if (view === "all") return true;
-    if (view === "messages") return item.kind === "private";
+  const matches = (item: (typeof items)[number], filter = view) => {
+    if (filter === "all") return true;
+    if (filter === "messages") return item.kind === "private";
     if (item.kind !== "request") return false;
-    if (view === "required") return isRequired(item);
-    if (view === "browser") return isBrowser(item.id);
-    if (view === "feedback") return isFeedback(item.id);
+    if (filter === "required") return isRequired(item);
+    if (filter === "browser") return isBrowser(item.id);
+    if (filter === "feedback") return isFeedback(item.id);
     return !(item.hasOpenAttempt ?? isRequired(item)) && !isFeedback(item.id) && !accessByThread.get(item.id)?.verifying;
   };
+  // A notification opened from Needs action can close while the boss is reading it.
+  const resolvedHref = view === "required" && selectedThread?.kind === "request" &&
+    selectedThread.hasOpenAttempt === false && (!team || selectedThread.teamSlug === team) && matches(selectedThread, "resolved")
+    ? href("resolved", selectedThread.id) : null;
+  useEffect(() => {
+    if (resolvedHref && !teams.isPending && !accesses.isPending && !feedback.isPending) router.replace(resolvedHref, { scroll: false });
+  }, [resolvedHref, teams.isPending, accesses.isPending, feedback.isPending, router]);
   const mapped = (row: (typeof rows)[number]) => {
     const id = conversationIdForRow(row, aliases);
     return !!id && items.some((item) => item.id === id);
