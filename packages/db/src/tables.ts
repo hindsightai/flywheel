@@ -26,7 +26,7 @@ export const EXPECTED_TABLES = [
  "public_mcp_clients", "public_mcp_deliveries", "public_mcp_device_requests", "public_mcp_file_tickets", "public_mcp_grants", "public_mcp_receipts", "public_mcp_requests", "public_mcp_subscriptions", "public_mcp_tokens", "queued_comments",
  "request_review_obligations", "request_thread_attachments", "request_thread_attempts", "request_thread_commands", "request_thread_messages", "request_thread_readers", "request_thread_sources", "request_threads",
  "review_checks", "routine_revisions", "routine_runs", "routine_skills", "routine_triggers", "routines", "rule_hits", "rule_tasks", "rules", "run_events", "run_logs",
- "run_usage_receipts", "run_watchdog_decisions", "runs", "secret_access_events", "secret_provider_configs",
+ "run_usage_receipts", "run_watchdog_decisions", "run_worker_leases", "runs", "secret_access_events", "secret_provider_configs",
  "skill_comments", "skill_files", "skill_policies", "skill_sources", "skill_stars", "skill_test_inputs",
  "skill_test_runs", "skill_versions", "skills", "stage_changes", "status_card_updates", "status_cards", "summary_slot_revisions", "summary_slots", "supervisor_actions",
  "task_activity", "task_attached_documents", "task_attachments", "task_blockers", "task_checkouts", "task_comments",

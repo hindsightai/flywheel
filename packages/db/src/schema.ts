@@ -849,6 +849,14 @@ export const runs = hos.table(
   ],
 );
 
+export const runWorkerLeases = hos.table("run_worker_leases", {
+  runId: uuid("run_id").primaryKey().references(() => runs.id, { onDelete: "cascade" }),
+  owner: uuid("owner").notNull(),
+  generation: integer("generation").notNull(),
+  expiresAt: tz("expires_at").notNull(),
+  agentKeyId: uuid("agent_key_id").references(() => agentApiKeys.id, { onDelete: "set null" }),
+}, (t) => [index("run_worker_leases_expiry_idx").on(t.expiresAt)]);
+
 export const runEvents = hos.table(
   "run_events",
   {
