@@ -306,6 +306,8 @@ The command:
 4. Installs a background service that starts Hindsight OS at login.
 5. Opens the web app on `http://localhost:3200`.
 
+You can also build a single Docker image that keeps the instance on a named volume, or deploy separate web, API, scheduler and worker processes on Kubernetes. The Kubernetes chart is for development deployments with an external database, memory service and shared storage. [Docker setup](docker/app/README.md) · [Kubernetes setup](deploy/kubernetes/control-plane/README.md)
+
 To keep memory in Hindsight Cloud or on a Hindsight server you run elsewhere, choose it when `onboard` asks. To
 change it later, run `hindsight-os configure`.
 
