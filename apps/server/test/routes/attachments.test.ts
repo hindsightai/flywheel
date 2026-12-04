@@ -1,3 +1,8 @@
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { eq } from "drizzle-orm";
+import { createAttachmentService } from "../../src/services/attachments";
 import { createHash } from "node:crypto";
 import { beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { assets } from "@hindsight-os/db";
@@ -336,4 +341,26 @@ describe("folders", () => {
     expect((await (await ctx.request("GET", `${base()}/folders?kind=tasks`)).json()).items).toHaveLength(1);
     expect((await (await ctx.request("GET", `${base()}/folders?kind=documents`)).json()).items).toHaveLength(1);
   });
+});
+
+it("reads a video's bytes across replica directories and still serves older local assets", async () => {
+  const root = await mkdtemp(join(tmpdir(), "hos-shared-assets-"));
+  try {
+    const a = { db: ctx.db, dataDir: join(root, "api-a") };
+    const sharedAssetDir = join(root, "shared");
+    const legacy = createAttachmentService(a);
+    const writer = createAttachmentService({ ...a, sharedAssetDir });
+    const reader = createAttachmentService({ db: ctx.db, dataDir: join(root, "api-b"), sharedAssetDir });
+    const video = { filename: "clip.mp4", contentType: "video/mp4", bytes: Buffer.from("streamable-video"), by: null, as: "deliverable" as const };
+    const old = await legacy.upload(companyId, video);
+    const item = await writer.upload(companyId, video);
+    const [row] = await ctx.db.select().from(assets).where(eq(assets.id, item.id));
+    expect(row).toMatchObject({ companyId, provider: "shared", sha256: createHash("sha256").update(video.bytes).digest("hex") });
+    const part = await reader.openContent(item.id, "bytes=4-8");
+    expect(await new Response(part.stream).text()).toBe("amabl");
+    expect((await writer.content(old.id)).bytes).toEqual(video.bytes);
+    await expect(reader.openContent(old.id)).rejects.toMatchObject({ status: 404 });
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
 });

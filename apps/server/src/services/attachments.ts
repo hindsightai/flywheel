@@ -134,6 +134,7 @@ export interface AttachmentServiceDeps {
   db: Database;
   /** Where the bytes go. Under the instance directory, never inside the repository. */
   dataDir: string;
+  sharedAssetDir?: string | undefined;
   now?: () => Date;
 }
 
@@ -158,34 +159,23 @@ export function createAttachmentService(deps: AttachmentServiceDeps) {
     url: `/api/v1/assets/${row.id}/content`,
   });
 
-  // ---- the storage driver ----
-  //
-  // `assets.provider` names which driver stored a file and `local` is the only one today. These functions are
-  // the only code that knows what `local` means, so a second driver replaces them and nothing above changes.
-  // A driver that stores elsewhere answers the same three questions: where to put bytes, how long a stored file
-  // is, and how to open a byte range of it.
-
   type AssetRow = typeof assets.$inferSelect;
-
-  function requireLocal(provider: string): void {
-    if (provider !== "local") throw new Error(`there is no storage driver for provider ${provider}`);
-  }
-
-  function objectPath(objectKey: string): string {
-    return join(deps.dataDir, "assets", objectKey);
+  const writeProvider = deps.sharedAssetDir ? "shared" : "local";
+  function storageRoot(provider: string): string {
+    if (provider === "local") return join(deps.dataDir, "assets");
+    if (provider === "shared" && deps.sharedAssetDir) return deps.sharedAssetDir;
+    throw new Error(`No asset storage configured for provider ${provider}`);
   }
 
   /** How long the stored file is. Read from the store rather than the row, so a truncated file cannot be mis-served. */
   async function sizeOf(row: AssetRow): Promise<number> {
-    requireLocal(row.provider);
-    const stats = await stat(objectPath(row.objectKey)).catch(() => null);
+    const stats = await stat(join(storageRoot(row.provider), row.objectKey)).catch(() => null);
     if (!stats) throw new NotFoundError("File not found", { assetId: row.id });
     return stats.size;
   }
 
   function openObject(row: AssetRow, range: ByteRange | null): ReadableStream<Uint8Array> {
-    requireLocal(row.provider);
-    const path = objectPath(row.objectKey);
+    const path = join(storageRoot(row.provider), row.objectKey);
     const node = range ? createReadStream(path, { start: range.start, end: range.end }) : createReadStream(path);
     return Readable.toWeb(node) as ReadableStream<Uint8Array>;
   }
@@ -198,7 +188,7 @@ export function createAttachmentService(deps: AttachmentServiceDeps) {
    * already checked against the ceiling, so a longer body means the sender declared the wrong length.
    */
   async function putObject(objectKey: string, body: UploadBytes | UploadStream, maxBytes: number): Promise<{ byteSize: number; sha256: string }> {
-    const path = objectPath(objectKey);
+    const path = join(storageRoot(writeProvider), objectKey);
     const hash = createHash("sha256");
     if ("bytes" in body) {
       hash.update(body.bytes);
@@ -318,7 +308,7 @@ export function createAttachmentService(deps: AttachmentServiceDeps) {
       if (declared > maxBytes) throw new ValidationError("That file is too large", { field: "file", maxBytes });
       const id = newId();
       const objectKey = `${companyId}/${randomBytes(16).toString("hex")}`;
-      await mkdir(join(deps.dataDir, "assets", companyId), { recursive: true });
+      await mkdir(join(storageRoot(writeProvider), companyId), { recursive: true });
       const stored = await putObject(objectKey, input, maxBytes);
       const [row] = await db
         .insert(assets)
@@ -326,6 +316,7 @@ export function createAttachmentService(deps: AttachmentServiceDeps) {
           id,
           companyId,
           objectKey,
+          provider: writeProvider,
           contentType: input.contentType,
           byteSize: stored.byteSize,
           sha256: stored.sha256,
