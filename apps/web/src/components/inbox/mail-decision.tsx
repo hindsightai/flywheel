@@ -89,7 +89,7 @@ function SavedLogin({ source }: { source: Extract<MailboxRow["source"], { kind: 
   const t = useTranslations("mailbox");
   const company = useCompany(),
     cache = useQueryClient();
-  const start = useSignInBrowserIdentity(company.id, source.connectionId);
+  const start = useSignInBrowserIdentity(company.id, source.connectionId, source.taskId);
   const key = ["company", company.id, "mail-login", source.identityId];
   const [session, setSession] = useState(() => cache.getQueryData<BrowserSignIn>(key) ?? readBrowser(key.join(":")));
   const [open, setOpen] = useState(false);

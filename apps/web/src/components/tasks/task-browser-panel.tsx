@@ -268,7 +268,7 @@ export function TaskBrowserPanel({ companyId, taskId, browserId, onDone, onReope
  */
 function SignInStatus({ companyId, taskId, connectionId, identityId, browserId, agentId, live, onDone,inInbox }: {inInbox:boolean; companyId: string; taskId: string; connectionId: string; identityId: string; browserId: string | null; agentId: string | null; live: boolean; onDone?: (() => void) | undefined }) {
   const t = useTranslations("browsers.signInStatus");
-  const identities = useBrowserIdentities(companyId, connectionId, true, 5000);
+  const identities = useBrowserIdentities(companyId, connectionId, true, 5000, taskId);
   const asks = useAccessRequests(companyId);
   const agents = useAgents(companyId);
   const confirm = useConfirmSignIn(companyId, taskId);

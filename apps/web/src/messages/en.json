@@ -481,6 +481,7 @@
     "setup_invalid_default": "{agent}'s coding tool refused its setup: {detail}. Nothing on its agent page chose this, so it came from the coding tool's own defaults. Set what it should use there, then start it again.",
     "upstream_error": "The model provider had a problem; the run retries at {retryAt}.",
     "environment_unavailable": "{environment} did not start for {agent}; the run retries at {retryAt}.",
+    "browser_capacity": "Waiting for a browser. The team will retry automatically.",
     "runtime_fault": "{agent} could not save files or run commands on this server. The server handles this and starts the task again.",
     "stopped_inactive": "{agent} was stopped after showing no activity; it will be retried.",
     "hire_pending_approval": "{agent} is waiting for your approval before it can start.",
@@ -2601,8 +2602,8 @@
     },
     "browsers": {
       "heading": "Browsers",
-      "maxOpen": "Open browsers at most",
-      "maxOpenHint": "How many self-hosted browsers this organization may have open at once. The cloud sets this per plan.",
+      "maxOpen": "Maximum browser processes",
+      "maxOpenHint": "Tasks in the same team can open separate tabs in one browser process. This limit applies across the organization.",
       "price": "Price per browser minute (cents)",
       "priceHint": "Booked to the ledger for every minute a self-hosted browser is open. Zero books nothing.",
       "save": "Save limits",

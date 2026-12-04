@@ -8,8 +8,8 @@ import { useErrorToast } from "./errors";
 const key = (companyId: string, connectionId: string) => ["company", companyId, "tool-connections", connectionId, "browser-identities"] as const;
 
 /** The saved logins a self-hosted browser connection holds: names, sites, and whether each still holds. Never a value. */
-export function useBrowserIdentities(companyId: string, connectionId: string, enabled = true, refetchInterval: number | false = false) {
-  return useQuery({ queryKey: key(companyId, connectionId), queryFn: ({ signal }) => apiFetch(`/companies/${companyId}/tool-connections/${connectionId}/browser-identities`, { schema: BrowserIdentityList, signal }), enabled, refetchInterval });
+export function useBrowserIdentities(companyId: string, connectionId: string, enabled = true, refetchInterval: number | false = false, taskId?: string) {
+  return useQuery({ queryKey: [...key(companyId, connectionId), taskId ?? null], queryFn: ({ signal }) => apiFetch(`/companies/${companyId}/tool-connections/${connectionId}/browser-identities${taskId ? `?taskId=${encodeURIComponent(taskId)}` : ""}`, { schema: BrowserIdentityList, signal }), enabled, refetchInterval });
 }
 export function useCreateBrowserIdentity(companyId: string, connectionId: string) {
   const client = useQueryClient();
@@ -39,10 +39,10 @@ export function useCheckBrowserIdentity(companyId: string, connectionId: string)
   });
 }
 /** Where to go to sign in: a browser on the company's sign-in task, already at the site. */
-export function useSignInBrowserIdentity(companyId: string, connectionId: string) {
+export function useSignInBrowserIdentity(companyId: string, connectionId: string, taskId?: string) {
   const toastError = useErrorToast();
   return useMutation({
-    mutationFn: (identityId: string) => apiFetch(`/companies/${companyId}/tool-connections/${connectionId}/browser-identities/${identityId}/sign-in`, { method: "POST", body: {}, schema: BrowserSignIn }),
+    mutationFn: (identityId: string) => apiFetch(`/companies/${companyId}/tool-connections/${connectionId}/browser-identities/${identityId}/sign-in${taskId ? `?taskId=${encodeURIComponent(taskId)}` : ""}`, { method: "POST", body: {}, schema: BrowserSignIn }),
     onError: (err) => toastError(err),
   });
 }

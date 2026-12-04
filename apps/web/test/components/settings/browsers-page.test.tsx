@@ -20,9 +20,9 @@ describe("BrowsersPage", () => {
     const user = userEvent.setup();
     const calls = mockFetch([{ method: "PATCH", path: companyPath, body: (body: unknown) => company(body as Partial<ReturnType<typeof company>>) }]);
     renderWithProviders(<BrowsersPage />, { company: company() });
-    const field = screen.getByLabelText("Open browsers at most");
+    const field = screen.getByLabelText("Maximum browser processes");
     expect(field).toHaveValue(2);
-    expect(field).toHaveAccessibleDescription("How many self-hosted browsers this organization may have open at once. The cloud sets this per plan.");
+    expect(field).toHaveAccessibleDescription("Tasks in the same team can open separate tabs in one browser process. This limit applies across the organization.");
     const price = screen.getByLabelText("Price per browser minute (cents)");
     expect(price).toHaveValue(0);
     expect(price).toHaveAccessibleDescription("Booked to the ledger for every minute a self-hosted browser is open. Zero books nothing.");

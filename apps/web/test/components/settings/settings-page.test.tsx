@@ -94,7 +94,7 @@ describe("SettingsPage", () => {
     const calls = mockFetch([]);
     renderWithProviders(<SettingsPage />, { company: company() });
     expect(screen.queryByText("No documents yet")).toBeNull();
-    expect(screen.queryByLabelText("Open browsers at most")).toBeNull();
+    expect(screen.queryByLabelText("Maximum browser processes")).toBeNull();
     expect(screen.queryByLabelText("Egress proxy")).toBeNull();
     expect(calls.some((c) => c.url.includes("/documents"))).toBe(false);
   });

@@ -49,8 +49,11 @@ export function whyNothingRuns(slug: string, work: TeamWork, agents: readonly Ag
    */
   const runs = liveAgentIds !== undefined && (mine.some((agent) => agent.runtime.runningRuns > 0) || work.team.agentIds.some((id) => liveAgentIds.has(id)));
   if (liveAgentIds !== undefined && !runs && work.boardCount > 0 && work.waitingCount === 0) {
+    const capacityWaits = boardTasks(work.items, work.functions, work.team.agentIds).filter(item => isOpenTask(item) && item.blockedReason?.code === "browser_capacity").length;
+    const count = work.boardCount - capacityWaits;
+    if (count <= 0) return null;
     const lead = stalledLead(work, agents);
-    return { key: "stalled", count: work.boardCount, lead: lead?.name ?? null, href: lead ? companyHref(slug, `agents/${lead.id}`) : companyHref(slug, "agents"), leadId: lead?.id ?? null, leadPaused: lead?.paused ?? false };
+    return { key: "stalled", count, lead: lead?.name ?? null, href: lead ? companyHref(slug, `agents/${lead.id}`) : companyHref(slug, "agents"), leadId: lead?.id ?? null, leadPaused: lead?.paused ?? false };
   }
   return null;
 }
@@ -63,7 +66,7 @@ export function whyNothingRuns(slug: string, work: TeamWork, agents: readonly Ag
  * uses the team's lead.
  */
 function stalledLead(work: TeamWork, agents: readonly Agent[]): { id: string; name: string | null; paused: boolean } | null {
-  const open = work.functions.filter((fn) => boardTasks(work.items, [fn]).some(item => isOpenTask(item)));
+  const open = work.functions.filter((fn) => boardTasks(work.items, [fn]).some(item => isOpenTask(item) && item.blockedReason?.code !== "browser_capacity"));
   const leads = open.map((fn) => fn.leadAgentId ?? work.team.leadAgentId).filter((id): id is string => id !== null);
   const id = leads.find((lead) => agents.find((agent) => agent.id === lead)?.status === "paused") ?? leads[0] ?? work.team.leadAgentId;
   if (!id) return null;

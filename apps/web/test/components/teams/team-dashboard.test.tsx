@@ -417,6 +417,16 @@ describe("TeamDashboard", () => {
       expect(within(why).getByRole("link", { name: "Open Wren Ito" })).toHaveAttribute("href", `/c/acme/agents/${ids.writer}`);
     });
 
+    it("excludes a task waiting for browser capacity from the stalled task count", async () => {
+      const waiting = workProduct({ status: "blocked", blockedReason: blocked("browser_capacity", {}) });
+      mockFetch([
+        ...routes({ groups: [], tasks: [waiting, workProduct({ id: ids.writer, title: "Edit the next video" })] }),
+        { path: api(`/companies/${ids.company}/runs/live`), body: { items: [] } },
+      ]);
+      renderWithProviders(<TeamDashboard teamSlug="video-production" />, { company: company() });
+      expect(await screen.findByTestId("why-nothing-runs")).toHaveTextContent("1 task is open.");
+    });
+
     it("counts only work that can move now when the team is also awaiting a release", async () => {
       const upload = { ...workProduct({ status: "in_progress" }), publicationWait: { releaseAt: "2099-12-04T17:00:00Z" } };
       mockFetch([

@@ -202,7 +202,7 @@ describe("the task's Browser tab", () => {
 
 describe("signing in from the Browser tab", () => {
   const identityId = "0b1f4e1e-5a7c-4a0e-9a2e-0d5f3c6b7a92";
-  const identities = api(`/companies/${ids.company}/tool-connections/${ids.connection}/browser-identities`);
+  const identities = api(`/companies/${ids.company}/tool-connections/${ids.connection}/browser-identities?taskId=${ids.task1}`);
   const login = (status: "needs_sign_in" | "signed_in") => ({ id: identityId, connectionId: ids.connection, name: "YouTube", origins: ["https://studio.youtube.com"], checkUrl: "https://studio.youtube.com/", device: { userAgent: "x", width: 1280, height: 800, timezone: "UTC", locale: "en-US" }, hasProxy: false, hasState: true, status, statusDetail: null, lastCheckedAt: null, lastSavedAt: null, lastUsedAt: null, createdAt: "2026-10-22T12:00:00.000Z", updatedAt: "2026-10-22T12:00:00.000Z" });
   const routes = (input: { status?: "needs_sign_in" | "signed_in"; agentId?: string | null; signedIn?: boolean } = {}): MockRoute[] => [
     { path: base, body: { items: [browser({ provider: "self_hosted", runStatus: null, progress: null, agentId: input.agentId ?? null, identityId })] } },
