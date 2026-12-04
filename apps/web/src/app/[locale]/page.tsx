@@ -31,7 +31,7 @@ export default async function HomePage({ params }: { params: Promise<{ locale: s
  */
 async function organizationHref(remembered: string | null, access: string | undefined): Promise<string> {
   try {
-    const headers = access ? { cookie: ACCESS_COOKIE + "=" + encodeURIComponent(access) } : undefined;
+    const headers = access ? { cookie: ACCESS_COOKIE + "=" + encodeURIComponent(access) } : {};
     const items = (await apiFetch("/companies", { schema: CompanyList, headers })).items;
     const open = items.find((item) => item.slug === remembered) ?? items[0];
     return open ? `/c/${open.slug}` : "/catalog";

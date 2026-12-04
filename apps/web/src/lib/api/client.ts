@@ -77,7 +77,8 @@ export function apiOrigin(): string {
 
 export async function apiFetch<T = void>(path: string, options: ApiRequestOptions<T> = {}): Promise<T> {
   const method = options.method ?? "GET";
-  const init: RequestInit = { method, cache: "no-store", headers: options.headers };
+  const init: RequestInit = { method, cache: "no-store" };
+  if (options.headers) init.headers = options.headers;
   if (options.body !== undefined) {
     init.headers = { ...options.headers, "content-type": "application/json" };
     init.body = JSON.stringify(options.body);
