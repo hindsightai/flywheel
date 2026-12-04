@@ -6,6 +6,7 @@ import { createTestContext, silentLog, type TestContext } from "../support/harne
 import { createDecideService, HOSTED_DECIDE_URL, type DecideService, type ModelAnswer } from "../../src/services/decide";
 import type { HarnessAsk, HarnessDecider } from "../../src/services/decide-harness";
 import { expectFactLines } from "../support/fact-lines";
+import { createRequestThread } from "../../src/repos/request-threads";
 import { createFeedbackRouter } from "../../src/services/feedback-router";
 import type { Logger } from "../../src/log";
 
@@ -75,6 +76,42 @@ async function until<T>(read: () => Promise<T>, done: (value: T) => boolean): Pr
     await new Promise((r) => setTimeout(r, 20));
   }
 }
+
+describe("the boss replies in the inbox", () => {
+  it.each([
+    { choice: "general", body: "I should only need to approve each finished video once.", taskless: false },
+    { choice: "this-work", body: "Which voice did you use in this video?", taskless: false },
+    { choice: "general", body: "Use this review process for every video.", taskless: true },
+  ])("routes $choice feedback once (taskless: $taskless)", async ({ choice, body, taskless }) => {
+    answer(choice);
+    const task = taskless ? null : await aTask();
+    const approval = task && await ctx.db.transaction((tx) => ctx.services.interactions.requestApprovalWithin(tx, companyId, task.id, {
+      title: "Approve this cut?", effect: { kind: "complete_task", taskId: task.id },
+    }, { kind: "agent", id: writer.id }));
+    const thread = await createRequestThread(ctx.db, {
+      companyId, teamId, sourceTaskId: task?.id ?? null, ownerAgentId: writer.id, subject: "Review the finished cut",
+      readCapability: "decisions:answer", source: approval ? { kind: "interaction", id: approval.id } : { kind: "rule", id: newId() },
+      ...(approval ? { attempt: { actions: [{ key: "accept", label: "Approve", capability: "decisions:answer" as const }] } } : {}),
+      message: { sender: { kind: "agent", id: writer.id, role: "Writer", team: null }, body: "Ready for review.", deliveryKey: newId() },
+    });
+    const path = `/api/v1/companies/${companyId}/mailbox/conversations/${thread.id}`;
+    const detail = await (await ctx.request("GET", path)).json();
+    if (approval) expect(detail.currentAttemptId).toBeTruthy();
+    const input = { body, deliveryKey: newId(), expectedAttemptId: detail.currentAttemptId };
+    const sent = await ctx.request("POST", path + "/reply", input);
+    expect(sent.status).toBe(200);
+    const result = await sent.json();
+    expect(await (await ctx.request("POST", path + "/reply", input)).json()).toEqual(result);
+    await router().idle();
+    const source = `inbox:${result.messageId}`;
+    expect((await decisionsOf(source)).map((d) => d.answer)).toEqual([choice]);
+    const opened = await leadTasks(source);
+    expect(opened).toHaveLength(choice === "general" ? 1 : 0);
+    if (opened.length) expect(opened[0]!.description).toContain(body);
+    const wakes = await ctx.db.select().from(agentWakeupRequests).where(and(eq(agentWakeupRequests.agentId, writer.id), eq(agentWakeupRequests.reason, "question_answered")));
+    expect(wakes).toHaveLength(1);
+  });
+});
 
 describe("a note that D1 sorts as only this piece of work", () => {
   it("with a confidence of 0.80 produces no rule, no task and no card, and the decision row is the record", async () => {

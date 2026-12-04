@@ -71,16 +71,16 @@ export function createFeedbackRouter(deps: FeedbackRouterDeps) {
   const { db, log } = deps;
 
   /** What D1 reads: the team, the kind of work, the task and the note. */
-  async function stateOf(note: ReadNote, task: TaskRow): Promise<string> {
+  async function stateOf(note: ReadNote, task: TaskRow | null): Promise<string> {
     const [team] = await db.select({ name: teams.name }).from(teams).where(and(eq(teams.companyId, note.companyId), eq(teams.id, note.teamId))).limit(1);
-    const [type] = task.workProductId
+    const [type] = task?.workProductId
       ? await db.select({ name: deliverableTypes.label }).from(workProducts).innerJoin(deliverableTypes, eq(deliverableTypes.id, workProducts.typeId)).where(and(eq(workProducts.companyId, note.companyId), eq(workProducts.id, task.workProductId))).limit(1)
       : [];
-    return [`Team: ${team?.name ?? ""}`, `Work: ${type?.name ?? "a task"}`, `Task: ${task.title}`, "The note:", note.text].join("\n");
+    return [`Team: ${team?.name ?? ""}`, `Work: ${type?.name ?? "a task"}`, ...(task ? [`Task: ${task.title}`] : []), ...(note.inboxSubject ? [`Inbox subject: ${note.inboxSubject}`] : []), "The note:", note.text].join("\n");
   }
 
   /** The answer of D1 to the note. Null when the context of the note cannot be read, or the call fails. */
-  async function sort(note: ReadNote, task: TaskRow): Promise<DecideResult | null> {
+  async function sort(note: ReadNote, task: TaskRow | null): Promise<DecideResult | null> {
     try {
       return await deps.decide.decide({ companyId: note.companyId, decision: "d1", state: await stateOf(note, task), instructions: D1_INSTRUCTIONS, options: [...D1_OPTIONS], subjectRef: note.sourceId });
     } catch (err) {
@@ -112,11 +112,11 @@ export function createFeedbackRouter(deps: FeedbackRouterDeps) {
   }
 
   /** The facts of every lead task about a note: who wrote it, where, the words, and the version it is about. */
-  function noteFacts(note: ReadNote, task: TaskRow): Fact[] {
+  function noteFacts(note: ReadNote, task: TaskRow | null): Fact[] {
     const about: Fact[] = note.version
       ? [["Version of the work product", `${note.version.workProductTitle}, version ${note.version.revisionNumber}`], ...(note.version.marked ? [["Passage that the boss marked", note.version.marked] as const] : [])]
       : [];
-    return [["From", note.speaker], ["Written on", `${task.identifier} (${task.title})`], ["Note of the boss", note.text], ...about];
+    return [["From", note.speaker], ["Written on", task ? `${task.identifier} (${task.title})` : `Inbox: ${note.inboxSubject}`], ["Note of the boss", note.text], ...about];
   }
 
   /**
@@ -147,7 +147,7 @@ export function createFeedbackRouter(deps: FeedbackRouterDeps) {
    * of a stage gives the stage and its skill. One note opens at most 1 task: a second route of the note finds the task
    * of the first and opens nothing.
    */
-  async function openLeadTask(note: ReadNote, task: TaskRow, d1: DecideResult | null, stageId: string | null): Promise<void> {
+  async function openLeadTask(note: ReadNote, task: TaskRow | null, d1: DecideResult | null, stageId: string | null): Promise<void> {
     const answer =
       d1?.answer != null && d1.confidence != null
         ? ([
@@ -169,7 +169,7 @@ export function createFeedbackRouter(deps: FeedbackRouterDeps) {
    */
   async function holdFixWithin(tx: Executor, source: NoteSource, fixTaskId: string): Promise<void> {
     const note = await deps.notes.readNoteWithin(tx, source);
-    if (!note?.sentBack) return;
+    if (!note?.sentBack || !note.taskId) return;
     const task = await findTask(tx, note.companyId, note.taskId);
     const fix = await findTask(tx, note.companyId, fixTaskId);
     const stageId = fix?.workProductStageId ?? task?.workProductStageId ?? null;
@@ -201,16 +201,16 @@ export function createFeedbackRouter(deps: FeedbackRouterDeps) {
       const note = await deps.notes.readNote(source);
       // A source with no words of the person, such as an answer that only picks an option, is no note.
       if (!note) return;
-      const task = await findTask(db, note.companyId, note.taskId);
-      if (!task) throw new Error("The task of the note is gone.");
+      const task = note.taskId ? await findTask(db, note.companyId, note.taskId) : null;
+      if (!task && !note.inboxSubject) throw new Error("The task of the note is gone.");
       const leadId = await leadOfFunction(db, note.companyId, note.businessFunctionId);
       // The work of a stage came back. The note says how the stage does its work, so the lead gets it whatever D1 answers.
-      const stageId = note.sentBack && task.workProductId !== null ? await stageOfWork(task) : null;
+      const stageId = note.sentBack && task && task.workProductId !== null ? await stageOfWork(task) : null;
       const stageWork = stageId !== null;
       // The lead already has this note: the server woke the lead with it, to change the request the lead made.
       if (note.sentBackTo && note.sentBackTo === leadId && !stageWork) return;
       // The lead already has this note too: a comment on a task of the lead wakes the lead on that task with the comment.
-      if (isComment(note) && leadId && task.assigneeKind === "agent" && task.assigneeId === leadId) return;
+      if (isComment(note) && leadId && task?.assigneeKind === "agent" && task.assigneeId === leadId) return;
       const d1 = await sort(note, task);
       const decided = d1?.outcome === "decided" ? (d1.answer as NoteSort) : null;
       const toLead = stageWork || (isBrief(note) ? decided === "general" : decided !== "this-work");

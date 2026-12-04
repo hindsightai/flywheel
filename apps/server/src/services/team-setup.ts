@@ -250,13 +250,13 @@ export function createTeamSetupService(deps: TeamSetupDeps) {
           const note = await deps.notes.readNote({ companyId: p.companyId, sourceId: row.sourceId! }).catch(() => null);
           if (note?.businessFunctionId !== businessFunctionId) continue;
           const [on, [opened]] = await Promise.all([
-            findTask(db, p.companyId, note.taskId),
+            note.taskId ? findTask(db, p.companyId, note.taskId) : null,
             db.select({ identifier: tasks.identifier, status: tasks.status, resolution: tasks.resolution }).from(tasks).where(and(eq(tasks.companyId, p.companyId), eq(tasks.noteSourceId, note.sourceId))).limit(1),
           ]);
-          if (!on) continue;
+          if (!on && !note.inboxSubject) continue;
           items.push({
             at: note.at.toISOString(),
-            task: { identifier: on.identifier, title: on.title },
+            task: on ? { identifier: on.identifier, title: on.title } : { identifier: "Inbox", title: note.inboxSubject! },
             text: note.text,
             answer: row.answer,
             confidence: row.confidence,

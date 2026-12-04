@@ -1,4 +1,4 @@
-import { businessFunctions, documentAnnotations, taskActivity, taskComments, type Database, type Executor } from "@hindsight-os/db";
+import { businessFunctions, documentAnnotations, requestThreadMessages, requestThreads, taskActivity, taskComments, type Database, type Executor } from "@hindsight-os/db";
 import { WORK_PRODUCT_DELIVERABLE_KEY, type ApprovalSubject } from "@hindsight-os/shared";
 import { and, asc, desc, eq, isNull } from "drizzle-orm";
 import { findAgent } from "../repos/agents";
@@ -14,7 +14,7 @@ import { speakerOf } from "./speaker";
 export interface NoteSource {
   companyId: string;
   /**
-   * `comment:<id>`, `verdict:<task id>:r<n>`, `answer:<id>` or `brief:<task id>`. An answer is a note only when the
+   * `inbox:<message id>`, `comment:<id>`, `verdict:<task id>:r<n>`, `answer:<id>` or `brief:<task id>`. An answer is a note only when the
    * server asked the question, such as a question of the install.
    */
   sourceId: string;
@@ -22,7 +22,8 @@ export interface NoteSource {
 
 /** A note with its words, its writer, and the task, the function and the team it is about. */
 export interface ReadNote extends NoteSource {
-  taskId: string;
+  taskId: string | null;
+  inboxSubject?: string;
   personId: string;
   businessFunctionId: string;
   teamId: string;
@@ -113,6 +114,26 @@ function notesOn(db: Executor) {
     const [prefix, id, round] = sourceId.split(":");
     if (!id) return null;
     let found: { taskId: string; personId: string; text: string; at: Date; version?: NoteVersion | null; sentBackTo?: string | null; sentBack?: boolean } | null = null;
+    if (prefix === "inbox") {
+      const [row] = await db.select({ message: requestThreadMessages, thread: requestThreads }).from(requestThreadMessages)
+        .innerJoin(requestThreads, eq(requestThreads.id, requestThreadMessages.threadId))
+        .where(and(eq(requestThreadMessages.companyId, companyId), eq(requestThreadMessages.id, id)));
+      if (!row || row.message.sender.kind !== "user" || !row.message.body.trim()) return null;
+      const { message, thread } = row;
+      const task = thread.sourceTaskId ? await findTask(db, companyId, thread.sourceTaskId) : null;
+      let fn = task ? await functionOf(companyId, task) : null;
+      if (!fn && thread.ownerAgentId) fn = await functionOf(companyId, { businessFunctionId: null, assigneeKind: "agent", assigneeId: thread.ownerAgentId });
+      if (!fn && thread.teamId) {
+        const candidates = await db.select().from(businessFunctions)
+          .where(and(eq(businessFunctions.companyId, companyId), eq(businessFunctions.teamId, thread.teamId))).limit(2);
+        if (candidates.length === 1) fn = candidates[0]!;
+      }
+      if (!fn || (thread.teamId && fn.teamId !== thread.teamId)) return null;
+      const personId = row.message.sender.id;
+      const speaker = await speakerOf(db, companyId, { kind: "user", id: personId });
+      return { companyId, sourceId, taskId: task?.id ?? null, inboxSubject: thread.subject, personId, businessFunctionId: fn.id, teamId: fn.teamId,
+        at: message.createdAt, speaker: speaker.name, text: message.body.trim(), version: null, sentBackTo: null, sentBack: false };
+    }
     if (prefix === "comment") {
       const [row] = await db.select().from(taskComments).where(and(eq(taskComments.companyId, companyId), eq(taskComments.id, id))).limit(1);
       if (!row || row.authorKind !== "user" || !row.authorId || row.sourceTrust || !row.body.trim()) return null;
