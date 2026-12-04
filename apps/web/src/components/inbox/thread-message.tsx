@@ -3,7 +3,6 @@
 import { Settings2, UserRound } from "lucide-react";
 import { useLocale } from "next-intl";
 import type { ReactNode } from "react";
-import { cn } from "@hindsight-os/ui";
 import { AgentAvatar } from "@/components/agent-character/agent-avatar";
 
 export function ThreadMessage({ kind, sender, agentId, team, at, children }: {
@@ -18,7 +17,7 @@ export function ThreadMessage({ kind, sender, agentId, team, at, children }: {
   const date = new Date(at);
   const timestamp = date.toLocaleString(locale, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit", second: "2-digit" });
   return (
-    <li className={cn("min-w-0 border-t border-border py-5 first:border-t-0", kind === "user" && "bg-muted/45")}>
+    <li className="min-w-0 border-t border-border py-5 first:border-t-0">
       <article aria-label={sender} className="grid min-w-0 gap-3 px-3 sm:px-4">
         <header className="flex flex-wrap items-center gap-x-2 gap-y-1">
           <span aria-hidden className="flex size-7 shrink-0 items-center justify-center rounded-full text-muted-foreground">
