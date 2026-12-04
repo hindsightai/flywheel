@@ -49,7 +49,9 @@ async function anOrganization() {
     await ctx.runtime.wakes.enqueue(null, { companyId: company.id, agentId, taskId: task.id, reason: "assigned", detail: "web tools", requestedBy: null });
     await ctx.runtime.tick();
     await ctx.runtime.drain();
-    return ctx.fakeAdapter.calls.filter((call) => call.env.HOS_AGENT_ID === agentId).at(-1)!.webTools;
+    const call = ctx.fakeAdapter.calls.find(({ env }) => env.HOS_AGENT_ID === agentId && env.HOS_TASK_ID === task.id);
+    expect(call, `the adapter ran task ${task.id} for agent ${agentId}`).toBeDefined();
+    return call!.webTools;
   };
   const readsWeb = async (agentId: string) => ((await (await ctx.request("GET", `${base}/agents/${agentId}`)).json()) as { abilities: { readsWeb: boolean } }).abilities.readsWeb;
   return { company, video, search, loose, put, clear, listed, runOf, readsWeb };
@@ -114,12 +116,16 @@ describe("the web tools of a run", () => {
     expect(await runOf(loose)).toEqual(ON);
   });
 
-  it("Off for the organization turns both tools off for every agent", async () => {
-    const { video, search, loose, put, runOf } = await anOrganization();
-    await put("web_search", "off");
-    await put("web_fetch", "off");
-    for (const agentId of [video.lead, video.hire, search.lead, search.hire, loose]) expect(await runOf(agentId)).toEqual(OFF);
-  });
+  it.each(["video lead", "video hire", "search lead", "search hire", "unteamed agent"] as const)(
+    "Off for the organization turns both tools off for the %s",
+    async (role) => {
+      const { video, search, loose, put, runOf } = await anOrganization();
+      const agentIds = { "video lead": video.lead, "video hire": video.hire, "search lead": search.lead, "search hire": search.hire, "unteamed agent": loose };
+      expect((await put("web_search", "off")).status).toBe(200);
+      expect((await put("web_fetch", "off")).status).toBe(200);
+      expect(await runOf(agentIds[role])).toEqual(OFF);
+    },
+  );
 
   it("a team's Allow wins over the organization's Off, for the lead and the hire of that team alone", async () => {
     const { video, search, loose, put, runOf } = await anOrganization();
