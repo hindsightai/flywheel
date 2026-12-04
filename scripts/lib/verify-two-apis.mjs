@@ -12,6 +12,38 @@ export async function until(label, probe, timeout = 120_000) {
   throw new Error("Timed out waiting for " + label);
 }
 
+// Stop as soon as the requested durable frame is received, just like closing an EventSource.
+async function runStream(api, path, headers, after, done) {
+  const res = await fetch(api + "/api/v1" + path + "/stream", {
+    headers: { ...headers, "Last-Event-ID": String(after) }, signal: AbortSignal.timeout(60_000),
+  });
+  assert.equal(res.status, 200);
+  assert.match(res.headers.get("content-type") ?? "", /text\/event-stream/);
+  const sequences = [];
+  const reader = res.body.pipeThrough(new TextDecoderStream()).getReader();
+  let buffer = "";
+  try {
+    for (;;) {
+      const chunk = await reader.read();
+      if (chunk.done) throw new Error("Run stream ended before the expected event");
+      buffer += chunk.value;
+      let end;
+      while ((end = buffer.indexOf("\n\n")) !== -1) {
+        const raw = buffer.slice(0, end);
+        buffer = buffer.slice(end + 2);
+        const data = raw.split("\n").find(line => line.startsWith("data:"));
+        if (!data) continue;
+        const event = JSON.parse(data.slice(5));
+        if (event.seq === 0) continue;
+        assert.equal(event.seq, (sequences.at(-1) ?? after) + 1, "Monotonic replay without gaps");
+        assert.ok(raw.split("\n").some(line => /^id:/.test(line) && Number(line.slice(3)) === event.seq));
+        sequences.push(event.seq);
+        if (done(event)) return sequences;
+      }
+    }
+  } finally { await reader.cancel(); }
+}
+
 export async function verifyTwoApis(first, second, replaceFirstApi, addWorker) {
   const headers = process.env.HOS_ACCESS_TOKEN ? { "x-hos-access-token": process.env.HOS_ACCESS_TOKEN } : {};
   async function json(host, path, body) {
@@ -67,13 +99,24 @@ export async function verifyTwoApis(first, second, replaceFirstApi, addWorker) {
   await until("the second worker to release its run", async () =>
     (await parallelRuns()).items.some(r => r.id === simultaneous.id && r.status === "cancelled"));
   console.log("Two agents ran concurrently on the worker pool.");
+  const eventsPath = base + "/runs/" + run.id + "/events";
+  const seen = await runStream(first, eventsPath, headers, 0, () => true);
+  const cursor = seen.at(-1);
   const replacement = await replaceFirstApi();
   const recoveredAsset = await fetch(replacement + "/api/v1/assets/" + assetId + "/content", { headers });
   assert.equal(recoveredAsset.status, 200);
   assert.equal(await recoveredAsset.text(), "0123456789");
   const after = await runs();
   assert.deepEqual(after.items.map(r => [r.id, r.status]), [[run.id, "running"]]);
-  await json(second, base + "/runs/" + run.id + "/cancel", {});
+  // Reconnect to B with A's browser cursor. B has replay data immediately and stays subscribed while
+  // the surviving API accepts cancellation and the worker commits its terminal status.
+  const [received] = await Promise.all([
+    runStream(second, eventsPath, headers, cursor, e => e.kind === "status" && e.data.status === "cancelled"),
+    json(second, base + "/runs/" + run.id + "/cancel", {}),
+  ]);
+  const persisted = (await json(replacement, eventsPath + "?after=" + cursor + "&limit=1000")).items;
+  assert.deepEqual(received, persisted.filter(e => e.seq <= received.at(-1)).map(e => e.seq));
+  console.log("The resumed run stream delivered each durable event through worker cancellation.");
   await until("the cancellation on the worker", async () => (await runs()).items.find(r => r.id === run.id && r.status === "cancelled"));
   console.log("API replacement preserved the active run; cancellation through the surviving API reached its worker.");
   const next = await json(second, base + "/agents", { role: "general", name: "Completion verifier", harness: { kind: "fake", config: { markDone: true } } });
