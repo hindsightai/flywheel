@@ -168,9 +168,11 @@ let key: Record<string, string>;
 let runId: string;
 
 let host: ReturnType<typeof createLocalBrowserHost>;
+let startupTime: number;
 beforeAll(async () => {
   host = createLocalBrowserHost({ log: createLogger("error"), launcher: chromium.launcher, connect: chromium.connect });
   ctx = await createTestContext({ publicUrl: "https://hos.test" }, { databaseSuffix: "browserslocal", browserLocal: host });
+  startupTime = Date.now();
 }, 120_000);
 afterAll(async () => {
   await ctx.close();
@@ -2064,12 +2066,17 @@ describe("a browser the agents cannot start", () => {
   });
 
   it("at the limit, counts a browser with no stored watch time as watched for ten minutes after the server starts", async () => {
-    await setCap(1);
-    const first = await call("browser_start", { url: "https://example.com/" });
-    await age(first.result!.sessionId as string, { watchedAt: null });
-    const refused = await call("browser_start", { url: "https://example.com/" });
-    expect(refused).toMatchObject({ status: "waiting", result: { reason: "browser_capacity" } });
-    expect(await isOpen(first.result!.sessionId as string)).toBe("running");
+    // Evaluate the grace window relative to this service's startup, independent of suite duration.
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(startupTime + 5 * 60_000);
+    try {
+      await setCap(1);
+      const first = await call("browser_start", { url: "https://example.com/" });
+      await age(first.result!.sessionId as string, { watchedAt: null });
+      const refused = await call("browser_start", { url: "https://example.com/" });
+      expect(refused).toMatchObject({ status: "waiting", result: { reason: "browser_capacity" } });
+      expect(await isOpen(first.result!.sessionId as string)).toBe("running");
+    } finally { vi.useRealTimers(); }
   });
 
   it("at the limit with a watched browser, says the server starts it when one closes, and the run cannot ask the boss", async () => {
