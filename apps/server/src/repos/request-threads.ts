@@ -287,6 +287,8 @@ async function summaries(tx: Executor, actor: RequestThreadActor, id?: string) {
     const authorized = (feedbackOpen ? actions ?? [] : []).filter((action) => can(actor.role, action.capability));
     const summary: RequestThreadSummary = {
       kind: "request", ...rest, updatedAt: at.toISOString(),
+      approvalAttemptId: authorized.some((action) => !action.optional && (action.key === "approve" || action.key === "held_tool"))
+        ? currentAttemptId : null,
       hasOpenAttempt: feedbackOpen && currentAttemptId !== null,
       unread: incoming !== null && incoming > (read ?? 0), needsAction: authorized.some((action) => !action.optional),
     };

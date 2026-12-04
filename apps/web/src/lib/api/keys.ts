@@ -34,6 +34,7 @@ export const queryKeys = {
   revisions: (companyId: string, documentId: string) => ["company", companyId, "documents", "detail", documentId, "revisions"] as const,
   revision: (companyId: string, documentId: string, n: number) => ["company", companyId, "documents", "detail", documentId, "revisions", n] as const,
   /** The prefix of every inbox view, so one invalidation refreshes all five and the archived list. */
+  conversations: (companyId: string) => ["company", companyId, "mail-conversations"] as const,
   inbox: (companyId: string) => ["company", companyId, "inbox"] as const,
   /** The requests on one task. They hang off the task, so a task refresh refreshes them too. */
   interactions: (companyId: string, taskId: string) => ["company", companyId, "tasks", "detail", taskId, "interactions"] as const,

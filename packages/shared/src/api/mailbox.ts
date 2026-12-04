@@ -127,6 +127,7 @@ export const RequestThreadSummary = z.object({
   subject: z.string(),
   ownerAgentId: z.uuid().nullable(),
   ownerRole: z.string().nullable().optional(),
+  approvalAttemptId: z.uuid().nullable().optional(),
   hasOpenAttempt: z.boolean().optional(),
   sender: RequestMessageSender,
   teamSlug: z.string().nullable(),

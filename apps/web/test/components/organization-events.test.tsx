@@ -135,13 +135,25 @@ describe("the toasts", () => {
     expect(useRouter().push).toHaveBeenCalledWith(`/c/acme/inbox?view=required&item=question:${ids.event1}`);
   });
 
-  it("opens the approval of a deliverable on the review page with the request in view", () => {
-    const { send } = mounted();
-    send(events.requestWaiting({ kind: "approve", category: "approval", reads: "deliverable", title: "Approve the page" }));
-    expect(toast.info).toHaveBeenCalledWith("Approval waits for you: Approve the page", expect.anything());
+  it("opens each new actionable approval attempt in its inbox thread", () => {
+    const { client, send } = mounted();
+    const key = ["company", ids.company, "mail-conversations"];
+    const thread = { kind: "request", id: ids.task2, subject: "Review the new cut", teamSlug: "video", needsAction: true };
+    const list = (attempt: string | null, needsAction = true) =>
+      act(() => { client.setQueryData(key, { items: [{ ...thread, approvalAttemptId: attempt, needsAction }] }); });
+    list("already-there");
+    send(events.requestWaiting({ kind: "approve", category: "approval", reads: "deliverable" }));
+    list(null, false);
+    expect(toast.info).not.toHaveBeenCalled();
+    list("next");
+    list("next");
+    expect(toast.info).toHaveBeenCalledTimes(1);
+    expect(toast.info).toHaveBeenCalledWith("Review the new cut", expect.objectContaining({ action: expect.objectContaining({ label: "Open Inbox" }) }));
     lastAction(toast.info as jest.Mock)?.onClick();
     const { useRouter } = jest.requireMock("@/i18n/navigation") as { useRouter: () => { push: jest.Mock } };
-    expect(useRouter().push).toHaveBeenCalledWith(`/c/acme/inbox?view=required&item=question:${ids.event1}`);
+    expect(useRouter().push).toHaveBeenCalledWith(`/c/acme/inbox?view=required&team=video&item=${ids.task2}`);
+    list("replacement");
+    expect(toast.info).toHaveBeenCalledTimes(2);
   });
 
   it("says nothing more about a finish that only left the request it already named", () => {

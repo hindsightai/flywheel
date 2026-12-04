@@ -1,11 +1,11 @@
 "use client";
 
 import { useEffect, useRef } from "react";
-import { useQueryClient } from "@tanstack/react-query";
+import { hashKey, useQueryClient } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
 import { usePathname } from "next/navigation";
 import { toast } from "sonner";
-import { OrganizationEvent, ORGANIZATION_EVENT_TYPES, ORGANIZATION_EVENT_VERSION } from "@hindsight-os/shared";
+import { type ConversationList, OrganizationEvent, ORGANIZATION_EVENT_TYPES, ORGANIZATION_EVENT_VERSION } from "@hindsight-os/shared";
 import { useRouter } from "@/i18n/navigation";
 import { queryKeys } from "@/lib/api/keys";
 import { heldTitle } from "@/lib/held-request";
@@ -58,14 +58,6 @@ export function OrganizationEvents({ companyId, slug }: { companyId: string; slu
 
   useEffect(() => {
     if (!companyId) return;
-    /**
-     * A runtime with no `EventSource` gets no live events, and the page still renders.
-     *
-     * `new EventSource` throws where there is none, and React turns that into an error that takes the page down.
-     * The queries keep polling, so the page still changes on its own.
-     */
-    if (typeof EventSource === "undefined") return;
-
     const openedAt = Date.now();
     const gate = new ToastGate();
     const requestToastAt = new Map<string, number>();
@@ -106,6 +98,11 @@ export function OrganizationEvents({ companyId, slug }: { companyId: string; slu
           toast.warning(title, plan.task ? open(taskHref(plan.task.identifier)) : {});
           return;
         }
+        case "approval": {
+          const params = new URLSearchParams({ view: "required", team: plan.teamSlug ?? "", item: plan.threadId });
+          toast.info(plan.subject, open(companyHref(slug, `inbox?${params}`), t("openWaiting")));
+          return;
+        }
         case "waiting": {
           const { request, task, agent } = plan.event;
           const title = request.held ? heldTitle(th, request.held, agent?.name ?? null) : withoutTaskKey(requestLine(request.title), task.identifier, task.title);
@@ -115,6 +112,37 @@ export function OrganizationEvents({ companyId, slug }: { companyId: string; slu
         }
       }
     };
+
+    const notify = (plan: ToastPlan, now: number) => {
+      const admitted = gate.admit(plan, now);
+      if (admitted.verdict === "show") {
+        say(plan);
+        return;
+      }
+      const { t, slug } = words.current;
+      const href = companyHref(slug, admitted.request ? "inbox?view=required&team=" : "activity");
+      toast(t("more", { count: admitted.count }), { id: FOLD_TOAST_ID, action: { label: admitted.request ? t("openWaiting") : t("openActivity"), onClick: () => go(href) } });
+    };
+
+    // The sidebar polls this list even when the event stream is disconnected. Its first snapshot is history.
+    const listKey = queryKeys.conversations(companyId);
+    const cache = queryClient.getQueryCache();
+    const listHash = hashKey(listKey);
+    let initialized = false;
+    const observeApprovals = (list: ConversationList | undefined) => {
+      if (!list) return;
+      for (const thread of list.items) {
+        if (thread.kind !== "request" || !thread.needsAction || !thread.approvalAttemptId) continue;
+        if (!gate.firstTime(`approval:${thread.approvalAttemptId}`) || !initialized) continue;
+        notify({ kind: "approval", threadId: thread.id, teamSlug: thread.teamSlug, subject: thread.subject }, Date.now());
+      }
+      initialized = true;
+    };
+    observeApprovals(queryClient.getQueryData<ConversationList>(listKey));
+    const unsubscribe = cache.subscribe((change) => {
+      if (change.type !== "updated" || change.action.type !== "success" || change.query.queryHash !== listHash) return;
+      observeApprovals(queryClient.getQueryData<ConversationList>(listKey));
+    });
 
     const onEvent = (message: MessageEvent<string>) => {
       let raw: unknown;
@@ -133,18 +161,11 @@ export function OrganizationEvents({ companyId, slug }: { companyId: string; slu
 
       const now = Date.now();
       const plan = planToast(event, { pathname: here.current, openedAt, quietUntil, now });
+      if (event.type === "request.waiting") requestToastAt.set(event.task.id, now);
       if (!plan) return;
-      if (plan.kind === "waiting") requestToastAt.set(plan.event.task.id, now);
       // The request's own toast already said it. A finish that left nothing else says nothing more.
       if (plan.kind === "finished" && plan.produced.documents === 0 && plan.produced.workProducts === 0 && now - (requestToastAt.get(plan.task.id) ?? -Infinity) < FINISH_AFTER_REQUEST_MS) return;
-      const admitted = gate.admit(plan, now);
-      if (admitted.verdict === "show") {
-        say(plan);
-        return;
-      }
-      const { t, slug } = words.current;
-      const href = companyHref(slug, admitted.request ? "inbox" : "activity");
-      toast(t("more", { count: admitted.count }), { id: FOLD_TOAST_ID, action: { label: admitted.request ? t("openWaiting") : t("openActivity"), onClick: () => go(href) } });
+      notify(plan, now);
     };
 
     const connect = () => {
@@ -176,8 +197,9 @@ export function OrganizationEvents({ companyId, slug }: { companyId: string; slu
       for (const type of ORGANIZATION_EVENT_TYPES) next.addEventListener(type, onEvent as EventListener);
     };
 
-    connect();
+    if (typeof EventSource !== "undefined") connect();
     return () => {
+      unsubscribe();
       stopped = true;
       if (retry) clearTimeout(retry);
       if (source) {

@@ -1,6 +1,7 @@
 "use client";
 import { useQuery } from "@tanstack/react-query";
 import { ConversationDetail, ConversationList, Mailbox } from "@hindsight-os/shared";
+import { queryKeys } from "./keys";
 import { apiFetch } from "./client";
 
 export function useMailbox(id: string) {
@@ -16,7 +17,7 @@ export const conversationPath = (companyId: string, id?: string) =>
 
 export function useConversations(companyId: string) {
   return useQuery({
-    queryKey: ["company", companyId, "mail-conversations"],
+    queryKey: queryKeys.conversations(companyId),
     enabled: !!companyId,
     refetchInterval: 5000,
     queryFn: ({ signal }) => apiFetch(conversationPath(companyId), { schema: ConversationList, signal }),

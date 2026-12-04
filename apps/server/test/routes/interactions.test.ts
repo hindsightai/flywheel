@@ -44,6 +44,7 @@ describe("agent-authored request conversations", () => {
     expect(a.requestThreadId).toBe(b.requestThreadId);
     const path = `/api/v1/companies/${companyId}/mailbox/conversations/${a.requestThreadId}`;
     const thread = await (await ctx.request("GET", path)).json();
+    expect(thread).toMatchObject({ approvalAttemptId: a.requestAttemptId, needsAction: true });
     expect(thread.messages).toHaveLength(1);
     expect(thread.actions.filter((action: { key: string }) => action.key === "approve")).toHaveLength(1);
     const [source] = await ctx.db.select().from(taskInteractions).where(eq(taskInteractions.id, a.id));
@@ -58,6 +59,7 @@ describe("agent-authored request conversations", () => {
     const revised = await (await ctx.request("GET", path)).json();
     expect(revised.currentAttemptId).not.toBe(thread.currentAttemptId);
     expect(revised.messages).toHaveLength(2);
+    expect(revised.approvalAttemptId).toBe(updated.requestAttemptId);
     const act = (attemptId: string) => ctx.request("POST", path + "/act", { action: "approve", attemptId, deliveryKey: newId() });
     expect((await act(thread.currentAttemptId)).status).toBe(409);
     expect((await act(revised.currentAttemptId)).status).toBe(200);
@@ -168,7 +170,7 @@ describe("agent-authored request conversations", () => {
     const source = await response.json();
     const path = `/api/v1/companies/${companyId}/mailbox/conversations/${source.requestThreadId}`;
     const detail = await (await ctx.request("GET", path)).json();
-    expect(detail).toMatchObject({ needsAction: false, currentAttemptId: null, actions: [] });
+    expect(detail).toMatchObject({ needsAction: false, currentAttemptId: null, approvalAttemptId: null, actions: [] });
     expect((await ctx.request("POST", path + "/reply", { body: "Thanks for the update.", expectedAttemptId: null, deliveryKey: newId() })).status).toBe(200);
   });
 
@@ -378,7 +380,7 @@ describe("interactions", () => {
     const withdraw = () => ctx.request("POST", `/api/v1/agents/me/interactions/${id}/withdraw`, { message }, key);
     expect((await withdraw()).status).toBe(200);
     const read = async () => (await ctx.request("GET", `/api/v1/companies/${companyId}/mailbox/conversations/${requestThreadId}`)).json();
-    expect(await read()).toMatchObject({ needsAction: false, currentAttemptId: null, actions: [],
+    expect(await read()).toMatchObject({ needsAction: false, currentAttemptId: null, approvalAttemptId: null, actions: [],
       messages: [{ attempt: { status: "cancelled" } }, { body: message, sender: { kind: "agent", id: agent.id }, attempt: null }] });
     expect((await withdraw()).status).toBe(200);
     expect((await read()).messages).toHaveLength(2);

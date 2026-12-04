@@ -43,7 +43,7 @@ export function queryKeysForEvent(event: OrganizationEvent): QueryKey[] {
       return [...oneTask(c, event.task), ...taskLists(c), queryKeys.activity(c)];
     case "request.waiting":
     case "request.settled":
-      return [...oneTask(c, event.task), ...owed(c), ...ofFunction(c, event.task.businessFunctionId), queryKeys.overview(c)];
+      return [queryKeys.conversations(c), ...oneTask(c, event.task), ...owed(c), ...ofFunction(c, event.task.businessFunctionId), queryKeys.overview(c)];
     case "work_product.stage_changed":
       return [
         queryKeys.workProductsRoot(c),

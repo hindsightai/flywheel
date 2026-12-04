@@ -135,13 +135,18 @@ test("a fresh review plays both cuts and approves the revised video from Inbox",
       headers, data: { summary: body, draft: { body, subject, threadId, deliveryKey: crypto.randomUUID() } },
     }));
     await handOver("inbox-original.mp4");
+    await Promise.all([
+      page.waitForResponse((response) => response.url().endsWith(`/companies/${companyId}/mailbox/conversations`) && response.ok()),
+      page.goto(`/c/${slug}/teams/video`),
+    ]);
     const { requestThreadId } = await review("The original cut uses the studio recording for the opening voice.");
     const path = base + `/mailbox/conversations/${requestThreadId}`;
     const detail = () => successful<{
       unread: boolean; currentAttemptId: string | null; messages: { attempt: { id: string } | null; review: { revisionId: string } | null }[];
     }>(request.get(path));
     expect((await detail()).unread).toBe(true);
-    await page.goto(`/c/${slug}/inbox?item=${requestThreadId}`);
+    await page.locator("[data-sonner-toast]").filter({ hasText: subject }).getByRole("button", { name: "Open Inbox" }).click();
+    await expect(page).toHaveURL(`/c/${slug}/inbox?view=required&team=video&item=${requestThreadId}`);
     const pane = page.getByRole("article", { name: "Inbox message", exact: true });
     await expect(pane).toContainText("The original cut uses the studio recording");
     await expect.poll(async () => (await detail()).unread).toBe(false);

@@ -8,6 +8,7 @@ import type { EventAgent, EventTask, OrganizationEvent, OrganizationEventOf, Run
  * waits on them, and a run that stopped badly.
  */
 export type ToastPlan =
+  | { kind: "approval"; threadId: string; teamSlug: string | null; subject: string }
   | { kind: "started"; agent: EventAgent; task: EventTask }
   | { kind: "finished"; agent: EventAgent; task: EventTask; produced: RunProduced }
   | { kind: "stopped"; status: "failed" | "cancelled"; agent: EventAgent | null; task: EventTask | null }
@@ -51,7 +52,7 @@ export function planToast(event: OrganizationEvent, ctx: ToastContext): ToastPla
     }
     case "request.waiting":
       // Every request waits on a person, whoever made the task: Waiting on you lists them all.
-      if (onScreen(ctx.pathname, event.task)) return null;
+      if (event.request.kind === "approve" || onScreen(ctx.pathname, event.task)) return null;
       return { kind: "waiting", event };
     default:
       return null;
@@ -90,7 +91,7 @@ export class ToastGate {
       return { verdict: "show" };
     }
     this.foldedCount += 1;
-    this.foldedRequest ||= plan.kind === "waiting";
+    this.foldedRequest ||= plan.kind === "waiting" || plan.kind === "approval";
     return { verdict: "fold", count: this.foldedCount, request: this.foldedRequest };
   }
 }
