@@ -185,11 +185,12 @@ function sourceIsActive(actor: { userId: string | null }) {
       and not exists (select 1 from ${tasks}
         where ${tasks.companyId} = ${companyId} and ${tasks.id} = ${requestThreads.sourceTaskId} and ${tasks.status} = 'cancelled'))
     when 'login' then exists (select 1 from ${browserIdentities}
-      where ${browserIdentities.companyId} = ${companyId} and ${browserIdentities.id}::text = ${id} and ${browserIdentities.status} = 'needs_sign_in'
+      where ${browserIdentities.companyId} = ${companyId} and ${browserIdentities.id}::text = ${id} and ${browserIdentities.status} = 'needs_sign_in' and not ${browserIdentities.profileQuarantined}
       and not exists (select 1 from ${accessRequests}
         left join ${runs} on ${runs.companyId} = ${companyId} and ${runs.id} = ${accessRequests.sourceRunId}
         left join ${tasks} on ${tasks.companyId} = ${companyId} and ${tasks.id} = coalesce(${accessRequests.taskId}, ${runs.taskId})
         where ${accessRequests.companyId} = ${companyId} and ${accessRequests.status} = 'pending' and ${mailVisibleTo(userId)}
+          and ${accessRequests.teamId} is not distinct from ${browserIdentities.teamId}
           and coalesce(${accessRequests.handoff}->>'connectionId', ${accessRequests.connectionId}::text) = ${browserIdentities.connectionId}::text))
     when 'rule' then exists (select 1 from ${rules}
       where ${rules.companyId} = ${companyId} and ${rules.id}::text = ${id}

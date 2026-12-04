@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { newId, type Database } from "@hindsight-os/db";
+import { newId, type Database, type Executor } from "@hindsight-os/db";
 import {
   decideToolAccess,
   type ToolAccessSnapshot,
@@ -52,6 +52,32 @@ const KEY_MAX = 40;
  */
 const PROBE: ToolAccessSnapshot["agent"] = { id: "00000000-0000-0000-0000-000000000000", preset: "standard", boundary: null };
 
+/** The shape the pure decision takes a profile in: its default and its rules, nothing else. */
+const asInput = (row: profiles.ToolProfileRow, entries: readonly profiles.ToolProfileEntryRow[]): ToolProfileInput => ({
+  id: row.id,
+  defaultAction: row.defaultAction as ToolProfileInput["defaultAction"],
+  entries: entries.filter((e) => e.profileId === row.id).map((e) => ({ effect: e.effect as "include" | "exclude", selector: e.selector as ToolSelector })),
+});
+
+export async function effectiveProfilesFor(db: Executor, companyId: string, agentId: string): Promise<ToolProfileInput[]> {
+  const projectIds = await projectIdsForAgent(db, companyId, agentId);
+  const bindings = await profiles.listBindingsForAgent(db, companyId, agentId, projectIds);
+  if (bindings.length === 0) return [];
+  const ordered: string[] = [];
+  for (const binding of bindings) if (!ordered.includes(binding.profileId)) ordered.push(binding.profileId);
+  const rows = (await profiles.listProfiles(db, companyId)).filter((row) => ordered.includes(row.id) && row.status === "active");
+  const entries = await profiles.listEntries(
+    db,
+    companyId,
+    rows.map((r) => r.id),
+  );
+  const byId = new Map(rows.map((row) => [row.id, row]));
+  return ordered.flatMap((id) => {
+    const row = byId.get(id);
+    return row ? [asInput(row, entries)] : [];
+  });
+}
+
 export function createToolProfilesService(deps: ToolProfilesDeps) {
   const { db } = deps;
 
@@ -93,13 +119,6 @@ export function createToolProfilesService(deps: ToolProfilesDeps) {
     targetId: row.targetId,
     priority: row.priority,
     createdAt: row.createdAt.toISOString(),
-  });
-
-  /** The shape the pure decision takes a profile in: its default and its rules, nothing else. */
-  const asInput = (row: profiles.ToolProfileRow, entries: readonly profiles.ToolProfileEntryRow[]): ToolProfileInput => ({
-    id: row.id,
-    defaultAction: row.defaultAction as ToolProfileInput["defaultAction"],
-    entries: entries.filter((e) => e.profileId === row.id).map((e) => ({ effect: e.effect as "include" | "exclude", selector: e.selector as ToolSelector })),
   });
 
   /** The snapshot one entry is decided on. `counters` is empty on purpose: see `effectiveTools`. */
@@ -307,23 +326,8 @@ export function createToolProfilesService(deps: ToolProfilesDeps) {
      * that reach it, the profiles those name, and their entries. Everything the decision needs about a tool is
      * already on the catalog row Task 6 stored.
      */
-    async effectiveProfiles(companyId: string, agentId: string): Promise<ToolProfileInput[]> {
-      const projectIds = await projectIdsForAgent(db, companyId, agentId);
-      const bindings = await profiles.listBindingsForAgent(db, companyId, agentId, projectIds);
-      if (bindings.length === 0) return [];
-      const ordered: string[] = [];
-      for (const binding of bindings) if (!ordered.includes(binding.profileId)) ordered.push(binding.profileId);
-      const rows = (await profiles.listProfiles(db, companyId)).filter((row) => ordered.includes(row.id) && row.status === "active");
-      const entries = await profiles.listEntries(
-        db,
-        companyId,
-        rows.map((r) => r.id),
-      );
-      const byId = new Map(rows.map((row) => [row.id, row]));
-      return ordered.flatMap((id) => {
-        const row = byId.get(id);
-        return row ? [asInput(row, entries)] : [];
-      });
+    effectiveProfiles(companyId: string, agentId: string) {
+      return effectiveProfilesFor(db, companyId, agentId);
     },
 
     /**

@@ -15,7 +15,7 @@ export const MailboxRow = z.object({
   since: z.string(),
   source: z.discriminatedUnion("kind", [
     z.object({ kind: z.literal("decision"), decision: InboxDecision }),
-    z.object({ kind: z.literal("login"), identityId: z.string(), connectionId: z.string(), name: z.string() }),
+    z.object({ kind: z.literal("login"), identityId: z.string(), connectionId: z.string(), name: z.string(), taskId: z.uuid().optional() }),
     z.object({ kind: z.literal("task"), item: InboxItem }),
     z.object({ kind: z.literal("rule"), rule: WaitingRule }),
   ]),

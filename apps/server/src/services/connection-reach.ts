@@ -673,7 +673,7 @@ export function createConnectionReachService(deps: { db: Database; waysToConnect
           .where(and(eq(toolConnections.companyId, companyId), eq(toolConnections.enabled, true)))
           .orderBy(asc(toolConnections.name)),
         db
-          .select({ id: browserIdentities.id, name: browserIdentities.name, connectionId: browserIdentities.connectionId, origins: browserIdentities.origins, hasState: browserIdentities.hasState, status: browserIdentities.status, businessFunctionId: browserIdentities.businessFunctionId })
+          .select({ id: browserIdentities.id, name: browserIdentities.name, connectionId: browserIdentities.connectionId, origins: browserIdentities.origins, hasState: browserIdentities.hasState, status: browserIdentities.status, teamId: browserIdentities.teamId, profileQuarantined: browserIdentities.profileQuarantined })
           .from(browserIdentities)
           .where(eq(browserIdentities.companyId, companyId))
           .orderBy(asc(browserIdentities.name), asc(browserIdentities.id)),

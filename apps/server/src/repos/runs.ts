@@ -282,7 +282,7 @@ export async function countNoProgressContinuations(db: Executor, companyId: stri
     .select({ n: count() })
     .from(runs)
     .leftJoin(agentWakeupRequests, eq(agentWakeupRequests.id, runs.wakeId))
-    .where(and(eq(runs.companyId, companyId), eq(runs.taskId, taskId), eq(runs.invocationSource, "continuation"), sql`coalesce(${agentWakeupRequests.payload}->>'carryOn', '') <> 'true'`));
+    .where(and(eq(runs.companyId, companyId), eq(runs.taskId, taskId), eq(runs.invocationSource, "continuation"), sql`not (${runs.marks} ? 'browserCapacityWaitId') and not (coalesce(${agentWakeupRequests.payload}, '{}'::jsonb) ? 'browserCapacityWaitId')`, sql`coalesce(${agentWakeupRequests.payload}->>'carryOn', '') <> 'true'`));
   return row?.n ?? 0;
 }
 

@@ -166,6 +166,7 @@ describe("a browser on an ssh host", () => {
     expect(script).toContain(`for c in '/opt/chrome/chrome'; do`);
     expect(script).toContain(`D="$HOME"/.hindsight-os/browsers/profiles/'linkedin_main' && mkdir -p "$D"`);
     expect(script).not.toContain("rm -rf");
+    expect(script).not.toContain("cat >/dev/null");
     expect(script).toContain("'--proxy-server=http://proxy.test:3128'");
   });
 

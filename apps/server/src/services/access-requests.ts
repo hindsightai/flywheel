@@ -33,7 +33,7 @@ import {
 import { actorPair } from "../db/actors";
 import { ConflictError, NotFoundError, ValidationError } from "../errors";
 import * as repo from "../repos/access-requests";
-import { entryInstalledBefore, loginInScope } from "../repos/browser-scope";
+import { browserScopeOfTask, entryInstalledBefore, loginInScope } from "../repos/browser-scope";
 import { functionIdOfTask } from "../repos/function-of-task";
 import { findCompanyById, lockCompany } from "../repos/companies";
 import { assertRequestAttemptOpenForSource, closeRequestAttemptForSource, findRequestThreadBySource, getOpenRequestAttempt, requestContextForSource } from "../repos/request-threads";
@@ -90,13 +90,13 @@ export async function accountAnswersOfTask(db: Executor, companyId: string, task
   const [connections, logins] = await Promise.all([
     db.select({ id: toolConnections.id, name: toolConnections.name }).from(toolConnections).where(eq(toolConnections.companyId, companyId)),
     db
-      .select({ id: browserIdentities.id, name: browserIdentities.name, connectionId: browserIdentities.connectionId, origins: browserIdentities.origins, businessFunctionId: browserIdentities.businessFunctionId })
+      .select({ id: browserIdentities.id, name: browserIdentities.name, connectionId: browserIdentities.connectionId, origins: browserIdentities.origins, teamId: browserIdentities.teamId, profileQuarantined: browserIdentities.profileQuarantined })
       .from(browserIdentities)
       .innerJoin(toolConnections, eq(toolConnections.id, browserIdentities.connectionId))
       .where(and(eq(browserIdentities.companyId, companyId), eq(toolConnections.enabled, true))),
   ]);
   return rows.map((row) => {
-    const login = row.connectionId ? logins.find((held) => held.connectionId === row.connectionId && loginInScope(held, row.businessFunctionId) &&
+    const login = row.connectionId ? logins.find((held) => held.connectionId === row.connectionId && loginInScope(held, row.teamId) &&
       (row.target ? row.handoff?.identityId === held.id : loginAnswers(held, row))) : undefined;
     return {
       account: repo.shownAccount(row),
@@ -139,6 +139,7 @@ export interface AccessRequestDeps {
 /** The account an ask is stored under, and the scope of its saved logins (`browser-scope`). */
 interface Asked {
   account: string;
+  legacyAccounts?: string[];
   /** What the boss reads, when it differs from `account`. */
   shownAs: string | null;
   scope: string | null;
@@ -169,7 +170,7 @@ function accountDomainOf(origin: string): string | null {
 /** The most sites one saved login holds. `BrowserIdentityPatch` in the shared schema has the same limit. */
 const MAX_LOGIN_SITES = 12;
 
-type SavedLogin = { id: string; name: string; connectionId: string; origins: string[]; hasState: boolean; status: string; lastSavedAt: Date | null; businessFunctionId: string | null; allowedProfileIds: string[] | null };
+type SavedLogin = { id: string; name: string; connectionId: string; origins: string[]; hasState: boolean; status: string; lastSavedAt: Date | null; teamId: string | null; profileQuarantined: boolean; allowedProfileIds: string[] | null };
 
 /** The saved login a person finished a sign-in on. */
 export interface SignedInLogin {
@@ -263,7 +264,7 @@ export function createAccessRequestService(deps: AccessRequestDeps) {
       companyId,
       account: asked.account,
       shownAs: asked.shownAs,
-      businessFunctionId: asked.scope,
+      teamId: asked.scope,
       purpose: input.purpose,
       target: input.target ?? null,
       origins: input.origins,
@@ -295,12 +296,14 @@ export function createAccessRequestService(deps: AccessRequestDeps) {
           .where(and(eq(businessFunctions.companyId, companyId), eq(businessFunctions.id, functionId)))
           .limit(1)
       : [];
-    if (!fn || !functionId) return { account, shownAs: null, scope: null };
-    const scope = fn.signsInApart ? functionId : null;
+    const scope = await browserScopeOfTask(executor, companyId, taskId);
+    if (!scope) return { account, shownAs: null, scope };
+    const scopedAccount = `${account} [${scope}]`;
+    if (!fn || !functionId) return { account: scopedAccount, shownAs: account, scope, legacyAccounts: [account] };
     // Two functions of one entry ask for the same account. Each ask is keyed by its function's slug, so neither waits
     // on the other's, and the boss reads the function's name.
     const shared = fn.signsInApart || (await entryInstalledBefore(executor, companyId, fn.solutionKey, functionId));
-    return shared ? { account: `${account} (${fn.slug})`, shownAs: `${account} (${fn.name})`, scope } : { account, shownAs: null, scope };
+    return { account: scopedAccount, shownAs: shared ? `${account} (${fn.name})` : account, scope, legacyAccounts: [account, `${account} (${fn.slug})`] };
   }
 
   /** The company has no browser yet, so open one: the same connection the catalogue's own card makes. */
@@ -326,7 +329,7 @@ export function createAccessRequestService(deps: AccessRequestDeps) {
         hasState: browserIdentities.hasState,
         status: browserIdentities.status,
         lastSavedAt: browserIdentities.lastSavedAt,
-        businessFunctionId: browserIdentities.businessFunctionId,
+        teamId: browserIdentities.teamId, profileQuarantined: browserIdentities.profileQuarantined,
         allowedProfileIds: browserSettings.allowedProfileIds,
       })
       .from(browserIdentities)
@@ -371,7 +374,7 @@ export function createAccessRequestService(deps: AccessRequestDeps) {
     const held = (await savedLogins(db, companyId)).find((one) => one.id === login.id && one.connectionId === login.connectionId);
     if (!held) return answered;
     for (const row of await repo.listPendingAccessRequests(db, companyId)) {
-      if (!loginInScope(held, row.businessFunctionId)) continue;
+      if (!loginInScope(held, row.teamId)) continue;
       try {
         if (row.target) {
           if (!browser || by.kind !== "user" || !loginHolds(held) || !held.allowedProfileIds?.includes(held.id)) continue;
@@ -398,13 +401,13 @@ export function createAccessRequestService(deps: AccessRequestDeps) {
   async function withWays(row: repo.AccessRequestRow, logins: readonly SavedLogin[]): Promise<AccessRequest> {
     const request = repo.toAccessRequest(row);
     const available = request.identity
-      ? await deps.waysToConnect.waysFor(row.companyId, request.identity, row.businessFunctionId).catch((error: unknown) => {
+      ? await deps.waysToConnect.waysFor(row.companyId, request.identity, row.teamId).catch((error: unknown) => {
           // An identity the catalogue no longer has lists no ways. The ask still reads as today.
           if (error instanceof NotFoundError) return null;
           throw error;
         })
       : request.kind
-        ? await deps.waysToConnect.toolsOfKind(row.companyId, request.kind, null, row.businessFunctionId)
+        ? await deps.waysToConnect.toolsOfKind(row.companyId, request.kind, null, row.teamId)
         : null;
     const forTarget = (tool: ToolWays) => row.target ? {
       ...tool, connected: false,
@@ -430,7 +433,7 @@ export function createAccessRequestService(deps: AccessRequestDeps) {
   }
 
   function savedChoice(row: repo.AccessRequestRow, logins: readonly SavedLogin[]) {
-    const scoped = logins.filter((login) => loginInScope(login, row.businessFunctionId));
+    const scoped = logins.filter((login) => loginInScope(login, row.teamId));
     if (row.target) return scoped.find((login) => login.id !== row.identityId && login.allowedProfileIds?.includes(login.id) && loginHolds(login) && loginAnswers(login, { ...row, identityId: null })) ?? null;
     return sameLoginOf(row.origins, scoped);
   }
@@ -531,6 +534,8 @@ export function createAccessRequestService(deps: AccessRequestDeps) {
           tx,
           companyId,
           asked.account,
+          asked.scope,
+          asked.legacyAccounts,
         );
         if (existing && author && draft?.threadId) {
           const mapped = await findRequestThreadBySource(tx, companyId, { kind: "access_request", id: existing.id });
@@ -558,7 +563,7 @@ export function createAccessRequestService(deps: AccessRequestDeps) {
         const sites = new Set(input.origins.flatMap((origin) => originOf(origin) ?? []));
         for (const pending of sites.size > 0 ? await repo.listPendingAccessRequests(tx, companyId) : []) {
           // The ask of another scope signs in another profile, so it does not answer this one.
-          if (pending.businessFunctionId !== asked.scope) continue;
+          if (pending.teamId !== asked.scope) continue;
           const site = pending.origins.flatMap((origin) => originOf(origin) ?? []).find((origin) => sites.has(origin));
           if (!site) continue;
           const [task] = pending.taskId ? await db.select({ identifier: tasks.identifier, title: tasks.title }).from(tasks).where(eq(tasks.id, pending.taskId)).limit(1) : [];
@@ -594,7 +599,7 @@ export function createAccessRequestService(deps: AccessRequestDeps) {
       answers: AnswersOf,
     ): Promise<AccessRequest | null> {
       const asked = await askedOf(tx, companyId, input.account, answers);
-      if (await repo.findPendingByAccount(tx, companyId, asked.account)) return null;
+      if (await repo.findPendingByAccount(tx, companyId, asked.account, asked.scope, asked.legacyAccounts)) return null;
       return insertWithin(tx, companyId, input, by, answers, asked);
     },
 
@@ -690,10 +695,10 @@ export function createAccessRequestService(deps: AccessRequestDeps) {
           await db
             .select({ id: browserIdentities.id })
             .from(browserIdentities)
-            .where(and(eq(browserIdentities.companyId, companyId), eq(browserIdentities.connectionId, connectionId), row.businessFunctionId ? eq(browserIdentities.businessFunctionId, row.businessFunctionId) : isNull(browserIdentities.businessFunctionId)))
+            .where(and(eq(browserIdentities.companyId, companyId), eq(browserIdentities.connectionId, connectionId), row.teamId ? eq(browserIdentities.teamId, row.teamId) : isNull(browserIdentities.teamId)))
         ).map((login) => login.id),
       );
-      const identities = (await deps.browsers.listIdentities(companyId, connectionId)).filter((identity) => ofScope.has(identity.id));
+      const identities = (await deps.browsers.listIdentities(companyId, connectionId, row.teamId)).filter((identity) => ofScope.has(identity.id));
       /*
        * The saved login this ask used last time, by id. The overlap search is the fallback for the first visit
        * and for an ask raised before P2.5. A person who changed the sites of that login got a second login on
@@ -712,7 +717,7 @@ export function createAccessRequestService(deps: AccessRequestDeps) {
             origins: sites,
             checkUrl: row.target ? requestedUrl ?? `${site}/` : `${site}/`,
           },
-          row.businessFunctionId,
+          row.teamId,
         ));
 
       const where = await deps.browsers.signIn(
@@ -720,6 +725,8 @@ export function createAccessRequestService(deps: AccessRequestDeps) {
         connectionId,
         identity.id,
         user,
+        row.teamId,
+        row.taskId ?? (row.sourceRunId ? (await findRun(db, companyId, row.sourceRunId))?.taskId : null),
       );
       // The native browser can create its own task and cannot run while this request holds a row lock.
       await db.transaction(async (tx) => {
@@ -845,7 +852,7 @@ export function createAccessRequestService(deps: AccessRequestDeps) {
           if (!connection?.enabled) throw new ConflictError("The sign-in connection is no longer enabled");
           if (handoff.identityId) {
             const login = (await savedLogins(tx, companyId)).find((one) => one.id === handoff.identityId && one.connectionId === handoff.connectionId);
-            if (!login || !login.allowedProfileIds?.includes(login.id) || !loginHolds(login) || !loginInScope(login, row.businessFunctionId)) {
+            if (!login || !login.allowedProfileIds?.includes(login.id) || !loginHolds(login) || !loginInScope(login, row.teamId)) {
               throw new ConflictError("The saved sign-in is no longer available");
             }
           }

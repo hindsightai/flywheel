@@ -690,7 +690,8 @@ export function createExecutor(deps: ExecutorDeps) {
     // After the fallback above, so a reply it landed counts as this run's comment and the outcome reads `advanced`.
     const effects = await countEffects(deps, runId, run.taskId, run.companyId);
     // A person asking for a change clears the wait, so a run that ignores that request still gets a continuation.
-    const outcome = decideOutcome(effects, task?.status ?? null, failureCode !== null);
+    const decided = decideOutcome(effects, task?.status ?? null, failureCode !== null);
+    const outcome = run.marks.browserCapacityWaitId && failureCode === null && task?.status !== "done" && task?.status !== "cancelled" ? "blocked" : decided;
     if (result.sessionId && run.taskId && harness) {
       // The directory the run used. The sweep and the orphan path do not know it, so they keep the stored one.
       const cwd = typeof harness.config.cwd === "string" ? harness.config.cwd : ((await findSession(db, agent.id, run.taskId))?.cwd ?? null);

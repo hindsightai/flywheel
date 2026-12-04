@@ -76,6 +76,7 @@ const asMcpTool = (tool: AgentTool) => ({
  * text, which is the one shape every client renders.
  */
 function asMcpResult(result: AgentToolResult): Record<string, unknown> {
+  if (result.status === "waiting") return { content: [{ type: "text", text: JSON.stringify(result) }], isError: false };
   if (result.status !== "ok") return { content: [{ type: "text", text: result.message }], isError: true };
   const value = result.result;
   if (value !== null && typeof value === "object" && Array.isArray((value as { content?: unknown }).content)) return value as Record<string, unknown>;

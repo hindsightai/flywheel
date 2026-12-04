@@ -39,6 +39,17 @@ function recordedRelay(answers: Record<string, { status: number; body?: unknown;
 const TOKEN = "relay-secret-token";
 const started = { status: 201, body: { id: "s-1", wsUrl: "ws://browser.internal:9000/sessions/s-1", token: "per-session-token" } };
 
+it("ends the requested relay session when the start response is lost", async () => {
+  const calls: string[] = [];
+  const launcher = createRelayLauncher({ url: "http://relay.test", token: TOKEN, fetchImpl: async (url, init) => {
+    calls.push(`${init?.method} ${new URL(url).pathname}`);
+    if (init?.method === "POST") throw new Error("Connection reset after the relay received the start");
+    return new Response(null, { status: 204 });
+  } });
+  await expect(launcher.launch({ sessionId: "lost-response", width: 1280, height: 800 })).rejects.toThrow("Connection reset");
+  expect(calls).toEqual(["POST /sessions", "DELETE /sessions/lost-response"]);
+});
+
 describe("a Chromium on this machine", () => {
   it("gives a session its own user-data-dir and removes it with the process", async () => {
     const fake = fakeChromium();
@@ -76,7 +87,7 @@ describe("a Chromium on this machine", () => {
  */
 describe("a profile another process holds", () => {
   const profileDir = join(dataDir, "browsers", "profiles", "connection-7");
-  const leftOver = { pid: 4242, startedAt: 1_000, args: `/usr/bin/chromium --headless=new --remote-debugging-port=0 --user-data-dir=${profileDir} --window-size=1280,800 about:blank` };
+  const leftOver = { pid: 4242, parentPid: 1, startedAt: 1_000, args: `/usr/bin/chromium --headless=new --remote-debugging-port=0 --user-data-dir=${profileDir} --window-size=1280,800 about:blank` };
   const busyOnce = () => {
     let calls = 0;
     const chromium: ChromiumLauncher = async () => {
@@ -87,19 +98,26 @@ describe("a profile another process holds", () => {
     return { chromium, calls: () => calls };
   };
 
-  it("kills the left-over Chromium on the profile and starts on the second try", async () => {
+  it("does not kill a profile holder during launch, even if its original parent exited", async () => {
     const killed: number[] = [];
     const busy = busyOnce();
-    const launcher = createLocalChromiumLauncher({ chromium: busy.chromium, dataDir, processes: async () => [leftOver], kill: (pid) => void killed.push(pid), settleMs: 0 });
-    const launched = await launcher.launch({ sessionId: "s1", width: 1280, height: 800, profileId: "connection-7" });
-    expect(launched.endpoint.wsUrl).toContain("devtools");
+    const launcher = createLocalChromiumLauncher({ chromium: busy.chromium, dataDir, processes: async () => [leftOver], kill: pid => void killed.push(pid) });
+    await expect(launcher.launch({ sessionId: "new", width: 1280, height: 800, profileId: "connection-7" })).rejects.toBeInstanceOf(ProfileInUseError);
+    expect(busy.calls()).toBe(1);
+    expect(killed).toEqual([]);
+  });
+
+  it("spares Chromium owned by another worker and orphaned profiles retained by live sessions", async () => {
+    const killed: number[] = [];
+    const launcher = createLocalChromiumLauncher({ chromium: busyOnce().chromium, dataDir, processes: async () => [leftOver, { ...leftOver, pid: 5000, parentPid: 500 }], kill: pid => void killed.push(pid) });
+    expect(await launcher.reapLeftovers!({ exemptProfileIds: ["connection-7"] })).toBe(0);
+    expect(await launcher.reapLeftovers!()).toBe(1);
     expect(killed).toEqual([4242]);
-    expect(busy.calls()).toBe(2);
   });
 
   it("fails with no exit code when nothing it may kill holds the profile", async () => {
     const killed: number[] = [];
-    const launcher = createLocalChromiumLauncher({ chromium: busyOnce().chromium, dataDir, processes: async () => [{ pid: 5, startedAt: 1_000, args: "/usr/bin/chromium --remote-debugging-port=0 --user-data-dir=/tmp/elsewhere" }], kill: (pid) => void killed.push(pid), settleMs: 0 });
+    const launcher = createLocalChromiumLauncher({ chromium: busyOnce().chromium, dataDir, processes: async () => [{ pid: 5, startedAt: 1_000, args: "/usr/bin/chromium --remote-debugging-port=0 --user-data-dir=/tmp/elsewhere" }], kill: (pid) => void killed.push(pid) });
     const failed = launcher.launch({ sessionId: "s2", width: 1280, height: 800, profileId: "connection-7" });
     await expect(failed).rejects.toBeInstanceOf(ProfileInUseError);
     await expect(failed).rejects.toThrow(/^Another process holds this browser profile\.$/);

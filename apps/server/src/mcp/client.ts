@@ -13,6 +13,8 @@ export interface McpToolDescriptor {
 
 /** What a connection can do, for exactly as long as one operation needs it. */
 export interface McpSession {
+  /** A built-in operation whose launcher enforces its own deadline and cleans up before returning. */
+  ownsDeadline?(tool: string): boolean;
   listTools(): Promise<McpToolDescriptor[]>;
   callTool(name: string, args: Record<string, unknown>): Promise<unknown>;
   close(): Promise<void>;

@@ -50,7 +50,7 @@ function fakeChromium(name: string) {
         state.commands.push({ method, params });
         const answer = (v: unknown) => v as T;
         switch (method) {
-          case "Target.createTarget": return answer({ targetId: "t1" });
+          case "Target.createTarget": return answer({ targetId: name === "first" ? "t1" : "t2" });
           // Two pages, as a real Chromium has: the about:blank tab it started with and the one `open` made. A
           // replica that attached to "the first page" would land on t0.
           case "Target.getTargets": return answer({ targetInfos: [{ targetId: "t0", type: "page", url: "about:blank" }, { targetId: "t1", type: "page", url: "https://example.com/" }] });
@@ -154,6 +154,7 @@ let one: TestContext;
 let two: TestContext;
 let companyId: string;
 let connection: ToolConnection;
+let agent: { id: string; apiKey: { token: string } };
 let task: { id: string };
 let key: Record<string, string>;
 
@@ -188,7 +189,7 @@ beforeEach(async () => {
   const res = await one.request("POST", `/api/v1/companies/${companyId}/connectors/${LOCAL_BROWSER_IDENTITY}/connect`, { method: "open" });
   if (res.status !== 200) throw new Error(`connect: ${res.status} ${await res.text()}`);
   connection = ((await (await one.request("GET", `/api/v1/companies/${companyId}/tool-connections`)).json()).items as ToolConnection[]).find((row) => row.applicationKey === "hindsight_browser")!;
-  const agent = (await hireAgent(one, companyId, { role: "engineer", name: "Operator" })) as { id: string; apiKey: { token: string } };
+  agent = (await hireAgent(one, companyId, { role: "engineer", name: "Operator" })) as { id: string; apiKey: { token: string } };
   await one.request("PATCH", `/api/v1/companies/${companyId}/agents/${agent.id}/trust`, { extraClaims: ["tools:read", "tools:use"] });
   await aProfile(one, companyId, { key: "browsing", name: "Browsing", defaultAction: "allow" }, { bindTo: agent.id });
   await one.request("POST", `/api/v1/companies/${companyId}/tool-connections/${connection.id}/grants`, { kind: "organization" });
@@ -312,7 +313,8 @@ describe("a browser one replica launched", () => {
     // the lease is released; the endpoint leaves the vault and the row, and the launcher stays for the record.
     const ended = await callThrough(two, "browser_end", { sessionId });
     expect(ended.status, ended.message).toBe("ok");
-    expect(ended.result).toMatchObject({ status: "closed" });
+    expect(ended.result).toMatchObject({ status: "running" });
+    await two.services.browsers.control(companyId, task.id, browser.id, "end");
     expect(second.state.closed).toBe(1);
     expect(relayCalls).toEqual([{ method: "DELETE", url: `${RELAY_URL}/sessions/s-1`, authorization: `Bearer ${RELAY_TOKEN}` }]);
     expect(launches.killed).toBe(0);
@@ -330,6 +332,69 @@ describe("a browser one replica launched", () => {
       expect(text).not.toContain(SESSION_TOKEN);
       expect(text).not.toContain(RELAY_TOKEN);
     }
+  });
+
+  it("opens a sibling target on the owning relay from a worker with no launcher", async () => {
+    const holderKey = key;
+    launches.desktop = true;
+    await one.request("PUT", `/api/v1/companies/${companyId}/tool-connections/${connection.id}/browser-settings`, { allowedProfileIds: [], maxCostUsd: null, view: "full" });
+    const firstTab = await callThrough(one, "browser_start");
+    const browser = (await listThrough(two))[0]!;
+    expect(browser.view).toBe("page");
+    expect(await two.services.browsers.windowUrl(companyId, task.id, browser.id)).toBeNull();
+    expect(await two.services.browsers.windowRelay(companyId, task.id, browser.id)).toBeNull();
+    const sibling = await createTask(one, companyId, { title: "Work in another tab", assignee: { kind: "agent", id: agent.id } });
+    const run = await startRun(one, companyId, agent.id, sibling.id);
+    const siblingKey = boundAgent(agent.apiKey.token, run.id);
+    key = siblingKey;
+    const other = await callThrough(two, "browser_start");
+    expect(other.status, other.message).toBe("ok");
+    const firstId = firstTab.result!.sessionId as string;
+    const siblingId = other.result!.sessionId as string;
+    expect(siblingId).not.toBe(firstId);
+    expect(launches.count).toBe(1);
+    const stop = await two.services.browsers.watch(companyId, task.id, browser.id, () => {});
+    await two.services.browsers.input(companyId, task.id, browser.id, [{ type: "text", text: "only the first tab" }]);
+    stop();
+    expect(second.state.commands.map(c => c.method)).toContain("Input.insertText");
+    expect(relayCalls).toEqual([]);
+    expect((await sessionRow(siblingId)).environmentLeaseId).toBe((await sessionRow(firstId)).environmentLeaseId);
+    expect(JSON.parse((await one.services.secrets.readValue(companyId, endpointKey(siblingId)))!).targetId).toBe("t2");
+    key = holderKey;
+    await one.services.browsers.control(companyId, task.id, browser.id, "end");
+    expect(relayCalls).toEqual([]);
+    expect(first.state.commands).toContainEqual({ method: "Target.closeTarget", params: { targetId: "t1" } });
+    key = siblingKey;
+    expect((await callThrough(two, "browser_status", { sessionId: siblingId })).status).toBe("ok");
+    await callThrough(two, "browser_end", { sessionId: siblingId });
+    expect(relayCalls.filter(call => call.method === "DELETE")).toHaveLength(1);
+  });
+
+  it("preserves a private endpoint on a foreign host and explains relay routing", async () => {
+    const { sessionId } = (await callThrough(one, "browser_start")).result as { sessionId: string };
+    await one.db.update(browserSessions).set({ launcher: "ssh", processHost: "another-worker", portable: false, nextPollAt: new Date(0) }).where(eq(browserSessions.id, sessionId));
+    const status = await callThrough(two, "browser_status", { sessionId });
+    expect(status.message).toContain("use a browser relay");
+    await two.services.browsers.sweep();
+    expect(await sessionRow(sessionId)).toMatchObject({ status: "running", attachFailures: 0 });
+    const row = await sessionRow(sessionId);
+    await one.services.environments.releaseForBrowser(row.environmentLeaseId!);
+    await two.services.browsers.sweep();
+    expect(await sessionRow(sessionId)).toMatchObject({ status: "closed", error: "The browser's lease ended" });
+    expect(relayCalls).toEqual([]);
+  });
+
+  it("claims an upgraded local endpoint only after attaching to its recorded target", async () => {
+    const { sessionId } = (await callThrough(one, "browser_start")).result as { sessionId: string };
+    await one.db.update(browserSessions).set({ launcher: "local", processHost: null, portable: false }).where(eq(browserSessions.id, sessionId));
+    const endpoint = { launcher: "local", wsUrl: "ws://127.0.0.1:9222/devtools/browser/fixture", targetId: "t-gone" };
+    await one.services.secrets.put(companyId, endpointKey(sessionId), JSON.stringify(endpoint));
+    for (let n = 1; n <= 4; n++) await two.services.browsers.sweep(new Date(Date.now() + n * 60_000));
+    expect(await sessionRow(sessionId)).toMatchObject({ status: "running", processHost: null, attachFailures: 0 });
+    await one.services.secrets.put(companyId, endpointKey(sessionId), JSON.stringify({ ...endpoint, targetId: "t1" }));
+    expect((await callThrough(two, "browser_status", { sessionId })).status).toBe("ok");
+    expect((await sessionRow(sessionId)).processHost).toBeTruthy();
+    expect(relayCalls).toEqual([]);
   });
 
   it("a row that is not portable is no longer running on a replica that has no handle, and the endpoint goes with it", async () => {
@@ -391,12 +456,14 @@ describe("the full browser view", () => {
     return frames;
   };
 
-  it("streams the display's frames and relays the person's input to the relay, from a replica that holds no handle, when the connection asks for it and the browser runs in the full image", async () => {
+  it("streams a dedicated display's frames and relays the person's input to the relay, from a replica that holds no handle, when the connection asks for it and the browser runs in the full image", async () => {
     launches.desktop = true;
     expect((await settings("full")).status).toBe(200);
     const started = await callThrough(one, "browser_start", { url: "https://example.com/" });
     expect(started.status, started.message).toBe("ok");
     const sessionId = started.result!.sessionId as string;
+    // An older dedicated window has no shared profile reservation.
+    await one.db.update(browserSessions).set({ processProfileId: null }).where(eq(browserSessions.id, sessionId));
     expect(await sessionRow(sessionId)).toMatchObject({ desktop: true });
     expect(JSON.parse((await one.services.secrets.readValue(companyId, endpointKey(sessionId)))!)).toMatchObject({ desktop: true });
     // The list says which view the stream serves, on either replica.
@@ -434,6 +501,8 @@ describe("the full browser view", () => {
     launches.desktop = true;
     await settings("full");
     const { sessionId } = (await callThrough(one, "browser_start", { url: "https://example.com/" })).result as { sessionId: string };
+    // An older dedicated window has no shared profile reservation.
+    await one.db.update(browserSessions).set({ processProfileId: null }).where(eq(browserSessions.id, sessionId));
     expect(await sessionRow(sessionId)).toMatchObject({ desktop: true });
     const browser = (await listThrough(two))[0]!;
     // Both tabs talk to one server, as two tabs of one person's browser do.

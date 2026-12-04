@@ -412,7 +412,7 @@ describe("picking a solution", () => {
     const asks = await ctx.db.select().from(accessRequests).where(eq(accessRequests.companyId, companyId));
     const rows = await ctx.db.select().from(tasks).where(and(eq(tasks.companyId, companyId),isNull(tasks.conversationAgentId)));
     const titleOf = (taskId: string | null) => rows.find((row) => row.id === taskId)?.title ?? null;
-    expect(asks.map((ask) => [ask.account, ask.origins, titleOf(ask.taskId)])).toEqual([["Google", ["https://accounts.google.com"], "Connect video hosting"]]);
+    expect(asks.map((ask) => [ask.shownAs, ask.teamId, ask.origins, titleOf(ask.taskId)])).toEqual([["Google", made.teamId, ["https://accounts.google.com"], "Connect video hosting"]]);
     for (const ask of asks) expect(ask.status).toBe("pending");
   });
 

@@ -44,7 +44,7 @@ export const connectionHeading = (tool: string): string => `Which ${tool} accoun
 
 /** The sentences under that heading. The agents read them, so they name the account the agents give in each call. */
 export function connectionAnswer(tool: string, connection: ConnectTaskConnection): string {
-  if (connection.through === "browser") return `The team signs in to ${tool} in the organization's browser, with its saved login. Use the browser for ${tool} work.`;
+  if (connection.through === "browser") return `The team signs in to ${tool} in its browser, with its saved login. Use the browser for ${tool} work.`;
   const provider = PROVIDER_NAMES[connection.through];
   if (!connection.account) return `The team uses ${tool} through ${provider}.`;
   return `The team uses the ${tool} account "${connection.account}" in ${provider}. Name "${connection.account}" as the account in each ${tool} call through ${provider}.`;

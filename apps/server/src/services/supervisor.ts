@@ -20,6 +20,7 @@ import type { RunService } from "../runtime/runs";
 import type { AgentApiService } from "./agent-api";
 import type { BlockerService } from "./blockers";
 import type { TaskService } from "./tasks";
+import { repairStrandedBrowser } from "./browser-capacity";
 import { recoverPublications } from "./publication-recovery";
 import type { WakeService } from "./wakes";
 
@@ -246,6 +247,7 @@ export function createSupervisorService(deps: SupervisorServiceDeps) {
         }
 
         if (blocker.cause === "stranded") {
+          if (await repairStrandedBrowser(db, deps.wakes, blocker)) continue;
           // Clear the lock and ask the agent to pick it up once more; a second stranding is a question for the person.
           if ((await repo.countActionsForTask(db, blocker.taskId, "stranded")) >= MAX_RELEASES_PER_TASK) continue;
           if (!agentId) continue; // nothing to hand the task back to

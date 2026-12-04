@@ -151,6 +151,7 @@ export interface DesktopStreams {
 type FrameSink = (frame: ScreencastFrame) => void;
 interface SharedStream {
   watchers: Set<FrameSink>;
+  last?: ScreencastFrame;
   opened: Promise<() => void>;
 }
 
@@ -173,6 +174,7 @@ export function createDesktopStreams(open: typeof watchDesktop = watchDesktop): 
           opened: open(
             relay,
             (frame) => {
+              fresh.last = frame;
               for (const watcher of watchers) watcher(frame);
             },
             // Ended at the relay's side (ffmpeg died, the session was deleted) or by the last watcher: either
@@ -186,6 +188,7 @@ export function createDesktopStreams(open: typeof watchDesktop = watchDesktop): 
       }
       const held = stream;
       held.watchers.add(onFrame);
+      if (held.last) onFrame(held.last);
       try {
         await held.opened;
       } catch (err) {

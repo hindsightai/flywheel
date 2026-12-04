@@ -1,7 +1,7 @@
 ---
 name: working-in-a-browser
 description: "Open this when your task needs a website and you have the `browser_` tools. Read here when to open a browser, how to brief or drive it, how to wait, and what never to ask for."
-version: 4
+version: 5
 tags: [tools]
 ---
 
@@ -35,6 +35,10 @@ A run takes minutes. Poll `browser_status` and keep your own run alive while you
 When the browser stops on a sign-in page, a captcha, or a question only the boss can answer, say so in a comment on the task and keep polling. The boss opens the Browser tab, signs in, and the run carries on. Do not try to work around a sign-in yourself.
 
 ## Driving a browser this instance runs
+
+Each team has a persistent browser profile. Your task has its own tab. Closing that tab keeps the team's saved sign-ins available for the next task.
+
+If `browser_start` returns `status: "waiting"` with `reason: "browser_capacity"`, the server has queued this task. Finish your run. The server will wake the task when it can open the browser. On that wake, call `browser_start` again and continue the step you were working on.
 
 `browser_start` (with a `url` if you have one) answers a snapshot: the page's URL, title and accessibility tree, one line per element, with a ref like `[ref=e12]` on everything you can act on. Read the tree, then act by ref: `browser_click {ref}`, `browser_type {ref, text, submit}`. Every action answers the snapshot after it, so you rarely need `browser_status`; take one when the page may have changed on its own. Refs are only good for the snapshot they came from.
 

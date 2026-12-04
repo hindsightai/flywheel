@@ -214,10 +214,13 @@ export interface LocalBrowserSession {
    */
   close(): Promise<void>;
   /** The browser's end, whichever process launched it: the deliberate close path and nothing else calls this. */
-  end(): Promise<void>;
+  end(keepProcess?: boolean): Promise<void>;
+  detach(): void;
 }
 
 export interface OpenOptions {
+  /** A persisted session can reconnect or have tabs on another worker after this socket drops. */
+  retainOnDisconnect?: boolean;
   profileId?: string | undefined;
   width: number;
   height: number;
@@ -249,8 +252,7 @@ export function createLocalBrowserHost(deps: LocalBrowserHostDeps) {
    * session of the profile is a new tab in the browser that already runs it. The browser ends with its last tab.
    */
   const shared = new Map<string, { launched: LaunchedBrowser; tabs: Set<string> }>();
-  /** The pages this process made for its sessions. A tab of one session is never a popup of another. */
-  const made = new Set<string>();
+  const launching = new Map<string, Promise<LaunchedBrowser>>();
 
   /** A handle on a shared browser for one session: its kill lets go of the tab, and the last one ends the browser. */
   const tabOf = (profileId: string, id: string): LaunchedBrowser => {
@@ -261,11 +263,16 @@ export function createLocalBrowserHost(deps: LocalBrowserHostDeps) {
       kill: async () => {
         browser.tabs.delete(id);
         if (browser.tabs.size > 0) return;
-        shared.delete(profileId);
+        if (shared.get(profileId) === browser) shared.delete(profileId);
         await browser.launched.kill();
       },
     };
   };
+  function forgetTab(id: string) {
+    for (const [profile, browser] of shared) {
+      if (browser.tabs.delete(id) && browser.tabs.size === 0) shared.delete(profile);
+    }
+  }
   /** Whether other sessions still have tabs in this session's browser. Their tabs must outlive this one. */
   const othersIn = (id: string): boolean => [...shared.values()].some((browser) => browser.tabs.has(id) && browser.tabs.size > 1);
 
@@ -284,10 +291,22 @@ export function createLocalBrowserHost(deps: LocalBrowserHostDeps) {
       // The browser already holds the profile's sign-ins, so nothing is copied in.
       return drive(id, tabOf(input.profileId, id), { ...options, warmProfile: true }, "open");
     }
-    const launched = await input.launcher.launch({ sessionId: id, width: options.width, height: options.height, proxyServer: proxy ? `${proxy.protocol}//${proxy.host}` : undefined, profileId: options.profileId });
-    if (!input.profileId) return drive(id, launched, options, "open");
-    shared.set(input.profileId, { launched, tabs: new Set() });
-    return drive(id, tabOf(input.profileId, id), options, "open");
+    const launch = () => input.launcher.launch({ sessionId: id, width: options.width, height: options.height, proxyServer: proxy ? `${proxy.protocol}//${proxy.host}` : undefined, profileId: options.profileId });
+    const profile = input.profileId;
+    if (!profile) return drive(id, await launch(), options, "open");
+    let pending = launching.get(profile);
+    const warm = Boolean(pending);
+    if (!pending) {
+      pending = launch();
+      launching.set(profile, pending);
+    }
+    try {
+      const launched = await pending;
+      if (!shared.has(profile)) shared.set(profile, { launched, tabs: new Set() });
+      return await drive(id, tabOf(profile, id), warm || launched.warmProfile ? { ...options, warmProfile: true } : options, "open");
+    } finally {
+      if (launching.get(profile) === pending) launching.delete(profile);
+    }
   }
 
   /**
@@ -301,35 +320,35 @@ export function createLocalBrowserHost(deps: LocalBrowserHostDeps) {
     return drive(id, input.launcher.reattach(endpoint), sized(input), "attach");
   }
 
-  async function drive(id: string, launched: LaunchedBrowser, options: OpenOptions, mode: "open" | "attach"): Promise<LocalBrowserSession> {
-    const proxy = proxyOf(options);
-    let cdp: CdpConnection;
+  type DriveMode = "open" | "attach" | "target";
+
+  async function drive(id: string, launched: LaunchedBrowser, options: OpenOptions, mode: DriveMode): Promise<LocalBrowserSession> {
+    let cdp: CdpConnection | undefined;
+    let target: string | undefined;
     try {
       cdp = await deps.connect(relayWsUrl(launched.endpoint));
+      target = mode === "attach" ? launched.endpoint.targetId : (await cdp.send<{ targetId: string }>("Target.createTarget", { url: "about:blank" })).targetId;
+      if (!target) throw new Error("The browser's endpoint names no page to attach to");
+      return await drivePage(id, launched, options, mode, cdp, target);
     } catch (err) {
-      // A browser this process launched and cannot reach is ended here, because nothing else knows it exists
-      // yet. One it was only attaching to is left alone: it is somebody's, and the caller decides what to do.
+      if (cdp && target && mode !== "attach") await cdp.send("Target.closeTarget", { targetId: target }).catch(() => undefined);
+      cdp?.close();
       if (mode === "open") await launched.kill().catch(() => undefined);
       throw err;
     }
-    // The page: made here on an open, named by the endpoint on an attach. Never "the first page target": Chromium
-    // starts with an about:blank tab beside the one `open` made, and a guess lands on either.
-    const firstTarget = mode === "open" ? (await cdp.send<{ targetId: string }>("Target.createTarget", { url: "about:blank" })).targetId : launched.endpoint.targetId;
-    if (mode === "open" && firstTarget) made.add(firstTarget);
-    if (!firstTarget) {
-      cdp.close();
-      throw new Error("The browser's endpoint names no page to attach to");
-    }
+  }
+
+  async function drivePage(id: string, launched: LaunchedBrowser, options: OpenOptions, mode: DriveMode, cdp: CdpConnection, firstTarget: string): Promise<LocalBrowserSession> {
+    const proxy = proxyOf(options);
     /** The page everybody is looking at: the first one, or the newest popup it opened. Every handler below reads these two. */
     let targetId: string = firstTarget;
     let sessionId: string;
     try {
       ({ sessionId } = await cdp.send<{ sessionId: string }>("Target.attachToTarget", { targetId, flatten: true }));
     } catch (err) {
-      if (mode === "open") throw err;
+      if (mode !== "attach") throw err;
       // The page this session was on is gone (closed by the person, or the browser restarted under the same
       // address). Said plainly, with no attempt to pick another page out from under whoever is driving it.
-      cdp.close();
       throw new Error(`The browser no longer has the page this session was on: ${err instanceof Error ? err.message : String(err)}`);
     }
     const call = <T = Record<string, unknown>>(method: string, params: Record<string, unknown> = {}) => cdp.send<T>(method, params, sessionId);
@@ -605,29 +624,30 @@ export function createLocalBrowserHost(deps: LocalBrowserHostDeps) {
       closed = true;
       sessions.delete(id);
       endpoints.delete(id);
+      forgetTab(id);
       cdp.close();
     };
     /** The browser's end: ask it to close, drop the socket, and kill what launched it (a process, or a relay session). */
-    const end = async (): Promise<void> => {
+    const end = async (keepProcess = false): Promise<void> => {
       if (closed) return;
       closed = true;
       sessions.delete(id);
       endpoints.delete(id);
-      made.delete(firstTarget);
       try {
         // A browser that other sessions use loses only this session's tab.
-        if (othersIn(id)) await Promise.race([cdp.send("Target.closeTarget", { targetId: firstTarget }), settle(2000)]);
+        if (keepProcess || othersIn(id)) await Promise.all(shown.map((targetId) => cdp.send("Target.closeTarget", { targetId }).catch(() => undefined)));
         else await Promise.race([cdp.send("Browser.close"), settle(2000)]);
       } catch {
         // The process is killed below either way.
       }
       cdp.close();
-      await launched.kill();
+      if (keepProcess) forgetTab(id);
+      else await launched.kill();
     };
 
     const session: LocalBrowserSession = {
       id,
-      mode,
+      mode: mode === "target" ? "attach" : mode,
       async navigate(url) {
         const target = deps.allowPrivateUrls ? new URL(url) : assertPublicHttpUrl(url);
         const done = loaded();
@@ -818,6 +838,7 @@ export function createLocalBrowserHost(deps: LocalBrowserHostDeps) {
       // An attached handle lets go; only the one that launched the browser ends it by letting go.
       close: mode === "open" ? end : async () => detach(),
       end,
+      detach,
     };
     /*
      * A popup is the page.
@@ -856,11 +877,7 @@ export function createLocalBrowserHost(deps: LocalBrowserHostDeps) {
       known.add(info.targetId);
       // A page another page of a shared browser opened belongs to the session that shows that page.
       if (info.openerId && !shown.includes(info.openerId)) return;
-      if (!info.openerId) {
-        // A page with no opener can be another session's new tab. Its creator names it once its call answers.
-        await settle(300);
-        if (made.has(info.targetId)) return;
-      }
+      if (!info.openerId) return;
       shown.push(info.targetId);
       void show(info.targetId).catch((err: Error) => deps.log.warn("a page the browser opened could not be shown", { sessionId: id, message: err.message }));
     });
@@ -881,8 +898,8 @@ export function createLocalBrowserHost(deps: LocalBrowserHostDeps) {
       closed = true;
       sessions.delete(id);
       endpoints.delete(id);
-      made.delete(firstTarget);
-      if (mode === "attach") {
+      forgetTab(id);
+      if (mode !== "open" || options.retainOnDisconnect) {
         // This replica's socket, not the browser: whoever launched it, or the row and the vault, still has it.
         deps.log.info("the socket to a browser this process attached to closed; the browser stays", { sessionId: id });
         return;
@@ -899,6 +916,11 @@ export function createLocalBrowserHost(deps: LocalBrowserHostDeps) {
   return {
     open,
     attach,
+    openTarget(id: string, endpoint: BrowserEndpoint, options: OpenOptions) {
+      if (!options.launcher.reattach) throw new Error("The browser endpoint cannot be attached");
+      const launched = options.launcher.reattach(endpoint);
+      return drive(id, launched, { ...sized(options), warmProfile: true }, "target");
+    },
     /** This machine's own launcher, for the `Local` environment to be answered with; null where it has none. */
     launcher: deps.launcher ?? null,
     get(id: string): LocalBrowserSession | null {

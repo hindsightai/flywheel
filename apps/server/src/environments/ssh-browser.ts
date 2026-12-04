@@ -90,19 +90,20 @@ export function remoteBrowserScript(input: { candidates: string[]; remotePort: n
     `for c in ${input.candidates.map(shellQuote).join(" ")}; do if command -v "$c" >/dev/null 2>&1; then B="$c"; break; fi; done`,
     `[ -n "$B" ] || { echo ${shellQuote("No Chromium was found on the remote host; set HOS_CHROMIUM_PATH in the environment's variables")} >&2; exit 127; }`,
     dataDir,
+    ...(profile ? ['[ ! -f "$D/Local State" ] || echo HOS_BROWSER_PROFILE_WARM >&2'] : []),
     // The port is an integer this process chose, so it needs no quoting — and the trap body is itself single-quoted.
     // The backstop pattern is anchored to the binary so it never matches the shell running this script, whose own
     // argv carries the same port.
     `trap 'kill "$P" 2>/dev/null; pkill -f "^$B .*--remote-debugging-port=${input.remotePort}" 2>/dev/null;${cleanDir} exit' EXIT HUP INT TERM`,
     `"$B" ${args} &`,
     "P=$!",
-    '( cat >/dev/null; kill "$P" 2>/dev/null ) &',
+    ...(profile === null ? ['( cat >/dev/null; kill "$P" 2>/dev/null ) &'] : []),
     'wait "$P"',
   ].join("\n");
 }
 
 export function createSshBrowserLauncher(input: SshBrowserLauncherInput): BrowserLauncher {
-  const spawn: SshSpawn = input.spawn ?? ((command, args, options) => nodeSpawn(command, args, options));
+  const spawn: SshSpawn = input.spawn ?? ((command, args, options) => nodeSpawn(command, args, { ...options, detached: true }));
   const { host, user, port } = readSshTarget(input.config);
   const privateKey = sshPrivateKeyOf(input.config, input.credentials);
   const candidates = input.chromiumPath ? [input.chromiumPath] : CHROMIUM_NAMES;
@@ -140,6 +141,7 @@ export function createSshBrowserLauncher(input: SshBrowserLauncherInput): Browse
       });
     });
 
+    let warmProfile = false;
     const wsUrl = await new Promise<string>((resolve, reject) => {
       let stderr = "";
       let settled = false;
@@ -155,6 +157,7 @@ export function createSshBrowserLauncher(input: SshBrowserLauncherInput): Browse
       }), READY_TIMEOUT_MS);
       child.stderr?.on("data", (chunk: Buffer | string) => {
         stderr += chunk.toString();
+        warmProfile = stderr.includes("HOS_BROWSER_PROFILE_WARM");
         const match = stderr.match(DEVTOOLS_LISTENING);
         if (match) settle(() => resolve(match[1]!));
       });
@@ -167,10 +170,12 @@ export function createSshBrowserLauncher(input: SshBrowserLauncherInput): Browse
     });
 
     // The remote line names the remote port; the socket is reached at the tunnel's near end, under the same path.
+    await staged?.remove();
     const remote = new URL(wsUrl);
     const endpoint = { launcher: "ssh" as const, wsUrl: `ws://127.0.0.1:${localPort}${remote.pathname}`, portable: false };
     return {
       endpoint,
+      warmProfile,
       async kill() {
         if (exited) return;
         child.kill("SIGTERM");

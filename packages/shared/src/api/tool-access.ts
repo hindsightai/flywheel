@@ -232,7 +232,7 @@ export const AgentToolCall = z.object({ arguments: z.record(z.string(), z.unknow
  * one sentence the model can act on — `denied` ("ask the operator"), `awaiting_approval` ("it is in their inbox"),
  * `rate_limited` ("try after {retryAt}"), `failed` ("upstream said this"). No stack trace, no credential, no policy id.
  */
-export const AgentToolResult = z.object({ status: z.enum(["ok", "denied", "awaiting_approval", "rate_limited", "failed"]), message: z.string(), result: z.unknown().nullable(), invocationId: Id, retryAt: z.iso.datetime().nullable() }).meta({ id: "AgentToolResult" });
+export const AgentToolResult = z.object({ status: z.enum(["ok", "waiting", "denied", "awaiting_approval", "rate_limited", "failed"]), message: z.string(), result: z.unknown().nullable(), invocationId: Id, retryAt: z.iso.datetime().nullable() }).meta({ id: "AgentToolResult" });
 export type AgentToolResult = z.infer<typeof AgentToolResult>;
 
 // ---- P5b: the outbound MCP gateway ----

@@ -283,8 +283,6 @@ export type AppDeps = HealthDeps & {
   browserLocal?: LocalBrowserHost | null | undefined;
   /** P4b D4: how a replica reaches a relay it did not start a browser through; a suite records the calls. Defaults to `fetch`. */
   browserRelayFetch?: RelayFetch | undefined;
-  /** Part E, Task E5: how long an agent's start at the browser limit waits for a browser to close. Defaults to a minute. */
-  browserLimitWaitMs?: number | undefined;
   /** P6b W12: how skill sources reach git. A test hands in a fake so no clone ever leaves the process. */
   skillGit?: SkillGit | undefined;
   /** And what the shipped catalog holds, so a test can ship two skills and prove an update is seen. */
@@ -485,9 +483,6 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   // P10c R21, R22: closing a project hands its temps' open work to somebody who stays and then retires them, so the
   // project service is built after the agents and the tasks rather than before them. Neither depends on it.
   const projects = createProjectService({ db: deps.db, log: deps.log, tenancy: slots.TENANCY, agents, tasks });
-  // The delete of a business function and of a team: stop the work, then delete the rows. A team loses its bank too.
-  // The browser service is built further down. The delete calls it only after the app is built.
-  const functionRemoval = createFunctionRemovalService({ db: deps.db, log: deps.log, banks, agents, runs, tasks, browsers: { forgetFunction: (companyId, functionId) => browsers.forgetFunction(companyId, functionId) } });
   // One question or confirmation at a time on a task, with its answer carried back to the agent that asked.
   // The setup service is built after the documents. Until then the seam is empty, and answers start nothing.
   const setupSeam: SetupAnswerSeam = { lockDeclineWithin: async () => null, answeredWithin: async () => undefined };
@@ -550,7 +545,9 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
    * Browsers: the hosted-browser provider's connection is answered by this server's own seven tools, through the
    * same policy as every other connection's. Built here, before the tool layer, because the tool layer routes to it.
    */
-  const browsers = createBrowserService({ db: deps.db, log: deps.log, costs, secrets, request: deps.browserRequest ?? ((url, init) => fetch(url, { method: init.method, headers: init.headers, signal: init.signal, ...(init.body === undefined ? {} : { body: init.body }) })), cdp: deps.browserCdp, local: browserLocal ?? undefined, environments, tasks, relayToken: config.browserRelayToken, relayFetch: deps.browserRelayFetch, publicUrl: config.publicUrl, limitWaitMs: deps.browserLimitWaitMs, publishFile: createPublishFileGuard({ db: deps.db, attachments, instanceDir: config.instanceDir }) });
+  const browsers = createBrowserService({ db: deps.db, log: deps.log, costs, secrets, request: deps.browserRequest ?? ((url, init) => fetch(url, { method: init.method, headers: init.headers, signal: init.signal, ...(init.body === undefined ? {} : { body: init.body }) })), cdp: deps.browserCdp, local: browserLocal ?? undefined, environments, tasks, relayToken: config.browserRelayToken, relayFetch: deps.browserRelayFetch, publicUrl: config.publicUrl, wakes, publishFile: createPublishFileGuard({ db: deps.db, attachments, instanceDir: config.instanceDir }) });
+  // The delete of a business function and of a team: stop the work, then delete the rows. A team loses its bank too.
+  const functionRemoval = createFunctionRemovalService({ db: deps.db, log: deps.log, banks, agents, runs, tasks, browsers });
   const browserSessions = { matches: (row: ToolConnectionRow) => browsers.isBrowserConnection(row), open: (row: ToolConnectionRow, credentials: Record<string, string>, caller: SlotCaller) => browsers.openSession(row, credentials, caller), stopAllFor: (companyId: string, connectionId: string) => browsers.stopAllFor(companyId, connectionId) };
   const toolConnections = createToolConnectionsService({ db: deps.db, log: deps.log, secrets, trust, connector, runtime: toolRuntime, pluginSessions, browserSessions, oauthProvider: (row) => toolConnectionsOAuth.current?.(row) ?? null });
   // The company's own Composio and Arcade logins. Built here, after the tool layer, because connecting one *is*

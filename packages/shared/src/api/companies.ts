@@ -28,7 +28,7 @@ export const CompanyBrowserEgress = z.discriminatedUnion("kind", [z.object({ kin
 export type CompanyBrowserEgress = z.infer<typeof CompanyBrowserEgress>;
 
 /**
- * P4b browsers (D5, D6, D7): how many self-hosted browsers a company may have open at once (`0` means none at
+ * P4b browsers (D5, D6, D7): how many self-hosted browser processes a company may have open at once (`0` means none at
  * all, not unlimited), what a minute of one costs on the ledger (zero books nothing, which is the open-source
  * build's default), and where their traffic leaves. Every field has a default and so does the object, so a
  * settings JSON written before any of this existed parses to the same thing a new one does.

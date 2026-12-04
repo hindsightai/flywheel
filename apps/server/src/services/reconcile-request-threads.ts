@@ -46,7 +46,7 @@ async function liveSystemSource(tx: Tx, actor: RequestThreadActor, row: MailboxR
     return !!task && inboxReason(toTask(task), userId) === source.item.reason;
   }
   if (source.kind === "login") return (await tx.select({ id: browserIdentities.id }).from(browserIdentities)
-    .where(and(eq(browserIdentities.companyId, companyId), eq(browserIdentities.id, source.identityId), eq(browserIdentities.status, "needs_sign_in"))).for("update")).length > 0;
+    .where(and(eq(browserIdentities.companyId, companyId), eq(browserIdentities.id, source.identityId), eq(browserIdentities.status, "needs_sign_in"), eq(browserIdentities.profileQuarantined, false))).for("update")).length > 0;
   if (source.kind === "rule") {
     const [rule] = await tx.select().from(rules).where(and(eq(rules.companyId, companyId), eq(rules.id, source.rule.id))).for("update");
     return !!rule && await isRuleNoticeLive(tx, rule);

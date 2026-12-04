@@ -1,4 +1,4 @@
-import { and, asc, eq, inArray, ne, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, isNull, ne, sql } from "drizzle-orm";
 import { accessRequests, runs, type Executor } from "@hindsight-os/db";
 import type { AccessRequest, Actor } from "@hindsight-os/shared";
 import { actorPair, toActor } from "../db/actors";
@@ -81,11 +81,11 @@ export async function lockAccessRequest(db: Executor, companyId: string, id: str
 }
 
 /** The sentence behind the 409: the partial unique index is the backstop, this is what names the account. */
-export async function findPendingByAccount(db: Executor, companyId: string, account: string): Promise<AccessRequestRow | null> {
+export async function findPendingByAccount(db: Executor, companyId: string, account: string, teamId: string | null, legacyAccounts: string[] = []): Promise<AccessRequestRow | null> {
   const [row] = await db
     .select()
     .from(accessRequests)
-    .where(and(eq(accessRequests.companyId, companyId), eq(accessRequests.account, account), eq(accessRequests.status, "pending")))
+    .where(and(eq(accessRequests.companyId, companyId), inArray(accessRequests.account, [account, ...legacyAccounts]), teamId ? eq(accessRequests.teamId, teamId) : isNull(accessRequests.teamId), eq(accessRequests.status, "pending")))
     .limit(1);
   return row ?? null;
 }

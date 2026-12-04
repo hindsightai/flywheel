@@ -24,8 +24,12 @@ export class CdpError extends Error {
 export const connectCdp: CdpConnect = async (wsUrl) => {
   const socket = new WebSocket(wsUrl);
   await new Promise<void>((resolve, reject) => {
-    socket.addEventListener("open", () => resolve(), { once: true });
-    socket.addEventListener("error", () => reject(new Error("The browser's debugging socket could not be opened")), { once: true });
+    const timeout = setTimeout(() => {
+      reject(new Error("The browser's debugging socket did not open within thirty seconds"));
+      socket.close();
+    }, 30_000);
+    socket.addEventListener("open", () => { clearTimeout(timeout); resolve(); }, { once: true });
+    socket.addEventListener("error", () => { clearTimeout(timeout); reject(new Error("The browser's debugging socket could not be opened")); }, { once: true });
   });
   let nextId = 1;
   const pending = new Map<number, { resolve: (v: unknown) => void; reject: (e: Error) => void; method: string }>();

@@ -10,6 +10,7 @@ let companyId: string;
 let actor: Actor;
 let task: { id: string; businessFunctionId: string | null; description: string };
 let pipelineId: string;
+let teamId: string;
 
 beforeAll(async () => {
   // Its own database: one pick is one long transaction that holds the company row lock.
@@ -21,6 +22,7 @@ beforeEach(async () => {
   actor = { kind: "user", id: ctx.operator.id };
   const made = await ctx.services.solutions.instantiate(companyId, "publish-long-form-content", { name: "", variables: {}, harness: { kind: "fake", model: null } }, actor);
   pipelineId = made.pipelineId;
+  teamId = made.teamId;
   const [row] = await ctx.db.select().from(tasks).where(and(eq(tasks.companyId, companyId), eq(tasks.setupSlotKey, "google-analytics")));
   task = row!;
 });
@@ -164,10 +166,10 @@ describe("the connection the team uses", () => {
     await ctx.db.insert(toolApplications).values({ id: applicationId, companyId, key: "browser-use", name: "Browser Use", description: "", type: "mcp_http", status: "active" });
     const connectionId = newId();
     await ctx.db.insert(toolConnections).values({ id: connectionId, companyId, applicationId, name: "Browser Use", transport: "mcp_http", status: "active", enabled: true });
-    await ctx.db.insert(browserIdentities).values({ id: newId(), companyId, connectionId, name: "Analytics", origins: ["https://analytics.google.com"], checkUrl: "https://analytics.google.com/", device: { userAgent: "test", width: 1280, height: 800, timezone: "UTC", locale: "en-US" }, hasState: true, status: "signed_in" });
+    await ctx.db.insert(browserIdentities).values({ id: newId(), companyId, connectionId, teamId, name: "Analytics", origins: ["https://analytics.google.com"], checkUrl: "https://analytics.google.com/", device: { userAgent: "test", width: 1280, height: 800, timezone: "UTC", locale: "en-US" }, hasState: true, status: "signed_in" });
     const view = await ctx.services.connectTasks.useConnection(companyId, task.id, { identity: "googleanalytics", through: "browser", account: null }, actor);
     expect(view.connection).toEqual({ identity: "googleanalytics", through: "browser", account: null });
-    expect(await answersBody()).toContain(`${heading}\nThe team signs in to Google Analytics in the organization's browser, with its saved login. Use the browser for Google Analytics work.`);
+    expect(await answersBody()).toContain(`${heading}\nThe team signs in to Google Analytics in its browser, with its saved login. Use the browser for Google Analytics work.`);
   });
 
   it("refuses a tool of another kind", async () => {

@@ -92,6 +92,8 @@ export function wakeSection(input: PromptInput): string[] {
   lines.push("", "## Why you run", (input.wakeReason === "scheduled" && !input.wake?.by ? checkPublication : null) ?? filedWords ?? carryOn ?? blockedForTheLead ?? answeredAfterDone ?? accountAnswered ?? WAKE_FACTS[input.wakeReason]);
   if (input.wake) lines.push(`- Asked by ${input.wake.by ? JSON.stringify(input.wake.by) : "the server"} at ${input.wake.at}.`);
   lines.push(...decisionLines(input.wakeReason, payload));
+  if (payload.browserVerificationOnly === true) lines.push("A browser is available again. Verify the current state of the existing work by reading it and report what you observe. Any publication, schedule change, or other external write requires a separate decision.");
+  else if (typeof payload.browserCapacityWaitId === "string") lines.push("A browser is available again. Retry the browser start for this task.");
   if (checkPublication) {
     lines.push("", "## Publication verification",
       "The Publisher owns this existing upload. The release time is the recorded slot. A null value means the server has no confirmed time. The requested check is on the existing video in Studio.",

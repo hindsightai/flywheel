@@ -12,6 +12,7 @@ import { scopeOfCall, type CallScope } from "../repos/function-of-task";
 import { findEntryByNameWithApplication, findEntryWithApplication } from "../repos/tool-catalog-entries";
 import { findInvocation, insertInvocation, listInvocations, updateInvocation, type InvocationFilter, type NewToolInvocationRow, type ToolInvocationView } from "../repos/tool-invocations";
 import { applicationKeyOf, composioCallRisk, composioCallUnreadable, isComposioExecute, refusalOfCall, toolCallLabel, toolNamesAnAllowMustMatch } from "./connection-reach";
+import { BrowserCapacityWait } from "./browser-capacity";
 import { providerOfConnection } from "./browsers";
 import { evidenceOf } from "./reading-evidence";
 import { giveBackPlace, holdsToolCall, NEW_ACT, type ToolCallHold } from "./rule-holds";
@@ -250,8 +251,17 @@ export function createToolInvocationsService(deps: ToolInvocationsDeps) {
         deps.toolConnections.openCallSession(t.companyId, t.connectionId, credentials.values, { agentId: t.agentId, runId: t.runId, taskId: t.taskId }),
         CALL_TIMEOUT_MS,
       );
-      result = await withDeadline(session.callTool(t.upstreamToolName, args), CALL_TIMEOUT_MS);
+      const call = session.callTool(t.upstreamToolName, args);
+      result = session.ownsDeadline?.(t.upstreamToolName) ? await call : await withDeadline(call, CALL_TIMEOUT_MS);
     } catch (error) {
+      if (error instanceof BrowserCapacityWait) {
+        const latencyMs = Date.now() - startedAt.getTime();
+        const result = { reason: "browser_capacity", waitId: error.waitId };
+        await finish({ status: "succeeded", latencyMs, resultBytes: bytesOf(result) });
+        await step("upstream_finished", { ...result, latencyMs });
+        await audit({ companyId: t.companyId, type: "call_completed", outcome: "success", ...actor, connectionId: t.connectionId, toolName: t.name, invocationId: t.invocationId, details: result });
+        return { status: "waiting", message: error.message, result, invocationId: t.invocationId, retryAt: null };
+      }
       const timedOut = error instanceof DeadlineExceeded;
       const errorCode = timedOut ? "timeout" : "upstream_error";
       // Sanitized, not raw: an upstream message can carry a URL with a token in it, and this one is about to be

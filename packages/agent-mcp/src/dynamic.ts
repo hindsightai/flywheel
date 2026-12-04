@@ -52,6 +52,7 @@ function toDynamicTool(env: AgentMcpEnv, item: AgentTool): DynamicTool {
       const api = createApiClient(env, fetchImpl);
       // `encodeURIComponent` leaves `..` alone on purpose: `createApiClient` refuses such a path outright.
       const result = await api<AgentToolResult>("POST", `/api/v1/agents/me/tools/${encodeURIComponent(item.name)}/call`, { arguments: args });
+      if (result.status === "waiting") return result;
       if (result.status === "ok") return result.result;
       // Every other status is a sentence the model acts on. `server.ts` turns a thrown error into an `isError`
       // text result, which is the shape a model reads; a protocol fault is not.

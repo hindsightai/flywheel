@@ -47,7 +47,7 @@ export const OPERATOR_OWED_CODES: readonly BlockedReasonCode[] = [
  * anything: a run starting is proof the budget allows it, and the recompute restates `budget_hard_stop` at once when
  * an incident the operator has not answered still covers the task.
  */
-export const RUN_RESOLVED_CODES: readonly BlockedReasonCode[] = BLOCKED_REASON_CODES.filter((code) => !OPERATOR_OWED_CODES.includes(code));
+export const RUN_RESOLVED_CODES: readonly BlockedReasonCode[] = BLOCKED_REASON_CODES.filter((code) => code !== "browser_capacity" && !OPERATOR_OWED_CODES.includes(code));
 
 /**
  * What a recompute may write over: its own causes, plus `awaiting_reply`. That one says "nothing else is scheduled
@@ -55,7 +55,7 @@ export const RUN_RESOLVED_CODES: readonly BlockedReasonCode[] = BLOCKED_REASON_C
  * win. Leaving it out made the weakest sentence in the system shadow every real one, which the approval tests
  * caught at once.
  */
-const REPLACEABLE: readonly BlockedReasonCode[] = [...GOVERNANCE_CODES, "awaiting_reply"];
+const REPLACEABLE: readonly BlockedReasonCode[] = [...GOVERNANCE_CODES, "awaiting_reply", "browser_capacity"];
 
 export interface ReleaseInput {
   companyId: string;

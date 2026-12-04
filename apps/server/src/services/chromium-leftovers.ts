@@ -12,6 +12,7 @@ import { basename, resolve, sep } from "node:path";
  */
 export interface ProcessLine {
   pid: number;
+  parentPid?: number;
   /** The whole command line, as `ps -o args=` prints it. */
   args: string;
   /** When the process started, in milliseconds since the epoch. `ps` gives it to the second. */
@@ -29,14 +30,14 @@ export type KillProcess = (pid: number) => void | Promise<void>;
 export const listProcesses: ListProcesses = (pid) =>
   new Promise((done) => {
     const which = pid === undefined ? ["-ax"] : ["-p", String(pid)];
-    execFile("ps", [...which, "-o", "pid=,lstart=,args="], { maxBuffer: 16 * 1024 * 1024, env: { ...process.env, LC_ALL: "C", TZ: "UTC" } }, (err, stdout) => {
+    execFile("ps", [...which, "-o", "pid=,ppid=,lstart=,args="], { maxBuffer: 16 * 1024 * 1024, env: { ...process.env, LC_ALL: "C", TZ: "UTC" } }, (err, stdout) => {
       if (err && pid === undefined) return done([]);
       const lines: ProcessLine[] = [];
       for (const raw of (stdout ?? "").split("\n")) {
-        const match = /^\s*(\d+)\s+(\S+\s+\S+\s+\S+\s+\S+\s+\S+)\s+(.*)$/.exec(raw);
+        const match = /^\s*(\d+)\s+(\d+)\s+(\S+\s+\S+\s+\S+\s+\S+\s+\S+)\s+(.*)$/.exec(raw);
         if (!match) continue;
-        const startedAt = Date.parse(`${match[2]} UTC`);
-        if (Number.isFinite(startedAt)) lines.push({ pid: Number(match[1]), startedAt, args: match[3]! });
+        const startedAt = Date.parse(`${match[3]} UTC`);
+        if (Number.isFinite(startedAt)) lines.push({ pid: Number(match[1]), parentPid: Number(match[2]), startedAt, args: match[4]! });
       }
       done(lines);
     });
@@ -108,17 +109,19 @@ export function ownBrowserFolderOf(line: ProcessLine, browsersDir: string): stri
  * the process is read again: a pid that a new process took, or one that this server now owns, is spared. Answers the
  * folders it freed.
  */
-export async function killLeftovers(input: { browsersDir: string; ownPids: ReadonlySet<number>; only?: readonly string[]; startedBefore?: number; list?: ListProcesses; kill?: KillProcess }): Promise<string[]> {
+export async function killLeftovers(input: { browsersDir: string; ownPids: ReadonlySet<number>; only?: readonly string[]; exempt?: readonly string[]; orphanOnly?: boolean; startedBefore?: number; list?: ListProcesses; kill?: KillProcess }): Promise<string[]> {
   const only = input.only ? new Set(input.only.map((dir) => resolve(dir))) : null;
+  const exempt = new Set(input.exempt?.map(dir => resolve(dir)));
   const list = input.list ?? listProcesses;
   const freed: string[] = [];
   for (const line of await list()) {
+    if (input.orphanOnly && line.parentPid !== 1) continue;
     if (line.pid === process.pid || input.ownPids.has(line.pid)) continue;
     if (input.startedBefore !== undefined && line.startedAt >= input.startedBefore) continue;
     const folder = ownBrowserFolderOf(line, input.browsersDir);
-    if (!folder || (only && !only.has(folder))) continue;
+    if (!folder || exempt.has(folder) || (only && !only.has(folder))) continue;
     const now = (await list(line.pid)).find((again) => again.pid === line.pid);
-    if (!now || now.args !== line.args || now.startedAt !== line.startedAt || input.ownPids.has(line.pid)) continue;
+    if (!now || (input.orphanOnly && now.parentPid !== 1) || now.args !== line.args || now.startedAt !== line.startedAt || input.ownPids.has(line.pid)) continue;
     await (input.kill ?? killProcess)(line.pid);
     freed.push(folder);
   }

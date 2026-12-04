@@ -1,8 +1,8 @@
 import { mkdir, readdir, rm } from "node:fs/promises";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import type { ProviderLease } from "../environments/contract";
 import type { ChromiumLauncher } from "./chromium";
-import { killLeftovers, type KillProcess, type ListProcesses } from "./chromium-leftovers";
+import { killLeftovers, listProcesses, ownBrowserFolderOf, type KillProcess, type ListProcesses } from "./chromium-leftovers";
 
 /**
  * Where a browser process is started, said once. A launcher answers an endpoint the host attaches to over CDP
@@ -54,6 +54,7 @@ export interface BrowserEndpoint {
 }
 
 export interface LaunchedBrowser {
+  warmProfile?: boolean;
   endpoint: BrowserEndpoint;
   kill(): Promise<void>;
   /** What a sandbox provider made for this browser, for the session's lease row (D3); nothing else sets it. */
@@ -72,14 +73,14 @@ export interface BrowserLauncher {
    * leaves one. `only` narrows it to the folders of these profiles and sessions. Answers how many it killed. Absent
    * where a launcher's browsers do not run on this machine.
    */
-  reapLeftovers?(only?: { profileIds?: readonly string[]; sessionIds?: readonly string[]; startedBefore?: number }): Promise<number>;
+  reapLeftovers?(only?: { profileIds?: readonly string[]; sessionIds?: readonly string[]; exemptProfileIds?: readonly string[]; startedBefore?: number }): Promise<number>;
   /** Kill any Chromium left on one kept profile and delete the profile's folder. Absent where a launcher keeps none here. */
   removeProfile?(profileId: string): Promise<void>;
 }
 
 /**
- * Part E, Task E5: Chromium exits with 21 when another process holds its profile. The server frees a left-over
- * process itself. When it cannot, the launch fails with this, and the message names no exit code.
+ * Chromium exits with 21 when another process holds its profile. Reconciliation owns cleanup. A racing
+ * launch must never kill the process that already owns the directory.
  */
 export class ProfileInUseError extends Error {
   constructor() {
@@ -95,16 +96,16 @@ export function localBrowserDirs(dataDir: string): { profilesDir: string; sessio
   return { profilesDir: join(dataDir, "browsers", "profiles"), sessionsDir: join(dataDir, "browsers", "sessions") };
 }
 
-export function createLocalChromiumLauncher({ chromium, dataDir, processes, kill, settleMs = 500 }: { chromium: ChromiumLauncher; dataDir: string; processes?: ListProcesses; kill?: KillProcess; settleMs?: number }): BrowserLauncher {
+export function createLocalChromiumLauncher({ chromium, dataDir, processes, kill }: { chromium: ChromiumLauncher; dataDir: string; processes?: ListProcesses; kill?: KillProcess }): BrowserLauncher {
   const { profilesDir, sessionsDir } = localBrowserDirs(dataDir);
   const profileDir = (profileId: string) => join(profilesDir, profileId.replace(/[^A-Za-z0-9_-]/g, "_"));
   /**
    * The Chromium processes this launcher started, from the moment each was spawned, so a browser that is still starting
-   * is never taken for a left-over. Every other Chromium on its folders is a left-over.
+   * is never reclaimed. The reaper also checks the parent of every candidate.
    */
   const ownPids = new Set<number>();
-  const reap = (only?: readonly string[], startedBefore?: number) =>
-    killLeftovers({ browsersDir: join(dataDir, "browsers"), ownPids, ...(only ? { only } : {}), ...(startedBefore !== undefined ? { startedBefore } : {}), ...(processes ? { list: processes } : {}), ...(kill ? { kill } : {}) });
+  const reap = (only?: readonly string[], startedBefore?: number, exempt?: readonly string[]) =>
+    killLeftovers({ browsersDir: join(dataDir, "browsers"), ownPids, orphanOnly: true, ...(exempt ? { exempt } : {}), ...(only ? { only } : {}), ...(startedBefore !== undefined ? { startedBefore } : {}), ...(processes ? { list: processes } : {}), ...(kill ? { kill } : {}) });
   return {
     kind: "local",
     async launch(options) {
@@ -131,16 +132,7 @@ export function createLocalChromiumLauncher({ chromium, dataDir, processes, kill
         process = await start();
       } catch (err) {
         release();
-        if (!isProfileInUse(err)) throw err;
-        // A left-over Chromium holds the profile. It is killed, and the start is tried once more.
-        if ((await reap([userDataDir])).length === 0) throw new ProfileInUseError();
-        await new Promise((done) => setTimeout(done, settleMs));
-        try {
-          process = await start();
-        } catch (again) {
-          release();
-          throw isProfileInUse(again) ? new ProfileInUseError() : again;
-        }
+        throw isProfileInUse(err) ? new ProfileInUseError() : err;
       }
       const pid = process.pid;
       ownPids.add(pid);
@@ -158,12 +150,14 @@ export function createLocalChromiumLauncher({ chromium, dataDir, processes, kill
     async removeProfile(profileId) {
       const dir = profileDir(profileId);
       await reap([dir]);
+      const active = await (processes ?? listProcesses)();
+      if (active.some(line => ownBrowserFolderOf(line, join(dataDir, "browsers")) === resolve(dir))) throw new ProfileInUseError();
       await rm(dir, { recursive: true, force: true });
     },
     async reapLeftovers(only) {
       const dirs = only?.profileIds || only?.sessionIds ? [...(only.profileIds ?? []).map(profileDir), ...(only.sessionIds ?? []).map((id) => join(sessionsDir, id))] : undefined;
       if (dirs && dirs.length === 0) return 0;
-      return (await reap(dirs, only?.startedBefore)).length;
+      return (await reap(dirs, only?.startedBefore, only?.exemptProfileIds?.map(profileDir))).length;
     },
     async profiles() {
       try {
@@ -190,7 +184,8 @@ export type RelayFetch = (url: string, init?: RequestInit) => Promise<Response>;
  */
 export function createRelayLauncher({ url, token, fetchImpl }: { url: string; token: string; fetchImpl?: RelayFetch | undefined }): BrowserLauncher {
   const base = url.replace(/\/+$/, "");
-  const request: RelayFetch = fetchImpl ?? ((target, init) => fetch(target, init));
+  const send = fetchImpl ?? fetch;
+  const request: RelayFetch = (target, init) => send(target, { ...init, signal: AbortSignal.timeout(30_000) });
   const headers = (extra: Record<string, string> = {}) => ({ ...(token ? { authorization: `Bearer ${token}` } : {}), ...extra });
   const failure = async (doing: string, res: Response): Promise<Error> => {
     const body = await res.text().catch(() => "");
@@ -208,13 +203,18 @@ export function createRelayLauncher({ url, token, fetchImpl }: { url: string; to
   return {
     kind: "relay",
     async launch(options) {
+      const discard = async (err: unknown): Promise<never> => {
+        // The relay may already have started the caller-assigned session before its response was lost.
+        await end(options.sessionId).catch(() => undefined);
+        throw err;
+      };
       const res = await request(`${base}/sessions`, {
         method: "POST",
         headers: headers({ "content-type": "application/json" }),
         body: JSON.stringify({ id: options.sessionId, width: options.width, height: options.height, ...(options.proxyServer ? { proxyServer: options.proxyServer } : {}), ...(options.profileId ? { profileId: options.profileId } : {}) }),
-      });
+      }).catch(discard);
       if (!res.ok) throw await failure("starting a browser", res);
-      const session = (await res.json()) as { id: string; wsUrl: string; token: string; mode?: string | undefined };
+      const session = (await res.json().catch(discard)) as { id: string; wsUrl: string; token: string; mode?: string | undefined };
       return handle({ launcher: "relay", wsUrl: session.wsUrl, token: session.token, relayUrl: base, relaySessionId: session.id, ...(session.mode === "full" ? { desktop: true } : {}), portable: true }, session.id);
     },
     reattach(endpoint) {

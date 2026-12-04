@@ -86,7 +86,7 @@ export function createMailboxService(
   db: Database,
   inboxService: InboxService,
   waitingService: WaitingService,
-  browsers: { needingSignIn: (id: string) => Promise<Array<{ id: string; connectionId: string; name: string; since: string }>> },
+  browsers: { needingSignIn: (id: string, userId: string) => Promise<Array<{ id: string; connectionId: string; name: string; since: string; teamId?: string | null; taskId?: string | null }>> },
 ) {
   return async (companyId: string, userId: string, role: MemberRole): Promise<Mailbox> => {
     const [inbox, waiting, teams, agents, functions, logins, linkedAccess] = await Promise.all([
@@ -95,8 +95,8 @@ export function createMailboxService(
       listTeams(db, companyId),
       listAgents(db, companyId),
       listFunctions(db, companyId),
-      browsers.needingSignIn(companyId),
-      db.select({ taskId: sql<string | null>`coalesce(${accessRequests.taskId}, ${runs.taskId})`, id: accessRequests.id, ready: sql<boolean>`coalesce(${accessRequests.handoff}->>'ready', 'false') = 'true'`, connectionId: sql<string | null>`coalesce(${accessRequests.handoff}->>'connectionId', ${accessRequests.connectionId}::text)` })
+      browsers.needingSignIn(companyId, userId),
+      db.select({ taskId: sql<string | null>`coalesce(${accessRequests.taskId}, ${runs.taskId})`, id: accessRequests.id, teamId: accessRequests.teamId, ready: sql<boolean>`coalesce(${accessRequests.handoff}->>'ready', 'false') = 'true'`, connectionId: sql<string | null>`coalesce(${accessRequests.handoff}->>'connectionId', ${accessRequests.connectionId}::text)` })
         .from(accessRequests).leftJoin(runs, and(eq(runs.companyId, companyId), eq(runs.id, accessRequests.sourceRunId)))
         .leftJoin(tasks, and(eq(tasks.companyId, companyId), sql`${tasks.id} = coalesce(${accessRequests.taskId}, ${runs.taskId})`))
         .where(and(eq(accessRequests.companyId, companyId), eq(accessRequests.status, "pending"), mailVisibleTo(userId))),
@@ -161,16 +161,18 @@ export function createMailboxService(
       row.sender = [team?.leadAgentId === agent?.id && agent ? "Team lead" : agent?.title, team?.name].filter(Boolean).join(" · ");
       return can(role, capability);
     });
-    const covered = new Set([...rows.map((row) => row.access?.connectionId), ...verifying.map(({ connectionId }) => connectionId)]);
+    const visibleAsks = new Set(rows.flatMap(row => row.access ? [row.access.id] : []));
+    const covered = new Set(linkedAccess.filter(row => row.ready || visibleAsks.has(row.id)).map(row => `${row.connectionId}:${row.teamId}`));
     if (can(role, "tools:configure"))
       for (const login of logins)
-        if (!covered.has(login.connectionId))
+        if (!covered.has(`${login.connectionId}:${login.teamId ?? null}`))
           rows.push({
             key: "login:" + login.id,
             view: "required",
             since: login.since,
             access: null,
-            source: { kind: "login", identityId: login.id, name: login.name, connectionId: login.connectionId },
+            teamSlug: teamOf.get(login.teamId ?? "")?.slug ?? null,
+            source: { kind: "login", identityId: login.id, name: login.name, connectionId: login.connectionId, ...(login.taskId ? { taskId: login.taskId } : {}) },
           });
     rows.sort((a, b) => a.since.localeCompare(b.since) || a.key.localeCompare(b.key));
     const teamNeedsActionCounts: Record<string, number> = {};

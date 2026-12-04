@@ -1,4 +1,4 @@
-import { and, desc, eq, inArray, isNotNull, lt, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, isNotNull, lt, or, sql } from "drizzle-orm";
 import { browserSessions, environmentLeases, runs, type Executor } from "@hindsight-os/db";
 import type { EnvironmentLease, EnvironmentLeaseStatus, SandboxProviderKey } from "@hindsight-os/shared";
 import type { LeasePolicy } from "../environments/contract";
@@ -135,7 +135,7 @@ export async function listExpiredLeases(db: Executor, now: Date): Promise<LeaseR
   return db
     .select()
     .from(environmentLeases)
-    .where(and(eq(environmentLeases.status, "active"), isNotNull(environmentLeases.expiresAt), lt(environmentLeases.expiresAt, now)))
+    .where(and(or(eq(environmentLeases.status, "active"), and(eq(environmentLeases.status, "pending"), isNotNull(environmentLeases.browserProbeProfileId))), isNotNull(environmentLeases.expiresAt), lt(environmentLeases.expiresAt, now)))
     .orderBy(environmentLeases.acquiredAt);
 }
 

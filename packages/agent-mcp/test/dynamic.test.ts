@@ -35,6 +35,15 @@ describe("the agent's dynamic tools", () => {
     expect(result).toEqual({ pages: 2 });
   });
 
+  it("returns a queued browser start to the agent as a normal tool result", async () => {
+    const wait = { status: "waiting", message: "Waiting for a browser.", result: { reason: "browser_capacity", waitId: "w" }, invocationId: "i", retryAt: null };
+    const fetchImpl = vi.fn<typeof fetch>(async url => Response.json(String(url).endsWith("/tools")
+      ? { items: [{ name: "browser__browser_start", title: "Open a browser", description: "", inputSchema: { type: "object" }, riskLevel: "read", connectionName: "Browser" }] }
+      : wait));
+    const [tool] = await dynamicTools(env, fetchImpl);
+    await expect(tool!.call({}, fetchImpl)).resolves.toEqual(wait);
+  });
+
   it("a refusal comes back as text the model can act on, flagged as an error, never as a thrown protocol fault", async () => {
     const fetchImpl = vi.fn(async (url: string) =>
       String(url).endsWith("/tools")

@@ -1,26 +1,18 @@
 import catalogue from "@hindsight-os/shared/connectors/catalogue.json" with { type: "json" };
-import { and, eq, ne } from "drizzle-orm";
-import { businessFunctions, type Executor } from "@hindsight-os/db";
+import { and, eq, ne, sql } from "drizzle-orm";
+import { agents, browserSettings, businessFunctions, tasks, type Executor } from "@hindsight-os/db";
 import { findKind, findSolution } from "@hindsight-os/shared";
 import { functionIdOfAgent, functionIdOfTask } from "./function-of-task";
 
-/**
- * Which saved logins, browser profile and cookie jar a function uses. Null is the shared ones of the connection.
- * A function id is that function's own.
- *
- * A function has its own when its `signs_in_apart` is true. The install writes it: true for a later install of a
- * catalog entry, when an earlier function of the same entry is in the organization. On 2026-12-02 one organization
- * ran two YouTube channels from one entry, and the second channel's browser opened signed in to the first channel's
- * Google account. The value is stored, so deleting the first function leaves the second on its own logins.
- */
+/** Null denotes an organization-level browser. Every function uses the profile of its owning team. */
 export async function browserScopeOfFunction(db: Executor, companyId: string, functionId: string | null): Promise<string | null> {
   if (!functionId) return null;
   const [fn] = await db
-    .select({ signsInApart: businessFunctions.signsInApart })
+    .select({ teamId: businessFunctions.teamId })
     .from(businessFunctions)
     .where(and(eq(businessFunctions.companyId, companyId), eq(businessFunctions.id, functionId)))
     .limit(1);
-  return fn?.signsInApart ? functionId : null;
+  return fn?.teamId ?? null;
 }
 
 /** True when the install of this entry is a later one: the organization holds a function of the same entry. */
@@ -36,12 +28,19 @@ export async function entryInstalledBefore(db: Executor, companyId: string, solu
 
 /** The scope of the function a task works for. A task of no function uses the shared ones. */
 export async function browserScopeOfTask(db: Executor, companyId: string, taskId: string | null): Promise<string | null> {
-  return taskId ? browserScopeOfFunction(db, companyId, await functionIdOfTask(db, companyId, taskId)) : null;
+  if (!taskId) return null;
+  const team = await browserScopeOfFunction(db, companyId, await functionIdOfTask(db, companyId, taskId));
+  if (team) return team;
+  const [row] = await db.select({ teamId: agents.teamId }).from(tasks)
+    .innerJoin(agents, and(eq(agents.companyId, companyId), eq(tasks.assigneeKind, "agent"), eq(tasks.assigneeId, agents.id)))
+    .where(and(eq(tasks.companyId, companyId), eq(tasks.id, taskId)));
+  return row?.teamId ?? null;
 }
 
 /** The scope of the function an agent works for. */
 export async function browserScopeOfAgent(db: Executor, companyId: string, agentId: string): Promise<string | null> {
-  return browserScopeOfFunction(db, companyId, await functionIdOfAgent(db, companyId, agentId));
+  const [agent] = await db.select({ teamId: agents.teamId }).from(agents).where(and(eq(agents.companyId, companyId), eq(agents.id, agentId)));
+  return agent?.teamId ?? browserScopeOfFunction(db, companyId, await functionIdOfAgent(db, companyId, agentId));
 }
 
 /**
@@ -49,17 +48,11 @@ export async function browserScopeOfAgent(db: Executor, companyId: string, agent
  * agent's scope that `list_connections` reads, so the two never disagree.
  */
 export async function browserScopeOfCaller(db: Executor, companyId: string, caller: { taskId?: string | null | undefined; agentId?: string | null | undefined }): Promise<string | null> {
-  const ofTask = caller.taskId ? await functionIdOfTask(db, companyId, caller.taskId) : null;
-  const functionId = ofTask ?? (caller.agentId ? await functionIdOfAgent(db, companyId, caller.agentId) : null);
-  return browserScopeOfFunction(db, companyId, functionId);
+  return (await browserScopeOfTask(db, companyId, caller.taskId ?? null)) ?? (caller.agentId ? await browserScopeOfAgent(db, companyId, caller.agentId) : null);
 }
 
-/**
- * True when a run in this scope may use this saved login. A function with its own logins uses only those. A function
- * of the shared scope uses the shared logins.
- */
-export function loginInScope(login: { businessFunctionId: string | null }, scope: string | null): boolean {
-  return login.businessFunctionId === scope;
+export function loginInScope(login: { teamId: string | null; profileQuarantined?: boolean }, scope: string | null): boolean {
+  return !login.profileQuarantined && login.teamId === scope;
 }
 
 const SIGN_IN_TOOLS = new Set((catalogue as { connectors: { identity: string; signInUrl?: string | null }[] }).connectors.filter((entry) => entry.signInUrl).map((entry) => entry.identity));
@@ -73,11 +66,27 @@ const SIGN_IN_TOOLS = new Set((catalogue as { connectors: { identity: string; si
  */
 export async function signInToolsOfScope(db: Executor, companyId: string, scope: string | null): Promise<ReadonlySet<string>> {
   if (!scope) return new Set();
-  const [fn] = await db
-    .select({ solutionKey: businessFunctions.solutionKey })
-    .from(businessFunctions)
-    .where(and(eq(businessFunctions.companyId, companyId), eq(businessFunctions.id, scope)))
-    .limit(1);
-  const connections = fn?.solutionKey ? (findSolution(fn.solutionKey)?.startingWork.connections ?? []) : [];
+  const functions = await db.select({ solutionKey: businessFunctions.solutionKey }).from(businessFunctions)
+    .where(and(eq(businessFunctions.companyId, companyId), eq(businessFunctions.teamId, scope), eq(businessFunctions.signsInApart, true)));
+  const connections = functions.flatMap((fn) => fn.solutionKey ? (findSolution(fn.solutionKey)?.startingWork.connections ?? []) : []);
   return new Set(connections.flatMap((slot) => (findKind(slot.kind)?.tools ?? []).map((tool) => tool.identity)).filter((identity) => SIGN_IN_TOOLS.has(identity)));
+}
+
+/** An upgrade keeps the old directory and vault key together. A new team starts with its own pair. */
+export async function resolveBrowserProfile(db: Executor, companyId: string, connectionId: string, identity: { id: string; hasProxy: boolean } | null, teamId: string | null) {
+  if (identity?.hasProxy) return { profileId: `identity-${identity.id}`, jarScope: `proxy-${identity.id}`, jarConnectionId: connectionId };
+  const owner = teamId ?? "organization";
+  const [settings] = await db.select({ mappings: browserSettings.profileMappings, connectionId: browserSettings.connectionId }).from(browserSettings)
+    .where(and(eq(browserSettings.companyId, companyId), teamId ? sql`${browserSettings.profileMappings} ? ${teamId}` : eq(browserSettings.connectionId, connectionId))).limit(1);
+  const adopted = settings?.mappings[owner];
+  return adopted ? { ...adopted, jarConnectionId: settings.connectionId } : { profileId: teamId ? `team-${teamId}` : `connection-${connectionId}`, jarScope: teamId, jarConnectionId: teamId ?? connectionId };
+}
+
+/** Hosted provider profiles still use the provider's connection-wide allowlist and legacy opt-out. */
+export async function hostedProfileScope(db: Executor, companyId: string, caller: { taskId?: string | null | undefined; agentId?: string | null | undefined }) {
+  const fn = (caller.taskId ? await functionIdOfTask(db, companyId, caller.taskId) : null)
+    ?? (caller.agentId ? await functionIdOfAgent(db, companyId, caller.agentId) : null);
+  if (!fn) return null;
+  const [row] = await db.select({ apart: businessFunctions.signsInApart }).from(businessFunctions).where(and(eq(businessFunctions.companyId, companyId), eq(businessFunctions.id, fn)));
+  return row?.apart ? fn : null;
 }

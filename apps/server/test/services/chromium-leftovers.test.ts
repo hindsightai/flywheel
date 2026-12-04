@@ -2,7 +2,7 @@ import { spawn } from "node:child_process";
 import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { killLeftovers, killProcess, ownBrowserFolderOf, userDataDirOf, type ProcessLine } from "../../src/services/chromium-leftovers";
+import { killLeftovers, killProcess, listProcesses, ownBrowserFolderOf, userDataDirOf, type ProcessLine } from "../../src/services/chromium-leftovers";
 
 /**
  * Part E, Task E5: the guard. The server kills only a Chromium main process whose command line names a folder under
@@ -11,6 +11,18 @@ import { killLeftovers, killProcess, ownBrowserFolderOf, userDataDirOf, type Pro
 const BROWSERS = "/home/hos/.hindsight-os/default/browsers";
 const MAC = "/home/hos/.hindsight-os/default/browsers/chrome/mac/131/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing";
 const chrome = (dir: string, extra = "") => `${MAC} --headless=new --remote-debugging-port=0 --user-data-dir=${dir} --window-size=1280,800${extra} about:blank`;
+
+it("reads the parent pid and command independently of the process start date", async () => {
+  const child = spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)", "browser-parent-fixture"], { stdio: "ignore" });
+  try {
+    const [line] = await listProcesses(child.pid!);
+    expect(line).toMatchObject({ pid: child.pid, parentPid: process.pid });
+    expect(line?.args).toContain("browser-parent-fixture");
+    expect(line?.startedAt).toBeGreaterThan(0);
+  } finally {
+    child.kill();
+  }
+});
 
 describe("the folder of a process", () => {
   it("reads a user-data-dir with a space in it", () => {

@@ -39,7 +39,7 @@ async function heldBy(db: Executor, companyId: string, scope: string | null): Pr
       .innerJoin(toolApplications, eq(toolApplications.id, toolConnections.applicationId))
       .where(and(eq(connectorAppSnapshots.companyId, companyId), eq(connectorAppSnapshots.status, "connected"))),
     db
-      .select({ id: browserIdentities.id, origins: browserIdentities.origins, connectionId: browserIdentities.connectionId, hasState: browserIdentities.hasState, status: browserIdentities.status, businessFunctionId: browserIdentities.businessFunctionId })
+      .select({ id: browserIdentities.id, origins: browserIdentities.origins, connectionId: browserIdentities.connectionId, hasState: browserIdentities.hasState, status: browserIdentities.status, teamId: browserIdentities.teamId, profileQuarantined: browserIdentities.profileQuarantined })
       .from(browserIdentities)
       .where(eq(browserIdentities.companyId, companyId)),
     db.select({ provider: aggregatorAccounts.provider }).from(aggregatorAccounts).where(and(eq(aggregatorAccounts.companyId, companyId), eq(aggregatorAccounts.status, "connected"))),

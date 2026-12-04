@@ -444,6 +444,7 @@ describe("list_connections and a saved login", () => {
       id: newId(),
       companyId: w.company.id,
       connectionId: w.connection.id,
+      teamId: w.mine.id,
       name: "Google",
       origins: ["https://accounts.google.com"],
       checkUrl: "https://accounts.google.com/",
@@ -453,7 +454,7 @@ describe("list_connections and a saved login", () => {
       ...state,
     });
     const read = async (kind = "") => (await (await ctx.request("GET", `/api/v1/agents/me/connections${kind}`, undefined, w.key)).json()) as AgentConnections;
-    const onConnectorsPage = async () => (await ctx.services.waysToConnect.waysFor(w.company.id, "youtube")).connected;
+    const onConnectorsPage = async () => (await ctx.services.waysToConnect.waysFor(w.company.id, "youtube", w.mine.id)).connected;
     return { w, read, onConnectorsPage };
   }
 

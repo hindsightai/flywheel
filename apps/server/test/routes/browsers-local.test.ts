@@ -2,13 +2,12 @@ import { mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { and, eq, inArray } from "drizzle-orm";
-import { accessRequests, agentWakeupRequests, browserIdentities, browserInstances, browserSessions, businessFunctions, connectorAppSnapshots, costEvents, documentRevisions, environmentLeases, newId, runs, tasks, toolApplications, toolCatalogEntries, toolConnections, workProducts } from "@hindsight-os/db";
+import { accessRequests, agentWakeupRequests, browserCapacityWaits, browserIdentities, browserInstances, browserSessions, businessFunctions, connectorAppSnapshots, costEvents, documentRevisions, environmentLeases, newId, runs, tasks, toolApplications, toolCatalogEntries, toolConnections, toolInvocations, workProducts } from "@hindsight-os/db";
 import { browserScopeOfFunction } from "../../src/repos/browser-scope";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { LOCAL_BROWSER_IDENTITY, type TaskBrowser, type ToolConnection } from "@hindsight-os/shared";
 import { ProfileInUseError, type BrowserLauncher, type BrowserLaunchOptions } from "../../src/services/browser-launcher";
-import { BROWSER_LIMIT_REACHED, PERSON_HOLDS_PROFILE, PROFILE_HELD, cookieJarKey, judge } from "../../src/services/browsers";
-import { BROWSER_FAULT_QUESTION } from "../../src/routes/agent-governance";
+import { PERSON_HOLDS_PROFILE, PROFILE_HELD, cookieJarKey, judge } from "../../src/services/browsers";
 import { assertPublicHttpUrl, createLocalBrowserHost, renderAxTree } from "../../src/services/browser-local";
 import type { CdpConnect, CdpEvent } from "../../src/services/cdp";
 import { aProfile, aWorkProduct, boundAgent, createBusinessFunction, createCompany, createProject, createTask, createTeam, finishRun, hireAgent, startRun } from "../support/fixtures";
@@ -204,7 +203,7 @@ beforeEach(async () => {
   key = boundAgent(agent.apiKey.token, run.id);
 });
 
-const call = async (name: string, args: Record<string, unknown> = {}) => (await (await ctx.request("POST", `/api/v1/agents/me/tools/hindsight_browser__${name}/call`, { arguments: args }, key)).json()) as { status: string; message?: string; result: Record<string, unknown> | null };
+const call = async (name: string, args: Record<string, unknown> = {}, callerKey = key) => (await (await ctx.request("POST", `/api/v1/agents/me/tools/hindsight_browser__${name}/call`, { arguments: args }, callerKey)).json()) as { status: string; message?: string; result: Record<string, unknown> | null };
 const list = async (): Promise<TaskBrowser[]> => (await (await ctx.request("GET", `/api/v1/companies/${companyId}/tasks/${task.id}/browsers`)).json()).items;
 const sent = (method: string) => chromium.state.commands.filter((c) => c.method === method);
 
@@ -521,29 +520,35 @@ describe("two installs of one catalog entry", () => {
   };
   const profilesOf = async (call: ReturnType<typeof callAs>) => ((await call("browser_profiles")).result as { profiles: Array<{ id: string }> }).profiles.map((p) => p.id);
 
-  it("keeps the shared profile and login for the first install, and gives the later one its own profile, an empty jar and its own sign-in", async () => {
+  it("keeps both teams’ profiles, cookies, and sign-in requests separate", async () => {
     const actor = { kind: "user" as const, id: ctx.operator.id };
     const first = await ctx.services.solutions.instantiate(companyId, "run-a-youtube-channel", { name: "First channel", variables: {}, harness: { kind: "fake", model: null } }, actor);
-    const second = await ctx.services.solutions.instantiate(companyId, "run-a-youtube-channel", { name: "Second channel", variables: {}, harness: { kind: "fake", model: null } }, actor);
+    const second = await ctx.services.solutions.instantiate(companyId, "run-a-youtube-channel", { name: "Second channel", team: {kind: "new", name: "Second video team"}, variables: {}, harness: { kind: "fake", model: null } }, actor);
 
     // The second install's ask is not dropped while the first one's waits. Its key is its function's slug, the boss
     // reads its function's name, and it signs in apart.
     const [firstAsk, secondAsk] = await asks();
-    expect(firstAsk).toMatchObject({ account: "Google", shownAs: null, status: "pending", businessFunctionId: null });
-    expect(secondAsk).toMatchObject({ account: `Google (${second.businessFunctionSlug})`, shownAs: "Google (Second channel)", status: "pending", businessFunctionId: second.businessFunctionId });
+    expect(firstAsk).toMatchObject({ account: `Google [${first.teamId}]`, shownAs: "Google", status: "pending", teamId: first.teamId });
+    expect(secondAsk).toMatchObject({ account: `Google [${second.teamId}]`, shownAs: "Google (Second channel)", status: "pending", teamId: second.teamId });
+    // A new server can also recognize the keys that pre-upgrade teams have on pending requests.
+    await ctx.db.update(accessRequests).set({ account: "Google" }).where(eq(accessRequests.id, firstAsk!.id));
+    expect(await ctx.services.accessRequests.raiseWithin(ctx.db, companyId,
+      { account: "Google", origins: [], purpose: "Sign in to Studio" }, actor, { taskId: firstAsk!.taskId! })).toBeNull();
     const shown = (await (await ctx.request("GET", `/api/v1/companies/${companyId}/access-requests`)).json()).items as Array<{ id: string; account: string }>;
     expect(shown.find((ask) => ask.id === secondAsk!.id)!.account).toBe("Google (Second channel)");
     const connectTool = async (taskId: string) => (await ctx.services.connectTasks.view(companyId, taskId)).tools.tools.find((tool) => tool.identity === "youtube")!;
 
     // The boss signs the first channel in. Its login is shared, as every login was, and it closes only the first ask.
     const firstWhere = await (await ctx.request("POST", `/api/v1/companies/${companyId}/access-requests/${firstAsk!.id}/sign-in`, {})).json();
-    const shared = `connection-${connection.id}`;
+    expect((await ctx.request("GET", `/api/v1/companies/${companyId}/tasks/${firstWhere.taskId}/browsers/${firstWhere.browserId}/viewer`, undefined, key)).status).toBe(403);
+    expect((await ctx.request("POST", `/api/v1/companies/${companyId}/tool-connections/${connection.id}/browser-identities/${firstWhere.identityId}/check`, {})).status).toBe(404);
+    const shared = `team-${first.teamId}`;
     expect(chromium.state.launches.at(-1)!.profileId).toBe(shared);
     chromium.state.cookies = [google];
     expect((await ctx.request("POST", `/api/v1/companies/${companyId}/tasks/${firstWhere.taskId}/browsers/${firstWhere.browserId}/signed-in`)).status).toBe(204);
     await ctx.request("POST", `/api/v1/companies/${companyId}/tasks/${firstWhere.taskId}/browsers/${firstWhere.browserId}/control`, { action: "end" });
     const [firstLogin] = await ctx.db.select().from(browserIdentities).where(eq(browserIdentities.companyId, companyId));
-    expect(firstLogin).toMatchObject({ id: firstWhere.identityId, businessFunctionId: null });
+    expect(firstLogin).toMatchObject({ id: firstWhere.identityId, teamId: first.teamId });
     expect((await asks()).map((ask) => ask.status)).toEqual(["connected", "pending"]);
 
     // The first channel's login connects YouTube for the first channel only. The second channel's connect task stays open.
@@ -584,24 +589,28 @@ describe("two installs of one catalog entry", () => {
     expect(await profilesOf(secondCall)).toEqual([]);
     const refused = await secondCall("browser_start", { identityId: firstLogin!.id });
     expect(refused.status).toBe("failed");
-    expect(refused.message).toContain("belongs to another business function");
+    expect(refused.message).toContain("belongs to another team");
     chromium.state.cookies = [];
+    const mismatch = await ctx.request("POST", `/api/v1/companies/${companyId}/browsers`, { identityId: firstLogin!.id, taskId: secondAsk!.taskId });
+    expect(mismatch.status).toBe(403);
+    const visible = await (await ctx.request("GET", `/api/v1/companies/${companyId}/tool-connections/${connection.id}/browser-identities?taskId=${secondAsk!.taskId}`)).json();
+    expect(visible.items).toEqual([]);
     const own = await secondCall("browser_start", { url: "https://studio.youtube.com/" });
     expect(own.status, own.message).toBe("ok");
-    expect(chromium.state.launches.at(-1)!.profileId).toBe(`function-${second.businessFunctionId}`);
+    expect(chromium.state.launches.at(-1)!.profileId).toBe(`team-${second.teamId}`);
     expect(chromium.state.cookies).toEqual([]);
     const [secondSession] = await ctx.db.select().from(browserSessions).where(eq(browserSessions.id, (own.result as { sessionId: string }).sessionId));
-    expect(secondSession!.businessFunctionId).toBe(second.businessFunctionId);
+    expect(secondSession!.teamId).toBe(second.teamId);
     await secondCall("browser_end", { sessionId: (own.result as { sessionId: string }).sessionId });
 
     // The boss signs the second channel in. The sign-in makes a login of its own, in its own profile, bound to it.
     const secondWhere = await (await ctx.request("POST", `/api/v1/companies/${companyId}/access-requests/${secondAsk!.id}/sign-in`, {})).json();
     expect(secondWhere.identityId).not.toBe(firstLogin!.id);
-    expect(chromium.state.launches.at(-1)!.profileId).toBe(`function-${second.businessFunctionId}`);
+    expect(chromium.state.launches.at(-1)!.profileId).toBe(`team-${second.teamId}`);
     chromium.state.cookies = [{ ...google, value: "second-channel" }];
     expect((await ctx.request("POST", `/api/v1/companies/${companyId}/tasks/${secondWhere.taskId}/browsers/${secondWhere.browserId}/signed-in`)).status).toBe(204);
     const [secondLogin] = await ctx.db.select().from(browserIdentities).where(eq(browserIdentities.id, secondWhere.identityId));
-    expect(secondLogin).toMatchObject({ name: "Google (Second channel)", businessFunctionId: second.businessFunctionId, status: "signed_in" });
+    expect(secondLogin).toMatchObject({ name: "Google (Second channel)", teamId: second.teamId, status: "signed_in" });
     expect((await asks()).map((ask) => ask.status)).toEqual(["connected", "connected"]);
     // Its own sign-in closes its connect task, and its agents see YouTube through its own login.
     expect(await statusOf(secondAsk!.taskId!)).toBe("done");
@@ -614,14 +623,14 @@ describe("two installs of one catalog entry", () => {
     const sharedJar = JSON.parse((await ctx.services.secrets.readValue(companyId, `BROWSER_CONNECTION_${connection.id.replace(/-/g, "").toUpperCase()}_COOKIES`)) ?? "[]") as Array<{ value: string }>;
     expect(sharedJar.map((c) => c.value)).not.toContain("second-channel");
 
-    // Deleting the second channel forgets its login, its jar and its profile. The first channel's stay.
-    const secondJar = cookieJarKey(connection.id, second.businessFunctionId);
+    // Removing one function keeps its team's sign-in.
+    const secondJar = cookieJarKey(second.teamId, second.teamId);
     expect(JSON.parse((await ctx.services.secrets.readValue(companyId, secondJar)) ?? "[]")).toEqual([expect.objectContaining({ value: "second-channel" })]);
     await ctx.services.functionRemoval.removeFunction(companyId, second.businessFunctionId, actor);
-    expect((await ctx.db.select({ id: browserIdentities.id }).from(browserIdentities).where(eq(browserIdentities.companyId, companyId))).map((row) => row.id)).toEqual([firstLogin!.id]);
-    expect(await ctx.services.secrets.readValue(companyId, secondJar).catch(() => null)).toBeNull();
-    expect(chromium.state.removedProfiles).toEqual([`function-${second.businessFunctionId}`]);
-  });
+    expect((await ctx.db.select({ id: browserIdentities.id }).from(browserIdentities).where(eq(browserIdentities.companyId, companyId))).map((row) => row.id)).toEqual(expect.arrayContaining([firstLogin!.id, secondLogin!.id]));
+    expect(await ctx.services.secrets.readValue(companyId, secondJar)).toBeTruthy();
+    expect(chromium.state.removedProfiles).not.toContain(`team-${second.teamId}`);
+  }, 30_000);
 
   it("stores whether a function signs in apart, so deleting the first install leaves the later one apart", async () => {
     const actor = { kind: "user" as const, id: ctx.operator.id };
@@ -630,11 +639,12 @@ describe("two installs of one catalog entry", () => {
     const first = await ctx.services.solutions.instantiate(companyId, "run-a-youtube-channel", { name: "First channel", variables: {}, harness: { kind: "fake", model: null } }, actor);
     const second = await ctx.services.solutions.instantiate(companyId, "run-a-youtube-channel", { name: "Second channel", variables: {}, harness: { kind: "fake", model: null } }, actor);
     const scopeOf = (id: string) => browserScopeOfFunction(ctx.db, companyId, id);
-    expect(await scopeOf(byHand.id)).toBeNull();
-    expect(await scopeOf(first.businessFunctionId)).toBeNull();
-    expect(await scopeOf(second.businessFunctionId)).toBe(second.businessFunctionId);
+    expect(await scopeOf(byHand.id)).toBe(team.id);
+    expect(first.teamId).toBe(second.teamId);
+    expect(await scopeOf(first.businessFunctionId)).toBe(first.teamId);
+    expect(await scopeOf(second.businessFunctionId)).toBe(second.teamId);
     await ctx.services.functionRemoval.removeFunction(companyId, first.businessFunctionId, actor);
-    expect(await scopeOf(second.businessFunctionId)).toBe(second.businessFunctionId);
+    expect(await scopeOf(second.businessFunctionId)).toBe(second.teamId);
     const [row] = await ctx.db.select({ signsInApart: businessFunctions.signsInApart }).from(businessFunctions).where(eq(businessFunctions.id, second.businessFunctionId));
     expect(row!.signsInApart).toBe(true);
   });
@@ -648,30 +658,30 @@ describe("the company's cap on open browsers", () => {
     expect(res.status, await res.clone().text()).toBe(200);
   };
 
-  it("refuses the agent at the cap with the sentence, and raising the cap in Settings lets the next one start", async () => {
-    // A company made before the cap existed carries the default, filled in on read rather than migrated.
-    expect((await (await ctx.request("GET", `/api/v1/companies/${companyId}`)).json()).settings.browsers).toEqual({ maxOpen: 2, pricePerMinuteCents: 0, egress: { kind: "none" } });
-    await setCap(1);
-    const first = await call("browser_start", { url: "https://example.com/" });
-    expect(first.status, first.message).toBe("ok");
-    const refused = await call("browser_start", { url: "https://example.com/" });
-    expect(refused.status).toBe("failed");
-    // Part E, Task E5: the agent is not told to ask the person to close one or raise the limit.
-    expect(refused.message).toContain(BROWSER_LIMIT_REACHED);
-    expect(refused.message).not.toContain("raise the limit");
-    // Nothing was launched or recorded for the refusal.
-    expect(chromium.state.launches).toHaveLength(1);
-    expect(await list()).toHaveLength(1);
-
-    await setCap(2);
-    const second = await call("browser_start", { url: "https://example.com/" });
+  it("creates a usable target when the same task already has one through another connection", async () => {
+    const first = await call("browser_start");
+    const id = first.result!.sessionId as string;
+    const [original] = await ctx.db.select().from(toolConnections).where(eq(toolConnections.id, connection.id));
+    const alternate = newId();
+    await ctx.db.insert(toolConnections).values({ ...original!, id: alternate, name: "Other team browser connection" });
+    // Both connections can map to a single adopted team profile.
+    await ctx.db.update(browserSessions).set({ connectionId: alternate }).where(eq(browserSessions.id, id));
+    const second = await call("browser_start");
     expect(second.status, second.message).toBe("ok");
-    const third = await call("browser_start", { url: "https://example.com/" });
-    expect(third.status).toBe("failed");
-    expect(third.message).toContain(BROWSER_LIMIT_REACHED);
-    // Closing one makes room again.
-    await call("browser_end", { sessionId: first.result!.sessionId as string });
-    expect((await call("browser_start")).status).toBe("ok");
+    expect(second.result!.sessionId).not.toBe(id);
+    expect((await call("browser_status", { sessionId: second.result!.sessionId })).status).toBe("ok");
+    expect(chromium.state.launches).toHaveLength(1);
+  });
+
+  it("resumes concurrent starts from one task with one process slot and one target", async () => {
+    await setCap(1);
+    const [one, two] = await Promise.all([call("browser_start"), call("browser_start")]);
+    expect(one.status, one.message).toBe("ok");
+    expect(two.status, two.message).toBe("ok");
+    expect(one.result!.sessionId).toBe(two.result!.sessionId);
+    expect(chromium.state.launches).toHaveLength(1);
+    expect(sent("Target.createTarget")).toHaveLength(1);
+    expect(await list()).toHaveLength(1);
   });
 
   it("a cap of zero means no self-hosted browsers at all: not the agent's, not the boss's sign-in, not a check browser, and not the hourly check either", async () => {
@@ -896,6 +906,10 @@ describe("the company's browsers", () => {
 
     // A second browser open at the same time is a new tab in the browser that runs the profile, as a person's is.
     // On 2026-11-19 it got a profile of its own, and the person who had just signed in saw it signed out.
+    const sibling = await createTask(ctx, companyId, { title: "Open another tab", assignee: { kind: "agent", id: agent.id } });
+    const siblingRun = await startRun(ctx, companyId, agent.id, sibling.id);
+    const oldKey = key;
+    key = boundAgent(agent.apiKey.token, siblingRun.id);
     chromium.state.commands.length = 0;
     const third = (await call("browser_start", { url: "https://studio.youtube.com/" })).result as { sessionId: string };
     expect(chromium.state.launches).toHaveLength(2);
@@ -907,6 +921,7 @@ describe("the company's browsers", () => {
     await call("browser_end", { sessionId: third.sessionId });
     expect(chromium.state.commands.some((c) => c.method === "Target.closeTarget")).toBe(true);
     expect(chromium.state).toMatchObject({ killed, closed });
+    key = oldKey;
     const [second] = (await ctx.db.select({ id: browserSessions.id }).from(browserSessions).where(and(eq(browserSessions.companyId, companyId), inArray(browserSessions.status, ["starting", "running"]))));
     await call("browser_end", { sessionId: second!.id });
     expect(chromium.state).toMatchObject({ killed: killed + 1, closed: closed + 1 });
@@ -937,6 +952,16 @@ describe("the company's browsers", () => {
     // The popup closes once the sign-in is done: the page that opened it is shown again.
     chromium.state.emit({ method: "Target.targetDestroyed", params: { targetId: "popup" } });
     await vi.waitFor(() => expect(sent("Target.attachToTarget").map((c) => c.params.targetId)).toEqual(["popup", "t1"]));
+  });
+
+  it("opens a person's unproxied browser separately from a saved proxy login", async () => {
+    const base = `/api/v1/companies/${companyId}/tool-connections/${connection.id}/browser-identities`;
+    const login = await (await ctx.request("POST", base, { name: "Proxy login", origins: ["https://example.org"], proxyUrl: "http://proxy.example.org:3128" })).json();
+    const withProxy = await (await ctx.request("POST", `${base}/${login.id}/sign-in`)).json();
+    const normal = await (await ctx.request("POST", `/api/v1/companies/${companyId}/browsers`, { taskId: task.id })).json();
+    expect(normal.browserId).toBeTruthy();
+    expect(normal.browserId).not.toBe(withProxy.browserId);
+    expect(chromium.state.launches.at(-1)!.proxyServer).toBeUndefined();
   });
 
   it("opens the boss's browser on the task they open it from, and moves a browser already open there", async () => {
@@ -1557,7 +1582,8 @@ describe("the company's egress proxy", () => {
     await setEgress(null);
     await ctx.request("POST", `${identitiesPath()}/${plain.id}/check`);
     expect(chromium.state.launches.at(-1)!.proxyServer).toBeUndefined();
-    await ctx.request("POST", `${identitiesPath()}/${own.id}/check`);
+    const checked = await ctx.request("POST", `${identitiesPath()}/${own.id}/check`);
+    expect(checked.status, await checked.text()).toBe(200);
     expect(chromium.state.launches.at(-1)!.proxyServer).toBe("http://egress.example.net:8080");
   });
 });
@@ -1752,13 +1778,17 @@ describe("the boss watches and takes over", () => {
     expect(resized.status).toBe(200);
     expect(sent("Emulation.setDeviceMetricsOverride").at(-1)!.params).toMatchObject({ width: 390, height: 844, mobile: true });
 
-    // Ten minutes without anybody: closed, process and all. Presence or keep-open would have prevented it.
     await ctx.services.browsers.sweep(new Date(Date.now() + 11 * 60_000));
-    const closed = (await list()).find((b) => b.sessionId === sessionId)!;
-    expect(closed).toMatchObject({ status: "closed", error: "Closed after ten minutes idle" });
-    expect(chromium.state.killed).toBe(1);
-    expect((await ctx.request("GET", `/api/v1/companies/${companyId}/tasks/${task.id}/browsers/${row.id}/viewer`)).status).toBe(409);
-    expect((await ctx.request("POST", `/api/v1/companies/${companyId}/tasks/${task.id}/browsers/${row.id}/input`, { events: [{ type: "text", text: "x" }] })).status).toBe(409);
+    expect((await list()).find((b) => b.sessionId === sessionId)).toMatchObject({ status: "running" });
+    const [held] = await ctx.db.select().from(browserSessions).where(eq(browserSessions.id, sessionId));
+    expect(held!.handoffAt).toBeInstanceOf(Date);
+    await ctx.services.browsers.closeAll();
+    expect(host.get(sessionId)).toBeNull();
+    const afterRestart = await ctx.services.browsers.page(companyId, task.id, row.id);
+    expect(afterRestart.url).toBe("https://example.com/");
+    expect(host.endpointOf(sessionId)?.targetId).toBe("t1");
+    await ctx.services.browsers.control(companyId, task.id, row.id, "end");
+    expect((await list()).find(b => b.sessionId === sessionId)?.status).toBe("closed");
   });
 
   it("keep open waives the clock, and removing the connection closes the browser", async () => {
@@ -1789,10 +1819,186 @@ describe("a browser the agents cannot start", () => {
   const age = async (sessionId: string, { runEnded = true, watchedAt = new Date(Date.now() - 15 * 60_000) as Date | null } = {}) => {
     const long = new Date(Date.now() - 15 * 60_000);
     const earlier = runEnded ? ((await createTask(ctx, companyId, { title: "Read an older page", assignee: { kind: "agent", id: agent.id } })) as { id: string }).id : task.id;
-    await ctx.db.update(browserSessions).set({ taskId: earlier, createdAt: long, updatedAt: long, idleDeadline: new Date(Date.now() - 5 * 60_000), watchedAt }).where(eq(browserSessions.id, sessionId));
+    await ctx.db.update(browserSessions).set({ taskId: earlier, processProfileId: "another-team-profile", createdAt: long, updatedAt: long, idleDeadline: new Date(Date.now() - 5 * 60_000), watchedAt }).where(eq(browserSessions.id, sessionId));
     return earlier;
   };
   const isOpen = async (sessionId: string) => (await ctx.db.select().from(browserSessions).where(eq(browserSessions.id, sessionId)))[0]!.status;
+
+  it("finishes an admitted slow launch without returning a terminal tool timeout", async () => {
+    let release!: () => void;
+    chromium.state.holdLaunch = new Promise(resolve => { release = resolve; });
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      const starting = call("browser_start");
+      await vi.waitFor(() => expect(chromium.state.launches).toHaveLength(1), { timeout: 10_000 });
+      await vi.advanceTimersByTimeAsync(31_000);
+      // Dialing the browser is already under its launcher's deadline. A failed tool response here would
+      // leave Chromium starting after the caller was told the request had ended.
+      await new Promise<void>(resolve => setImmediate(resolve));
+      release();
+      const response = await starting;
+      expect(response.status, response.message).toBe("ok");
+    } finally {
+      release();
+      vi.useRealTimers();
+    }
+  });
+
+  it("reserves the final process slot once when two profiles start concurrently", async () => {
+    await setCap(1);
+    const base = `/api/v1/companies/${companyId}/tool-connections/${connection.id}`;
+    const identity = await (await ctx.request("POST", `${base}/browser-identities`, { name: "Proxy login", origins: ["https://example.org"], proxyUrl: "http://proxy.example.org:3128" })).json();
+    expect((await ctx.request("PUT", `${base}/browser-settings`, { allowedProfileIds: [identity.id], maxCostUsd: null })).status).toBe(200);
+    const contender = await createTask(ctx, companyId, { title: "Use the proxy login", assignee: { kind: "agent", id: agent.id } });
+    const contenderRun = await startRun(ctx, companyId, agent.id, contender.id);
+    const contenderKey = boundAgent(agent.apiKey.token, contenderRun.id);
+    const launches = chromium.state.launches.length;
+    const attempts = await Promise.all([call("browser_start"), call("browser_start", { identityId: identity.id }, contenderKey)]);
+    expect(attempts.map(attempt => attempt.status).sort()).toEqual(["ok", "waiting"]);
+    expect(chromium.state.launches.length - launches).toBe(1);
+    const live = await ctx.db.select().from(browserSessions).where(and(eq(browserSessions.companyId, companyId), inArray(browserSessions.status, ["running", "starting"])));
+    expect(live).toHaveLength(1);
+  });
+
+  it("reserves a process for a device probe and lets a waiting task use the released slot", async () => {
+    await setCap(1);
+    let release!: () => void;
+    chromium.state.holdLaunch = new Promise(resolve => { release = resolve; });
+    const probing = ctx.request("POST", `/api/v1/companies/${companyId}/tool-connections/${connection.id}/browser-identities`, { name: "Probe", origins: ["https://example.org"] });
+    try {
+      while (!chromium.state.launches.length) await new Promise(resolve => setTimeout(resolve, 10));
+      expect(await call("browser_start")).toMatchObject({ status: "waiting", result: { reason: "browser_capacity" } });
+      expect(chromium.state.launches).toHaveLength(1);
+    } finally {
+      release();
+    }
+    expect((await probing).status).toBe(201);
+    expect((await call("browser_start")).status).toBe("ok");
+    expect(chromium.state.launches).toHaveLength(2);
+  });
+
+  it("reclaims a pending probe reservation left by a crashed worker", async () => {
+    await setCap(1);
+    const placement = await ctx.services.environments.acquireForBrowser({ companyId, agentId: null, taskId: null, browserSessionId: null });
+    await ctx.db.update(environmentLeases).set({ browserProbeProfileId: "abandoned-probe", expiresAt: new Date(0) }).where(eq(environmentLeases.id, placement.lease.id));
+    expect(await call("browser_start")).toMatchObject({ status: "waiting" });
+    await ctx.services.environments.reapLeases(new Date());
+    await ctx.services.browsers.sweep();
+    expect((await call("browser_start")).status).toBe("ok");
+  });
+
+  it("returns the same durable wait on two starts and wakes the task once after a missed release", async () => {
+    await setCap(1);
+    const holder = await createTask(ctx, companyId, { title: "Other team's existing browser" });
+    const sessionId = newId();
+    await ctx.db.insert(browserSessions).values({ id: sessionId, companyId, taskId: holder.id, connectionId: connection.id,
+      provider: "self_hosted", status: "running", keepOpen: true, watchedAt: new Date() });
+    const [first, again] = await Promise.all([call("browser_start"), call("browser_start")]);
+    expect(first).toMatchObject({ status: "waiting", result: { reason: "browser_capacity", waitId: expect.any(String) } });
+    expect(again.result).toEqual(first.result);
+    expect(chromium.state.launches).toHaveLength(0);
+    const [waitingTask] = await ctx.db.select().from(tasks).where(eq(tasks.id, task.id));
+    expect(waitingTask!.blockedReasonCode).toBe("browser_capacity");
+    await ctx.db.update(browserSessions).set({ status: "closed" }).where(eq(browserSessions.id, sessionId));
+    await ctx.services.browsers.sweep();
+    await ctx.services.browsers.sweep();
+    const wakes = await ctx.db.select().from(agentWakeupRequests).where(eq(agentWakeupRequests.taskId, task.id));
+    expect(wakes.filter(w => w.payload.browserCapacityWaitId === first.result!.waitId)).toHaveLength(1);
+    const expired = new Date(Date.now() + 6 * 60_000);
+    await ctx.services.browsers.sweep(expired);
+    expect(await ctx.db.select().from(browserCapacityWaits)).toHaveLength(1);
+    const [queued] = wakes.filter(w => w.payload.browserCapacityWaitId === first.result!.waitId);
+    await ctx.db.delete(agentWakeupRequests).where(eq(agentWakeupRequests.id, queued!.id));
+    await ctx.services.browsers.sweep(expired);
+    await ctx.services.browsers.sweep(expired);
+    const repaired = await ctx.db.select().from(agentWakeupRequests).where(eq(agentWakeupRequests.taskId, task.id));
+    expect(repaired.filter(w => w.payload.browserCapacityWaitId === first.result!.waitId)).toHaveLength(1);
+    expect((await call("browser_start")).status).toBe("ok");
+    const [resumed] = await ctx.db.select().from(runs).where(eq(runs.id, runId));
+    expect(resumed!.marks.browserCapacityWaitId).toBeUndefined();
+    const afterRetry = await ctx.db.select().from(agentWakeupRequests).where(eq(agentWakeupRequests.taskId, task.id));
+    expect(afterRetry.some(w => w.payload.browserCapacityWaitId === first.result!.waitId && ["pending", "deferred"].includes(w.status))).toBe(false);
+    expect(await ctx.db.select().from(browserCapacityWaits)).toHaveLength(0);
+  });
+
+  it("admits just one distinct waiting profile when one process slot opens", async () => {
+    await setCap(1);
+    const holder = await createTask(ctx, companyId, { title: "Existing browser" });
+    const heldId = newId();
+    await ctx.db.insert(browserSessions).values({ id: heldId, companyId, taskId: holder.id, connectionId: connection.id,
+      provider: "self_hosted", status: "running", keepOpen: true });
+    const first = await call("browser_start");
+    expect(first.status).toBe("waiting");
+
+    const secondAgent = await hireAgent(ctx, companyId, { role: "engineer", name: "Another team member" });
+    const team = await createTeam(ctx, companyId, { name: "Editorial", slug: "editorial", agentIds: [secondAgent.id] });
+    const fn = await createBusinessFunction(ctx, companyId, { name: "Review", slug: "review", teamId: team.id });
+    const secondTask = await createTask(ctx, companyId, { title: "Team review", businessFunctionId: fn.id, assignee: { kind: "agent", id: secondAgent.id } });
+    await ctx.request("PATCH", `/api/v1/companies/${companyId}/agents/${secondAgent.id}/trust`, { extraClaims: ["tools:read", "tools:use"] });
+    await aProfile(ctx, companyId, { key: "editorial", name: "Editorial", defaultAction: "allow" }, { bindTo: secondAgent.id });
+    const secondRun = await startRun(ctx, companyId, secondAgent.id, secondTask.id);
+    const second = await (await ctx.request("POST", "/api/v1/agents/me/tools/hindsight_browser__browser_start/call", { arguments: {} }, boundAgent(secondAgent.apiKey.token, secondRun.id))).json();
+    expect(second.status).toBe("waiting");
+    await ctx.db.update(browserSessions).set({ status: "closed" }).where(eq(browserSessions.id, heldId));
+    await Promise.all([ctx.services.browsers.sweep(), ctx.services.browsers.sweep()]);
+    const queue = await ctx.db.select().from(browserCapacityWaits);
+    expect(queue.filter(w => w.reservedUntil).map(w => w.id)).toEqual([first.result!.waitId]);
+    expect(queue.filter(w => !w.reservedUntil).map(w => w.id)).toEqual([second.result.waitId]);
+  });
+
+  async function strandAtLimit() {
+    const fault = { kind: "browser_limit" as const, at: new Date().toISOString(), error: "limit reached", path: null };
+    await finishRun(ctx, runId, { outcome: "no_progress" });
+    await ctx.db.update(runs).set({ marks: { runtimeFault: fault } }).where(eq(runs.id, runId));
+    await ctx.db.insert(toolInvocations).values({ id: newId(), companyId, taskId: task.id, agentId: agent.id, runId, connectionId: connection.id,
+      status: "failed", argumentsHash: "old-call", argumentsSummary: { keys: ["url"], bytes: 32 }, errorCode: "timeout", toolName: "hindsight_browser__browser_start" });
+    await ctx.runtime.blockers.block(null, { companyId, taskId: task.id, runId, cause: "stranded", params: {} });
+  }
+
+  it("repairs only a matching stranded run and enqueues a single read-only verification", async () => {
+    await strandAtLimit();
+    await ctx.runtime.supervisor.sweep();
+    await ctx.runtime.supervisor.sweep();
+    const wakes = await ctx.db.select().from(agentWakeupRequests).where(eq(agentWakeupRequests.taskId, task.id));
+    expect(wakes.filter(w => w.payload.browserVerificationOnly === true)).toHaveLength(1);
+  });
+
+  it("preserves a human sign-in request on a stranded run with an otherwise repairable browser fault", async () => {
+    await strandAtLimit();
+    await ctx.db.insert(accessRequests).values({ id: newId(), companyId, account: "Studio", purpose: "Sign in", sourceRunId: runId });
+    await ctx.runtime.supervisor.sweep();
+    expect(await ctx.db.select().from(browserCapacityWaits)).toHaveLength(0);
+    const wakes = await ctx.db.select().from(agentWakeupRequests).where(eq(agentWakeupRequests.taskId, task.id));
+    expect(wakes.some(w => w.payload.browserVerificationOnly)).toBe(false);
+    const [stalled] = await ctx.db.select().from(tasks).where(eq(tasks.id, task.id));
+    expect(stalled!.blockedReasonCode).toBe("stranded");
+  });
+
+  it.each(["tool permission", "agent claim"] as const)("cancels a wait after the %s for browser_start is withdrawn", async gate => {
+    await setCap(1);
+    const holder = await createTask(ctx, companyId, { title: "Still browsing" });
+    await ctx.db.insert(browserSessions).values({ id: newId(), companyId, taskId: holder.id, connectionId: connection.id,
+      provider: "self_hosted", status: "running", keepOpen: true });
+    expect((await call("browser_start")).status).toBe("waiting");
+    if (gate === "agent claim") await ctx.request("PATCH", `/api/v1/companies/${companyId}/agents/${agent.id}/trust`, { revokedClaims: ["tools:use"] });
+    else await ctx.services.toolPermissions.setPermission(ctx.db, { companyId, businessFunctionId: null, connectionId: connection.id, toolName: "browser_start", permission: "off", setBy: { kind: "person", id: ctx.operator.id } });
+    await ctx.services.browsers.sweep();
+    expect(await ctx.db.select().from(browserCapacityWaits)).toHaveLength(0);
+  });
+
+  it("removes a cancelled wait without booking a browser or waking the task", async () => {
+    await setCap(1);
+    const holder = await createTask(ctx, companyId, { title: "A kept browser" });
+    await ctx.db.insert(browserSessions).values({ id: newId(), companyId, taskId: holder.id, connectionId: connection.id,
+      provider: "self_hosted", status: "running", keepOpen: true });
+    const response = await call("browser_start");
+    expect(response.status).toBe("waiting");
+    await ctx.db.update(tasks).set({ status: "cancelled" }).where(eq(tasks.id, task.id));
+    await ctx.services.browsers.sweep();
+    expect(await ctx.db.select().from(browserCapacityWaits)).toHaveLength(0);
+    const wakes = await ctx.db.select().from(agentWakeupRequests).where(eq(agentWakeupRequests.taskId, task.id));
+    expect(wakes.filter(w => w.payload.browserCapacityWaitId === response.result!.waitId)).toHaveLength(0);
+  });
 
   it("at the limit, closes a browser nobody uses and no tab watches, then starts", async () => {
     await setCap(1);
@@ -1805,12 +2011,29 @@ describe("a browser the agents cannot start", () => {
     expect(closed).toMatchObject({ status: "closed", error: "Closed to make room for another browser" });
   });
 
+  it("keeps every tab when an idle process also holds a human handoff", async () => {
+    await setCap(1);
+    const first = await call("browser_start");
+    const idleId = first.result!.sessionId as string;
+    const previousTask = await age(idleId);
+    const handoffId = newId();
+    await ctx.db.insert(browserSessions).values({
+      id: handoffId, companyId, taskId: previousTask, agentId: agent.id, connectionId: connection.id,
+      processProfileId: "another-team-profile", provider: "self_hosted", status: "running", handoffAt: new Date(),
+    });
+    expect(await call("browser_start")).toMatchObject({ status: "waiting", result: { reason: "browser_capacity" } });
+    expect(await isOpen(idleId)).toBe("running");
+    expect(await isOpen(handoffId)).toBe("running");
+    expect(sent("Target.closeTarget")).toHaveLength(0);
+    expect(chromium.state.killed).toBe(0);
+  });
+
   it("at the limit, never closes the browser of a live run, however long since its last call", async () => {
     await setCap(1);
     const first = await call("browser_start", { url: "https://example.com/" });
     await age(first.result!.sessionId as string, { runEnded: false });
     const refused = await call("browser_start", { url: "https://example.com/" });
-    expect(refused).toMatchObject({ status: "failed", message: expect.stringContaining(BROWSER_LIMIT_REACHED) });
+    expect(refused).toMatchObject({ status: "waiting", result: { reason: "browser_capacity" } });
     expect(await isOpen(first.result!.sessionId as string)).toBe("running");
   });
 
@@ -1819,7 +2042,7 @@ describe("a browser the agents cannot start", () => {
     const first = await call("browser_start", { url: "https://example.com/" });
     await age(first.result!.sessionId as string, { watchedAt: null });
     const refused = await call("browser_start", { url: "https://example.com/" });
-    expect(refused).toMatchObject({ status: "failed", message: expect.stringContaining(BROWSER_LIMIT_REACHED) });
+    expect(refused).toMatchObject({ status: "waiting", result: { reason: "browser_capacity" } });
     expect(await isOpen(first.result!.sessionId as string)).toBe("running");
   });
 
@@ -1832,12 +2055,8 @@ describe("a browser the agents cannot start", () => {
     // The watch is on the row, so a restarted server and every replica see it.
     expect((await ctx.db.select().from(browserSessions).where(eq(browserSessions.id, first.result!.sessionId as string)))[0]!.watchedAt!.getTime()).toBeGreaterThan(Date.now() - 60_000);
     const refused = await call("browser_start", { url: "https://example.com/" });
-    expect(refused).toMatchObject({ status: "failed", message: expect.stringContaining(BROWSER_LIMIT_REACHED) });
-    const [run] = await ctx.db.select().from(runs).where(eq(runs.id, runId));
-    expect(run!.marks.runtimeFault).toMatchObject({ kind: "browser_limit" });
-    const asked = await ask();
-    expect(asked.status).toBe(409);
-    expect((await asked.json()).error.message).toBe(BROWSER_FAULT_QUESTION);
+    expect(refused).toMatchObject({ status: "waiting", result: { reason: "browser_capacity" } });
+
   });
 
   it("names what holds the profile, and the agent never reads the exit code", async () => {
@@ -1869,9 +2088,10 @@ describe("a browser the agents cannot start", () => {
     const sessionId = started.result!.sessionId as string;
     // The server lost its handle, as a new server has none for the old one's browser.
     await host.get(sessionId)!.close();
+    await ctx.db.update(browserSessions).set({ endpointRef: null }).where(eq(browserSessions.id, sessionId));
     const status = await call("browser_status", { sessionId });
     expect(status.status).toBe("failed");
-    expect(chromium.state.reaps).toContainEqual({ profileIds: [`connection-${connection.id}`], sessionIds: [sessionId] });
+    expect(chromium.state.reaps).toContainEqual({ profileIds: [chromium.state.launches.at(-1)!.profileId], sessionIds: [sessionId] });
   });
 
   it("looks for left-over browsers that started before this server, at start", async () => {

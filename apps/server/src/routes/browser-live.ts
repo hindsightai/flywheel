@@ -99,6 +99,7 @@ export function createBrowserLive(deps: BrowserLiveDeps) {
     });
 
     // The tab is open and somebody is looking, which is what keeps an idle browser from closing under them.
+    void deps.browsers.presence(of.companyId, of.taskId, of.browserId).catch(() => undefined);
     const presence = setInterval(() => void deps.browsers.presence(of.companyId, of.taskId, of.browserId).catch(() => undefined), 60_000);
     ws.on("close", () => {
       clearInterval(presence);
@@ -113,7 +114,7 @@ export function createBrowserLive(deps: BrowserLiveDeps) {
    * is one ordinary socket to the container that holds the browser.
    */
   async function pipeToRelay(of: { companyId: string; taskId: string; browserId: string }, request: IncomingMessage, socket: Duplex, head: Buffer): Promise<void> {
-    const relay = await deps.browsers.windowRelay(of.companyId, of.taskId, of.browserId).catch(() => null);
+    const relay = await deps.browsers.windowRelay(of.companyId, of.taskId, of.browserId, true).catch(() => null);
     if (!relay) {
       socket.write("HTTP/1.1 409 Conflict\r\nConnection: close\r\n\r\n");
       socket.destroy();
