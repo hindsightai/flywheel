@@ -3,8 +3,9 @@
 // exercised without a browser. `node --test docker/browser/relay.test.mjs`.
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { EventEmitter } from "node:events";
-import { existsSync, mkdtempSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { request } from "node:http";
 import { createServer, connect } from "node:net";
 import { tmpdir } from "node:os";
@@ -749,4 +750,28 @@ test("close() ends every session", async () => {
   await t.devtools.close();
   assert.ok(t.spawned.every(({ child }) => child.killed));
   assert.equal(t.relay.sessions().length, 0);
+});
+
+test("stages only intact approved bytes on the browser filesystem for the session's lifetime", async () => {
+  const t = await setup();
+  try {
+    await t.call("POST", "/sessions", { id: "review", width: 1280, height: 720 });
+    const bytes = Buffer.from("approved video");
+    const digest = createHash("sha256").update(bytes).digest("hex");
+    const stage = (name, sha, token = RELAY_TOKEN) => fetch(`${t.base}/sessions/review/uploads?filename=${encodeURIComponent(name)}`, {
+      method: "POST", headers: { authorization: `Bearer ${token}`, "x-content-sha256": sha }, body: bytes,
+    });
+    assert.equal((await stage("clip.mp4", digest, "wrong")).status, 401);
+    assert.equal((await stage("../clip.mp4", digest)).status, 400);
+    assert.equal((await stage("clip.mp4", "0".repeat(64))).status, 422);
+    const staged = await stage("clip.mp4", digest);
+    assert.equal(staged.status, 201);
+    const { path } = await staged.json();
+    assert.deepEqual(readFileSync(path), bytes);
+    assert.deepEqual(await (await stage("clip.mp4", digest)).json(), { path });
+    await t.call("DELETE", "/sessions/review");
+    assert.equal(existsSync(path), false);
+  } finally {
+    await t.teardown();
+  }
 });

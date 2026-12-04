@@ -6,11 +6,12 @@
 // container's loopback. The same file runs as a Kubernetes pod and as a compose service beside the control plane,
 // so it depends on nothing but Node's builtins and reads its configuration from the environment.
 import { spawn as spawnChild } from "node:child_process";
-import { randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
-import { mkdir, readdir, rm } from "node:fs/promises";
+import { createHash, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
+import { mkdir, mkdtemp, open, readdir, rm } from "node:fs/promises";
 import { createServer, request } from "node:http";
 import { connect } from "node:net";
-import { join } from "node:path";
+import { tmpdir } from "node:os";
+import { basename, join } from "node:path";
 import { pathToFileURL } from "node:url";
 
 /** A session id or a profile id becomes a directory name, so it is one path segment of plain characters. */
@@ -458,6 +459,7 @@ export function createRelay({
     for (const stream of session.streams) stream.destroy();
     log(`session ${session.id} closed: ${why}`);
     await stop(session);
+    if (session.uploadRoot) await rm(await session.uploadRoot, { recursive: true, force: true }).catch(() => {});
     // A profile is the point of a profile; a throwaway session's directory is not.
     if (!session.isProfile) await rm(session.userDataDir, { recursive: true, force: true }).catch(() => {});
   };
@@ -680,6 +682,54 @@ export function createRelay({
       json(res, 200, { profiles: entries.filter((e) => e.isDirectory()).map((e) => e.name).sort() });
       return;
     }
+    const upload = url.pathname.match(/^\/sessions\/([^/]+)\/uploads$/);
+    if (upload && req.method === "POST") {
+      const session = sessions.get(upload[1]);
+      if (!session?.devtoolsUrl) return json(res, 404, { error: "No live browser session" });
+      const name = url.searchParams.get("filename") ?? "";
+      const digest = req.headers["x-content-sha256"];
+      const size = Number(req.headers["content-length"]);
+      const limit = 250 * 1024 * 1024;
+      if (!name || name === "." || name === ".." || name !== basename(name) || /[\\\x00-\x1f]/.test(name) || Buffer.byteLength(name) > 255 ||
+          typeof digest !== "string" || !/^[a-f0-9]{64}$/.test(digest) || !Number.isSafeInteger(size) || size < 0 || size > limit) {
+        return json(res, 400, { error: "A filename, supported byte length and SHA-256 digest are required" });
+      }
+      session.uploaded ??= new Map();
+      const key = JSON.stringify([name, digest]);
+      const existing = session.uploaded.get(key);
+      if (existing) return json(res, 200, { path: existing });
+      session.uploadBytes ??= 0;
+      if (size + session.uploadBytes > 2 * limit || session.uploaded.size >= 64) return json(res, 413, { error: "This browser session's staging area is full" });
+      session.uploadBytes += size;
+      let dir;
+      let stored = false;
+      try {
+        session.uploadRoot ??= mkdtemp(join(tmpdir(), "hos-browser-uploads-"));
+        dir = await mkdtemp(join(await session.uploadRoot, "file-"));
+        const path = join(dir, name);
+        const file = await open(path, "wx", 0o600);
+        const hash = createHash("sha256");
+        let received = 0;
+        try {
+          for await (const chunk of req) {
+            received += chunk.length;
+            if (received > size) break;
+            hash.update(chunk);
+            await file.writeFile(chunk);
+          }
+        } finally { await file.close(); }
+        if (received !== size || hash.digest("hex") !== digest) return json(res, 422, { error: "File integrity check failed" });
+        if (sessions.get(session.id) !== session) return json(res, 410, { error: "Browser session ended" });
+        session.uploaded.set(key, path);
+        stored = true;
+        return json(res, 201, { path });
+      } finally {
+        if (!stored) {
+          session.uploadBytes -= size;
+          if (dir) await rm(dir, { recursive: true, force: true });
+        }
+      }
+    }
     const desktop = url.pathname.match(/^\/sessions\/([^/]+)\/desktop\/(frames|input)$/);
     if (desktop && ((desktop[2] === "frames" && req.method === "GET") || (desktop[2] === "input" && req.method === "POST"))) {
       if (mode !== "full") {
@@ -862,6 +912,7 @@ async function main() {
     process.exit(1);
   }
   const relay = createRelay({
+    host: env.HOS_RELAY_HOST ?? "0.0.0.0",
     port: Number(env.HOS_RELAY_PORT ?? 9222),
     token: env.HOS_RELAY_TOKEN,
     chromiumPath: env.HOS_CHROMIUM_PATH ?? "/usr/bin/chromium",
