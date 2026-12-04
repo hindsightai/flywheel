@@ -883,8 +883,8 @@ export function createExecutor(deps: ExecutorDeps) {
     if (deferred.length === 0) return;
     await db.transaction(async (tx) => {
       await deps.wakes.promoteDeferred(tx, deferred);
-      // The `deferred` sentence is the runtime's own; a governance cause on the same task is not resolved by a promotion.
-      await deps.governance.release(tx, { companyId, taskId, codes: RUN_RESOLVED_CODES, resolvedBy: "wake_admitted" });
+      // Promotion ends the deferred wait. The scheduler clears retry blockers when it admits a run.
+      await deps.governance.release(tx, { companyId, taskId, codes: ["deferred"], resolvedBy: "wake_admitted" });
     });
   }
 

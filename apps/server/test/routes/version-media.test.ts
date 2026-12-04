@@ -583,7 +583,8 @@ describe("the version shown in an inbox publishing review", () => {
     const read = async () => (await ctx.services.requestThreadReads.detail(actor, entry!.id))!;
     const first = await read();
     await finishRun(ctx, short.runId);
-    const repairWakes = async () => (await wakesFor(ctx, companyId, short.editorId)).filter(({ payload }) => payload.reviewRecovery);
+    const repairWakes = async () => (await wakesFor(ctx, companyId, short.editorId)).filter(({ status, payload }) =>
+      ["pending", "deferred", "claimed"].includes(status) && payload.reviewRecovery);
     const reply = () => ctx.services.requestThreadMutations.replyToRequest(first.id, {
       deliveryKey: newId(), body: voiceQuestion, expectedAttemptId: first.currentAttemptId,
     }, actor);
@@ -612,7 +613,11 @@ describe("the version shown in an inbox publishing review", () => {
     }
 
     await Promise.all([ctx.runtime.supervisor.sweep(), ctx.runtime.supervisor.sweep()]);
-    expect(await repairWakes()).toHaveLength(1);
+    expect(await repairWakes()).toMatchObject([{
+      taskId: short.task.id, status: "pending", payload: {
+        reviewRecovery: { threadId: first.id, revisionId: first.messages[0]!.review!.revisionId, lastReply: voiceQuestion },
+      },
+    }]);
     expect(await read()).toMatchObject({ currentAttemptId: null, needsAction: false });
     await ctx.runtime.tick();
     try {

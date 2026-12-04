@@ -98,7 +98,9 @@ export function createWakeService(deps: WakeServiceDeps) {
       const taskIsOpen = input.taskId ? !isClosed(task) : false;
       // "Deferred" and "folded into the next run" are the runtime's own bookkeeping. Neither may replace a sentence the
       // person owes an answer to: the page hides both, so a pending question read as nothing at all until the run ended.
-      const saysWhyItWaits = taskIsOpen && task?.blockedReasonCode !== "browser_capacity" && !(task?.blockedReasonCode && OPERATOR_OWED_CODES.includes(task.blockedReasonCode as BlockedReasonCode));
+      // The active run can still need a watchdog decision or a browser slot while the next wake waits.
+      const cause = task?.blockedReasonCode;
+      const saysWhyItWaits = taskIsOpen && cause !== "inactivity" && cause !== "browser_capacity" && !(cause && OPERATOR_OWED_CODES.includes(cause as BlockedReasonCode));
 
       let booked: WakeRow[] = [];
       const replaced: WakeRow[] = [];

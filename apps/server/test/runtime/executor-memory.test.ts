@@ -127,9 +127,10 @@ describe("the skills of a routine's task", () => {
       expect(spy).toHaveBeenCalledWith(companyId, agentId, expect.objectContaining({ routineId: routine.id }));
       expect(prompt).toContain("- summing-a: Use when a task asks for a sum.");
       // A task that no routine made reads no routine's skills.
+      spy.mockClear();
       const plain = await createTask(ctx, companyId, { title: "A task", assignee: { kind: "agent", id: agentId }, status: "todo" });
       expect(await promptOfTask(plain.id)).not.toContain("summing-a");
-      expect(spy).toHaveBeenLastCalledWith(companyId, agentId, expect.objectContaining({ routineId: null }));
+      expect(spy).toHaveBeenCalledWith(companyId, agentId, expect.objectContaining({ routineId: null }));
     } finally {
       spy.mockRestore();
     }
@@ -235,19 +236,27 @@ describe("the skill of the next stage", () => {
 
   /** The prompt of a run on the task, while the run is live, so the test reads the skill files of the run. */
   const liveRun = async (taskId: string, read: (call: { prompt: string; runId: string }) => void) => {
-    ctx.fakeAdapter.behave({ sleepMs: 60_000 });
+    const execute = ctx.fakeAdapter.execute.bind(ctx.fakeAdapter);
+    let inspected = false;
+    const failures: unknown[] = [];
+    const observer = vi.spyOn(ctx.fakeAdapter, "execute").mockImplementation((call) => {
+      if (call.env.HOS_TASK_ID === taskId) {
+        inspected = true;
+        try {
+          read(call);
+        } catch (error) {
+          // Surface the assertion in the test. The executor handles exceptions from adapters as run failures.
+          failures.push(error);
+        }
+      }
+      return execute(call);
+    });
     try {
-      await ctx.runtime.tick();
-      const call = await vi.waitFor(() => {
-        const found = ctx.fakeAdapter.calls.find((c) => c.env.HOS_TASK_ID === taskId);
-        if (!found) throw new Error("no run on the task yet");
-        return found;
-      });
-      read(call);
+      await run();
+      expect(inspected, "the adapter received the task").toBe(true);
+      if (failures.length) throw failures[0];
     } finally {
-      ctx.fakeAdapter.behave({});
-      await ctx.fakeAdapter.releaseAll();
-      await ctx.runtime.drain();
+      observer.mockRestore();
     }
   };
 

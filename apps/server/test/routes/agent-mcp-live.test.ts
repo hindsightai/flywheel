@@ -1,5 +1,6 @@
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { getDefaultEnvironment, StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
+import { newId } from "@hindsight-os/db";
 import { fileURLToPath } from "node:url";
 import { aGrantedCatalog, aWrittenNextTask, bind, createCompany, createTask, hireAgent, firstTaskOf } from "../support/fixtures";
 import { createTestContext, type TestContext } from "../support/harness";
@@ -83,9 +84,17 @@ describe("the stdio MCP server against a served app", () => {
       expect(hired.isError).toBeFalsy();
       expect(JSON.parse(text(hired))).toMatchObject({ agent: { role: "designer", status: "active", hiredByAgentId: writer.id }, request: null });
       expect(text(hired)).not.toContain("hos_");
-      const asked = await client.callTool({ name: "hos_ask_user_questions", arguments: { title: "Which name?", questions: [{ id: "q1", prompt: "Which name?", options: [{ id: "a", label: "Northstar" }, { id: "b", label: "Polestar" }] }] } });
-      expect(asked.isError).toBeFalsy();
-      expect(JSON.parse(text(asked))).toMatchObject({ kind: "questions", status: "pending", taskId: task.id, requestedByAgentId: writer.id, sourceRunId: runId });
+      const draft = { deliveryKey: newId(), subject: "Choose a brand name", body: "Which name should I use in the brand guide?" };
+      const asked = await client.callTool({ name: "hos_ask_user_questions", arguments: { draft, title: "Which name?", questions: [{ id: "q1", prompt: "Which name?", options: [{ id: "a", label: "Northstar" }, { id: "b", label: "Polestar" }] }] } });
+      expect(asked.isError, text(asked)).toBeFalsy();
+      const question = JSON.parse(text(asked));
+      expect(question).toMatchObject({ kind: "questions", status: "pending", taskId: task.id, requestedByAgentId: writer.id, sourceRunId: runId, requestThreadId: expect.any(String) });
+      const conversation = await ctx.request("GET", `/api/v1/companies/${companyId}/mailbox/conversations/${question.requestThreadId}`);
+      expect(conversation.status).toBe(200);
+      expect(await conversation.json()).toMatchObject({
+        subject: draft.subject, sourceTaskId: task.id, source: { kind: "interaction", id: question.id },
+        actions: [{ key: "respond" }], messages: [{ body: draft.body, sender: { kind: "agent", id: writer.id } }],
+      });
     } finally {
       await client.close();
     }

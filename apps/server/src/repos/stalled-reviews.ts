@@ -15,9 +15,11 @@ export function stalledReviews(db: Executor, retryBefore: Date, filter: { thread
       inArray(runs.status, ["queued", "running", "scheduled_retry"]),
     ));
   // A claimed wake stays claimed after its run finishes. Active runs cover claims still being handled.
+  // A wake solely for drafting a legacy notice can carry the recovery prompt in the same run.
+  const authoringOnly = sql`${agentWakeupRequests.payload} ? 'legacyRequests' and (${agentWakeupRequests.payload} - 'legacyRequests') = '{}'::jsonb`;
   const queuedWakes = db.select({ id: agentWakeupRequests.id }).from(agentWakeupRequests).where(and(
     eq(agentWakeupRequests.companyId, reviews.companyId),
-    or(and(eq(agentWakeupRequests.taskId, reviews.taskId), eq(agentWakeupRequests.agentId, reviews.ownerAgentId)), replyPayload),
+    or(and(eq(agentWakeupRequests.taskId, reviews.taskId), eq(agentWakeupRequests.agentId, reviews.ownerAgentId), sql`not (${authoringOnly})`), replyPayload),
     inArray(agentWakeupRequests.status, ["pending", "deferred"]),
   ));
   const undeliveredReplies = db.select({ id: requestThreadCommands.deliveryKey }).from(requestThreadCommands)

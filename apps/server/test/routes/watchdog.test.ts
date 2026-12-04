@@ -32,7 +32,11 @@ describe("watchdog over a silent run", () => {
     await ctx.runtime.tick(later(16));
     expect((await ctx.runtime.runs.get(companyId, run.id)).watchdog).toBe("critical");
     inbox = await (await ctx.request("GET", `/api/v1/companies/${companyId}/inbox`)).json();
-    expect(inbox.items.find((i: { task: { id: string } }) => i.task.id === t.id).reason).toBe("needs_you");
+    const critical = inbox.items.find((i: { task: { id: string } }) => i.task.id === t.id);
+    expect(critical).toMatchObject({
+      reason: "needs_you",
+      task: { blockedReason: { code: "inactivity", params: { level: "critical" } } },
+    });
     await ctx.fakeAdapter.releaseAll();
     await ctx.runtime.drain();
   });
@@ -57,7 +61,7 @@ describe("watchdog over a silent run", () => {
     await ctx.runtime.drain();
     const killed = await ctx.runtime.runs.get(companyId, run.id);
     expect(killed).toMatchObject({ status: "scheduled_retry", failureCode: "watchdog_killed" });
-    expect((await (await ctx.request("GET", `/api/v1/companies/${companyId}/tasks/${t.id}`)).json()).blockedReason).toMatchObject({ code: "stopped_inactive", params: { attempt: 1 } });
+    expect((await (await ctx.request("GET", `/api/v1/companies/${companyId}/tasks/${t.id}`)).json()).blockedReason).toMatchObject({ code: "stopped_inactive", params: { attempt: 1, retryAt: killed.retryAt } });
     const decisions = await (await ctx.request("GET", `/api/v1/companies/${companyId}/runs/${run.id}/watchdog-decisions`)).json();
     expect(decisions.items.map((d: { decision: string }) => d.decision)).toEqual(["kill", "dismiss", "snooze"]);
     expect((await ctx.request("POST", `/api/v1/companies/${companyId}/runs/${run.id}/watchdog-decisions`, { decision: "snooze" })).status).toBe(400);
