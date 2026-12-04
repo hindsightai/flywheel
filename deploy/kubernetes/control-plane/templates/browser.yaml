@@ -1,0 +1,108 @@
+{{- if .Values.browser.enabled }}
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ .Release.Name }}-browser
+  labels:
+    {{- include "hos.labels" . | nindent 4 }}
+spec:
+  clusterIP: None
+  selector:
+    app.kubernetes.io/instance: {{ .Release.Name }}
+    app.kubernetes.io/component: browser
+  ports:
+    - { name: relay, port: 9222, targetPort: relay }
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: {{ .Release.Name }}-browser
+  labels:
+    {{- include "hos.labels" . | nindent 4 }}
+spec:
+  serviceName: {{ .Release.Name }}-browser
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/instance: {{ .Release.Name }}
+      app.kubernetes.io/component: browser
+  template:
+    metadata:
+      labels:
+        {{- include "hos.labels" . | nindent 8 }}
+        app.kubernetes.io/component: browser
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      terminationGracePeriodSeconds: 45
+      {{- with .Values.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.browser.runtimeClassName }}
+      runtimeClassName: {{ . | quote }}
+      {{- end }}
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: relay
+          image: {{ .Values.browser.image | quote }}
+          imagePullPolicy: {{ .Values.pullPolicy }}
+          env:
+            - name: HOS_RELAY_TOKEN
+              valueFrom:
+                secretKeyRef: {name: {{ .Values.secretName }}, key: HOS_BROWSER_RELAY_TOKEN}
+            - {name: HOS_BROWSER_DATA_DIR, value: /data}
+          ports:
+            - {name: relay, containerPort: 9222}
+          readinessProbe:
+            httpGet: {path: /healthz, port: relay}
+          livenessProbe:
+            httpGet: {path: /healthz, port: relay}
+          resources:
+            {{- toYaml .Values.browser.resources | nindent 12 }}
+          volumeMounts:
+            - {name: profiles, mountPath: /data}
+            - {name: shm, mountPath: /dev/shm}
+      volumes:
+        - name: profiles
+          persistentVolumeClaim: {claimName: {{ .Values.browser.profileClaim }}}
+        - name: shm
+          emptyDir: {medium: Memory, sizeLimit: 256Mi}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ .Release.Name }}-browser
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/instance: {{ .Release.Name }}
+      app.kubernetes.io/component: browser
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels: {app.kubernetes.io/instance: {{ .Release.Name }}}
+            matchExpressions:
+              - key: app.kubernetes.io/component
+                operator: In
+                values: [api, scheduler, worker]
+      ports: [{protocol: TCP, port: 9222}]
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels: {kubernetes.io/metadata.name: kube-system}
+          podSelector:
+            matchLabels: {k8s-app: kube-dns}
+      ports: [{protocol: UDP, port: 53}, {protocol: TCP, port: 53}]
+    - to:
+        - ipBlock:
+            cidr: 0.0.0.0/0
+            except: [0.0.0.0/8, 10.0.0.0/8, 100.64.0.0/10, 127.0.0.0/8, 169.254.0.0/16, 172.16.0.0/12, 192.168.0.0/16, 224.0.0.0/4, 240.0.0.0/4]
+      ports: [{protocol: TCP, port: 443}, {protocol: TCP, port: 80}]
+{{- end }}

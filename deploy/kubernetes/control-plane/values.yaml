@@ -18,3 +18,14 @@ resources:
   requests: { cpu: 100m, memory: 160Mi }
   limits: { memory: 768Mi }
 gatewayImage: caddy:2.10.2-alpine
+# Select the node architecture when deploying a single-architecture image.
+nodeSelector: {}
+# Optional team-profile relay. Keep this a singleton with its own durable profile volume.
+browser:
+  enabled: false
+  image: hindsight-browser:dev
+  profileClaim: hos-browser-profiles
+  runtimeClassName: ""
+  resources:
+    requests: { cpu: 250m, memory: 512Mi }
+    limits: { memory: 2Gi }

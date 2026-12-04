@@ -1,0 +1,23 @@
+// A disposable Helm release, including the optional browser StatefulSet.
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { readFileSync } from "node:fs";
+import { randomBytes } from "node:crypto";
+const [namespace, release] = process.argv.slice(2);
+const label = /^[a-z0-9](?:[-a-z0-9]{0,61}[a-z0-9])?$/;
+assert.ok(label.test(namespace ?? "") && label.test(release ?? ""), "Supply disposable namespace and release");
+const kubectl = (args, input) => execFileSync("kubectl", ["--namespace", namespace, ...args], { input, encoding: "utf8", timeout: 180_000 });
+assert.equal(JSON.parse(kubectl(["get", "namespace", namespace, "-o", "json"])).metadata.labels["hindsight-os/disposable"], "true");
+const resource = release + "-browser";
+const pod = resource + "-0";
+const uid = () => kubectl(["get", "pod", pod, "-o", "jsonpath={.metadata.uid}"]);
+const initial = uid();
+const fixture = readFileSync(new URL("./lib/verify-browser-profile.mjs", import.meta.url));
+const profile = "smoke-" + randomBytes(8).toString("hex");
+const check = (scope, mode) => process.stdout.write(kubectl(["exec", "-i", pod, "--", "node", "--input-type=module", "-", scope, mode], fixture));
+check(profile, "signin");
+check(profile + "-other", "isolated");
+kubectl(["delete", "pod", pod, "--wait=true"]);
+kubectl(["rollout", "status", "statefulset/" + resource, "--timeout=150s"]);
+assert.notEqual(uid(), initial);
+check(profile, "reopen");

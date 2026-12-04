@@ -28,6 +28,10 @@ app.kubernetes.io/instance: {{ .Release.Name }}
   value: {{ .root.Values.publicUrl | quote }}
 - name: HOS_HINDSIGHT_URL
   value: {{ .root.Values.memoryUrl | quote }}
+{{- if .root.Values.browser.enabled }}
+- name: HOS_BROWSER_RELAY_URL
+  value: http://{{ .root.Release.Name }}-browser:9222
+{{- end }}
 {{- if .root.Values.smokeMode }}
 - name: HOS_HINDSIGHT_MODE
   value: fake
