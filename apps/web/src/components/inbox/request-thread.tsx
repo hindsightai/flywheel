@@ -1,7 +1,7 @@
 "use client";
 
 import { CornerUpLeft, Link2 } from "lucide-react";
-import { AgentAvatar } from "@/components/agent-character/agent-avatar";
+import { ThreadMessage } from "./thread-message";
 import { useEffect, useRef, useState } from "react";
 import { useTranslations } from "next-intl";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
@@ -10,7 +10,7 @@ import {
   RequestThreadMutationResult, ReviewPreviewUrl,
   type AccessRequest, type FeedbackItem, type MailboxRow, type RequestThreadAction, type RequestThreadAttachment, type RequestThreadDetail, type RequestThreadMessage,
 } from "@hindsight-os/shared";
-import { Button, RelativeTime, Textarea } from "@hindsight-os/ui";
+import { Button, Textarea } from "@hindsight-os/ui";
 import { useCompany } from "@/components/company-context";
 import { ErrorState } from "@/components/error-state";
 import { Markdown } from "@/components/markdown";
@@ -221,7 +221,7 @@ function RequestReadingPane({ thread, rows, returnTo, access, feedback }: {
           <Link2 aria-hidden className="size-3.5" />{t("sourceTask")} · {task.data.identifier}
         </Link>
       )}
-      <ol className="grid min-w-0 gap-5">
+      <ol className="min-w-0 rounded-md border border-border">
         {thread.messages.map((message) => {
           const review = message.review;
           const document = message.document ?? (message.id === activeMessage?.id ? embedded : null);
@@ -232,12 +232,8 @@ function RequestReadingPane({ thread, rows, returnTo, access, feedback }: {
             ? message.examples?.filter((example) => inlineOptions.has(example.artifactId)) ?? []
             : [];
           return (
-            <li key={message.id} className="grid min-w-0 gap-3 border-t border-border pt-4">
-              <div className="flex flex-wrap items-center gap-2 text-sm">
-                {message.sender.kind === "agent" && message.sender.id && <span aria-hidden><AgentAvatar id={message.sender.id} name={message.sender.role} size="md" /></span>}
-                <p className="font-semibold">{[message.sender.id === boss ? t("you") : message.sender.role, message.sender.team].filter(Boolean).join(" · ")}</p>
-                <span className="ml-auto text-xs text-muted-foreground"><RelativeTime at={message.createdAt} /></span>
-              </div>
+            <ThreadMessage key={message.id} kind={message.sender.kind} sender={message.sender.kind === "user" && message.sender.id === boss ? t("you") : message.sender.role}
+              agentId={message.sender.id} team={message.sender.team} at={message.createdAt}>
               <Markdown slug={company.slug} topHeading={3} className="max-w-[70ch] break-words text-[15px] leading-7">{message.body}</Markdown>
               {files.filter((file) => !inline.some((example) => example.attachmentId === file.id)).map((file) => (
                 <ThreadFile key={file.id} file={file} label={message.examples?.find((example) => example.attachmentId === file.id)?.label || file.filename || t("attachment")} />
@@ -266,7 +262,7 @@ function RequestReadingPane({ thread, rows, returnTo, access, feedback }: {
               {message.attempt && message.attempt.status !== "open" && (
                 <p className="text-sm text-muted-foreground">{t("requestOutcome", { outcome: message.attempt.outcome ?? message.attempt.status, fallback: (message.attempt.outcome ?? message.attempt.status).replaceAll("_", " ") })}</p>
               )}
-            </li>
+            </ThreadMessage>
           );
         })}
       </ol>

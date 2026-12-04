@@ -10,12 +10,13 @@ import { useAgents } from "@/lib/api/agents";
 import { useTeams } from "@/lib/api/teams";
 import { useMe } from "@/lib/api/me";
 import { useConversation } from "@/lib/api/mailbox";
+import { ThreadMessage } from "./thread-message";
 import { Markdown } from "@/components/markdown";
 
 export function MailConversation({ companyId, thread, onSent }: { companyId: string; thread: MailThread | null; onSent: (id: string) => void }) {
   const t = useTranslations("mailbox");
   const client = useQueryClient();
-  const agents = useAgents(companyId, { enabled: !thread });
+  const agents = useAgents(companyId);
   const teams = useTeams(companyId, { enabled: !thread });
   const [agentId, setAgent] = useState("");
   const [subject, setSubject] = useState("");
@@ -64,14 +65,25 @@ export function MailConversation({ companyId, thread, onSent }: { companyId: str
       {thread ? (
         <>
           <h2 className="text-balance text-2xl font-semibold leading-tight tracking-tight">{thread.subject}</h2>
-          <p className="text-sm text-muted-foreground">{[thread.role, thread.team].filter(Boolean).join(" · ")}</p>
           {conversation.error && <p role="alert">{conversation.error.message}</p>}
-          {messages?.map((message) => (
-            <section key={message.id} className="grid gap-2 border-t border-border pt-3">
-              <strong>{message.author?.kind === "user" ? t("you") : thread.role}</strong>
-              <Markdown className="max-w-[70ch] break-words text-[15px] leading-7">{message.body}</Markdown>
-            </section>
-          ))}
+          <ol className="min-w-0 overflow-hidden rounded-md border border-border">
+            {messages?.map((message) => {
+              const author = message.author;
+              const kind = author?.kind ?? "system";
+              let sender = author ? t("systemSender") : t("unknownSender");
+              if (kind === "agent") {
+                const agent = agents.data?.find((entry) => entry.id === author?.id);
+                sender = author?.id === thread.agentId ? thread.role : agent?.title || agent?.role || t("agentSender");
+              }
+              if (kind === "user") sender = author?.id === boss ? t("you") : t("theBoss");
+              return (
+                <ThreadMessage key={message.id} kind={kind} sender={sender} agentId={author?.id}
+                  team={kind === "agent" && author?.id === thread.agentId ? thread.team : null} at={message.createdAt}>
+                  <Markdown className="max-w-[70ch] break-words text-[15px] leading-7">{message.body}</Markdown>
+                </ThreadMessage>
+              );
+            })}
+          </ol>
         </>
       ) : (
         <>

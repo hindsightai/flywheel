@@ -272,17 +272,6 @@ export function MailboxPage() {
             </button>
           ))}
         </nav>
-        <label className="flex items-center gap-2 text-sm">
-          <span>{t("team")}</span>
-          <span className="relative">
-            <select value={team} disabled={teams.isPending} onChange={(event) => router.push(href(view, undefined, event.target.value), { scroll: false })}
-              className="h-9 max-w-40 appearance-none truncate rounded-md border border-input bg-card pl-3 pr-8 text-sm">
-              <option value="">{t("allTeams")}</option>
-              {availableTeams.map((entry) => <option key={entry.id} value={entry.slug}>{entry.name}</option>)}
-            </select>
-            <ChevronDown aria-hidden className="pointer-events-none absolute right-2.5 top-1/2 size-4 -translate-y-1/2" />
-          </span>
-        </label>
       </div>
       {fetching ? (
         <CardSkeleton />
@@ -301,6 +290,17 @@ export function MailboxPage() {
       ) : (
         <section className="grid overflow-hidden rounded-lg border border-border bg-card md:min-h-[62vh] md:grid-cols-[minmax(14rem,29%)_minmax(0,1fr)]">
           <aside className={cn("min-w-0 bg-muted/25 md:border-r md:border-border", selected && "hidden md:block")} aria-label={t(views[view])}>
+            <label className="flex min-w-0 items-center gap-3 border-b border-border bg-card px-4 py-2 text-sm">
+              <span className="text-xs font-medium text-muted-foreground">{t("team")}</span>
+              <span className="relative min-w-0 flex-1">
+                <select value={team} disabled={teams.isPending} onChange={(event) => router.push(href(view, undefined, event.target.value), { scroll: false })}
+                  className="h-9 w-full cursor-pointer appearance-none truncate rounded-md border border-transparent bg-muted/60 pl-3 pr-8 text-sm font-medium hover:border-input focus-visible:outline-ring">
+                  <option value="">{t("allTeams")}</option>
+                  {availableTeams.map((entry) => <option key={entry.id} value={entry.slug}>{entry.name}</option>)}
+                </select>
+                <ChevronDown aria-hidden className="pointer-events-none absolute right-2.5 top-1/2 size-4 -translate-y-1/2" />
+              </span>
+            </label>
             {visible.map((row) => (
               <button
                 key={row.id}
@@ -325,7 +325,7 @@ export function MailboxPage() {
           </aside>
           <article
             aria-label={t("readingPane")}
-            className={cn("mx-auto grid w-full min-w-0 max-w-[50rem] content-start gap-5 p-5 lg:px-10 lg:py-8", !selected && "hidden md:grid")}
+            className={cn("mx-auto grid w-full min-w-0 max-w-[50rem] content-start gap-5 p-3 sm:p-5 lg:px-10 lg:py-8", !selected && "hidden md:grid")}
             key={selected ?? active?.id}
           >
             <div ref={heading} tabIndex={-1} className="sr-only">{active?.subject ?? t(compose ? "newMessage" : "readingPane")}</div>

@@ -1,7 +1,7 @@
 import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { RequestThreadDetail, RequestThreadMessage } from "@hindsight-os/shared";
-import { accessRequest, company, ids, interaction, me, taskDetail } from "@test/fixtures";
+import { accessRequest, comment, company, ids, interaction, me, taskDetail } from "@test/fixtures";
 import { apiError, mockFetch, type MockRoute } from "@test/mock-fetch";
 import { renderWithProviders } from "@test/render";
 import { useRouter } from "@/i18n/navigation";
@@ -66,6 +66,33 @@ beforeEach(() => {
   localStorage.clear();
 });
 afterEach(() => { globalThis.__hosTestSearch = ""; });
+
+it("keeps consecutive private replies individually attributed and timestamped", async () => {
+  const thread = {
+    kind: "private", id: uid(7), introductionFor: null, subject: "Where is the guide?", preview: "",
+    agentId: ids.writer, role: "Editor", team: "Video team", teamSlug: "video", updatedAt: createdAt, unread: false,
+  };
+  const agent = { kind: "agent", id: ids.writer } as const;
+  const messages = [
+    comment({ id: uid(10), author: { kind: "user", id: ids.operator }, body: "Can I see the guide?" }),
+    comment({ id: uid(11), author: agent, body: "The draft is ready.", createdAt }),
+    comment({ id: uid(12), author: agent, body: "I also added a diagram.", createdAt: "2026-12-03T14:00:12.000Z" }),
+  ];
+  mockFetch(routes(review, [
+    { path: root + "/conversations", body: { items: [thread] } },
+    { path: path(thread.id), body: { ...thread, messages } },
+  ]));
+  globalThis.__hosTestSearch = `team=video&item=${thread.id}`;
+  renderWithProviders(<MailboxPage />, { company: company() });
+  expect(await screen.findByRole("article", { name: "You" })).toHaveTextContent(messages[0]!.body);
+  const replies = screen.getAllByRole("article", { name: "Editor" });
+  expect(replies).toHaveLength(2);
+  for (const [index, reply] of replies.entries()) {
+    const message = messages[index + 1]!;
+    expect(reply).toHaveTextContent(message.body);
+    expect(reply.querySelector("time")).toHaveAttribute("datetime", message.createdAt);
+  }
+});
 
 it("keeps read requests in the action count and scopes it to the selected team", async () => {
   let thread = review();

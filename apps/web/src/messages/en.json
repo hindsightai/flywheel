@@ -1,5 +1,8 @@
 {
   "mailbox": {
+    "systemSender": "System",
+    "unknownSender": "Unknown sender",
+    "agentSender": "Agent",
     "team": "Team",
     "allTeams": "All teams",
     "skipConnection": "Skip this connection",
