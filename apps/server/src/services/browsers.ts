@@ -7,7 +7,7 @@ import { isAbsolute } from "node:path";
 import { and, asc, desc, eq, inArray, isNull, lt, lte, ne, or, sql } from "drizzle-orm";
 import { agents, businessFunctions, browserIdentities, browserInstances, browserRuns, browserSessions, browserSettings, environmentLeases, newId, runs, tasks, toolConnections, type Database, type Executor } from "@hindsight-os/db";
 import { BROWSER_IDLE_MS, BROWSER_VIEWPORT_PRESETS, HOSTED_BROWSER_TOOL_NAMES, LOCAL_BROWSER_TOOL_NAMES, type HostedBrowserToolName, type LocalBrowserToolName, type BrowserControl, type CompanyBrowserEgress, type BrowserDevice, type BrowserIdentity, type BrowserIdentityCreate, type BrowserIdentityPatch, type BrowserInputEvent, type BrowserProvider, type BrowserRunStatus, type BrowserSaveLogin, type BrowserSessionStatus, type BrowserSettings, type BrowserSignIn, type BrowserView, type BrowserViewer, type BrowserViewportPreset, type CompanyBrowser, type BrowserOpen, type TaskBrowser } from "@hindsight-os/shared";
-import { createHash, randomUUID } from "node:crypto";
+import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { z } from "zod";
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from "../errors";
 import type { Logger } from "../log";
@@ -28,7 +28,7 @@ import { messageOf, type EnvironmentService } from "./environments";
 import type { TaskService } from "./tasks";
 import type { CostService } from "./costs";
 import type { SecretsService } from "./secrets";
-import type { PublishFileGuard } from "./publish-file";
+import type { ApprovedUpload, PublishFileGuard } from "./publish-file";
 import type { SlotCaller } from "./tool-runtime";
 
 /**
@@ -51,6 +51,8 @@ import type { SlotCaller } from "./tool-runtime";
  *     one run may cost.
  */
 export interface BrowserServiceDeps {
+  distributed?: boolean | undefined;
+  ticketKey?: string | null | undefined;
   db: Database;
   log: Logger;
   costs: Pick<CostService, "create">;
@@ -1640,9 +1642,24 @@ export function createBrowserService(deps: BrowserServiceDeps) {
           const args = parsed.data;
           const { s, handle } = await liveHandle(args.sessionId);
           // MYORGA-818: on a work product, a video goes up only as the asset of the version the person approved.
-          const files = deps.publishFile ? await deps.publishFile(connection.companyId, caller, { paths: args.paths, assetId: args.assetId }) : args.paths;
-          // Chrome reads each file itself, so a path must name a file on this machine. A missing one is said here.
-          for (const path of files) {
+          const endpoint = deps.distributed && args.assetId ? await storedEndpointOf(s) : null;
+          const stage = endpoint?.relayUrl && endpoint.relaySessionId ? async (file: ApprovedUpload) => {
+            const token = endpoint.relayToken ?? deps.relayToken;
+            if (!token) throw new ValidationError("The browser relay has no configured credential.");
+            const url = new URL(`sessions/${encodeURIComponent(endpoint.relaySessionId!)}/uploads`, endpoint.relayUrl!.replace(/\/?$/, "/"));
+            url.searchParams.set("filename", file.filename);
+            const upload: RequestInit & { duplex: "half" } = {
+              method: "POST", headers: { authorization: `Bearer ${token}`, "content-type": "application/octet-stream", "content-length": String(file.byteSize), "x-content-sha256": file.sha256 },
+              body: file.stream, duplex: "half", redirect: "error", signal: AbortSignal.timeout(120_000),
+            };
+            const response = await (deps.relayFetch ?? fetch)(url.href, upload);
+            if (!response.ok) throw new ValidationError(`The browser relay could not stage the approved file (HTTP ${response.status}).`);
+            const { path } = z.object({ path: z.string().min(1) }).parse(await response.json());
+            return path;
+          } : undefined;
+          const files = deps.publishFile ? await deps.publishFile(connection.companyId, caller, { paths: args.paths, assetId: args.assetId }, stage) : args.paths;
+          // The approved asset may now live in the relay. Other workspace files still use their original mounts.
+          for (const path of stage ? args.paths : files) {
             if (!isAbsolute(path)) throw new ValidationError(`${path} is not an absolute path`);
             if (!(await stat(path).then((found) => found.isFile()).catch(() => false))) throw new ValidationError(`There is no file at ${path}`);
           }
@@ -2396,6 +2413,11 @@ export function createBrowserService(deps: BrowserServiceDeps) {
       return killed;
     },
 
+    /** A distributed API or worker owns its CDP sockets. The relay owns the browser's lifetime. */
+    detachAll(): void {
+      deps.local?.detachAll();
+    },
+
     /** End this worker's unprotected sessions and detach sockets for human handoffs and retained tabs. */
     async closeAll(): Promise<void> {
       const local = deps.local;
@@ -2419,45 +2441,23 @@ export function createBrowserService(deps: BrowserServiceDeps) {
     },
   };
 
-  /**
-   * Tickets for the live socket: single use, short-lived, and bound to the one browser they were made for.
-   *
-   * A WebSocket handshake from a page carries the cookie, but nothing in the browser lets a page add a header
-   * to it, and the viewer URL is handed out by a call that has already been authorised. So the ticket is the
-   * credential: made by `viewer`, good for the browser it names, and gone within the minute.
-   */
-  const tickets = new Map<string, { companyId: string; taskId: string; browserId: string; expires: number }>();
-  const TICKET_MS = 60_000;
-  /**
-   * A window a person is using lasts as long as they are using it.
-   *
-   * The live view's ticket is spent the moment the socket opens, so a minute is plenty. A browser opened in a
-   * tab is a browser somebody works in: its page, every file that page loads, and its socket all carry the same
-   * ticket, for as long as the tab is open.
-   */
+  // Socket upgrades and window resources can land on any API replica. The caller must already
+  // be authorized to mint a ticket. Bind it to the exact scope, a random nonce, and its expiry.
+  const ticketKey = deps.ticketKey ? Buffer.from(deps.ticketKey, "hex") : randomBytes(32);
   const WINDOW_TICKET_MS = 12 * 60 * 60_000;
-  function newTicket(of: { companyId: string; taskId: string; browserId: string }, lifetime = TICKET_MS): string {
-    const ticket = randomUUID();
-    tickets.set(ticket, { ...of, expires: Date.now() + lifetime });
-    // Nothing sweeps this map on a timer: it is read on every mint, and a viewer makes one ticket per attach.
-    for (const [key, held] of tickets) if (held.expires < Date.now()) tickets.delete(key);
-    return ticket;
+  type TicketScope = { companyId: string; taskId: string; browserId: string };
+  function signature(scope: TicketScope, payload: string): Buffer {
+    const signed = JSON.stringify(["browser-view-v1", scope.companyId, scope.taskId, scope.browserId, payload]);
+    return createHmac("sha256", ticketKey).update(signed).digest();
   }
-  /**
-   * Is this ticket good for this browser? False for one that was never made, has lapsed, or is for another.
-   *
-   * Good for its minute rather than for one use: a tab that reconnects, or a development build that mounts a
-   * view twice, opens the socket again with the ticket it was given, and refusing that leaves the person
-   * looking at "the live view is not available" for a reason that is not true.
-   */
-  function spendTicket(ticket: string, of: { companyId: string; taskId: string; browserId: string }): boolean {
-    const held = tickets.get(ticket);
-    if (!held) return false;
-    if (held.expires < Date.now()) {
-      tickets.delete(ticket);
-      return false;
-    }
-    return held.companyId === of.companyId && held.taskId === of.taskId && held.browserId === of.browserId;
+  function newTicket(scope: TicketScope, lifetime = 60_000): string {
+    const payload = `${Date.now() + lifetime}.${randomBytes(16).toString("hex")}`;
+    return `${payload}.${signature(scope, payload).toString("hex")}`;
+  }
+  function spendTicket(ticket: string, scope: TicketScope): boolean {
+    const parts = /^(\d{13})\.([a-f0-9]{32})\.([a-f0-9]{64})$/.exec(ticket);
+    if (!parts || Number(parts[1]) <= Date.now()) return false;
+    return timingSafeEqual(signature(scope, `${parts[1]}.${parts[2]}`), Buffer.from(parts[3]!, "hex"));
   }
 
   /**

@@ -938,6 +938,9 @@ export function createLocalBrowserHost(deps: LocalBrowserHostDeps) {
     async profiles(): Promise<string[]> {
       return deps.launcher?.profiles ? deps.launcher.profiles() : [];
     },
+    detachAll(): void {
+      for (const session of sessions.values()) session.detach();
+    },
     /** Shutdown: what this process launched is ended; what it merely attached to is let go of and keeps running. */
     async closeAll(): Promise<void> {
       await Promise.all([...sessions.values()].map((s) => (s.mode === "open" ? s.end() : s.close()).catch(() => undefined)));

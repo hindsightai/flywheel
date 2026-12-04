@@ -283,9 +283,14 @@ describe("a browser one replica launched", () => {
     // The second instance holds no handle: the live view attaches through the stored endpoint, to the page the
     // browser already has, and the frames the person sees are the second instance's own socket's.
     const browser = (await listThrough(two))[0]!;
-    const live = await openLive(two, browser.id);
+    // Rolling the API that opened the browser drops its socket without closing the relay.
+    one.services.browsers.detachAll();
+    expect(first.state.closed).toBe(0);
+    const serving = await two.listen();
+    const live = await openLive(one, browser.id, serving);
     expect((await live.waitFor(1))[0]!.data).toEqual(Buffer.from("/9j/second", "base64"));
     await live.close();
+    await serving.close();
     expect(second.state.connectedTo).toEqual([`ws://browser.internal:9000/sessions/s-1/devtools/${SESSION_TOKEN}`]);
     // To the page `open` made, by the id the endpoint carries — not to the first page the browser lists, which
     // is its about:blank tab, and not to a new one.

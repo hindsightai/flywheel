@@ -20,8 +20,15 @@ const hashOf = (bytes: Buffer): string => createHash("sha256").update(bytes).dig
 
 export interface PublishFileDeps {
   db: Executor;
-  attachments: Pick<AttachmentService, "content">;
+  attachments: Pick<AttachmentService, "content" | "openContent">;
   instanceDir: string | undefined;
+}
+
+export interface ApprovedUpload {
+  filename: string;
+  sha256: string;
+  byteSize: number;
+  stream: ReadableStream<Uint8Array>;
 }
 
 /** What `browser_upload` puts into the page: files by path, and the approved file of a work product by its asset id. */
@@ -51,7 +58,7 @@ export function createPublishFileGuard(deps: PublishFileDeps) {
     return { approved, named };
   }
 
-  return async function filesFor(companyId: string, caller: SlotCaller, input: UploadRequest): Promise<string[]> {
+  return async function filesFor(companyId: string, caller: SlotCaller, input: UploadRequest, stage?: (file: ApprovedUpload) => Promise<string>): Promise<string[]> {
     const task = caller.taskId ? await findTask(deps.db, companyId, caller.taskId) : null;
     const workProductId = task?.workProductId ?? null;
     const media = workProductId ? await deliverableMediaOf(deps.db, companyId, workProductId) : null;
@@ -75,11 +82,20 @@ export function createPublishFileGuard(deps: PublishFileDeps) {
     }
     if (!input.assetId) return [...input.paths];
     if (!approved?.assetId || input.assetId !== approved.assetId) throw new ValidationError(`That asset is not the file the boss approved. ${named}`, { field: "assetId" });
+    if (stage) {
+      if (!approved.sha256) throw new ValidationError("The approved version has no stored checksum.", { field: "assetId" });
+      const file = await deps.attachments.openContent(approved.assetId);
+      const filename = basename(file.filename ?? `${approved.assetId}.mp4`);
+      return [await stage({ filename, byteSize: file.totalBytes, stream: file.stream, sha256: approved.sha256 }), ...input.paths];
+    }
     const file = await deps.attachments.content(approved.assetId);
+    const sha256 = hashOf(file.bytes);
+    if (sha256 !== approved.sha256) throw new ValidationError("The stored file no longer matches the approved version.", { field: "assetId" });
+    const filename = basename(file.filename ?? `${approved.assetId}.mp4`);
     const dir = join(agentWorkDir({ instanceDir: deps.instanceDir, companyId, taskId: caller.taskId }), "approved");
     await mkdir(dir, { recursive: true });
     // Kept as a label only: the name is reduced to its last segment, so it never decides a directory.
-    const path = join(dir, basename(file.filename ?? `${approved.assetId}.mp4`));
+    const path = join(dir, filename);
     await writeFile(path, file.bytes);
     return [path, ...input.paths];
   };

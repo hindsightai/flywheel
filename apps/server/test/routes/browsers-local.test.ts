@@ -1,3 +1,5 @@
+import { createHash } from "node:crypto";
+import { createPublishFileGuard, type ApprovedUpload } from "../../src/services/publish-file";
 import { mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -371,6 +373,25 @@ describe("the agent drives it", () => {
       expect(put[0]!.endsWith("short-6-v4-final.mp4")).toBe(true);
       expect((await readFile(put[0]!)).toString()).toBe("short-6-v4-final.mp4");
     });
+  });
+
+  it("stages only the approved asset stream on the browser owner", async () => {
+    const short = await aShort();
+    await ctx.db.update(tasks).set({ workProductId: short.workProduct.id }).where(eq(tasks.id, task.id));
+    await short.name(short.final.artifactId);
+    await short.approve();
+    const guard = createPublishFileGuard({ db: ctx.db, instanceDir: undefined, attachments: ctx.services.attachments });
+    const stage = vi.fn(async (file: ApprovedUpload) => {
+      const bytes = Buffer.from(await new Response(file.stream).arrayBuffer());
+      expect(bytes.toString()).toBe("short-6-v4-final.mp4");
+      expect(bytes.length).toBe(file.byteSize);
+      expect(createHash("sha256").update(bytes).digest("hex")).toBe(file.sha256);
+      return "/relay/uploads/" + file.filename;
+    });
+    const caller = { taskId: task.id, agentId: agent.id, runId: null };
+    await expect(guard(companyId, caller, { paths: [], assetId: short.clip.assetId }, stage)).rejects.toThrow("not the file the boss approved");
+    expect(stage).not.toHaveBeenCalled();
+    expect(await guard(companyId, caller, { paths: [], assetId: short.final.assetId }, stage)).toEqual(["/relay/uploads/short-6-v4-final.mp4"]);
   });
 
   it("refuses from a task outside the work product a working file that no version names, such as an unflagged draft", async () => {
@@ -991,7 +1012,7 @@ describe("the company's browsers", () => {
     const path = `/api/v1/companies/${companyId}/tasks/${where.taskId}/browsers/${where.browserId}`;
     const viewer = await (await ctx.request("GET", `${path}/viewer?viewport=fit`)).json();
     // A socket, because the view it replaces was base64 inside JSON inside events, with a request per keystroke.
-    expect(viewer.url).toMatch(new RegExp(`^wss?://[^/]+${path}/live\\?ticket=[0-9a-f-]{36}$`));
+    expect(viewer.url).toMatch(new RegExp(`^wss?://[^/]+${path}/live\\?ticket=[A-Za-z0-9._-]+$`));
     const ticket = new URL(viewer.url).searchParams.get("ticket")!;
 
     const served = await ctx.listen();
@@ -1758,7 +1779,7 @@ describe("the boss watches and takes over", () => {
     const row = (await list())[0]!;
     const viewer = await (await ctx.request("GET", `/api/v1/companies/${companyId}/tasks/${task.id}/browsers/${row.id}/viewer`)).json();
     // The live view is a socket on this server, with a ticket for the one browser it names.
-    expect(viewer.url).toMatch(new RegExp(`^wss?://[^/]+/api/v1/companies/${companyId}/tasks/${task.id}/browsers/${row.id}/live\\?ticket=[0-9a-f-]{36}$`));
+    expect(viewer.url).toMatch(new RegExp(`^wss?://[^/]+/api/v1/companies/${companyId}/tasks/${task.id}/browsers/${row.id}/live\\?ticket=[A-Za-z0-9._-]+$`));
 
     const frames: ArrayBuffer[] = [];
     const seen = await ctx.services.browsers.watch(companyId, task.id, row.id, (frame) => frames.push(Buffer.from(frame.data, "base64").buffer as ArrayBuffer));
