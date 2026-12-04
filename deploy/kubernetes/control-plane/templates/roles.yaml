@@ -31,6 +31,10 @@ spec:
         {{- include "hos.labels" $ | nindent 8 }}
         app.kubernetes.io/component: {{ $role }}
     spec:
+      {{- with $.Values.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
       automountServiceAccountToken: false
       terminationGracePeriodSeconds: 45
       securityContext:
