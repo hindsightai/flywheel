@@ -330,6 +330,13 @@ export function createAttachmentService(deps: AttachmentServiceDeps) {
       return toAsset(row);
     },
 
+    async companyOfPublicAsset(assetId: string): Promise<string> {
+      const [row] = await db.select({ companyId: assets.companyId }).from(assets)
+        .where(and(eq(assets.id, assetId), eq(assets.requestThreadOnly, false))).limit(1);
+      if (!row) throw new NotFoundError("File not found", { assetId });
+      return row.companyId;
+    },
+
     /**
      * The bytes, by id, as a stream. The key comes from the row, never from the request.
      *

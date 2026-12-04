@@ -1,5 +1,6 @@
 import { createRoute, OpenAPIHono, z } from "@hono/zod-openapi";
 import { Asset, Folder, FolderCreate, FolderKind, FolderList, FolderPatch, Label, LabelCreate, LabelList, MoveFolderItems, SetTaskLabels, TaskAttachment, TaskAttachmentList } from "@hindsight-os/shared";
+import { requireCapability, type CapabilityDeps } from "../auth/capabilities";
 import type { CurrentActorResolver } from "../auth/current-actor";
 import type { Context } from "hono";
 import type { AppEnv } from "../env";
@@ -11,6 +12,7 @@ import { errorResponse } from "./responses";
 
 export interface AttachmentRouteDeps {
   attachments: AttachmentService;
+  capabilities: CapabilityDeps;
   currentActor: CurrentActorResolver;
 }
 
@@ -117,7 +119,12 @@ export function attachmentRoutes(deps: AttachmentRouteDeps) {
     return c.json(asset, 201);
   });
 
-  app.openapi(r.content, (c) => serveAssetContent(c, attachments, c.req.valid("param").assetId));
+  app.openapi(r.content, async (c) => {
+    const { assetId } = c.req.valid("param");
+    const companyId = await attachments.companyOfPublicAsset(assetId);
+    await requireCapability(deps.capabilities, c, companyId, "company:read");
+    return serveAssetContent(c, attachments, assetId);
+  });
 
   app.openapi(r.listAttachments, async (c) => {
     const { companyId, id } = c.req.valid("param");

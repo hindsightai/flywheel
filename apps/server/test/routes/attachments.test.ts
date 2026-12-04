@@ -364,3 +364,18 @@ it("reads a video's bytes across replica directories and still serves older loca
     await rm(root, { recursive: true, force: true });
   }
 });
+
+it("checks the reader's organization before serving a shared file or range", async () => {
+  const other = await createCompany(ctx, { name: "Other", slug: "other" });
+  const media = { filename: "clip.mp4", contentType: "video/mp4", bytes: Buffer.from("video"), by: null, as: "deliverable" as const };
+  const own = await ctx.services.attachments.upload(companyId, media);
+  const theirs = await ctx.services.attachments.upload(other.id, media);
+  const role = vi.spyOn(ctx.slots.TENANCY, "role").mockImplementation(async (_user, org) => org.id === companyId ? "viewer" : null);
+  try {
+    const range = { headers: { range: "bytes=0-1" } };
+    const accepted = await ctx.app.request(own.url, range);
+    expect(accepted.status).toBe(206);
+    expect(await accepted.text()).toBe("vi");
+    expect((await ctx.app.request(theirs.url, range)).status).toBe(403);
+  } finally { role.mockRestore(); }
+});
