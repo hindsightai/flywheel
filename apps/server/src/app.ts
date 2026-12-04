@@ -41,7 +41,7 @@ import { agentSurfaceGuard } from "./auth/agent-surface";
 import { taskIdentifierResolver } from "./auth/task-identifiers";
 import { agentActionAuditor } from "./auth/agent-audit";
 import { companyCapabilityGuard, registeredCompanyRoutes } from "./auth/capabilities";
-import { companyGuard, createActorResolver, createPrincipalResolver } from "./auth/current-actor";
+import { companyGuard, createActorResolver, createPrincipalResolver, fenceAgentWrites } from "./auth/current-actor";
 import { localOperator, type CurrentUserResolver } from "./auth/current-user";
 import type { SlotProvides, Slots } from "@hindsight-os/shared";
 import { createOrganizationBanks } from "./slots/banks";
@@ -254,6 +254,7 @@ export interface RuntimeOptions {
 }
 
 export type AppDeps = HealthDeps & {
+  runGuardDb?: Database | undefined;
   log: Logger;
   db: Database;
   /** The client for the configured Hindsight server and key. The MEMORY slot decides which organizations use it. */
@@ -314,7 +315,7 @@ export type AppDeps = HealthDeps & {
 /** Every service and resolver the routes are built over, so the test harness can drive them without a request. */
 export function createServices({ config, deps }: { config: Config; deps: AppDeps }) {
   // One resolver for the operator and for agents: a bearer key makes the caller an agent, bound to a run when the header names one.
-  const principal = createPrincipalResolver(deps.db, deps.currentUser);
+  const principal = createPrincipalResolver(deps.db, deps.currentUser, (config.processRole ?? "all") !== "all");
   const slots = deps.slots ?? defaultSlots({ hindsightUrl: config.hindsightUrl, hindsightApiKey: config.hindsightApiKey, operator: localOperator(deps.db) });
   const provides: SlotProvides = deps.provides ?? { signIn: false, organizationSwitch: false, members: false, billing: false };
   // Task 7.1: every bank id and every Hindsight client for an organization comes from the MEMORY slot through this.
@@ -387,11 +388,12 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
     harnessConfigured: (harness) => harness !== null && (registry.get(harness.kind)?.isConfigured(harness.config) ?? false),
   });
   // Run rows, events, and logs; the bus fans every event out to SSE subscribers in this process.
-  const bus = new RunEventBus();
+  const distributed = config.processRole && config.processRole !== "all";
+  const bus = new RunEventBus(distributed ? { db: deps.db, sql: deps.sql, log: deps.log } : undefined);
   const runs = createRunService({ db: deps.db, log: deps.log, bus, logMaxBytes: config.runLogMaxBytes, wakes });
   // The live events of each organization: Postgres tells this process of each committed change, and every open page hears of it.
   const organizationEvents = createOrganizationEventService({ db: deps.db, sql: deps.sql, log: deps.log });
-  void organizationEvents.start();
+  if (!distributed || config.processRole === "api") void organizationEvents.start();
   // Built right after the run service, so its finish and usage listeners are attached before any run can finish: the
   // ledger books a run's cost on the finish's own transaction and can never drift from the runs it bills.
   const costs = createCostService({ db: deps.db, log: deps.log, runs });
@@ -521,7 +523,7 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   governance.register((tx, companyId, taskId) => budgets.provider(tx, companyId, taskId));
   // Both depend on nothing but the database and the configured directory, and the agent API needs them to take
   // a handover, so they are built here rather than further down.
-  const attachments = createAttachmentService({ db: deps.db, dataDir: config.instanceDir ?? join(tmpdir(), "hindsight-os") });
+  const attachments = createAttachmentService({ db: deps.db, sharedAssetDir: config.sharedAssetDir, dataDir: config.instanceDir ?? join(tmpdir(), "hindsight-os") });
   const artifacts = createArtifactService({ db: deps.db });
   const agentApi = createAgentApiService({ db: deps.db, log: deps.log, tasks, runs, wakes, blockers, documents, trust, attachments, artifacts, config, requests: interactions, workProducts, moves: stageMoves, reviews });
   // The connector seam is chosen exactly once, here: everything downstream takes whatever this hands it. The
@@ -530,7 +532,7 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   // Built before the connections service, which opens every local session through it: a connection whose
   // transport is `local_stdio` is a child process, pooled per connection, and the credentials it needs reach it
   // on its environment and never on its command line.
-  const toolRuntime = createToolRuntimeService({ db: deps.db, log: deps.log, connector, secrets, trust });
+  const toolRuntime = createToolRuntimeService({ db: deps.db, log: deps.log, connector, secrets, trust, requestScoped: Boolean(distributed) });
   /**
    * P6b W13: the plugin host is built after the tool layer (its sessions ride the same policy) but the tool
    * layer needs a way to open a plugin session, so the reference is bound late. Nothing calls it before both exist.
@@ -545,7 +547,7 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
    * Browsers: the hosted-browser provider's connection is answered by this server's own seven tools, through the
    * same policy as every other connection's. Built here, before the tool layer, because the tool layer routes to it.
    */
-  const browsers = createBrowserService({ db: deps.db, log: deps.log, costs, secrets, request: deps.browserRequest ?? ((url, init) => fetch(url, { method: init.method, headers: init.headers, signal: init.signal, ...(init.body === undefined ? {} : { body: init.body }) })), cdp: deps.browserCdp, local: browserLocal ?? undefined, environments, tasks, relayToken: config.browserRelayToken, relayFetch: deps.browserRelayFetch, publicUrl: config.publicUrl, wakes, publishFile: createPublishFileGuard({ db: deps.db, attachments, instanceDir: config.instanceDir }) });
+  const browsers = createBrowserService({ db: deps.db, distributed: Boolean(distributed), ticketKey: instanceKey, log: deps.log, costs, secrets, request: deps.browserRequest ?? ((url, init) => fetch(url, { method: init.method, headers: init.headers, signal: init.signal, ...(init.body === undefined ? {} : { body: init.body }) })), cdp: deps.browserCdp, local: browserLocal ?? undefined, environments, tasks, relayToken: config.browserRelayToken, relayFetch: deps.browserRelayFetch, publicUrl: config.publicUrl, wakes, publishFile: createPublishFileGuard({ db: deps.db, attachments, instanceDir: config.instanceDir }) });
   // The delete of a business function and of a team: stop the work, then delete the rows. A team loses its bank too.
   const functionRemoval = createFunctionRemovalService({ db: deps.db, log: deps.log, banks, agents, runs, tasks, browsers });
   const browserSessions = { matches: (row: ToolConnectionRow) => browsers.isBrowserConnection(row), open: (row: ToolConnectionRow, credentials: Record<string, string>, caller: SlotCaller) => browsers.openSession(row, credentials, caller), stopAllFor: (companyId: string, connectionId: string) => browsers.stopAllFor(companyId, connectionId) };
@@ -830,6 +832,7 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
    * the install route answers 409; the harness passes its own.
    */
   const pluginsService = createPluginService({
+    executionDisabled: (config.processRole ?? "all") !== "all",
     db: deps.db,
     sql: deps.sql,
     log: deps.log,
@@ -853,7 +856,7 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   const portability = createPortabilityService({ db: deps.db, log: deps.log, registry, companies, agents, skills: skillsService, projects, tasks, routines, pipelines, documents, attachments, secrets: { keys: (companyId) => secrets.keys(companyId), bindings: (companyId) => secrets.bindings(companyId) } });
   const overview = createOverviewService({ db: deps.db, runs, waiting });
   const activity = createActivityService({ db: deps.db, costs });
-  const autoKick = deps.runtime?.autoKick ?? true;
+  const autoKick = (config.processRole ?? "all") === "all" && (deps.runtime?.autoKick ?? true);
   const runtime = createRuntime({ db: deps.db, log: deps.log, config, registry, services: { blockers, governance, wakes, keys, agents, tasks, agentApi, secrets, trust, budgets, costs, environments, skills: skillsService, connections: connectionReach, interactions }, bus, runs, autoKick, claimLockTimeoutMs: deps.runtime?.claimLockTimeoutMs, instanceDraining: async () => (await instance.drain()).draining, usage: slots.USAGE });
   if (autoKick) kicker.kick = runtime.kick;
   runtime.registerPhase("request-thread-reconciliation", { everyMs: 60_000, run: async () => {
@@ -944,7 +947,7 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   });
   runtime.registerPhase("browser-identity-checks", { everyMs: 3_600_000, run: (now) => browsers.checkDueIdentities(now).then(() => undefined) });
   /** The plugin job clock, on the same tick for the same reason; the log cap rides along. */
-  runtime.registerPhase("plugin-jobs", {
+  if ((config.processRole ?? "all") === "all") runtime.registerPhase("plugin-jobs", {
     everyMs: 30_000,
     run: async (now) => {
       await pluginsService.sweep(now);
@@ -1011,6 +1014,7 @@ export function createApp({ config, deps, services = createServices({ config, de
   app.use("/api/v1/*", taskIdentifierResolver(deps.db, principal, async (request) => app.fetch(request)));
   app.use("/api/v1/*", agentActionAuditor(deps.db, principal, deps.log));
   app.use("/api/v1/*", agentSurfaceGuard(principal));
+  if (config.processRole === "api") app.use("/api/v1/*", fenceAgentWrites(deps.runGuardDb ?? deps.db, principal));
   app.use("/api/v1/companies/:companyId/*", companyGuard(principal));
   /**
    * P6b W1: the person-side gate, in front of every company-scoped route rather than inside forty of them.
@@ -1059,7 +1063,7 @@ export function createApp({ config, deps, services = createServices({ config, de
   app.route("/", environmentRoutes({ environments }));
   app.route("/", inboxRoutes({ inbox, mailbox, conversations: mailboxConversations,capabilities:{db:deps.db,principal,tenancy:slots.TENANCY}, attention, history:(id,userId,role)=>mailHistory(deps.db,id,userId,role), principal }));
   app.route("/", attentionRoutes({ attention, principal,capabilities:{db:deps.db,principal,tenancy:slots.TENANCY} }));
-  app.route("/", attachmentRoutes({ attachments, currentActor }));
+  app.route("/", attachmentRoutes({ attachments, currentActor, capabilities: { db: deps.db, principal, tenancy: slots.TENANCY } }));
   app.route("/", artifactRoutes({ artifacts, currentActor }));
   app.route("/", conversationRoutes({
     conversations, mail, mailboxConversations, attachments, requests: requestThreadReads, requestMutations: requestThreadMutations,

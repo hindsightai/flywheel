@@ -40,7 +40,7 @@ export interface SchedulerDeps {
    * stopped while the scheduler is running, and a value read at construction would be the answer from boot.
    */
   instanceDraining?: (() => Promise<boolean>) | undefined;
-  executor: RunExecutor;
+  executor: Pick<RunExecutor, "launch" | "sweep" | "drain">;
   harnessConfigured: (harness: AgentHarness | null) => boolean;
   /** HOS_RUNTIME_TICK_MS; default 30 s, floor 10 s. */
   tickMs: number;
@@ -301,7 +301,7 @@ export function createScheduler(deps: SchedulerDeps) {
     return ask;
   }
 
-  async function tick(now = new Date()): Promise<TickResult> {
+  async function tick(now = new Date(), checkLeader?: () => Promise<void>): Promise<TickResult> {
     if (ticking) {
       pendingKick = true;
       return ticking;
@@ -309,25 +309,31 @@ export function createScheduler(deps: SchedulerDeps) {
     const result: TickResult = { timers: 0, claimed: 0, admitted: 0, refused: 0, dropped: 0, retriesPromoted: 0, lockContention: 0 };
     ticking = (async () => {
       try {
+        await checkLeader?.();
         result.timers = await fireTimers(now);
+        await checkLeader?.();
         result.retriesPromoted = await promoteRetries(now);
         const launches: { runId: string }[] = [];
         const usage = new Map<string, UsageVerdict>();
+        await checkLeader?.();
         const ask = await claimPass(now, usage, result, launches, null);
         if (ask.length > 0 && deps.usage) {
           // The slot may be slow: it is a network call in the cloud. It runs here, with no transaction open and no row
           // locked. The second pass claims each wake again with FOR UPDATE SKIP LOCKED and runs every gate again, so a
           // wake that another tick or another server admitted in between is not pending and is not admitted twice.
           for (const wake of ask) usage.set(wake.id, await askUsage(deps.usage, wake));
+          await checkLeader?.();
           await claimPass(now, usage, result, launches, ask.map((wake) => wake.id));
         }
         // Outside the claim transaction: starting a process must never hold row locks. Each launch resolves once its run
         // is `running` (the adapter keeps going in the background), so a caller that ticked sees the runs it admitted.
         await Promise.all(launches.map((launch) => deps.executor.launch(launch.runId)));
+        await checkLeader?.();
         await deps.executor.sweep(now); // deadlines and watchdog (Tasks 9 and 10)
         // Periodic work that is not wake admission: the interaction delivery retry (Task 5) and the supervisor sweep (Task 9).
         for (const [name, entry] of phases) {
           if (now.getTime() - entry.lastAt < entry.phase.everyMs) continue;
+          await checkLeader?.();
           entry.lastAt = now.getTime();
           try {
             await entry.phase.run(now);

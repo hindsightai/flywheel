@@ -41,6 +41,7 @@ import { startWorker, WorkerError, type HostServices, type PluginWorker } from "
  * never retried by the host (rule 5, `deliver`).
  */
 export interface PluginServiceDeps {
+  executionDisabled?: boolean;
   db: Database;
   /** The raw client, for the plugin's own schema: the ORM has no business knowing those tables. */
   sql: postgres.Sql;
@@ -272,6 +273,7 @@ export function createPluginService(deps: PluginServiceDeps) {
 
   /** Start the worker if it is not running and hand it its manifest. Idempotent. */
   async function ensureWorker(row: PluginRow): Promise<PluginWorker> {
+    if (deps.executionDisabled) throw new ConflictError("Plugin execution requires an all-in-one deployment");
     const existing = workers.get(row.id);
     if (existing?.running) return existing;
     const manifest = manifestOf(row);

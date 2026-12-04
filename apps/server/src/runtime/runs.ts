@@ -90,8 +90,17 @@ export function createRunService(deps: RunServiceDeps) {
   /** P3: fills `Run.billedCents` from the ledger; until a filler is attached every run reads null. */
   let billingFiller: ((runIds: readonly string[]) => Promise<Map<string, number>>) | null = null;
 
-  async function load(id: string): Promise<repo.RunRow> {
-    const row = await repo.findRunById(db, id);
+  async function afterFinish(row: repo.RunRow): Promise<void> {
+    for (const listener of afterFinishedListeners) {
+      try { await listener(row); }
+      catch (err) {
+        log.warn("after-finish listener failed", { runId: row.id, error: err instanceof Error ? err.message : String(err) });
+      }
+    }
+  }
+
+  async function load(id: string, executor: Executor = db): Promise<repo.RunRow> {
+    const row = await repo.findRunById(executor, id);
     if (!row) throw new NotFoundError("Run not found", { runId: id });
     return row;
   }
@@ -106,10 +115,15 @@ export function createRunService(deps: RunServiceDeps) {
   }
 
   async function appendEvent(runId: string, kind: RunEventKind, data: Record<string, unknown>, executor?: Executor): Promise<void> {
-    const run = await load(runId);
+    const run = await load(runId, executor ?? db);
     if (ADAPTER_EVENT_KINDS.has(kind)) await repo.updateRun(executor ?? db, runId, { lastOutputAt: new Date() });
-    const row = await insertRunEvent(executor ?? db, newId(), run.companyId, runId, kind, boundPayload(data));
-    bus.publish(runId, run.companyId, toRunEvent(row));
+    // Keep sequence allocation, insertion and cross-process notification in commit order.
+    const store = async (tx: Executor) => {
+      const event = await insertRunEvent(tx, newId(), run.companyId, runId, kind, boundPayload(data));
+      await bus.publish(runId, run.companyId, toRunEvent(event), tx);
+    };
+    if (executor) await store(executor);
+    else await db.transaction(store);
     if (kind === "usage") {
       for (const listener of usageListeners) {
         // A receipt that cannot be written must not lose the event the operator can already see.
@@ -149,7 +163,7 @@ export function createRunService(deps: RunServiceDeps) {
         retryOfRunId: input.retryOfRunId ?? null,
         forceFreshSession: input.forceFreshSession ?? false,
       });
-      bus.publish(row.id, row.companyId, { id: newId(), runId: row.id, seq: 0, kind: "status", data: statusData(row, { status: "queued" }), createdAt: row.createdAt.toISOString() });
+      await bus.publish(row.id, row.companyId, { id: newId(), runId: row.id, seq: 0, kind: "status", data: statusData(row, { status: "queued" }), createdAt: row.createdAt.toISOString() }, executor ?? db);
       return repo.toRun(row);
     },
 
@@ -224,19 +238,8 @@ export function createRunService(deps: RunServiceDeps) {
         return updated;
       };
       const row = executor ? await apply(executor) : await db.transaction(apply);
-      // Post-commit. Only when `finish` owned the transaction: with a caller's executor the caller's transaction is
-      // still open, and evaluating a budget inside it is the deadlock this rule exists to prevent. No caller passes an
-      // executor in P2 or P3 — the executor, the scheduler, retryNow and requestCancel all call `finish(id, input)` —
-      // and if one ever does, its budgets are re-evaluated by the next supervisor sweep instead.
-      if (!executor) {
-        for (const listener of afterFinishedListeners) {
-          try {
-            await listener(row);
-          } catch (err) {
-            log.warn("after-finish listener failed", { runId: id, error: err instanceof Error ? err.message : String(err) });
-          }
-        }
-      }
+      // A caller holding a transaction dispatches the post-commit listeners after its own commit.
+      if (!executor) await afterFinish(row);
       /**
        * The terminal frame carries who and what, because it is the one frame something outside this run reads.
        *
@@ -246,26 +249,39 @@ export function createRunService(deps: RunServiceDeps) {
        */
       // Part E, Task E5: the row is final now. A status frame that cannot be written must not stop what the run does next.
       try {
-        const subject = await repo.findRunSubject(db, row.companyId, id);
-        await appendEvent(id, "status", statusData(row, { status: input.status, outcome: input.outcome, failureCode: input.failureCode, ...subject }));
+        const subject = await repo.findRunSubject(executor ?? db, row.companyId, id);
+        await appendEvent(id, "status", statusData(row, { status: input.status, outcome: input.outcome, failureCode: input.failureCode, ...subject }), executor);
       } catch (err) {
+        if (executor) throw err; // Its open transaction must roll back and be retried.
         log.error("the final status event of a run was not recorded", { runId: id, error: err instanceof Error ? err.message : String(err) });
       }
       log.info("run finished", { runId: id, status: input.status, outcome: input.outcome, failureCode: input.failureCode });
+      return executor ? repo.toRun(row) : (await withBilling([row]))[0]!;
+    },
+
+    async afterCommittedFinish(id: string): Promise<Run> {
+      const row = await load(id);
+      await afterFinish(row);
       return (await withBilling([row]))[0]!;
     },
 
     /** Operator cancel; the executor (Task 9) sees cancelRequestedAt and kills the process. */
     async requestCancel(companyId: string, id: string, reason: string): Promise<Run> {
-      const run = await repo.findRun(db, companyId, id);
-      if (!run) throw new NotFoundError("Run not found", { runId: id });
-      if (run.status === "queued" || run.status === "scheduled_retry") {
-        return this.finish(id, { status: "cancelled", exitCode: null, signal: null, usage: null, costCents: null, summary: null, outcome: null, effects: null, failureCode: "cancelled", failureMessage: reason, result: {} });
-      }
-      if (run.status !== "running") throw new ConflictError(`Run is already ${run.status}`, { status: run.status });
-      const updated = (await repo.updateRun(db, id, { cancelRequestedAt: new Date() }))!;
-      await appendEvent(id, "system", { message: "Cancel requested", reason });
-      return repo.toRun(updated);
+      // Cancellation and queued → running make their decision under the same row lock.
+      // Otherwise a claimed harness could start just before the API terminally cancels the queued row.
+      const outcome = await db.transaction(async tx => {
+        const run = await repo.lockRun(tx, id);
+        if (!run || run.companyId !== companyId) throw new NotFoundError("Run not found", { runId: id });
+        if (run.status === "queued" || run.status === "scheduled_retry") {
+          const view = await this.finish(id, { status: "cancelled", exitCode: null, signal: null, usage: null, costCents: null, summary: null, outcome: null, effects: null, failureCode: "cancelled", failureMessage: reason, result: {} }, tx);
+          return { finished: true, view };
+        }
+        if (run.status !== "running") throw new ConflictError(`Run is already ${run.status}`, { status: run.status });
+        const updated = (await repo.updateRun(tx, id, { cancelRequestedAt: new Date() }))!;
+        await appendEvent(id, "system", { message: "Cancel requested", reason }, tx);
+        return { finished: false, view: repo.toRun(updated) };
+      });
+      return outcome.finished ? this.afterCommittedFinish(id) : outcome.view;
     },
 
     /**
@@ -358,7 +374,7 @@ export function createRunService(deps: RunServiceDeps) {
         total += bytes.length;
         remaining = remaining.slice(piece.length);
       }
-      bus.publish(runId, run.companyId, { id: newId(), runId, seq: 0, kind: "log", data: { stream, bytes: encoder.encode(text).length }, createdAt: new Date().toISOString() });
+      await bus.publish(runId, run.companyId, { id: newId(), runId, seq: 0, kind: "log", data: { stream, bytes: encoder.encode(text).length }, createdAt: new Date().toISOString() });
     },
 
     async readLog(companyId: string, id: string, offset: number, limitBytes: number): Promise<RunLogChunk> {

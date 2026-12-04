@@ -9,6 +9,7 @@ export interface Db {
 }
 
 export interface DbOptions {
+  maxConnections?: number;
   /** Seconds allowed for TCP connect and auth (postgres.js connect_timeout). */
   connectTimeoutSeconds?: number;
   /** Upper bound for a ping round trip once connected, so a stuck database degrades health instead of hanging it. */
@@ -18,7 +19,7 @@ export interface DbOptions {
 export function createDb(url: string, options: DbOptions = {}): Db {
   const pingTimeoutMs = options.pingTimeoutMs ?? 2000;
   const sql = postgres(url, {
-    max: 10,
+    max: options.maxConnections ?? 10,
     connect_timeout: options.connectTimeoutSeconds ?? 5,
     onnotice: () => {},
   });

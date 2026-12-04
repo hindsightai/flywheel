@@ -48,6 +48,7 @@ const SHELL_PUNCTUATION = /[\s;|&<>$`'"\\(){}[\]*?!#~\n]/;
 const RESERVED_ENV_KEYS = new Set(["PATH", "HOME", "SHELL", "IFS", "LD_PRELOAD", "LD_LIBRARY_PATH", "LD_AUDIT", "DYLD_INSERT_LIBRARIES", "DYLD_LIBRARY_PATH", "NODE_OPTIONS", "PYTHONSTARTUP", "BASH_ENV"]);
 
 export interface ToolRuntimeDeps {
+  requestScoped?: boolean;
   db: Database;
   log: Logger;
   /** The same seam the connections service was given: the app chooses it once, the tests hand over a fake. */
@@ -80,6 +81,7 @@ export function createToolRuntimeService(deps: ToolRuntimeDeps) {
   const live = new Map<string, { session: McpSession; slotId: string }>();
   /** One start per slot key at a time, so two calls arriving together cannot each spawn a child. */
   const starting = new Map<string, Promise<McpSession>>();
+  const requestSessions = new Map<McpSession, string>();
 
   async function requireCompany(companyId: string): Promise<void> {
     if (!(await findCompanyById(db, companyId))) throw new NotFoundError("Organization not found", { companyId });
@@ -184,25 +186,34 @@ export function createToolRuntimeService(deps: ToolRuntimeDeps) {
     };
   }
 
-  async function start(companyId: string, connection: connections.ToolConnectionRow, bound: Record<string, string>, caller: SlotCaller): Promise<McpSession> {
-    const key = slotKey(companyId, connection.id);
+  async function activeTemplate(companyId: string, connection: connections.ToolConnectionRow) {
     const template = connection.stdioTemplateKey ? await templates.findTemplateByKey(db, companyId, connection.stdioTemplateKey) : null;
     if (!template || template.status !== "active") {
       throw new NotFoundError("This connection's command template is gone or turned off", { connectionId: connection.id, templateKey: connection.stdioTemplateKey });
     }
+    return template;
+  }
+
+  async function openChild(companyId: string, connection: connections.ToolConnectionRow, bound: Record<string, string>, caller: SlotCaller, template: templates.ToolStdioTemplateRow) {
+    const env = await resolveEnv(companyId, template, connection.id, caller);
+    return deps.connector({
+      transport: "local_stdio",
+      // `__connectionId` is test-only plumbing, exactly as in the connections service: `McpConnector`'s
+      // signature deliberately says nothing about connections.
+      config: { ...connection.config, __connectionId: connection.id },
+      credentials: { ...bound, ...env },
+      // Literal, always: the template's own strings, with nothing substituted into them.
+      command: { command: template.command, args: [...template.args] },
+      signal: AbortSignal.timeout(START_TIMEOUT_MS),
+    });
+  }
+
+  async function start(companyId: string, connection: connections.ToolConnectionRow, bound: Record<string, string>, caller: SlotCaller): Promise<McpSession> {
+    const key = slotKey(companyId, connection.id);
+    const template = await activeTemplate(companyId, connection);
     const slotId = await upsertSlotRow(companyId, connection.id, key);
     try {
-      const env = await resolveEnv(companyId, template, connection.id, caller);
-      const session = await deps.connector({
-        transport: "local_stdio",
-        // `__connectionId` is test-only plumbing, exactly as in the connections service: `McpConnector`'s
-        // signature deliberately says nothing about connections.
-        config: { ...connection.config, __connectionId: connection.id },
-        credentials: { ...bound, ...env },
-        // Literal, always: the template's own strings, with nothing substituted into them.
-        command: { command: template.command, args: [...template.args] },
-        signal: AbortSignal.timeout(START_TIMEOUT_MS),
-      });
+      const session = await openChild(companyId, connection, bound, caller, template);
       const now = new Date();
       live.set(key, { session, slotId });
       await slots.updateSlot(db, companyId, slotId, {
@@ -252,6 +263,16 @@ export function createToolRuntimeService(deps: ToolRuntimeDeps) {
      * running until the reaper or the operator stops it.
      */
     async session(input: SessionInput): Promise<McpSession> {
+      if (deps.requestScoped) {
+        const template = await activeTemplate(input.companyId, input.connection);
+        const child = await openChild(input.companyId, input.connection, input.credentials, input.caller, template);
+        requestSessions.set(child, input.companyId);
+        return {
+          listTools: () => child.listTools(),
+          callTool: (name, args) => child.callTool(name, args),
+          close: async () => { if (requestSessions.delete(child)) await child.close(); },
+        };
+      }
       const key = slotKey(input.companyId, input.connection.id);
       const existing = live.get(key);
       if (existing) {
@@ -279,6 +300,7 @@ export function createToolRuntimeService(deps: ToolRuntimeDeps) {
 
     /** The `tool-slot-reaper` phase: a child nobody has used for ten minutes is not a child anybody needs. */
     async reapIdle(now: Date): Promise<number> {
+      if (deps.requestScoped) return 0;
       const expired = await slots.listExpiredSlots(db, now);
       for (const row of expired) await halt(row.companyId, row, "idle");
       return expired.length;
@@ -291,6 +313,13 @@ export function createToolRuntimeService(deps: ToolRuntimeDeps) {
      * orphan this method exists to prevent.
      */
     async stopAll(companyId: string | null = null): Promise<number> {
+      if (deps.requestScoped) {
+        const owned = [...requestSessions].filter(([, company]) => !companyId || company === companyId);
+        await Promise.all(owned.map(async ([child]) => {
+          if (requestSessions.delete(child)) await child.close().catch(() => undefined);
+        }));
+        return owned.length;
+      }
       const rows = await slots.listLiveSlots(db, companyId);
       for (const row of rows) await halt(row.companyId, row, companyId ? "operator" : "shutdown");
       let orphans = 0;
@@ -307,10 +336,12 @@ export function createToolRuntimeService(deps: ToolRuntimeDeps) {
 
     async listSlots(companyId: string): Promise<ToolRuntimeSlot[]> {
       await requireCompany(companyId);
+      if (deps.requestScoped) return [];
       return (await slots.listSlots(db, companyId)).map(slotView);
     },
 
     async stop(companyId: string, id: string): Promise<ToolRuntimeSlot> {
+      if (deps.requestScoped) throw new ConflictError("Distributed tool sessions close at the end of each request");
       const view = await slots.findSlot(db, companyId, id);
       if (!view) throw new NotFoundError("No such runtime slot", { slotId: id });
       await halt(companyId, view.row, "operator");
@@ -324,6 +355,7 @@ export function createToolRuntimeService(deps: ToolRuntimeDeps) {
      * operator's action, and what it starts is what the connection and its template say right now.
      */
     async restart(companyId: string, id: string): Promise<ToolRuntimeSlot> {
+      if (deps.requestScoped) throw new ConflictError("Distributed tool sessions close at the end of each request");
       const view = await slots.findSlot(db, companyId, id);
       if (!view) throw new NotFoundError("No such runtime slot", { slotId: id });
       await halt(companyId, view.row, "operator");

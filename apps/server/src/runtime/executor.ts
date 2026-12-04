@@ -1,3 +1,4 @@
+import { asCurrentOwner, bindRunCredential, launchAsCurrentOwner } from "./run-leases";
 import { createHash } from "node:crypto";
 import { toolDefinitionChars } from "@hindsight-os/agent-mcp";
 import type { Database } from "@hindsight-os/db";
@@ -28,7 +29,7 @@ import { findUserById } from "../repos/users";
 import { findPendingWakeForTask, findWake, listDeferredForTask } from "../repos/wakes";
 import { mediaEnv } from "./media-env";
 import { readsSkillFiles, removeSkillFiles, writeSkillFiles } from "./skill-files";
-import { ensureAgentWorkDir, ensureCompanySharedDir, ensureFunctionDir, functionDir, runSkillsDir } from "./workdir";
+import { ensureAgentWorkDir, ensureCompanySharedDir, ensureFunctionDir, ensureHarnessHome, functionDir, runSkillsDir } from "./workdir";
 import { redactSecrets, redactValue, resolveRoleHarness, type RoleConnections } from "./role-harness";
 import type { AgentApiService } from "../services/agent-api";
 import type { AgentKeyService } from "../services/agent-keys";
@@ -56,7 +57,7 @@ import type { Watchdog } from "./watchdog";
 export interface ExecutorDeps {
   db: Database;
   log: Logger;
-  config: Pick<Config, "webUrl" | "publicUrl" | "agentApiUrl" | "agentMcpBin" | "instanceDir">;
+  config: Pick<Config, "processRole" | "webUrl" | "publicUrl" | "agentApiUrl" | "agentMcpBin" | "instanceDir">;
   registry: AdapterRegistry;
   /** The watchdog's scan, run by `sweep` after the deadline pass. */
   watchdog: Pick<Watchdog, "evaluate">;
@@ -161,6 +162,7 @@ export function createExecutor(deps: ExecutorDeps) {
   // process that the adapter started on this machine.
   const controllers = new Map<string, AbortController>();
   const processes = new Map<string, number>();
+  const lostClaims = new Set<string>();
   let stopping = false;
 
   async function drain(): Promise<void> {
@@ -176,18 +178,18 @@ export function createExecutor(deps: ExecutorDeps) {
     const company = await findCompanyById(db, run.companyId);
     const adapter = agent?.harness ? deps.registry.get(agent.harness.kind) : null;
     if (!agent || !company || !agent.harness || !adapter) {
-      await deps.runs.finish(runId, terminal("configuration", agent?.harness ? `Unknown harness ${agent.harness.kind}` : "Agent has no harness"));
+      await asCurrentOwner(db, runId, () => deps.runs.finish(runId, terminal("configuration", agent?.harness ? `Unknown harness ${agent.harness.kind}` : "Agent has no harness")));
       return;
     }
     const harness = agent.harness;
-    await deps.runs.start(runId);
+    await asCurrentOwner(db, runId, () => deps.runs.start(runId));
     started();
 
     // Everything after start() runs under one try: whatever throws, the run is finalized (never left `running`), the cancel
     // poll is cleared, and the per-run key is revoked.
     const controller = new AbortController();
     controllers.set(runId, controller);
-    if (stopping) controller.abort();
+    if (stopping || lostClaims.has(runId)) controller.abort();
     let producedOutput = false;
     let key: { id: string; token: string } | null = null;
     // The lease on the place this run works in, released in the `finally` beside the key revoke. One shape for
@@ -209,9 +211,10 @@ export function createExecutor(deps: ExecutorDeps) {
     try {
       // One short-lived key per run, revoked at the end: the child never holds a standing credential.
       key = await deps.keys.issueForAgent(run.companyId, agent.id, `run ${runId}`, "run");
+      await bindRunCredential(db, key.id);
       // The tool server reads these claims.
       const claims = await grantedClaims(db, run.companyId, agent);
-      const built = await buildContext(run, agent, company);
+      const built = await asCurrentOwner(db, runId, () => buildContext(run, agent, company));
       // The harness sends the definitions of the tools with each prompt. The event holds their size beside the size of the prompt.
       await deps.runs.appendEvent(runId, "system", { message: "prompt built", ...built.metrics, toolDefinitionChars: toolDefinitionChars(claims) });
       const env: Record<string, string> = {
@@ -246,6 +249,10 @@ export function createExecutor(deps: ExecutorDeps) {
       if (environment.driver !== "local") env.HOS_API_URL = deps.config.publicUrl;
       // The media tools are installed on this machine only: `hindsight-os media install`.
       else Object.assign(env, mediaEnv(deps.config.instanceDir, process.env.PATH));
+      if (deps.config.processRole === "worker" && environment.driver === "local" && (harness.kind === "codex_local" || harness.kind === "claude_local")) {
+        const home = ensureHarnessHome({ instanceDir: deps.config.instanceDir, companyId: run.companyId, agentId: agent.id, taskId: run.taskId });
+        env[harness.kind === "codex_local" ? "CODEX_HOME" : "CLAUDE_CONFIG_DIR"] = home;
+      }
       try {
         placement = await deps.environments.acquireForRun({ companyId: run.companyId, agentId: agent.id, taskId: run.taskId, runId, environment });
       } catch (err) {
@@ -279,7 +286,8 @@ export function createExecutor(deps: ExecutorDeps) {
           }, role.timeoutSec * 1000)
         : null;
       limitTimer?.unref();
-      const executed = await adapter.execute({
+      const backend = placement.backend;
+      const executed = await launchAsCurrentOwner(db, runId, () => adapter.execute({
         runId,
         companyId: run.companyId,
         agent: { id: agent.id, slug: agent.slug, name: agent.name, harness: harness.kind },
@@ -298,12 +306,12 @@ export function createExecutor(deps: ExecutorDeps) {
         // Where work product crosses from one task to the next; a task's own directory is scratch.
         sharedDir: ensureCompanySharedDir({ instanceDir: deps.config.instanceDir, companyId: run.companyId }),
         forceFreshSession: run.forceFreshSession,
-        exec: placement.backend,
+        exec: backend,
         signal: controller.signal,
         // A value from a connection never reaches the run's record, even when the agent prints it.
         onLog: async (stream, chunk) => {
           producedOutput = true;
-          await deps.runs.appendLog(runId, stream, redactSecrets(chunk, role.secrets));
+          await asCurrentOwner(db, runId, () => deps.runs.appendLog(runId, stream, redactSecrets(chunk, role.secrets)));
         },
         /*
          * The adapters call this without waiting, so a throw here would reach no catch and stop the whole server. On
@@ -312,29 +320,31 @@ export function createExecutor(deps: ExecutorDeps) {
         onEvent: async (kind, data) => {
           producedOutput = true;
           try {
-            // Part E, Task E2: the first runtime fault is recorded at once, so a question the agent asks next is refused.
-            const found = runtimeFaultOf(kind, data);
-            // Part E, Task E3b: a fault with a known fix carries the fix, so the person gets it on one card.
-            const fix = found ? fixOf(found, { id: agent.id, name: agent.name, harness }) : null;
-            const fault = found && fix ? { ...found, fix } : found;
-            if (fault && (await recordRuntimeFault(db, runId, fault))) log.warn("a run hit a runtime fault", { runId, kind: fault.kind, path: fault.path, fix: Boolean(fix) });
-            await deps.runs.appendEvent(runId, kind, redactValue(data, role.secrets));
+            await asCurrentOwner(db, runId, async () => {
+              // Part E, Task E2: the first runtime fault is recorded at once, so a question the agent asks next is refused.
+              const found = runtimeFaultOf(kind, data);
+              // Part E, Task E3b: a fault with a known fix carries the fix, so the person gets it on one card.
+              const fix = found ? fixOf(found, { id: agent.id, name: agent.name, harness }) : null;
+              const fault = found && fix ? { ...found, fix } : found;
+              if (fault && (await recordRuntimeFault(db, runId, fault))) log.warn("a run hit a runtime fault", { runId, kind: fault.kind, path: fault.path, fix: Boolean(fix) });
+              await deps.runs.appendEvent(runId, kind, redactValue(data, role.secrets));
+            });
           } catch (err) {
             log.error("a run event was not recorded", { runId, kind, error: err instanceof Error ? err.message : String(err) });
           }
         },
         onProcessStarted: (pid) => {
           if (pid !== null && pid > 0) processes.set(runId, pid);
-          return deps.runs.markProcessStarted(runId, pid);
+          return asCurrentOwner(db, runId, () => deps.runs.markProcessStarted(runId, pid));
         },
-        onSession: (sessionId, model) => deps.runs.setSession(runId, sessionId, model),
-      });
+        onSession: (sessionId, model) => asCurrentOwner(db, runId, () => deps.runs.setSession(runId, sessionId, model)),
+      }));
       // The session holds this charter after the run: a new session got it first, and a resume got it when it changed.
       // `finalize` has no `defaultCwd`, so the directory the run used goes with the result.
       if (limitTimer) clearTimeout(limitTimer);
       // The shutdown of the server ended this run. Its row stays `running`, and the next start fails it as
       // `orphaned` and retries it once. A run that the shutdown ended is no cancel by the person.
-      if (stopping) return;
+      if (stopping || lostClaims.has(runId)) return;
       // What the session holds now: a resume adds to what it held, and a fresh session holds the full prompt. After a
       // compaction the CLI's summary replaced the messages, so the session holds nothing for certain.
       const resumedIt = executed.result.resumeAttempted === true && executed.result.resumeFallback !== true;
@@ -343,11 +353,11 @@ export function createExecutor(deps: ExecutorDeps) {
       // A run the limit ended is no cancel. It fails with `deadline`, and `limitHit` tells the retry rule to stop.
       const result: FinalizeResult = limitHit ? { ...finished, failureCode: "deadline", failureMessage: `The run passed the limit of its role: ${role.timeoutSec} seconds.`, retryNotBefore: null, result: { ...finished.result, limitHit: true } } : finished;
       // The deadline is now + 60 s once the provider has settled; finalize must commit before it.
-      await deps.runs.setDeadline(runId, new Date(Date.now() + FINALIZE_DEADLINE_MS));
+      await asCurrentOwner(db, runId, () => deps.runs.setDeadline(runId, new Date(Date.now() + FINALIZE_DEADLINE_MS)));
       await finalize(runId, result, producedOutput, limitHit ? false : controller.signal.aborted, environmentName);
     } catch (err) {
       log.error("run execution threw", { runId, error: err instanceof Error ? err.message : String(err) });
-      if (stopping) return;
+      if (stopping || lostClaims.has(runId)) return;
       await finalize(runId, failed("adapter_failed", err instanceof Error ? err.message : String(err)), producedOutput, controller.signal.aborted, environmentName).catch((inner) =>
         log.error("run finalization failed", { runId, error: inner instanceof Error ? inner.message : String(inner) }),
       );
@@ -674,8 +684,13 @@ export function createExecutor(deps: ExecutorDeps) {
   }
 
   async function finalize(runId: string, result: FinalizeResult, producedOutput: boolean, aborted: boolean, environmentName: string | null = null): Promise<void> {
+    await asCurrentOwner(db, runId, () => finalizeOwned(runId, result, producedOutput, aborted, environmentName), true);
+  }
+
+  async function finalizeOwned(runId: string, result: FinalizeResult, producedOutput: boolean, aborted: boolean, environmentName: string | null = null): Promise<void> {
     const run = await findRunById(db, runId);
     if (!run || run.status !== "running") return;
+    aborted ||= run.cancelRequestedAt !== null;
     const agent = await findAgent(db, run.companyId, run.agentId);
     if (!agent) return;
     const harness = agent.harness;
@@ -896,6 +911,7 @@ export function createExecutor(deps: ExecutorDeps) {
           .catch((err) => log.error("launch failed", { runId, error: err instanceof Error ? err.message : String(err) }))
           .finally(() => {
             inflight.delete(runId);
+            lostClaims.delete(runId);
             started();
           });
         inflight.set(runId, p);
@@ -918,6 +934,13 @@ export function createExecutor(deps: ExecutorDeps) {
       return (await findRunById(db, runId))?.status === "scheduled_retry";
     },
     /** Whether this process is actually running the run. A `running` row with no entry here is an orphan (the supervisor's test). */
+    abortForLeaseLoss(runId: string) {
+      // A worker losing its lease is an uncertain outcome. Only the recovery transaction
+      // can settle it, even if the harness promptly reports a successful abort.
+      if (!inflight.has(runId)) return;
+      lostClaims.add(runId);
+      controllers.get(runId)?.abort();
+    },
     isInflight(runId: string): boolean {
       return inflight.has(runId);
     },

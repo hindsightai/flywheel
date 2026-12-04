@@ -30,7 +30,7 @@ import { createWatchdog } from "./watchdog";
 export interface RuntimeDeps {
   db: Database;
   log: Logger;
-  config: Pick<Config, "runtimeTickMs" | "webUrl" | "publicUrl" | "agentApiUrl" | "agentMcpBin" | "instanceDir">;
+  config: Pick<Config, "processRole" | "runtimeTickMs" | "webUrl" | "publicUrl" | "agentApiUrl" | "agentMcpBin" | "instanceDir">;
   registry: AdapterRegistry;
   services: { blockers: BlockerService; governance: Pick<GovernanceBlockers, "release">; wakes: WakeService; keys: AgentKeyService; agents: AgentService; tasks: TaskService; agentApi: AgentApiService; secrets: SecretsService; trust: TrustService; budgets: BudgetService; costs: CostService; environments: Pick<EnvironmentService, "resolveEnvironment" | "acquireForRun" | "releaseForRun">; connections?: Pick<ConnectionReachService, "listForAgent"> | undefined; skills?: { forAgent(companyId: string, agentId: string, run?: { routineId?: string | null; stageSkillId?: string | null }): Promise<PromptSkill[]> } | undefined; interactions?: Pick<InteractionService, "requestApprovalWithin"> | undefined };
   /** The bus and run service are created by the app before the services that need them; the runtime adopts them. */
@@ -54,7 +54,8 @@ export function createRuntime(deps: RuntimeDeps) {
   const kicker = { kick: () => {} };
   const watchdog = createWatchdog({ db, log, runs, blockers: services.blockers });
   const executor = createExecutor({ db, log, config, registry, watchdog, runs, wakes: services.wakes, blockers: services.blockers, governance: services.governance, keys: services.keys, agents: services.agents, agentApi: services.agentApi, tasks: services.tasks, secrets: services.secrets, trust: services.trust, environments: services.environments, skills: services.skills, connections: services.connections, interactions: services.interactions, roleConnections: createRoleConnections({ db, secrets: services.secrets }), kick: () => kicker.kick() });
-  const scheduler = createScheduler({ db, log, runs, wakes: services.wakes, blockers: services.blockers, governance: services.governance, budgets: services.budgets, costs: services.costs, tasks: services.tasks, executor, harnessConfigured, tickMs: config.runtimeTickMs, claimLockTimeoutMs: deps.claimLockTimeoutMs, instanceDraining: deps.instanceDraining, usage: deps.usage });
+  const distributed = (config.processRole ?? "all") !== "all";
+  const scheduler = createScheduler({ db, log, runs, wakes: services.wakes, blockers: services.blockers, governance: services.governance, budgets: services.budgets, costs: services.costs, tasks: services.tasks, executor: distributed ? { launch: async () => {}, drain: async () => {}, sweep: async (now) => { await watchdog.evaluate(now); } } : executor, harnessConfigured, tickMs: config.runtimeTickMs, claimLockTimeoutMs: deps.claimLockTimeoutMs, instanceDraining: deps.instanceDraining, usage: deps.usage });
   if (deps.autoKick) kicker.kick = scheduler.kick;
   // Task 7.1: the end of each run goes to the USAGE slot, with what the ledger booked. After the commit, so the
   // ledger row exists. A throw is logged by the run service and does not change the run.
@@ -75,7 +76,7 @@ export function createRuntime(deps: RuntimeDeps) {
       });
     });
   }
-  const recovery = createRecovery({ db, log, finalizeOrphan: executor.finalizeOrphan });
+  const recovery = distributed ? { reconcileOrphans: async () => ({ orphaned: 0, retried: 0, runKeysRevoked: 0 }) } : createRecovery({ db, log, finalizeOrphan: executor.finalizeOrphan });
   // Late binding, the second kind (Task 9): the supervisor needs recovery, the executor, runs, and agentApi, so `app.ts`
   // builds it after this function returns and attaches it here. A getter that throws rather than an optional field, so
   // the type stays `SupervisorService` for every caller and a premature read fails where the mistake is.
@@ -96,7 +97,7 @@ export function createRuntime(deps: RuntimeDeps) {
     tick: scheduler.tick,
     /** `lastAt: 0` means every registered phase runs on the first tick, which is what both callers want. */
     registerPhase: scheduler.registerPhase,
-    kick: scheduler.kick,
+    kick: distributed ? () => {} : scheduler.kick,
     drain: scheduler.drain,
     start: scheduler.start,
     stop: scheduler.stop,

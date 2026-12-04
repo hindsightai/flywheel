@@ -1,5 +1,6 @@
+import { ownershipLockKey } from "../runtime/run-leases";
 import type { Context, MiddlewareHandler } from "hono";
-import { and, eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { runs, type Database } from "@hindsight-os/db";
 import { Id, type Actor, type User } from "@hindsight-os/shared";
 import type { AppEnv } from "../env";
@@ -13,7 +14,7 @@ export const RUN_ID_HEADER = "x-hos-run-id";
 /** Who is calling: the operator (local mode, no credentials) or an agent (bearer key, optionally bound to a run). */
 export type Principal =
   | { kind: "user"; user: User }
-  | { kind: "agent"; agentId: string; companyId: string; keyId: string; claims: string[]; runId: string | null; taskId: string | null };
+  | { kind: "agent"; agentId: string; companyId: string; keyId: string; perRunKey?: boolean; claims: string[]; runId: string | null; taskId: string | null };
 
 export type PrincipalResolver = (c: Context<AppEnv>) => Promise<Principal>;
 
@@ -24,7 +25,7 @@ export type PrincipalResolver = (c: Context<AppEnv>) => Promise<Principal>;
  * A per-run key (`purpose: "run"`, minted by the executor) is only ever valid inside its run, so it must carry the
  * header: without one it is 403 too, which keeps a leaked run key from acting as a standing credential.
  */
-export function createPrincipalResolver(db: Database, currentUser: CurrentUserResolver): PrincipalResolver {
+export function createPrincipalResolver(db: Database, currentUser: CurrentUserResolver, distributed = false): PrincipalResolver {
   return async (c) => {
     const cached = c.get("principal");
     if (cached) return cached;
@@ -60,9 +61,14 @@ export function createPrincipalResolver(db: Database, currentUser: CurrentUserRe
           .where(and(eq(runs.id, runHeader), eq(runs.agentId, found.agent.id), eq(runs.companyId, found.agent.companyId)))
           .limit(1);
         if (!run || run.status !== "running") throw new ForbiddenError("The run named by x-hos-run-id is not running for this agent", { code: "run_not_active", runId: runHeader });
+        if (distributed && found.key.purpose === "run") {
+          const leases = await db.execute(sql`select 1 from hindsight_os.run_worker_leases
+            where run_id = ${runHeader} and agent_key_id = ${found.key.id} and expires_at > clock_timestamp()`);
+          if (!leases.length) throw new ForbiddenError("The worker no longer owns this run", { code: "run_not_active", runId: runHeader });
+        }
         taskId = run.taskId;
       }
-      principal = { kind: "agent", agentId: found.agent.id, companyId: found.agent.companyId, keyId: found.key.id, claims: found.key.claims, runId: runHeader, taskId };
+      principal = { kind: "agent", agentId: found.agent.id, companyId: found.agent.companyId, keyId: found.key.id, ...(distributed && found.key.purpose === "run" ? { perRunKey: true } : {}), claims: found.key.claims, runId: runHeader, taskId };
     }
     c.set("principal", principal);
     return principal;
@@ -116,3 +122,23 @@ export function requireRun(p: AgentPrincipal): AgentPrincipal & { runId: string 
 
 // A claim is never checked here: `trust.requireClaims` is the single enforcement point, because the key's claims are
 // only a cap on the agent's own (`permissions`), and this resolver has no reason to read an agent row.
+
+
+/** Keep already-authorized writes and expiry recovery in a defined order. API boot gives this
+ * guard its own small pool, so requests waiting for admission cannot exhaust the service pool. */
+export function fenceAgentWrites(guardDb: Database, principalOf: PrincipalResolver): MiddlewareHandler<AppEnv> {
+  return async (c, next) => {
+    if (!c.req.header(RUN_ID_HEADER) || ["GET", "HEAD", "OPTIONS"].includes(c.req.method)) return next();
+    const principal = await principalOf(c);
+    if (principal.kind !== "agent" || !principal.perRunKey || !principal.runId) return next();
+    const runId = principal.runId;
+    await guardDb.transaction(async tx => {
+      await tx.execute(sql`select pg_advisory_xact_lock_shared(${ownershipLockKey(runId)})`);
+      const authorized = await tx.execute(sql`select 1 from hindsight_os.run_worker_leases l
+        join hindsight_os.runs r on r.id = l.run_id where l.run_id = ${runId}
+        and l.agent_key_id = ${principal.keyId} and r.status = 'running' and l.expires_at > clock_timestamp()`);
+      if (!authorized.length) throw new ForbiddenError("The worker no longer owns this run", { code: "run_not_active", runId });
+      await next();
+    });
+  };
+}

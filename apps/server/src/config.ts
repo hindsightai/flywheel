@@ -18,6 +18,8 @@ const EnvSchema = z.object({
   /** Cap on a run's stored output; past it the log keeps a truncation marker (Decisions: run logs). */
   HOS_RUN_LOG_MAX_BYTES: z.coerce.number().int().min(1024).default(8_388_608),
   /** `off` serves the API without the scheduler loop (nothing wakes, nothing runs). */
+  HOS_PROCESS_ROLE: z.enum(["all", "api", "worker", "scheduler", "migrate"]).default("all"),
+  HOS_WORKER_LEASE_MS: z.coerce.number().int().min(5000).default(30_000),
   HOS_RUNTIME: z.enum(["on", "off"]).default("on"),
   /** Scheduler interval; default 30 s, floor 10 s (an enqueue kicks a tick at once regardless). */
   HOS_RUNTIME_TICK_MS: z.coerce.number().int().min(10_000).default(30_000),
@@ -40,6 +42,7 @@ const EnvSchema = z.object({
   /** Absolute path to a built hos-agent-mcp executable; unset runs the workspace's bin through tsx. */
   HOS_AGENT_MCP_BIN: z.string().min(1).optional(),
   /** `~/.hindsight-os/<instance>`: where the CLI keeps this instance's config, logs, and data. */
+  HOS_SHARED_ASSET_DIR: z.string().min(1).optional(),
   HOS_INSTANCE_DIR: z.string().min(1).optional(),
   /** The instance secrets key on disk (mode 0600); the CLI's supervisor points the server at it. */
   HOS_SECRETS_KEY_FILE: z.string().min(1).optional(),
@@ -89,6 +92,8 @@ export interface Config {
   hindsightMode: "real" | "fake";
   logLevel: "debug" | "info" | "warn" | "error";
   runLogMaxBytes: number;
+  processRole?: "all" | "api" | "worker" | "scheduler" | "migrate";
+  workerLeaseMs?: number;
   runtime: "on" | "off";
   runtimeTickMs: number;
   fakeAdapter: boolean;
@@ -99,6 +104,7 @@ export interface Config {
   /** The web app's origin, with no trailing slash. It is a different origin from `publicUrl`. */
   webUrl: string;
   agentMcpBin: string | undefined;
+  sharedAssetDir?: string | undefined;
   instanceDir: string | undefined;
   secretsKeyFile: string | undefined;
   secretsKey: string | undefined;
@@ -146,6 +152,8 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     hindsightMode: e.HOS_HINDSIGHT_MODE,
     logLevel: e.HOS_LOG_LEVEL,
     runLogMaxBytes: e.HOS_RUN_LOG_MAX_BYTES,
+    processRole: e.HOS_PROCESS_ROLE,
+    workerLeaseMs: e.HOS_WORKER_LEASE_MS,
     runtime: e.HOS_RUNTIME,
     runtimeTickMs: e.HOS_RUNTIME_TICK_MS,
     fakeAdapter: e.HOS_FAKE_ADAPTER === "1",
@@ -154,6 +162,7 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     agentApiUrl: (e.HOS_AGENT_API_URL ?? e.HOS_PUBLIC_URL ?? `http://localhost:${e.HOS_SERVER_PORT}`).replace(/\/+$/, ""),
     webUrl: (e.HOS_WEB_URL ?? `http://localhost:${e.HOS_WEB_PORT ?? 3200}`).replace(/\/+$/, ""),
     agentMcpBin: e.HOS_AGENT_MCP_BIN,
+    sharedAssetDir: e.HOS_SHARED_ASSET_DIR,
     instanceDir: e.HOS_INSTANCE_DIR,
     secretsKeyFile: e.HOS_SECRETS_KEY_FILE,
     secretsKey: e.HOS_SECRETS_KEY,
