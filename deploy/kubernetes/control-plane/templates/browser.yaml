@@ -47,9 +47,16 @@ spec:
         runAsUser: 10001
         runAsGroup: 10001
         fsGroup: 10001
+        {{- if .Values.browser.seccompProfile }}
+        seccompProfile: {type: Localhost, localhostProfile: {{ .Values.browser.seccompProfile | quote }}}
+        {{- else }}
         seccompProfile: {type: RuntimeDefault}
+        {{- end }}
       containers:
         - name: relay
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: {drop: ["ALL"]}
           image: {{ .Values.browser.image | quote }}
           imagePullPolicy: {{ .Values.pullPolicy }}
           env:

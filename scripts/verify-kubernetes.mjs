@@ -74,6 +74,13 @@ try {
   }, () => {
     kubectl("scale", workers, "--replicas=2");
     kubectl("rollout", "status", workers, "--timeout=120s");
+    if (process.env.HOS_VERIFY_MULTINODE === "1") {
+      const workerPods = JSON.parse(kubectl("get", "pods", "-l",
+        "app.kubernetes.io/instance=" + release + ",app.kubernetes.io/component=worker", "-o", "json")).items;
+      const nodes = new Set(workerPods.filter(p => !p.metadata.deletionTimestamp).map(p => p.spec.nodeName));
+      assert.ok(nodes.size >= 2, "Workers must run on separate nodes");
+      console.log("Workers are running on separate Kubernetes nodes.");
+    }
   });
 } finally {
   for (const child of forwards) child.kill("SIGTERM");

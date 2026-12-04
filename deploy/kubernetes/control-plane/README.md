@@ -33,6 +33,16 @@ For a disposable release with the relay enabled, `node scripts/verify-kubernetes
 
 Distributed workers use `/instance/workspaces` for task files and `/instance/harness-state/<company>/<agent>/<task>` for Codex and Claude session data. Install the selected CLI in the worker image and configure the organization's provider credentials. The local Codex/Claude adapters run inside a trusted worker. Isolating mutually untrusted harness processes requires a separate sandboxing design. With two Ready workers in the disposable release, run `node scripts/verify-kubernetes-harness.mjs "$NAMESPACE" hos` to start Codex on one pod and resume its conversation on the other using a loopback model fixture.
 
+#### Chromium's Linux sandbox on Kubernetes
+
+On GKE Standard, install a containerd seccomp profile on each node eligible to run the browser. Render it for the node architecture on a Linux 4.8 or newer cluster:
+
+```sh
+node scripts/kubernetes-browser-seccomp.mjs arm64 > chromium.json
+```
+
+Use your node provisioning mechanism to install that file as `/var/lib/kubelet/seccomp/hindsight/chromium.json` (relative to the kubelet seccomp root). Set `browser.seccompProfile=hindsight/chromium.json` in the Helm release. Configure new or replacement browser nodes before scheduling pods there. For amd64 nodes render the profile with `amd64`. Use separate architecture-specific node pools for different profiles. The relay runs as an unprivileged user with all container capabilities dropped. Chromium uses Linux namespaces and a chroot inside its own sandbox.
+
 ### Worker recovery and database sizing
 
 Each worker runs one agent at a time. Add workers for additional concurrent runs. The scheduler holds a PostgreSQL advisory lock on a reserved connection. Use a direct Postgres connection or session-mode pooling for the scheduler and the LISTEN clients. When a worker loses its lease before starting a queued run, another worker can claim it. Once execution has started, the scheduler records an uncertain outcome and puts a blocker on the task. Check the external destination before retrying a publish or other side effect. A provider may have accepted the action even when the worker received no acknowledgement.

@@ -37,6 +37,16 @@ spec:
       {{- end }}
       automountServiceAccountToken: false
       enableServiceLinks: false
+      {{- if and (eq $role "worker") $.Values.spreadWorkersAcrossNodes }}
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: DoNotSchedule
+          labelSelector:
+            matchLabels:
+              app.kubernetes.io/instance: {{ $.Release.Name }}
+              app.kubernetes.io/component: worker
+      {{- end }}
       terminationGracePeriodSeconds: 45
       securityContext:
         runAsNonRoot: true
