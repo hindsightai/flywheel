@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from "node:util";
 import { artifacts, newId, workProducts, type Database, type Executor, type Tx } from "@hindsight-os/db";
 import { and, eq, inArray } from "drizzle-orm";
 import type {
@@ -93,6 +94,7 @@ export type ApproveRequestInput = ApprovePayload;
 export interface RequestHooks {
   draft?: RequestMessageDraft | undefined;
   checkpoint?: string | undefined;
+  replacesAttemptId?: string | undefined;
   command?: { kind: "review"; summary: string };
   before?: (tx: Executor) => Promise<void>;
   after?: (tx: Tx, made: TaskInteraction) => Promise<void>;
@@ -784,6 +786,77 @@ export function createInteractionService(deps: InteractionServiceDeps) {
     return { ...made, payload, requestThreadId: threadId };
   }
 
+  function sameDecision(a: ApprovePayload, b: ApprovePayload): boolean {
+    if (a.checkpoint !== b.checkpoint) return false;
+    const first = a.subject;
+    const second = b.subject;
+    const firstDocument = first?.kind === "document" ? first.documentId ?? null : null;
+    const secondDocument = second?.kind === "document" ? second.documentId ?? null : null;
+    if (firstDocument !== secondDocument) return false;
+    if (a.decisionKey && b.decisionKey) return a.decisionKey === b.decisionKey;
+    if (first?.kind !== second?.kind || !isDeepStrictEqual(fileIdsOfRequest(a).sort(), fileIdsOfRequest(b).sort())) return false;
+    if (first?.kind === "document" && second?.kind === "document") {
+      if (first.documentType !== second.documentType) return false;
+      if (first.documentId) return true;
+      const nameOf = (subject: typeof first) => {
+        const title = subject.title.trim().toLowerCase();
+        const prefix = subject.documentType && subject.documentType.trim().toLowerCase() + ":";
+        return prefix && title.startsWith(prefix) ? title.slice(prefix.length).trim() : title;
+      };
+      if (nameOf(first) !== nameOf(second)) return false;
+    } else if (!isDeepStrictEqual(first, second)) return false;
+    // A legacy inline concept has no document ID. Both production runs supplied the same decision title.
+    return a.title.trim() === b.title.trim();
+  }
+
+  async function authoredApproval(tx: Tx, companyId: string, agentId: string, taskId: string, runId: string | null,
+    input: ApprovePayload, draft: RequestMessageDraft, hooks: RequestHooks, command: unknown) {
+    if (hooks.checkpoint) input = { ...input, checkpoint: hooks.checkpoint };
+    // priorAuthoredRequest has locked the company. A parallel first send sees the committed decision here.
+    const rows = await repo.authoredApprovals(tx, companyId, taskId, agentId);
+    const match = rows.find(({ row }) => sameDecision(row.payload as ApprovePayload, input));
+    const addressed = draft.threadId && rows.find(({ threadId }) => threadId === draft.threadId);
+    if (match && draft.threadId && match.threadId !== draft.threadId) throw new ConflictError("This decision belongs to another conversation");
+    if (addressed && !input.decisionKey && typeof addressed.row.payload.decisionKey === "string") {
+      input = { ...input, decisionKey: addressed.row.payload.decisionKey };
+    }
+    if (addressed && input.decisionKey && addressed.row.payload.decisionKey && !sameDecision(addressed.row.payload as ApprovePayload, input)) {
+      throw new ConflictError("The conversation belongs to a different decision");
+    }
+    const existing = addressed || match;
+    if (existing) {
+      const locked = await repo.lockInteraction(tx, companyId, existing.row.id);
+      if (!locked) throw new ConflictError("The approval no longer exists");
+      existing.row = locked;
+    }
+    const open = existing && await getOpenRequestAttempt(tx, existing.threadId);
+    if (hooks.replacesAttemptId && (!draft.threadId || open?.id !== hooks.replacesAttemptId || open.sourceId !== existing?.row.id || existing?.row.status !== "pending")) {
+      throw new ConflictError("The approval you are replacing is no longer open");
+    }
+    if (existing && !hooks.replacesAttemptId) {
+      if (existing.row.status === "pending" && open?.sourceId === existing.row.id) {
+        return { ...repo.toTaskInteraction(existing.row), requestThreadId: existing.threadId, requestAttemptId: open.id, disposition: "already_pending" as const };
+      }
+      const run = runId && existing.row.resolvedAt ? await findRun(tx, companyId, runId) : null;
+      const beforeAnswer = run && existing.row.resolvedAt && (run.startedAt ?? run.createdAt) < existing.row.resolvedAt;
+      if (beforeAnswer || (!draft.threadId && existing.row.status !== "pending")) {
+        return { ...repo.toTaskInteraction(existing.row), requestThreadId: existing.threadId, disposition: "already_closed" as const };
+      }
+    }
+    if (hooks.replacesAttemptId && existing) {
+      // Preserve the original material in history. A stale approval click must see a closed source as well as a closed attempt.
+      await closeRequestAttemptForSource(tx, companyId, { kind: "interaction", id: existing.row.id }, "superseded", "replaced");
+      await repo.updateInteraction(tx, existing.row.id, { status: "withdrawn", resolvedAt: new Date() }, "pending");
+    }
+    const made = existing?.row.status === "change_requested" && draft.threadId
+      ? await reopenWithin(tx, companyId, existing.row.id, { title: input.title, payload: input })
+      : await requestApprovalWithin(tx, companyId, taskId, input, { kind: "agent", id: agentId }, runId);
+    await hooks.after?.(tx, made);
+    const published = await publishInteraction(tx, companyId, agentId, made, draft, command);
+    const attempt = published.requestThreadId && await getOpenRequestAttempt(tx, published.requestThreadId);
+    return attempt ? { ...published, requestAttemptId: attempt.id } : published;
+  }
+
   return {
     requestApprovalWithin,
     publishExistingReviewWithin: publishInteraction,
@@ -798,13 +871,13 @@ export function createInteractionService(deps: InteractionServiceDeps) {
      *
      * One open request per task and kind of act. A request the person sent back goes back to them with the new
      * words: the second ask is the change made. A run that started before the person sent it back has not read the
-     * note, so its ask leaves the request with the agent (2026-11-21, MYORGA-646). A second ask on a request still
-     * pending writes the new words into it, so the person reads the current version and a retry asks once.
+     * note, so its ask leaves the request with the agent (2026-11-21, MYORGA-646). Repeated authored asks
+     * reuse the pending decision. A replacement names the attempt whose material the boss previously saw.
      */
     async requestFromAgent(companyId: string, agentId: string, taskId: string, runId: string | null, input: ApproveRequestInput, hooks: RequestHooks = {}): Promise<TaskInteraction> {
       // A request that finishes or sends out the work shows its file. The file must be the one it names (MYORGA-801).
       const kind = input.effect?.kind;
-      const command = hooks.command ?? { input, checkpoint: hooks.checkpoint };
+      const command = hooks.command ?? { input, checkpoint: hooks.checkpoint, replacesAttemptId: hooks.replacesAttemptId };
       return retryOnLockConflict(() => db.transaction(async (tx) => {
         const isReview = kind === "complete_task" || kind === "send_out";
         const threadId = hooks.draft?.threadId;
@@ -823,10 +896,20 @@ export function createInteractionService(deps: InteractionServiceDeps) {
         if (kind === "send_out") await assertSignOffMediaWithin(tx, companyId, taskId);
         await assertRequestFilesWithin(tx, companyId, taskId, agentId, input);
         await hooks.before?.(tx);
+        if (!input.effect && hooks.draft) return authoredApproval(tx, companyId, agentId, taskId, runId, input, hooks.draft, hooks, command);
+        if (isReview && revision && hooks.draft && !threadId) {
+          const existing = await findPending();
+          if (existing?.status === "pending" && existing.payload.revisionId === revision.revisionId) {
+            const mapping = await findRequestThreadBySource(tx, companyId, { kind: "interaction", id: existing.id });
+            const attempt = mapping && await getOpenRequestAttempt(tx, mapping.id);
+            if (attempt?.sourceId === existing.id && attempt.review?.revisionId === revision.revisionId &&
+              attempt.review.effectKind === kind && attempt.review.previewUrl === (hooks.draft.previewUrl ?? null)) {
+              return { ...repo.toTaskInteraction(existing), requestThreadId: attempt.threadId, requestAttemptId: attempt.id, disposition: "already_pending" };
+            }
+          }
+        }
         const made = await (async () => {
-          const pending = await findPending();
-          const mapping = pending && hooks.draft ? await findRequestThreadBySource(tx, companyId, { kind: "interaction", id: pending.id }) : null;
-          const open = !hooks.draft || input.effect || (mapping && mapping.id === hooks.draft.threadId) ? pending : null;
+          const open = await findPending();
           if (open?.status === "change_requested") {
             const run = runId && open.resolvedAt ? await findRun(tx, companyId, runId) : null;
             if (run?.startedAt && open.resolvedAt && run.startedAt < open.resolvedAt) return repo.toTaskInteraction(open);

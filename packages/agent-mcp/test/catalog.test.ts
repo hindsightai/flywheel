@@ -836,6 +836,15 @@ describe("tool catalog", () => {
     expect(calls).toEqual([{ method: "POST", path: "/api/v1/agents/me/approvals", body: { draft, title: "Spend $200 on ads", rationale: "", taskIds: ["t1"] } }]);
   });
 
+  it("passes the decision key and the exact approval attempt to replace", async () => {
+    const ask = CATALOG.find((t) => t.name === "request_approval")!;
+    const api = vi.fn().mockResolvedValue({});
+    const request = { decisionKey: "concept", replacesAttemptId: draft.deliveryKey, title: "Updated concept",
+      draft: { ...draft, threadId: draft.deliveryKey } };
+    await ask.call(z.object(ask.input).parse(request), api, { taskId: "task" } as Parameters<typeof ask.call>[2]);
+    expect(api).toHaveBeenCalledWith("POST", "/api/v1/agents/me/approvals", expect.objectContaining(request));
+  });
+
   /** Task 2.1: an agent shows the boss files on a request and on each choice of a question. */
   it("request_approval and ask_user_questions take files the agent handed over, and say that each one is handed over first", async () => {
     const env = { apiUrl: "http://hos.test", apiKey: "hos_ak_x", companyId: "c1", agentId: "a1", runId: "r1", taskId: "t1" };

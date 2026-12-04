@@ -28,6 +28,68 @@ async function scene() {
 }
 
 describe("agent-authored request conversations", () => {
+  it("delivers one approval when two runs draft the same decision, and keeps a different step separate", async () => {
+    const { companyId, agent, task } = await scene();
+    const runs = [await startRun(ctx, companyId, agent.id, task.id), await startRun(ctx, companyId, agent.id, task.id)];
+    const ask = async (index: number, decisionKey: string, extra: Record<string, unknown> = {}) => {
+      const title = ["Ready to approve?", "Review the floating farms story"][index]!;
+      const sent = await ctx.request("POST", "/api/v1/agents/me/approvals", { decisionKey, title, taskIds: [task.id],
+        draft: { subject: title, body: title, deliveryKey: newId() }, ...extra }, boundAgent(agent.apiKey.token, runs[index]!.id));
+      expect(sent.status, await sent.clone().text()).toBe(201);
+      return sent.json();
+    };
+    const [a, b] = await Promise.all([ask(0, "concept"), ask(1, "concept")]);
+    expect(a.id).toBe(b.id);
+    expect([a.disposition, b.disposition]).toContain("already_pending");
+    expect(a.requestThreadId).toBe(b.requestThreadId);
+    const path = `/api/v1/companies/${companyId}/mailbox/conversations/${a.requestThreadId}`;
+    const thread = await (await ctx.request("GET", path)).json();
+    expect(thread.messages).toHaveLength(1);
+    expect(thread.actions.filter((action: { key: string }) => action.key === "approve")).toHaveLength(1);
+    const [source] = await ctx.db.select().from(taskInteractions).where(eq(taskInteractions.id, a.id));
+    await expect(ctx.db.insert(taskInteractions).values({ ...source!, id: newId() })).rejects.toMatchObject({
+      cause: expect.objectContaining({ code: "23505", constraint_name: "task_approval_decision_pending_uq" }),
+    });
+    const script = await ask(0, "script");
+    expect(script.requestThreadId).not.toBe(a.requestThreadId);
+    const updated = await ask(1, "concept", { replacesAttemptId: thread.currentAttemptId,
+      draft: { threadId: a.requestThreadId, subject: "Updated concept", body: "The ending has changed.", deliveryKey: newId() } });
+    expect(updated.requestThreadId).toBe(a.requestThreadId);
+    const revised = await (await ctx.request("GET", path)).json();
+    expect(revised.currentAttemptId).not.toBe(thread.currentAttemptId);
+    expect(revised.messages).toHaveLength(2);
+    const act = (attemptId: string) => ctx.request("POST", path + "/act", { action: "approve", attemptId, deliveryKey: newId() });
+    expect((await act(thread.currentAttemptId)).status).toBe(409);
+    expect((await act(revised.currentAttemptId)).status).toBe(200);
+    expect((await act(revised.currentAttemptId)).status).toBe(409);
+    expect(await ask(0, "concept")).toMatchObject({ disposition: "already_closed", requestThreadId: a.requestThreadId });
+    expect((await wakesFor(ctx, companyId, agent.id)).filter(wake => wake.reason === "question_answered")).toHaveLength(1);
+  });
+
+  it("recognizes legacy inline concept drafts and reissues an answered decision in its original thread", async () => {
+    const { companyId, agent, task } = await scene();
+    const ask = async (label: string, threadId?: string) => {
+      const response = await ctx.request("POST", "/api/v1/agents/me/approvals", {
+        title: "Concept: Floating farms", taskIds: [task.id],
+        subject: { kind: "document", documentType: "concept", title: label, body: label },
+        draft: { subject: label, body: label, threadId, deliveryKey: newId() },
+      }, asAgent(agent.apiKey.token));
+      expect(response.status).toBe(201);
+      return response.json();
+    };
+    const first = await ask("Floating farms");
+    expect(await ask("Concept: Floating farms")).toMatchObject({
+      id: first.id, requestThreadId: first.requestThreadId, disposition: "already_pending",
+    });
+    const path = `/api/v1/companies/${companyId}/mailbox/conversations/${first.requestThreadId}`;
+    expect((await ctx.request("POST", path + "/reply", { deliveryKey: newId(),
+      expectedAttemptId: first.requestAttemptId, body: "Which country?" })).status).toBe(200);
+    const followUp = await ask("Bangladesh. Can we proceed?", first.requestThreadId);
+    expect(followUp.requestThreadId).toBe(first.requestThreadId);
+    expect(followUp.requestAttemptId).not.toBe(first.requestAttemptId);
+    expect((await (await ctx.request("GET", path)).json()).messages).toHaveLength(3);
+  });
+
   it("keeps an authored reply and a fresh decision on the same thread, and separates a second ask", async () => {
     const { companyId, agent, task } = await scene();
     const key = asAgent(agent.apiKey.token);

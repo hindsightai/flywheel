@@ -1,5 +1,5 @@
-import { and, asc, eq, exists, inArray, isNotNull, isNull, lt, not, notInArray, or, sql } from "drizzle-orm";
-import { artifacts, documentRevisions, documents, requestThreadSources, rules, runs, taskInteractions, tasks, type Executor } from "@hindsight-os/db";
+import { and, asc, desc, eq, exists, inArray, isNotNull, isNull, lt, not, notInArray, or, sql } from "drizzle-orm";
+import { agents, requestThreads, artifacts, documentRevisions, documents, requestThreadSources, rules, runs, taskInteractions, tasks, type Executor } from "@hindsight-os/db";
 import { interactionHoldsTask, WORK_PRODUCT_DELIVERABLE_KEY, type DeliveryStatus, type InteractionKind, type InteractionStatus, type RequestEffect, type TaskInteraction } from "@hindsight-os/shared";
 import { closeRequestAttemptForSource } from "./request-threads";
 import { toActor } from "../db/actors";
@@ -422,6 +422,21 @@ export async function findOpenSkillWrite(db: Executor, companyId: string, teamId
     .orderBy(asc(taskInteractions.createdAt), asc(taskInteractions.id))
     .limit(1);
   return row ?? null;
+}
+
+/** Agent-authored decisions only. System holds can carry effects a generic approval must never replace. */
+export async function authoredApprovals(db: Executor, companyId: string, taskId: string, agentId: string) {
+  return db.select({ row: taskInteractions, threadId: requestThreadSources.threadId }).from(taskInteractions)
+    .innerJoin(requestThreadSources, and(eq(requestThreadSources.companyId, taskInteractions.companyId),
+      eq(requestThreadSources.sourceKind, "interaction"), sql`${requestThreadSources.sourceId} = ${taskInteractions.id}::text`))
+    .innerJoin(requestThreads, eq(requestThreads.id, requestThreadSources.threadId))
+    .innerJoin(agents, eq(agents.id, requestThreads.ownerAgentId))
+    .where(and(eq(taskInteractions.companyId, companyId), eq(taskInteractions.taskId, taskId),
+      eq(requestThreads.sourceTaskId, taskId), eq(agents.id, agentId), eq(agents.status, "active"),
+      or(isNull(requestThreads.teamId), eq(requestThreads.teamId, agents.teamId)),
+      eq(taskInteractions.kind, "approve"), eq(taskInteractions.requestedByAgentId, agentId),
+      sql`${taskInteractions.payload}->'effect' is null and ${taskInteractions.payload}->'ruleId' is null`))
+    .orderBy(desc(taskInteractions.createdAt), desc(taskInteractions.id));
 }
 
 /** The open `approve` request an agent made on a task with no effect of the server's. Its next request reuses it. */

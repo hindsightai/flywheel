@@ -58,6 +58,16 @@ describe("a version-bound inbox review", () => {
     return { stages, work, task, auth, write, ask, reads };
   }
 
+  it("keeps a single pending review when two runs ask for the same deliverable revision", async () => {
+    const { auth, write, ask, reads } = await reviewFixture();
+    await write("# Current draft");
+    const [first, second] = await Promise.all([ask("deploy-a"), ask("deploy-a")]);
+    expect(second.id).toBe(first.id);
+    expect(second.requestThreadId).toBe(first.requestThreadId);
+    expect([first.disposition, second.disposition]).toContain("already_pending");
+    expect((await reads.detail(auth, first.requestThreadId!))!.messages).toHaveLength(1);
+  });
+
   it("rejects a stale legacy approval when the same revision was reissued", async () => {
     const { stages, work, auth, write, ask, reads } = await reviewFixture();
 

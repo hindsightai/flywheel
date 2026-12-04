@@ -415,6 +415,8 @@ export type HeldCall = z.infer<typeof HeldCall>;
 
 /** The payload of an `approve` request. The server writes it. The person reads `title`, `detail` and `subject`. */
 export const ApprovePayload = z.object({
+  decisionKey: Slug.optional(),
+  checkpoint: Slug.optional(),
   title: Label,
   detail: z.string().max(20000).optional(),
   effect: RequestEffect.optional(),
@@ -454,6 +456,8 @@ export const ApproveRequestCreate = z
   .object({
     draft: RequestMessageDraft.optional(),
     kind: z.literal("generic").optional(),
+    decisionKey: Slug.optional(),
+    replacesAttemptId: Id.optional(),
     title: Label,
     rationale: z.string().trim().max(2000).default(""),
     payload: z.record(z.string(), z.unknown()).optional(),
@@ -465,6 +469,8 @@ export const ApproveRequestCreate = z
     /** Part 3: the key of the getting-started step whose checkpoint this decision is. */
     checkpoint: Slug.optional(),
   })
+  .refine((request) => !request.decisionKey || request.draft, { message: "A decision key requires an inbox message", path: ["draft"] })
+  .refine((request) => !request.replacesAttemptId || request.draft?.threadId, { message: "Name the thread of the approval to replace", path: ["draft", "threadId"] })
   .meta({ id: "ApproveRequestCreate" });
 export type ApproveRequestCreate = z.infer<typeof ApproveRequestCreate>;
 
@@ -541,6 +547,8 @@ export const TaskInteraction = z
     payload: z.record(z.string(), z.unknown()),
     result: z.record(z.string(), z.unknown()).nullable(),
     requestThreadId: Id.optional(),
+    requestAttemptId: Id.optional(),
+    disposition: z.enum(["already_pending", "already_closed"]).optional(),
     requestedByAgentId: Id.nullable(),
     sourceRunId: Id.nullable(),
     resolvedBy: Actor.nullable(),

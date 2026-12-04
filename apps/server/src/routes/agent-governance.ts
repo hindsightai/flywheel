@@ -231,11 +231,12 @@ export function agentGovernanceRoutes(deps: AgentGovernanceRouteDeps) {
       p.runId,
       {
         title: body.title,
+        ...(body.decisionKey ? { decisionKey: body.decisionKey } : {}),
         ...(body.rationale ? { detail: body.rationale } : {}),
         ...(body.subject.kind !== "unrenderable" ? { subject: body.subject } : {}),
         ...(body.attachments.length > 0 ? { attachments: body.attachments } : {}),
       },
-      { ...checkpointHooks(p.companyId, p.agentId, taskId, body.checkpoint), draft: body.draft },
+      { ...checkpointHooks(p.companyId, p.agentId, taskId, body.checkpoint), draft: body.draft, replacesAttemptId: body.replacesAttemptId },
     );
     return c.json(request, 201);
   });
