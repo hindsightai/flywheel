@@ -207,6 +207,8 @@ function sourceIsActive(actor: RequestThreadActor) {
     when 'task' then exists (select 1 from ${tasks}
       where ${tasks.companyId} = ${companyId} and ${tasks.id} = ${requestThreads.sourceTaskId} and ${tasks.status} not in ('done','cancelled')
       and not ${tasks.setupOptional}
+      and not (coalesce(${tasks.assigneeKind}::text, '') = 'agent' and coalesce(${tasks.blockedReasonCode}, '') = 'agent_blocked'
+        and coalesce(${tasks.blockedReasonParams}->>'lead', '') <> '')
       and not exists (select 1 from ${taskInboxArchives} where ${taskInboxArchives.taskId} = ${tasks.id} and ${taskInboxArchives.userId} = ${userId})
       and not exists (select 1 from ${taskInboxDismissals}
         where ${taskInboxDismissals.taskId} = ${tasks.id} and ${taskInboxDismissals.userId} = ${userId}
