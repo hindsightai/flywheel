@@ -1991,3 +1991,59 @@ describe("0156 a function that signs in apart", () => {
     await expect(noPendingMigrations()).resolves.toBe(true);
   });
 });
+
+it("0165 adopts a legacy profile once and quarantines a profile used by multiple teams", async () => {
+  const dir = await migrationsThrough(164);
+  const old = await createTestDatabase({ fresh: true, suffix: "before_team_profiles", dir });
+  const sql = old.sql;
+  try {
+    const seedProfile = async (mode: "solo" | "mixed" | "organization") => {
+      const org = newId(), conn = newId(), app = newId(), team = newId(), login = newId();
+      await sql`insert into hindsight_os.companies(id,slug,name,settings,task_key) values(${org},${org},'Video','{}',${mode.slice(0,4).toUpperCase()})`;
+      await sql`insert into hindsight_os.tool_applications(id,company_id,key,name,type) values(${app},${org},'browser','Browser','mcp_http')`;
+      await sql`insert into hindsight_os.tool_connections(id,company_id,application_id,name,transport,config) values(${conn},${org},${app},'Browser','mcp_http','{"url":"hindsight://browser"}')`;
+      await sql`insert into hindsight_os.browser_identities(id,company_id,connection_id,name,check_url,device,has_state,status) values(${login},${org},${conn},'Video login','https://example.org','{}',true,'signed_in')`;
+      await sql`insert into hindsight_os.teams(id,company_id,name,slug) values(${team},${org},'Video','video')`;
+      const other = mode === "mixed" ? newId() : team;
+      if (mode === "mixed") await sql`insert into hindsight_os.teams(id,company_id,name,slug) values(${other},${org},'Audio','audio')`;
+      for (const [index, owner] of [team, other].entries()) {
+        const fn = newId(), task = newId();
+        await sql`insert into hindsight_os.business_functions(id,company_id,team_id,name,slug) values(${fn},${org},${owner},'Produce',${"produce-"+index})`;
+        await sql`insert into hindsight_os.tasks(id,company_id,identifier,title,business_function_id) values(${task},${org},${"VIDEO-"+index},'Produce',${fn})`;
+        await sql`insert into hindsight_os.browser_sessions(id,company_id,task_id,connection_id,identity_id,provider,status) values(${newId()},${org},${task},${conn},${login},'self_hosted','closed')`;
+      }
+      const alternative = newId(), alternateFunction = newId();
+      await sql`insert into hindsight_os.business_functions(id,company_id,team_id,name,slug,signs_in_apart) values(${alternateFunction},${org},${team},'Alternate','alternate',true)`;
+      await sql`insert into hindsight_os.browser_identities(id,company_id,connection_id,name,check_url,device,has_state,business_function_id) values(${alternative},${org},${conn},'Alternate','https://example.org','{}',true,${alternateFunction})`;
+      if (mode === "organization") {
+        const task = newId();
+        await sql`insert into hindsight_os.tasks(id,company_id,identifier,title) values(${task},${org},'ORG-3','Organization browser')`;
+        await sql`insert into hindsight_os.browser_sessions(id,company_id,task_id,connection_id,provider,status) values(${newId()},${org},${task},${conn},'self_hosted','closed')`;
+      }
+      return { org, conn, team, login, alternative };
+    };
+    const solo = await seedProfile("solo"), mixed = await seedProfile("mixed"), orgAndTeam = await seedProfile("organization");
+    await migrate(old.db);
+    async function verify() {
+      const [single] = await sql`select team_id,profile_quarantined,has_state from hindsight_os.browser_identities where id=${solo.login}`;
+      expect(single).toEqual({team_id: solo.team,profile_quarantined:false,has_state:true});
+      const [shared] = await sql`select team_id,profile_quarantined,has_state from hindsight_os.browser_identities where id=${mixed.login}`;
+      expect(shared).toEqual({team_id:null,profile_quarantined:true,has_state:true});
+      const [adopted] = await sql`select profile_mappings from hindsight_os.browser_settings where connection_id=${solo.conn}`;
+      expect(adopted!.profile_mappings[solo.team]).toEqual({profileId:`connection-${solo.conn}`,jarScope:null});
+      const [isolated] = await sql`select profile_mappings from hindsight_os.browser_settings where connection_id=${mixed.conn}`;
+      expect(Object.values(isolated!.profile_mappings)).not.toContainEqual({profileId:`connection-${mixed.conn}`,jarScope:null});
+      const [alternate] = await sql`select team_id, profile_quarantined from hindsight_os.browser_identities where id=${solo.alternative}`;
+      expect(alternate).toEqual({team_id:solo.team,profile_quarantined:true});
+      const [orgShared] = await sql`select team_id,profile_quarantined from hindsight_os.browser_identities where id=${orgAndTeam.login}`;
+      expect(orgShared).toEqual({team_id:null,profile_quarantined:true});
+    }
+    await verify();
+    const upgrade = await readFile(join(MIGRATIONS_DIR,"0165_team_browser_profiles.sql"),"utf8");
+    await sql.begin(async tx => { for (const statement of upgrade.split("--> statement-breakpoint")) await tx.unsafe(statement); });
+    await verify();
+  } finally {
+    await old.close();
+    await rm(dir,{recursive:true,force:true});
+  }
+},120000);

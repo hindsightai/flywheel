@@ -2124,6 +2124,7 @@ export const environmentLeases = hos.table(
      * A throwaway browser (an identity check, a device probe) has no session row and leaves this null.
      */
     browserSessionId: uuid("browser_session_id").references((): AnyPgColumn => browserSessions.id, { onDelete: "set null" }),
+    browserProbeProfileId: text("browser_probe_profile_id"),
     status: text("status").notNull().default("pending"),
     leasePolicy: text("lease_policy").notNull().default("ephemeral"),
     /** Copied from the environment at acquire time so a deleted environment still says what to tear down. */
@@ -4389,6 +4390,8 @@ export const browserIdentities = hos.table(
      * profile. A later install of a catalog entry signs its own logins in, and they carry its id. No foreign key:
      * a login of a deleted function stays with no function to use it, and never becomes shared.
      */
+    teamId: uuid("team_id"),
+    profileQuarantined: boolean("profile_quarantined").notNull().default(false),
     businessFunctionId: uuid("business_function_id"),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
@@ -4397,6 +4400,25 @@ export const browserIdentities = hos.table(
     check("browser_identities_status", sql`${t.status} in ('unknown', 'signed_in', 'needs_sign_in')`),
     index("browser_identities_connection_idx").on(t.companyId, t.connectionId),
   ],
+);
+
+/** The task's place in the browser-process queue. A released place is reserved briefly while its wake runs. */
+export const browserCapacityWaits = hos.table(
+  "browser_capacity_waits",
+  {
+    id: uuid("id").primaryKey(),
+    companyId: companyId(),
+    taskId: uuid("task_id").notNull().references(() => tasks.id, { onDelete: "cascade" }),
+    agentId: uuid("agent_id").notNull().references(() => agents.id, { onDelete: "cascade" }),
+    runId: uuid("run_id").notNull(),
+    connectionId: uuid("connection_id").notNull(),
+    scope: uuid("scope"),
+    identityId: uuid("identity_id"),
+    profileId: text("profile_id").notNull(),
+    reservedUntil: tz("reserved_until"),
+    createdAt: createdAt(),
+  },
+  (t) => [unique("browser_capacity_waits_task_profile").on(t.taskId, t.profileId), index("browser_capacity_waits_company_idx").on(t.companyId, t.createdAt)],
 );
 
 export const browserSessions = hos.table(
@@ -4415,6 +4437,8 @@ export const browserSessions = hos.table(
     /** The saved login this browser was opened with, if any; its state is written back when the browser closes. */
     identityId: uuid("identity_id").references(() => browserIdentities.id, { onDelete: "set null" }),
     /** The function whose own profile and cookie jar this browser runs in. Null: the connection's shared profile and jar. */
+    teamId: uuid("team_id"),
+    profileQuarantined: boolean("profile_quarantined").notNull().default(false),
     businessFunctionId: uuid("business_function_id"),
     /**
      * The lease this browser runs under (P4b D3), kept on the row so every close path — the agent's `browser_end`,
@@ -4422,6 +4446,9 @@ export const browserSessions = hos.table(
      * replica that did not open the browser can still release it. `set null`: the lease row outlives nothing here.
      */
     environmentLeaseId: uuid("environment_lease_id").references((): AnyPgColumn => environmentLeases.id, { onDelete: "set null" }),
+    processProfileId: text("process_profile_id"),
+    processHost: text("process_host"),
+    handoffAt: tz("handoff_at"),
     provider: text("provider").notNull(),
     providerSessionId: text("provider_session_id"),
     /**
@@ -4531,6 +4558,7 @@ export const browserSettings = hos.table("browser_settings", {
     .primaryKey()
     .references(() => toolConnections.id, { onDelete: "cascade" }),
   companyId: companyId(),
+  profileMappings: jsonb("profile_mappings").$type<Record<string, { profileId: string; jarScope: string | null }>>().notNull().default({}),
   allowedProfileIds: jsonb("allowed_profile_ids").$type<string[]>().notNull().default([]),
   maxCostUsd: text("max_cost_usd"),
   /** `page` or `full` (D8): which live view the tab shows for this connection's self-hosted browsers, where the image allows it. */
@@ -4597,6 +4625,7 @@ export const accessRequests = hos.table(
      * The function whose own saved logins answer this ask: a later install of a catalog entry, which signs in apart.
      * Null: the shared saved logins answer it.
      */
+    teamId: uuid("team_id"),
     businessFunctionId: uuid("business_function_id"),
     /**
      * What the boss reads as the account, when it differs from `account`. An ask of a function that shares its entry
