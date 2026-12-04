@@ -1,0 +1,9 @@
+{
+	admin off
+	auto_https off
+}
+:8080 {
+	@api path /api/* /.well-known/* /setup /setup.md /mcp* /healthz
+	reverse_proxy @api 127.0.0.1:{$HOS_SERVER_PORT:4800}
+	reverse_proxy 127.0.0.1:{$HOS_WEB_PORT:3200}
+}
