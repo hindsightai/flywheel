@@ -8,7 +8,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import {
   ApprovePayload, CheckboxPayload, ConfirmationPayload, ItemVerdictsPayload, QuestionsPayload, SuggestedTasksPayload,
   RequestThreadMutationResult, ReviewPreviewUrl,
-  type AccessRequest, type FeedbackItem, type MailboxRow, type RequestThreadAction, type RequestThreadAttachment, type RequestThreadDetail,
+  type AccessRequest, type FeedbackItem, type MailboxRow, type RequestThreadAction, type RequestThreadAttachment, type RequestThreadDetail, type RequestThreadMessage,
 } from "@hindsight-os/shared";
 import { Button, RelativeTime, Textarea } from "@hindsight-os/ui";
 import { useCompany } from "@/components/company-context";
@@ -16,9 +16,10 @@ import { ErrorState } from "@/components/error-state";
 import { Markdown } from "@/components/markdown";
 import { CardSkeleton } from "@/components/page-skeleton";
 import { InteractionCard } from "@/components/tasks/interaction-card";
+import { RequestSubject } from "@/components/tasks/request-subject";
 import { RequestFile } from "@/components/tasks/request-files";
 import { AttachmentPlayer } from "@/components/tasks/task-attachments";
-import { DeliverableText } from "@/components/teams/deliverable-media";
+import { DocumentReader } from "./document-reader";
 import { workProductPath } from "@/components/work-products/part-of-chip";
 import { Link } from "@/i18n/navigation";
 import { apiFetch, isApiError } from "@/lib/api/client";
@@ -28,6 +29,10 @@ import { useTask } from "@/lib/api/tasks";
 import { BrowserRequest, MailConnection, MailDecision } from "./mail-decision";
 
 type Act = (action: string, input?: Record<string, unknown>) => void;
+
+function readerKey(message: RequestThreadMessage) {
+  return [message.id, message.review?.revisionId ?? message.document?.decisionVersion].join("/");
+}
 
 export function RequestThread({ id, rows, returnTo, access, feedback }: {
   id: string;
@@ -41,7 +46,7 @@ export function RequestThread({ id, rows, returnTo, access, feedback }: {
   if (conversation.isPending) return <CardSkeleton />;
   if (conversation.error) return <ErrorState error={conversation.error} onRetry={() => void conversation.refetch()} />;
   if (conversation.data?.kind !== "request") return null;
-  return <RequestReadingPane thread={conversation.data} rows={rows} returnTo={returnTo} access={access} feedback={feedback} />;
+  return <RequestReadingPane key={id} thread={conversation.data} rows={rows} returnTo={returnTo} access={access} feedback={feedback} />;
 }
 
 function ThreadFile({ file, label }: { file: RequestThreadAttachment; label: string }) {
@@ -79,6 +84,8 @@ function RequestReadingPane({ thread, rows, returnTo, access, feedback }: {
   const canReply = canWrite && (thread.currentAttemptId === null || canAnswer);
   const task = useTask(company.id, thread.sourceTaskId ?? "", { enabled: !!thread.sourceTaskId });
   const draftKey = boss ? `request-draft:${company.id}:${boss}:${thread.id}` : null;
+  const [reader, setReader] = useState<string | null>(null);
+  const [composing, setComposing] = useState(false);
   const [body, setBody] = useState("");
   const [draftAttempt, setDraftAttempt] = useState<string | null>(null);
   const [deliveryKey, setDeliveryKey] = useState(() => crypto.randomUUID());
@@ -116,6 +123,8 @@ function RequestReadingPane({ thread, rows, returnTo, access, feedback }: {
     }),
     onError: (error) => { if (isApiError(error, "conflict")) return refresh(); },
     onSuccess: () => {
+      setReader(null);
+      setComposing(false);
       setBody("");
       setDeliveryKey(crypto.randomUUID());
       if (draftKey) sessionStorage.removeItem(draftKey);
@@ -136,7 +145,7 @@ function RequestReadingPane({ thread, rows, returnTo, access, feedback }: {
         schema: RequestThreadMutationResult,
       });
     },
-    onSuccess: refresh,
+    onSuccess: () => { setReader(null); return refresh(); },
     onError: (error) => { if (isApiError(error, "conflict")) return refresh(); },
   });
   const act: Act = (action, input) => decision.mutate(input ? { action, input } : { action });
@@ -167,6 +176,44 @@ function RequestReadingPane({ thread, rows, returnTo, access, feedback }: {
     return file ? scope(file) : undefined;
   };
 
+  const payload = approval ? ApprovePayload.safeParse(approval.payload).data : undefined;
+  // Older servers expose an embedded document only on the active interaction.
+  const embedded = payload?.subject?.kind === "document" ? payload.subject : null;
+  const hasDocument = !!activeMessage && !!(activeMessage.review?.markdown?.trim() || activeMessage.document?.body.trim() || embedded?.body.trim());
+  const readerChanged = reader !== null && !thread.messages.some((message) => readerKey(message) === reader);
+  const replyLabel = recipient ? t("replyToRole", { role: recipient }) : t("reply");
+  const composer = thread.ownerAgentId && canReply ? (
+    <form className="mt-1 grid gap-2 rounded-lg border border-border bg-background px-3 py-3 focus-within:border-ring" onSubmit={(event) => {
+      event.preventDefault();
+      if (stale || !body.trim() || busy || !boss || !canReply) return;
+      reply.mutate();
+    }}>
+      <label className="inline-flex items-center gap-2 text-xs font-medium text-muted-foreground" htmlFor="request-reply"><CornerUpLeft aria-hidden className="size-3.5" />{replyLabel}</label>
+      <Textarea autoFocus={composing} id="request-reply" value={body} maxLength={4000} rows={2} className="min-h-12 border-0 bg-transparent px-1 shadow-none focus-visible:ring-0" disabled={reply.isPending} onChange={(event) => store(
+        event.target.value, body.trim() ? draftAttempt : thread.currentAttemptId,
+        reply.isError ? crypto.randomUUID() : deliveryKey,
+      )} />
+      {reply.error && <p role="alert">{reply.error.message}</p>}
+      {stale && (
+        <div className="grid gap-2 text-sm">
+          <p role="status">{t("requestChanged")}</p>
+          <Button type="button" variant="outline" className="justify-self-start" disabled={busy} onClick={() => {
+            store(body, thread.currentAttemptId, crypto.randomUUID());
+            reply.reset();
+          }}>{t("keepReply")}</Button>
+        </div>
+      )}
+      {hasDocument && composing && !body && <Button type="button" variant="ghost" size="sm" className="justify-self-start" onClick={() => setComposing(false)}>{t("cancelReply")}</Button>}
+      <Button size="sm" className="justify-self-end" disabled={!boss || busy || stale || !body.trim()}>{t(reply.isPending ? "sending" : "sendReply")}</Button>
+    </form>
+  ) : !viewer.isPending && <p className="text-sm text-muted-foreground">{t(thread.ownerAgentId ? "replyPermissionRequired" : "replyUnavailable")}</p>;
+  const replyControl = hasDocument && thread.ownerAgentId && canReply && !composing && !body
+    ? <Button type="button" variant="ghost" className="justify-self-start" onClick={() => setComposing(true)}><CornerUpLeft aria-hidden className="size-4" />{replyLabel}</Button>
+    : composer;
+  const optionalDocumentQuestion = hasDocument && thread.interaction?.kind === "questions" && live.some((action) => action.key === "respond" && action.optional);
+  const decisionControls = !optionalDocumentQuestion && !sourceAction && live.length > 0 && <RequestChoices key={thread.currentAttemptId} thread={thread} actions={live} busy={busy || (hasDocument && readerChanged)} act={act} fileFor={fileFor} hideAccept={setup && (!task.data || !!slot)} documentReview={hasDocument} />;
+  const decisionError = (decision.error || dismiss.error) && <p role="alert">{(decision.error ?? dismiss.error)?.message}</p>;
+  const documentFooter = <div className="flex flex-wrap items-center gap-2 [&_form]:w-full">{!composing && !body && decisionControls}{decisionError}{replyControl}</div>;
   return (
     <>
       {task.data && (
@@ -177,6 +224,8 @@ function RequestReadingPane({ thread, rows, returnTo, access, feedback }: {
       <ol className="grid min-w-0 gap-5">
         {thread.messages.map((message) => {
           const review = message.review;
+          const document = message.document ?? (message.id === activeMessage?.id ? embedded : null);
+          const text = review?.markdown || document?.body;
           const preview = ReviewPreviewUrl.safeParse(review?.previewUrl).data;
           const files = message.attachments.map(scope);
           const inline = message.id === activeMessage?.id && !sourceAction && !!live.length
@@ -203,17 +252,17 @@ function RequestReadingPane({ thread, rows, returnTo, access, feedback }: {
                       {t("openPreview")} · {preview}
                     </a>
                   )}
-                  {review.markdown && (
-                    <details>
-                      <summary className="cursor-pointer text-sm font-medium">{t("readDraft")}</summary>
-                      <DeliverableText text={review.markdown} slug={company.slug} className="mt-2" />
-                    </details>
-                  )}
                   {((review.assetId && !files.some((file) => file.assetId === review.assetId)) || (!review.assetId && !preview && !review.markdown)) && (
                     <p className="text-sm text-muted-foreground">{t("evidenceUnavailable")}</p>
                   )}
                 </div>
               )}
+              {text && <DocumentReader title={document?.title ?? review?.title ?? thread.subject} body={text} preview={preview} version={review?.revisionNumber} documentType={document?.documentType} previousBody={document?.previousBody} slug={company.slug}
+                open={reader === readerKey(message)} onOpenChange={(open) => setReader(open ? readerKey(message) : null)}
+                footer={activeMessage?.id === message.id ? documentFooter : null}>
+                {activeMessage?.id === message.id && payload?.subject?.kind === "plan" &&
+                  <RequestSubject subject={payload.subject} tests={payload.effect?.kind === "accept_plan" ? payload.effect.tests : undefined} />}
+              </DocumentReader>}
               {message.attempt && message.attempt.status !== "open" && (
                 <p className="text-sm text-muted-foreground">{t("requestOutcome", { outcome: message.attempt.outcome ?? message.attempt.status, fallback: (message.attempt.outcome ?? message.attempt.status).replaceAll("_", " ") })}</p>
               )}
@@ -224,49 +273,27 @@ function RequestReadingPane({ thread, rows, returnTo, access, feedback }: {
       {thread.currentAttemptId && !!live.length && (
         <div key={thread.currentAttemptId} className="grid gap-3">
           {sourceAction && ask && !ask.verifying && (!ask.expectedAttemptId || ask.expectedAttemptId === thread.currentAttemptId) && <BrowserRequest ask={{ ...ask, requestThreadId: thread.id, expectedAttemptId: thread.currentAttemptId }} returnTo={returnTo} />}
-          {approval && !activeMessage?.review && <InteractionCard interaction={approval} companyId={company.id} threadMode={sourceAction ? "native" : "details"} />}
+          {approval && !activeMessage?.review && !(hasDocument && !payload?.effect) && <InteractionCard interaction={approval} companyId={company.id} hideDocumentSubject={hasDocument && !sourceAction} threadMode={sourceAction ? "native" : "details"} />}
           {slot && task.data && canAnswer && !ask && <MailConnection taskId={task.data.id} hideSkip={canSkipConnection} />}
           {sourceAction && !ask && !thread.interaction && row && <MailDecision row={row} inThread />}
-          {!sourceAction && <RequestChoices thread={thread} actions={live} busy={busy} act={act} fileFor={fileFor} hideAccept={setup && (!task.data || !!slot)} />}
+          {!hasDocument && decisionControls}
         </div>
       )}
       {feedback?.outcome ? <p className="text-sm text-muted-foreground">{feedback.outcome}</p> : feedback && !canSkipConnection && (
         <Button variant="outline" className="justify-self-start" disabled={busy || !canAnswer} onClick={() => dismiss.mutate()}>{t("dismiss")}</Button>
       )}
-      {(decision.error || dismiss.error) && <p role="alert">{(decision.error ?? dismiss.error)?.message}</p>}
+      {!hasDocument && decisionError}
       {access?.verifying && <p className="text-sm text-muted-foreground">{t("verifyingAccess")}</p>}
-      {thread.ownerAgentId && canReply ? (
-        <form className="mt-1 grid gap-2 rounded-lg border border-border bg-background px-3 py-3 focus-within:border-ring" onSubmit={(event) => {
-          event.preventDefault();
-          if (stale || !body.trim() || busy || !boss || !canReply) return;
-          reply.mutate();
-        }}>
-          <label className="inline-flex items-center gap-2 text-xs font-medium text-muted-foreground" htmlFor="request-reply"><CornerUpLeft aria-hidden className="size-3.5" />{recipient ? t("replyToRole", { role: recipient }) : t("reply")}</label>
-          <Textarea id="request-reply" value={body} maxLength={4000} rows={2} className="min-h-12 border-0 bg-transparent px-1 shadow-none focus-visible:ring-0" disabled={reply.isPending} onChange={(event) => store(
-            event.target.value, body.trim() ? draftAttempt : thread.currentAttemptId,
-            reply.isError ? crypto.randomUUID() : deliveryKey,
-          )} />
-          {reply.error && <p role="alert">{reply.error.message}</p>}
-          {stale && (
-            <div className="grid gap-2 text-sm">
-              <p role="status">{t("requestChanged")}</p>
-              <Button type="button" variant="outline" className="justify-self-start" disabled={busy} onClick={() => {
-                store(body, thread.currentAttemptId, crypto.randomUUID());
-                reply.reset();
-              }}>{t("keepReply")}</Button>
-            </div>
-          )}
-          <Button size="sm" className="justify-self-end" disabled={!boss || busy || stale || !body.trim()}>{t(reply.isPending ? "sending" : "sendReply")}</Button>
-        </form>
-      ) : !viewer.isPending && <p className="text-sm text-muted-foreground">{t(thread.ownerAgentId ? "replyPermissionRequired" : "replyUnavailable")}</p>}
+      {readerChanged && <p role="status" className="text-sm text-muted-foreground">{t("documentChanged")}</p>}
+      {(!reader || readerChanged) && (hasDocument ? documentFooter : replyControl)}
     </>
   );
 }
 
-function RequestChoices({ thread, actions, busy, act, fileFor, hideAccept }: {
+function RequestChoices({ thread, actions, busy, act, fileFor, hideAccept, documentReview }: {
   thread: RequestThreadDetail; actions: RequestThreadAction[]; busy: boolean; act: Act;
   fileFor: (artifactId: string) => RequestThreadAttachment | undefined;
-  hideAccept: boolean;
+  hideAccept: boolean; documentReview: boolean;
 }) {
   const t = useTranslations("mailbox");
   const { id: companyId } = useCompany();
@@ -284,7 +311,8 @@ function RequestChoices({ thread, actions, busy, act, fileFor, hideAccept }: {
   const [votes, setVotes] = useState<Record<string, { verdict: string; reason: string }>>({});
   const [reason, setReason] = useState<string | null>(null);
   const choose = (options: string[], id: string, checked: boolean) => checked ? [...options, id] : options.filter((value) => value !== id);
-  const review = thread.messages.find((message) => message.attempt?.id === thread.currentAttemptId)?.review;
+  const current = thread.messages.find((message) => message.attempt?.id === thread.currentAttemptId);
+  const review = current?.review;
   const options = checklist?.options ?? suggested?.tasks.map((task) => ({ id: task.clientKey, label: task.title, artifactId: undefined }));
   const rejectReason = checklist?.rejectRequiresReason || confirmation?.rejectRequiresReason;
   const sample = (artifactId: string, label: string) => {
@@ -343,7 +371,7 @@ function RequestChoices({ thread, actions, busy, act, fileFor, hideAccept }: {
       {reason !== null && <Textarea aria-label={t("decisionReason")} value={reason} maxLength={4000} onChange={(event) => setReason(event.target.value)} />}
       <div className="flex flex-wrap gap-2">
         {actions.map(({ key, label }) => {
-          if ((key === "refuse" && review) || (key === "accept" && (confirmation?.inWords || hideAccept)) ||
+          if ((key === "refuse" && (review || documentReview)) || (key === "accept" && (confirmation?.inWords || hideAccept)) ||
             (key === "approve" && approval?.effect?.kind === "turn_on_shell_network" && !canConfigure)) return null;
           if (key === "respond" && !questions?.some((question) => question.options.length)) return null;
           const disabled = busy ||
@@ -362,9 +390,11 @@ function RequestChoices({ thread, actions, busy, act, fileFor, hideAccept }: {
             if (key === "verdicts") return act(key, { verdicts: Object.entries(votes).map(([id, vote]) => ({ id, ...vote })) });
             if (key === "accept" && checklist) return act(key, { selectedOptionIds: checks });
             if (key === "accept" && suggested) return act(key, { selectedClientKeys: checks });
-            act(key, review ? { shownRevision: review.revisionId } : undefined);
+            if (review) return act(key, { shownRevision: review.revisionId });
+            if (current?.document?.decisionVersion && (key === "approve" || key === "accept")) return act(key, { shownDocument: current.document.decisionVersion });
+            act(key);
           }}>{key === "reject" ? (payload?.setup === true && payload.optional === true ? t("skipConnection") : confirmation?.rejectLabel ?? checklist?.rejectLabel ?? label) :
-            key === "approve" && approval?.effect?.kind === "accept_plan" ? t("acceptPlan") : label}</Button>;
+            key === "approve" && approval?.effect?.kind === "accept_plan" ? t("acceptPlan") : key === "approve" && documentReview && !approval?.effect && !review && label === "Approve" ? (current?.document?.documentType ? t("approveDocumentType", { type: current.document.documentType }) : t("approveDocument")) : label}</Button>;
         })}
       </div>
     </>

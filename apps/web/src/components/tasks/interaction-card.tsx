@@ -101,6 +101,7 @@ export function InteractionCard({
   slug = null,
   pageTitle = null,
   threadMode,
+  hideDocumentSubject,
 }: {
   interaction: TaskInteraction;
   companyId: string;
@@ -113,12 +114,13 @@ export function InteractionCard({
   /** The title of the page the card is on. The card of a north star reads it. */
   pageTitle?: string | null | undefined;
   threadMode?: "details" | "native" | undefined;
+  hideDocumentSubject?: boolean | undefined;
 }) {
   if (interaction.status !== "pending") return <ResolvedCard interaction={interaction} companyId={companyId} slug={slug} />;
   switch (interaction.kind) {
     case "approve": {
       const northStar = northStarAskOf(interaction);
-      return northStar ? <NorthStarRequest interaction={interaction} companyId={companyId} ask={northStar} pageTitle={pageTitle} detailsOnly={!!threadMode} /> : <ApproveForm sender={sender} interaction={interaction} companyId={companyId} reviewHref={reviewHref} threadMode={threadMode} />;
+      return northStar ? <NorthStarRequest interaction={interaction} companyId={companyId} ask={northStar} pageTitle={pageTitle} detailsOnly={!!threadMode} /> : <ApproveForm hideDocumentSubject={hideDocumentSubject} sender={sender} interaction={interaction} companyId={companyId} reviewHref={reviewHref} threadMode={threadMode} />;
     }
     case "questions":
       return <QuestionsForm interaction={interaction} companyId={companyId} />;
@@ -138,12 +140,13 @@ export function InteractionCard({
  *
  * The card names the act, shows the thing, and draws the chain. A deliverable it sends out links to its review screen.
  */
-function ApproveForm({ interaction, companyId, reviewHref, sender, threadMode }: {
+function ApproveForm({ interaction, companyId, reviewHref, sender, threadMode, hideDocumentSubject }: {
   sender?: string | undefined;
   interaction: TaskInteraction;
   companyId: string;
   reviewHref: string | null;
   threadMode?: "details" | "native" | undefined;
+  hideDocumentSubject?: boolean | undefined;
 }) {
   const t = useTranslations("interactions");
   const accept = useAcceptInteraction(companyId);
@@ -195,7 +198,7 @@ function ApproveForm({ interaction, companyId, reviewHref, sender, threadMode }:
       {!threadMode && <RequestFiles companyId={companyId} attachments={payload?.attachments} />}
       {act && !held ? <RuleSection act={act} text={ruleText} href={rule.href} yours={isYours(rule)} /> : null}
       {effect && !held ? <ActAnswers effect={effect} /> : null}
-      {payload?.subject && !held ? <RequestSubject subject={payload.subject} compact={sender===undefined} tests={payload.effect?.kind === "accept_plan" ? payload.effect.tests : undefined} /> : null}
+      {payload?.subject && !held && !hideDocumentSubject ? <RequestSubject subject={payload.subject} compact={sender===undefined} tests={payload.effect?.kind === "accept_plan" ? payload.effect.tests : undefined} /> : null}
       {(sendsOut || versionedReview) && reviewLink ? (
         <Link href={reviewLink} className="self-start text-[13px] text-primary hover:underline">
           {t("seeTheDeliverable")}

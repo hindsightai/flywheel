@@ -32,7 +32,7 @@ export const ApprovalSubject = z
       scheduledAt: z.iso.datetime().nullable().default(null),
     }),
     /** A document, with the previous body when this revises one, so the web can mark what changed. */
-    z.object({ kind: z.literal("document"), title: Title, body: z.string().max(500000), previousBody: z.string().max(500000).nullable().default(null), documentId: Id.nullable().default(null) }),
+    z.object({ kind: z.literal("document"), title: Title, documentType: z.string().trim().min(1).max(40).optional(), body: z.string().max(500000), previousBody: z.string().max(500000).nullable().default(null), documentId: Id.nullable().default(null) }),
     /**
      * Part 9, Task 9.3: a business function's plan, as the revision the lead asks the person to accept. The previous
      * body is the revision that the person last decided on, with its number, so the web can mark what changed since

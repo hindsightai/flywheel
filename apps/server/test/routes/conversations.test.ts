@@ -131,6 +131,38 @@ describe("request thread decisions", () => {
     return { path, agentId: agent.id, taskId: task.id, sourceId: source.id, attemptId: detail.currentAttemptId as string };
   }
 
+  it("rejects approval of an embedded document edited after the boss opened it", async () => {
+    const { path, sourceId, attemptId } = await requestThread();
+    const edit = (body: string) => ctx.db.update(taskInteractions).set({ payload: {
+      title: "Review the pilot", subject: { kind: "document", title: "Support pilot", body },
+    } }).where(eq(taskInteractions.id, sourceId));
+    await edit("Two weeks.");
+    const detail = async () => (await (await ctx.request("GET", path)).json()).messages[0].document;
+    const before = await detail();
+    expect(before).toMatchObject({ title: "Support pilot", body: "Two weeks.", decisionVersion: expect.any(String) });
+    await edit("Four weeks.");
+    const approve = (shownDocument: string) => ctx.request("POST", path + "/act", {
+      attemptId, deliveryKey: newId(), action: "accept", input: { shownDocument },
+    });
+    expect((await approve(before.decisionVersion)).status).toBe(409);
+    const after = await detail();
+    expect(after.body).toBe("Four weeks.");
+    expect((await approve(after.decisionVersion)).status).toBe(200);
+  });
+
+  it("reads the proposal revision named by a feedback request even after the document changes", async () => {
+    const { path, taskId, sourceId } = await requestThread();
+    const created = await ctx.request("POST", base() + "/documents", { ownerKind: "task", ownerId: taskId, title: "Support pilot", body: "Ask about this draft." });
+    expect(created.status).toBe(201);
+    const doc = await created.json();
+    await ctx.db.update(taskInteractions).set({ kind: "questions", payload: {
+      feedback: { currentCourse: "Planning the pilot", revision: { documentId: doc.id, revisionId: doc.currentRevisionId } },
+    } }).where(eq(taskInteractions.id, sourceId));
+    expect((await ctx.request("PUT", base() + "/documents/" + doc.id, { body: "A different draft.", summary: "Revised proposal" })).status).toBe(200);
+    const thread = await (await ctx.request("GET", path)).json();
+    expect(thread.messages[0].document).toEqual({ title: "Support pilot", body: "Ask about this draft.", previousBody: null });
+  });
+
   it("closes a free-text reply and retries with one durable wake and no acceptance", async () => {
     const { path, agentId, taskId, sourceId, attemptId } = await requestThread();
     const input = { deliveryKey: newId(), expectedAttemptId: attemptId, body: "looks good" };

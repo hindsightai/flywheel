@@ -128,7 +128,7 @@ it("opens on the current team and lets the boss switch teams or see all teams in
   globalThis.__hosTestSearch = `item=${review().id}`;
   rerender(<MailboxPage />);
   expect(filter).toHaveValue("video");
-  expect(await screen.findByRole("textbox", { name: "Reply to Publisher" })).toBeVisible();
+  expect(await screen.findByRole("button", { name: "Reply to Publisher" })).toBeVisible();
 });
 
 it("keeps the two asks separate and opens the mapped thread with scoped evidence and a single reply", async () => {
@@ -152,15 +152,91 @@ it("keeps the two asks separate and opens the mapped thread with scoped evidence
   expect(within(pane).getByLabelText("Trailer cut 1")).toHaveAttribute("src", `${path(uid(1))}/attachments/${uid(41)}/content`);
   expect(within(pane).getByLabelText("Trailer cut 2")).toHaveAttribute("src", `${path(uid(1))}/attachments/${uid(42)}/content`);
   expect(within(pane).getByRole("link", { name: `Open preview · ${previewUrl}` })).toHaveAttribute("href", previewUrl);
-  await user.click(within(pane).getByText("Read draft"));
-  expect(within(pane).getByText("versioned draft", { selector: "strong" })).toBeVisible();
-  expect(within(pane).getAllByRole("textbox")).toHaveLength(1);
-  expect(within(pane).queryByRole("button", { name: "Decline" })).toBeNull();
-  expect(within(pane).getByRole("textbox", { name: "Reply to Publisher" })).toBeVisible();
-  await user.click(within(pane).getByRole("button", { name: "Approve for publishing" }));
+  await user.click(within(pane).getByRole("button", { name: "Read full document" }));
+  const reader = within(await screen.findByRole("dialog"));
+  expect(reader.getByText("versioned draft", { selector: "strong" })).toBeVisible();
+  expect(reader.queryByRole("button", { name: "Decline" })).toBeNull();
+  await user.click(reader.getByRole("button", { name: "Reply to Publisher" }));
+  expect(reader.getAllByRole("textbox")).toHaveLength(1);
+  await user.click(reader.getByRole("button", { name: "Cancel" }));
+  await user.click(reader.getByRole("button", { name: "Approve for publishing" }));
   expect(calls.find((call) => call.url.endsWith("/act"))?.body).toMatchObject({ action: "approve", attemptId: uid(32), input: { shownRevision: uid(72) } });
   expect(calls.filter((call) => call.url.endsWith("/read"))).toEqual([
     { method: "PUT", url: path(uid(1)) + "/read", body: { messageId: uid(22) } },
+  ]);
+});
+
+it("offers publication for the current article and keeps its earlier version readable", async () => {
+  const article = (n: number, current: boolean) => {
+    const message = cut(n, current);
+    return { ...message, attachments: [], review: { ...message.review!, title: "Fall planting guide", assetId: null,
+      mediaArtifactId: null, markdown: current ? "Revised planting dates." : "Original planting dates." } };
+  };
+  const thread = { ...review(), subject: "May I publish the guide?", messages: [article(1, false), article(2, true)] };
+  mockFetch(routes(() => thread));
+  globalThis.__hosTestSearch = `item=${thread.id}`;
+  const user = userEvent.setup();
+  renderWithProviders(<MailboxPage />, { company: company() });
+  const [old, revised] = await screen.findAllByRole("button", { name: "Read full document" });
+  await user.click(old!);
+  const first = within(screen.getByRole("dialog"));
+  expect(first.getByText("Original planting dates.")).toBeVisible();
+  expect(first.queryByRole("button", { name: /approve/i })).toBeNull();
+  await user.click(first.getByRole("button", { name: "Close" }));
+  await user.click(revised!);
+  const current = within(screen.getByRole("dialog"));
+  expect(current.getByText("Revised planting dates.")).toBeVisible();
+  expect(current.getByRole("link", { name: "Open preview" })).toHaveAttribute("href", previewUrl);
+  expect(current.getByRole("button", { name: "Approve for publishing" })).toBeEnabled();
+});
+
+it("closes an outdated reader and approves the newly opened document snapshot", async () => {
+  const message = cut(2, true);
+  const proposal = (body: string, decisionVersion: string) => ({
+    ...message, review: null, attachments: [], document: { title: "Pilot", body, previousBody: null, decisionVersion },
+  });
+  const thread = { ...review(), messages: [proposal("Two weeks.", "first")], actions: [
+    { key: "approve", label: "Approve", capability: "decisions:answer" as const },
+  ] };
+  const calls = mockFetch(routes(() => thread, [{
+    path: path(thread.id) + "/act", method: "POST", body: { messageId: null, attemptId: uid(32), status: "accepted" },
+  }]));
+  globalThis.__hosTestSearch = `item=${thread.id}`;
+  const user = userEvent.setup();
+  const { client } = renderWithProviders(<MailboxPage />, { company: company() });
+  await user.click(await screen.findByRole("button", { name: "Read full document" }));
+  expect(within(screen.getByRole("dialog")).getByText("Two weeks.")).toBeVisible();
+  thread.messages = [proposal("Four weeks.", "second")];
+  await act(async () => { await client.invalidateQueries({ queryKey: ["company", ids.company, "mail-conversations"] }); });
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  expect(screen.getByRole("button", { name: "Approve document" })).toBeDisabled();
+  await user.click(screen.getByRole("button", { name: "Read full document" }));
+  const reader = within(screen.getByRole("dialog"));
+  expect(reader.getByText("Four weeks.")).toBeVisible();
+  await user.click(reader.getByRole("button", { name: "Approve document" }));
+  expect(calls.find(({ url }) => url.endsWith("/act"))?.body).toMatchObject({ input: { shownDocument: "second" } });
+});
+
+it("keeps one reply draft across the reader and thread on a feedback-only proposal", async () => {
+  const proposal = { ...cut(2, true), review: null, attachments: [],
+    document: { title: "Support pilot", body: "## Staffing\n\nOne person each week.", previousBody: null } };
+  const thread = { ...review(), messages: [proposal], subject: "Any feedback on the pilot?", needsAction: false, actions: [] };
+  const calls = mockFetch(routes(() => thread, [{
+    path: path(thread.id) + "/reply", method: "POST", body: { messageId: uid(86), attemptId: uid(32), status: "answered" },
+  }]));
+  globalThis.__hosTestSearch = `item=${thread.id}`;
+  const user = userEvent.setup();
+  renderWithProviders(<MailboxPage />, { company: company() });
+  await user.click(await screen.findByRole("button", { name: "Read full document" }));
+  const reader = within(await screen.findByRole("dialog", { name: "Support pilot" }));
+  expect(reader.queryByRole("button", { name: /approve|decline/i })).toBeNull();
+  await user.click(reader.getByRole("button", { name: "Reply to Publisher" }));
+  await user.type(reader.getByRole("textbox"), "Who covers Friday?");
+  await user.click(reader.getByRole("button", { name: "Close" }));
+  expect(screen.getByRole("textbox")).toHaveValue("Who covers Friday?");
+  await user.click(screen.getByRole("button", { name: "Send reply" }));
+  expect(calls.filter(({ url }) => url.endsWith("/reply")).map(({ body }) => body)).toEqual([
+    expect.objectContaining({ body: "Who covers Friday?", expectedAttemptId: uid(32) }),
   ]);
 });
 
@@ -176,6 +252,7 @@ it("holds a rejected reply draft for explicit resend after the attempt changes",
   globalThis.__hosTestSearch = `item=${thread.id}`;
   const user = userEvent.setup();
   renderWithProviders(<MailboxPage />, { company: company() });
+  await user.click(await screen.findByRole("button", { name: "Reply to Publisher" }));
   const reply = await screen.findByRole("textbox", { name: "Reply to Publisher" });
   await user.type(reply, "Which voice did you use?");
   await user.click(screen.getByRole("button", { name: "Send reply" }));

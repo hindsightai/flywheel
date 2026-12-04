@@ -146,6 +146,8 @@ test("a fresh review plays both cuts and approves the revised video from Inbox",
     await expect(pane).toContainText("The original cut uses the studio recording");
     await expect.poll(async () => (await detail()).unread).toBe(false);
     const reply = async (text: string) => {
+      const compose = pane.getByRole("button", { name: /^Reply/ });
+      if (await compose.isVisible()) await compose.click();
       await pane.getByLabel(/^Reply/).fill(text);
       await pane.getByRole("button", { name: "Send reply", exact: true }).click();
       await expect(pane).toContainText(text);
@@ -227,5 +229,47 @@ test("an upgraded Gopher request keeps its legacy link and opens typed controls 
     await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
   } finally {
     await endEveryRun(request, apiUrl, companyId, [agent.id]);
+  }
+});
+
+test("reviews a written proposal in the reader and replies from the inbox", async ({ request, page }) => {
+  const slug = "proposal-" + crypto.randomUUID().slice(0, 8);
+  const { id } = await successful<{ id: string }>(request.post(api + "/companies", { data: { name: slug, slug } }));
+  const base = api + "/companies/" + id;
+  const agent = await successful<HiredAgent>(request.post(base + "/agents", { data: { role: "researcher", name: "Researcher" } }));
+  const sleepMs = 240000;
+  const apiUrl = api.replace("/api/v1", "");
+  try {
+    await successful(request.patch(base + "/agents/" + agent.id, { data: { harness: { kind: "fake", config: { sleepMs } } } }));
+    const runId = await liveRunOf({ request, apiUrl, companyId: id, agentId: agent.id, sleepMs, wake: () => successful(request.post(base + "/tasks", {
+      data: { title: "Review the support proposal", assignee: { kind: "agent", id: agent.id } },
+    })) });
+    const headers = { Authorization: "Bearer " + agent.apiKey.token, "x-hos-run-id": runId };
+    const { taskId } = await successful<{ taskId: string }>(request.get(api + "/agents/me", { headers }));
+    const { requestThreadId } = await successful<{ requestThreadId: string }>(request.post(api + "/agents/me/approvals", { headers, data: {
+      title: "Review the support proposal", taskIds: [taskId],
+      subject: { kind: "document", title: "Support pilot", documentType: "proposal", body: "## Schedule\n\nStart with a two-week pilot." },
+      draft: { subject: "Review the support proposal", body: "Please approve the pilot or reply with your questions.", deliveryKey: crypto.randomUUID() },
+    } }));
+    await page.goto(`/c/${slug}/inbox?item=${requestThreadId}`);
+    for (const width of [1280, 390]) {
+      await page.setViewportSize({ width, height: 800 });
+      await page.getByRole("button", { name: "Read full proposal" }).click();
+      const reader = page.getByRole("dialog", { name: "Support pilot" });
+      await expect(reader.getByRole("heading", { name: "Schedule" })).toBeVisible();
+      await expect(reader.getByRole("button", { name: "Approve proposal" })).toBeInViewport();
+      await expect(reader.getByRole("button", { name: "Decline" })).toHaveCount(0);
+      if (width === 390) {
+        await reader.getByRole("button", { name: /^Reply/ }).click();
+        await reader.getByRole("textbox").fill("Who handles the second week?");
+      }
+      await reader.getByRole("button", { name: "Close", exact: true }).click();
+    }
+    await expect(page.getByRole("textbox")).toHaveValue("Who handles the second week?");
+    await page.getByRole("button", { name: "Send reply" }).click();
+    await expect(page.getByRole("article", { name: "Inbox message" })).toContainText("Who handles the second week?");
+    await expect(page.getByRole("button", { name: "Approve proposal" })).toHaveCount(0);
+  } finally {
+    await endEveryRun(request, apiUrl, id, [agent.id]);
   }
 });

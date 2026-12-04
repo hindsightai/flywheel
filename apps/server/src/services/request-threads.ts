@@ -7,7 +7,7 @@ import {
 import { and, asc, eq, lte } from "drizzle-orm";
 import { retryOnLockConflict } from "../db/errors";
 import { ConflictError, ForbiddenError, NotFoundError } from "../errors";
-import { appendRequestMessage, findRequestThread, getOpenRequestAttempt, requestSourceIsActive, type RequestThreadActor } from "../repos/request-threads";
+import { appendRequestMessage, documentDecisionVersion, findRequestThread, getOpenRequestAttempt, requestSourceIsActive, type RequestThreadActor } from "../repos/request-threads";
 import { isRequestFeedbackOpen } from "../repos/request-feedback";
 import { lockAccessRequest } from "../repos/access-requests";
 import { resolveRequestOwner } from "./request-thread-authorship";
@@ -138,6 +138,7 @@ export function createRequestThreadService(
         switch (input.action) {
           case "accept":
           case "approve": {
+            if (args.shownDocument !== undefined && args.shownDocument !== documentDecisionVersion(interaction.payload)) throw stale(attempt, actor);
             const accept = InteractionAccept.parse(args);
             if (attempt.review) {
               if (accept.shownRevision && accept.shownRevision !== attempt.review.revisionId) throw stale(attempt, actor);

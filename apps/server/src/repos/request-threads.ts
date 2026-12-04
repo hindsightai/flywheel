@@ -1,10 +1,11 @@
+import { createHash } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import {
   accessRequests, agents, artifacts, assets, browserIdentities, budgetIncidents, businessFunctions, companySecretProposals, documents, documentRevisions, newId, rules, runs, taskComments, requestThreadAttachments, requestThreadAttempts, requestThreadMessages,
   requestThreadReaders, requestThreadSources, requestThreads, taskActivity, taskAttachments, taskInboxArchives, taskInboxDismissals, taskInteractions, tasks, teams, type Database, type Executor, type Tx,
 } from "@hindsight-os/db";
 import {
-  can, capabilitiesFor, CheckboxPayload, NEEDS_YOU_CODES, QuestionsPayload, RequestAttachments, type MemberRole, type RequestMessageSender, type RequestThreadAction,
+  ApprovalSubject, can, capabilitiesFor, CheckboxPayload, NEEDS_YOU_CODES, QuestionsPayload, RequestAttachments, type MemberRole, type RequestMessageSender, type RequestThreadAction,
   type RequestReviewEvidence, type RequestAttemptStatus, type RequestThreadAttachment, type RequestThreadDetail, type RequestThreadSummary,
 } from "@hindsight-os/shared";
 import { and, asc, desc, eq, inArray, isNull, or, sql } from "drizzle-orm";
@@ -319,6 +320,11 @@ function attachmentMetadata(companyId: string, threadId: string, { id, assetId, 
 
 type RequestThreadAttachmentFields = { id: string; assetId: string; filename: string | null; contentType: string };
 
+/** Both reads use the stored JSONB payload so an in-place edit to a pending decision invalidates the old view. */
+export function documentDecisionVersion(payload: Record<string, unknown>): string {
+  return createHash("sha256").update(JSON.stringify(payload)).digest("hex");
+}
+
 export function createRequestThreadReads(db: Database) {
   return {
     async list(actor: RequestThreadActor) {
@@ -336,14 +342,18 @@ export function createRequestThreadReads(db: Database) {
         if (!result) return null;
         const messages = await tx.select({
           id: requestThreadMessages.id, sender: requestThreadMessages.sender, body: requestThreadMessages.body, createdAt: requestThreadMessages.createdAt,
-          review: requestThreadAttempts.review, markdown: documentRevisions.body, interaction: taskInteractions,
+          review: requestThreadAttempts.review, markdown: documentRevisions.body, documentTitle: documents.title, interaction: taskInteractions,
           attempt: { id: requestThreadAttempts.id, status: requestThreadAttempts.status, outcome: requestThreadAttempts.outcome },
         }).from(requestThreadMessages)
           .leftJoin(requestThreadAttempts, eq(requestThreadAttempts.messageId, requestThreadMessages.id))
           .leftJoin(taskInteractions, and(eq(taskInteractions.companyId, requestThreadMessages.companyId),
             eq(requestThreadAttempts.sourceKind, "interaction"), sql`${taskInteractions.id}::text = ${requestThreadAttempts.sourceId}`))
           .leftJoin(documentRevisions, and(eq(documentRevisions.companyId, requestThreadMessages.companyId),
-            sql`${documentRevisions.id}::text = ${requestThreadAttempts.review}->>'revisionId'`))
+            or(sql`${documentRevisions.id}::text = ${requestThreadAttempts.review}->>'revisionId'`,
+              and(isNull(requestThreadAttempts.review), eq(taskInteractions.kind, "questions"),
+                sql`${documentRevisions.id}::text = ${taskInteractions.payload} #>> '{feedback,revision,revisionId}'`,
+                sql`${documentRevisions.documentId}::text = ${taskInteractions.payload} #>> '{feedback,revision,documentId}'`))))
+          .leftJoin(documents, and(eq(documents.companyId, requestThreadMessages.companyId), eq(documents.id, documentRevisions.documentId)))
           .where(and(eq(requestThreadMessages.companyId, actor.companyId), eq(requestThreadMessages.threadId, id)))
           .orderBy(asc(requestThreadMessages.sequence));
         const byMessage = new Map<string, RequestThreadAttachment[]>();
@@ -369,13 +379,17 @@ export function createRequestThreadReads(db: Database) {
         const interaction = messages.find((message) => message.attempt?.id === result.currentAttemptId)?.interaction;
         return {
           ...result.summary, source: result.source, interaction: interaction ? toTaskInteraction(interaction) : null, currentAttemptId: result.currentAttemptId, actions: result.actions,
-          messages: messages.map(({ review, markdown, interaction: _interaction, ...message }, index) => {
+          messages: messages.map(({ review, markdown, documentTitle, interaction: source, ...message }, index) => {
             const attachments = byMessage.get(message.id) ?? [];
+            const subject = source?.kind === "approve" && !review ? ApprovalSubject.safeParse(source.payload.subject).data : null;
+            const document = source && (subject?.kind === "document" || subject?.kind === "plan")
+              ? { title: subject.title, body: subject.body, previousBody: subject.previousBody, documentType: subject.kind === "document" ? subject.documentType : undefined, decisionVersion: documentDecisionVersion(source.payload) }
+              : !review && documentTitle && markdown !== null ? { title: documentTitle, body: markdown, previousBody: null } : undefined;
             return {
-              ...message,
-            attempt: message.attempt && result.inactiveAttemptId === message.attempt.id
+              ...message, ...(document ? { document } : {}),
+              attempt: message.attempt && result.inactiveAttemptId === message.attempt.id
               ? { ...message.attempt, status: "cancelled" as const, outcome: "closed" } : message.attempt,
-            review: review ? { ...review, markdown } : null, createdAt: message.createdAt.toISOString(), attachments,
+              review: review ? { ...review, title: documentTitle, markdown } : null, createdAt: message.createdAt.toISOString(), attachments,
               examples: examples[index]?.flatMap(({ artifactId, label }) => {
                 const artifact = artifactsById.get(artifactId);
                 const file = artifact?.assetId ? attachments.find(({ assetId }) => assetId === artifact.assetId) : undefined;
