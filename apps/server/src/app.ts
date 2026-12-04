@@ -388,7 +388,7 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
     harnessConfigured: (harness) => harness !== null && (registry.get(harness.kind)?.isConfigured(harness.config) ?? false),
   });
   // Run rows, events, and logs; the bus fans every event out to SSE subscribers in this process.
-  const distributed = config.processRole && config.processRole !== "all";
+  const distributed = (config.processRole ?? "all") !== "all";
   const bus = new RunEventBus(distributed ? { db: deps.db, sql: deps.sql, log: deps.log } : undefined);
   const runs = createRunService({ db: deps.db, log: deps.log, bus, logMaxBytes: config.runLogMaxBytes, wakes });
   // The live events of each organization: Postgres tells this process of each committed change, and every open page hears of it.
@@ -547,7 +547,7 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
    * Browsers: the hosted-browser provider's connection is answered by this server's own seven tools, through the
    * same policy as every other connection's. Built here, before the tool layer, because the tool layer routes to it.
    */
-  const browsers = createBrowserService({ db: deps.db, distributed: Boolean(distributed), ticketKey: instanceKey, log: deps.log, costs, secrets, request: deps.browserRequest ?? ((url, init) => fetch(url, { method: init.method, headers: init.headers, signal: init.signal, ...(init.body === undefined ? {} : { body: init.body }) })), cdp: deps.browserCdp, local: browserLocal ?? undefined, environments, tasks, relayToken: config.browserRelayToken, relayFetch: deps.browserRelayFetch, publicUrl: config.publicUrl, wakes, publishFile: createPublishFileGuard({ db: deps.db, attachments, instanceDir: config.instanceDir }) });
+  const browsers = createBrowserService({ db: deps.db, distributed, ticketKey: instanceKey, log: deps.log, costs, secrets, request: deps.browserRequest ?? ((url, init) => fetch(url, { method: init.method, headers: init.headers, signal: init.signal, ...(init.body === undefined ? {} : { body: init.body }) })), cdp: deps.browserCdp, local: browserLocal ?? undefined, environments, tasks, relayToken: config.browserRelayToken, relayFetch: deps.browserRelayFetch, publicUrl: config.publicUrl, wakes, publishFile: createPublishFileGuard({ db: deps.db, attachments, instanceDir: config.instanceDir }) });
   // The delete of a business function and of a team: stop the work, then delete the rows. A team loses its bank too.
   const functionRemoval = createFunctionRemovalService({ db: deps.db, log: deps.log, banks, agents, runs, tasks, browsers });
   const browserSessions = { matches: (row: ToolConnectionRow) => browsers.isBrowserConnection(row), open: (row: ToolConnectionRow, credentials: Record<string, string>, caller: SlotCaller) => browsers.openSession(row, credentials, caller), stopAllFor: (companyId: string, connectionId: string) => browsers.stopAllFor(companyId, connectionId) };
@@ -969,6 +969,10 @@ function selfHostedBrowserHost(config: Config, log: Logger, dataDir: string): Lo
   if (config.browserRelayUrl) {
     log.info("self-hosted browser available", { relay: config.browserRelayUrl });
     return createLocalBrowserHost({ log, launcher: createRelayLauncher({ url: config.browserRelayUrl, token: config.browserRelayToken ?? "" }), connect: connectCdp });
+  }
+  if ((config.processRole ?? "all") !== "all") {
+    log.info("Distributed browser sessions require HOS_BROWSER_RELAY_URL or a remote browser environment");
+    return createLocalBrowserHost({ log, connect: connectCdp });
   }
   const chromium = findChromium(process.env, dataDir);
   if (!chromium) {
