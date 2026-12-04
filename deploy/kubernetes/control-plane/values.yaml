@@ -1,0 +1,20 @@
+# Set this to the tested application image (prefer an immutable digest).
+image: hindsight-os:dev
+pullPolicy: IfNotPresent
+# Create these in the release namespace before install. The migration hook uses them too.
+secretName: hos-runtime
+instanceClaim: hos-instance
+# Browser-visible origin. For the development port-forward, use http://localhost:3200.
+publicUrl: http://localhost:3200
+memoryUrl: http://hindsight:8888
+# Disposable tests only; leaves the real adapter and memory client enabled by default.
+smokeMode: false
+replicas:
+  api: 2
+  scheduler: 1
+  worker: 2
+  web: 1
+resources:
+  requests: { cpu: 100m, memory: 160Mi }
+  limits: { memory: 768Mi }
+gatewayImage: caddy:2.10.2-alpine
