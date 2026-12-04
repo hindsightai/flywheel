@@ -430,6 +430,27 @@ export function createRelay({
     if (session.launching) await session.launching.catch(() => {});
     const { child } = session;
     if (session.exited || !child) return;
+    // Headless Chromium can exit normally on SIGTERM before its cookie backend flushes.
+    // A kept profile must first take Chrome's own graceful shutdown path.
+    if (session.isProfile && session.devtoolsUrl) {
+      await new Promise(resolve => {
+        const socket = new WebSocket(session.devtoolsUrl);
+        let finished = false;
+        const finish = () => {
+          if (finished) return;
+          finished = true;
+          clearTimeout(timer);
+          child.off("exit", finish);
+          socket.close();
+          resolve();
+        };
+        const timer = setTimeout(finish, TERM_GRACE_MS);
+        child.once("exit", finish);
+        socket.onopen = () => socket.send(JSON.stringify({ id: 1, method: "Browser.close" }));
+        socket.onerror = finish;
+      });
+      if (session.exited || child.exitCode != null) return;
+    }
     await new Promise((resolve) => {
       const hard = setTimeout(() => {
         try {
@@ -690,7 +711,7 @@ export function createRelay({
       const digest = req.headers["x-content-sha256"];
       const size = Number(req.headers["content-length"]);
       const limit = 250 * 1024 * 1024;
-      if (!name || name === "." || name === ".." || name !== basename(name) || /[\\\x00-\x1f]/.test(name) || Buffer.byteLength(name) > 255 ||
+      if (!name || name === "." || name === ".." || name !== basename(name) || name.includes("\\") || Array.from(name).some(char => char.charCodeAt(0) < 32) || Buffer.byteLength(name) > 255 ||
           typeof digest !== "string" || !/^[a-f0-9]{64}$/.test(digest) || !Number.isSafeInteger(size) || size < 0 || size > limit) {
         return json(res, 400, { error: "A filename, supported byte length and SHA-256 digest are required" });
       }

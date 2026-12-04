@@ -50,14 +50,17 @@ try {
       if (result.value === expected) return;
       await wait(100);
     } while (Date.now() < until);
-    throw new Error("Expected fixture page " + expected);
+    const diagnostics = await command("Runtime.evaluate", { expression: "JSON.stringify({title:document.title, hasStorage:localStorage.getItem('team')==='garden', href:location.href})" }, sessionId);
+    const { cookies } = await command("Storage.getCookies");
+    throw new Error("Expected fixture page " + expected + ". " + diagnostics.result.value + ", has test login cookie: " + cookies.some(c => c.name === "fixture_login"));
   };
   if (mode === "signin") await page("/signin", "Signed in");
   await page("/", mode === "isolated" ? "Please sign in" : "Garden dashboard");
   console.log("Browser profile fixture passed (" + mode + ").");
 } finally {
   socket?.close();
-  if (browser) await fetch(relay + "/" + browser.id, { method: "DELETE", headers });
+  // Keep the signed-in Chromium live so replacing its owner exercises graceful profile flush.
+  if (browser && mode !== "signin") await fetch(relay + "/" + browser.id, { method: "DELETE", headers });
   server.closeAllConnections();
   await new Promise(resolve => server.close(resolve));
 }
