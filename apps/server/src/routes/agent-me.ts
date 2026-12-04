@@ -130,7 +130,7 @@ const HandOverBody = z.object({ title: z.string().trim().min(1).max(200), path: 
 const ReviewBody = z.object({ summary: z.string().trim().min(1).max(20000), draft: RequestMessageDraft.optional() });
 const ReviewResult = Task.extend({ requestThreadId: Id.optional() });
 /** `needsPerson`: only the person can unblock it. The reason becomes a request to answer in Waiting on you. */
-const BlockBody = z.object({ reason: z.string().trim().min(1).max(2000), blockedByTaskIds: z.array(Id).max(200).default([]), needsPerson: z.boolean().default(false) });
+const BlockBody = z.object({ draft: RequestMessageDraft.optional(), reason: z.string().trim().min(1).max(2000), blockedByTaskIds: z.array(Id).max(200).default([]), needsPerson: z.boolean().default(false) });
 const DependenciesBody = z.object({ blockedByTaskIds: z.array(Id).max(200) });
 const ScheduleWakeBody = z.object({ delaySec: z.number().int().min(1).max(7 * 24 * 3600), note: z.string().max(500).nullable().default(null) });
 const ReassignBody = z.object({ assigneeAgentId: Id, reason: z.string().trim().min(1).max(20000) });
@@ -311,7 +311,7 @@ export function agentMeRoutes(deps: AgentMeRouteDeps) {
     const p = requireRun(await requireAgentPrincipal(deps.principal, c));
     await deps.trust.assertInsideBoundary(p, { taskId: c.req.valid("param").id });
     const body = c.req.valid("json");
-    return c.json(await deps.agentApi.blockTask(p, c.req.valid("param").id, body.reason, body.blockedByTaskIds, body.needsPerson), 200);
+    return c.json(await deps.agentApi.blockTask(p, c.req.valid("param").id, body.reason, body.blockedByTaskIds, body.needsPerson, body.draft), 200);
   });
   app.openapi(dependenciesRoute, async (c) => {
     const p = requireRun(await requireAgentPrincipal(deps.principal, c));

@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { agents, requestThreadAttempts, requestThreadMessages, requestThreadSources, requestThreads, tasks, teams, type Executor, type Tx } from "@hindsight-os/db";
+import { agents, requestThreadAttachments, requestThreadAttempts, requestThreadMessages, requestThreadSources, requestThreads, tasks, teams, type Executor, type Tx } from "@hindsight-os/db";
 import type { AccessRequest, RequestMessageDraft, RequestMessageSender, RequestReviewEvidence, RequestThreadAction, TaskInteraction } from "@hindsight-os/shared";
 import { and, eq } from "drizzle-orm";
 import { ConflictError, NotFoundError } from "../errors";
@@ -9,7 +9,7 @@ import { findInteraction } from "../repos/interactions";
 import { reviewForThread } from "../repos/request-reviews";
 import { mailRecipient } from "../repos/mail-recipient";
 import {
-  appendRequestAttempt, appendRequestMessage, createRequestThreadWithin, getOpenRequestAttempt, type NewRequestThread,
+  appendRequestAttempt, appendRequestMessage, createRequestThreadWithin, getOpenRequestAttempt, requestSourceIsActive, type NewRequestThread,
 } from "../repos/request-threads";
 
 export type RequestAuthor = { companyId: string; agentId: string; taskId: string | null };
@@ -80,6 +80,43 @@ function fingerprint(input: unknown): string {
     return Object.fromEntries(Object.keys(value).sort().map((key) => [key, value[key]]));
   });
   return createHash("sha256").update(canonical).digest("hex");
+}
+
+/** Deliver the owner's draft on the original decision, preserving its actions, evidence and links. */
+export async function authorPendingNotice(tx: Tx, author: RequestAuthor, draft: RequestMessageDraft, threadId: string, attemptId: string) {
+  const { companyId, agentId } = author;
+  if (!await lockCompany(tx, companyId)) throw new NotFoundError("Organization not found");
+  const thread = await ownedThread(tx, author, threadId);
+  const owner = await activeRequestOwner(tx, companyId, agentId);
+  if (!owner || (thread.teamId && thread.teamId !== owner.teamId)) throw new NotFoundError("Conversation not found");
+  const [attempt] = await tx.select().from(requestThreadAttempts)
+    .where(and(eq(requestThreadAttempts.id, attemptId), eq(requestThreadAttempts.threadId, threadId))).for("update");
+  if (!attempt) throw new ConflictError("This request has changed");
+  const input = { authorAttemptId: attemptId };
+  const prior = await priorAuthoredRequest(tx, author, draft, attempt.sourceKind, input);
+  if (prior) return prior;
+  const [opening, later] = await tx.select().from(requestThreadMessages)
+    .where(eq(requestThreadMessages.threadId, threadId)).limit(2);
+  if (attempt.status !== "open" || later || opening?.id !== attempt.messageId || opening.sender.kind !== "system") {
+    throw new ConflictError("This request has already been answered or explained");
+  }
+  const [assigned] = await tx.select({ id: requestThreadSources.threadId }).from(requestThreadSources).where(and(
+    eq(requestThreadSources.threadId, threadId), eq(requestThreadSources.sourceKind, "legacy_authoring"),
+    eq(requestThreadSources.sourceId, `${attempt.sourceKind}:${attempt.sourceId}`),
+  ));
+  if (!assigned || !await requestSourceIsActive(tx, { companyId, agentId, userId: thread.recipientUserId }, threadId, attemptId)) {
+    throw new ConflictError("This request has closed");
+  }
+  const requestFingerprint = fingerprint({ subject: draft.subject, threadId, previewUrl: draft.previewUrl, input });
+  const delivered = await appendRequestMessage(tx, companyId, threadId, {
+    sender: { kind: "agent", id: agentId, role: owner.role, team: owner.team },
+    body: draft.body, deliveryKey: draft.deliveryKey, requestFingerprint,
+  });
+  await tx.update(requestThreadAttempts).set({ messageId: delivered.id }).where(eq(requestThreadAttempts.id, attemptId));
+  await tx.update(requestThreadAttachments).set({ messageId: delivered.id }).where(eq(requestThreadAttachments.messageId, opening.id));
+  await tx.delete(requestThreadMessages).where(eq(requestThreadMessages.id, opening.id));
+  await tx.update(requestThreads).set({ subject: draft.subject }).where(eq(requestThreads.id, threadId));
+  return { threadId, messageId: delivered.id };
 }
 
 export async function publishAuthoredRequest(tx: Tx, author: RequestAuthor, draft: RequestMessageDraft, request?: {

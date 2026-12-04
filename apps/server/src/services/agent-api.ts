@@ -994,7 +994,7 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
      * A task that an open request or approval already holds keeps that sentence. It names the request and clears
      * when the person answers. The agent's own words would hide it, and nothing would clear them.
      */
-    async blockTask(p: BoundAgent, taskId: string, reason: string, blockedByTaskIds: string[], needsPerson = false): Promise<Task> {
+    async blockTask(p: BoundAgent, taskId: string, reason: string, blockedByTaskIds: string[], needsPerson = false, draft?: RequestMessageDraft): Promise<Task> {
       const actor: RequestActor = { kind: "agent", id: p.agentId, runId: p.runId };
       const agent = await findAgent(db, p.companyId, p.agentId);
       const detail = reason.trim().replace(/[.!?]+$/, "");
@@ -1011,10 +1011,10 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
         try {
           await deps.requests.ask(p.companyId, p.agentId, taskId, p.runId, {
             kind: "questions",
-            title: clip(detail || "The agent needs you", LABEL_200),
+            title: draft?.subject ?? clip(detail || "The agent needs you", LABEL_200),
             // `fromBlock`: a later question of this agent on this task replaces this one.
-            payload: { questions: [{ id: "answer", prompt: clip(reason.trim(), 4000), selectionMode: "single", required: true, allowOther: true, options: [] }], fromBlock: true },
-          });
+            payload: { questions: [{ id: "answer", prompt: draft?.subject ?? clip(reason.trim(), 4000), selectionMode: "single", required: true, allowOther: true, options: [] }], fromBlock: true },
+          }, draft ? { draft } : {});
         } catch (error) {
           if (!(error instanceof ConflictError) || error.details?.code !== "typed_access_pending") throw error;
         }

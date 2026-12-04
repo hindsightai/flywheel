@@ -1,6 +1,6 @@
 import {
   accessRequests, agentWakeupRequests, browserIdentities, budgetIncidents, companySecretProposals, documents, rules,
-  taskActivity, taskComments, taskInteractions, tasks, requestThreads, requestThreadSources, newId, type Database, type Executor, type Tx,
+  taskActivity, taskComments, taskInteractions, tasks, requestThreadMessages, requestThreads, requestThreadSources, newId, type Database, type Executor, type Tx,
 } from "@hindsight-os/db";
 import { can, type ApprovePayload, type InboxDecision, type MailboxRow } from "@hindsight-os/shared";
 import { and, desc, eq, inArray, ne, sql } from "drizzle-orm";
@@ -13,7 +13,7 @@ import { lockCompany } from "../repos/companies";
 import { lockInteraction, toTaskInteraction } from "../repos/interactions";
 import { isRequestFeedbackOpen } from "../repos/request-feedback";
 import { mailVisibleTo } from "../repos/mail-recipient";
-import { findRequestThreadBySource, type RequestThreadActor } from "../repos/request-threads";
+import { getOpenRequestAttempt, findRequestThreadBySource, type RequestThreadActor } from "../repos/request-threads";
 import { findRun } from "../repos/runs";
 import { currentDeliverableRevisionOfTask } from "../repos/work-product-reads";
 import { findTask, toTask, toTaskSummary } from "../repos/tasks";
@@ -139,12 +139,14 @@ export function createRequestThreadReconciler(deps: {
   }
 
   async function queuedAuthoring(tx: Database | Tx, companyId: string) {
-    return tx.select({ sourceKey: sql<string>`jsonb_array_elements(${agentWakeupRequests.payload}->'legacyRequests')->>'sourceKey'` })
+    return tx.select({ sourceKey: sql<string>`jsonb_path_query(${agentWakeupRequests.payload}, '$.legacyRequests[*] ? (exists (@.authorAttemptId))')->>'sourceKey'` })
       .from(agentWakeupRequests).where(and(eq(agentWakeupRequests.companyId, companyId), ne(agentWakeupRequests.status, "refused"),
         sql`${agentWakeupRequests.payload} ? 'legacyRequests'`));
   }
 
-  async function queueAuthoring(tx: Tx, thread: typeof requestThreads.$inferSelect, source: { kind: string; id: string }) {
+  async function queueAuthoring(tx: Tx, thread: typeof requestThreads.$inferSelect, row: MailboxRow) {
+    const notice = requestNotice(row);
+    const source = notice.source;
     const { companyId, sourceTaskId, id } = thread;
     const sourceKey = `${source.kind}:${source.id}`;
     if ((await queuedAuthoring(tx, companyId)).some((row) => row.sourceKey === sourceKey)) return;
@@ -155,7 +157,7 @@ export function createRequestThreadReconciler(deps: {
     if (question && (question.status !== "pending" || question.taskId !== sourceTaskId)) return;
     if (access && (access.status !== "pending" || access.handoff?.ready)) return;
     const requester = question?.requestedByAgentId ?? (access?.requestedByKind === "agent" ? access.requestedById : null);
-    if (!requester) return;
+    if (!requester && !thread.ownerAgentId) return;
     const owner = await resolveRequestOwner(tx, companyId, sourceTaskId, thread.ownerAgentId ?? requester, thread);
     const agent = owner && await findAgent(tx, companyId, owner.id);
     if (!agent || deps.wakes.refusalFor(agent, "question_answered")) return;
@@ -166,13 +168,14 @@ export function createRequestThreadReconciler(deps: {
       requestId: access.id, subject: thread.subject, payload: {
         account: access.shownAs ?? access.account, target: access.target, purpose: access.purpose, origins: access.origins, seenInBrowser: access.seenInBrowser,
       },
-    } : null;
-    if (!facts) return;
+    } : { subject: notice.subject, payload: { source: source.kind, context: notice.body, availableActions: notice.actions.map(action => action.label) } };
+    const attempt = await getOpenRequestAttempt(tx, id);
+    if (attempt?.sourceKind !== source.kind || attempt.sourceId !== source.id) return;
     await deps.wakes.enqueue(tx, {
       companyId, agentId: agent.id,
       taskId: task?.assigneeKind === "agent" && task.assigneeId === agent.id && task.status !== "done" ? task.id : null,
-      reason: "question_answered", requestedBy: null, detail: `legacy-request:${sourceKey}`,
-      payload: { legacyRequests: [{ sourceKey, threadId: id, sourceTaskId, ...facts }] },
+      reason: "question_answered", requestedBy: null, detail: `author-request:${attempt.id}`,
+      payload: { legacyRequests: [{ sourceKey, threadId: id, sourceTaskId, authorAttemptId: attempt.id, ...facts }] },
     });
   }
 
@@ -184,8 +187,9 @@ export function createRequestThreadReconciler(deps: {
       const row = accessRow(legacy);
       const alias = row !== legacy ? legacy.key : null;
       const decision = row.source.kind === "decision" ? row.source.decision : null;
-      const authoring = decision?.kind === "question" ? !!decision.interaction.requestedByAgentId
-        : decision?.kind === "access_request" && decision.request.requestedBy?.kind === "agent";
+      const authoring = row.source.kind === "task" || row.source.kind === "rule" ||
+        decision?.kind === "access_request" || decision?.kind === "promotion" || decision?.kind === "secret_proposal" ||
+        (decision?.kind === "question" && (!!decision.interaction.requestedByAgentId || decision.interaction.payload.setup === true));
       const source = requestNotice(row).source;
       const authoringKey = authoring ? `${source.kind}:${source.id}` : null;
       const taskId = assignedTask(row);
@@ -194,17 +198,21 @@ export function createRequestThreadReconciler(deps: {
     });
     if (!keys.length) return rows;
     const norm = ({ kind, id }: { kind: string; id: string }) => `${kind === "question" ? "interaction" : kind}:${id}`;
-    const prior = await db.select({ kind: requestThreadSources.sourceKind, id: requestThreadSources.sourceId })
+    const prior = await db.select({ kind: requestThreadSources.sourceKind, id: requestThreadSources.sourceId,
+      awaitingAuthor: sql<boolean>`exists (select 1 from ${requestThreads} t where t.id = ${requestThreadSources.threadId} and t.owner_agent_id is not null)
+        and not exists (select 1 from ${requestThreadMessages} m where m.thread_id = ${requestThreadSources.threadId} and m.sender->>'kind' <> 'system')`,
+    })
       .from(requestThreadSources)
       .where(and(eq(requestThreadSources.companyId, companyId), inArray(requestThreadSources.sourceId, keys.flatMap(({ source, alias, authoringKey, episode }) => [source.id, ...(alias ? [alias] : []), ...(authoringKey ? [authoringKey] : []), ...(episode ? [episode] : [])]))));
     const mapped = new Set(prior.map(norm));
+    const systemOnly = new Set(prior.filter(row => row.awaitingAuthor).map(norm));
     const queued = new Set(keys.some(({ authoringKey }) => authoringKey)
       ? (await queuedAuthoring(db, companyId)).map(({ sourceKey }) => sourceKey) : []);
     const pending = keys.filter(({ source, alias, authoringKey, episode }) =>
       !mapped.has(norm(source)) || (alias && !mapped.has(`legacy_alias:${alias}`)) ||
       (source.kind === "login" && mapped.has(`login_resolved:${source.id}`)) ||
       (episode && !mapped.has(`assignment_episode:${episode}`)) ||
-      (authoringKey && mapped.has(`legacy_authoring:${authoringKey}`) && !queued.has(authoringKey)))
+      (authoringKey && systemOnly.has(norm(source)) && !queued.has(authoringKey)))
       .sort((a, b) => a.row.key.localeCompare(b.row.key));
     const cursor = cursors.get(companyId);
     const next = cursor ? pending.findIndex(({ row }) => row.key > cursor) : 0;
@@ -249,9 +257,9 @@ export function createRequestThreadReconciler(deps: {
           }
           if (thread && authoringKey) {
             const marker = { kind: "legacy_authoring", id: authoringKey };
-            if (!alreadyMapped) await tx.insert(requestThreadSources)
+            if (!alreadyMapped || systemOnly.has(norm(source))) await tx.insert(requestThreadSources)
               .values({ companyId, threadId: thread.id, sourceKind: marker.kind, sourceId: marker.id }).onConflictDoNothing();
-            if (!alreadyMapped || await findRequestThreadBySource(tx, companyId, marker)) await queueAuthoring(tx, thread, source);
+            if (!alreadyMapped || await findRequestThreadBySource(tx, companyId, marker)) await queueAuthoring(tx, thread, row);
           }
           if (thread && alias && row.access?.taskId && thread.sourceTaskId === row.access.taskId) {
             const question = await lockInteraction(tx, companyId, alias.slice("question:".length));

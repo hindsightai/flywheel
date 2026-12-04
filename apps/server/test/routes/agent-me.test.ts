@@ -217,6 +217,19 @@ describe("blocking a task", () => {
     expect(detail.blockedReason).toMatchObject({ code: "question_pending" });
   });
 
+  it("sends the agent's own message when an internal blocker needs an answer from the boss", async () => {
+    const { worker, task, key } = await anAgentOnATask();
+    const draft = { subject: "Which plan should we compare?", body: "Hi boss, the pricing guide is nearly ready. Should we compare the monthly or annual plan?", deliveryKey: newId() };
+    const res = await ctx.request("POST", `/api/v1/agents/me/tasks/${task.id}/block`, { reason: "Missing price baseline", needsPerson: true, draft }, key);
+    expect(res.status).toBe(200);
+    const path = `/api/v1/companies/${companyId}/mailbox/conversations`;
+    const inbox = await (await ctx.request("GET", path)).json();
+    const entry = inbox.items.find((item: { subject: string }) => item.subject === draft.subject);
+    const thread = await (await ctx.request("GET", path + "/" + entry.id)).json();
+    expect(thread.messages).toHaveLength(1);
+    expect(thread.messages[0]).toMatchObject({ body: draft.body, sender: { kind: "agent", id: worker.id } });
+  });
+
   it("asks once when the agent blocks twice for the boss", async () => {
     const { task, key } = await anAgentOnATask();
     await ctx.request("POST", `/api/v1/agents/me/tasks/${task.id}/block`, { reason: "Which plan?", needsPerson: true }, key);

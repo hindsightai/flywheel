@@ -5,4 +5,4 @@ import { tasks, inboxSubjects } from "@hindsight-os/db";
 export const mailRecipient = sql<
   string | null
 >`coalesce(${tasks.conversationUserId},(select s.user_id from ${inboxSubjects} s where s.task_id=${tasks.id}))`;
-export const mailVisibleTo = (userId: string) => sql<boolean>`(${tasks.conversationAgentId} is null or ${mailRecipient} is not distinct from ${userId}::uuid)`;
+export const mailVisibleTo = (userId: string | null) => userId === null ? sql<boolean>`${tasks.conversationAgentId} is null` : sql<boolean>`(${tasks.conversationAgentId} is null or ${mailRecipient} is not distinct from ${userId}::uuid)`;

@@ -4,7 +4,7 @@ import { requestThreads, toolActionRequests, toolInvocations, type Database, typ
 import {
   AgentHireByAgent,
   AgentRequestMessage,
-  RequestMessageDraft,
+  RequestThreadFollowUp,
   AgentHireRequested,
   AgentSecretList,
   ApproveRequestCreate,
@@ -26,7 +26,7 @@ import type { SecretProposalService } from "../services/secret-proposals";
 import type { SecretsService } from "../services/secrets";
 import type { TrustService } from "../services/trust";
 import { IdParam } from "./params";
-import { priorAuthoredRequest, publishAuthoredRequest } from "../services/request-thread-authorship";
+import { authorPendingNotice, priorAuthoredRequest, publishAuthoredRequest } from "../services/request-thread-authorship";
 import { errorResponse } from "./responses";
 
 const tags = ["Agent (governance)"];
@@ -71,7 +71,7 @@ const followUpRoute = createRoute({
   path: "/api/v1/agents/me/request-threads/{id}/messages",
   tags,
   summary: "Reply in a request conversation you own",
-  request: { params: IdParam, body: { required: true, content: { "application/json": { schema: RequestMessageDraft.omit({ threadId: true }) } } } },
+  request: { params: IdParam, body: { required: true, content: { "application/json": { schema: RequestThreadFollowUp } } } },
   responses: { 201: { description: "Sent", content: { "application/json": { schema: AgentRequestMessage } } }, 404: errorResponse("Conversation not found") },
 });
 
@@ -207,6 +207,7 @@ export function agentGovernanceRoutes(deps: AgentGovernanceRouteDeps) {
     if (target.taskId) await deps.trust.assertInsideBoundary(p, { taskId: target.taskId });
     const author = { companyId: p.companyId, agentId: p.agentId, taskId: target.taskId };
     const result = await deps.db.transaction(async (tx) => {
+      if (draft.authorAttemptId) return authorPendingNotice(tx, author, draft, draft.threadId, draft.authorAttemptId);
       const prior = await priorAuthoredRequest(tx, author, draft, null);
       return prior ?? publishAuthoredRequest(tx, author, draft);
     });

@@ -111,6 +111,40 @@ it("queues one correction of a legacy block and keeps the Gopher access decision
   expect((await (await ctx.request("GET", mailbox)).json()).needsActionCount).toBe(0);
 });
 
+it("delivers the lead’s setup message on the original decision, including after it was imported", async () => {
+  const company = await createCompany(ctx);
+  const agent = await hireAgent(ctx, company.id, { role: "engineer", name: "Producer" });
+  const task = await createTask(ctx, company.id, { title: "Connect video hosting", assignee: { kind: "agent", id: agent.id } });
+  const setup = await ctx.db.transaction(tx => ctx.services.interactions.raiseSetupWithin(tx, company.id, task.id, {
+    kind: "confirmation", title: task.title, payload: ConfirmationPayload.parse({ prompt: "Connect a tool for video hosting." }),
+  }));
+  const endpoint = `/api/v1/companies/${company.id}/mailbox/conversations`;
+  const list = async () => (await ctx.request("GET", endpoint)).json();
+  const id = (await list()).aliases[`question:${setup.id}`];
+  // An older install already has the thread but never asked its lead to author it.
+  await ctx.db.delete(agentWakeupRequests).where(eq(agentWakeupRequests.companyId, company.id));
+  await ctx.db.delete(requestThreadSources).where(and(eq(requestThreadSources.threadId, id), eq(requestThreadSources.sourceKind, "legacy_authoring")));
+  await Promise.all([list(), list()]);
+  const wakes = await ctx.db.select().from(agentWakeupRequests).where(and(eq(agentWakeupRequests.companyId, company.id), sql`${agentWakeupRequests.payload} ? 'legacyRequests'`));
+  expect(wakes).toHaveLength(1);
+  const detail = async () => (await ctx.request("GET", endpoint + "/" + id)).json();
+  const original = await detail();
+  expect((await ctx.request("PUT", endpoint + "/" + id + "/read", { messageId: original.messages[0].id })).status).toBe(204);
+  expect((await detail()).unread).toBe(false);
+  expect(wakes[0]).toMatchObject({ agentId: agent.id, payload: { legacyRequests: [{ authorAttemptId: original.currentAttemptId }] } });
+  const draft = { subject: "Connect your YouTube channel", body: "Hi boss, please sign in with the Google account for your channel so we can upload your videos.", authorAttemptId: original.currentAttemptId, deliveryKey: newId() };
+  const run = await startRun(ctx, company.id, agent.id, task.id);
+  const key = boundAgent(agent.apiKey.token, run.id);
+  const send = (body: typeof draft) => ctx.request("POST", `/api/v1/agents/me/request-threads/${id}/messages`, body, key);
+  expect((await send(draft)).status).toBe(201);
+  expect((await send(draft)).status).toBe(201);
+  const authored = await detail();
+  expect(authored.messages).toHaveLength(1);
+  expect(authored).toMatchObject({ unread: true, subject: draft.subject, currentAttemptId: original.currentAttemptId, actions: original.actions,
+    messages: [{ body: draft.body, sender: { kind: "agent", id: agent.id }, attempt: { id: original.currentAttemptId } }] });
+  expect((await send({ ...draft, deliveryKey: newId() })).status).toBe(409);
+});
+
 it.each([false, true])("reconciles a setup pair with prior question conversion=%s and keeps private decisions with their recipient", async (convertFirst) => {
   const company = await createCompany(ctx);
   const agent = await hireAgent(ctx, company.id, { role: "engineer", name: "Producer" });

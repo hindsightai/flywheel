@@ -4,7 +4,16 @@ import { ASK_PROMPT_MAX, ASK_SHORT_PROMPT, describeToolCall } from "@hindsight-o
 import { ApiCallError } from "../src/client";
 import { toolsFor } from "../src/server";
 
+const draft = { subject: "Choose a name for the launch", body: "We are preparing the launch page. Which name should we put on it?", deliveryKey: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e0001" };
+
 describe("tool catalog", () => {
+  it.each(["suggest_tasks", "request_review", "ask_user_questions", "request_approval", "request_access"])("%s requires a message from the agent", name => {
+    const tool = CATALOG.find(tool => tool.name === name)!;
+    const schema = z.object({ draft: tool.input.draft! });
+    expect(schema.safeParse({}).success).toBe(false);
+    expect(schema.safeParse({ draft }).success).toBe(true);
+  });
+
   /** What to ask a person is in the skill asking-the-person-to-answer-or-approve. The description says what the call does. */
   it("ask_user_questions says what the call does, and leaves what to ask to the skill", () => {
     const description = CATALOG.find((t) => t.name === "ask_user_questions")?.description ?? "";
@@ -16,7 +25,7 @@ describe("tool catalog", () => {
   // Issue #10: the tool refuses a long prompt before the call, with the server's sentence.
   it("ask_user_questions refuses a prompt over 400 characters, and says what to cut", () => {
     const ask = CATALOG.find((t) => t.name === "ask_user_questions")!;
-    const asked = (prompt: string) => z.object(ask.input).safeParse({ title: "Which?", questions: [{ id: "q1", prompt, options: [{ id: "a", label: "A" }, { id: "b", label: "B" }] }] });
+    const asked = (prompt: string) => z.object(ask.input).safeParse({ draft, title: "Which?", questions: [{ id: "q1", prompt, options: [{ id: "a", label: "A" }, { id: "b", label: "B" }] }] });
     expect(asked("x".repeat(ASK_PROMPT_MAX)).success).toBe(true);
     expect(asked("x".repeat(ASK_PROMPT_MAX + 1)).error?.issues.map((issue) => issue.message)).toEqual([ASK_SHORT_PROMPT]);
   });
@@ -718,27 +727,27 @@ describe("tool catalog", () => {
 
     const ask = CATALOG.find((t) => t.name === "ask_user_questions")!;
     expect(ask.claims).toEqual([]);
-    await ask.call(z.object(ask.input).parse({ title: "Which name?", questions: [{ id: "q1", prompt: "Which name?", options: [{ id: "a", label: "Northstar" }, { id: "b", label: "Polestar" }] }] }), api, env);
+    await ask.call(z.object(ask.input).parse({ draft, title: "Which name?", questions: [{ id: "q1", prompt: "Which name?", options: [{ id: "a", label: "Northstar" }, { id: "b", label: "Polestar" }] }] }), api, env);
     expect(calls).toEqual([
       {
         method: "POST",
         path: "/api/v1/agents/me/tasks/t1/interactions",
-        body: { kind: "questions", title: "Which name?", payload: { questions: [{ id: "q1", prompt: "Which name?", selectionMode: "single", options: [{ id: "a", label: "Northstar" }, { id: "b", label: "Polestar" }] }], stopsTheTask: false } },
+        body: { draft, kind: "questions", title: "Which name?", payload: { questions: [{ id: "q1", prompt: "Which name?", selectionMode: "single", options: [{ id: "a", label: "Northstar" }, { id: "b", label: "Polestar" }] }], stopsTheTask: false } },
       },
     ]);
     calls.length = 0;
-    await ask.call(z.object(ask.input).parse({ title: "Which name?", stopsTheTask: true, questions: [{ id: "q1", prompt: "Which name?", options: [{ id: "a", label: "Northstar" }, { id: "b", label: "Polestar" }] }] }), api, env);
+    await ask.call(z.object(ask.input).parse({ draft, title: "Which name?", stopsTheTask: true, questions: [{ id: "q1", prompt: "Which name?", options: [{ id: "a", label: "Northstar" }, { id: "b", label: "Polestar" }] }] }), api, env);
     expect(calls[0]!.body).toMatchObject({ payload: { stopsTheTask: true } });
 
     calls.length = 0;
     const suggest = CATALOG.find((t) => t.name === "suggest_tasks")!;
-    await suggest.call(z.object(suggest.input).parse({ suggestions: [{ title: "Write the changelog" }, { title: "Email the customer" }] }), api, env);
+    await suggest.call(z.object(suggest.input).parse({ draft, suggestions: [{ title: "Write the changelog" }, { title: "Email the customer" }] }), api, env);
     // The client keys are positional, so the model never has to invent one, and the title defaults.
     expect(calls).toEqual([
       {
         method: "POST",
         path: "/api/v1/agents/me/tasks/t1/interactions",
-        body: {
+        body: { draft,
           kind: "suggested_tasks",
           title: "Suggested tasks",
           payload: { tasks: [{ clientKey: "s1", title: "Write the changelog", description: "" }, { clientKey: "s2", title: "Email the customer", description: "" }] },
@@ -776,19 +785,19 @@ describe("tool catalog", () => {
       return { id: "ar1", status: "pending" };
     }) as Parameters<typeof ask.call>[1];
     const env = { apiUrl: "http://hos.test", apiKey: "hos_ak_x", companyId: "c1", agentId: "a1", runId: "r1", taskId: "t1" };
-    await ask.call(z.object(ask.input).parse({ account: "YouTube Studio", purpose: "The analyst reads watch hours from Studio" }), api, env);
-    expect(calls).toEqual([{ method: "POST", path: "/api/v1/agents/me/access-requests", body: { account: "YouTube Studio", purpose: "The analyst reads watch hours from Studio", origins: [] } }]);
+    await ask.call(z.object(ask.input).parse({ draft, account: "YouTube Studio", purpose: "The analyst reads watch hours from Studio" }), api, env);
+    expect(calls).toEqual([{ method: "POST", path: "/api/v1/agents/me/access-requests", body: { draft, account: "YouTube Studio", purpose: "The analyst reads watch hours from Studio", origins: [] } }]);
     calls.length = 0;
-    await ask.call(z.object(ask.input).parse({ account: "Google Analytics", purpose: "Read the visits.", identity: "googleanalytics" }), api, env);
-    await ask.call(z.object(ask.input).parse({ account: "web analytics", purpose: "Read the visits.", kind: "web-analytics" }), api, env);
+    await ask.call(z.object(ask.input).parse({ draft, account: "Google Analytics", purpose: "Read the visits.", identity: "googleanalytics" }), api, env);
+    await ask.call(z.object(ask.input).parse({ draft, account: "web analytics", purpose: "Read the visits.", kind: "web-analytics" }), api, env);
     expect(calls.map((call) => call.body)).toEqual([
-      { account: "Google Analytics", purpose: "Read the visits.", origins: [], identity: "googleanalytics" },
-      { account: "web analytics", purpose: "Read the visits.", origins: [], kind: "web-analytics" },
+      { draft, account: "Google Analytics", purpose: "Read the visits.", origins: [], identity: "googleanalytics" },
+      { draft, account: "web analytics", purpose: "Read the visits.", origins: [], kind: "web-analytics" },
     ]);
-    expect(z.object(ask.input).safeParse({ account: "x", purpose: "y", kind: "no-such-kind" }).success).toBe(false);
+    expect(z.object(ask.input).safeParse({ draft, account: "x", purpose: "y", kind: "no-such-kind" }).success).toBe(false);
     calls.length = 0;
-    await ask.call(z.object(ask.input).parse({ account: "A channel", purpose: "Upload the videos.", identity: "youtube", seenInBrowser: "The page showed another channel." }), api, env);
-    expect(calls[0]!.body).toEqual({ account: "A channel", purpose: "Upload the videos.", origins: [], identity: "youtube", seenInBrowser: "The page showed another channel." });
+    await ask.call(z.object(ask.input).parse({ draft, account: "A channel", purpose: "Upload the videos.", identity: "youtube", seenInBrowser: "The page showed another channel." }), api, env);
+    expect(calls[0]!.body).toEqual({ draft, account: "A channel", purpose: "Upload the videos.", origins: [], identity: "youtube", seenInBrowser: "The page showed another channel." });
   });
 
   it("request_credential is live, asks at the governance door for the bound task, and needs tools:request", async () => {
@@ -823,8 +832,8 @@ describe("tool catalog", () => {
       return { id: "ap", status: "pending" };
     }) as Parameters<typeof ask.call>[1];
     const env = { apiUrl: "http://hos.test", apiKey: "hos_ak_x", companyId: "c1", agentId: "a1", runId: "r1", taskId: "t1" };
-    await ask.call(z.object(ask.input).parse({ title: "Spend $200 on ads" }), api, env);
-    expect(calls).toEqual([{ method: "POST", path: "/api/v1/agents/me/approvals", body: { title: "Spend $200 on ads", rationale: "", taskIds: ["t1"] } }]);
+    await ask.call(z.object(ask.input).parse({ draft, title: "Spend $200 on ads" }), api, env);
+    expect(calls).toEqual([{ method: "POST", path: "/api/v1/agents/me/approvals", body: { draft, title: "Spend $200 on ads", rationale: "", taskIds: ["t1"] } }]);
   });
 
   /** Task 2.1: an agent shows the boss files on a request and on each choice of a question. */
@@ -844,17 +853,17 @@ describe("tool catalog", () => {
     }
     expect(ask.description).toContain("Give an option artifactId when the choice is a file");
 
-    await approval.call(z.object(approval.input).parse({ title: "Post the cover", attachments: [{ artifactId: file(1), caption: "The cover" }] }), api, env);
-    expect(calls[0]!.body).toEqual({ title: "Post the cover", rationale: "", attachments: [{ artifactId: file(1), caption: "The cover" }], taskIds: ["t1"] });
+    await approval.call(z.object(approval.input).parse({ draft, title: "Post the cover", attachments: [{ artifactId: file(1), caption: "The cover" }] }), api, env);
+    expect(calls[0]!.body).toEqual({ draft, title: "Post the cover", rationale: "", attachments: [{ artifactId: file(1), caption: "The cover" }], taskIds: ["t1"] });
 
     calls.length = 0;
     const options = [{ id: "a", label: "Calm", artifactId: file(11) }, { id: "b", label: "Bright", artifactId: file(12) }];
-    await ask.call(z.object(ask.input).parse({ title: "Which voice?", questions: [{ id: "q1", prompt: "Which voice?", options }], attachments: [{ artifactId: file(2) }] }), api, env);
-    expect(calls[0]!.body).toEqual({ kind: "questions", title: "Which voice?", payload: { questions: [{ id: "q1", prompt: "Which voice?", selectionMode: "single", options }], stopsTheTask: false, attachments: [{ artifactId: file(2), caption: "" }] } });
+    await ask.call(z.object(ask.input).parse({ draft, title: "Which voice?", questions: [{ id: "q1", prompt: "Which voice?", options }], attachments: [{ artifactId: file(2) }] }), api, env);
+    expect(calls[0]!.body).toEqual({ draft, kind: "questions", title: "Which voice?", payload: { questions: [{ id: "q1", prompt: "Which voice?", selectionMode: "single", options }], stopsTheTask: false, attachments: [{ artifactId: file(2), caption: "" }] } });
 
     const seven = Array.from({ length: 7 }, (_, index) => ({ artifactId: file(20 + index) }));
-    expect(z.object(approval.input).safeParse({ title: "x", attachments: seven }).success).toBe(false);
-    expect(z.object(ask.input).safeParse({ title: "x", questions: [{ id: "q1", prompt: "x", options }], attachments: seven }).success).toBe(false);
+    expect(z.object(approval.input).safeParse({ draft, title: "x", attachments: seven }).success).toBe(false);
+    expect(z.object(ask.input).safeParse({ draft, title: "x", questions: [{ id: "q1", prompt: "x", options }], attachments: seven }).success).toBe(false);
   });
 
   /** Part 3, Task 3.5: a request can be the checkpoint of a getting-started step. */
@@ -872,13 +881,13 @@ describe("tool catalog", () => {
       expect(tool.description, tool.name).toContain("checkpoint is the key of a getting-started step, on the open task of that step.");
       expect(tool.description, tool.name).toContain("Only the lead of the function asks for a checkpoint.");
     }
-    await approval.call(z.object(approval.input).parse({ title: "The first card", checkpoint: "first-card" }), api, env);
+    await approval.call(z.object(approval.input).parse({ draft, title: "The first card", checkpoint: "first-card" }), api, env);
     expect(calls[0]!.body).toMatchObject({ title: "The first card", checkpoint: "first-card", taskIds: ["t1"] });
     const options = [{ id: "a", label: "Yes" }, { id: "b", label: "No" }];
-    await ask.call(z.object(ask.input).parse({ title: "This card?", questions: [{ id: "q1", prompt: "This card?", options }], checkpoint: "first-card" }), api, env);
+    await ask.call(z.object(ask.input).parse({ draft, title: "This card?", questions: [{ id: "q1", prompt: "This card?", options }], checkpoint: "first-card" }), api, env);
     expect(calls[1]!.body).toMatchObject({ kind: "questions", payload: { checkpoint: "first-card" } });
     // With no checkpoint, the body carries none.
-    await approval.call(z.object(approval.input).parse({ title: "Post the cover" }), api, env);
+    await approval.call(z.object(approval.input).parse({ draft, title: "Post the cover" }), api, env);
     expect(calls[2]!.body).not.toHaveProperty("checkpoint");
   });
 });
@@ -1048,10 +1057,10 @@ describe("work products and their tasks", () => {
     expect(block.description).toContain("Any other block wakes the lead of the task's business function, who clears it.");
     const { calls, api } = record();
     const env = { apiUrl: "http://hos.test", apiKey: "hos_ak_x", companyId: "c1", agentId: "a1", runId: "r1", taskId: "t1" };
-    await block.call(z.object(block.input).parse({ reason: "Which plan do we compare against?", needsPerson: true }), api, env);
+    await block.call(z.object(block.input).parse({ draft, reason: "Which plan do we compare against?", needsPerson: true }), api, env);
     await block.call(z.object(block.input).parse({ reason: "The docs site is down." }), api, env);
     expect(calls.map((c) => c.body)).toEqual([
-      { reason: "Which plan do we compare against?", blockedByTaskIds: [], needsPerson: true },
+      { draft, reason: "Which plan do we compare against?", blockedByTaskIds: [], needsPerson: true },
       { reason: "The docs site is down.", blockedByTaskIds: [], needsPerson: false },
     ]);
   });
@@ -1361,11 +1370,11 @@ describe("the task tools take null for a field that is not set", () => {
     }) as Parameters<(typeof CATALOG)[number]["call"]>[1];
     return { calls, api };
   };
-  const required: Record<string, string[]> = { create_task: ["title"], update_task: [], create_work_product: ["title"], move_work_product: ["workProductId"], list_work_products: [], update_work_product: ["workProductId"], request_review: ["summary"] };
+  const required: Record<string, string[]> = { create_task: ["title"], update_task: [], create_work_product: ["title"], move_work_product: ["workProductId"], list_work_products: [], update_work_product: ["workProductId"], request_review: ["draft", "summary"] };
 
   it.each(Object.keys(required))("%s takes null for each field it does not require", (name) => {
     const t = tool(name);
-    const given: Record<string, unknown> = { title: "Check the pricing page", summary: "The card is ready.", workProductId: "wp1" };
+    const given: Record<string, unknown> = { draft, title: "Check the pricing page", summary: "The card is ready.", workProductId: "wp1" };
     const args = Object.fromEntries(Object.keys(t.input).map((key) => [key, required[name]!.includes(key) ? given[key] : null]));
     const parsed = z.object(t.input).safeParse(args);
     expect(parsed.success, JSON.stringify(parsed.error?.issues)).toBe(true);
@@ -1392,8 +1401,8 @@ describe("the task tools take null for a field that is not set", () => {
   it("request_review asks on the bound task when taskId is null", async () => {
     const { calls, api } = record();
     const review = tool("request_review");
-    await review.call(z.object(review.input).parse({ taskId: null, summary: "The card is ready." }), api, env);
-    expect(calls).toEqual([{ method: "POST", path: "/api/v1/agents/me/tasks/t1/request-review", body: { summary: "The card is ready." } }]);
+    await review.call(z.object(review.input).parse({ draft, taskId: null, summary: "The card is ready." }), api, env);
+    expect(calls).toEqual([{ method: "POST", path: "/api/v1/agents/me/tasks/t1/request-review", body: { draft, summary: "The card is ready." } }]);
   });
 });
 

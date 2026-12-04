@@ -108,12 +108,13 @@ export function wakeSection(input: PromptInput): string[] {
     lines.push(`- Sign-in finished for access request ${String(verification.requestId)}. Verify the exact resource by reading it through the connection below before doing the dependent work. Call verify_access with the handoff ID, the resource ID you actually observed, and what the service showed. Report a mismatch when the target is unavailable, even if sign-in succeeded.`, fence(JSON.stringify(verification)));
   }
   for (const legacy of Array.isArray(payload.legacyRequests) ? payload.legacyRequests : []) {
-    lines.push("", "## Add context to a request from before the inbox upgrade",
+    lines.push("", "## Write an inbox message to the boss",
       `Request thread ${String(legacy.threadId)}${legacy.sourceTaskId ? ` on task ${String(legacy.sourceTaskId)}` : ""}: ${JSON.stringify(legacy.subject)}`,
-      "Read the task and confirm the original request still needs an answer. If the boss already answered or the work has stopped, do not reopen it.",
+      "Read the source task for facts. Write a fresh subject and message in your own words for someone who has never seen the task. Name the goal, explain why you need their help now, and ask for one concrete next step. For a connection, name the service and which account to choose if known. Describe only choices that are available. If feedback is optional, say what you will do in the meantime. Confirm the request still needs an answer. If the boss already answered or the work has stopped, do not reopen it.",
       legacy.fromBlock
         ? "If the work depends on signing in, use request_access with draft.threadId above and name the real account, resource, reason and sign-in page. If you need an answer instead, send the appropriate typed question with the same draft.threadId."
         : "Use reply_to_request to explain what the boss needs to decide, why you need it, and what happens next. Keep the existing structured action in this thread and do not send another request for the same decision.",
+      ...(legacy.authorAttemptId ? [`For reply_to_request include authorAttemptId ${String(legacy.authorAttemptId)} to deliver your words as the opening message with its existing controls.`] : []),
       fence(JSON.stringify(legacy.payload)));
   }
   const replies = Array.isArray(payload.requestThreadReplies) ? payload.requestThreadReplies : [];

@@ -164,7 +164,7 @@ export async function appendRequestMessage(tx: Tx, companyId: string, threadId: 
 }
 
 /** Managed notices follow the authority behind their source controls. */
-function sourceIsActive(actor: RequestThreadActor) {
+function sourceIsActive(actor: { userId: string | null }) {
   const { userId } = actor;
   const kind = requestThreadAttempts.sourceKind;
   const id = requestThreadAttempts.sourceId;
@@ -247,11 +247,12 @@ async function ruleSourceIsActive(tx: Executor, companyId: string, sourceKind: s
   return !!rule && await isRuleNoticeLive(tx, rule);
 }
 
-export async function requestSourceIsActive(tx: Executor, actor: RequestThreadActor, threadId: string, attemptId: string) {
+export async function requestSourceIsActive(tx: Executor, actor: RequestThreadActor | { companyId: string; agentId: string; userId: string | null }, threadId: string, attemptId: string) {
   const [row] = await tx.select({
     active: sourceIsActive(actor), sourceKind: requestThreadAttempts.sourceKind, sourceId: requestThreadAttempts.sourceId,
   }).from(requestThreads).innerJoin(requestThreadAttempts, eq(requestThreadAttempts.threadId, requestThreads.id))
-    .where(and(eq(requestThreads.id, threadId), eq(requestThreadAttempts.id, attemptId), visible(actor)));
+    .where(and(eq(requestThreads.id, threadId), eq(requestThreadAttempts.id, attemptId),
+      "agentId" in actor ? and(eq(requestThreads.companyId, actor.companyId), eq(requestThreads.ownerAgentId, actor.agentId)) : visible(actor)));
   return !!row?.active && await ruleSourceIsActive(tx, actor.companyId, row.sourceKind, row.sourceId);
 }
 

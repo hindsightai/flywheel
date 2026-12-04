@@ -14,6 +14,10 @@ export const RequestMessageDraft = z.object({
 });
 export type RequestMessageDraft = z.infer<typeof RequestMessageDraft>;
 
+export const RequestThreadFollowUp = RequestMessageDraft.omit({ threadId: true }).extend({
+  authorAttemptId: z.uuid().optional(),
+});
+
 export const AgentRequestMessage = z.object({
   threadId: z.uuid(),
   messageId: z.uuid(),
