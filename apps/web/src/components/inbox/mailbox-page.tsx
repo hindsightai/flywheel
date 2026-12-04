@@ -257,7 +257,7 @@ export function MailboxPage() {
       <PageHeader title={t("inbox")} actions={
         <Button size="sm" onClick={() => go(view, "compose")}><SquarePen aria-hidden className="size-4" />{t("newMessage")}</Button>
       } />
-      <div className={cn("flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b border-border", selected && "hidden md:flex")}>
+      <div className={cn("flex items-center justify-between gap-x-3 border-b border-border", selected && "hidden md:flex")}>
         <nav className="flex min-w-0 gap-4 overflow-x-auto md:gap-6" aria-label={t("inboxViews")}>
           {Object.entries(views).map(([key, label]) => (
             <button type="button" key={key} aria-pressed={view === key} onClick={() => go(key as View)}
@@ -272,6 +272,20 @@ export function MailboxPage() {
             </button>
           ))}
         </nav>
+        <div className="ml-auto max-w-[45%] shrink-0 py-1">
+          <Select value={team || "*"} disabled={teams.isPending}
+            onValueChange={(value) => router.push(href(view, undefined, value === "*" ? "" : value), { scroll: false })}>
+            <SelectTrigger aria-label={t("team")} className="h-9 w-auto max-w-full sm:max-w-52 gap-2 rounded-md border-transparent bg-transparent px-3 text-sm font-medium shadow-none hover:border-transparent hover:bg-muted/60">
+              <UsersRound aria-hidden className="size-4 shrink-0 text-muted-foreground" />
+              <span className="min-w-0 flex-1 truncate text-left"><SelectValue /></span>
+            </SelectTrigger>
+            <SelectContent align="end" className="min-w-48 max-w-[calc(100vw-2rem)]">
+              <SelectItem value="*">{t("allTeams")}</SelectItem>
+              {availableTeams.length > 0 && <SelectSeparator />}
+              {availableTeams.map((entry) => <SelectItem key={entry.id} value={entry.slug}>{entry.name}</SelectItem>)}
+            </SelectContent>
+          </Select>
+        </div>
       </div>
       {fetching ? (
         <CardSkeleton />
@@ -290,20 +304,6 @@ export function MailboxPage() {
       ) : (
         <section className="grid overflow-hidden rounded-lg border border-border bg-card md:min-h-[62vh] md:grid-cols-[minmax(14rem,29%)_minmax(0,1fr)]">
           <aside className={cn("min-w-0 bg-muted/25 md:border-r md:border-border", selected && "hidden md:block")} aria-label={t(views[view])}>
-            <div className="border-b border-border bg-card px-2 py-1">
-              <Select value={team || "*"} disabled={teams.isPending}
-                onValueChange={(value) => router.push(href(view, undefined, value === "*" ? "" : value), { scroll: false })}>
-                <SelectTrigger aria-label={t("team")} className="h-11 gap-2 rounded-md border-transparent bg-transparent px-3 text-sm font-semibold shadow-none hover:border-transparent hover:bg-muted/60">
-                  <UsersRound aria-hidden className="size-4 shrink-0 text-muted-foreground" />
-                  <span className="min-w-0 flex-1 truncate text-left"><SelectValue /></span>
-                </SelectTrigger>
-                <SelectContent align="start" className="w-[var(--radix-select-trigger-width)]">
-                  <SelectItem value="*">{t("allTeams")}</SelectItem>
-                  {availableTeams.length > 0 && <SelectSeparator />}
-                  {availableTeams.map((entry) => <SelectItem key={entry.id} value={entry.slug}>{entry.name}</SelectItem>)}
-                </SelectContent>
-              </Select>
-            </div>
             {visible.map((row) => (
               <button
                 key={row.id}
