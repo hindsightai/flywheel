@@ -147,19 +147,22 @@ it("opens on the current team and lets the boss switch teams or see all teams in
   const { rerender } = renderWithProviders(<MailboxPage />, { company: company() });
   await screen.findByRole("button", { name: /Choose a support policy/ });
   const filter = screen.getByRole("combobox", { name: "Team" });
-  expect(filter).toHaveValue("support");
+  expect(filter).toHaveTextContent("Support");
   expect(screen.queryByRole("button", { name: /Review the Gopher trailer/ })).toBeNull();
   expect(screen.getByRole("button", { name: "Needs action · 1" })).toBeVisible();
 
   globalThis.__hosTestSearch = "view=required&team=support";
   rerender(<MailboxPage />);
-  await user.selectOptions(filter, "video");
+  await user.click(filter);
+  expect(screen.getByRole("option", { name: "Support" })).toHaveAttribute("data-state", "checked");
+  await user.click(screen.getByRole("option", { name: "Video team" }));
   expect(useRouter().push).toHaveBeenLastCalledWith("/c/acme/inbox?view=required&team=video", { scroll: false });
   globalThis.__hosTestSearch = "view=required&team=video";
   rerender(<MailboxPage />);
   expect(screen.getByRole("button", { name: /Review the Gopher trailer/ })).toBeVisible();
   expect(screen.queryByRole("button", { name: /Choose a support policy/ })).toBeNull();
-  await user.selectOptions(filter, "All teams");
+  await user.click(filter);
+  await user.click(screen.getByRole("option", { name: "All teams" }));
   expect(useRouter().push).toHaveBeenLastCalledWith("/c/acme/inbox?view=required&team=", { scroll: false });
   globalThis.__hosTestSearch = "view=required&team=";
   rerender(<MailboxPage />);
@@ -168,11 +171,11 @@ it("opens on the current team and lets the boss switch teams or see all teams in
   expect(useRouter().push).toHaveBeenLastCalledWith(`/c/acme/inbox?view=required&team=&item=${uid(1)}`, { scroll: false });
   globalThis.__hosTestSearch = "";
   rerender(<MailboxPage />);
-  expect(filter).toHaveValue("support");
+  expect(filter).toHaveTextContent("Support");
 
   globalThis.__hosTestSearch = `item=${review().id}`;
   rerender(<MailboxPage />);
-  expect(filter).toHaveValue("video");
+  expect(filter).toHaveTextContent("Video team");
   expect(await screen.findByRole("button", { name: "Reply to Publisher" })).toBeVisible();
 });
 

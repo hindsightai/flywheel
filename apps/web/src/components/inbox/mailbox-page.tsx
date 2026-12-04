@@ -1,5 +1,5 @@
 "use client";
-import { ChevronDown, MailOpen, SquarePen } from "lucide-react";
+import { MailOpen, SquarePen, UsersRound } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { useTeams } from "@/lib/api/teams";
 import { readLastTeam } from "@/lib/last-team";
@@ -9,7 +9,7 @@ import { useEffect, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { FeedbackList, MailReceipts, type FeedbackItem } from "@hindsight-os/shared";
-import { Button, Textarea, cn, RelativeTime } from "@hindsight-os/ui";
+import { Button, Textarea, cn, RelativeTime, Select, SelectContent, SelectItem, SelectSeparator, SelectTrigger, SelectValue } from "@hindsight-os/ui";
 import { useRouter } from "@/i18n/navigation";
 import { useShell } from "@/components/shell/shell-context";
 import { PageContainer, PageHeader } from "@/components/app-shell";
@@ -290,17 +290,20 @@ export function MailboxPage() {
       ) : (
         <section className="grid overflow-hidden rounded-lg border border-border bg-card md:min-h-[62vh] md:grid-cols-[minmax(14rem,29%)_minmax(0,1fr)]">
           <aside className={cn("min-w-0 bg-muted/25 md:border-r md:border-border", selected && "hidden md:block")} aria-label={t(views[view])}>
-            <label className="flex min-w-0 items-center gap-3 border-b border-border bg-card px-4 py-2 text-sm">
-              <span className="text-xs font-medium text-muted-foreground">{t("team")}</span>
-              <span className="relative min-w-0 flex-1">
-                <select value={team} disabled={teams.isPending} onChange={(event) => router.push(href(view, undefined, event.target.value), { scroll: false })}
-                  className="h-9 w-full cursor-pointer appearance-none truncate rounded-md border border-transparent bg-muted/60 pl-3 pr-8 text-sm font-medium hover:border-input focus-visible:outline-ring">
-                  <option value="">{t("allTeams")}</option>
-                  {availableTeams.map((entry) => <option key={entry.id} value={entry.slug}>{entry.name}</option>)}
-                </select>
-                <ChevronDown aria-hidden className="pointer-events-none absolute right-2.5 top-1/2 size-4 -translate-y-1/2" />
-              </span>
-            </label>
+            <div className="border-b border-border bg-card px-2 py-1">
+              <Select value={team || "*"} disabled={teams.isPending}
+                onValueChange={(value) => router.push(href(view, undefined, value === "*" ? "" : value), { scroll: false })}>
+                <SelectTrigger aria-label={t("team")} className="h-11 gap-2 rounded-md border-transparent bg-transparent px-3 text-sm font-semibold shadow-none hover:border-transparent hover:bg-muted/60">
+                  <UsersRound aria-hidden className="size-4 shrink-0 text-muted-foreground" />
+                  <span className="min-w-0 flex-1 truncate text-left"><SelectValue /></span>
+                </SelectTrigger>
+                <SelectContent align="start" className="w-[var(--radix-select-trigger-width)]">
+                  <SelectItem value="*">{t("allTeams")}</SelectItem>
+                  {availableTeams.length > 0 && <SelectSeparator />}
+                  {availableTeams.map((entry) => <SelectItem key={entry.id} value={entry.slug}>{entry.name}</SelectItem>)}
+                </SelectContent>
+              </Select>
+            </div>
             {visible.map((row) => (
               <button
                 key={row.id}
