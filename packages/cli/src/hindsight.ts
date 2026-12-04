@@ -5,7 +5,7 @@ import { realExec, type Exec } from "./exec";
 import type { InstancePaths } from "./home";
 import type { ChildSpec } from "./supervisor";
 import { ensureUv as realEnsureUv, type EnsureUvResult } from "./uv";
-import { MEMORY } from "./version";
+import { MEMORY, memoryDependencyPins } from "./version";
 
 export interface EnsureHindsightInput {
   paths: InstancePaths;
@@ -186,6 +186,7 @@ export async function ensureHindsight(input: EnsureHindsightInput, deps: EnsureH
     const uv = await ensureUv(paths);
     const uvx = uv.uv === "uv" ? "uvx" : join(paths.bin, "uvx");
     const command = (await exec(uvx, ["--version"])).code === 0 ? uvx : uv.uv;
+    const dependencies = memoryDependencyPins(config.hindsight.package).flatMap((pin) => ["--with", pin]);
     const prefix = command === uv.uv ? ["tool", "run"] : [];
     // What is starting is all the screen needs; the package spec, the runner and the resolution chain are
     // diagnostics and go to the log file that `doctor` reads.
@@ -197,7 +198,7 @@ export async function ensureHindsight(input: EnsureHindsightInput, deps: EnsureH
       envFor: hindsightChildEnv,
       child: hindsightSpec({
         command,
-        args: [...prefix, "--python", "3.12", "--from", config.hindsight.package, "hindsight-api", "--host", "127.0.0.1", "--port", String(config.hindsight.port)],
+        args: [...prefix, "--python", "3.12", ...dependencies, "--from", config.hindsight.package, "hindsight-api", "--host", "127.0.0.1", "--port", String(config.hindsight.port)],
         env: childEnv,
         port: config.hindsight.port,
         log: input.log,

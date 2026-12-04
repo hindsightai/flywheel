@@ -2,7 +2,8 @@
 FROM python:3.12-slim-bookworm AS memory
 COPY --from=ghcr.io/astral-sh/uv:0.9.3 /uv /usr/local/bin/uv
 COPY memory-package /opt/memory-release
-RUN uv pip install --system --no-cache --torch-backend cpu "$(cat /opt/memory-release)" \
+COPY memory-constraints /opt/memory-constraints
+RUN uv pip install --constraint /opt/memory-constraints --system --no-cache --torch-backend cpu "$(cat /opt/memory-release)" \
     && rm /usr/local/bin/uv
 
 FROM node:22-bookworm-slim AS harnesses

@@ -4,7 +4,12 @@ import { createRequire } from "node:module";
 // once esbuild has collapsed every module into dist/index.js. Each command reads the version from here rather than
 // counting directories of its own.
 const require = createRequire(import.meta.url);
-const manifest = require("../package.json") as { name: string; version: string; hindsightOs?: unknown };
+const manifest = require("../package.json") as { name: string; version: string; hindsightOs?: unknown; memoryDependencyPins: Record<string, string[]> };
+
+// Only apply compatibility pins tested with the selected memory service.
+export function memoryDependencyPins(packageSpec: string): string[] {
+  return Object.hasOwn(manifest.memoryDependencyPins, packageSpec) ? manifest.memoryDependencyPins[packageSpec]! : [];
+}
 
 export const VERSION: string = manifest.version;
 

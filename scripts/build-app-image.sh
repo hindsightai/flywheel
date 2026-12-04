@@ -13,10 +13,13 @@ else
 fi
 tar -xOf "$context/release.tgz" package/package.json | node -e '
   const fs = require("node:fs");
-  const spec = JSON.parse(fs.readFileSync(0)).hindsightOs.memoryPackage;
+  const manifest = JSON.parse(fs.readFileSync(0));
+  const spec = manifest.hindsightOs.memoryPackage;
   if (!/^hindsight-api==[a-zA-Z0-9.+-]+$/.test(spec)) throw Error("Expected a pinned memory release");
+  const pins = manifest.memoryDependencyPins?.[spec] ?? [];
+  fs.writeFileSync(process.argv[1], pins.join("\n"));
   process.stdout.write(spec);
-' > "$context/memory-package"
+' "$context/memory-constraints" > "$context/memory-package"
 cp -R "$root/docker/app" "$root/docker/browser" "$context/"
 if [[ $# == 0 ]]; then set -- -t hindsight-os:local; fi
 docker build "$@" -f "$context/app/Dockerfile" "$context"
