@@ -26,6 +26,7 @@ export interface OnboardOptions {
   /** Install the login-start service (default true outside --dev; asked when interactive). */
   service: boolean;
   browser: boolean;
+  media?: boolean | undefined;
   /** Start now in the foreground when no service was installed (default true). */
   start: boolean;
   dev?: boolean | undefined;
@@ -351,7 +352,7 @@ export async function runOnboard(options: OnboardOptions, deps: OnboardDeps = {}
   // Agents need a browser, and the server looks for one when it starts. A developer stack uses the developer's own.
   if (!options.dev) await (deps.ensureBrowser ?? ensureBrowser)(paths, { exec, say, interactive, env: options.env });
   // The media tools agents make videos with. A failure stops nothing, and each missing part prints its command.
-  if (!options.dev) await (deps.ensureMedia ?? ensureMedia)(paths, { exec, say, interactive, env: options.env });
+  if (!options.dev && options.media !== false) await (deps.ensureMedia ?? ensureMedia)(paths, { exec, say, interactive, env: options.env });
   if (!options.dev && interactive) await imageStep();
 
   // The service runs a managed copy, never an npx cache path.
@@ -404,12 +405,13 @@ export function registerOnboardCommand(program: Command): void {
     .option("-y, --yes", "accept every default without asking", false)
     .option("--no-service", "do not install the login-start background service")
     .option("--no-browser", "do not open the browser")
+    .option("--no-media", "defer the optional media toolkit and model downloads")
     .option("--no-start", "configure only; do not start")
     .option("--dev", "developer mode: workspace sources with hot reload, no service", false)
     .option("--public-url <url>", "the address people use to reach this instance, when a proxy serves it")
-    .action(async (opts: { yes: boolean; service: boolean; browser: boolean; start: boolean; dev: boolean; publicUrl?: string }) => {
+    .action(async (opts: { yes: boolean; service: boolean; browser: boolean; media: boolean; start: boolean; dev: boolean; publicUrl?: string }) => {
       // The developer stack has its own instance, so it never shares a directory with a real install.
       const instanceId = resolveInstanceId(process.env, program.opts<{ instance?: string }>().instance ?? (opts.dev ? "dev" : undefined));
-      await runOnboard({ instanceId, yes: opts.yes, service: opts.service, browser: opts.browser, start: opts.start, dev: opts.dev, publicUrl: opts.publicUrl, env: process.env });
+      await runOnboard({ instanceId, yes: opts.yes, service: opts.service, browser: opts.browser, media: opts.media, start: opts.start, dev: opts.dev, publicUrl: opts.publicUrl, env: process.env });
     });
 }

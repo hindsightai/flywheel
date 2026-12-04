@@ -12,6 +12,18 @@ after(cleanup);
 const paths = instancePaths(home, "default");
 const quiet = { log: () => {}, say: () => {} };
 
+test("the image starts its packaged memory service with the managed instance settings", async () => {
+  const config = defaultConfig("default");
+  const result = await ensureHindsight(
+    { paths, config, env: { HOS_BUNDLED_MEMORY: process.execPath }, ...quiet },
+    { healthy: async () => false, exec: fakeExec({}), ensureUv: async () => { throw new Error("unexpected uv download"); } },
+  );
+  assert.equal(result.source, "bundled");
+  assert.equal(result.child?.command, process.execPath);
+  assert.deepEqual(result.child?.args, ["--host", "127.0.0.1", "--port", String(config.hindsight.port)]);
+  assert.equal(result.child?.env?.HINDSIGHT_API_DATABASE_URL, `pg0://${config.hindsight.pg0Instance}:${config.hindsight.pg0Port}`);
+});
+
 test("an external Hindsight that answers /health is used and nothing is started", async () => {
   const result = await ensureHindsight(
     {

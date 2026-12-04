@@ -455,6 +455,29 @@ test("onboard sets up the browser after the config exists and before it starts, 
   }
 });
 
+test("onboard --no-media leaves the optional downloads for later and prepares the browser", async () => {
+  const { home, cleanup: done } = tempHome();
+  const paths = instancePaths(home, "default");
+  try {
+    let browserPrepared = false;
+    await runOnboard(
+      { instanceId: "default", yes: true, service: false, browser: false, media: false, start: false, env: {} },
+      {
+        paths,
+        isPortFree: async () => true,
+        healthy: async () => false,
+        harnessLogin: async () => null,
+        ensureBrowser: async () => { browserPrepared = true; },
+        ensureMedia: async () => { throw new Error("unexpected media download"); },
+        say: () => {},
+      },
+    );
+    assert.equal(browserPrepared, true);
+  } finally {
+    done();
+  }
+});
+
 test("onboard --dev does not set up a browser or the media tools", async () => {
   const { home: own, cleanup: done } = tempHome();
   try {

@@ -76,6 +76,6 @@ const memoryService: Check = async (ctx, state) => {
   // Managed and not answering. When the tool that fetches it is not here yet, say so: the first start takes minutes
   // rather than seconds, and an operator who does not know that reads the wait as a hang.
   const haveUv = existsSync(ctx.paths.uv) || (await ctx.exec("uvx", ["--version"], { timeoutMs: 5000 })).code === 0;
-  const firstStart = haveUv ? "" : "; the first start downloads it, which takes several minutes";
+  const firstStart = haveUv || ctx.env.HOS_BUNDLED_MEMORY ? "" : "; the first start downloads it, which takes several minutes";
   return [{ name: "Memory service", status: "fail", message: `Embedded Hindsight is not running on :${config.hindsight.port}${firstStart}`, fix: await startCommand(state) }, ...(await memoryModel(ctx, state))];
 };

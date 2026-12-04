@@ -19,7 +19,7 @@ export interface EnsureHindsightResult {
   url: string;
   /** Present when the CLI starts the memory service itself; the supervisor owns it. */
   child: ChildSpec | null;
-  source: "external" | "fake" | "uvx" | "docker" | "source";
+  source: "external" | "fake" | "bundled" | "uvx" | "docker" | "source";
   /**
    * The environment that child would get now. A sign-in captured in the wizard lands after the service is running,
    * and a process reads its environment once, so the supervisor restarts it with this (the shape differs per source:
@@ -169,6 +169,18 @@ export async function ensureHindsight(input: EnsureHindsightInput, deps: EnsureH
     return { url: managedUrl, child: null, source: "external" };
   }
   const childEnv = hindsightChildEnv(config, env);
+  // Container releases install the pinned service at build time. Keep the supervisor, readiness
+  // checks, credential filtering, and managed Postgres settings identical to the desktop install.
+  if (env.HOS_BUNDLED_MEMORY) {
+    const command = env.HOS_BUNDLED_MEMORY;
+    if (!existsSync(command)) throw new Error(`Bundled memory executable is missing: ${command}`);
+    return {
+      url: managedUrl,
+      source: "bundled",
+      envFor: hindsightChildEnv,
+      child: hindsightSpec({ command, args: ["--host", "127.0.0.1", "--port", String(config.hindsight.port)], env: childEnv, port: config.hindsight.port, log: input.log }),
+    };
+  }
   // 3. uvx from PyPI.
   try {
     const uv = await ensureUv(paths);
