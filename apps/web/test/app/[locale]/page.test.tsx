@@ -13,6 +13,15 @@ describe("HomePage", () => {
     expect(redirect).toHaveBeenCalledWith({ href: "/c/acme", locale: "en" });
   });
 
+  it("forwards the instance access cookie to the API when web and API run separately", async () => {
+    globalThis.__hosTestCookies = { hos_access: "session-hash", unrelated: "private" };
+    mockFetch([{ path: api("/companies"), body: { items: [company()] } }]);
+    await HomePage({ params });
+    expect(fetch).toHaveBeenCalledWith(api("/companies"), expect.objectContaining({
+      headers: { cookie: "hos_access=session-hash" },
+    }));
+  });
+
   it("opens the first organization when the cookie names a deleted one", async () => {
     globalThis.__hosTestCookies = { "hos-last-company": "gone" };
     mockFetch([{ path: api("/companies"), body: { items: [company()] } }]);

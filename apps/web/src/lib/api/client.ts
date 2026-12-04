@@ -37,6 +37,7 @@ export type ApiMethod = "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
 
 export interface ApiRequestOptions<T> {
   method?: ApiMethod;
+  headers?: Record<string, string>;
   body?: unknown;
   /** Parses the JSON body. Omit for routes that answer 204. */
   schema?: ResponseParser<T>;
@@ -76,9 +77,9 @@ export function apiOrigin(): string {
 
 export async function apiFetch<T = void>(path: string, options: ApiRequestOptions<T> = {}): Promise<T> {
   const method = options.method ?? "GET";
-  const init: RequestInit = { method, cache: "no-store" };
+  const init: RequestInit = { method, cache: "no-store", headers: options.headers };
   if (options.body !== undefined) {
-    init.headers = { "content-type": "application/json" };
+    init.headers = { ...options.headers, "content-type": "application/json" };
     init.body = JSON.stringify(options.body);
   }
   const limit = withTimeout(options.signal, options.timeoutMs ?? (method === "GET" ? REQUEST_TIMEOUT_MS : undefined));
