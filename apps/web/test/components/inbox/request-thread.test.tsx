@@ -67,7 +67,7 @@ beforeEach(() => {
 });
 afterEach(() => { globalThis.__hosTestSearch = ""; });
 
-it("updates the navigation badge and inbox together when a pending request is read", async () => {
+it("keeps read requests in the action count and scopes it to the selected team", async () => {
   let thread = review();
   mockFetch(routes(() => thread, [
     { path: root + "/conversations", body: () => ({ items: [thread, { ...settings, teamSlug: "support" }] }) },
@@ -76,17 +76,35 @@ it("updates the navigation badge and inbox together when a pending request is re
   globalThis.__hosTestPathname = "/c/acme/inbox";
   globalThis.__hosTestSearch = "team=";
   const inbox = () => <ShellProvider><Sidebar slug="acme" /><MailboxPage /></ShellProvider>;
-  const { rerender } = renderWithProviders(inbox(), { company: company() });
-  await screen.findByRole("link", { name: "Inbox, 2 unread conversations" });
+  const { rerender, client } = renderWithProviders(inbox(), { company: company() });
+  await screen.findByRole("link", { name: "Inbox, 2 messages need action" });
   globalThis.__hosTestSearch = `team=&item=${thread.id}`;
   rerender(inbox());
-  await screen.findByRole("link", { name: "Inbox, 1 unread conversation" });
-  expect(screen.getByRole("button", { name: /All.*1 unread/ })).toBeVisible();
-  expect(screen.getByRole("button", { name: /Needs action.*2/ })).toBeVisible();
+  expect(await screen.findByRole("button", { name: /All.*1 unread/ })).toBeVisible();
+  expect(screen.getByRole("link", { name: "Inbox, 2 messages need action" })).toBeVisible();
+  expect(screen.getByRole("button", { name: "Needs action · 2" })).toBeVisible();
   globalThis.__hosTestSearch = "team=video";
   rerender(inbox());
-  await waitFor(() => expect(screen.getByRole("link", { name: "Inbox" })).toBeVisible());
+  await waitFor(() => expect(screen.getByRole("link", { name: "Inbox, 1 message needs action" })).toBeVisible());
   expect(screen.getByRole("button", { name: "All" })).toBeVisible();
+  thread = { ...thread, needsAction: false, hasOpenAttempt: false };
+  await act(async () => { await client.invalidateQueries({ queryKey: ["company", ids.company, "mail-conversations"] }); });
+  expect(await screen.findByRole("link", { name: "Inbox" })).toBeVisible();
+  expect(screen.getByRole("button", { name: "Needs action · 0" })).toBeVisible();
+});
+
+it("puts an older read request ahead of a newer unread update and labels only the request", async () => {
+  const update = { ...settings, needsAction: false, hasOpenAttempt: false };
+  mockFetch(routes(review, [
+    { path: root + "/conversations", body: { items: [update, { ...review(), unread: false }] } },
+  ]));
+  renderWithProviders(<MailboxPage />, { company: company() });
+  const request = await screen.findByRole("button", { name: /Review the Gopher trailer/ });
+  const info = screen.getByRole("button", { name: /Choose the title/ });
+  expect(request.compareDocumentPosition(info) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(within(request).getByText("Needs action")).toBeVisible();
+  expect(within(info).queryByText("Needs action")).toBeNull();
+  expect(within(info).getByRole("img", { name: "Unread" })).toBeVisible();
 });
 
 it("opens on the current team and lets the boss switch teams or see all teams in the same view", async () => {

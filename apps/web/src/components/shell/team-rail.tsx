@@ -227,7 +227,7 @@ function waitingByAgent(work: TeamWork): Map<string, number> {
 /**
  * The team's agents under a label. Each row shows the agent character and says its state in a word: working, idle,
  * paused, needs help or approval. The character is awake while the agent works and asleep otherwise. Needs help and
- * approval take the warning colour, because the person acts on them. An amber count says how many things of the agent wait on the person. After five agents, All agents
+ * approval take the warning colour, because the person acts on them. After five agents, All agents
  * links to the full list.
  *
  * The live runs are the query the rail already polls for its running signal, so this adds no request. The poll is
@@ -275,8 +275,7 @@ function TeamAgents({ slug, work, pathname, working, layout }: { slug: string; w
           const state = runs ? t("workingNow") : note ? t(note) : t("idle");
           const lead = agent.id === work.team.leadAgentId;
           const name = lead ? ta("leadName", { name: agent.name }) : agent.name;
-          const owed = waiting.get(agent.id) ?? 0;
-          const label = owed > 0 ? t("agentStateWaiting", { name, state, waiting: t("agentWaiting", { count: owed }) }) : t("agentState", { name, state });
+          const label = t("agentState", { name, state });
           return (
             <li key={agent.id}>
               <Link href={href} aria-current={active ? "page" : undefined} aria-label={label} title={agent.name} className={navRowClass(active, layout)}>
@@ -284,7 +283,6 @@ function TeamAgents({ slug, work, pathname, working, layout }: { slug: string; w
                 <AgentFace agent={agent} working={runs} size={RAIL_FACE} className="-ml-1.5" />
                 <span className="min-w-0 flex-1 truncate">{agent.name}</span>
                 {lead ? <Badge variant="neutral" className="shrink-0 px-1.5">{ta("lead")}</Badge> : null}
-                {owed > 0 ? <RailCount count={owed} tone="waiting" /> : null}
                 <span className={cn("shrink-0 text-[11px]", runs ? "text-success-text" : warn ? "text-warning-text" : "text-muted-foreground")}>{state}</span>
               </Link>
             </li>

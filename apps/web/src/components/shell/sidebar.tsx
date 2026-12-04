@@ -6,7 +6,9 @@ import { useTranslations } from "next-intl";
 import { cn } from "@hindsight-os/ui";
 import { Link, usePathname } from "@/i18n/navigation";
 import { setPaletteOpen } from "@/lib/palette-store";
-import { useConversations } from "@/lib/api/mailbox";
+import { inboxActionIds } from "@/lib/inbox-actions";
+import { useAccessRequests } from "@/lib/api/access-requests";
+import { useConversations, useMailbox } from "@/lib/api/mailbox";
 import { useWorkingAgents } from "@/lib/api/runs";
 import { readLastTeam } from "@/lib/last-team";
 import { readRailOrigin, rememberRailOrigin } from "@/lib/rail-origin";
@@ -27,7 +29,7 @@ import { useShell } from "@/components/shell/shell-context";
  * The rail.
  *
  * One menu on every page. At the top, the organization's name opens the organization overview, and the switcher
- * under it names the team and changes it. Each other team with something waiting on the person has a badge there.
+ * under it names the team and changes it.
  * Then come Search, Home and Waiting on you, which are the shown team's. Then the rest of that team: its work rows,
  * its business functions, its agents and its settings. The account menu at the foot holds Organization settings.
  * The organization's Agents, Connectors, Audit and plugin pages are in the settings sections.
@@ -82,7 +84,14 @@ export function Sidebar({ slug, runningCount = 0, drawer = false }: { slug: stri
   const homeHref = shown ? teamHref(slug, shown.team.slug) : companyHref(slug, "");
   const waitingHref = companyHref(slug, "inbox");
   const badgeTeam = inboxTeam ?? shown?.team.slug;
-  const unread = conversations.data?.items.filter((item) => item.unread && (!badgeTeam || item.teamSlug === badgeTeam)).length ?? 0;
+  const mailbox = useMailbox(company?.id ?? "");
+  const accessThreads = new Set(Object.entries(conversations.data?.aliases ?? {})
+    .filter(([key]) => key.startsWith("access_request:"))
+    .map(([, id]) => id));
+  const hasAccess = conversations.data?.items.some((item) => item.kind === "request" && item.needsAction &&
+    (!badgeTeam || item.teamSlug === badgeTeam) && accessThreads.has(item.id)) ?? false;
+  const accesses = useAccessRequests(company?.id ?? "", { enabled: hasAccess, poll: hasAccess });
+  const pending = inboxActionIds(badgeTeam, conversations.data, mailbox.data?.rows ?? [], accesses.data?.items ?? []).size;
   useEffect(() => {
     if (!detail) rememberRailOrigin(slug, pathname);
   }, [detail, slug, pathname]);
@@ -101,25 +110,25 @@ export function Sidebar({ slug, runningCount = 0, drawer = false }: { slug: stri
     const location = !page && href === locationHref;
     const Icon = item.icon;
     const label = t(item.id);
-    const showUnread = item.id === "needsYou" && unread > 0;
+    const showActionCount = item.id === "needsYou" && pending > 0;
     return (
       <li key={item.id}>
         <Link
-          href={item.id === "needsYou" && shown ? `${href}?team=${encodeURIComponent(shown.team.slug)}` : href}
+          href={item.id === "needsYou" && badgeTeam != null ? `${href}?team=${encodeURIComponent(badgeTeam)}` : href}
           aria-current={page ? "page" : location ? "location" : undefined}
-          aria-label={showUnread ? t("inboxUnread", { count: unread }) : undefined}
+          aria-label={showActionCount ? t("inboxNeedsAction", { count: pending }) : undefined}
           title={label}
           className={navRowClass(page || location, layout)}
         >
           <Icon className="size-4 shrink-0" />
           {icon ? null : <span className={cn("min-w-0 flex-1 truncate", wideOnly(layout))}>{label}</span>}
-          {showUnread && layout !== "full" ? (
+          {showActionCount && layout !== "full" ? (
             // The icon rail keeps the number. It sits on the icon's corner.
             <span aria-hidden className={cn("absolute left-1/2 top-0.5 ml-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-card", layout === "responsive" && "md:hidden")}>
-              <span className="flex h-4 min-w-4 items-center justify-center rounded-full border border-warning/40 bg-warning/10 px-1 text-[10px] font-semibold tabular-nums text-warning-text">{unread > 99 ? "99+" : unread}</span>
+              <span className="flex h-4 min-w-4 items-center justify-center rounded-full border border-warning/40 bg-warning/10 px-1 text-[10px] font-semibold tabular-nums text-warning-text">{pending > 99 ? "99+" : pending}</span>
             </span>
           ) : null}
-          {showUnread && !icon ? <RailCount count={unread} tone="waiting" className={wideOnly(layout)} /> : null}
+          {showActionCount && !icon ? <RailCount count={pending} tone="waiting" className={wideOnly(layout)} /> : null}
         </Link>
       </li>
     );

@@ -194,18 +194,18 @@ describe("Sidebar, the top-level menu", () => {
     expect(await screen.findByRole("menuitem", { name: "Organization settings" })).toHaveAttribute("href", "/c/acme/settings");
   });
 
-  it("counts unread conversations beside Inbox", async () => {
+  it("counts pending actions beside Inbox", async () => {
     renderSidebar("/c/acme/overview");
     const row = within(nav()).getByRole("link", { name: /Inbox/ });
     await waitFor(() => expect(row).toHaveAttribute("href", "/c/acme/inbox?team=video-production"));
-    await waitFor(() => expect(row).toHaveAccessibleName("Inbox, 1 unread conversation"));
+    await waitFor(() => expect(row).toHaveAccessibleName("Inbox, 1 message needs action"));
   });
 
   it("keeps a number on Inbox and a status dot on the team in the icon rail", async () => {
     window.localStorage.setItem("hos-sidebar", "collapsed");
     renderSidebar("/c/acme/overview");
     const row = within(nav()).getByRole("link", { name: /Inbox/ });
-    await waitFor(() => expect(row).toHaveAccessibleName("Inbox, 1 unread conversation"));
+    await waitFor(() => expect(row).toHaveAccessibleName("Inbox, 1 message needs action"));
     expect(within(row).getByText("1")).toHaveClass("text-warning-text");
     const trigger = await screen.findByRole("button", { name: changeTeam("Video Production") });
     expect(trigger.querySelector("[aria-hidden] > .rounded-full")).not.toBeNull();
@@ -261,39 +261,31 @@ describe("Sidebar, what needs the person", () => {
       questions: [waitingQuestion({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e9b72" }), waitingQuestion({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e9b73" })],
     });
 
-  it("counts what waits on each team beside the team's name and in the team menu", async () => {
+  it("keeps action counts off the team switcher and menu", async () => {
     renderSidebar("/c/acme/teams/video-production", { teams: [team(), otherTeam], groups: [waitingGroup()] });
     const trigger = await screen.findByRole("button", { name: /Change team/ });
-    await waitFor(() => expect(within(trigger).getByText("1").parentElement).toHaveClass("text-warning-text"));
+    expect(within(trigger).queryByText("1")).toBeNull();
     await userEvent.setup().click(trigger);
     const items = await screen.findAllByRole("menuitem");
-    expect(items[0]).toHaveTextContent(/Video Production.*1/);
-    expect(items[0]).toHaveAccessibleName(/Video Production.*1 item/);
+    expect(items[0]).toHaveTextContent(/Video Production/);
+    expect(items[0]).not.toHaveAccessibleName(/1 item/);
     // Nothing waits on Support, so its item carries no count.
     expect(items[1]).not.toHaveTextContent(/\d/);
   });
 
-  it("scopes unread conversations and pending requests to the shown team", async () => {
+  it("scopes pending requests to the shown team", async () => {
     renderSidebar("/c/acme/teams/video-production", { teams: [team(), otherTeam], groups: [waitingGroup(), supportGroup()] });
     const row = within(nav()).getByRole("link", { name: /Inbox/ });
-    await waitFor(() => expect(row).toHaveAccessibleName("Inbox, 1 unread conversation"));
+    await waitFor(() => expect(row).toHaveAccessibleName("Inbox, 1 message needs action"));
     expect(row).toHaveAttribute("href", "/c/acme/inbox?team=video-production");
-    expect(await screen.findByRole("button", { name: /Change team.*1 item waits on you/ })).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: /Change team.*Video Production/ })).toBeInTheDocument();
   });
 
-  it("shows a filled badge for each other team with something waiting, and the badge switches to that team", async () => {
-    const quiet = team({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f98", name: "Triage", slug: "triage", agentIds: [] });
-    renderSidebar("/c/acme/teams/video-production", { teams: [team(), otherTeam, quiet], groups: [waitingGroup(), supportGroup()] });
-    const others = await screen.findByRole("list", { name: "Other teams with something waiting on you" });
-    const badges = within(others).getAllByRole("link");
-    // Nothing waits on Triage, and Video Production is the shown team, so Support is the one badge.
-    expect(badges).toHaveLength(1);
-    expect(badges[0]).toHaveAccessibleName("Switch to Support. 2 items wait on you.");
-    expect(badges[0]).toHaveAttribute("href", "/c/acme/teams/support");
-    expect(badges[0]).toHaveTextContent("Support2");
-    // The badge is filled. The shown team's count is tinted.
-    expect(badges[0]).toHaveClass("bg-warning");
-    expect(within(screen.getByRole("button", { name: /Change team/ })).getByText("1").parentElement).toHaveClass("bg-warning/10");
+  it("keeps other teams accessible through the switcher without duplicate waiting badges", async () => {
+    renderSidebar("/c/acme/teams/video-production", { teams: [team(), otherTeam], groups: [waitingGroup(), supportGroup()] });
+    await userEvent.setup().click(await screen.findByRole("button", { name: /Change team/ }));
+    expect(await screen.findByRole("menuitem", { name: /Support/ })).toHaveAttribute("href", "/c/acme/teams/support");
+    expect(screen.queryByRole("list", { name: "Other teams with something waiting on you" })).toBeNull();
   });
 
   it("leaves another team's unread message out of Inbox even with a pending request", async () => {
@@ -618,7 +610,7 @@ describe("Sidebar, the team's agents", () => {
     expect(within(row).getByText("approval")).toHaveClass("text-warning-text");
   });
 
-  it("puts an amber count on an agent that has something waiting on the person", async () => {
+  it("shows agent activity without repeating its inbox action count", async () => {
     mockFetch(routes({ agents: [agent()], groups: [waitingGroup({ questions: [waitingQuestion(), waitingQuestion({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e9b72" })] })] }));
     globalThis.__hosTestPathname = "/c/acme/teams/video-production";
     renderWithProviders(
@@ -627,8 +619,8 @@ describe("Sidebar, the team's agents", () => {
       </ShellProvider>,
       { company: company() },
     );
-    const row = await within(nav()).findByRole("link", { name: "Casey Morgan, idle, 2 wait on you" });
-    expect(within(row).getByText("2").parentElement).toHaveClass("text-warning-text");
+    const row = await within(nav()).findByRole("link", { name: "Casey Morgan, idle" });
+    expect(within(row).queryByText("2")).toBeNull();
   });
 
   it("leaves a retired agent out", async () => {

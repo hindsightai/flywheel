@@ -41,10 +41,10 @@ describe("SidebarWithInbox", () => {
     mockFetch(routes());
     renderWithProviders(<SidebarWithInbox slug="acme" />, { company: company() });
     const [link] = await screen.findAllByRole("link", { name: /Inbox/ });
-    await waitFor(() => expect(link).toHaveAccessibleName("Inbox, 1 unread conversation"));
+    await waitFor(() => expect(link).toHaveAccessibleName("Inbox, 1 message needs action"));
   });
 
-  it("hides the badge when there are no unread conversations", async () => {
+  it("hides the badge when there are no pending actions", async () => {
     // First match wins in the mock, so the empty queue goes before the table it replaces a row of.
     mockFetch([{ path: api(`/companies/${ids.company}/mailbox/conversations`), body: { items: [] } }, ...routes()]);
     renderWithProviders(<SidebarWithInbox slug="acme" />, { company: company() });
@@ -73,7 +73,7 @@ describe("SidebarWithInbox", () => {
     expect(await within(drawer).findByRole("button", { name: /^Change team\. Now showing Video Production in Acme Video/ })).toBeInTheDocument();
     expect(within(drawer).getByText("Video Production")).toBeInTheDocument();
     expect(await within(drawer).findByRole("link", { name: /^Casey Morgan,/ })).toBeInTheDocument();
-    expect(within(drawer).getByRole("link", { name: "Inbox, 1 unread conversation" })).toBeInTheDocument();
+    expect(within(drawer).getByRole("link", { name: "Inbox, 1 message needs action" })).toBeInTheDocument();
     // The drawer draws the full rail at every width: its labels carry no breakpoint.
     expect(within(drawer).getByText("Tasks")).not.toHaveClass("hidden");
   });

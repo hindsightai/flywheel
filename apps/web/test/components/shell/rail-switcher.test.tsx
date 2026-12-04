@@ -60,12 +60,12 @@ describe("The switcher at the top of the rail", () => {
     expect(screen.getAllByRole("button", { name: /^Change team/ })).toHaveLength(1);
   });
 
-  it("names what waits on the team in the control", async () => {
+  it("names the team and its activity without repeating the inbox count", async () => {
     render({ extra: { groups: [waitingGroup()] } });
-    await waitFor(async () => expect(await trigger()).toHaveAccessibleName("Change team. Now showing Video Production in Acme Video. 1 item waits on you. No agent works now."));
+    await waitFor(async () => expect(await trigger()).toHaveAccessibleName("Change team. Now showing Video Production in Acme Video. No agent works now."));
   });
 
-  it("lists every team with its count and its state, then Add a team, and keeps every team option past five", async () => {
+  it("lists every team with its activity state, then Add a team, and keeps every team option past five", async () => {
     const functions = sevenTeams.slice(1).map((entry, index) =>
       businessFunction({ id: `019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e8a9${index}`, slug: `fn-${index}`, name: `Function ${index}`, teamId: entry.id }),
     );
@@ -78,8 +78,8 @@ describe("The switcher at the top of the rail", () => {
     const teamItems = within(menu).getAllByRole("menuitem").filter((item) => item.getAttribute("href")?.startsWith("/c/acme/teams/"));
     expect(teamItems).toHaveLength(7);
     expect(teamItems[0]).toHaveAttribute("href", "/c/acme/teams/video-production");
-    await waitFor(() => expect(teamItems[0]).toHaveTextContent(/Video Production.*1.*working/));
-    expect(teamItems[0]).toHaveAccessibleName(/^Video Production\s*, 1 item\s*, working$/);
+    await waitFor(() => expect(teamItems[0]).toHaveTextContent(/Video Production.*working/));
+    expect(teamItems[0]).toHaveAccessibleName(/^Video Production\s*, working$/);
     expect(teamItems[6]).toHaveTextContent(/Team 7.*idle/);
     expect(within(menu).getByRole("menuitem", { name: "Add a team" })).toHaveAttribute("href", "/catalog/acme");
   });

@@ -10,7 +10,6 @@ import { rememberLastCompany } from "@/lib/last-company";
 import type { TeamWork } from "@/lib/team-work";
 import { CreateCompanyDialog } from "@/components/create-company-dialog";
 import { catalogHref, companyHref, teamHref } from "@/components/nav-items";
-import { RailCount } from "@/components/shell/rail-count";
 
 /** The dot beside a team name: green while an agent of the team works now, grey otherwise. */
 export function teamDotClass(isWorking: boolean): string {
@@ -24,11 +23,8 @@ export function teamIsWorking(work: TeamWork, working: ReadonlySet<string>): boo
 
 /**
  * The top of the rail. The organization's name, in small type, opens the organization overview. Under it the team's
- * name, in large type, opens the team menu. Under that, each other team with something waiting on the person has a
- * badge with its count. The badge is filled, so it reads before the tinted count of the shown team. A badge switches
- * to its team.
- *
- * The menu lists every team with what waits on it and whether an agent of it works now, then Add a team. Add a
+ * name, in large type, opens the team menu.
+ * The menu lists every team with its activity state, then Add a team. Add a
  * team opens the catalog, because picking a solution is what makes a team. The organization comes last and in
  * quiet type, because a person changes it rarely. With one organization the menu names it and offers Create an
  * organization. With more, it lists them to switch.
@@ -61,19 +57,15 @@ export function RailSwitcher({
   const others = (organizations.data ?? []).filter((candidate) => candidate.slug !== slug);
   const organizationName = organization?.name ?? (organizations.isPending ? null : slug);
   const teamName = shown?.team.name ?? null;
-  const waiting = shown?.waitingCount ?? 0;
   const isWorking = shown !== null && teamIsWorking(shown, working);
   const overviewHref = companyHref(slug, "overview");
-  const otherTeams = work.filter((entry) => entry.team.id !== shown?.team.id && entry.waitingCount > 0);
 
   // The dot says in colour whether an agent of the team works now. The name and the title say it in words.
   const state = isWorking ? t("teamWorking") : t("teamIdle");
   const label =
     teamName === null
       ? ts("switchCompany")
-      : waiting > 0
-        ? t("changeTeamWaiting", { name: teamName, organization: organizationName ?? slug, count: waiting, state })
-        : t("changeTeam", { name: teamName, organization: organizationName ?? slug, state });
+      : t("changeTeam", { name: teamName, organization: organizationName ?? slug, state });
 
   const go = (nextSlug: string) => {
     rememberLastCompany(nextSlug);
@@ -143,7 +135,6 @@ export function RailSwitcher({
                     <span className="truncate text-[13px] leading-5 text-muted-foreground">{t("teams")}</span>
                   )}
                 </span>
-                {waiting > 0 ? <RailCount count={waiting} tone="waiting" className={cn(layout === "full" ? "block" : "hidden md:block")} /> : null}
                 <ChevronsUpDown className={cn("size-3.5 shrink-0 text-muted-foreground", layout === "full" ? "block" : "hidden md:block")} />
               </>
             )}
@@ -158,7 +149,6 @@ export function RailSwitcher({
                 <Link href={teamHref(slug, entry.team.slug)} title={entry.team.name} className="flex items-center gap-2">
                   <span className={cn("size-1.5 shrink-0 rounded-full", teamDotClass(entryWorking))} aria-hidden />
                   <span className="min-w-0 flex-1 truncate">{entry.team.name}</span>
-                  {entry.waitingCount > 0 ? <RailCount count={entry.waitingCount} tone="waiting" /> : null}
                   <span className={cn("shrink-0 text-[11px]", entryWorking ? "text-success-text" : "text-muted-foreground")}>
                     <span className="sr-only">, </span>
                     {entryWorking ? t("workingNow") : t("idle")}
@@ -207,32 +197,6 @@ export function RailSwitcher({
           </DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>
-      {otherTeams.length > 0 ? (
-        <ul
-          aria-label={t("otherTeamsWaiting")}
-          className={cn(
-            "flex gap-1 pt-1",
-            icon ? "flex-col items-center" : layout === "responsive" ? "flex-col items-center md:flex-row md:flex-wrap md:items-start md:px-2" : "flex-row flex-wrap px-2",
-          )}
-        >
-          {otherTeams.map((entry) => {
-            const name = t("otherTeamWaiting", { name: entry.team.name, count: entry.waitingCount });
-            return (
-              <li key={entry.team.id} className="min-w-0 max-w-full">
-                <Link
-                  href={teamHref(slug, entry.team.slug)}
-                  aria-label={name}
-                  title={name}
-                  className="flex min-w-0 items-center gap-1.5 rounded-full bg-warning p-0.5 text-[11px] font-medium leading-4 text-black transition-opacity hover:opacity-85"
-                >
-                  <span className={cn("min-w-0 truncate pl-1.5", icon ? "hidden" : layout === "responsive" ? "hidden md:inline" : "inline")}>{entry.team.name}</span>
-                  <span className="flex h-4 min-w-4 shrink-0 items-center justify-center rounded-full bg-black/15 px-1 font-semibold tabular-nums">{entry.waitingCount > 99 ? "99+" : entry.waitingCount}</span>
-                </Link>
-              </li>
-            );
-          })}
-        </ul>
-      ) : null}
     </>
   );
 }

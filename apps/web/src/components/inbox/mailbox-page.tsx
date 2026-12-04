@@ -3,6 +3,7 @@ import { ChevronDown, MailOpen, SquarePen } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { useTeams } from "@/lib/api/teams";
 import { readLastTeam } from "@/lib/last-team";
+import { conversationIdForRow, inboxActionIds } from "@/lib/inbox-actions";
 import { useMe } from "@/lib/api/me";
 import { useEffect, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
@@ -162,7 +163,8 @@ export function MailboxPage() {
   const isBrowser = (id: string) => accessByThread.has(id) ||
     Object.entries(aliases).some(([key, mapped]) => mapped === id && /^(?:access_request|login):/.test(key));
   const isFeedback = (id: string) => feedback.data?.items.some((item) => aliases[item.id] === id && !item.outcome) ?? false;
-  const isRequired = (item: (typeof items)[number]) => item.kind === "request" && item.needsAction && !accessByThread.get(item.id)?.verifying;
+  const required = inboxActionIds(team, conversations.data, rows, accesses.data?.items ?? []);
+  const isRequired = (item: (typeof items)[number]) => required.has(item.id);
   const matches = (item: (typeof items)[number]) => {
     if (view === "all") return true;
     if (view === "messages") return item.kind === "private";
@@ -173,11 +175,11 @@ export function MailboxPage() {
     return !(item.hasOpenAttempt ?? isRequired(item)) && !isFeedback(item.id) && !accessByThread.get(item.id)?.verifying;
   };
   const mapped = (row: (typeof rows)[number]) => {
-    const id = aliases[row.key] ?? (row.access && (aliases[`access_request:${row.access.id}`] ?? row.access.requestThreadId));
+    const id = conversationIdForRow(row, aliases);
     return !!id && items.some((item) => item.id === id);
   };
   const legacy = teamRows.filter((row) => !mapped(row));
-  const needsActionCount = teamItems.filter(isRequired).length + legacy.filter((row) => row.view === "required" && !row.access?.verifying).length;
+  const needsActionCount = required.size;
   const unreadCount = teamItems.filter((item) => item.unread).length;
   const list = teamItems.map((item) => ({
     id: item.id,
@@ -202,7 +204,7 @@ export function MailboxPage() {
       feedback={feedback.data?.items.find((invitation) => aliases[invitation.id] === item.id)} returnTo={href(view, item.id)} />,
   }));
   for (const row of legacy) {
-    const visible = view === "all" || (view === "required" && row.view === "required" && !row.access?.verifying) ||
+    const visible = view === "all" || (view === "required" && required.has(row.key)) ||
       (view === "browser" && (!!row.access || row.source.kind === "login")) || (view === "messages" && row.view === "updates");
     list.push({
       id: row.key, subject: rowTitle(row),
@@ -231,7 +233,9 @@ export function MailboxPage() {
       ),
     });
   }
-  const visible = list.filter((item) => item.visible).sort((a, b) => b.time.localeCompare(a.time) || a.id.localeCompare(b.id));
+  const visible = list.filter((item) => item.visible).sort((a, b) =>
+    Number(required.has(b.id)) - Number(required.has(a.id)) ||
+    b.time.localeCompare(a.time) || a.id.localeCompare(b.id));
   const active = selected ? list.find((row) => row.id === selected) : undefined;
   const compose = selected === "compose";
   const receipt = selected && history.data?.items.find((r) => (!team || r.teamSlug === team) && selected.endsWith(":" + r.id));
@@ -308,6 +312,7 @@ export function MailboxPage() {
                 <span className="flex min-w-0 items-center gap-2 text-xs text-muted-foreground">
                   {row.unread && <span role="img" aria-label={t("unread")} className="size-2 shrink-0 rounded-full bg-primary" />}
                   <span className="min-w-0 flex-1 truncate font-medium">{row.by}</span>
+                  {required.has(row.id) && <span className="shrink-0 rounded bg-warning/10 px-1.5 py-0.5 text-[11px] font-medium text-warning-text">{t("needsAction")}</span>}
                   <span className="shrink-0 tabular-nums"><RelativeTime at={row.time} /></span>
                 </span>
                 <span className={cn("line-clamp-2 text-sm leading-snug", row.unread || active?.id === row.id ? "font-semibold" : "font-medium")}>{row.subject}</span>

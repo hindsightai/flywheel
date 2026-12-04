@@ -543,6 +543,10 @@ export function teamRoutes(
     { path: api(`/companies/${ids.company}/mailbox/conversations`), body: { items: [{
       id: ids.task1, kind: "private", introductionFor: null, subject: "Your update", preview: "", role: "Editor",
       agentId: ids.writer, team: "Video Production", teamSlug: "video-production", updatedAt: "2026-12-03T12:00:00Z", unread: true,
+    }, {
+      id: ids.writer, kind: "request", subject: "Review the draft", preview: "", ownerAgentId: ids.writer,
+      sender: { kind: "agent", id: ids.writer, role: "Editor", team: "Video Production" }, sourceTaskId: null,
+      teamSlug: "video-production", updatedAt: "2026-12-02T12:00:00Z", unread: false, needsAction: true,
     }] } },
     {path:api(`/companies/${ids.company}/mailbox`),body:{rows:[],needsActionCount:(options.groups??[waitingGroup()]).reduce((n,g)=>n+g.questions.length+g.rules.length+g.signIns.length,0)}},
     { path: api(`/companies/${ids.company}/waiting`), body: { groups: options.groups ?? [waitingGroup()], changeRequestedTaskIds: options.changing ?? [] } },
