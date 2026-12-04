@@ -98,6 +98,18 @@ describe("GET .../runs/{id}/events/stream", () => {
 
 });
 
+it("replays every page after a long disconnect without a new writer wakeup", async () => {
+  const runId = newId();
+  const durable = Array.from({ length: 1003 }, (_, index) => ({
+    id: newId(), runId, seq: index + 1, kind: "system" as const, data: {}, createdAt: new Date(0).toISOString(),
+  }));
+  const replay = vi.fn(async (after: number) => durable.slice(after, after + 1000));
+  const app = new Hono<AppEnv>().get("/", c => streamRunEvents(c, new RunEventBus(), { channel: runId, after: 1, replay }));
+  const frames = await readFrames(await app.request("/"), 1002);
+  expect(frames.map(f => Number(f.id))).toEqual(durable.slice(1).map(e => e.seq));
+  expect(replay.mock.calls.map(call => call[0])).toEqual([1, 1001]);
+});
+
 describe("SSE keepalive", () => {
   it("is a comment frame (`: ping`), never a named event a client would dispatch", async () => {
     const bus = new RunEventBus();
