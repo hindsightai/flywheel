@@ -35,6 +35,16 @@ export async function verifyTwoApis(first, second, replaceFirstApi, addWorker) {
   assert.equal(await chunk.text(), "345");
   console.log("Cross-replica asset byte range verified.");
   const agent = await json(first, base + "/agents", { role: "general", name: "Deployment verifier", harness: { kind: "fake", config: { sleepMs: 180000 } } });
+  const other = await json(second, "/companies", { name: "Isolation verification", slug: "isolate-" + randomUUID().slice(0, 8) });
+  const outsider = await json(second, "/companies/" + other.id + "/agents", {
+    role: "general", name: "Isolation verifier", harness: { kind: "fake", config: {} },
+  });
+  const alienHeaders = { authorization: "Bearer " + outsider.apiKey.token };
+  const foreignContent = await fetch(second + "/api/v1/assets/" + assetId + "/content", { headers: alienHeaders });
+  assert.ok([403, 404].includes(foreignContent.status), "Another organization's agent must not read the uploaded bytes");
+  const foreignTasks = await fetch(first + "/api/v1" + base + "/tasks", { headers: alienHeaders });
+  assert.equal(foreignTasks.status, 403);
+  console.log("The other organization's agent could not read the source tasks or asset.");
   const task = await json(first, base + "/tasks", { title: "Exercise cancellation", assignee: { kind: "agent", id: agent.id } });
   const runs = () => json(second, base + "/tasks/" + task.id + "/runs");
   const run = await until("a worker process to start", async () => (await runs()).items.find(r => r.status === "running" && r.processStartedAt));
@@ -45,7 +55,11 @@ export async function verifyTwoApis(first, second, replaceFirstApi, addWorker) {
     title: "Run alongside the first task", assignee: { kind: "agent", id: parallelAgent.id },
   });
   const parallelRuns = () => json(second, base + "/tasks/" + parallelTask.id + "/runs");
-  if (addWorker) await addWorker();
+  if (addWorker) {
+    await until("a queued run waiting for the additional worker", async () =>
+      (await parallelRuns()).items.some(r => r.status === "queued"));
+    await addWorker();
+  }
   const simultaneous = await until("a second worker while the first remains busy", async () =>
     (await parallelRuns()).items.find(r => r.status === "running" && r.processStartedAt));
   assert.equal((await runs()).items.find(r => r.id === run.id)?.status, "running");

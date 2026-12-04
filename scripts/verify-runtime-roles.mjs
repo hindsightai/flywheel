@@ -8,6 +8,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createServer } from "node:net";
 import { spawn } from "node:child_process";
+import { prepareBrowserRollout } from "./lib/verify-browser-rollout.mjs";
 import { until, verifyTwoApis } from "./lib/verify-two-apis.mjs";
 
 const cwd = fileURLToPath(new URL("../apps/server/", import.meta.url));
@@ -40,6 +41,10 @@ function start(role, idx) {
     env: { PATH: process.env.PATH, HOME: dir, NODE_ENV: "production", HOS_INSTANCE_DIR: dir,
       HOS_SERVER_PORT: String(ports[idx]), HOS_PROCESS_ROLE: role, HOS_DATABASE_URL: databaseUrl.href,
       HOS_HINDSIGHT_MODE: "fake", HOS_FAKE_ADAPTER: "1", HOS_SECRETS_KEY: secret,
+      ...(process.env.HOS_VERIFY_BROWSER_RELAY_URL ? {
+        HOS_BROWSER_RELAY_URL: process.env.HOS_VERIFY_BROWSER_RELAY_URL,
+        HOS_BROWSER_RELAY_TOKEN: process.env.HOS_VERIFY_BROWSER_RELAY_TOKEN,
+      } : {}),
       HOS_AGENT_API_URL: endpoint(2), HOS_PUBLIC_URL: endpoint(2),
       HOS_SHARED_ASSET_DIR: join(dir, "assets"), HOS_RUNTIME_TICK_MS: "10000" },
   });
@@ -78,9 +83,12 @@ try {
   } finally { clearTimeout(expired); }
   const [first] = await Promise.all([ready("api", 1), ready("api", 2)]);
   await Promise.all([ready("scheduler", 3), ready("worker", 4)]);
+  const checkBrowser = process.env.HOS_VERIFY_BROWSER_RELAY_URL
+    ? await prepareBrowserRollout(endpoint(1), endpoint(2)) : undefined;
   await verifyTwoApis(endpoint(1), endpoint(2), async () => {
     await stop(first);
     await ready("api", 1);
+    if (checkBrowser) await checkBrowser(endpoint(1));
     return endpoint(1);
   }, () => ready("worker", 5));
 } finally {

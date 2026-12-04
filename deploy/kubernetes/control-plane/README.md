@@ -15,10 +15,26 @@ kubectl -n "$NAMESPACE" port-forward svc/hos-gateway 3200:8080
 
 The gateway is a ClusterIP service. Access it over port-forward with the instance token. For an ingress, configure TLS, preserve WebSocket upgrades and use the external origin in publicUrl. The default OSS identity is a single trusted boss. A shared-tenant deployment additionally needs tenant-aware identity, isolation of agent and plugin execution, scoped credentials and restrictive network policies; the existing policies in the parent directory cover labelled agent/browser pods. Evaluate them against the actual DNS and callback endpoints.
 
-For a disposable Kubernetes smoke test, supply `--set smokeMode=true` at install. This enables the fake memory client and fake harness. Use a dedicated namespace explicitly labelled `hindsight-os/disposable=true`. With a dedicated KUBECONFIG and HOS_ACCESS_TOKEN, run:
+For a disposable Kubernetes smoke test, supply `--set smokeMode=true --set replicas.worker=1` at install. This enables the fake memory client and fake harness. Use a dedicated namespace explicitly labelled `hindsight-os/disposable=true`. With a dedicated KUBECONFIG and HOS_ACCESS_TOKEN, run:
 
 ```sh
 node scripts/verify-kubernetes.mjs "$NAMESPACE" hos
 ```
 
-This writes a synthetic organization, uploads a range fixture via API A, reads it through API B, starts a long run, deletes one API pod, cancels the surviving run through B, and verifies a subsequent task finishes. The smoke does not exercise a real model or prove external publication idempotency.
+This writes a synthetic organization, uploads a range fixture via API A, reads it through API B, starts two long tasks, scales the worker pool from one to two, verifies both tasks run concurrently, deletes one API pod, cancels the surviving run through B, and verifies a subsequent task finishes. The smoke does not exercise a real model or prove external publication idempotency.
+
+### Browser profiles and resumed work
+
+To enable the optional relay, provision its own ReadWriteOnce PVC (default `hos-browser-profiles`), add a random `HOS_BROWSER_RELAY_TOKEN` to the runtime Secret and install with `--set browser.enabled=true --set-string browser.image=<browser-image>`. Build the image from `docker/browser` for the cluster's architecture. The relay receives only its own credential. The StatefulSet provides a stable hostname and one writer for its profile volume. A network policy limits relay access to the server roles. Confirm network policy enforcement, cluster DNS and support for the Chromium sandbox on the chosen node runtime. The live viewer connects through the authenticated API.
+
+An API rollout drops that replica's control sockets. Refreshing the viewer reconnects to the running browser through another API. Replacing the relay ends its live sessions. Opening a new session for the same team reuses the profile on disk. The relay stages approved review media for upload on its own filesystem. A workflow that passes arbitrary workspace paths to a remote Chromium still needs matching mounts.
+
+For a disposable release with the relay enabled, `node scripts/verify-kubernetes-browser-profile.mjs "$NAMESPACE" hos` signs in to a synthetic site, confirms that a second profile is signed out, replaces the relay pod and checks the first profile still has its cookie and local storage.
+
+Distributed workers use `/instance/workspaces` for task files and `/instance/harness-state/<company>/<agent>/<task>` for Codex and Claude session data. Install the selected CLI in the worker image and configure the organization's provider credentials. The local Codex/Claude adapters run inside a trusted worker. Isolating mutually untrusted harness processes requires a separate sandboxing design.
+
+### Worker recovery and database sizing
+
+Each worker runs one agent at a time. Add workers for additional concurrent runs. The scheduler uses a PostgreSQL advisory lock for leadership. When a worker loses its lease before starting a queued run, another worker can claim it. Once execution has started, the scheduler records an uncertain outcome and puts a blocker on the task. Check the external destination before retrying a publish or other side effect. A provider may have accepted the action even when the worker received no acknowledgement.
+
+Include the API's three additional database connections for in-flight agent mutations when sizing the Postgres connection limit, alongside the ordinary ten-connection application pools and listeners. During an upgrade, allow capacity for both the old and new pods.

@@ -2,6 +2,7 @@
 // Usage: KUBECONFIG=... node scripts/verify-kubernetes.mjs <disposable-namespace> <helm-release>
 import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
+import { prepareBrowserRollout } from "./lib/verify-browser-rollout.mjs";
 import { until, verifyTwoApis } from "./lib/verify-two-apis.mjs";
 
 const [namespace, release] = process.argv.slice(2);
@@ -12,8 +13,8 @@ const kubectl = (...args) => execFileSync("kubectl", ["--namespace", namespace, 
 });
 const forwards = new Set();
 
-async function forward(name) {
-  const child = spawn("kubectl", ["--namespace", namespace, "port-forward", "--address", "127.0.0.1", "pod/" + name, ":4800"],
+async function forward(name, portNumber = 4800) {
+  const child = spawn("kubectl", ["--namespace", namespace, "port-forward", "--address", "127.0.0.1", name, ":" + portNumber],
     { stdio: ["ignore", "pipe", "pipe"] });
   forwards.add(child);
   const port = await new Promise((resolve, reject) => {
@@ -43,14 +44,33 @@ try {
     const container = pod.spec.containers.find(c => c.name === "api");
     assert.ok(container?.env.some(e => e.name === "HOS_FAKE_ADAPTER" && e.value === "1"), "Use the smokeMode test release");
   }
+  const gateway = await forward("svc/" + release + "-gateway", 8080);
+  const access = process.env.HOS_ACCESS_TOKEN;
+  assert.ok(access, "Supply the disposable instance access token");
+  const companiesPath = "/api/v1/companies";
+  assert.equal((await fetch(gateway + companiesPath)).status, 401);
+  const admission = await fetch(gateway + "/?token=" + encodeURIComponent(access), { redirect: "manual" });
+  assert.equal(admission.status, 303);
+  const cookie = admission.headers.getSetCookie().map(value => value.split(";")[0]).join("; ");
+  const headers = { cookie };
+  assert.equal((await fetch(gateway + companiesPath, { headers })).status, 200);
+  const home = await fetch(gateway + "/", { headers });
+  assert.equal(home.status, 200);
+  assert.match(home.headers.get("content-type") ?? "", /text\/html/);
+  assert.match(new URL(home.url).pathname, /\/c\/[^/]+/);
+  console.log("The gateway authenticated the web session and opened its organization.");
   const workers = "deployment/" + release + "-worker";
   const originalReplicaCount = Number(kubectl("get", workers, "-o", "jsonpath={.spec.replicas}"));
   assert.equal(originalReplicaCount, 1, "Install the disposable release with replicas.worker=1");
-  const endpoints = await Promise.all([forward(a.metadata.name), forward(b.metadata.name)]);
+  const endpoints = await Promise.all([forward("pod/" + a.metadata.name), forward("pod/" + b.metadata.name)]);
+  const browserEnabled = a.spec.containers.find(c => c.name === "api").env.some(e => e.name === "HOS_BROWSER_RELAY_URL");
+  const checkBrowser = browserEnabled ? await prepareBrowserRollout(...endpoints) : undefined;
   await verifyTwoApis(...endpoints, async () => {
     kubectl("delete", "pod", a.metadata.name, "--wait=false");
     const replacement = await until("a replacement API pod", () => pods().find(p => p.metadata.uid !== a.metadata.uid && p.metadata.uid !== b.metadata.uid));
-    return forward(replacement.metadata.name);
+    const address = await forward("pod/" + replacement.metadata.name);
+    if (checkBrowser) await checkBrowser(address);
+    return address;
   }, () => {
     kubectl("scale", workers, "--replicas=2");
     kubectl("rollout", "status", workers, "--timeout=120s");
