@@ -40,6 +40,15 @@ export function agentWorkDir(input: { instanceDir: string | undefined; companyId
   return join(instanceRoot(input.instanceDir), "workspaces", input.companyId, task);
 }
 
+/** The CLI's session store follows its agent and task across distributed workers. */
+export function ensureHarnessHome(input: { instanceDir: string | undefined; companyId: string; taskId: string | null; agentId: string }): string {
+  const segments = [input.companyId, input.agentId, input.taskId ?? COMPANY_SCOPE_SEGMENT];
+  if (!segments.every(segment => SEGMENT.test(segment))) throw new Error("Invalid harness home scope");
+  const dir = join(instanceRoot(input.instanceDir), "harness-state", ...segments);
+  mkdirSync(dir, { recursive: true, mode: 0o700 });
+  return dir;
+}
+
 /**
  * Where a run's skill files go: `workspaces/<companyId>/_skills/<runId>`.
  *
