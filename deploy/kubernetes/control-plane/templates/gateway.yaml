@@ -31,11 +31,12 @@ spec:
         {{- toYaml . | nindent 8 }}
       {{- end }}
       automountServiceAccountToken: false
+      enableServiceLinks: false
       securityContext: {runAsNonRoot: true, runAsUser: 1000, runAsGroup: 1000, fsGroup: 1000}
       containers:
         - name: gateway
           image: {{ .Values.gatewayImage | quote }}
-          securityContext: {allowPrivilegeEscalation: false, capabilities: {drop: ["ALL"]}}
+          securityContext: {allowPrivilegeEscalation: false, capabilities: {drop: ["ALL"], add: ["NET_BIND_SERVICE"]}}
           env:
             - {name: XDG_DATA_HOME, value: /tmp/data}
             - {name: XDG_CONFIG_HOME, value: /tmp/config}
