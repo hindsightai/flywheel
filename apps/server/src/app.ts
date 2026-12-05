@@ -713,7 +713,7 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   const legacyMailbox = createMailboxService(deps.db, inbox, waiting, browsers);
   const mail = createMailThreads(deps.db, tasks);
   const requestThreadReads = createRequestThreadReads(deps.db);
-  const requestThreadMutations = createRequestThreadService(deps.db, wakes, interactions);
+  const requestThreadMutations = createRequestThreadService(deps.db, wakes, interactions, feedbackRouter);
   const reconcileRequests = createRequestThreadReconciler({ db: deps.db, mailbox: legacyMailbox, interactions, wakes, log: deps.log });
   const mailbox = createMailboxCounts(legacyMailbox, requestThreadReads);
   const mailboxConversations = createMailboxConversations(mail, requestThreadReads, reconcileRequests.reconcile);

@@ -14,6 +14,7 @@ import { resolveRequestOwner } from "./request-thread-authorship";
 import { findTask } from "../repos/tasks";
 import { DELIVERY_MAX_ATTEMPTS, DELIVERY_RETRY_AFTER_MS, type InteractionService } from "./interactions";
 import { waitsForStage } from "./stage-graph";
+import type { NoteRouter } from "./feedback-router";
 import type { WakeService } from "./wakes";
 
 type Thread = typeof requestThreads.$inferSelect;
@@ -23,6 +24,7 @@ type Input = ({ kind: "reply" } & RequestThreadReply) | ({ kind: "act" } & Reque
 export function createRequestThreadService(
   db: Database, wakes: Pick<WakeService, "enqueue">,
   interactions: Pick<InteractionService, "prepareApprovalForThread" | "lockSourceForThread" | "answerByThreadReplyWithin" | "actOnInteractionWithin">,
+  notes: Pick<NoteRouter, "route">,
 ) {
   async function deliver(
     tx: Tx, thread: Thread, messageId: string, attemptId: string | null, body: string, by: Actor, generation: number, fallback = false, revisionId?: string,
@@ -115,6 +117,7 @@ export function createRequestThreadService(
         const message = await appendRequestMessage(tx, companyId, id, {
           body: input.body, deliveryKey: input.deliveryKey, sender: { kind: "user", id: userId, role, team: null },
         });
+        afterCommit.push(() => { void notes.route({ companyId, sourceId: `inbox:${message.id}` }); });
         if (attempt) {
           const [closed] = await tx.update(requestThreadAttempts).set({ status: "answered", outcome: "answered", closedAt: new Date() })
             .where(and(eq(requestThreadAttempts.id, attempt.id), eq(requestThreadAttempts.status, "open")))

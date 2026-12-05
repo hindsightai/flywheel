@@ -73,7 +73,7 @@ type ReasonDeps = { db: Executor; notes: Pick<PersonNotes, "readNote"> };
 async function noteInWords(deps: ReasonDeps, companyId: string, sourceId: string): Promise<Pick<ChangeReason, "text" | "personName" | "at" | "writtenOn" | "rule"> | null> {
   const note = await deps.notes.readNote({ companyId, sourceId }).catch(() => null);
   if (!note) return null;
-  const [on] = await deps.db.select({ identifier: tasks.identifier, title: tasks.title }).from(tasks).where(and(eq(tasks.companyId, companyId), eq(tasks.id, note.taskId))).limit(1);
+  const [on] = note.taskId ? await deps.db.select({ identifier: tasks.identifier, title: tasks.title }).from(tasks).where(and(eq(tasks.companyId, companyId), eq(tasks.id, note.taskId))).limit(1) : [];
   return { text: note.text, personName: note.speaker, at: note.at.toISOString(), writtenOn: on ?? null, rule: null };
 }
 

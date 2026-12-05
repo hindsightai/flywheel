@@ -56,7 +56,7 @@ test("managed mode builds a uvx child with pg0 and the LLM provider from the con
   assert.equal(result.url, "http://127.0.0.1:8890");
   assert.ok(result.child);
   assert.equal(result.child.command, "uvx");
-  assert.deepEqual(result.child.args, ["--python", "3.12", "--from", "hindsight-api==1.2.0", "hindsight-api", "--host", "127.0.0.1", "--port", "8890"]);
+  assert.deepEqual(result.child.args, ["--python", "3.12", "--with", "opentelemetry-api==1.45.3", "--from", "hindsight-api==1.2.0", "hindsight-api", "--host", "127.0.0.1", "--port", "8890"]);
   const env = result.child.env!;
   assert.equal(env.HINDSIGHT_API_DATABASE_URL, "pg0://hindsight-os-default:54331");
   assert.equal(env.HINDSIGHT_API_LLM_PROVIDER, "claude-code");
