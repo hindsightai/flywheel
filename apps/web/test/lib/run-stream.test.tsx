@@ -85,6 +85,27 @@ describe("useRunStream", () => {
     jest.useRealTimers();
   });
 
+  it("releases a hidden run stream and resumes after the last received sequence", () => {
+    const urls: string[] = [];
+    const listeners = fakeEventSource();
+    const closed = jest.fn();
+    const Base = EventSource;
+    globalThis.EventSource = class extends Base {
+      constructor(url: string | URL) { super(url); urls.push(String(url)); }
+      override close() { closed(); }
+    };
+    renderHook(() => useRunStream(ids.company, ids.run1, { active: true }), { wrapper });
+    act(() => listeners.assistant!({ data: JSON.stringify(runEvent({ seq: 7 })), lastEventId: "7" }));
+    const visibility = jest.spyOn(document, "visibilityState", "get").mockReturnValue("hidden");
+    try {
+      act(() => { document.dispatchEvent(new Event("visibilitychange")); });
+      expect(closed).toHaveBeenCalledTimes(1);
+      visibility.mockReturnValue("visible");
+      act(() => { document.dispatchEvent(new Event("visibilitychange")); });
+      expect(urls.at(-1)).toContain("after=7");
+    } finally { visibility.mockRestore(); }
+  });
+
   it("drops a malformed frame and never counts the same seq twice", async () => {
     const listeners = fakeEventSource();
     const { result } = renderHook(() => useRunStream(ids.company, ids.run1, { active: true }), { wrapper });

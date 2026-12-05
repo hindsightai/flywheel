@@ -11,6 +11,7 @@ import { queryKeys } from "@/lib/api/keys";
 import { heldTitle } from "@/lib/held-request";
 import { queryKeysForEvent } from "@/lib/live/event-keys";
 import { emitOrganizationEvent, onOrganizationEvent, setStreamOpen } from "@/lib/live/stream-state";
+import { whilePageVisible } from "@/lib/live/while-visible";
 import { planToast, RECONNECT_QUIET_MS, ToastGate, type ToastPlan } from "@/lib/live/toast-rules";
 import { companyHref } from "@/components/nav-items";
 import { requestLine, waitingActionKey, withoutTaskKey } from "@/components/teams/waiting-card";
@@ -169,10 +170,11 @@ export function OrganizationEvents({ companyId, slug }: { companyId: string; slu
     };
 
     const connect = () => {
-      if (stopped) return;
+      if (stopped || document.visibilityState === "hidden") return;
       const next = new EventSource(`/api/v1/companies/${companyId}/events/stream`);
       source = next;
       next.onopen = () => {
+        if (source !== next) return;
         wait = RECONNECT_FIRST_MS;
         setStreamOpen(true);
         wasOpen = true;
@@ -184,8 +186,9 @@ export function OrganizationEvents({ companyId, slug }: { companyId: string; slu
         everOpen = true;
       };
       next.onerror = () => {
+        if (source !== next) return;
         next.close();
-        if (source === next) source = null;
+        source = null;
         setStreamOpen(false);
         // The queries were polling once a minute. They poll at their own pace again from now.
         if (wasOpen) refreshAll();
@@ -197,16 +200,24 @@ export function OrganizationEvents({ companyId, slug }: { companyId: string; slu
       for (const type of ORGANIZATION_EVENT_TYPES) next.addEventListener(type, onEvent as EventListener);
     };
 
-    if (typeof EventSource !== "undefined") connect();
-    return () => {
-      unsubscribe();
-      stopped = true;
+    const stopStream = whilePageVisible(() => {
+      if (typeof EventSource !== "undefined") connect();
+      return disconnect;
+    });
+    function disconnect() {
       if (retry) clearTimeout(retry);
       if (source) {
         for (const type of ORGANIZATION_EVENT_TYPES) source.removeEventListener(type, onEvent as EventListener);
         source.close();
       }
+      source = null;
+      wasOpen = false;
       setStreamOpen(false);
+    }
+    return () => {
+      stopped = true;
+      unsubscribe();
+      stopStream();
     };
   }, [companyId, queryClient]);
 

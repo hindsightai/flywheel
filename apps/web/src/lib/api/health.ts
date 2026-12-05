@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { HealthResponse, RuntimeHealth } from "@hindsight-os/shared";
-import { apiFetch } from "./client";
+import { apiFetch, API_PREFIX, isApiError, ApiClientError } from "./client";
 import { queryKeys } from "./keys";
 
 /** Spec §7: the shell polls health every 30 seconds. */
@@ -10,8 +10,21 @@ export const HEALTH_RETRY_MS = 10_000;
 /** The health check answers at once from a running server. Past this, the server counts as unreachable. */
 const HEALTH_TIMEOUT_MS = 10_000;
 
-export function fetchHealth(signal?: AbortSignal): Promise<HealthResponse> {
-  return apiFetch("/health", { schema: HealthResponse, signal, timeoutMs: HEALTH_TIMEOUT_MS });
+export async function fetchHealth(signal?: AbortSignal): Promise<HealthResponse> {
+  const startedAt = performance.now();
+  try {
+    return await apiFetch("/health", { schema: HealthResponse, signal, timeoutMs: HEALTH_TIMEOUT_MS });
+  } catch (error) {
+    if (!isApiError(error) || signal?.aborted) throw error;
+    const url = new URL(API_PREFIX + "/health", window.location.origin);
+    const entries = performance.getEntriesByName?.(url.href, "resource") ?? [];
+    const timing = entries.findLast((entry) => entry.startTime >= startedAt) as PerformanceResourceTiming | undefined;
+    throw new ApiClientError({
+      code: error.code, status: error.status, message: error.message, cause: error,
+      ...(error.requestId ? { requestId: error.requestId } : {}),
+      details: { ...error.details, protocol: timing?.nextHopProtocol || undefined },
+    });
+  }
 }
 
 export function useHealth() {

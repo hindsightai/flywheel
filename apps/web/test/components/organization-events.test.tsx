@@ -45,6 +45,22 @@ describe("the organization stream", () => {
     expect(es.latest().closed).toBe(true);
   });
 
+  it("releases the connection in a background tab and refreshes the organization on return", () => {
+    const { source, es, client } = mounted();
+    const refresh = jest.spyOn(client, "invalidateQueries");
+    const visibility = jest.spyOn(document, "visibilityState", "get").mockReturnValue("hidden");
+    try {
+      act(() => { document.dispatchEvent(new Event("visibilitychange")); });
+      expect(source.closed).toBe(true);
+      expect(isStreamOpen()).toBe(false);
+      visibility.mockReturnValue("visible");
+      act(() => { document.dispatchEvent(new Event("visibilitychange")); });
+      expect(es.sources).toHaveLength(2);
+      act(() => es.latest().onopen?.());
+      expect(refresh).toHaveBeenCalledWith({ queryKey: queryKeys.company(ids.company) });
+    } finally { visibility.mockRestore(); }
+  });
+
   it("renders harmlessly where the browser has no EventSource", () => {
     delete (globalThis as { EventSource?: unknown }).EventSource;
     expect(() => open()).not.toThrow();

@@ -261,8 +261,13 @@
   "health": {
     "memoryDown": "Memory service unreachable",
     "memoryDownHint": "You cannot create a team until it is back.",
-    "apiDown": "Cannot reach the Hindsight OS server",
-    "apiDownHint": "This page tries again every 10 seconds. If it does not come back, run hindsight-os restart on the computer that runs Hindsight OS.",
+    "apiCheckFailed": "Server health check failed",
+    "apiChecked": "Checked at {at} UTC.",
+    "apiTimeout": "The health check timed out after 10 seconds. This page will retry.",
+    "apiAccess": "The server returned HTTP {status}. Reopen your instance access link to sign in.",
+    "apiHttp": "The health check returned HTTP {status}. This page will retry in 10 seconds.",
+    "apiInvalid": "The health check returned an unexpected response. This page will retry in 10 seconds.",
+    "apiDownHint": "The connection failed. This page will retry in 10 seconds.",
     "runtimeDown": "Agents cannot save files on this server.",
     "runtimeDownHint": "Hindsight OS is retrying."
   },

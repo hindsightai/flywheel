@@ -91,7 +91,7 @@ export async function apiFetch<T = void>(path: string, options: ApiRequestOption
     res = await fetch(`${apiOrigin()}${API_PREFIX}${path}`, init);
   } catch (cause) {
     const message = limit.timedOut() ? `The server did not answer within ${Math.round((options.timeoutMs ?? REQUEST_TIMEOUT_MS) / 1000)} seconds` : "The API is unreachable";
-    throw new ApiClientError({ code: "network", status: 0, message, cause });
+    throw new ApiClientError({ code: "network", status: 0, message, details: { timedOut: limit.timedOut() }, cause });
   } finally {
     limit.done();
   }

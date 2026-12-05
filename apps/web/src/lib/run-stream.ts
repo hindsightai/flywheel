@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { RunEvent, RunEventList } from "@hindsight-os/shared";
 import { apiFetch, API_PREFIX } from "./api/client";
+import { whilePageVisible } from "./live/while-visible";
 import { queryKeys } from "./api/keys";
 
 const POLL_MS = 3000;
@@ -33,81 +34,86 @@ export function useRunStream(companyId: string, runId: string | null, options: {
     setEvents([]);
     after.current = 0;
     seen.current = new Set();
-    if (!runId || !options.active) {
-      setTransport("idle");
-      return;
-    }
-    let disposed = false;
-    let source: EventSource | null = null;
-    let pollTimer: ReturnType<typeof setTimeout> | null = null;
+    setTransport("idle");
+    if (!runId || !options.active) return;
+    return whilePageVisible(() => {
+      let disposed = false;
+      let polling = false;
+      let source: EventSource | null = null;
+      let pollTimer: ReturnType<typeof setTimeout> | null = null;
 
-    const absorb = (incoming: RunEvent[]) => {
-      if (incoming.length === 0) return;
-      // The seen set lives across calls: rebuilding it per frame made a long run quadratic.
-      const fresh = incoming.filter((e) => {
-        if (e.seq === 0) return true;
-        if (seen.current.has(e.seq)) return false;
-        seen.current.add(e.seq);
-        return true;
-      });
-      if (fresh.length) setEvents((prev) => (prev.length + fresh.length > MAX_EVENTS ? [...prev, ...fresh].slice(-MAX_EVENTS) : [...prev, ...fresh]));
-      for (const e of incoming) {
-        if (e.seq > after.current) after.current = e.seq;
-        if (e.kind === "status" || e.kind === "effect" || e.kind === "comment_delivered") void queryClient.invalidateQueries({ queryKey: queryKeys.company(companyId) });
-      }
-    };
-
-    const poll = async () => {
-      if (disposed) return;
-      try {
-        const page = await apiFetch(`/companies/${companyId}/runs/${runId}/events?after=${after.current}&limit=200`, { schema: RunEventList });
-        if (disposed) return;
-        absorb(page.items);
-      } catch {
-        // transient; the next poll retries
-      }
-      if (!disposed) pollTimer = setTimeout(() => void poll(), POLL_MS);
-    };
-
-    if (typeof EventSource !== "undefined") {
-      setTransport("sse");
-      source = new EventSource(`${API_PREFIX}/companies/${companyId}/runs/${runId}/events/stream?after=${after.current}`);
-      for (const kind of KINDS) {
-        source.addEventListener(kind, (raw) => {
-          let frame: unknown;
-          try {
-            frame = JSON.parse((raw as MessageEvent).data);
-          } catch {
-            return; // a truncated or malformed frame: drop it, the next one arrives
-          }
-          const parsed = RunEvent.safeParse(frame);
-          if (parsed.success) absorb([parsed.data]);
+      const absorb = (incoming: RunEvent[]) => {
+        if (disposed || incoming.length === 0) return;
+        // The seen set lives across calls: rebuilding it per frame made a long run quadratic.
+        const fresh = incoming.filter((e) => {
+          if (e.seq === 0) return true;
+          if (seen.current.has(e.seq)) return false;
+          seen.current.add(e.seq);
+          return true;
         });
+        if (fresh.length) setEvents((prev) => (prev.length + fresh.length > MAX_EVENTS ? [...prev, ...fresh].slice(-MAX_EVENTS) : [...prev, ...fresh]));
+        for (const e of incoming) {
+          if (e.seq > after.current) after.current = e.seq;
+          if (e.kind === "status" || e.kind === "effect" || e.kind === "comment_delivered") void queryClient.invalidateQueries({ queryKey: queryKeys.company(companyId) });
+        }
+      };
+
+      const poll = async () => {
+        if (disposed || !polling) return;
+        try {
+          const page = await apiFetch(`/companies/${companyId}/runs/${runId}/events?after=${after.current}&limit=200`, { schema: RunEventList });
+          if (disposed) return;
+          absorb(page.items);
+        } catch {
+          // transient; the next poll retries
+        }
+        if (!disposed && polling) pollTimer = setTimeout(() => void poll(), POLL_MS);
+      };
+
+      if (typeof EventSource !== "undefined") {
+        setTransport("sse");
+        source = new EventSource(`${API_PREFIX}/companies/${companyId}/runs/${runId}/events/stream?after=${after.current}`);
+        for (const kind of KINDS) {
+          source.addEventListener(kind, (raw) => {
+            let frame: unknown;
+            try {
+              frame = JSON.parse((raw as MessageEvent).data);
+            } catch {
+              return; // a truncated or malformed frame: drop it, the next one arrives
+            }
+            const parsed = RunEvent.safeParse(frame);
+            if (parsed.success) absorb([parsed.data]);
+          });
+        }
+        source.addEventListener("open", () => {
+          polling = false;
+          // The stream is back; stop the fallback poll so only one transport is running.
+          if (pollTimer) {
+            clearTimeout(pollTimer);
+            pollTimer = null;
+          }
+          if (!disposed) setTransport("sse");
+        });
+        source.addEventListener("error", () => {
+          // EventSource reconnects by itself; while it is down, poll so nothing is missed.
+          if (!polling && !disposed) {
+            polling = true;
+            setTransport("polling");
+            pollTimer = setTimeout(() => void poll(), POLL_MS);
+          }
+        });
+      } else {
+        polling = true;
+        setTransport("polling");
+        pollTimer = setTimeout(() => void poll(), POLL_MS);
       }
-      source.addEventListener("open", () => {
-        // The stream is back; stop the fallback poll so only one transport is running.
-        if (pollTimer) {
-          clearTimeout(pollTimer);
-          pollTimer = null;
-        }
-        if (!disposed) setTransport("sse");
-      });
-      source.addEventListener("error", () => {
-        // EventSource reconnects by itself; while it is down, poll so nothing is missed.
-        if (!pollTimer && !disposed) {
-          setTransport("polling");
-          pollTimer = setTimeout(() => void poll(), POLL_MS);
-        }
-      });
-    } else {
-      setTransport("polling");
-      pollTimer = setTimeout(() => void poll(), POLL_MS);
-    }
-    return () => {
-      disposed = true;
-      source?.close();
-      if (pollTimer) clearTimeout(pollTimer);
-    };
+      return () => {
+        disposed = true;
+        setTransport("idle");
+        source?.close();
+        if (pollTimer) clearTimeout(pollTimer);
+      };
+    });
   }, [companyId, runId, options.active, queryClient]);
 
   return { events, transport };

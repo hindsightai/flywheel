@@ -52,9 +52,26 @@ describe("HindsightBanner", () => {
     failingFetch();
     renderWithProviders(<HindsightBanner />);
     const alert = await screen.findByRole("alert");
-    expect(alert).toHaveTextContent("Cannot reach the Hindsight OS server");
-    expect(alert).toHaveTextContent("run hindsight-os restart");
+    expect(alert).toHaveTextContent("Server health check failed");
+    expect(alert).toHaveTextContent("retry");
     expect(alert).not.toHaveTextContent("pnpm");
+  });
+
+  it("shows the HTTP status when the gateway answers with an error", async () => {
+    mockFetch([{ path: api("/health"), status: 502 }]);
+    renderWithProviders(<HindsightBanner />);
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("HTTP 502");
+    expect(alert).toHaveTextContent(/Checked at [\d:]+ UTC/);
+  });
+
+  it.each([
+    [401, "Reopen your instance access link"],
+    [200, "unexpected response"],
+  ])("distinguishes a health response with HTTP %i", async (status, message) => {
+    mockFetch([{ path: api("/health"), status: Number(status), body: {} }]);
+    renderWithProviders(<HindsightBanner />);
+    expect(await screen.findByRole("alert")).toHaveTextContent(String(message));
   });
 
   it("asks every query on the page again when the server answers again, so the page fills in without a reload", async () => {

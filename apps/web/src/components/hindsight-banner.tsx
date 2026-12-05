@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
 import { AnnouncementBanner } from "@hindsight-os/ui";
+import { isApiError } from "@/lib/api/client";
 import { useCompanyBySlug } from "@/lib/api/companies";
 import { useHealth, useRuntimeHealth } from "@/lib/api/health";
 import { queryKeys } from "@/lib/api/keys";
@@ -16,7 +17,7 @@ import { queryKeys } from "@/lib/api/keys";
  */
 export function HindsightBanner({ slug }: { slug?: string | undefined } = {}) {
   const t = useTranslations("health");
-  const { data, error } = useHealth();
+  const { data, error, errorUpdatedAt } = useHealth();
   // Part E, Task E2: the runtime problem is the organization's own, so it shows only inside the organization.
   const company = useCompanyBySlug(slug ?? "", { enabled: Boolean(slug) });
   const runtime = useRuntimeHealth(slug ? company.data?.id : undefined).data;
@@ -45,11 +46,24 @@ export function HindsightBanner({ slug }: { slug?: string | undefined } = {}) {
 
   if (key === null) return <span hidden data-testid="hindsight-banner-ok" />;
   if (dismissed === key) return null;
+  let apiHint = t("apiDownHint");
+  if (isApiError(error)) {
+    if (error.details?.timedOut) apiHint = t("apiTimeout");
+    else if (error.status === 401 || error.status === 403) apiHint = t("apiAccess", { status: error.status });
+    else if (error.status >= 400) apiHint = t("apiHttp", { status: error.status });
+    else if (error.code === "unexpected_response") apiHint = t("apiInvalid");
+  }
+  if (kind === "api") {
+    const protocol = isApiError(error) ? error.details?.protocol : undefined;
+    const at = new Date(errorUpdatedAt).toISOString().slice(11, 19);
+    apiHint += " " + t("apiChecked", { at });
+    if (typeof protocol === "string") apiHint += " (" + protocol + ")";
+  }
   return (
     <AnnouncementBanner
       tone="warning"
-      title={kind === "api" ? t("apiDown") : kind === "runtime" ? t("runtimeDown") : t("memoryDown")}
-      description={kind === "api" ? t("apiDownHint") : kind === "runtime" ? t("runtimeDownHint") : t("memoryDownHint")}
+      title={kind === "api" ? t("apiCheckFailed") : kind === "runtime" ? t("runtimeDown") : t("memoryDown")}
+      description={kind === "api" ? apiHint : kind === "runtime" ? t("runtimeDownHint") : t("memoryDownHint")}
       onDismiss={() => setDismissed(key)}
     />
   );
