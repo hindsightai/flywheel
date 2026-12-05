@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { RequestAttemptStatus, RequestMessageSender, RequestThreadAction } from "./mailbox";
 import { Id } from "../domain/slug";
 
 export const LookbackFinding = z.strictObject({
@@ -28,3 +29,23 @@ export const ReflectOnLookbacksResult = z.object({
   answer: z.string(),
   references: z.array(z.object({ documentId: z.string(), text: z.string(), reportUrl: z.string().optional(), localDocumentId: Id.optional() })),
 });
+
+export const LookbackThread = z.object({
+  id: Id,
+  subject: z.string(),
+  messages: z.array(z.object({
+    id: Id,
+    sender: RequestMessageSender,
+    body: z.string(),
+    createdAt: z.iso.datetime(),
+    attempt: z.object({ id: Id, status: RequestAttemptStatus, actions: z.array(RequestThreadAction), outcome: z.string().nullable(), closedAt: z.iso.datetime().nullable() }).nullable(),
+    reviewText: z.object({ title: z.string(), body: z.string(), previousBody: z.string().nullable() }).nullable(),
+    attachments: z.array(z.object({ id: Id, filename: z.string().nullable(), contentType: z.string() })),
+    revisionId: Id.nullable(),
+  })),
+});
+export type LookbackThread = z.infer<typeof LookbackThread>;
+
+export const LookbackSourceRef = z.string().regex(/^(work_product|task|interaction|decision|thread|inbox|comment|revision|skill_version):[0-9a-f-]{36}$/i);
+export const LookbackSource = z.object({ sourceRef: LookbackSourceRef, content: z.record(z.string(), z.unknown()) });
+export type LookbackSource = z.infer<typeof LookbackSource>;

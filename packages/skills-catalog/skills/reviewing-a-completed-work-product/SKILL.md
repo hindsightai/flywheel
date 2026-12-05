@@ -1,7 +1,7 @@
 ---
 name: reviewing-a-completed-work-product
 description: "Open this when you lead a function and receive a lookback task for a delivered, closed or stopped work product."
-version: 1
+version: 2
 tags: [doctrine, review]
 requires: [changing-how-the-team-works]
 ---
@@ -9,6 +9,7 @@ requires: [changing-how-the-team-works]
 # Reviewing a completed work product
 
 Review the whole product once. Start with its terminal event and the evidence in your brief.
+Call `read_lookback_source` with a source reference from the brief. Read each request thread through its last attempt. Compare the original wording and outcomes in order. For an instruction change, open the saved skill revision and read its files.
 Read the original tasks, the feedback through its resolution, and each replaced or withdrawn request.
 Check the saved revisions and the owner of any open follow-up. Trace the handoff where work had to be repeated.
 Attribute each decision to the boss or agent who made it. Separate their words from conclusions someone else drew.

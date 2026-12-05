@@ -1,3 +1,4 @@
+import { captureLookbackWithin } from "./work-product-lookbacks";
 import { withdrawReviewsForWorkProduct } from "../repos/request-reviews";
 import { tasks as taskTable, workProducts as workProductsTable, type Executor } from "@hindsight-os/db";
 import { pilotStoppedWithin, type GettingStartedService } from "./getting-started";
@@ -151,14 +152,13 @@ export function createStageMoves(deps: StageMoveDeps) {
 
   /** The work product is out. A PRODUCES type is sent out and reaches `first_published`. A TRACKS type is closed. */
   async function goOut(tx: Executor, workProduct: repo.WorkProductRow, type: DeliverableTypeRow, stage: repo.StageRow, by: RequestActor | null, taskId: string | null): Promise<WorkProductOutcome> {
-    if (by?.kind === "agent") {
-      const refusal = await youtubeReleaseRefusal(tx, workProduct, type.key, stage.key);
-      if (refusal) throw new ConflictError(refusal);
-    }
+    const refusal = await youtubeReleaseRefusal(tx, workProduct, type.key);
+    if (refusal) throw new ConflictError(refusal);
     const at = now();
     const changes: repo.WorkProductChanges = type.isDeliverable ? { sentOutAt: at } : { closedAt: at };
     const updated = (await repo.updateWorkProduct(tx, workProduct.companyId, workProduct.id, changes)) ?? workProduct;
     await repo.insertWorkProductActivity(tx, { companyId: workProduct.companyId, workProductId: workProduct.id, kind: type.isDeliverable ? "sent_out" : "closed", toStageId: stage.id, actor: actorOf(by), taskId });
+    await captureLookbackWithin(tx, updated);
     if (type.isDeliverable) {
       await reach(tx, log, workProduct.companyId, workProduct.businessFunctionId, "first_published", { workProductId: workProduct.id, ...(taskId ? { taskId } : {}) });
       // The time it went out is `sentOutAt`, the time the server records "Published" today.
@@ -313,6 +313,7 @@ export function createStageMoves(deps: StageMoveDeps) {
     await pilotStoppedWithin(tx, input.companyId, workProduct.id);
     await repo.insertWorkProductActivity(tx, { companyId: input.companyId, workProductId: workProduct.id, kind: "closed", fromStageId: workProduct.stageId, actor: actorOf(input.by), taskId: input.taskId, note: reason });
     await recountFunctionWithin(tx, log, input.companyId, workProduct.businessFunctionId);
+    await captureLookbackWithin(tx, updated);
     log.info("a work product stopped", { companyId: input.companyId, workProductId: workProduct.id });
     return { workProduct: updated, openedTask: null, closedTaskIds };
   }

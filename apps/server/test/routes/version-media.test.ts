@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { businessFunctions, deliverableTypes, taskComments, workProductActivity, agentWakeupRequests, newId, requestReviewObligations, requestThreadAttempts, taskInteractions } from "@hindsight-os/db";
+import { pipelineStages, workProductLookbacks, businessFunctions, deliverableTypes, taskComments, workProductActivity, agentWakeupRequests, newId, requestReviewObligations, requestThreadAttempts, taskInteractions } from "@hindsight-os/db";
 import { readFileSync } from "node:fs";
 import { mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -131,6 +131,7 @@ describe("Studio publication evidence", () => {
     expect(await scheduled.json()).toMatchObject({ completed: false, taskId: upload.id });
     const markDone = await ctx.request("PATCH", `${base()}/tasks/${upload.id}`, { status: "done", resolution: "Scheduled." }, reading);
     expect(markDone.status).toBe(409);
+    expect(await ctx.db.select().from(workProductLookbacks)).toEqual([]);
     expect((await detailOf(short.workProduct.id))).toMatchObject({ sentOutAt: null, youtubePublication: { visibility: "scheduled" } });
     expect((await post({ ...observed, videoId: "0123456789B" })).status).toBe(409);
     expect((await post({ ...observed, channelId: "UC" + "b".repeat(22) })).status).toBe(409);
@@ -143,6 +144,11 @@ describe("Studio publication evidence", () => {
       companyId, agentId: short.editorId, taskId: upload.id, reason: "scheduled",
       detail: "original-slot", notBefore: new Date(Date.now() + 3600000), requestedBy: null,
     }));
+    // A team's renamed terminal stage still needs proof, even when the Boss completes its task.
+    await ctx.db.update(pipelineStages).set({ key: "public-release" }).where(and(eq(pipelineStages.companyId, companyId), eq(pipelineStages.key, "upload")));
+    const premature = await ctx.request("PATCH", `${base()}/tasks/${upload.id}`, { status: "done", resolution: "Upload scheduled" });
+    expect(premature.status).toBe(409);
+    expect(await ctx.db.select().from(workProductLookbacks)).toEqual([]);
     const published = { ...observed, visibility: "public", observedAt: new Date().toISOString(), evidence: "Public in Studio and plays on the watch page." };
     const responses = await Promise.all([post(published), post(published)]);
     for (const res of responses) expect(res.status, await res.clone().text()).toBe(200);
@@ -153,6 +159,7 @@ describe("Studio publication evidence", () => {
     expect(reminders).toEqual([expect.objectContaining({ status: "refused", refusedCode: "task_closed" })]);
     const sent = await ctx.db.select().from(workProductActivity).where(and(eq(workProductActivity.workProductId, short.workProduct.id), eq(workProductActivity.kind, "sent_out")));
     expect(sent).toHaveLength(1);
+    expect(await ctx.db.select().from(workProductLookbacks)).toMatchObject([{ workProductId: short.workProduct.id, terminalOutcome: "sent_out" }]);
   });
 });
 

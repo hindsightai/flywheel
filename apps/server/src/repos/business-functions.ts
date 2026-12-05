@@ -12,6 +12,7 @@ export type CommitmentSlotRow = typeof commitmentSlots.$inferSelect;
 export interface BusinessFunctionChanges {
   /** The lead's choice about testing. The person's switch clears it. */
   testsAsked?: boolean | null;
+  lookbacksEnabled?: boolean | null;
   teamId?: string;
   name?: string;
   status?: BusinessFunctionStatus;
@@ -28,6 +29,10 @@ export interface BusinessFunctionChanges {
   resultReaderAgentId?: string | null;
   updatedAt?: Date;
 }
+
+/** Video participates in the pilot by default. Custom functions can enable the same lifecycle explicitly. */
+export const lookbacksEnabledFor = (fn: Pick<BusinessFunctionRow, "solutionKey" | "lookbacksEnabled">) =>
+  fn.lookbacksEnabled ?? fn.solutionKey === "run-a-youtube-channel";
 
 /** The seven columns, read off a row. The screen reads traits, so every read hands it the whole set. */
 export function toTraits(row: BusinessFunctionRow): FunctionTraits {

@@ -1,0 +1,75 @@
+import {
+  documentRevisions, requestThreadMessages, skillFiles, skillVersions, taskActivity, taskComments, taskInteractions, tasks,
+  workProducts, type Database,
+} from "@hindsight-os/db";
+import type { LookbackSource } from "@hindsight-os/shared";
+import { and, eq } from "drizzle-orm";
+import type { AgentPrincipal } from "../auth/current-actor";
+import { ConflictError, NotFoundError } from "../errors";
+import { assignedLookback } from "./lookback-reports";
+import { readLookbackThread } from "./lookback-thread";
+import { lookbackEvidence } from "./work-product-lookbacks";
+
+/** Authorize the ref and read its exact source in one snapshot. */
+export function readLookbackSource(db: Database, principal: AgentPrincipal & { runId: string }, sourceRef: string): Promise<LookbackSource> {
+  return db.transaction(async tx => {
+    const receipt = await assignedLookback(tx, principal);
+    if (receipt.disposition || receipt.retiredReason) throw new ConflictError("This review is already closed.");
+    const missing = () => new NotFoundError("Source not found in this review.");
+    const { sourceRefs } = await lookbackEvidence(tx, receipt);
+    if (!sourceRefs.includes(sourceRef)) throw missing();
+    const [kind, id] = sourceRef.split(":") as [string, string];
+    const { companyId } = receipt;
+    let content: Record<string, unknown> | undefined;
+    switch (kind) {
+      case "inbox":
+      case "thread": {
+        let threadId = id;
+        if (kind === "inbox") {
+          const [message] = await tx.select({ threadId: requestThreadMessages.threadId }).from(requestThreadMessages)
+            .where(and(eq(requestThreadMessages.companyId, companyId), eq(requestThreadMessages.id, id)));
+          if (!message) throw missing();
+          threadId = message.threadId;
+        }
+        content = await readLookbackThread(tx, receipt, threadId);
+        break;
+      }
+      case "work_product":
+        [content] = await tx.select({ id: workProducts.id, title: workProducts.title, fields: workProducts.fields,
+          stopReason: workProducts.stopReason, closedAt: workProducts.closedAt, sentOutAt: workProducts.sentOutAt }).from(workProducts)
+          .where(and(eq(workProducts.companyId, companyId), eq(workProducts.id, id)));
+        if (content) content = { ...content, outcome: receipt.terminalOutcome, stagesAtClosure: receipt.stages, sourceRefs };
+        break;
+      case "task":
+        [content] = await tx.select({ id: tasks.id, title: tasks.title, description: tasks.description, assigneeKind: tasks.assigneeKind,
+          assigneeId: tasks.assigneeId, status: tasks.status, resolution: tasks.resolution }).from(tasks)
+          .where(and(eq(tasks.companyId, companyId), eq(tasks.id, id)));
+        break;
+      case "interaction":
+        [content] = await tx.select({ id: taskInteractions.id, title: taskInteractions.title, kind: taskInteractions.kind, status: taskInteractions.status,
+          payload: taskInteractions.payload, result: taskInteractions.result, requestedByAgentId: taskInteractions.requestedByAgentId,
+          resolvedByKind: taskInteractions.resolvedByKind, resolvedById: taskInteractions.resolvedById, resolvedAt: taskInteractions.resolvedAt }).from(taskInteractions)
+          .where(and(eq(taskInteractions.companyId, companyId), eq(taskInteractions.id, id)));
+        break;
+      case "decision":
+        [content] = await tx.select().from(taskActivity).where(and(eq(taskActivity.companyId, companyId), eq(taskActivity.id, id)));
+        break;
+      case "comment":
+        [content] = await tx.select().from(taskComments).where(and(eq(taskComments.companyId, companyId), eq(taskComments.id, id)));
+        break;
+      case "revision":
+        [content] = await tx.select().from(documentRevisions).where(and(eq(documentRevisions.companyId, companyId), eq(documentRevisions.id, id)));
+        break;
+      case "skill_version": {
+        const [version] = await tx.select().from(skillVersions).where(and(eq(skillVersions.companyId, companyId), eq(skillVersions.id, id)));
+        if (!version) throw missing();
+        const files = await tx.select({ path: skillFiles.path, body: skillFiles.body }).from(skillFiles)
+          .where(and(eq(skillFiles.companyId, companyId), eq(skillFiles.versionId, id))).orderBy(skillFiles.path);
+        content = { ...version, files };
+        break;
+      }
+    }
+    if (!content) throw missing();
+    return { sourceRef, content };
+  }, { isolationLevel: "repeatable read", accessMode: "read only" });
+}

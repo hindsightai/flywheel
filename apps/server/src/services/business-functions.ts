@@ -27,10 +27,13 @@ import { gettingStartedOf } from "./getting-started-view";
 import { milestonesOf } from "./milestones";
 import type { KeptRoutineHook } from "./kept-routines";
 import type { TeamBanks } from "./team-banks";
+import { retireTransferredLookbacks } from "./work-product-lookbacks";
+import type { TaskService } from "./tasks";
 import type { RuleService } from "./rules";
 import { isOnTeam, requireLeadWhenAgent, requireOnTeam } from "./team-lead";
 
 export interface BusinessFunctionServiceDeps {
+  tasks: Pick<TaskService, "cancelWithin">;
   db: Database;
   log: Logger;
   /** Writes the guardrails of each new function. */
@@ -146,6 +149,7 @@ export function createBusinessFunctionService(deps: BusinessFunctionServiceDeps)
       name: row.name,
       slug: row.slug,
       solutionKey: row.solutionKey,
+      lookbacksEnabled: repo.lookbacksEnabledFor(row),
       status: row.status,
       pipelineId: row.pipelineId,
       traits: repo.toTraits(row),
@@ -240,6 +244,7 @@ export function createBusinessFunctionService(deps: BusinessFunctionServiceDeps)
         name: input.name,
         slug: input.slug,
         solutionKey: input.solutionKey,
+        lookbacksEnabled: input.lookbacksEnabled ?? null,
         status: input.status,
         pipelineId: input.pipelineId,
         ...input.traits,
@@ -264,6 +269,8 @@ export function createBusinessFunctionService(deps: BusinessFunctionServiceDeps)
   async function patch(companyId: string, id: string, patch: BusinessFunctionPatch): Promise<BusinessFunction> {
     await requireCompany(companyId);
     await db.transaction(async (tx) => {
+      // Keep closure-team retirement ordered with a lead completing its review.
+      if (patch.teamId !== undefined) await lockCompany(tx, companyId);
       // The lock keeps an agent's change of the pacing, written at the same time, from being lost.
       const current = await repo.findFunctionForUpdate(tx, companyId, id);
       if (!current) throw new NotFoundError("Business function not found", { companyId, businessFunctionId: id });
@@ -272,8 +279,10 @@ export function createBusinessFunctionService(deps: BusinessFunctionServiceDeps)
       const leadBefore = patch.teamId !== undefined && patch.teamId !== current.teamId && deps.keptRoutines ? await leadOfFunction(tx, companyId, id) : undefined;
       if (patch.teamId !== undefined) {
         await requireTeam(tx, companyId, patch.teamId);
+        if (current.teamId !== patch.teamId) await retireTransferredLookbacks(tx, deps.tasks, companyId, id, current.teamId);
         changes.teamId = patch.teamId;
       }
+      if (patch.lookbacksEnabled !== undefined) changes.lookbacksEnabled = patch.lookbacksEnabled;
       if (patch.name !== undefined) changes.name = patch.name;
       if (patch.status !== undefined) changes.status = patch.status;
       if (patch.pipelineId !== undefined) {

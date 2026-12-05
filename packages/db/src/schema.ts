@@ -4725,6 +4725,8 @@ export const businessFunctions = hos.table(
       .references(() => teams.id, { onDelete: "cascade" }),
     name: text("name").notNull(),
     slug: text("slug").notNull(),
+    /** Null follows the catalog pilot default. Custom functions can opt in independently. */
+    lookbacksEnabled: boolean("lookbacks_enabled"),
     /** Which solution it came from. Text, because a solution is a typed constant and not a row. */
     solutionKey: text("solution_key").notNull().default(""),
     status: businessFunctionStatus("status").notNull().default("setting_up"),
@@ -4954,6 +4956,40 @@ export const workProducts = hos.table(
     index("work_products_company_type_sent_out_idx").on(t.companyId, t.typeId, t.sentOutAt.desc()),
     check("work_products_source", sql`${t.source} in ('agent', 'person', 'routine', 'external')`),
     actorPair("work_products_created_by_pair", t.createdByKind, t.createdById),
+  ],
+);
+
+/** One prospective review of a terminal product. Task creation and report delivery claim this row independently. */
+export const workProductLookbacks = hos.table(
+  "work_product_lookbacks",
+  {
+    companyId: companyId(),
+    workProductId: uuid("work_product_id").notNull().references(() => workProducts.id, { onDelete: "cascade" }),
+    teamId: uuid("team_id").notNull().references(() => teams.id, { onDelete: "cascade" }),
+    businessFunctionId: uuid("business_function_id").notNull().references(() => businessFunctions.id, { onDelete: "cascade" }),
+    terminalOutcome: text("terminal_outcome").$type<"sent_out" | "closed" | "stopped">().notNull(),
+    closedAt: tz("closed_at").notNull(),
+    stages: jsonb("stages").$type<{ id: string; name: string }[]>().notNull(),
+    leadTaskId: uuid("lead_task_id").references(() => tasks.id),
+    nextDispatchAt: tz("next_dispatch_at").notNull().defaultNow(),
+    lastDispatchError: text("last_dispatch_error"),
+    retiredReason: text("retired_reason").$type<"team_transferred" | "task_cancelled" | "task_closed">(),
+    disposition: text("disposition").$type<"finding" | "no_finding">(),
+    reportRevisionId: uuid("report_revision_id").references(() => documentRevisions.id),
+    findings: jsonb("findings").$type<{ stageIds: string[]; sourceRefs: string[]; sourceLinks?: string[] }[]>().notNull().default([]),
+    retentionStatus: text("retention_status").$type<"none" | "pending" | "delivered">().notNull().default("none"),
+    retainedRevisionId: uuid("retained_revision_id").references(() => documentRevisions.id),
+    nextDeliveryAt: tz("next_delivery_at").notNull().defaultNow(),
+    lastDeliveryError: text("last_delivery_error"),
+  },
+  (t) => [
+    primaryKey({ columns: [t.companyId, t.workProductId] }),
+    uniqueIndex("work_product_lookbacks_lead_task_idx").on(t.leadTaskId),
+    index("work_product_lookbacks_dispatch_idx").on(t.nextDispatchAt).where(sql`${t.disposition} is null and ${t.retiredReason} is null`),
+    index("work_product_lookbacks_delivery_idx").on(t.nextDeliveryAt).where(sql`${t.retentionStatus} = 'pending'`),
+    check("work_product_lookbacks_outcome", sql`${t.terminalOutcome} in ('sent_out', 'closed', 'stopped')`),
+    check("work_product_lookbacks_disposition", sql`${t.disposition} in ('finding', 'no_finding')`),
+    check("work_product_lookbacks_retention", sql`${t.retentionStatus} in ('none', 'pending', 'delivered')`),
   ],
 );
 

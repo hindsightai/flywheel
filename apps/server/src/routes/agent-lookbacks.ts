@@ -1,6 +1,6 @@
-import { createRoute, OpenAPIHono, type z } from "@hono/zod-openapi";
+import { createRoute, OpenAPIHono, z } from "@hono/zod-openapi";
 import {
-  CompleteLookbackInput, CompleteLookbackResult, ReflectOnLookbacksInput, ReflectOnLookbacksResult,
+  CompleteLookbackInput, CompleteLookbackResult, LookbackSource, LookbackSourceRef, ReflectOnLookbacksInput, ReflectOnLookbacksResult,
 } from "@hindsight-os/shared";
 import { requireAgentPrincipal, requireRun, type AgentPrincipal, type PrincipalResolver } from "../auth/current-actor";
 import type { AppEnv } from "../env";
@@ -33,8 +33,20 @@ const reflect = createRoute({
   responses: { 200: { description: "Answer and sources", content: { "application/json": { schema: ReflectOnLookbacksResult } } }, ...errors },
 });
 
-export function agentLookbackRoutes(deps: { principal: PrincipalResolver; trust: Pick<TrustService, "assertInsideBoundary">; lookbacks: LookbackActions }) {
+const readSource = createRoute({
+  method: "get", path: "/api/v1/agents/me/lookback/source", tags: ["Agent (work products)"],
+  summary: "Read an original source from the assigned review",
+  request: { query: z.strictObject({ sourceRef: LookbackSourceRef }) },
+  responses: { 200: { description: "Review evidence", content: { "application/json": { schema: LookbackSource } } }, ...errors },
+});
+
+export function agentLookbackRoutes(deps: { principal: PrincipalResolver; trust: Pick<TrustService, "assertInsideBoundary">; lookbacks: LookbackActions; readSource(p: BoundAgent, sourceRef: string): Promise<LookbackSource> }) {
   const app = new OpenAPIHono<AppEnv>();
+  app.openapi(readSource, async (c) => {
+    const p = requireRun(await requireAgentPrincipal(deps.principal, c));
+    await deps.trust.assertInsideBoundary(p, { taskId: p.taskId });
+    return c.json(await deps.readSource(p, c.req.valid("query").sourceRef), 200);
+  });
   app.openapi(complete, async (c) => {
     const p = requireRun(await requireAgentPrincipal(deps.principal, c));
     await deps.trust.assertInsideBoundary(p, { taskId: p.taskId });

@@ -56,6 +56,7 @@ describe("POST .../business-functions", () => {
       teamId,
       slug: "example-channel",
       solutionKey: "run-a-youtube-channel",
+      lookbacksEnabled: true,
       status: "setting_up",
       pipelineId: null,
       // The screen reads traits. The preset name is the solution's, and nothing stores it.
@@ -64,6 +65,14 @@ describe("POST .../business-functions", () => {
     expect(body.deliverableTypes).toHaveLength(1);
     expect(body.deliverableTypes[0]).toMatchObject({ key: "short-video", completedBy: "publish", maxBytes: 262_144_000, isDeliverable: true });
     expect(body.commitment).toMatchObject({ kind: "clock_slot", times: ["09:00", "12:00", "15:00", "20:00"], timezone: "America/Chicago", wipCap: 8, count: null, periodMinutes: null, withinMinutes: null });
+  });
+
+  it("lets a custom function opt into lookbacks and restores the catalog default on reset", async () => {
+    const { body } = await post({ teamId, name: "Collection", slug: "collection", lookbacksEnabled: true });
+    expect(body.lookbacksEnabled).toBe(true);
+    const reset = await ctx.request("PATCH", `${base()}/${body.id}`, { lookbacksEnabled: null });
+    expect(reset.status).toBe(200);
+    expect(await reset.json()).toMatchObject({ lookbacksEnabled: false });
   });
 
   it("writes the standard guardrails and the organization guardrails for a function a person makes by hand", async () => {

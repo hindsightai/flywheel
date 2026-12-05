@@ -550,7 +550,7 @@ export function createTaskService(deps: TaskServiceDeps) {
    * patch: there is no actor to record because nobody asked for it — the project closing is what asked — and the
    * new assignee is woken, because an inherited task nobody is told about is an abandoned task with a new name.
    */
-  async function reassignWithin(tx: Executor, companyId: string, taskId: string, assignee: Actor): Promise<void> {
+  async function reassignWithin(tx: Executor, companyId: string, taskId: string, assignee: Actor, mutation: "project_closed" | "lookback_lead_changed" = "project_closed"): Promise<void> {
     const current = await load(tx, companyId, taskId);
     const before = toActor(current.assigneeKind, current.assigneeId);
     if (sameActor(before, assignee)) return;
@@ -566,7 +566,7 @@ export function createTaskService(deps: TaskServiceDeps) {
         reason: "reassigned",
         detail: `${before?.id ?? "nobody"}>${assignee.id}`,
         requestedBy: null,
-        payload: { mutation: "project_closed" },
+        payload: { mutation },
       });
     }
   }

@@ -187,6 +187,8 @@ export function createTeamService(deps: TeamServiceDeps) {
     async patch(companyId: string, id: string, patch: TeamPatch): Promise<Team> {
       await requireCompany(companyId);
       await db.transaction(async (tx) => {
+        // Completing a lead review takes the same lock before checking the current lead.
+        if (patch.leadAgentId !== undefined) await lockCompany(tx, companyId);
         const current = await repo.findTeam(tx, companyId, id);
         if (!current) throw new NotFoundError("Team not found", { companyId, teamId: id });
         const changes: repo.TeamChanges = { updatedAt: now() };

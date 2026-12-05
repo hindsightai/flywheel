@@ -78,7 +78,7 @@ export async function recordYoutubePublication(deps: Deps, p: Caller, workProduc
     const type = await typeOf(tx, p.companyId, wp.typeId);
     const graph = await graphOf(tx, type);
     const stage = graph?.stages.find(({ id }) => id === wp.stageId);
-    if (fn.solution !== "run-a-youtube-channel" || !fn.pipelineId || !type.isDeliverable || type.key !== "short-video" || !graph || stage?.key !== "upload" || !stage.ownerAgentId || !isTerminal(graph, stage) || wp.closedAt) throw new ConflictError("This work product must be in its final YouTube Upload stage.");
+    if (fn.solution !== "run-a-youtube-channel" || !fn.pipelineId || !type.isDeliverable || type.key !== "short-video" || !graph || !stage?.ownerAgentId || !isTerminal(graph, stage) || wp.closedAt) throw new ConflictError("This work product must be in its final YouTube Upload stage.");
     const approved = await approvedVersionOf(tx, p.companyId, wp.id);
     if (!approved?.assetId || approved.revisionId !== input.revisionId || (await currentDeliverableRevisionId(tx, p.companyId, wp.id)) !== input.revisionId) throw new ConflictError("Read the approved file and revision with get_work_product before recording its upload.");
 

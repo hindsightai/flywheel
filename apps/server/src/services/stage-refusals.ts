@@ -45,8 +45,8 @@ export async function nextTaskRefusal(tx: Executor, task: Pick<TaskRow, "id" | "
 }
 
 /** The agent's final Upload task can send out only the approved video observed Public in Studio. */
-export async function youtubeReleaseRefusal(tx: Executor, workProduct: repo.WorkProductRow, typeKey: string, stageKey: string): Promise<string | null> {
-  if (stageKey !== "upload" || typeKey !== "short-video") return null;
+export async function youtubeReleaseRefusal(tx: Executor, workProduct: repo.WorkProductRow, typeKey: string): Promise<string | null> {
+  if (typeKey !== "short-video") return null;
   const [fn] = await tx.select({ solution: businessFunctions.solutionKey }).from(businessFunctions)
     .where(and(eq(businessFunctions.id, workProduct.businessFunctionId), eq(businessFunctions.companyId, workProduct.companyId)));
   if (fn?.solution !== "run-a-youtube-channel") return null;
@@ -71,7 +71,7 @@ export async function fileRefusal(tx: Executor, task: Pick<TaskRow, "id" | "comp
   const stage = graph?.stages.find((candidate) => candidate.id === workProduct.stageId);
   if (!graph || !stage || stage.ownerAgentId !== task.assigneeId) return null;
   if (isTerminal(graph, stage)) {
-    const refusal = await youtubeReleaseRefusal(tx, workProduct, type.key, stage.key);
+    const refusal = await youtubeReleaseRefusal(tx, workProduct, type.key);
     if (refusal) throw new ConflictError(refusal, { taskId: task.id });
     return null;
   }

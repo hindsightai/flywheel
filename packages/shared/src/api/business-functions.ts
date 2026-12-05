@@ -299,6 +299,7 @@ export const BusinessFunction = z
     slug: Slug,
     /** Which solution it came from. */
     solutionKey: z.string(),
+    lookbacksEnabled: z.boolean().optional(),
     status: BusinessFunctionStatus,
     /** Its stages, as a pipeline. Null until the stages exist. */
     pipelineId: Id.nullable(),
@@ -340,6 +341,7 @@ export const BusinessFunctionCreate = z
     name: FunctionName,
     slug: Slug,
     solutionKey: z.string().max(120).default(""),
+    lookbacksEnabled: z.boolean().nullable().optional(),
     status: BusinessFunctionStatus.default("setting_up"),
     pipelineId: Id.nullable().default(null),
     traits: FunctionTraits.default(NO_TRAITS),
@@ -353,6 +355,7 @@ export type BusinessFunctionCreateInput = z.input<typeof BusinessFunctionCreate>
 export const BusinessFunctionPatch = z
   .object({
     teamId: Id.optional(),
+    lookbacksEnabled: z.boolean().nullable().optional(),
     name: FunctionName.optional(),
     status: BusinessFunctionStatus.optional(),
     pipelineId: Id.nullable().optional(),

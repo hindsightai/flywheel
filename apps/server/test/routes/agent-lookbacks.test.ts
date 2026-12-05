@@ -1,8 +1,8 @@
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { createAgentMcpServer } from "@hindsight-os/agent-mcp";
-import { businessFunctions, newId, requestThreads, tasks, teams, workProductLookbacks } from "@hindsight-os/db";
-import { eq } from "drizzle-orm";
+import { businessFunctions, newId, requestThreadMessages, requestThreadAttempts, requestThreads, skillVersions, skillFiles, skills, taskInteractions, tasks, teams, workProductLookbacks } from "@hindsight-os/db";
+import { and, eq } from "drizzle-orm";
 import { dispatchPendingLookbacks } from "../../src/services/work-product-lookbacks";
 import { setUpArticleStages } from "../support/article-stages";
 import { boundAgent, createTask, startRun } from "../support/fixtures";
@@ -122,10 +122,12 @@ it("screens pitches without a receipt and opens one lookback for a stopped ninth
 
   await t.articleStages();
   const { workProduct, openedTask } = await t.anArticle("Abandoned draft");
+  let lastRevisionId: string | null = null;
   for (let revision = 1; revision <= 9; revision++) {
-    await t.ctx.db.transaction(tx => t.ctx.services.documents.upsertWithin(tx, t.companyId, {
+    const saved = await t.ctx.db.transaction(tx => t.ctx.services.documents.upsertWithin(tx, t.companyId, {
       ownerKind: "task", ownerId: openedTask!.id, title: "Script", key: "script", body: `Script version ${revision}`,
     }, t.by(), { taskId: openedTask!.id }));
+    lastRevisionId = saved.row.currentRevisionId;
   }
   const stopped = await t.ctx.request("POST", `/api/v1/companies/${t.companyId}/work-products/${workProduct.id}/stop`, { reason: "Abandoned script at v9." });
   expect(stopped.status).toBe(200);
@@ -133,5 +135,103 @@ it("screens pitches without a receipt and opens one lookback for a stopped ninth
   const receipts = await t.ctx.db.select().from(workProductLookbacks);
   expect(receipts).toHaveLength(1);
   const [leadTask] = await t.ctx.db.select().from(tasks).where(eq(tasks.id, receipts[0]!.leadTaskId!));
-  expect(leadTask!.description).toContain("Script v9");
+  const run = await startRun(t.ctx, t.companyId, t.writer.id, leadTask!.id);
+  const writer = t.writer as { id: string; apiKey: { token: string } };
+  const key = boundAgent(writer.apiKey.token, run.id);
+  const product = await t.ctx.request("GET", `/api/v1/agents/me/lookback/source?sourceRef=work_product:${workProduct.id}`, undefined, key);
+  const latest = `revision:${lastRevisionId}`;
+  expect((await product.json()).content.sourceRefs).toContain(latest);
+  const revision = await t.ctx.request("GET", `/api/v1/agents/me/lookback/source?sourceRef=${latest}`, undefined, key);
+  expect((await revision.json()).content.body).toBe("Script version 9");
+});
+
+it("reads original messages and attempts only for the assigned product's public review threads", async () => {
+  const { client, headers, openedTask, workProduct, team } = await review("Script handoffs");
+  try {
+    async function makeThread(taskId: string, recipientUserId: string | null = null) {
+      const id = newId();
+      await t.ctx.db.insert(requestThreads).values({ id, companyId: t.companyId, teamId: team.id,
+        subject: "Producer review", sourceTaskId: taskId, recipientUserId, readCapability: "company:read" });
+      return id;
+    }
+    const threadId = await makeThread(openedTask!.id);
+    const first = newId(), next = newId(), last = newId();
+    for (const [id, body, status, outcome] of [
+      [first, "Review the 244-word script.", "superseded", "Replaced by a revised card"],
+      [next, "Review the 247-word script.", "cancelled", "The boss already accepted it on the other task"],
+      [last, "The Producer chose the 247-word revision.", null, null],
+    ] as const) {
+      await t.ctx.db.insert(requestThreadMessages).values({ id, companyId: t.companyId, threadId,
+        sender: { kind: "user", id: t.ctx.operator.id, role: "Owner", team: null }, body, deliveryKey: newId() });
+      if (status) {
+        const interactionId = newId();
+        await t.ctx.db.insert(taskInteractions).values({
+          id: interactionId, companyId: t.companyId, taskId: openedTask!.id, kind: "approve", title: "Script approval",
+          payload: { subject: { kind: "document", title: "Script", documentType: "Narration", body: `Original text for ${id}`, previousBody: null } },
+        });
+        await t.ctx.db.insert(requestThreadAttempts).values({ id: newId(), threadId, messageId: id, status, actions: [], outcome, sourceKind: "interaction", sourceId: interactionId });
+      }
+    }
+    const read = (sourceRef: string) => t.ctx.request("GET", "/api/v1/agents/me/lookback/source?sourceRef=" + encodeURIComponent(sourceRef), undefined, headers);
+    const result = await client.callTool({ name: "hos_read_lookback_source", arguments: { sourceRef: `thread:${threadId}` } });
+    expect(result.isError).toBeFalsy();
+    const block = (result.content as Array<{ text: string }>)[0]!;
+    expect(JSON.parse(block.text).content.messages).toMatchObject([
+      { id: first, body: "Review the 244-word script.", reviewText: { title: "Script", body: `Original text for ${first}` }, attempt: { status: "superseded", outcome: "Replaced by a revised card" } },
+      { id: next, body: "Review the 247-word script.", reviewText: { title: "Script", body: `Original text for ${next}` }, attempt: { status: "cancelled", outcome: "The boss already accepted it on the other task" } },
+      { id: last, attempt: null },
+    ]);
+    expect((await (await read(`inbox:${next}`)).json()).content.messages).toHaveLength(3);
+    expect((await (await read(`work_product:${workProduct.id}`)).json()).content.title).toBe("Script handoffs");
+
+    const other = await t.anArticle("Unrelated case");
+    const privateTask = await createTask(t.ctx, t.companyId, { title: "Direct conversation" });
+    await t.ctx.db.update(tasks).set({ conversationAgentId: t.writer.id, conversationUserId: t.ctx.operator.id, workProductId: workProduct.id }).where(eq(tasks.id, privateTask.id));
+    for (const restricted of [await makeThread(other.openedTask!.id), await makeThread(privateTask.id), await makeThread(openedTask!.id, t.ctx.operator.id)]) {
+      expect((await read(`thread:${restricted}`)).status).toBe(404);
+    }
+    expect((await read(`task:${privateTask.id}`)).status).toBe(404);
+    const privateThread = await makeThread(openedTask!.id, t.ctx.operator.id);
+    const privateInteraction = newId(), privateMessage = newId();
+    await t.ctx.db.insert(taskInteractions).values({ id: privateInteraction, companyId: t.companyId, taskId: openedTask!.id, kind: "approve", title: "Direct request", payload: {} });
+    await t.ctx.db.insert(requestThreadMessages).values({ id: privateMessage, companyId: t.companyId, threadId: privateThread,
+      sender: { kind: "user", id: t.ctx.operator.id, role: "Owner", team: null }, body: "Private reply", deliveryKey: newId() });
+    await t.ctx.db.insert(requestThreadAttempts).values({ id: newId(), threadId: privateThread, messageId: privateMessage, status: "answered",
+      actions: [], sourceKind: "interaction", sourceId: privateInteraction });
+    expect((await read(`interaction:${privateInteraction}`)).status).toBe(404);
+    expect((await read(`inbox:${privateMessage}`)).status).toBe(404);
+
+
+    const skillId = newId(), versionId = newId();
+    await t.ctx.db.insert(skills).values({ id: skillId, companyId: t.companyId, teamId: team.id, slug: "topic-test", name: "Topic test", description: "Screen a premise", origin: "authored" });
+    await t.ctx.db.insert(skillVersions).values({ id: versionId, companyId: t.companyId, skillId, versionNumber: 1, summary: "Reject the same payoff", taskId: openedTask!.id });
+    await t.ctx.db.insert(skillFiles).values({ id: newId(), companyId: t.companyId, versionId, path: "SKILL.md", body: "Compare the story the viewer hears." });
+    const saved = await read(`skill_version:${versionId}`);
+    expect(saved.status).toBe(200);
+    expect((await saved.json()).content.files).toEqual([{ path: "SKILL.md", body: "Compare the story the viewer hears." }]);
+
+    await client.callTool({ name: "hos_complete_lookback", arguments: { disposition: "no_finding" } });
+    expect((await read(`thread:${threadId}`)).status).toBe(409);
+  } finally {
+    await client.close();
+  }
+});
+
+it("keeps a disabled team review skill disabled and leaves the next receipt available for retry", async () => {
+  const { client, team } = await review("First review");
+  try {
+    const [disabled] = await t.ctx.db.update(skills).set({ enabled: false })
+      .where(and(eq(skills.teamId, team.id), eq(skills.slug, "reviewing-a-completed-work-product"))).returning();
+    const { workProduct } = await t.anArticle("Second review");
+    await t.ctx.db.transaction(tx => t.ctx.services.stageMoves.stopWithin(tx, {
+      companyId: t.companyId, workProductId: workProduct.id, reason: "Stopped", by: t.by(), taskId: null,
+    }));
+    await dispatchPendingLookbacks(t.ctx.db, t.ctx.services.tasks, t.ctx.services.skills);
+    const [receipt] = await t.ctx.db.select().from(workProductLookbacks).where(eq(workProductLookbacks.workProductId, workProduct.id));
+    expect(receipt?.leadTaskId).toBeNull();
+    expect(receipt?.lastDispatchError).toContain("disabled");
+    expect((await t.ctx.db.select().from(skills).where(eq(skills.id, disabled!.id)))[0]?.enabled).toBe(false);
+  } finally {
+    await client.close();
+  }
 });

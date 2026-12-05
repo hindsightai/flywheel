@@ -36,5 +36,5 @@ export const EXPECTED_TABLES = [
  "tool_mcp_gateway_tokens", "tool_mcp_gateways", "tool_permissions", "tool_policies", "tool_profile_bindings", "tool_profile_entries",
  "tool_profiles", "tool_rate_limit_counters", "tool_runtime_slots", "tool_stdio_templates",
  "user_company_preferences", "user_inbox_agent_policies", "user_secret_definitions",
- "user_sidebar_preferences", "users", "web_tool_permissions", "work_product_activity", "work_products", "youtube_publications",
+ "user_sidebar_preferences", "users", "web_tool_permissions", "work_product_activity", "work_product_lookbacks", "work_products", "youtube_publications",
 ];

@@ -1,4 +1,4 @@
-import { CompleteLookbackInput, LookbackFinding, ReflectOnLookbacksInput, YoutubePublicationObservation, RequestThreadFollowUp, RequestMessageDraft, FeedbackContext,ACT_KINDS, AGENT_ROLES, ASK_AT_MOST_TWO, ASK_PROMPT_MAX, ASK_SHORT_PROMPT, ASK_WITH_OPTIONS, CLAIMS, ClockTime, COMMITMENT_KINDS, CONNECTOR_KIND_KEYS, EVIDENCE_KINDS, FIELD_KINDS, GOAL_SHAPES, GOAL_STATUSES, HYPOTHESIS_SCOPES, HYPOTHESIS_STATUSES, MEASURE_UNITS, NORTH_STAR_BODY_MAX, NORTH_STAR_MEASURES_MAX, PacingChange, REQUEST_ATTACHMENTS_MAX, RULE_EFFECTS, RuleTool, DAYS_MAX, Days, RESULT_AFTER_HOURS_MAX, SCHEDULE_ITEMS_MAX, Slug, type Claim } from "@hindsight-os/shared";
+import { CompleteLookbackInput, LookbackSourceRef, LookbackFinding, ReflectOnLookbacksInput, YoutubePublicationObservation, RequestThreadFollowUp, RequestMessageDraft, FeedbackContext,ACT_KINDS, AGENT_ROLES, ASK_AT_MOST_TWO, ASK_PROMPT_MAX, ASK_SHORT_PROMPT, ASK_WITH_OPTIONS, CLAIMS, ClockTime, COMMITMENT_KINDS, CONNECTOR_KIND_KEYS, EVIDENCE_KINDS, FIELD_KINDS, GOAL_SHAPES, GOAL_STATUSES, HYPOTHESIS_SCOPES, HYPOTHESIS_STATUSES, MEASURE_UNITS, NORTH_STAR_BODY_MAX, NORTH_STAR_MEASURES_MAX, PacingChange, REQUEST_ATTACHMENTS_MAX, RULE_EFFECTS, RuleTool, DAYS_MAX, Days, RESULT_AFTER_HOURS_MAX, SCHEDULE_ITEMS_MAX, Slug, type Claim } from "@hindsight-os/shared";
 import { z } from "zod";
 import { ApiCallError, type ApiCall } from "./client";
 import type { AgentMcpEnv } from "./env";
@@ -187,6 +187,12 @@ export const CATALOG: readonly ToolDescriptor[] = Object.freeze([
     for (const [k, v] of Object.entries(rest)) if (v !== undefined) p.set(k, String(v));
     return api("GET", `/api/v1/agents/me/work-products${p.size ? `?${p}` : ""}`);
   } }),
+  define({
+    name: "read_lookback_source", title: "Read a lookback source",
+    description: "Reads one original source listed in your assigned review. Give the full sourceRef from the brief. Request threads include the messages and decisions through withdrawal or replacement. A skill revision includes its saved files.",
+    input: { sourceRef: LookbackSourceRef }, claims: [], sideEffect: "read",
+    call: (a, api) => api("GET", `/api/v1/agents/me/lookback/source?sourceRef=${encodeURIComponent(a.sourceRef)}`),
+  }),
   define({
     name: "reflect_on_lookbacks", title: "Search earlier lookbacks",
     description: "During your assigned lookback, ask what the function tried and what happened. The brief lists the stage IDs. A report must match every selected stage. An empty list searches the whole function.",
