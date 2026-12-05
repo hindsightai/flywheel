@@ -2844,6 +2844,14 @@
         "done": "{agent} moved a work product to another stage",
         "tried": "{agent} tried to move a work product to another stage"
       },
+      "completeLookback": {
+        "done": "{agent} completed a work product lookback",
+        "tried": "{agent} tried to complete a work product lookback"
+      },
+      "reflectOnLookbacks": {
+        "done": "{agent} searched earlier lookbacks",
+        "tried": "{agent} tried to search earlier lookbacks"
+      },
       "recordYoutubePublication": {
         "done": "{agent} recorded a video’s visibility on YouTube",
         "tried": "{agent} tried to record a video’s visibility on YouTube"

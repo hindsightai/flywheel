@@ -1,7 +1,7 @@
 ---
 name: writing-and-reviewing-a-video-script
 description: "Open this when your task is the Script stage of a video: you write the narration of a video or review a script. Read here the steps of the stage, how this channel shapes, opens and ends a video, how to write for the ear and a synthetic voice, and how to review line by line."
-version: 12
+version: 13
 tags: [solution, youtube, writing]
 ---
 
@@ -42,9 +42,11 @@ The Editor writes the script in the Script stage, and the Producer reviews it be
 3. Write the packaging by `working-on-the-youtube-channel`, `references/packaging.md`. A short video: the title, the alternates you considered, the choice in one line, the description with its `Sources:` line, and the hashtags. A long video: the upload text (the description with sources and chapters, the tags), and the moments that work as Shorts when the plan calls for them.
 4. Run the flow check (Flow: bridge every jump). List your results in your done comment.
 5. Write the script and the packaging into the deliverable with `write_deliverable`. Set `hook`, `story-format` and the planned `duration-seconds` with `update_work_product` (`working-on-the-youtube-channel`, `references/choices-of-a-video.md`).
-6. Create the Producer's review task on the work product, then mark your task done (`working-on-the-youtube-channel`, `references/stages-of-a-video.md`, Script).
+6. Reuse the open Producer script review for this video. If none exists, create the Producer's review task on the work product, then mark your task done (`working-on-the-youtube-channel`, `references/stages-of-a-video.md`, Script).
 
 ### The Producer's review
+
+When revised wording needs approval, replace the pending request in the same conversation. Name the exact script revision. Link the approved revision in the handoff to Build.
 
 Your review task on each script comes before any build. Check:
 
@@ -54,7 +56,7 @@ Your review task on each script comes before any build. Check:
 - the packaging, against "How this channel does it" of `uploading-a-video` (`working-on-the-youtube-channel`, `references/packaging.md`);
 - for a long video, the flow of the whole video.
 
-Review line by line (Reviewing a script, at the end of this skill). Decide by `asking-for-and-doing-a-review`. To approve, mark your task done. To ask for changes, create a task for the Editor on the work product with the list, then mark your task done (`working-on-the-youtube-channel`, `references/stages-of-a-video.md`, Script). One round of changes, then approve or drop the video with the reason.
+Review line by line (Reviewing a script, at the end of this skill). Decide by `asking-for-and-doing-a-review`. To approve, mark your task done. To ask for changes, create a task for the Editor on the work product with the list, then mark your task done (`working-on-the-youtube-channel`, `references/stages-of-a-video.md`, Script). One round of changes, then approve or use `stop_work_product` with the reason for dropping the video.
 
 ## Narration is creative writing
 

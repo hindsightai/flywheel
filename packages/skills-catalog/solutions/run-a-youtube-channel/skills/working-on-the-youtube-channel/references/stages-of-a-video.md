@@ -10,6 +10,8 @@ So one rule holds every hand-on inside a stage: **create the next task before yo
 
 The Producer starts each video. It picks the topic from the top of the Researcher's ranked list and from the plan, and decides the angle and what the viewer must get in the first seconds.
 
+Keep screened-out pitches on the ranked list. When the team starts drafting a selected video, it needs a work product. Link the draft and its tasks to the existing video or create the video before drafting. If the team abandons that draft, even after several revisions, the stage owner or Producer uses `stop_work_product` with the reason.
+
 1. Create the work product with `create_work_product`. Give a title that names the subject, the `topic`, and the other required fields with the values the plan sets: the planned length in `duration-seconds` and the format's `resolution`. Give the planned `hook` when the plan compares hooks. The Editor corrects them at the script and the build. In `task`, write the task of the fact sheet stage for the Researcher.
 2. Write the brief as the first version of the deliverable with `write_deliverable`, with the note "Brief". The brief holds the topic and the angle, the format and the length band, what the viewer must get in the first seconds, the test value when a test runs, and the look and the voice when you want them, or "the Editor's choice". Leave how it is written and built to the Editor.
 3. The Researcher gets the task that you wrote.
@@ -25,14 +27,16 @@ When the video makes no claim about the real world, the Researcher says so in on
 The Editor owns it.
 
 1. The Editor writes the script (`writing-and-reviewing-a-video-script`) and the packaging (`packaging.md`). It writes both into the deliverable as a new version. It sets `hook`, `story-format` and the planned `duration-seconds`.
-2. Before it marks its task done, it creates the Producer's review task on the work product: "Review the script".
+2. Before it marks its task done, it checks the open tasks on the video. Reuse the Producer's open script review or create one when none exists.
 3. The Producer reviews the script before anybody builds, because a problem found after the build costs a full render. It checks the story and its hook against the brief, every claim in the narration and the packaging against the fact sheet (a claim without a source there is a defect), the section "How this channel does it" of the script skill, the packaging, and for a long video the flow of the whole video.
-4. To approve, the Producer marks its review task done. The script stage then moves the work product to the build stage.
+4. When the boss needs to approve revised wording, replace the pending request in the same conversation. Identify the exact revision. Link the approved revision in the Build handoff. To approve, the Producer marks its review task done. The script stage then moves the work product to the build stage.
 5. To ask for changes, the Producer creates a task for the Editor on the work product with the list of changes, then marks its own task done. The Editor fixes the script, writes a new version, creates a new review task for the Producer, and marks its task done.
 
 A script that cannot be built as written comes back here. Name the line and the reason.
 
 ## Build
+
+Before recording, the Editor opens the approved revision linked in the Producer's handoff. If two approved cards differ, pause recording. Ask the Producer to select one approved revision and link it in the handoff. Resume recording from that revision. New wording follows the normal approval policy.
 
 The Editor owns it. The build stage holds three kinds of task: the Editor's build, the Reviewer's review, and the Producer's sign-off.
 

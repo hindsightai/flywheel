@@ -2,6 +2,10 @@
 
 This file is the Editor's part of the Build stage. Read `reviewing-the-build.md` for what the Reviewer and the Producer check after you.
 
+## Before recording narration
+
+Open the approved script revision linked in the Producer's handoff and record from that revision. If two approved cards differ, pause recording. Ask the Producer which approved revision to use. Resume only when the Producer links that revision in the handoff. New wording follows the normal approval policy.
+
 ## Building
 
 Build in the project folder, `videos/<slug>/` in the folder of this function. Your prompt gives that folder. Run the engine from `$VIDEO_ENGINE/build.sh`. Never copy the engine into the project.

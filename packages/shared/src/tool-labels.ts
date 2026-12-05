@@ -25,6 +25,8 @@ const COMPANY: Record<string, string> = {
   cancel_task: "Cancelled a task, or asked to",
   create_work_product: "Created a work product",
   move_work_product: "Moved a work product to a stage",
+  complete_lookback: "Completed a work product lookback",
+  reflect_on_lookbacks: "Searched earlier lookbacks",
   record_youtube_publication: "Recorded a video’s visibility on YouTube",
   record_review: "Answered the checks of a review",
   stop_work_product: "Stopped a work product",

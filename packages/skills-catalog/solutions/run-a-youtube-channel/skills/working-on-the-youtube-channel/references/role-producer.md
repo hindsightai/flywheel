@@ -12,6 +12,17 @@ The other sections of this file are for the work after the boss accepts the plan
 
 A run of a task of a stage holds the skill of that stage. Outside a stage task you hold none of them. When a file sends you to `researching-a-video-topic`, `writing-and-reviewing-a-video-script`, `designing-and-animating-a-video` or `uploading-a-video` outside a stage task, such as to write its section "How this channel does it", for the start of a channel, or for the format and the length of a brief, read it with `get_skill` and its slug.
 
+## Reviewing a published or stopped video
+
+Open `reviewing-a-completed-work-product` on your lookback task. Read the evidence for this video, including how each approval ended.
+
+- When two script approvals led to another take, compare both approved texts with the text the Editor recorded. Identify who selected the revision. Check whether the Reviewer separately required another render before attributing that cost. To search for earlier conflicting approvals, ask Reflect with the Script and Build IDs. Check the handoff before recording and the review before Build.
+- When the boss rejected a familiar premise, compare the feedback with the Producer's saved topic-test revision. Explain why the previous test passed and who extended it. Link that revision once. A later use of the rule belongs in the later video's evidence.
+- When a fact sheet fails the evidence check and the team stops before scripting, verify that the check worked. Complete with `no_finding` if the team found no further change.
+- When two Editors wrote into one project folder, check both runs and the resulting file. A concurrency guarantee requires software support. Link the engineering follow-up and its owner. To search for an earlier collision, select the Build ID, even when Upload discovered the damage.
+
+To search for duplicate requests elsewhere in this function, ask Reflect with an empty stage list.
+
 ## Your documents
 
 - **The plan** (`write_plan`): the next topics, the tests, the script direction, what the team learned, and the channel upkeep.

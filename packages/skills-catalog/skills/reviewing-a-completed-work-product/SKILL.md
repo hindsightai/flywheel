@@ -1,0 +1,49 @@
+---
+name: reviewing-a-completed-work-product
+description: "Open this when you lead a function and receive a lookback task for a delivered, closed or stopped work product."
+version: 1
+tags: [doctrine, review]
+requires: [changing-how-the-team-works]
+---
+
+# Reviewing a completed work product
+
+Review the whole product once. Start with its terminal event and the evidence in your brief.
+Read the original tasks, the feedback through its resolution, and each replaced or withdrawn request.
+Check the saved revisions and the owner of any open follow-up. Trace the handoff where work had to be repeated.
+Attribute each decision to the boss or agent who made it. Separate their words from conclusions someone else drew.
+Use measured costs when available. Record uncertainty in the review task.
+
+## Ask about earlier cases when they could change your decision
+
+Use `reflect_on_lookbacks` to ask what the team tried, why, and what later evidence shows about its effect.
+Use the installed stage IDs from the brief. Choose the narrowest search that answers the question.
+
+- If two approved versions caused repeated work downstream, search with both the approval and production stage IDs. To find reports from either stage independently, make one call per stage.
+- If two runs overwrote a reviewed output, select the stage that produced it. Add the discovery stage only if the question concerns both stages.
+- To find prior attempts to reduce duplicate requests across the function, pass an empty stage list.
+
+If the search finds nothing useful, remove a stage filter to widen it within the function.
+An empty result means the search found no precedent in that scope. Open the cited original before changing an instruction.
+Follow the report link, or read its local document with `get_document`. If neither is available, locate the original review task.
+If memory is unavailable, finish from the local evidence.
+
+## Decide what to keep
+
+If the process caught the issue as intended, finish with `complete_lookback` and disposition `no_finding`.
+Use the same disposition when the evidence supports no concrete improvement or change worth explaining.
+
+For an existing change, link the saved revision and explain the reasoning behind it. Leave the edit in place.
+For a pending change, link the follow-up and name its owner.
+For a new change within your authority, follow `changing-how-the-team-works`. Verify the saved wording at its point of use.
+If the fix needs software support, link or raise one engineering follow-up with the failure and its owner.
+Describe what remains open. A proposal, an edit and evidence that the edit helped are different facts.
+
+Call `complete_lookback` with disposition `finding` and all findings together. For each finding:
+
+- Give the source references from the brief that support the attribution, the cost and the decision.
+- Name the role, the instruction before and after the change, who decided, and why.
+- For a proposed change, explain the step it would save and what later evidence would test that expectation.
+- Give the IDs of the stages whose work or instructions the finding explains. Leave the list empty for a function-wide finding and explain its scope. Leave uncertain stage links unassigned.
+
+The completion saves the review. Use the ordinary inbox path only for an actual decision or permission the boss needs to give.

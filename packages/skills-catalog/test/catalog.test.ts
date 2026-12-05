@@ -9,7 +9,7 @@ describe("the shipped skills", () => {
   /** Every one parses, every one teaches a method, and the set is the one the catalog ships. */
   it("are all present, each parsing and named by its directory", () => {
     const names = shippedSkills().map((skill) => skill.slug);
-    expect(names).toEqual(["answering-a-chat-message", "asking-for-and-doing-a-review", "asking-the-person-to-answer-or-approve", "asking-the-person-to-connect-a-tool", "changing-how-the-team-works", "changing-the-plan", "getting-stopped-work-moving-again", "handing-work-to-another-agent", "hiring-an-agent", "keeping-hypotheses", "learning-from-results", "memory-protocol", "metrics-and-ledger", "planning-the-schedule-of-a-goal", "researching-before-the-plan", "reviewing-the-strategy", "splitting-work-into-tasks", "starting-and-ending-a-task", "testing-two-values-of-a-choice", "working-in-a-browser", "writing-down-a-suggestion", "writing-for-a-reader", "writing-the-first-plan", "writing-the-north-star"]);
+    expect(names).toEqual(["answering-a-chat-message", "asking-for-and-doing-a-review", "asking-the-person-to-answer-or-approve", "asking-the-person-to-connect-a-tool", "changing-how-the-team-works", "changing-the-plan", "getting-stopped-work-moving-again", "handing-work-to-another-agent", "hiring-an-agent", "keeping-hypotheses", "learning-from-results", "memory-protocol", "metrics-and-ledger", "planning-the-schedule-of-a-goal", "researching-before-the-plan", "reviewing-a-completed-work-product", "reviewing-the-strategy", "splitting-work-into-tasks", "starting-and-ending-a-task", "testing-two-values-of-a-choice", "working-in-a-browser", "writing-down-a-suggestion", "writing-for-a-reader", "writing-the-first-plan", "writing-the-north-star"]);
     for (const skill of shippedSkills()) {
       expect(skill.files[0]?.path).toBe("SKILL.md");
       expect(skill.frontmatter.description.length).toBeGreaterThan(20);
@@ -81,7 +81,7 @@ describe("the shipped skills", () => {
    */
   it("teach the Editor that only the final MP4 goes over with deliverable: true", () => {
     const playbook = solutionSkills("run-a-youtube-channel").find((skill) => skill.slug === "working-on-the-youtube-channel")!;
-    expect(String(playbook.frontmatter.version)).toBe("48");
+    expect(String(playbook.frontmatter.version)).toBe("49");
     // Plan 2026-12-01, task 1.1: the method of the Build and Upload stages moved from the role files to the skills of those stages.
     const editor = solutionSkills("run-a-youtube-channel").find((skill) => skill.slug === "designing-and-animating-a-video")!.files.find((file) => file.path === "building-the-video.md")!.body;
     expect(editor).toContain("Hand over the final MP4 with `hand_over`, its path in the shared directory and `deliverable: true`.");
@@ -1186,7 +1186,7 @@ describe("the catalog lines the boss's rules replaced", () => {
    */
   it("leave the shape, the opening and the ending of a script to the channel, and keep the shapes in a reference file", () => {
     const script = solutionSkills("run-a-youtube-channel").find((skill) => skill.slug === "writing-and-reviewing-a-video-script")!;
-    expect(String(script.frontmatter.version)).toBe("12");
+    expect(String(script.frontmatter.version)).toBe("13");
     const body = script.files[0]!.body;
     const section = body.slice(body.indexOf("## How this channel does it"), body.indexOf("## The Script stage"));
     const headings = ["### The shape", "### The opening", "### The ending", "### The words the channel uses and never uses", "### The length", "### The humour"];
@@ -1219,7 +1219,7 @@ describe("the catalog lines the boss's rules replaced", () => {
   /** Plan 2026-12-01, task 1.3: the other three stage skills get the same section, empty until the team writes it. */
   it.each([
     ["researching-a-video-topic", "3", "## Write the fact sheet", ["### How deep the research goes", "### The sources the channel trusts", "### How many claims a video carries"], "Do not pick how deep to go yourself."],
-    ["designing-and-animating-a-video", "15", "## The Build stage", ["### The look", "### The voice", "### The pace", "### The captions", "### The sound"], "Do not pick a look yourself."],
+    ["designing-and-animating-a-video", "16", "## The Build stage", ["### The look", "### The voice", "### The pace", "### The captions", "### The sound"], "Do not pick a look yourself."],
     ["uploading-a-video", "9", "## Upload as Private", ["### The title", "### The description", "### The thumbnail", "### When it goes public"], "Do not pick a time to go public yourself."],
   ] as const)("%s: leave the choices of the stage to the channel, in an empty section the team writes", (slug, version, next, headings, ask) => {
     const skill = solutionSkills("run-a-youtube-channel").find((candidate) => candidate.slug === slug)!;

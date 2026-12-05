@@ -40,8 +40,8 @@
     "sha256": "5d20be4a1a5ad90f8b324e3671babd9bcb30b854a2b34884f36f0570411702d0"
   },
   "designing-and-animating-a-video": {
-    "version": "15",
-    "sha256": "274da52011c291159dd1a6de3a9b445cb74f9d2d9575a0ee5adc6d366a44df82"
+    "version": "16",
+    "sha256": "24d8ad82aa00ff592ec633c1c92ea7d3043b4faf53b46d6a2c6492d1b4a4d148"
   },
   "drafting-a-search-page": {
     "version": "2",
@@ -102,6 +102,10 @@
   "researching-before-the-plan": {
     "version": "7",
     "sha256": "039aa6af68fc16bfdba05f8b50dff8a3cadd3152a195115d93a2a376fd2a9837"
+  },
+  "reviewing-a-completed-work-product": {
+    "version": "1",
+    "sha256": "4ab13b852e92e04494c2a972823339f40ac603dbecd28e3c20b9cd5faf3cdf36"
   },
   "reviewing-a-search-page": {
     "version": "3",
@@ -208,8 +212,8 @@
     "sha256": "84bc0aa884aff0cd8ebd252a662c0b3ec198d10da34f2ccee1e8e9aed55788e9"
   },
   "working-on-the-youtube-channel": {
-    "version": "48",
-    "sha256": "53e0e7acd5fbf6c1831a36919ad2e4fa84fe1c48c88228c9be42a3c7aa2cb6e3"
+    "version": "49",
+    "sha256": "81c92210c6e521e551fc119df74067b3333cd39171bd0215b7807681f797bfa5"
   },
   "writing-a-channel-post-from-a-published-piece": {
     "version": "3",
@@ -244,8 +248,8 @@
     "sha256": "4a133256df5c7b15b8080ca31d689f668ab4d8cb4d51446630bb7fd418866b92"
   },
   "writing-and-reviewing-a-video-script": {
-    "version": "12",
-    "sha256": "2b20d4e4a4c7fcfb10a339bf50a4f2694d96d7741753a675036f2df25690864d"
+    "version": "13",
+    "sha256": "f12d96dfc57dad8962a5f2759689b755639d946e158624d4372e98a6309d0d34"
   },
   "writing-down-a-suggestion": {
     "version": "1",
