@@ -65,10 +65,10 @@ export function createRealHindsight(options: RealHindsightOptions): HindsightBan
 
   const path = (bankId: string) => ({ bank_id: bankId });
   return {
-    async retainDocument({ bankId, documentId, content, timestamp, tags, metadata }) {
+    async retainDocument({ bankId, documentId, content, timestamp, tags, metadata }, shutdown) {
       const result = await call("retainDocument", bankId, (signal) =>
         sdk.retainMemories({
-          client, signal, path: path(bankId),
+          client, signal: shutdown ? AbortSignal.any([signal, shutdown]) : signal, path: path(bankId),
           body: { async: false, items: [{ document_id: documentId, content, timestamp, tags, metadata }] },
         }),
         { deadlineMs: memoryTimeoutMs },

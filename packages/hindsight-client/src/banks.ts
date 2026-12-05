@@ -35,7 +35,7 @@ export interface ReflectResult {
  * `HOS_HINDSIGHT_MODE=fake`.
  */
 export interface HindsightBanks {
-  retainDocument(input: RetainDocumentInput): Promise<void>;
+  retainDocument(input: RetainDocumentInput, signal?: AbortSignal): Promise<void>;
   reflect(input: ReflectInput): Promise<ReflectResult>;
   /** createBank (PUT, create-or-update) then updateBankConfig; idempotent, so no existence probe. */
   ensureBank(input: EnsureBankInput): Promise<void>;

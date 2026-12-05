@@ -381,6 +381,7 @@ export async function createTestContext(configOverrides: Partial<Config> = {}, o
       await settle();
       // A note routes after the response of its trigger, such as a person's answer. It must end before the tables go.
       await services.feedbackRouter.idle();
+      await services.lookbackReports.idleDelivery();
       sortNotesOntoTheirTask();
       fakeAdapter.behave({});
       // The record of what agents saw belongs to the test that drove them. It accumulated across a whole file
@@ -409,6 +410,7 @@ export async function createTestContext(configOverrides: Partial<Config> = {}, o
     },
     async close() {
       services.runtime.stop();
+      await services.lookbackReports.stopDelivery();
       await services.toolRuntime.stopAll();
       await services.plugins.stopAll();
       await settle();

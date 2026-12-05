@@ -140,3 +140,22 @@ it("rejects an accepted async retain before delivery can be acknowledged", async
     bankId: "team", documentId: "lookback:p", content: "Two takes.", timestamp: "2026-12-04T00:00:00Z", tags: ["kind:lookback"], metadata: {},
   })).rejects.toMatchObject({ operation: "retainDocument", bankId: "team" });
 });
+
+it("cancels synchronous retention when the worker shuts down", async () => {
+  let began!: () => void;
+  const started = new Promise<void>(resolve => { began = resolve; });
+  const fetch = ((request: Request) => {
+    began();
+    return new Promise<Response>((_resolve, reject) => {
+      request.signal.addEventListener("abort", () => reject(request.signal.reason), { once: true });
+    });
+  }) as typeof globalThis.fetch;
+  const shutdown = new AbortController();
+  const hs = createRealHindsight({ baseUrl: "http://hs.test", fetch });
+  const write = hs.retainDocument({
+    bankId: "team", documentId: "lookback:p", content: "Two takes.", timestamp: "2026-12-04T00:00:00Z", tags: ["kind:lookback"], metadata: {},
+  }, shutdown.signal);
+  await started;
+  shutdown.abort();
+  await expect(write).rejects.toMatchObject({ operation: "retainDocument", bankId: "team" });
+});
