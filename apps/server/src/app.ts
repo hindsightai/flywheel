@@ -1,5 +1,6 @@
 import { createLookbackReports } from "./services/lookback-reports";
 import { dispatchPendingLookbacks } from "./services/work-product-lookbacks";
+import { readLookbackSource } from "./services/lookback-source";
 import { agentLookbackRoutes } from "./routes/agent-lookbacks";
 import { createRequestThreadService } from "./services/request-threads";
 import { createRequestThreadReads } from "./repos/request-threads";
@@ -738,7 +739,7 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   // Part C: the routines the server keeps for each lead. They need the skill service, which is built below.
   const keptRoutinesRef: KeptRoutineHook = { ensureKeptRoutinesWithin: notBuiltYet, syncKeptRoutinesWithin: notBuiltYet, teamChangedWithin: notBuiltYet, leadsOfTeamWithin: notBuiltYet, syncTeamWithin: notBuiltYet };
   const companyTeams = createTeamService({ db: deps.db, log: deps.log, banks, keptRoutines: keptRoutinesRef, gettingStarted });
-  const businessFunctions = createBusinessFunctionService({ db: deps.db, log: deps.log, rules, teamBanks, keptRoutines: keptRoutinesRef });
+  const businessFunctions = createBusinessFunctionService({ db: deps.db, log: deps.log, tasks, rules, teamBanks, keptRoutines: keptRoutinesRef });
   /** Task 3.15: Waiting on you reads the pending requests and the proposed rules. */
 
   /**
@@ -1053,7 +1054,7 @@ export function createApp({ config, deps, services = createServices({ config, de
   app.route("/", businessFunctionRoutes({ businessFunctions, progress, decisions, functionRemoval, currentActor, principal }));
   app.route("/", factRoutes({ facts, currentActor, principal }));
   app.route("/", agentYoutubePublicationRoutes({ db: deps.db, principal, tasks, trust }));
-  app.route("/", agentLookbackRoutes({ principal, trust, lookbacks: services.lookbackReports }));
+  app.route("/", agentLookbackRoutes({ principal, trust, lookbacks: services.lookbackReports, readSource: (p, ref) => readLookbackSource(deps.db, p, ref) }));
   app.route("/", agentReviewRoutes({ principal, trust, reviews: services.reviews }));
   app.route("/", taskSkillRoutes({ principal, trust, taskSkill: services.taskSkill }));
   app.route("/", agentSkillRoutes({ skills: skillsService, principal }));

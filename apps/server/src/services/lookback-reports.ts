@@ -38,7 +38,7 @@ function validateStages(receipt: Receipt, stageIds: string[]) {
   if (stageIds.some((id) => !stages.has(id))) throw new ValidationError("Choose a pipeline stage listed in this review.");
 }
 
-async function assigned(tx: Executor, principal: Reviewer) {
+export async function assignedLookback(tx: Executor, principal: Reviewer) {
   const denied = () => new ForbiddenError("Only the function lead assigned to this review can act on it.");
   if (!principal.taskId) throw denied();
   const [row] = await tx
@@ -51,6 +51,7 @@ async function assigned(tx: Executor, principal: Reviewer) {
     );
   if (
     !row ||
+    row.receipt.retiredReason ||
     row.task.assigneeKind !== "agent" ||
     row.task.assigneeId !== principal.agentId ||
     row.teamId !== row.receipt.teamId ||
@@ -63,20 +64,23 @@ async function assigned(tx: Executor, principal: Reviewer) {
 
 export function createLookbackReports(deps: {
   db: Database;
-  documents: Pick<ReturnType<typeof createDocumentService>, "createWithin">;
+  documents: Pick<ReturnType<typeof createDocumentService>, "upsertWithin">;
   teamBanks: Pick<TeamBanks, "existing" | "ofTeamId">;
   tasks: Pick<TaskService, "doneWithin">;
   log: Logger;
 }) {
   async function complete(principal: Reviewer, input: CompleteLookbackInput) {
+    // Gather evidence before taking the organization lock. Recheck assignment and disposition inside the write transaction.
+    const initial = await assignedLookback(deps.db, principal);
+    if (initial.disposition) return { disposition: initial.disposition, revisionId: initial.reportRevisionId };
+    const evidence = input.disposition === "finding" ? await lookbackEvidence(deps.db, initial) : null;
     return deps.db.transaction(async (tx) => {
       await lockCompany(tx, principal.companyId);
-      const receipt = await assigned(tx, principal);
+      const receipt = await assignedLookback(tx, principal);
       if (receipt.disposition) return { disposition: receipt.disposition, revisionId: receipt.reportRevisionId };
       const findings: Receipt["findings"] = [];
       let revisionId: string | null = null;
-      if (input.disposition === "finding") {
-        const evidence = await lookbackEvidence(tx, receipt);
+      if (input.disposition === "finding" && evidence) {
         const allowed = new Set(evidence.sourceRefs);
         const sections = input.findings.map((finding, index) => {
           validateStages(receipt, finding.stageIds);
@@ -98,7 +102,7 @@ export function createLookbackReports(deps: {
           ...sections,
         ].join("\n\n");
         if (body.length > DOCUMENT_MAX_CHARS) throw new ValidationError("Shorten this report or cite fewer sources.");
-        const doc = await deps.documents.createWithin(
+        const { row: doc } = await deps.documents.upsertWithin(
           tx,
           receipt.companyId,
           {
@@ -137,7 +141,7 @@ export function createLookbackReports(deps: {
   }
 
   async function reflect(principal: Reviewer, input: ReflectOnLookbacksInput) {
-    const receipt = await assigned(deps.db, principal);
+    const receipt = await assignedLookback(deps.db, principal);
     if (receipt.disposition) throw new ConflictError("This review is already complete.");
     validateStages(receipt, input.stageIds);
     const company = await findCompanyById(deps.db, receipt.companyId);

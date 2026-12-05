@@ -1141,10 +1141,10 @@ export function createTaskService(deps: TaskServiceDeps) {
         if (actor.kind === "agent" && patch.status === "in_review" && asked.status !== "in_review" && !options.reviewRequest) {
           throw new ConflictError(IN_REVIEW_BY_HAND, { code: "in_review_by_hand", taskId: id });
         }
-        if (actor.kind === "agent" && patch.status === "done" && asked.status !== "done") {
+        if (patch.status === "done" && asked.status !== "done") {
           const [pending] = await tx.select({ id: workProductLookbacks.workProductId }).from(workProductLookbacks)
             .where(and(eq(workProductLookbacks.companyId, companyId), eq(workProductLookbacks.leadTaskId, id), isNull(workProductLookbacks.disposition)));
-          if (pending) throw new ConflictError("Use complete_lookback to finish the review.", { code: "lookback_pending", taskId: id });
+          if (pending) throw new ConflictError(actor.kind === "agent" ? "Use complete_lookback to finish the review." : "The assigned lead must finish this review. You can cancel it to skip the lookback.", { code: "lookback_pending", taskId: id });
         }
         // A done needs its handed-over file. This comes before any hold.
         if (patch.status === "done" && asked.status !== "done") {

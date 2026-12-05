@@ -14,6 +14,7 @@ import {
   taskInteractions,
   taskAttachments,
   toolConnections,
+  workProductLookbacks,
   type Database,
 } from "@hindsight-os/db";
 import {
@@ -237,6 +238,12 @@ export function createPortabilityService(deps: PortabilityDeps) {
         items = items.concat(next.items);
         cursor = next.nextCursor;
       }
+      // The portable bundle carries task definitions. A lookback task requires its local receipt and product.
+      const reviews = await db.select({ taskId: workProductLookbacks.leadTaskId }).from(workProductLookbacks)
+        .where(eq(workProductLookbacks.companyId, companyId));
+      const reviewTasks = new Set(reviews.flatMap(review => review.taskId ? [review.taskId] : []));
+      items = items.filter(task => !reviewTasks.has(task.id));
+      if (reviewTasks.size) warnings.push("Work-product lookback tasks and reports stay with their original work products.");
       const identifierOf = new Map(items.map((t) => [t.id, t.identifier]));
       for (const task of [...items].reverse()) {
         const thread = await deps.tasks.thread(companyId, task.id);

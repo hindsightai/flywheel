@@ -26,7 +26,10 @@ async function closeArticle() {
     }),
   );
   await dispatchPendingLookbacks(t.ctx.db, t.ctx.services.tasks, t.ctx.services.skills);
-  const [receipt] = await t.ctx.db.select().from(workProductLookbacks).where(eq(workProductLookbacks.workProductId, workProduct.id));
+  const [receipt] = await t.ctx.db
+    .select()
+    .from(workProductLookbacks)
+    .where(eq(workProductLookbacks.workProductId, workProduct.id));
   const agent = {
     kind: "agent" as const,
     agentId: t.writer.id,
@@ -41,6 +44,9 @@ async function closeArticle() {
 
 it("records a clean review locally and closes the review task", async () => {
   const { agent, reports } = await review();
+  await expect(
+    t.ctx.services.tasks.patch(t.companyId, agent.taskId, { status: "done", resolution: "Reviewed" }, t.by()),
+  ).rejects.toThrow("assigned lead");
   expect(await reports.complete(agent, { disposition: "no_finding" })).toEqual({ disposition: "no_finding", revisionId: null });
   const [task] = await t.ctx.db.select().from(tasks).where(eq(tasks.id, agent.taskId));
   expect(task?.status).toBe("done");
@@ -60,6 +66,11 @@ it("accepts only the bound lead, captured stages and evidence for this case, and
   await expect(
     reports.complete(agent, { disposition: "finding", findings: [{ ...finding, sourceRefs: [`task:${newId()}`] }] }),
   ).rejects.toThrow();
+  await t.ctx.services.documents.create(
+    t.companyId,
+    { ownerKind: "task", ownerId: agent.taskId, key: "lookback", title: "Review notes", body: "An unfinished draft." },
+    t.by(),
+  );
   const [first, second] = await Promise.all(
     [1, 2].map(() => reports.complete(agent, { disposition: "finding", findings: [finding] })),
   );
@@ -81,13 +92,35 @@ it("accepts only the bound lead, captured stages and evidence for this case, and
 
 it("links a precedent to the exact HOS report revision when the next lead asks about it", async () => {
   const { agent, receipt, reports } = await review();
-  await reports.complete(agent, { disposition: "finding", findings: [{
-    report: "The Producer adopted the revised topic test.", stageIds: [], sourceRefs: [`work_product:${receipt.workProductId}`],
-  }] });
+  await reports.complete(agent, {
+    disposition: "finding",
+    findings: [
+      {
+        report: "The Producer adopted the revised topic test.",
+        stageIds: [],
+        sourceRefs: [`work_product:${receipt.workProductId}`],
+      },
+    ],
+  });
   await reports.deliverPending();
   const next = await closeArticle();
-  const answer = await reports.reflect(next.agent, {question:"Have we changed how we select a topic?",stageIds:[]});
-  const [record] = [...t.ctx.hindsight.documents.values()].flatMap(bank => [...bank.values()]);
+  const answer = await reports.reflect(next.agent, { question: "Have we changed how we select a topic?", stageIds: [] });
+  const [record] = [...t.ctx.hindsight.documents.values()].flatMap((bank) => [...bank.values()]);
   expect(answer.references).toHaveLength(1);
-  expect(answer.references[0]).toMatchObject({documentId:`lookback:${receipt.workProductId}`,reportUrl:record!.metadata.report_url,localDocumentId:expect.any(String)});
+  expect(answer.references[0]).toMatchObject({
+    documentId: `lookback:${receipt.workProductId}`,
+    reportUrl: record!.metadata.report_url,
+    localDocumentId: expect.any(String),
+  });
+});
+
+it("leaves review tasks with the original product in portable organization bundles", async () => {
+  const { agent } = await review();
+  const [task] = await t.ctx.db.select().from(tasks).where(eq(tasks.id, agent.taskId));
+  const base = `/api/v1/companies/${t.companyId}/exports`;
+  const exported = await t.ctx.request("POST", base, { include: {}, agents: "all" });
+  expect(exported.status).toBe(201);
+  const bundle = await (await t.ctx.request("GET", `${base}/${(await exported.json()).id}/content`)).json();
+  expect(bundle.tasks.length).toBeGreaterThan(0);
+  expect(bundle.tasks.map((row: { identifier: string }) => row.identifier)).not.toContain(task!.identifier);
 });
