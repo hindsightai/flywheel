@@ -1,7 +1,7 @@
 export { HindsightError } from "./errors";
 export { health } from "./health";
 export type { HealthResult, HealthOptions } from "./health";
-export type { HindsightBanks, EnsureBankInput } from "./banks";
+export type { HindsightBanks, EnsureBankInput, RetainDocumentInput, ReflectInput, ReflectResult } from "./banks";
 export { createFakeHindsight } from "./fake";
 export type { FakeHindsight, FakeBank, FakeCall } from "./fake";
 export { createRealHindsight, DEFAULT_TIMEOUT_MS } from "./real";

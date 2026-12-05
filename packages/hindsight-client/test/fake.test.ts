@@ -49,3 +49,21 @@ describe("createFakeHindsight", () => {
     expect(hs.calls).toEqual([{ operation: "deleteBank", bankId: "hos-acme" }]);
   });
 });
+
+it("upserts within a bank, filters on every selected tag and clears documents on removal", async () => {
+  const hs = createFakeHindsight();
+  const input = { bankId: "team", documentId: "lookback:a", content: "old", timestamp: "2026-12-04T00:00:00Z", tags: ["team:a", "fn:b", "stage:script", "stage:build"], metadata: { revision: "1" } };
+  await hs.retainDocument(input);
+  await hs.retainDocument({ ...input, content: "new", metadata: { revision: "2" } });
+  await hs.retainDocument({ ...input, bankId: "another" });
+  await hs.retainDocument({ ...input, documentId: "lookback:b", tags: ["team:a", "fn:b", "stage:script"] });
+  await hs.retainDocument({ ...input, documentId: "lookback:c", tags: ["team:a", "fn:c", "stage:script", "stage:build"] });
+  const query = { bankId: "team", question: "Prior?", tags: input.tags };
+  expect((await hs.reflect(query)).sources).toEqual([{ documentId: "lookback:a", text: "new" }]);
+  expect((await hs.reflect({ ...query, tags: ["team:a", "fn:b"] })).sources).toHaveLength(2);
+  expect(hs.documents.get("team")?.get(input.documentId)?.metadata.revision).toBe("2");
+  await hs.deleteBank("team");
+  expect((await hs.reflect(query)).sources).toEqual([]);
+  hs.reset();
+  expect(hs.documents.size).toBe(0);
+});

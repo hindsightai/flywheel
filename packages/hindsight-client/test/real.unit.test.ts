@@ -108,3 +108,35 @@ describe("createRealHindsight", () => {
     expect((err as Error).cause).toBe(html);
   });
 });
+
+it("retains a complete document synchronously and reflects with strict tags and sources", async () => {
+  const tags = ["kind:lookback", "team:a", "business_function:b", "stage:script", "stage:build"];
+  const { fetch, calls } = scriptedFetch([
+    { status: 200, body: { success: true, async: false, items_count: 1 } },
+    { status: 200, body: { text: "Record once.", based_on: { memories: [{ document_id: "lookback:p", text: "Two takes." }] } } },
+  ]);
+  const hs = createRealHindsight({ baseUrl: "http://hs.test", fetch });
+  const document = { documentId: "lookback:p", content: "Two takes.", timestamp: "2026-12-04T00:24:54.716Z", metadata: { revision: "1" }, tags };
+  await hs.retainDocument({ bankId: "hos-acme", ...document });
+  await expect(hs.reflect({ bankId: "hos-acme", question: "What happened?", tags })).resolves.toEqual({
+    text: "Record once.", sources: [{ documentId: "lookback:p", text: "Two takes." }],
+  });
+  expect(calls.map(c => [c.method, c.url.pathname])).toEqual([
+    ["POST", "/v1/default/banks/hos-acme/memories"], ["POST", "/v1/default/banks/hos-acme/reflect"],
+  ]);
+  expect(calls[0]?.body).toEqual({ async: false, items: [{
+    document_id: document.documentId, content: document.content, tags, timestamp: document.timestamp, metadata: document.metadata,
+  }] });
+  expect(calls[1]?.body).toEqual({
+    query: "What happened?", tags, tags_match: "all_strict", budget: "low", include: { facts: {} },
+    exclude_mental_models: true, fact_types: ["world", "experience"],
+  });
+});
+
+it("rejects an accepted async retain before delivery can be acknowledged", async () => {
+  const { fetch } = scriptedFetch([{ status: 200, body: { success: true, async: true, items_count: 1 } }]);
+  const hs = createRealHindsight({ baseUrl: "http://hs.test", fetch });
+  await expect(hs.retainDocument({
+    bankId: "team", documentId: "lookback:p", content: "Two takes.", timestamp: "2026-12-04T00:00:00Z", tags: ["kind:lookback"], metadata: {},
+  })).rejects.toMatchObject({ operation: "retainDocument", bankId: "team" });
+});

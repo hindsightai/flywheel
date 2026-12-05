@@ -15,6 +15,8 @@ export interface RealHindsightOptions {
 }
 
 export const DEFAULT_TIMEOUT_MS = 5000;
+// Retain and Reflect run a model synchronously, unlike the bank administration calls.
+const MEMORY_TIMEOUT_MS = 120_000;
 
 /**
  * What every generated `sdk.*` call resolves to with `throwOnError` off (the default): on a failure, `error` (the
@@ -31,6 +33,7 @@ interface SdkResult {
  */
 export function createRealHindsight(options: RealHindsightOptions): HindsightBanks {
   const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
+  const memoryTimeoutMs = options.timeoutMs ?? MEMORY_TIMEOUT_MS;
   const headers: Record<string, string> = { "User-Agent": "hindsight-os" };
   if (options.apiKey) headers.Authorization = `Bearer ${options.apiKey}`;
   const client: Client = createClient(
@@ -41,26 +44,59 @@ export function createRealHindsight(options: RealHindsightOptions): HindsightBan
     }),
   );
 
-  async function call(
+  async function call<T extends SdkResult>(
     operation: string,
     bankId: string,
-    run: (signal: AbortSignal) => Promise<SdkResult>,
-    accept: { okOn404?: boolean } = {},
-  ): Promise<void> {
-    let result: SdkResult;
+    run: (signal: AbortSignal) => Promise<T>,
+    accept: { okOn404?: boolean; deadlineMs?: number } = {},
+  ): Promise<T> {
+    const deadlineMs = accept.deadlineMs ?? timeoutMs;
+    let result: T;
     try {
-      result = await run(AbortSignal.timeout(timeoutMs));
+      result = await run(AbortSignal.timeout(deadlineMs));
     } catch (cause) {
       // The generated client catches fetch failures itself; this covers a serializer throwing or a custom fetch that throws synchronously.
       throw new HindsightError({ operation, bankId, message: `Hindsight ${operation} failed: ${describeError(cause)}`, cause });
     }
-    if (result.response?.ok) return;
-    if (accept.okOn404 && result.response?.status === 404) return;
-    throw toHindsightError(operation, bankId, result, timeoutMs);
+    if (result.response?.ok) return result;
+    if (accept.okOn404 && result.response?.status === 404) return result;
+    throw toHindsightError(operation, bankId, result, deadlineMs);
   }
 
   const path = (bankId: string) => ({ bank_id: bankId });
   return {
+    async retainDocument({ bankId, documentId, content, timestamp, tags, metadata }) {
+      const result = await call("retainDocument", bankId, (signal) =>
+        sdk.retainMemories({
+          client, signal, path: path(bankId),
+          body: { async: false, items: [{ document_id: documentId, content, timestamp, tags, metadata }] },
+        }),
+        { deadlineMs: memoryTimeoutMs },
+      );
+      if (!result.data?.success || result.data.async || result.data.items_count !== 1) {
+        throw new HindsightError({ operation: "retainDocument", bankId, message: "Hindsight did not confirm synchronous document retention" });
+      }
+    },
+
+    async reflect({ bankId, question, tags }) {
+      const result = await call("reflect", bankId, (signal) =>
+        sdk.reflect({
+          client, signal, path: path(bankId),
+          body: {
+            query: question, tags, tags_match: "all_strict", budget: "low", include: { facts: {} },
+            exclude_mental_models: true, fact_types: ["world", "experience"],
+          },
+        }),
+        { deadlineMs: memoryTimeoutMs },
+      );
+      if (typeof result.data?.text !== "string") {
+        throw new HindsightError({ operation: "reflect", bankId, message: "Hindsight returned no Reflect answer" });
+      }
+      const sources = (result.data.based_on?.memories ?? []).flatMap((fact) =>
+        fact.document_id ? [{ documentId: fact.document_id, text: fact.text }] : []);
+      return { text: result.data.text, sources };
+    },
+
     async ensureBank({ bankId, reflectMission, disposition }: EnsureBankInput) {
       // PUT is create-or-update, so no existence probe (spec §7); the PATCH repeats the mission so a resync never
       // depends on PUT's update semantics for that field.
