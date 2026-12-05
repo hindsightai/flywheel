@@ -141,7 +141,7 @@ export async function runStart(options: StartOptions, deps: { paths?: InstancePa
     // A memory service on another computer, or a simulated one, brings its own model.
     const managed = isManaged(config) ? config : null;
     secrets = managed ? openInstanceSecrets(paths, databaseUrl(config)) : null;
-    const credential = managed && secrets ? await resolveMemoryCredential(managed, secrets, note) : null;
+    const credential = managed && secrets ? await resolveMemoryCredential(managed, secrets, note, env) : null;
     const memoryConfig = (m: ManagedConfig, provider: HindsightLlmProvider): ManagedConfig => ({ ...m, hindsight: { ...m.hindsight, llmProvider: provider } });
     // With no model the memory service refuses to start, and the first organization needs its bank. So it runs with no
     // model until a sign-in arrives, and the web app opens, which is where a person signs in.
@@ -186,7 +186,7 @@ export async function runStart(options: StartOptions, deps: { paths?: InstancePa
       let current = credential;
       credentialWatcher = watchCredentialSignal(paths, () => {
         void (async () => {
-          const next = await resolveMemoryCredential(managed, reader, note);
+          const next = await resolveMemoryCredential(managed, reader, note, env);
           if (next.provider === current.provider && JSON.stringify(next.env) === JSON.stringify(current.env)) return;
           current = next;
           if (next.provider !== managed.hindsight.llmProvider) writeConfig(paths, memoryConfig(managed, next.provider));

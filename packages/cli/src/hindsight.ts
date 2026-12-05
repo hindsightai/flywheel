@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { hindsightUrl, type InstanceConfig, type ManagedConfig, type ManagedHindsight } from "./config";
 import { realExec, type Exec } from "./exec";
 import type { InstancePaths } from "./home";
+import { hindsightBaseUrl } from "./memory-model";
 import type { ChildSpec } from "./supervisor";
 import { ensureUv as realEnsureUv, type EnsureUvResult } from "./uv";
 import { MEMORY } from "./version";
@@ -101,6 +102,10 @@ export function hindsightChildEnv(config: ManagedConfig, env: NodeJS.ProcessEnv)
   // found above the control plane's (config.hindsight.pg0Port).
   out.HINDSIGHT_API_DATABASE_URL ??= `pg0://${config.hindsight.pg0Instance}:${config.hindsight.pg0Port}`;
   out.HINDSIGHT_API_LLM_PROVIDER ??= config.hindsight.llmProvider;
+  // The model and address a person chose. A value the operator set in the environment wins.
+  if (config.hindsight.llmModel) out.HINDSIGHT_API_LLM_MODEL ??= config.hindsight.llmModel;
+  const baseUrl = hindsightBaseUrl({ provider: config.hindsight.llmProvider, baseUrl: config.hindsight.llmBaseUrl });
+  if (baseUrl) out.HINDSIGHT_API_LLM_BASE_URL ??= baseUrl;
   if (env.HOS_LOG_LEVEL) out.HINDSIGHT_API_LOG_LEVEL ??= env.HOS_LOG_LEVEL;
   return out;
 }

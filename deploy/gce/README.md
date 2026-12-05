@@ -109,7 +109,23 @@ hindsight-os service restart
 ```
 
 `read -rs` keeps the key out of your shell history. `hindsight-os configure` with no flags asks the same question as
-`onboard`. `--memory embedded` moves memory back to this computer. `--memory external --memory-url <url>` uses a Hindsight
+`onboard`. `--memory embedded` moves memory back to this computer.
+
+Embedded Hindsight needs a model to learn from runs. `onboard` and `configure` ask for the provider (Anthropic, OpenAI,
+Gemini or Ollama), its API key or address, and the model. They check the answer with the provider before they save it.
+The Claude Code or Codex sign-in is for the agents. It is not the model of Embedded Hindsight. Without a terminal:
+
+```bash
+read -rs HINDSIGHT_API_LLM_API_KEY && export HINDSIGHT_API_LLM_API_KEY
+hindsight-os configure --memory embedded --memory-llm-provider anthropic
+unset HINDSIGHT_API_LLM_API_KEY
+hindsight-os service restart
+```
+
+`--memory-llm-model` sets the model. Each provider except Ollama has a default. For Ollama, give
+`--memory-llm-provider ollama --memory-llm-model <model>` and, when Ollama runs on another computer,
+`--memory-llm-base-url <address>`. `configure` saves the key as `HINDSIGHT_API_LLM_API_KEY` in
+`~/.hindsight-os/default/.env`. Only the memory service reads that variable. `--memory external --memory-url <url>` uses a Hindsight
 you run on another server. `configure` checks that Hindsight Cloud or your Hindsight answers before it writes anything.
 Memory that the old memory service keeps stays there. Hindsight OS does not copy it to the new one.
 

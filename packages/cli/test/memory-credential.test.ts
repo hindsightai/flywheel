@@ -14,9 +14,11 @@ import { EmbeddedCluster } from "../src/postgres";
 const { home, cleanup } = tempHome();
 after(cleanup);
 
-test("the provider follows the sign-in that exists: onboarding chose one before anyone had signed in anywhere", () => {
-  // Nothing signed in on the machine, so `onboard` defaulted to openai; the wizard's Claude sign-in is what there is.
-  assert.equal(chooseMemoryProvider("openai", ["CLAUDE_CODE_OAUTH_TOKEN"]), "claude-code");
+test("the provider follows the API key that is stored, and a coding agent sign-in never becomes the memory model", () => {
+  // The wizard's Claude sign-in is for the harness. The memory service keeps the provider it has.
+  assert.equal(chooseMemoryProvider("openai", ["CLAUDE_CODE_OAUTH_TOKEN"]), "openai");
+  // An API key that the wizard stored is a model there is, so it wins over a provider with no key.
+  assert.equal(chooseMemoryProvider("openai", ["ANTHROPIC_API_KEY", "CLAUDE_CODE_OAUTH_TOKEN"]), "anthropic");
   // A provider whose own credential is stored is left alone, and so is one that needs none.
   assert.equal(chooseMemoryProvider("openai", ["OPENAI_API_KEY", "CLAUDE_CODE_OAUTH_TOKEN"]), "openai");
   assert.equal(chooseMemoryProvider("openai-codex", ["CLAUDE_CODE_OAUTH_TOKEN"]), "openai-codex");
@@ -53,7 +55,7 @@ test("the signal file is what tells a running supervisor a sign-in arrived", asy
   assert.ok(credentialSignal(paths) > 0);
 });
 
-test("the supervisor opens the sign-in the wizard stored, with the key the server sealed it under", async () => {
+test("the supervisor opens the API key the wizard stored, with the key the server sealed it under", async () => {
   const paths = instancePaths(home, "default");
   const cluster = new EmbeddedCluster({ dataDir: paths.postgres, port: await findFreePort(54460), log: () => {} });
   await cluster.start();
@@ -65,8 +67,8 @@ test("the supervisor opens the sign-in the wizard stored, with the key the serve
     const sql = postgres(url, { max: 1 });
     await sql`insert into hindsight_os.companies (id, slug, name, task_key, settings) values (${companyId}, 'acme', 'Acme', 'ACME', '{}'::jsonb)`;
     // Exactly what the server writes: AES-256-GCM, bound to the company and key.
-    const sealed = createSecretBox(hexKey).seal("sk-ant-oat01-secret", `company:${companyId}:CLAUDE_CODE_OAUTH_TOKEN`);
-    await sql`insert into hindsight_os.company_secrets (id, company_id, key, ciphertext) values (${newId()}, ${companyId}, 'CLAUDE_CODE_OAUTH_TOKEN', ${sealed})`;
+    const sealed = createSecretBox(hexKey).seal("sk-ant-api03-secret", `company:${companyId}:ANTHROPIC_API_KEY`);
+    await sql`insert into hindsight_os.company_secrets (id, company_id, key, ciphertext) values (${newId()}, ${companyId}, 'ANTHROPIC_API_KEY', ${sealed})`;
     await sql.end();
 
     const reader = createSecretReader(url, hexKey);
@@ -74,9 +76,12 @@ test("the supervisor opens the sign-in the wizard stored, with the key the serve
       const lines: string[] = [];
       // The config still says openai: nothing was signed in when `onboard` wrote it.
       const credential = await resolveMemoryCredential(defaultConfig("default"), reader, (l) => lines.push(l));
-      assert.equal(credential.provider, "claude-code");
-      assert.deepEqual(credential.env, { CLAUDE_CODE_OAUTH_TOKEN: "sk-ant-oat01-secret" });
-      assert.ok(lines.every((l) => !l.includes("sk-ant-oat01-secret")), "the value is never logged");
+      assert.equal(credential.provider, "anthropic");
+      assert.deepEqual(credential.env, { ANTHROPIC_API_KEY: "sk-ant-api03-secret" });
+      assert.ok(lines.every((l) => !l.includes("sk-ant-api03-secret")), "the value is never logged");
+      // A key that a person typed at onboard or configure is in the environment. A stored key does not replace it.
+      const chosen = await resolveMemoryCredential(defaultConfig("default"), reader, (l) => lines.push(l), { HINDSIGHT_API_LLM_API_KEY: "sk-chosen" });
+      assert.deepEqual(chosen, { provider: "openai", env: {} });
     } finally {
       await reader.close();
     }

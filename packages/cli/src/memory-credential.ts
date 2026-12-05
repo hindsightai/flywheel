@@ -4,6 +4,7 @@ import postgres from "postgres";
 import { companySecrets, createDatabase, createSecretBox } from "@hindsight-os/db";
 import type { HindsightLlmProvider, ManagedConfig } from "./config";
 import type { InstancePaths } from "./home";
+import { MEMORY_MODEL_KEY } from "./memory-model";
 
 /**
  * Which stored sign-in each model provider the memory service can run on uses. `openai-codex` and `ollama` store
@@ -18,19 +19,21 @@ export const PROVIDER_SECRET_KEY: Readonly<Record<HindsightLlmProvider, string |
   ollama: null,
 };
 
-/** The reverse, in the order a provider is picked from what the operator actually signed in with. */
+/**
+ * The reverse, in the order a provider is picked from the API keys stored on this instance. A coding agent sign-in
+ * (CLAUDE_CODE_OAUTH_TOKEN) is not in this list. It is for the harness that agents run on, and it never becomes the
+ * model of the memory service.
+ */
 const PROVIDER_BY_KEY: readonly (readonly [string, HindsightLlmProvider])[] = [
-  ["CLAUDE_CODE_OAUTH_TOKEN", "claude-code"],
   ["OPENAI_API_KEY", "openai"],
   ["ANTHROPIC_API_KEY", "anthropic"],
   ["GEMINI_API_KEY", "gemini"],
 ];
 
 /**
- * The provider the memory service should run on, given what is signed in on this instance. `onboard` chose one from
- * the coding agents on the machine before anyone had signed in anywhere; a sign-in in the wizard happens after, and
- * it is the only sign-in there is, so it wins. A provider that needs no stored credential, and one whose credential
- * is there, are both left alone.
+ * The provider the memory service should run on, given the API keys stored on this instance. A provider that needs no
+ * stored key, and one whose key is there, are left alone. Otherwise a stored API key of another provider wins, since
+ * it is the only model there is.
  */
 export function chooseMemoryProvider(current: HindsightLlmProvider, stored: readonly string[]): HindsightLlmProvider {
   const needed = PROVIDER_SECRET_KEY[current];
@@ -100,10 +103,13 @@ export function openInstanceSecrets(paths: InstancePaths, databaseUrl: string): 
 }
 
 /** The provider and sign-in the memory service should start with. Never throws: a database that cannot be read leaves the configured provider alone. */
-export async function resolveMemoryCredential(config: ManagedConfig, reader: SecretReader, log: (line: string) => void): Promise<MemoryCredential> {
+export async function resolveMemoryCredential(config: ManagedConfig, reader: SecretReader, log: (line: string) => void, env: NodeJS.ProcessEnv = {}): Promise<MemoryCredential> {
   const configured = config.hindsight.llmProvider;
   try {
     const stored = await reader.keys();
+    const chosenKey = Boolean(env[MEMORY_MODEL_KEY]?.trim());
+    // The key a person typed for the memory service is already in its environment. A stored key does not replace it.
+    if (chosenKey) return { provider: configured, env: {} };
     const provider = chooseMemoryProvider(configured, stored);
     if (provider !== configured) log(`memory model: ${configured} has no sign-in on this instance; using ${provider}, which does`);
     const key = PROVIDER_SECRET_KEY[provider];

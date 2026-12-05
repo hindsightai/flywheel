@@ -18,6 +18,7 @@ import { isPortFree as realIsPortFree } from "../ports";
 import { ensureSecretsKey } from "../secrets-key";
 import { detectServiceManager, type ServiceManager } from "../service-manager";
 import { VERSION } from "../version";
+import { askMemoryModel, describeMemoryModel, MEMORY_MODEL_KEY, type MemoryModel, type SavedMemoryModel } from "../memory-model";
 import { httpAnswers, runStart, webUrl } from "./start";
 
 export interface OnboardOptions {
@@ -65,13 +66,12 @@ export interface OnboardDeps {
 }
 
 /** Where memory is kept. Embedded Hindsight runs on this computer. The other two are a Hindsight that runs somewhere else. */
-export type MemoryChoice = { kind: "embedded" } | { kind: "cloud"; apiKey: string } | { kind: "external"; url: string; apiKey?: string | undefined };
+export type MemoryChoice = { kind: "embedded"; model?: MemoryModel | undefined } | { kind: "cloud"; apiKey: string } | { kind: "external"; url: string; apiKey?: string | undefined };
 
 /** The line that says which model Embedded Hindsight reads runs with. */
-export function embeddedModelNote(login: HindsightLlmProvider | null): string {
-  if (login === "claude-code") return "Embedded Hindsight reads each run with your Claude Code sign-in.";
-  if (login === "openai-codex") return "Embedded Hindsight reads each run with your Codex sign-in.";
-  return "Embedded Hindsight needs a model to learn from runs. Sign in to Claude Code or Codex, and it uses that sign-in.";
+export function embeddedModelNote(model: Pick<MemoryModel, "provider" | "model" | "baseUrl"> | null | undefined): string {
+  if (model) return describeMemoryModel(model);
+  return `Embedded Hindsight has no model yet, so it learns nothing from runs. Run ${pc.cyan("hindsight-os configure --memory embedded")} to choose one.`;
 }
 
 /** Why a memory service did not take an API key, as a person reads it. Null when it took the key. */
@@ -90,12 +90,15 @@ export interface SavedMemory {
   kind: MemoryChoice["kind"];
   url?: string | undefined;
   apiKey?: string | undefined;
+  /** The model of Embedded Hindsight, so a person who keeps it never types its key again. */
+  model?: SavedMemoryModel | undefined;
 }
 
 export async function askMemory(
   healthy: (url: string) => Promise<boolean>,
   access: (url: string, apiKey: string | undefined) => Promise<MemoryAccess> = memoryAccess,
   saved?: SavedMemory | undefined,
+  askModel: (saved?: SavedMemoryModel) => Promise<MemoryModel | null> = askMemoryModel,
 ): Promise<MemoryChoice | null> {
   const now = (kind: MemoryChoice["kind"]) => (saved?.kind === kind ? " (what it uses now)" : "");
   const kind = await p.select<MemoryChoice["kind"]>({
@@ -108,7 +111,10 @@ export async function askMemory(
     ],
   });
   if (p.isCancel(kind)) return null;
-  if (kind === "embedded") return { kind };
+  if (kind === "embedded") {
+    const model = await askModel(saved?.model);
+    return model ? { kind, model } : null;
+  }
   if (kind === "cloud") {
     const keep = saved?.kind === "cloud" ? saved.apiKey : undefined;
     for (;;) {
@@ -163,18 +169,19 @@ const hidePassword = (url: string) => url.replace(/:[^:@/]+@/, ":***@");
 
 /**
  * The memory service on this computer: a free port, its own pg0 cluster on the first free port above the control
- * plane's database, the package and image of this release, and the model of the sign-in on this machine.
+ * plane's database, the package and image of this release, and the model a person chose. A coding agent sign-in is
+ * for the harness, and it never becomes the model here.
  */
 export async function planManagedHindsight(
-  input: { instanceId: string; env: NodeJS.ProcessEnv; database: InstanceConfig["database"] },
-  deps: Pick<OnboardDeps, "isPortFree" | "harnessLogin" | "exec"> = {},
-): Promise<{ hindsight: ManagedHindsight; login: HindsightLlmProvider | null }> {
+  input: { instanceId: string; env: NodeJS.ProcessEnv; database: InstanceConfig["database"]; model?: MemoryModel | undefined },
+  deps: Pick<OnboardDeps, "isPortFree"> = {},
+): Promise<{ hindsight: ManagedHindsight }> {
   const isPortFree = deps.isPortFree ?? realIsPortFree;
   const base = defaultConfig(input.instanceId).hindsight;
   const port = await pickPort(Number(input.env.HOS_HINDSIGHT_PORT) || base.port, isPortFree);
   const pg0Port = await pickPort((input.database.mode === "embedded" ? input.database.port : 54330) + 1, isPortFree);
-  const login = await (deps.harnessLogin ?? detectHarnessLogin)(deps.exec ?? realExec);
-  return { hindsight: { ...base, port, pg0Port, ...(login ? { llmProvider: login } : {}) }, login };
+  const model = input.model;
+  return { hindsight: { ...base, port, pg0Port, ...(model ? { llmProvider: model.provider, llmModel: model.model, ...(model.baseUrl ? { llmBaseUrl: model.baseUrl } : {}) } : {}) } };
 }
 
 /** The configuration `onboard` would write: defaults, free ports, an external database or memory service when the environment names one. */
@@ -224,11 +231,13 @@ export async function planOnboard(
     notes.push(`memory: your Hindsight, already running at ${local}. Hindsight OS uses it and never replaces it.`);
     return { config, notes };
   }
-  const managed = await planManagedHindsight({ instanceId: input.instanceId, env: input.env, database: config.database }, deps);
+  const model = input.memory?.kind === "embedded" ? input.memory.model : undefined;
+  const managed = await planManagedHindsight({ instanceId: input.instanceId, env: input.env, database: config.database, model }, deps);
   config.hindsight = managed.hindsight;
   notes.push(`memory: Embedded Hindsight, on this computer at :${managed.hindsight.port}`);
-  // Nothing is signed in yet: the wizard's own sign-in is picked up by the supervisor when it happens.
-  notes.push(embeddedModelNote(managed.login));
+  // A model the operator set in the environment is used as it is. Otherwise the note says what to do.
+  if (!model && input.env.HINDSIGHT_API_LLM_PROVIDER) notes.push(`Embedded Hindsight uses the model set in HINDSIGHT_API_LLM_PROVIDER (${input.env.HINDSIGHT_API_LLM_PROVIDER}).`);
+  else notes.push(embeddedModelNote(model));
   return { config, notes };
 }
 
@@ -253,16 +262,10 @@ export async function runOnboard(options: OnboardOptions, deps: OnboardDeps = {}
   const interactive = !options.yes && (deps.interactive ?? Boolean(process.stdin.isTTY && process.stdout.isTTY));
   printBanner(VERSION, say);
 
-  /** Which harnesses agents use, and their sign-in. A sign-in made here must reach the memory service, or its writes fail while its health stays green. */
+  /** Which harnesses agents use, and their sign-in. The memory service has its own model, so a sign-in here does not change it. */
   const harnessStep = async (current: InstanceConfig): Promise<{ config: InstanceConfig; changed: boolean }> => {
     const changed = await (deps.setUpHarnesses ?? (() => setUpHarnesses(paths.envFile, terminalHarnessDeps(exec, say))))();
-    if (!changed || current.hindsight.mode !== "managed") return { config: current, changed };
-    const login = await (deps.harnessLogin ?? detectHarnessLogin)(exec);
-    if (!login || login === current.hindsight.llmProvider) return { config: current, changed };
-    const next = { ...current, hindsight: { ...current.hindsight, llmProvider: login } };
-    writeConfig(paths, next);
-    say(embeddedModelNote(login));
-    return { config: next, changed };
+    return { config: current, changed };
   };
   /** Whether agents make images, asked only when no image backend is ready. */
   const imageStep = (): Promise<boolean> =>
@@ -328,6 +331,7 @@ export async function runOnboard(options: OnboardOptions, deps: OnboardDeps = {}
     config = publicUrl ? { ...plan.config, publicUrl } : plan.config;
     writeConfig(paths, config);
     if (memory && memory.kind !== "embedded" && memory.apiKey) writeEnvValue(paths.envFile, "HOS_HINDSIGHT_API_KEY", memory.apiKey);
+    if (memory?.kind === "embedded" && memory.model?.apiKey) writeEnvValue(paths.envFile, MEMORY_MODEL_KEY, memory.model.apiKey);
     for (const note of plan.notes) say(note);
   }
   const key = ensureSecretsKey(paths);

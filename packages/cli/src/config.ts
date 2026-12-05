@@ -40,6 +40,10 @@ export const InstanceConfig = z.object({
        */
       keptFromRelease: z.object({ package: z.string().min(1).optional(), image: z.string().min(1).optional() }).optional(),
       llmProvider: HindsightLlmProvider,
+      /** The model that a person chose at `onboard` or `configure`. With no value, Hindsight uses its own default. */
+      llmModel: z.string().min(1).optional(),
+      /** The address of Ollama, for the `ollama` provider. */
+      llmBaseUrl: z.url().optional(),
       pg0Instance: z.string().min(1),
       /** The port of Hindsight's own pg0 cluster; `onboard` picks the first free port above the control plane's (Task 8). */
       pg0Port: Port,

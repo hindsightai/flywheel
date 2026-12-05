@@ -81,7 +81,20 @@ test("a managed memory service with no model signed in and no key warns with the
   writeConfig(paths, defaultConfig("default"));
   const memoryModel = (await runChecks(context({ healthy: async () => true }))).find((r) => r.name === "Memory model")!;
   assert.equal(memoryModel.status, "warn");
-  assert.match(memoryModel.fix!, /HINDSIGHT_API_LLM_API_KEY/);
+  assert.match(memoryModel.fix!, /hindsight-os configure --memory embedded/);
+});
+
+test("a managed memory service on Ollama needs no key, and one with a chosen model and key says which model", async () => {
+  const base = defaultConfig("default");
+  if (base.hindsight.mode !== "managed") throw new Error("the default config runs Embedded Hindsight");
+  writeConfig(paths, { ...base, hindsight: { ...base.hindsight, llmProvider: "ollama", llmModel: "llama3.2", llmBaseUrl: "http://10.0.0.5:11434" } });
+  const ollama = (await runChecks(context({ healthy: async () => true }))).find((r) => r.name === "Memory model")!;
+  assert.equal(ollama.status, "pass");
+  assert.equal(ollama.message, "Embedded Hindsight reads each run with llama3.2 on Ollama at http://10.0.0.5:11434");
+  writeConfig(paths, { ...base, hindsight: { ...base.hindsight, llmProvider: "anthropic", llmModel: "claude-haiku-4-5-20251001" } });
+  const keyed = (await runChecks(context({ healthy: async () => true, env: { HINDSIGHT_API_LLM_API_KEY: "sk-ant-test" } }))).find((r) => r.name === "Memory model")!;
+  assert.equal(keyed.status, "pass");
+  assert.match(keyed.message, /claude-haiku-4-5-20251001 from Anthropic/);
 });
 
 test("Hindsight Cloud with no API key fails and names the command that sets one; with a key it names Hindsight Cloud", async () => {

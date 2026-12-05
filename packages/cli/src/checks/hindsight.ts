@@ -3,13 +3,15 @@ import { join } from "node:path";
 import type { DetectedHarnessKind } from "@hindsight-os/shared";
 import { HINDSIGHT_CLOUD_URL, hindsightUrl, isManaged, readEnvFile, type HindsightLlmProvider } from "../config";
 import { memoryDataDir } from "../instance-backup";
+import { DEFAULT_OLLAMA_URL, isMemoryModelProvider, MEMORY_MODEL_KEY, PROVIDER_LABEL } from "../memory-model";
 import { SIGN_IN, startCommand } from "./shared";
 import type { Check, CheckResult, CheckState } from "./types";
 
-/** The model key the service reads when no coding agent on the machine is signed in. */
-const KEY = "HINDSIGHT_API_LLM_API_KEY";
+/** The model key that only the memory service reads. `onboard` and `configure` save it. */
+const KEY = MEMORY_MODEL_KEY;
+const CHOOSE = "Run `hindsight-os configure --memory embedded` to choose a model and enter its key";
 
-/** The two providers that sign in through a coding agent already on the machine, and the agent each one needs. */
+/** Two providers from before the model question. They sign in through a coding agent already on the machine. */
 const SIGN_IN_PROVIDERS: Partial<Record<HindsightLlmProvider, { kind: DetectedHarnessKind; label: string }>> = {
   "claude-code": { kind: "claude_local", label: "Claude Code" },
   "openai-codex": { kind: "codex_local", label: "Codex" },
@@ -33,9 +35,12 @@ async function memoryModel(ctx: Parameters<Check>[0], state: CheckState): Promis
     return result("warn", `${NO_MODEL}: it was set up to use your ${signIn.label} sign-in, and ${signIn.label} is not signed in`, SIGN_IN[signIn.kind] ?? `Sign in to ${signIn.label}`);
   }
 
-  if ((ctx.env[KEY] ?? "").trim()) return result("pass", `The ${KEY} set in this environment`);
-  if ((readEnvFile(ctx.paths.envFile)[KEY] ?? "").trim()) return result("pass", `The ${KEY} set in ${ctx.paths.envFile}`);
-  return result("warn", NO_MODEL, `Sign in to Claude Code or Codex and run \`hindsight-os onboard\` again, or set ${KEY} in ${ctx.paths.envFile}`);
+  const { llmProvider, llmModel, llmBaseUrl } = config.hindsight;
+  const which = isMemoryModelProvider(llmProvider) && llmModel ? `${llmModel} from ${PROVIDER_LABEL[llmProvider]}` : llmProvider;
+  if (llmProvider === "ollama") return result("pass", `Embedded Hindsight reads each run with ${llmModel ?? "the default model"} on Ollama at ${llmBaseUrl ?? DEFAULT_OLLAMA_URL}`);
+  if ((ctx.env[KEY] ?? "").trim()) return result("pass", `Embedded Hindsight reads each run with ${which}, with the ${KEY} set in this environment`);
+  if ((readEnvFile(ctx.paths.envFile)[KEY] ?? "").trim()) return result("pass", `Embedded Hindsight reads each run with ${which}, with the ${KEY} set in ${ctx.paths.envFile}`);
+  return result("warn", NO_MODEL, CHOOSE);
 }
 
 /**

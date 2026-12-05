@@ -16,6 +16,7 @@ function instance(id: string, hindsight: InstanceConfig["hindsight"], env = "") 
   writeFileSync(paths.envFile, env);
   const said: string[] = [];
   const probed: string[] = [];
+  const checked: string[] = [];
   const deps = (o: Partial<ConfigureDeps> = {}): ConfigureDeps => ({
     paths,
     healthy: async () => true,
@@ -24,14 +25,17 @@ function instance(id: string, hindsight: InstanceConfig["hindsight"], env = "") 
       return { ok: true };
     },
     isPortFree: async () => true,
-    harnessLogin: async () => "claude-code",
+    checkModel: async (m) => {
+      checked.push(`${m.provider} ${m.model} ${m.baseUrl ?? "-"} ${m.apiKey ?? "no key"}`);
+      return { ok: true };
+    },
     interactive: false,
     running: () => false,
     serviceInstalled: async () => false,
     say: (line) => said.push(line),
     ...o,
   });
-  return { paths, said, probed, deps, config: () => readConfig(paths)!, env: () => readEnvFile(paths.envFile) };
+  return { paths, said, probed, checked, deps, config: () => readConfig(paths)!, env: () => readEnvFile(paths.envFile) };
 }
 
 test("configure --memory cloud writes an external block with the Cloud address and keeps the key in the instance .env", async () => {
@@ -83,27 +87,37 @@ test("configure --memory external with no key for a Hindsight that needs one wri
   assert.ok(i.said.some((l) => l.includes("Your Hindsight at https://hindsight.example.com needs an API key. Nothing changed.")), i.said.join("\n"));
 });
 
-test("configure --memory embedded from Hindsight Cloud writes a managed block and removes the key", async () => {
+test("configure --memory embedded from Hindsight Cloud writes a managed block with the chosen model, and swaps the keys", async () => {
   const i = instance("from-cloud", { mode: "external", url: HINDSIGHT_CLOUD_URL }, "HOS_HINDSIGHT_API_KEY=hsk_test\nHOS_LOG_LEVEL=debug\n");
-  const result = await runConfigure({ memory: "embedded", env: {} }, i.deps({ isPortFree: async (port) => port !== 8888 && port !== 54331 }));
+  const result = await runConfigure(
+    { memory: "embedded", memoryLlmProvider: "anthropic", env: { HINDSIGHT_API_LLM_API_KEY: "sk-ant-test" } },
+    i.deps({ isPortFree: async (port) => port !== 8888 && port !== 54331 }),
+  );
   assert.deepEqual(result, { changed: true });
   const hindsight = i.config().hindsight;
   assert.equal(hindsight.mode, "managed");
   assert.equal(hindsight.mode === "managed" && hindsight.port, 8889);
   assert.equal(hindsight.mode === "managed" && hindsight.pg0Port, 54332, "the first free port above the control plane's database");
-  assert.equal(hindsight.mode === "managed" && hindsight.llmProvider, "claude-code");
+  assert.equal(hindsight.mode === "managed" && hindsight.llmProvider, "anthropic");
+  assert.equal(hindsight.mode === "managed" && hindsight.llmModel, "claude-haiku-4-5-20251001", "the default model of the provider");
   assert.equal(hindsight.mode === "managed" && hindsight.package, defaultConfig("from-cloud").hindsight.package);
-  assert.deepEqual(i.env(), { HOS_LOG_LEVEL: "debug" });
+  assert.deepEqual(i.env(), { HOS_LOG_LEVEL: "debug", HINDSIGHT_API_LLM_API_KEY: "sk-ant-test" });
   assert.deepEqual(i.probed, [], "a memory service on this computer is not probed before it exists");
+  assert.deepEqual(i.checked, ["anthropic claude-haiku-4-5-20251001 - sk-ant-test"], "the key and the model are checked with the provider");
   assert.ok(i.said.some((l) => l.startsWith("Removed HOS_HINDSIGHT_API_KEY")));
 });
 
 test("configure with the memory service already in config.json changes nothing", async () => {
   const cloud = instance("same-cloud", { mode: "external", url: HINDSIGHT_CLOUD_URL }, "HOS_HINDSIGHT_API_KEY=hsk_test\n");
-  const embedded = instance("same-embedded", defaultConfig("same-embedded").hindsight);
+  const embedded = instance(
+    "same-embedded",
+    { ...defaultConfig("same-embedded").hindsight, llmProvider: "anthropic", llmModel: "claude-haiku-4-5-20251001" } as InstanceConfig["hindsight"],
+    "HINDSIGHT_API_LLM_API_KEY=sk-ant-test\n",
+  );
   const before = [readFileSync(cloud.paths.config, "utf8"), readFileSync(embedded.paths.config, "utf8")];
   assert.deepEqual(await runConfigure({ memory: "cloud", env: { HOS_HINDSIGHT_API_KEY: "hsk_test" } }, cloud.deps()), { changed: false });
-  assert.deepEqual(await runConfigure({ memory: "embedded", env: {} }, embedded.deps()), { changed: false });
+  // The saved key and the saved model are kept when the flags name only the provider.
+  assert.deepEqual(await runConfigure({ memory: "embedded", memoryLlmProvider: "anthropic", env: {} }, embedded.deps()), { changed: false });
   assert.deepEqual([readFileSync(cloud.paths.config, "utf8"), readFileSync(embedded.paths.config, "utf8")], before);
   assert.deepEqual(cloud.env(), { HOS_HINDSIGHT_API_KEY: "hsk_test" });
   assert.ok(cloud.said.includes("Nothing changed. The memory service is already Hindsight Cloud."));
@@ -154,4 +168,61 @@ test("configure in a terminal hands the question what the instance uses now, wit
   let seen: unknown;
   await runConfigure({ env: {} }, i.deps({ interactive: true, chooseMemory: async (_h, _a, saved) => ((seen = saved), null) }));
   assert.deepEqual(seen, { kind: "cloud", url: HINDSIGHT_CLOUD_URL, apiKey: "hsk_saved" });
+});
+
+test("configure --memory embedded with no provider and no terminal writes nothing and names the flag", async () => {
+  const i = instance("embedded-no-provider", { mode: "external", url: HINDSIGHT_CLOUD_URL }, "HOS_HINDSIGHT_API_KEY=hsk_test\n");
+  const before = readFileSync(i.paths.config, "utf8");
+  const result = await runConfigure({ memory: "embedded", env: {} }, i.deps());
+  assert.equal(result.exitCode, 1);
+  assert.equal(readFileSync(i.paths.config, "utf8"), before);
+  assert.ok(i.said.some((l) => l.includes("--memory-llm-provider anthropic|openai|gemini|ollama")), i.said.join("\n"));
+});
+
+test("configure --memory embedded with a key that the provider refuses writes nothing and says so", async () => {
+  const i = instance("embedded-bad-key", defaultConfig("embedded-bad-key").hindsight, "HOS_LOG_LEVEL=debug\n");
+  const before = readFileSync(i.paths.config, "utf8");
+  const result = await runConfigure(
+    { memory: "embedded", memoryLlmProvider: "openai", memoryApiKey: "sk-wrong", env: {} },
+    i.deps({ checkModel: async () => ({ ok: false, reason: "refused" }) }),
+  );
+  assert.deepEqual(result, { changed: false, exitCode: 1 });
+  assert.equal(readFileSync(i.paths.config, "utf8"), before);
+  assert.deepEqual(i.env(), { HOS_LOG_LEVEL: "debug" });
+  assert.ok(i.said.some((l) => l.includes("OpenAI refused the API key. Check the key and enter it again. Nothing changed.")), i.said.join("\n"));
+});
+
+test("configure --memory embedded with a model that the provider does not list writes nothing and lists what it has", async () => {
+  const i = instance("embedded-no-model", defaultConfig("embedded-no-model").hindsight);
+  const result = await runConfigure(
+    { memory: "embedded", memoryLlmProvider: "anthropic", memoryLlmModel: "claude-gone", memoryApiKey: "sk-ant-test", env: {} },
+    i.deps({ checkModel: async () => ({ ok: false, reason: "no_model", available: ["claude-haiku-4-5-20251001"] }) }),
+  );
+  assert.equal(result.exitCode, 1);
+  assert.ok(i.said.some((l) => l.includes("Anthropic does not list the model claude-gone. It lists: claude-haiku-4-5-20251001.")), i.said.join("\n"));
+});
+
+test("configure --memory embedded with Ollama keeps the ports, stores the address and model, and removes the old key", async () => {
+  const start = { ...defaultConfig("to-ollama").hindsight, port: 8890, pg0Port: 54340, llmProvider: "anthropic", llmModel: "claude-haiku-4-5-20251001" } as InstanceConfig["hindsight"];
+  const i = instance("to-ollama", start, "HINDSIGHT_API_LLM_API_KEY=sk-ant-test\n");
+  const result = await runConfigure({ memory: "embedded", memoryLlmProvider: "ollama", memoryLlmModel: "llama3.2", memoryLlmBaseUrl: "http://10.0.0.5:11434/", env: {} }, i.deps());
+  assert.deepEqual(result, { changed: true });
+  const hindsight = i.config().hindsight;
+  assert.ok(hindsight.mode === "managed");
+  assert.equal(hindsight.port, 8890, "the same memory service keeps its port");
+  assert.equal(hindsight.pg0Port, 54340);
+  assert.equal(hindsight.llmProvider, "ollama");
+  assert.equal(hindsight.llmModel, "llama3.2");
+  assert.equal(hindsight.llmBaseUrl, "http://10.0.0.5:11434");
+  assert.deepEqual(i.env(), {}, "Ollama needs no key");
+  assert.deepEqual(i.checked, ["ollama llama3.2 http://10.0.0.5:11434 no key"]);
+  assert.ok(i.said.some((l) => l.includes("Its model changed.")), i.said.join("\n"));
+  assert.ok(i.said.includes("Embedded Hindsight reads each run with llama3.2 on Ollama at http://10.0.0.5:11434."), i.said.join("\n"));
+});
+
+test("configure --memory-llm-provider ollama with no model writes nothing and names the flag", async () => {
+  const i = instance("ollama-no-model", defaultConfig("ollama-no-model").hindsight);
+  const result = await runConfigure({ memory: "embedded", memoryLlmProvider: "ollama", env: {} }, i.deps());
+  assert.equal(result.exitCode, 1);
+  assert.ok(i.said.some((l) => l.includes("--memory-llm-model")), i.said.join("\n"));
 });

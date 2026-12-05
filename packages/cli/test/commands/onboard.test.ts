@@ -33,15 +33,25 @@ test("planOnboard picks free ports starting at the defaults, and reuses a health
   assert.deepEqual(plan.config.hindsight, { mode: "external", url: "http://localhost:8888" });
 });
 
-test("planOnboard gives Embedded Hindsight a free port, the pg0 port above the database's, and the model of the sign-in", async () => {
+test("planOnboard gives Embedded Hindsight a free port, the pg0 port above the database's, and the model a person chose", async () => {
   const plan = await planOnboard(
-    { instanceId: "default", env: {}, dev: false },
+    { instanceId: "default", env: {}, dev: false, memory: { kind: "embedded", model: { provider: "gemini", model: "gemini-2.5-flash", apiKey: "g-test" } } },
     { isPortFree: async (p) => p !== 4800 && p !== 8888 && p !== 54331, healthy: async () => false, harnessLogin: async () => "claude-code" },
   );
   assert.ok(isManaged(plan.config));
   assert.equal(plan.config.hindsight.port, 8889);
   assert.equal(plan.config.hindsight.pg0Port, 54332, "the first free port above the control plane's database");
-  assert.equal(plan.config.hindsight.llmProvider, "claude-code");
+  assert.equal(plan.config.hindsight.llmProvider, "gemini", "a coding agent sign-in does not become the model of the memory service");
+  assert.equal(plan.config.hindsight.llmModel, "gemini-2.5-flash");
+  assert.ok(plan.notes.includes("Embedded Hindsight reads each run with gemini-2.5-flash from Gemini."), plan.notes.join("\n"));
+});
+
+test("planOnboard with no model chosen keeps the default provider and says how to choose one", async () => {
+  const plan = await planOnboard({ instanceId: "default", env: {}, dev: false }, { isPortFree: async () => true, healthy: async () => false, harnessLogin: async () => "claude-code" });
+  assert.ok(isManaged(plan.config));
+  assert.equal(plan.config.hindsight.llmProvider, "openai");
+  assert.equal(plan.config.hindsight.llmModel, undefined);
+  assert.ok(plan.notes.some((n) => n.startsWith("Embedded Hindsight has no model yet") && n.includes("hindsight-os configure --memory embedded")), plan.notes.join("\n"));
 });
 
 test("planOnboard adopts a memory service already answering on 8888 (or HOS_HINDSIGHT_PORT) without HOS_HINDSIGHT_URL, so nothing is downloaded", async () => {
@@ -120,9 +130,10 @@ test("runOnboard --yes writes config and the secrets key, keeps an existing conf
   assert.equal(statSync(paths.secretsKey).mode & 0o777, 0o600);
   assert.equal(statSync(paths.config).mode & 0o777, 0o600);
   const first = readConfig(paths)!;
-  assert.equal(managedMemory(first).llmProvider, "claude-code");
+  assert.equal(managedMemory(first).llmProvider, "openai", "a coding agent sign-in does not become the model of the memory service");
+  writeConfig(paths, { ...first, hindsight: { ...managedMemory(first), llmProvider: "anthropic" } });
   await runOnboard({ instanceId: "default", yes: true, service: false, browser: false, start: false, env: {} }, { ...deps, paths, harnessLogin: async () => "openai-codex" });
-  assert.equal(managedMemory(readConfig(paths)).llmProvider, "claude-code", "an existing config is preserved");
+  assert.equal(managedMemory(readConfig(paths)).llmProvider, "anthropic", "an existing config is preserved");
   assert.deepEqual(started, []);
 });
 
@@ -209,7 +220,7 @@ test("runOnboard --no-start still configures while an instance runs, because it 
   assert.ok(existsSync(paths.config), "the configuration is written");
 });
 
-test("a sign-in made during onboard reaches the memory service", async () => {
+test("a sign-in made during onboard does not change the model of the memory service", async () => {
   const { home: own, cleanup: done } = tempHome();
   try {
     const paths = instancePaths(own, "default");
@@ -222,7 +233,7 @@ test("a sign-in made during onboard reaches the memory service", async () => {
         isPortFree: async () => true,
         healthy: async () => false,
         harnessLogin: async () => (signedIn ? "claude-code" : null),
-        chooseMemory: async () => ({ kind: "embedded" }),
+        chooseMemory: async () => ({ kind: "embedded", model: { provider: "anthropic", model: "claude-haiku-4-5-20251001", apiKey: "sk-ant-test" } }),
         confirmAccessToken: async () => false,
         setUpImages: async () => false, setUpHarnesses: async () => {
           signedIn = true;
@@ -232,7 +243,9 @@ test("a sign-in made during onboard reaches the memory service", async () => {
         say: () => {},
       },
     );
-    assert.equal(managedMemory(readConfig(paths)).llmProvider, "claude-code");
+    assert.equal(managedMemory(readConfig(paths)).llmProvider, "anthropic");
+    assert.equal(readEnvFile(paths.envFile).HINDSIGHT_API_LLM_API_KEY, "sk-ant-test", "the key that only the memory service reads");
+    assert.equal(readEnvFile(paths.envFile).ANTHROPIC_API_KEY, undefined, "a harness would bill per token with this one");
   } finally {
     done();
   }
@@ -279,7 +292,7 @@ test("onboard on a running instance still offers the harness step, and restarts 
       { paths, interactive: true, harnessLogin: async () => "claude-code", setUpImages: async () => false, setUpHarnesses: async () => true, restartService: async () => void (restarted += 1), ensureBrowser: skipBrowser, ensureMedia: skipMedia, say: (l) => said.push(l) },
     );
     assert.equal(restarted, 1);
-    assert.equal(managedMemory(readConfig(paths)).llmProvider, "claude-code");
+    assert.equal(managedMemory(readConfig(paths)).llmProvider, config.hindsight.mode === "managed" ? config.hindsight.llmProvider : "", "the harness sign-in does not change the memory model");
     assert.ok(said.some((l) => l.includes("Already running")));
   } finally {
     done();
@@ -327,12 +340,13 @@ async function onboardWith(choice: MemoryChoice, env: NodeJS.ProcessEnv = {}) {
   return { config: readConfig(paths)!, env: readEnvFile(paths.envFile), said, asked, done };
 }
 
-test("Embedded Hindsight runs on this computer and says which sign-in reads the runs", async () => {
-  const r = await onboardWith({ kind: "embedded" });
+test("Embedded Hindsight runs on this computer and says which model reads the runs", async () => {
+  const r = await onboardWith({ kind: "embedded", model: { provider: "ollama", model: "llama3.2", baseUrl: "http://127.0.0.1:11434" } });
   try {
     assert.equal(r.config.hindsight.mode, "managed");
     assert.ok(r.said.some((l) => l.includes("Embedded Hindsight, on this computer")));
-    assert.ok(r.said.includes("Embedded Hindsight reads each run with your Claude Code sign-in."));
+    assert.ok(r.said.includes("Embedded Hindsight reads each run with llama3.2 on Ollama at http://127.0.0.1:11434."), r.said.join("\n"));
+    assert.equal(r.env.HINDSIGHT_API_LLM_API_KEY, undefined, "Ollama has no key");
     assert.ok(r.said.every((l) => !l.includes("memory model")));
   } finally {
     r.done();
