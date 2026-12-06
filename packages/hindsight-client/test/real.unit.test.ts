@@ -177,3 +177,19 @@ it("removes a single document and accepts an already absent source", async () =>
   expect(decodeURIComponent(calls[0]!.url.pathname)).toBe("/v1/default/banks/t/documents/work:1");
   expect(calls[0]?.method).toBe("DELETE");
 });
+
+it("reads only a confirmed document's revision and distinguishes unversioned from absent", async () => {
+  const { fetch, calls } = scriptedFetch([
+    { status: 200, body: { id: "work:1", bank_id: "t", document_metadata: { summary_revision: "9" } } },
+    { status: 200, body: { id: "work:1", bank_id: "t" } }, { status: 404 },
+    { status: 200, body: {} }, { status: 503 },
+  ]);
+  const hs = createRealHindsight({ baseUrl: "http://hs.test", fetch });
+  const doc = { bankId: "t", documentId: "work:1" };
+  expect(await hs.getDocumentRevision(doc)).toEqual({ revision: "9" });
+  expect(await hs.getDocumentRevision(doc)).toEqual({ revision: null });
+  expect(await hs.getDocumentRevision(doc)).toBeNull();
+  await expect(hs.getDocumentRevision(doc)).rejects.toThrow();
+  await expect(hs.getDocumentRevision(doc)).rejects.toThrow();
+  expect(calls[0]?.method).toBe("GET");
+});

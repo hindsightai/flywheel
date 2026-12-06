@@ -49,6 +49,7 @@ export interface ReflectResult {
 export interface HindsightBanks {
   retainDocument(input: RetainDocumentInput, signal?: AbortSignal): Promise<void>;
   recallDocuments(input: RecallDocumentsInput, signal?: AbortSignal): Promise<{ documentId: string; text: string }[]>;
+  getDocumentRevision(input: RemoveDocumentInput, signal?: AbortSignal): Promise<{ revision: string | null } | null>;
   removeDocument(input: RemoveDocumentInput, signal?: AbortSignal): Promise<void>;
   reflect(input: ReflectInput): Promise<ReflectResult>;
   /** createBank (PUT, create-or-update) then updateBankConfig; idempotent, so no existence probe. */

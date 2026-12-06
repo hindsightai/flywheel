@@ -10,8 +10,8 @@ it.skipIf(process.env.HOS_RUN_RECALL_CONTRACT !== "1")("replaces scoped facts an
   const documentId = "work_product:case-1";
   const query = "What is the current Vela project disposition and its mechanism?";
   const recall = (tags: string[]) => hs.recallDocuments({ bankId, query, tags, maxTokens: 512 });
-  const retain = (id: string, content: string, tags: string[]) => hs.retainDocument({
-    bankId, documentId: id, content, tags, timestamp: new Date().toISOString(), metadata: {},
+  const retain = (id: string, content: string, tags: string[], revision = "1") => hs.retainDocument({
+    bankId, documentId: id, content, tags, timestamp: new Date().toISOString(), metadata: { summary_revision: revision },
   });
   const until = async (label: string, check: () => Promise<boolean>) => {
     const start = Date.now();
@@ -26,8 +26,10 @@ it.skipIf(process.env.HOS_RUN_RECALL_CONTRACT !== "1")("replaces scoped facts an
     await retain("untagged", "The Vela project uses a copper flywheel.", []);
     expect((await recall(scope)).map((fact) => fact.documentId)).not.toContain("untagged");
     await retain(documentId, "The Vela project commissioned a turbine demonstration.", [...scope, "outcome:committed"]);
+    expect(await hs.getDocumentRevision({ bankId, documentId })).toEqual({ revision: "1" });
     await until("committed", async () => (await recall([...scope, "outcome:committed"])).some((r) => r.documentId === documentId && /turbine/i.test(r.text)));
-    await retain(documentId, "The Vela project published a gearbox demonstration.", [...scope, "outcome:published"]);
+    await retain(documentId, "The Vela project published a gearbox demonstration.", [...scope, "outcome:published"], "2");
+    expect(await hs.getDocumentRevision({ bankId, documentId })).toEqual({ revision: "2" });
     await until("replaced", async () => {
       const current = await recall(scope);
       return current.some((r) => /gearbox/i.test(r.text)) && current.every((r) => r.documentId === documentId && !/turbine/i.test(r.text))
@@ -35,6 +37,7 @@ it.skipIf(process.env.HOS_RUN_RECALL_CONTRACT !== "1")("replaces scoped facts an
         && !(await recall([...scope, "outcome:committed"])).length;
     });
     await hs.removeDocument({ bankId, documentId });
+    expect(await hs.getDocumentRevision({ bankId, documentId })).toBeNull();
     await until("removed", async () => !(await recall(scope)).length);
     await hs.removeDocument({ bankId, documentId });
   } finally {

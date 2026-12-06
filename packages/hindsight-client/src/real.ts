@@ -94,6 +94,18 @@ export function createRealHindsight(options: RealHindsightOptions): HindsightBan
         document_id && typeof text === "string" ? [{ documentId: document_id, text }] : []);
     },
 
+    async getDocumentRevision({ bankId, documentId }, shutdown) {
+      const result = await call("getDocumentRevision", bankId, (signal) => sdk.getDocument({
+        client, path: { bank_id: bankId, document_id: documentId }, signal: shutdown ? AbortSignal.any([signal, shutdown]) : signal,
+      }), { okOn404: true });
+      if (result.response?.status === 404) return null;
+      if (result.data?.id !== documentId || result.data.bank_id !== bankId) {
+        throw new HindsightError({ operation: "getDocumentRevision", bankId, message: "Hindsight returned a mismatched document" });
+      }
+      const revision = result.data.document_metadata?.summary_revision;
+      return { revision: typeof revision === "string" ? revision : null };
+    },
+
     async removeDocument({ bankId, documentId }, shutdown) {
       await call("removeDocument", bankId, (signal) => sdk.deleteDocument({
         client, path: { bank_id: bankId, document_id: documentId }, signal: shutdown ? AbortSignal.any([signal, shutdown]) : signal,
