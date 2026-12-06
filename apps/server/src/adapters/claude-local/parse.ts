@@ -14,6 +14,7 @@ export interface ClaudeParseResult {
   failureCode: AdapterFailureCode | null;
   failureMessage: string | null;
   retryNotBefore: Date | null;
+  providerResetAt: string | null;
   terminal: Record<string, unknown> | null;
   /** JSON records parsed so far; zero after a non-zero exit means the CLI never started the stream (a stale --resume says so on stderr only). */
   records: number;
@@ -43,7 +44,7 @@ export function classifyClaudeFailure(text: string, apiErrorStatus: number | nul
   if (apiErrorStatus === 400 || apiErrorStatus === 404 || apiErrorStatus === 422) return { code: "setup_invalid", retryNotBefore: null };
   const t = text.toLowerCase();
   if (/not logged in|please run \/login|invalid api key|authentication_error|oauth token (has )?expired/.test(t)) return { code: "auth_required", retryNotBefore: null };
-  if (/usage limit|rate limit|rate_limit|429|quota/.test(t)) return { code: "provider_quota", retryNotBefore: parseResetTime(text) };
+  if (/usage limit|rate limit|rate_limit|429|quota|hit your (?:weekly|session) limit/.test(t)) return { code: "provider_quota", retryNotBefore: parseResetTime(text) };
   if (/overloaded|529|502|503|504|internal server error|temporarily unavailable|econnreset|etimedout/.test(t)) return { code: "transient_upstream", retryNotBefore: null };
   if (/max turns|maximum number of turns|max_turns/.test(t)) return { code: "max_turns", retryNotBefore: null };
   if (SETUP_REJECTED.test(t)) return { code: "setup_invalid", retryNotBefore: null };
@@ -114,7 +115,7 @@ const OWN_COUNTS = ["inputTokens", "outputTokens", "cacheReadInputTokens", "cach
 
 export function createClaudeStreamParser(emit: Emit) {
   let buffer = "";
-  const state: ClaudeParseResult = { sessionId: null, model: null, apiKeySource: null, usage: null, costCents: null, summary: null, isError: false, numTurns: null, failureCode: null, failureMessage: null, retryNotBefore: null, terminal: null, records: 0, contextTokens: null, compacted: false };
+  const state: ClaudeParseResult = { sessionId: null, model: null, apiKeySource: null, usage: null, costCents: null, summary: null, isError: false, numTurns: null, failureCode: null, failureMessage: null, retryNotBefore: null, providerResetAt: null, terminal: null, records: 0, contextTokens: null, compacted: false };
   const perMessage = new Map<string, { input: number; output: number; cached: number; cacheWrite: number }>();
   /**
    * The counts of this run for each model, added over its result records. `modelUsage` and `total_cost_usd` of a
@@ -123,9 +124,19 @@ export function createClaudeStreamParser(emit: Emit) {
    */
   const ownUsage: Record<string, Record<string, number>> = {};
 
+  function rejectedReset(info: unknown): string | null {
+    if (!info || typeof info !== "object" || !("status" in info) || info.status !== "rejected" || !("resetsAt" in info)) return null;
+    const seconds = info.resetsAt;
+    if (typeof seconds !== "number" || !Number.isSafeInteger(seconds) || seconds <= 0) return null;
+    const date = new Date(seconds * 1000);
+    return Number.isFinite(date.getTime()) ? date.toISOString() : null;
+  }
+  let eventReset: string | null = null;
+
   function handle(record: Record<string, unknown>): void {
     state.records += 1;
     const type = record.type;
+    if (type === "rate_limit_event") eventReset = rejectedReset(record.rate_limit_info);
     if (typeof record.session_id === "string") state.sessionId = record.session_id;
     // Other system records (hook_started, hook_response, …) carry nothing the run needs; the raw log keeps them.
     if (type === "system" && record.subtype === "compact_boundary") state.compacted = true;
@@ -195,8 +206,11 @@ export function createClaudeStreamParser(emit: Emit) {
       if (state.isError) {
         // subtype (error_max_turns, error_during_execution…), terminal_reason, and the text all carry signal; api_error_status wins when present.
         const c = classifyClaudeFailure(`${String(record.subtype ?? "")} ${String(record.terminal_reason ?? "")} ${String(record.result ?? "")}`, typeof record.api_error_status === "number" ? record.api_error_status : null);
-        state.failureCode = c.code;
-        state.retryNotBefore = c.retryNotBefore;
+        const params = record.api_error_params;
+        const reset = rejectedReset(params && typeof params === "object" && "rate_limit_info" in params ? params.rate_limit_info : null);
+        state.failureCode = reset ? "provider_quota" : c.code;
+        state.providerResetAt = state.failureCode === "provider_quota" ? reset ?? eventReset : null;
+        state.retryNotBefore = state.providerResetAt ? new Date(state.providerResetAt) : c.retryNotBefore;
         state.failureMessage = typeof record.result === "string" ? record.result : "Claude Code reported an error";
       }
     }

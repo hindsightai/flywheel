@@ -4,6 +4,16 @@ import { createClaudeStreamParser, parseResetTime } from "../../../src/adapters/
 const fixture = readFileSync(new URL("./__fixtures__/stream.jsonl", import.meta.url), "utf8");
 
 describe("claude stream-json parser", () => {
+  it.each(["event", "terminal"])("uses the provider's absolute weekly reset from the %s even when the message only names an hour", source => {
+    const parser = createClaudeStreamParser(() => {});
+    const info = { status: "rejected", rateLimitType: "seven_day", resetsAt: 1796655600 };
+    if (source === "event") parser.feed(JSON.stringify({ type: "rate_limit_event", rate_limit_info: info }) + "\n");
+    parser.feed(JSON.stringify({ type: "result", is_error: true, result: "You've hit your weekly limit · resets 3pm (UTC)",
+      ...(source === "terminal" && { api_error_params: { rate_limit_info: info } }) }) + "\n");
+    expect(parser.result()).toMatchObject({ failureCode: "provider_quota", providerResetAt: "2026-12-07T15:00:00.000Z",
+      retryNotBefore: new Date("2026-12-07T15:00:00Z") });
+  });
+
   it("reads session id and model from init, text and tool use from assistant records, and totals from result", () => {
     const events: unknown[] = [];
     const p = createClaudeStreamParser((kind, data) => events.push([kind, data]));

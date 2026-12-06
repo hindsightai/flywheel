@@ -25,7 +25,7 @@ import { TeamOutcome } from "@/components/teams/team-outcome";
 import { DecisionsFromResults } from "@/components/teams/decisions-from-results";
 import { NextAction, waitingRows } from "@/components/teams/next-action";
 import { teamIsWorking } from "@/components/shell/rail-switcher";
-import { whyNothingRuns, WhyNothingRunsBar } from "@/components/teams/why-nothing-runs";
+import { claudePlanWait, whyNothingRuns, WhyNothingRunsBar } from "@/components/teams/why-nothing-runs";
 import { inProgressOrder, workTabs } from "@/components/teams/work-board";
 import { WeekOfFunction } from "@/components/teams/team-week";
 import { TeamDeliverables } from "@/components/teams/team-deliverables";
@@ -147,6 +147,11 @@ export function TeamDashboard({ teamSlug }: { teamSlug: string }) {
   const state: TeamState = teamIsWorking(team, running) ? "working" : team.waitingCount > 0 ? "waiting" : "idle";
   const mainMeasure = overview.data?.teams.find((row) => row.id === team.team.id)?.mainMeasure ?? null;
   const why = whyNothingRuns(company.slug, team, agents.data ?? [], liveAgentIds);
+  const quota = team.items.map(task => claudePlanWait(task, agents.data ?? [], now)).filter(wait => wait !== null)
+    .sort((a, b) => (a.retry ?? a.reset!) - (b.retry ?? b.reset!))[0];
+  const quotaTime = (at: number) => new Intl.DateTimeFormat(undefined, {
+    weekday: "long", month: "short", day: "numeric", hour: "numeric", minute: "2-digit", timeZoneName: "short",
+  }).format(at);
   const single = team.functions.length === 1 ? team.functions[0]! : null;
   // PRD 4.4: work on the schedule and none in progress. The line tells a quiet team from a stalled one.
   const nextStart = nextStartOf(team.items);
@@ -173,6 +178,14 @@ export function TeamDashboard({ teamSlug }: { teamSlug: string }) {
           ) : null}
         </div>
 
+        {quota && <div role="status" className="rounded-lg border border-border bg-card px-5 py-4">
+          <p className="font-medium">{t(quota.weekly ? "claudeWeeklyLimit" : "claudePlanLimit")}</p>
+          <p className="mt-1 text-sm text-muted-foreground">
+            {quota.reset && t("claudeReset", { time: quotaTime(quota.reset) })}{" "}
+            {quota.retry && (quota.retry === quota.reset ? t("claudeRetryThen") : t("claudeRetry", { time: quotaTime(quota.retry) }))}
+          </p>
+        </div>}
+
         {/* Setup, one panel per function that has not started. The counts are that function's own tasks. */}
         {team.functions
           .filter((fn) => fn.status === "setting_up")
@@ -187,7 +200,7 @@ export function TeamDashboard({ teamSlug }: { teamSlug: string }) {
 
         {/* Block 1. One cause when something stops the team. Otherwise the one thing to do next, which is the request
             that waited longest. When nothing waits, one quiet line says so. */}
-        {why ? (
+        {why && !(quota && (why.key === "capacity" || why.key === "stalled")) ? (
           <WhyNothingRunsBar why={why} />
         ) : requests[0] ? (
           <NextAction
@@ -197,7 +210,7 @@ export function TeamDashboard({ teamSlug }: { teamSlug: string }) {
             workProduct={requests[0].kind === "request" ? (workProductOf.get(requests[0].request.taskId) ?? null) : null}
             more={team.waitingCount - 1}
           />
-        ) : (
+        ) : quota ? null : (
           <div data-testid="nothing-waits" className="rounded-xl border border-border bg-card px-5 py-4">
             <p className="text-[15px] font-medium text-foreground">{t("nothingWaiting")}</p>
             <p className="mt-0.5 text-[12px] text-muted-foreground">{t("nothingWaitingDetail")}</p>

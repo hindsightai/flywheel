@@ -197,7 +197,7 @@ export function createClaudeLocalAdapter(options: ClaudeLocalOptions = {}): Adap
         const { r, s } = attempt;
         if (r.spawnError) return failed("adapter_failed", r.spawnError);
         if (ctx.signal.aborted) return failed("cancelled", "Cancelled", { signal: r.signal, sessionId: s.sessionId, usage: s.usage, costCents: s.costCents });
-        const base = { exitCode: r.exitCode, signal: r.signal, usage: s.usage, costCents: s.costCents, summary: s.summary, sessionId: s.sessionId, result: { terminal: s.terminal, numTurns: s.numTurns, model: s.model, apiKeySource: s.apiKeySource, resumeAttempted: resumed, resumeFallback, contextTokens: s.contextTokens, compacted: s.compacted } };
+        const base = { exitCode: r.exitCode, signal: r.signal, usage: s.usage, costCents: s.costCents, summary: s.summary, sessionId: s.sessionId, result: { ...(s.providerResetAt ? { providerResetAt: s.providerResetAt } : {}), terminal: s.terminal, numTurns: s.numTurns, model: s.model, apiKeySource: s.apiKeySource, resumeAttempted: resumed, resumeFallback, contextTokens: s.contextTokens, compacted: s.compacted } };
         // A result record with is_error:false does not make a non-zero exit a success: the CLI said something went wrong after it.
         const abnormalExit = (r.exitCode !== null && r.exitCode !== 0) || (r.exitCode === null && !s.terminal);
         if (s.isError || abnormalExit) {

@@ -782,9 +782,14 @@ export function createExecutor(deps: ExecutorDeps) {
       }
     } else {
       const plan = planRetry({ failureCode, attempt: run.attempt, retryNotBefore: result.retryNotBefore, finishedAt: new Date(), producedOutput, limitHit: result.result.limitHit === true });
+      const quotaParams: Record<string, string> = {};
+      if (failureCode === "provider_quota" && run.harness === "claude_local" && result.usage?.billing === "subscription") {
+        quotaParams.providerPlan = "claude";
+        if (typeof result.result.providerResetAt === "string") quotaParams.resetAt = result.result.providerResetAt;
+      }
       if (plan.retry) {
         await deps.runs.finish(runId, { ...base, status: "scheduled_retry", outcome: "failed", failureCode, retryAt: plan.at });
-        if (task) await deps.blockers.block(null, { companyId: run.companyId, taskId: task.id, cause: RETRY_CAUSE[failureCode] ?? "adapter_failed", params: { agent: agent.name, ...(environmentName ? { environment: environmentName } : {}), ...detailParam(result.failureMessage), retryAt: plan.at.toISOString(), attempt: run.attempt, max: MAX_ATTEMPTS }, runId });
+        if (task) await deps.blockers.block(null, { companyId: run.companyId, taskId: task.id, cause: RETRY_CAUSE[failureCode] ?? "adapter_failed", params: { agent: agent.name, ...(environmentName ? { environment: environmentName } : {}), ...detailParam(result.failureMessage), ...quotaParams, retryAt: plan.at.toISOString(), attempt: run.attempt, max: MAX_ATTEMPTS }, runId });
       } else {
         await deps.runs.finish(runId, { ...base, status: "failed", outcome: "failed", failureCode });
         // No retry was scheduled, so no sentence here may promise one. `setup_invalid` keeps its own through an exhausted chain
@@ -799,7 +804,7 @@ export function createExecutor(deps: ExecutorDeps) {
         // its setup is not the reason. The operator sent to the agent page finds nothing there to change.
         const cause: BlockedReasonCode =
           failureCode === "runtime_fault" ? "runtime_fault" : failureCode === "setup_invalid" ? setupCause : plan.reason === "orphan_once" ? "restart_stopped" : plan.reason === "exhausted" ? "retry_exhausted" : failureCode === "configuration" ? "no_harness" : "run_incomplete";
-        if (task) await deps.blockers.block(null, { companyId: run.companyId, taskId: task.id, cause, params: { agent: agent.name, ...detailParam(result.failureMessage), attempts: run.attempt }, runId });
+        if (task) await deps.blockers.block(null, { companyId: run.companyId, taskId: task.id, cause, params: { agent: agent.name, ...detailParam(result.failureMessage), ...quotaParams, attempts: run.attempt }, runId });
         // A harness that cannot start is a setup problem, not an agent error: the agent card says "Choose how it runs" and no error has to be cleared.
         if (failureCode === "configuration") await deps.blockers.blockAgent(null, { companyId: run.companyId, agentId: agent.id, cause: "no_harness", params: { agent: agent.name, ...detailParam(result.failureMessage) }, mirrorToTasks: true });
         // A setup the coding tool refuses applies to every task this agent holds, so the agent card says it too.

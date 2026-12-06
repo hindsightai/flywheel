@@ -4225,6 +4225,11 @@
     "stateAgent": "{count} an agent is doing now",
     "stateBlocked": "{count} blocked",
     "startsWhen": "The team starts producing on its own as soon as everything that waits on you is settled.",
+    "claudeWeeklyLimit": "Claude’s weekly plan limit has been reached",
+    "claudePlanLimit": "Claude’s plan usage limit has been reached",
+    "claudeReset": "Expected reset: {time}.",
+    "claudeRetryThen": "The next automatic retry is scheduled for then.",
+    "claudeRetry": "Next automatic retry: {time}.",
     "whyNothingRuns": {
       "onTrack": "The team is on track",
       "privateReleases": "{count, plural, one {One private video is waiting for its release date.} other {# private videos are waiting for their release dates.}}",

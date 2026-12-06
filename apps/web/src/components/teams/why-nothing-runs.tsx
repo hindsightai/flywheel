@@ -20,6 +20,22 @@ export type WhyNothingRuns =
   | { key: "paused"; fn: string; href: string }
   | { key: "stalled"; count: number; waits: FunctionWait[]; lead: string | null; href: string; leadId: string | null; leadPaused: boolean };
 
+/** Older servers stored Claude's plan message and the actual retry booking on the task. */
+export function claudePlanWait(task: Pick<TaskListItem, "blockedReason" | "status" | "assignee">, agents: readonly Agent[], now: number) {
+  const reason = task.blockedReason;
+  if (!reason || task.status === "done" || task.status === "cancelled" ||
+      (reason.code !== "provider_quota" && reason.code !== "retry_exhausted")) return null;
+  const { providerPlan, detail, resetAt, retryAt } = reason.params;
+  const assignee = agents.find(agent => agent.id === task.assignee?.id);
+  const legacy = reason.code === "provider_quota" && assignee?.harness?.kind === "claude_local"
+    && typeof detail === "string" && /hit your (weekly|session|usage) limit/i.test(detail);
+  if (providerPlan !== "claude" && !legacy) return null;
+  const future = (value: unknown) => typeof value === "string" && Date.parse(value) > now ? Date.parse(value) : null;
+  const reset = future(resetAt);
+  const retry = reason.code === "provider_quota" ? future(retryAt) : null;
+  return reset || retry ? { reset, retry, weekly: typeof detail === "string" && /weekly limit/i.test(detail) } : null;
+}
+
 /**
  * The one reason nothing runs on this team, or null when something does.
  *

@@ -23,6 +23,7 @@ import {
 import { pipeline, stage } from "@/components/pipelines/test-fixtures";
 import { inStage, workProductIds, workProductItem } from "@/components/work-products/test-fixtures";
 import type { FunctionProgress, Task, TaskListItem } from "@hindsight-os/shared";
+import { claudePlanWait } from "@/components/teams/why-nothing-runs";
 import { TeamDashboard } from "../../../src/components/teams/team-dashboard";
 
 /** The Ford video went out yesterday. The published cards show it. */
@@ -374,6 +375,31 @@ describe("TeamDashboard", () => {
      * The speed check of 2026-11-02, F1. Open work, no run queued or running, and nothing waits on the person.
      * The dashboard said "Nothing waits on you" and gave no cause. The person waited until they pressed Wake.
      */
+    it("does not present an API rate limit as a plan limit or an elapsed retry as upcoming", () => {
+      const retryAt = "2099-12-07T15:00:00Z";
+      const at = Date.parse(retryAt);
+      const lead = agent({ id: ids.cmo, harness: { kind: "claude_local", config: {} } });
+      const task = workProduct({ status: "in_progress", assignee: { kind: "agent", id: lead.id } });
+      expect(claudePlanWait({ ...task, blockedReason: blocked("provider_quota", { detail: "API rate limit", retryAt }) }, [lead], at - 1000)).toBeNull();
+      expect(claudePlanWait({ ...task, blockedReason: blocked("provider_quota", { providerPlan: "claude", retryAt }) }, [lead], at)).toBeNull();
+    });
+
+    it.each([true, false])("shows the local day and time of the Claude plan retry (legacy blocker: %s)", async legacy => {
+      const retryAt = "2099-12-07T15:00:00.000Z";
+      const lead = agent({ id: ids.cmo, harness: { kind: "claude_local", config: {} } });
+      const task = workProduct({ status: "in_progress", assignee: { kind: "agent", id: lead.id },
+        blockedReason: blocked("provider_quota", { detail: "You've hit your weekly limit · resets 3pm (UTC)", retryAt,
+          ...(!legacy && { providerPlan: "claude", resetAt: retryAt }) }) });
+      mockFetch([...routes({ tasks: [task], groups: [], agents: [lead] }), { path: api(`/companies/${ids.company}/runs/live`), body: { items: [] } }]);
+      renderWithProviders(<TeamDashboard teamSlug="video-production" />, { company: company() });
+      const notice = (await screen.findByText("Claude’s weekly plan limit has been reached")).closest('[role="status"]')!;
+      expect(notice).toHaveTextContent(/Monday, Dec 7.*3:00 PM UTC/);
+      expect(notice).toHaveTextContent(/automatic retry/i);
+      if (legacy) expect(notice).not.toHaveTextContent("Expected reset");
+      else expect(notice).toHaveTextContent("Expected reset");
+      expect(screen.queryByTestId("why-nothing-runs")).toBeNull();
+    });
+
     it("says the team has stalled when work is open, nothing runs and nothing waits on you", async () => {
       const lead = agent({ id: ids.cmo, name: "Team lead" });
       const calls = mockFetch([
