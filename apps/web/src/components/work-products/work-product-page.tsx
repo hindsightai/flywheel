@@ -37,6 +37,7 @@ import { ErrorState } from "@/components/error-state";
 import { CardSkeleton } from "@/components/page-skeleton";
 import { functionHref, teamHref } from "@/components/nav-items";
 import { PulseDot } from "@/components/teams/work-board-page";
+import { WorkMemoryReceipt } from "./work-memory-receipt";
 import { ReadingMark } from "@/components/work-products/reading-mark";
 import { Deliverable, DecisionBar } from "@/components/work-products/work-product-deliverable";
 import { fieldRows, isOpenTask, nextStep, shownFacts, stageSteps, tasksByStage, type NextStep } from "@/components/teams/work-board";
@@ -101,6 +102,7 @@ export function WorkProductPage({ workProductId, initialRevisionId }: { workProd
       <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_280px]">
         <div className="flex min-w-0 flex-col gap-4">
           <Deliverable key={`${item.id}:${initialRevisionId ?? ""}`} initialRevisionId={initialRevisionId} item={item} companyId={company.id} slug={company.slug} onShown={setOnScreen} />
+          {!initialRevisionId && <WorkMemoryReceipt item={item} onScreen={onScreen} />}
           <NowBox item={item} slug={company.slug} />
           <Tasks item={item} slug={company.slug} />
           <WhatHappened item={item} slug={company.slug} />
