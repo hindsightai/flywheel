@@ -4949,21 +4949,32 @@ export const workProducts = hos.table(
     externalRef: text("external_ref"),
     createdByKind: actorKind("created_by_kind"),
     createdById: uuid("created_by_id"),
-    /** The exact commissioning request on the creating task. Internal provenance, omitted from public activity. */
-    commitmentApprovalId: uuid("commitment_approval_id").references(() => taskInteractions.id, { onDelete: "set null" }),
     /** The task whose agent created it. Null for one a person, a routine or an outside system created. */
     createdByTaskId: uuid("created_by_task_id").references((): AnyPgColumn => tasks.id, { onDelete: "set null" }),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
   (t) => [
-    uniqueIndex("work_products_commissioning_approval_uq").on(t.commitmentApprovalId),
     index("work_products_company_function_stage_idx").on(t.companyId, t.businessFunctionId, t.stageId),
     index("work_products_company_type_sent_out_idx").on(t.companyId, t.typeId, t.sentOutAt.desc()),
     check("work_products_source", sql`${t.source} in ('agent', 'person', 'routine', 'external')`),
     actorPair("work_products_created_by_pair", t.createdByKind, t.createdById),
   ],
 );
+
+/** The creating task's exact approval. A single decision cannot commission two different cases. */
+export const workProductCommissions = hos.table("work_product_commissions", {
+  workProductId: uuid("work_product_id").primaryKey().references(() => workProducts.id, { onDelete: "cascade" }),
+  companyId: companyId(),
+  approvalId: uuid("approval_id").notNull().references(() => taskInteractions.id, { onDelete: "cascade" }),
+}, t => [uniqueIndex("work_product_commissions_approval_uq").on(t.approvalId)]);
+
+/** Persisted before a team bank receives a query or a work-memory document. */
+export const workProductMemoryBanks = hos.table("work_product_memory_banks", {
+  companyId: companyId(),
+  bankId: text("bank_id").notNull(),
+  providerFingerprint: text("provider_fingerprint").notNull(),
+}, t => [primaryKey({ columns: [t.companyId, t.bankId] })]);
 
 /** Delivery receipts survive deletion of the work, its function and its team. */
 export const workProductMemoryCases = hos.table("work_product_memory_cases", {
@@ -4977,7 +4988,7 @@ export const workProductMemoryCases = hos.table("work_product_memory_cases", {
   bankId: text("bank_id").notNull(),
   title: text("title").notNull(),
   outcome: text("outcome"),
-  summary: jsonb("summary").$type<Pick<SubmitWorkMemory,"problem" | "details" | "observedOutcome">>(),
+  summary: jsonb("summary").$type<Pick<SubmitWorkMemory, "problem" | "details" | "observedOutcome">>(),
   authorId: uuid("author_id"),
   nominationReason: text("nomination_reason"),
   approvalId: uuid("approval_id"),
@@ -4995,7 +5006,8 @@ export const workProductMemoryCases = hos.table("work_product_memory_cases", {
   lastDeliveryError: text("last_delivery_error"),
 }, t => [
   uniqueIndex("work_product_memory_destination_uq").on(t.workProductId, t.bankId),
-  index("work_product_memory_due_idx").on(t.nextDeliveryAt, t.id),
+  index("work_product_memory_due_idx").on(t.nextDeliveryAt).where(sql`${t.desiredRevision} > ${t.acknowledgedRevision}`),
+  index("work_product_memory_audit_idx").on(t.nextDeliveryAt, t.id),
   index("work_product_memory_scope_idx").on(t.companyId, t.teamId, t.businessFunctionId),
 ]);
 

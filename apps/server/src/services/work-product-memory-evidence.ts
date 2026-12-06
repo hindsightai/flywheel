@@ -8,6 +8,7 @@ import {
   tasks,
   teams,
   workProducts,
+  workProductCommissions,
   youtubePublications,
   runs,
   requestThreads,
@@ -124,6 +125,12 @@ export async function accountSource(tx: Executor, ctx: Context, id: string) {
 /** Exact document/decision identity is necessary on a commissioning task that can create several products. */
 export async function commissioning(tx: Executor, ctx: Context, key: string) {
   const whereTask = eq(tasks.workProductId, ctx.work.id);
+  const [commission] = ctx.work.createdByTaskId
+    ? await tx
+        .select({ approvalId: workProductCommissions.approvalId })
+        .from(workProductCommissions)
+        .where(eq(workProductCommissions.workProductId, ctx.work.id))
+    : [];
   const rows = await tx
     .select({ request: taskInteractions, workId: tasks.workProductId })
     .from(taskInteractions)
@@ -153,7 +160,7 @@ export async function commissioning(tx: Executor, ctx: Context, key: string) {
   for (const { request, workId } of rows) {
     const payload = ApprovePayload.safeParse(request.payload).data;
     if (!payload || (payload.decisionKey !== key && payload.checkpoint !== key)) continue;
-    if (workId !== ctx.work.id && ctx.work.commitmentApprovalId !== request.id) continue;
+    if (workId !== ctx.work.id && commission?.approvalId !== request.id) continue;
     return request;
   }
   return undefined;
@@ -229,7 +236,7 @@ export async function disposition(tx: Executor, ctx: Context) {
             !!work.approvedRevisionId &&
             r.revisionId === work.approvedRevisionId &&
             typeof r.publishedAt === "string" &&
-            Number.isFinite(Date.parse(r.publishedAt));
+            Date.parse(r.publishedAt) <= Date.now();
           if (verified) receiptRefs.push(receiptRef("document_revision", receipt.rev.id, receipt.rev.createdAt));
         } catch {
           verified = false;

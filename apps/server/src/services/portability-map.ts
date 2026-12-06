@@ -234,7 +234,9 @@ export const TABLE_PORTABILITY: Readonly<Record<string, Portability>> = {
   /** The person's setting for web search and web fetch. A setting of this install, as the settings of a connection are. */
   web_tool_permissions: "runtime",
   /** A source-instance review receipt stays with its local task and bank delivery queue. */
+  work_product_commissions: "runtime",
   work_product_lookbacks: "runtime",
+  work_product_memory_banks: "runtime",
   work_product_memory_cases: "runtime",
   /** What a work product went through. It travels with the work product. */
   work_product_activity: "exported",

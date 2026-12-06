@@ -1,3 +1,0 @@
-ALTER TABLE "hindsight_os"."work_products" ADD COLUMN "commitment_approval_id" uuid;--> statement-breakpoint
-ALTER TABLE "hindsight_os"."work_products" ADD CONSTRAINT "work_products_commitment_approval_id_task_interactions_id_fk" FOREIGN KEY ("commitment_approval_id") REFERENCES "hindsight_os"."task_interactions"("id") ON DELETE set null ON UPDATE no action;--> statement-breakpoint
-CREATE UNIQUE INDEX "work_products_commissioning_approval_uq" ON "hindsight_os"."work_products" USING btree ("commitment_approval_id");

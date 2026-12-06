@@ -1,5 +1,5 @@
 {
-  "id": "2fa0e676-10da-46e6-9f62-ed433b1f98c5",
+  "id": "8d584752-ff21-461e-be85-77b2327cf098",
   "prevId": "7880ce95-f260-4f01-9aea-5c81d0700416",
   "version": "7",
   "dialect": "postgresql",
@@ -28976,6 +28976,96 @@
       },
       "isRLSEnabled": false
     },
+    "hindsight_os.work_product_commissions": {
+      "name": "work_product_commissions",
+      "schema": "hindsight_os",
+      "columns": {
+        "work_product_id": {
+          "name": "work_product_id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "company_id": {
+          "name": "company_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "approval_id": {
+          "name": "approval_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {
+        "work_product_commissions_approval_uq": {
+          "name": "work_product_commissions_approval_uq",
+          "columns": [
+            {
+              "expression": "approval_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "work_product_commissions_work_product_id_work_products_id_fk": {
+          "name": "work_product_commissions_work_product_id_work_products_id_fk",
+          "tableFrom": "work_product_commissions",
+          "tableTo": "work_products",
+          "schemaTo": "hindsight_os",
+          "columnsFrom": [
+            "work_product_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "work_product_commissions_company_id_companies_id_fk": {
+          "name": "work_product_commissions_company_id_companies_id_fk",
+          "tableFrom": "work_product_commissions",
+          "tableTo": "companies",
+          "schemaTo": "hindsight_os",
+          "columnsFrom": [
+            "company_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "work_product_commissions_approval_id_task_interactions_id_fk": {
+          "name": "work_product_commissions_approval_id_task_interactions_id_fk",
+          "tableFrom": "work_product_commissions",
+          "tableTo": "task_interactions",
+          "schemaTo": "hindsight_os",
+          "columnsFrom": [
+            "approval_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
     "hindsight_os.work_product_lookbacks": {
       "name": "work_product_lookbacks",
       "schema": "hindsight_os",
@@ -29285,6 +29375,60 @@
       },
       "isRLSEnabled": false
     },
+    "hindsight_os.work_product_memory_banks": {
+      "name": "work_product_memory_banks",
+      "schema": "hindsight_os",
+      "columns": {
+        "company_id": {
+          "name": "company_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "bank_id": {
+          "name": "bank_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "provider_fingerprint": {
+          "name": "provider_fingerprint",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "work_product_memory_banks_company_id_companies_id_fk": {
+          "name": "work_product_memory_banks_company_id_companies_id_fk",
+          "tableFrom": "work_product_memory_banks",
+          "tableTo": "companies",
+          "schemaTo": "hindsight_os",
+          "columnsFrom": [
+            "company_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "work_product_memory_banks_company_id_bank_id_pk": {
+          "name": "work_product_memory_banks_company_id_bank_id_pk",
+          "columns": [
+            "company_id",
+            "bank_id"
+          ]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
     "hindsight_os.work_product_memory_cases": {
       "name": "work_product_memory_cases",
       "schema": "hindsight_os",
@@ -29391,6 +29535,13 @@
           "primaryKey": false,
           "notNull": false
         },
+        "receipt_refs": {
+          "name": "receipt_refs",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'[]'::jsonb"
+        },
         "canonical_url": {
           "name": "canonical_url",
           "type": "text",
@@ -29476,6 +29627,27 @@
           ],
           "isUnique": false,
           "where": "\"hindsight_os\".\"work_product_memory_cases\".\"desired_revision\" > \"hindsight_os\".\"work_product_memory_cases\".\"acknowledged_revision\"",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "work_product_memory_audit_idx": {
+          "name": "work_product_memory_audit_idx",
+          "columns": [
+            {
+              "expression": "next_delivery_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
           "concurrently": false,
           "method": "btree",
           "with": {}

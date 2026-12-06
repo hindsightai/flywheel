@@ -1,5 +1,5 @@
 import { refreshWorkMemoryWithin } from "./work-product-memory";
-import { taskInteractions, youtubePublications, newId, workProducts as workProductsTable, type Database, type Executor } from "@hindsight-os/db";
+import { workProductCommissions, taskInteractions, youtubePublications, newId, workProducts as workProductsTable, type Database, type Executor } from "@hindsight-os/db";
 import { and, eq, isNull, sql } from "drizzle-orm";
 import { WORK_PRODUCT_DELIVERABLE_KEY, type Actor, type DeliverableField, type DeliverableMedia, type WorkProductCreate, type WorkProductDetail, type WorkProductFact, type WorkProductListItem, type WorkProductListQuery, type WorkProductMove, type WorkProductPatch, type WorkProductStop } from "@hindsight-os/shared";
 import type { RequestActor } from "../auth/current-actor";
@@ -357,8 +357,8 @@ export function createWorkProductService(deps: WorkProductServiceDeps) {
           .where(and(eq(taskInteractions.id, input.commitmentApprovalId), eq(taskInteractions.companyId, input.companyId),
             eq(taskInteractions.taskId, input.createdByTaskId), eq(taskInteractions.kind, "approve"))).for("update") : [];
         if (!origin) throw new ValidationError("Choose the commissioning approval from the creating task.");
-        const [bound] = await tx.select({ id: workProductsTable.id }).from(workProductsTable)
-          .where(eq(workProductsTable.commitmentApprovalId, origin.id));
+        const [bound] = await tx.select({ id: workProductCommissions.workProductId }).from(workProductCommissions)
+          .where(eq(workProductCommissions.approvalId, origin.id));
         if (bound) throw new ConflictError("The commissioning approval already belongs to a work product.");
       }
       const workProduct = await repo.insertWorkProduct(tx, {
@@ -375,8 +375,9 @@ export function createWorkProductService(deps: WorkProductServiceDeps) {
         createdByKind: by?.kind ?? null,
         createdById: by?.id ?? null,
         createdByTaskId: input.createdByTaskId ?? null,
-        commitmentApprovalId: input.commitmentApprovalId ?? null,
       });
+      if (input.commitmentApprovalId) await tx.insert(workProductCommissions)
+        .values({companyId:input.companyId,workProductId:workProduct.id,approvalId:input.commitmentApprovalId});
       if (pilotRow) await recordPilotWithin(tx, pilotRow, workProduct.id);
       await repo.insertWorkProductActivity(tx, { companyId: input.companyId, workProductId: workProduct.id, kind: "created", toStageId: first?.id ?? null, actor: by, taskId: input.createdByTaskId ?? null });
       await refreshWorkMemoryWithin(tx, workProduct.id);
