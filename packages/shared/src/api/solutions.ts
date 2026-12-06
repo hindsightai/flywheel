@@ -1,3 +1,4 @@
+import { MeasureMeaning, MetricCalculation, MetricTimezone } from "./metric-definitions";
 import { z } from "zod";
 import { AgentRole } from "../domain/roles";
 import { Slug, slugify } from "../domain/slug";
@@ -213,9 +214,16 @@ export const MEASURE_BETTER = ["higher", "lower"] as const;
 export const MeasureBetter = z.enum(MEASURE_BETTER);
 export type MeasureBetter = z.infer<typeof MeasureBetter>;
 
+const ReportCalculation = z.object(MetricCalculation.shape).omit({ timezone: true, unit: true });
+
 export const SolutionReport = z
   .object({
     name: z.string().min(1).max(120),
+    key: Slug.optional(),
+    meaning: MeasureMeaning.optional(),
+    timezone: MetricTimezone.optional(),
+    calculation: ReportCalculation.optional(),
+    comparisons: z.array(z.object({ key: Slug, name: z.string().min(1).max(120), calculation: ReportCalculation })).max(8).optional(),
     source: ReportSource,
     /** What supplies it, named: `YouTube Studio`, or `deal rows`. */
     from: z.string().min(1).max(120),
@@ -251,7 +259,8 @@ export const SolutionReport = z
 export type SolutionReport = z.infer<typeof SolutionReport>;
 
 /** The key a REPORTS line gets: the slug of its name. A name no slug survives falls back to its position. */
-export function measureKeyOf(report: Pick<SolutionReport, "name">, index: number): string {
+export function measureKeyOf(report: Pick<SolutionReport, "name" | "key">, index: number): string {
+  if (report.key) return report.key;
   const derived = slugify(report.name);
   return Slug.safeParse(derived).success ? derived : `measure-${index + 1}`;
 }
@@ -778,8 +787,6 @@ export const Solution = z
     solution.deliveries.forEach((delivery, index) => {
       if (slotKeys.has(delivery.key)) at(["deliveries", index, "key"], `A slot already uses the key ${delivery.key}`);
     });
-    // A REPORTS line's key is the slug of its name, which is what a routine's `reads` names.
-    const reportKeys = new Set(solution.reports.map((report) => slugify(report.name)));
     // The install declares a measure for each REPORTS line. A north star measure is one of them.
     const measureKeys = new Set(solution.reports.map((report, index) => measureKeyOf(report, index)));
     solution.northStar?.measures.forEach((measure, index) => {

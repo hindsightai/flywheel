@@ -78,9 +78,14 @@ const definition: SolutionInput = {
    * and `COUNTS` in `apps/server/src/services/facts.ts` holds both counts.
    */
   reports: [
-    { name: "Meetings booked", does: "Agents will find the people worth talking to and write to them until they book a meeting.", source: "connector", from: "Calendly", unit: "count" },
+    { name: "Meetings booked", meaning: { question: "How many meetings were booked during this reporting day?", subject: "function", reading: "period_total" }, calculation: { kind: "latest", overview: true }, does: "Agents will find the people worth talking to and write to them until they book a meeting.", source: "connector", from: "Calendly", unit: "count" },
     { name: "Leads approved with no change", does: "Agents will write to each lead in words you approve with no change asked.", source: "count", from: "lead rows", unit: "percent" },
     { name: "Days from first contact to a meeting", does: "Agents will follow up every lead until it books a meeting.", source: "count", from: "lead rows", unit: "count", better: "lower" },
+    {
+      name: "Qualified pipeline", does: "Agents will attribute qualified opportunities to the campaign credited by the CRM.", source: "connector", from: "Qualified CRM opportunities", unit: "money_cents",
+      meaning: { question: "What opportunity value qualified during this period with one credited campaign, by currency?", subject: "function", reading: "event", sourceStatus: "unconfigured", missingReason: "Connect CRM opportunity IDs, qualification criterion and date, amount, currency and credited campaigns." },
+      calculation: { kind: "period_sum", attributionDimension: "campaign" },
+    },
   ],
   /**
    * The rules this entry starts with. Every team also gets the standard rules.
@@ -186,7 +191,7 @@ const definition: SolutionInput = {
       name: "Calendar reading",
       cron: "0 7 * * *",
       ownerRole: "representative",
-      instruction: "Read how many meetings are booked and record it with record_reading. Name the meetings booked since yesterday and the leads they came from.",
+      instruction: "Read confirmed meetings booked in the completed calendar reporting day. Record meetings-booked with its effectiveDate, stable calendar/day observationKey and actual readAt. Name the linked leads. Report unavailable days when the calendar cannot supply them. A booking alone establishes no qualified opportunity value.",
     },
     {
       key: "weekly-review",

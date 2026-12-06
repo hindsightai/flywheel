@@ -89,10 +89,10 @@ describe("reading a solution before anything is written", () => {
 
   it("turns each REPORTS line into a measure, keyed by the slug of its name", () => {
     const measures = measuresOf(RUN_A_YOUTUBE_CHANNEL);
-    expect(measures.map((measure) => measure.key)).toEqual(["video-views", "watch-time", "video-engagement"]);
+    expect(measures.map((measure) => measure.key)).toEqual(["video-views", "average-percentage-viewed", "video-likes", "video-comments", "channel-daily-views"]);
     // The entry promises nothing, so the zone is the one the install gives, and UTC when it gives none.
-    for (const measure of measures) expect(measure.timezone).toBe("UTC");
-    for (const measure of measuresOf(RUN_A_YOUTUBE_CHANNEL, "Europe/Lisbon")) expect(measure.timezone).toBe("Europe/Lisbon");
+    for (const measure of measures) expect(measure.timezone).toBe(measure.key === "channel-daily-views" ? "America/Los_Angeles" : "UTC");
+    for (const measure of measuresOf(RUN_A_YOUTUBE_CHANNEL, "Europe/Lisbon")) expect(measure.timezone).toBe(measure.key === "channel-daily-views" ? "America/Los_Angeles" : "Europe/Lisbon");
     // An entry that promises a zone keeps it. No entry in the catalog names one, so this test makes one.
     const support = findSolution("answer-support-tickets")!;
     for (const measure of measuresOf(support, "Europe/Lisbon")) expect(measure.timezone).toBe("Europe/Lisbon");
@@ -584,22 +584,22 @@ describe("picking a solution", () => {
   });
 
   /** P3 Task 2.3: the numbers a function reports are rows, written by the same transaction. */
-  it("leaves three measures and three KPIs, each with no fact", async () => {
+  it("installs the Studio measures and the first-week comparison without manufacturing readings", async () => {
     const measures = await ctx.services.facts.listMeasures(companyId, made.businessFunctionId);
-    expect(measures.map((measure) => measure.key).sort()).toEqual(["video-engagement", "video-views", "watch-time"]);
+    expect(measures.map((measure) => measure.key).sort()).toEqual(["average-percentage-viewed", "channel-daily-views", "video-comments", "video-likes", "video-views"]);
     // `browser` and not `connector`: no connector can read a view count, so the measure names what reads it.
     // `browser` names the page as well, which is what the server compares the agent's browser against.
     for (const measure of measures) {
       // No read time: the Producer sets when the numbers are read, from the team's cadence.
-      expect(measure).toMatchObject({ source: "browser", from: "YouTube Studio", origin: "https://studio.youtube.com", readAtClock: null, timezone: "UTC" });
+      expect(measure).toMatchObject({ source: "browser", from: "YouTube Studio", origin: "https://studio.youtube.com", readAtClock: null, timezone: measure.key === "channel-daily-views" ? "America/Los_Angeles" : "UTC" });
     }
-    expect(measures.find((measure) => measure.key === "watch-time")?.unit).toBe("percent");
-    expect(made.measureIds).toHaveLength(3);
-    expect(made.kpiIds).toHaveLength(3);
+    expect(measures.find((measure) => measure.key === "average-percentage-viewed")?.unit).toBe("percent");
+    expect(made.measureIds).toHaveLength(5);
+    expect(made.kpiIds).toHaveLength(6);
     const readings = await ctx.services.kpis.readingsOf(companyId, made.businessFunctionId);
-    expect(readings.map((tile) => tile.kpi.name)).toEqual(["Video views", "Watch time", "Video engagement"]);
+    expect(readings.map((tile) => tile.kpi.name)).toEqual(["Video views", "Average percentage viewed", "Video likes", "Video comments", "Channel daily views", "Median first-week video views"]);
     // Nothing has read any of them, so every tile says so. Never a nought.
-    for (const tile of readings) expect(tile.reading).toEqual({ value: null, readAt: null, source: null, verified: false, factCount: 0 });
+    for (const tile of readings) expect(tile.reading).toMatchObject({ value: null, readAt: null, source: null, verified: false, factCount: 0 });
     expect(await ctx.db.select().from(facts).where(eq(facts.companyId, companyId))).toHaveLength(0);
   });
 
@@ -672,7 +672,7 @@ describe("the timezone a pick uses", () => {
     const built = await solutionRoutines();
     expect(built).toHaveLength(RUN_A_YOUTUBE_CHANNEL.routines.length);
     for (const routine of built) expect(zoneOf(routine), routine.name).toBe("Asia/Tokyo");
-    for (const measure of await ctx.services.facts.listMeasures(companyId, made.businessFunctionId)) expect(measure.timezone, measure.key).toBe("Asia/Tokyo");
+    for (const measure of await ctx.services.facts.listMeasures(companyId, made.businessFunctionId)) expect(measure.timezone, measure.key).toBe(measure.key === "channel-daily-views" ? "America/Los_Angeles" : "Asia/Tokyo");
   });
 
   it("falls back to UTC when the boss's timezone is not one the clock knows", async () => {
@@ -877,16 +877,16 @@ describe("a case solution beside the video one", () => {
   });
 
   /** Every number is a count over our own rows, so no measure names a page and none has a reading time. */
-  it("leaves three count measures on the case function, each with no fact", async () => {
+  it("leaves operational counts and unconfigured monetary measures on the case function", async () => {
     const measures = await ctx.services.facts.listMeasures(companyId, cash.businessFunctionId);
-    expect(measures.map((measure) => measure.key).sort()).toEqual(["amount-outstanding", "days-from-close-to-cash", "invoices-approved-with-no-change"]);
-    for (const measure of measures) expect(measure).toMatchObject({ source: "count", from: "deal rows", origin: null, readAtClock: null });
+    expect(measures.map((measure) => measure.key).sort()).toEqual(["amount-outstanding", "cash-received", "days-from-deal-creation-to-closure", "invoices-approved-with-no-change"]);
+    for (const measure of measures.filter((m) => m.unit !== "money_cents")) expect(measure).toMatchObject({ source: "count", from: "deal rows", origin: null, readAtClock: null });
     expect(measures.find((measure) => measure.key === "invoices-approved-with-no-change")?.unit).toBe("percent");
     expect(measures.find((measure) => measure.key === "amount-outstanding")?.unit).toBe("money_cents");
     // The tiles of one function never read the other's numbers.
     const readings = await ctx.services.kpis.readingsOf(companyId, cash.businessFunctionId);
-    expect(readings.map((tile) => tile.kpi.name)).toEqual(["Invoices approved with no change", "Days from close to cash", "Amount outstanding"]);
-    for (const tile of readings) expect(tile.reading).toEqual({ value: null, readAt: null, source: null, verified: false, factCount: 0 });
+    expect(readings.map((tile) => tile.kpi.name)).toEqual(["Invoices approved with no change", "Median days from deal creation to closure", "Amount outstanding", "Cash received"]);
+    for (const tile of readings) expect(tile.reading).toMatchObject({ value: null, readAt: null, source: null, verified: false, factCount: 0 });
   });
 
   /** No routine of either function posts a number it was told to read. */
@@ -992,7 +992,7 @@ const TWELVE: [key: string, left: { agents: number; team: number; routines: numb
   ["publish-long-form-content", { agents: 1, team: 3, routines: 3, tasks: 2, documents: 4, skills: 11, measures: 2, rules: 12, holds: 1, stages: 6, types: 1 }],
   ["distribute-content-on-social", { agents: 1, team: 2, routines: 2, tasks: 3, documents: 4, skills: 12, measures: 1, rules: 13, holds: 1, stages: 5, types: 1 }],
   ["turn-visitors-into-customers", { agents: 1, team: 3, routines: 3, tasks: 2, documents: 3, skills: 11, measures: 3, rules: 14, holds: 0, stages: 3, types: 1 }],
-  ["book-qualified-meetings", { agents: 1, team: 2, routines: 5, tasks: 3, documents: 4, skills: 11, measures: 3, rules: 13, holds: 0, stages: 6, types: 1 }],
+  ["book-qualified-meetings", { agents: 1, team: 2, routines: 5, tasks: 3, documents: 4, skills: 11, measures: 4, rules: 13, holds: 0, stages: 6, types: 1 }],
   ["run-social-media", { agents: 1, team: 5, routines: 2, tasks: 2, documents: 4, skills: 12, measures: 3, rules: 13, holds: 1, stages: 4, types: 1 }],
   ["write-and-send-the-newsletter", { agents: 1, team: 3, routines: 2, tasks: 2, documents: 3, skills: 11, measures: 4, rules: 13, holds: 1, stages: 4, types: 1 }],
   ["answer-support-tickets", { agents: 1, team: 4, routines: 4, tasks: 3, documents: 3, skills: 10, measures: 4, rules: 14, holds: 0, stages: 4, types: 1 }],

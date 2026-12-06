@@ -273,7 +273,7 @@ describe("the lead writes the plan first", () => {
     const [planTask] = await ctx.db.select().from(tasks).where(and(eq(tasks.companyId, companyId), eq(tasks.title, PLAN_TASK_TITLE)));
     const lines = planTask!.description.split("\n");
     expect(lines).toContain("- Numbers the entry suggests for the north star:");
-    expect(lines).toContain("  - video-views: The views of all the videos of the channel, as YouTube Studio counts them.");
+    expect(lines).toContain("  - video-views: The lifetime views of one published video as shown in Studio.");
   });
 
   it("lists the routines the entry suggests and did not create, each with its role and what it is for", async () => {

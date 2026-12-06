@@ -108,9 +108,11 @@ describe("the function a task works for", () => {
     const channel = await ctx.services.solutions.instantiate(companyId, "run-a-youtube-channel", { name: "The channel", variables: {} }, operator);
     const read = await functionOfTask(ctx.db, companyId, (await firstTaskOf(channel.businessFunctionId))!);
     expect(read?.measures).toEqual([
-      { key: "video-engagement", name: "Video engagement", origin: "https://studio.youtube.com" },
+      { key: "average-percentage-viewed", name: "Average percentage viewed", origin: "https://studio.youtube.com" },
+      { key: "channel-daily-views", name: "Channel daily views", origin: "https://studio.youtube.com" },
+      { key: "video-comments", name: "Video comments", origin: "https://studio.youtube.com" },
+      { key: "video-likes", name: "Video likes", origin: "https://studio.youtube.com" },
       { key: "video-views", name: "Video views", origin: "https://studio.youtube.com" },
-      { key: "watch-time", name: "Watch time", origin: "https://studio.youtube.com" },
     ]);
     const cards = await ctx.services.solutions.instantiate((await createCompany(ctx, { name: "Northwind", slug: "northwind" })).id, "watch-competitors", { name: "Watch competitors", variables: {} }, operator);
     const [task] = await ctx.db.select({ id: tasks.id, companyId: tasks.companyId }).from(tasks).where(eq(tasks.businessFunctionId, cards.businessFunctionId)).limit(1);

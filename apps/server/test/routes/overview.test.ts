@@ -77,8 +77,8 @@ describe("GET .../overview", () => {
   it("characterizes a legacy partial sum when only one video was read on the second day", async () => {
     const yt = await aTeam("Video", "video");
     const views = await aMeasure(yt.fn.id, "views", "Views");
-    const first = (await createTask(ctx, companyId, { title: "Vending" })) as { id: string };
-    const second = (await createTask(ctx, companyId, { title: "Toll" })) as { id: string };
+    const first = (await createTask(ctx, companyId, { title: "Vending", businessFunctionId: yt.fn.id })) as { id: string };
+    const second = (await createTask(ctx, companyId, { title: "Toll", businessFunctionId: yt.fn.id })) as { id: string };
     for (const row of videoObservations.vending) await aReading(views.id, row.value, row.readAt, first.id);
     await aReading(views.id, videoObservations.toll.value, videoObservations.toll.readAt, second.id);
     expect((await overview()).teams[0]!.mainMeasure).toMatchObject({ latest: { value: 3098 }, previous: { value: 3414 } });
@@ -159,8 +159,8 @@ describe("GET .../overview", () => {
   it("sums the readings of each deliverable on one day, as the progress screen does", async () => {
     const yt = await aTeam("Video", "video");
     const views = await aMeasure(yt.fn.id, "views", "Views");
-    const one = (await createTask(ctx, companyId, { title: "Video one" })) as { id: string };
-    const two = (await createTask(ctx, companyId, { title: "Video two" })) as { id: string };
+    const one = (await createTask(ctx, companyId, { title: "Video one", businessFunctionId: yt.fn.id })) as { id: string };
+    const two = (await createTask(ctx, companyId, { title: "Video two", businessFunctionId: yt.fn.id })) as { id: string };
     await aReading(views.id, 300, daysAgo(1, 9), one.id);
     await aReading(views.id, 500, daysAgo(1, 15), one.id);
     await aReading(views.id, 200, daysAgo(1, 10), two.id);

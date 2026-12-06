@@ -18,7 +18,7 @@ describe("order to cash", () => {
   it("is in the catalog, under finance", () => {
     expect(findSolution("order-to-cash")).toBe(ORDER_TO_CASH);
     expect(solutionSummaries().map((entry) => entry.key)).toContain("order-to-cash");
-    expect(solutionSummaries().find((entry) => entry.key === "order-to-cash")).toEqual({ key: "order-to-cash", name: "Turn orders into cash", oneLine: ORDER_TO_CASH.identity.oneLine, category: "finance", behavesLike: "case", roleCount: 2, routineCount: 4, measures: ["Invoices approved with no change", "Days from close to cash", "Amount outstanding"], tools: ["hubspot", "salesforce", "pipedrive", "mercury", "attio"] });
+    expect(solutionSummaries().find((entry) => entry.key === "order-to-cash")).toEqual({ key: "order-to-cash", name: "Turn orders into cash", oneLine: ORDER_TO_CASH.identity.oneLine, category: "finance", behavesLike: "case", roleCount: 2, routineCount: 4, measures: ["Invoices approved with no change", "Median days from deal creation to closure", "Amount outstanding", "Cash received"], tools: ["hubspot", "salesforce", "pipedrive", "mercury", "attio"] });
   });
 
   /** The line the plan turns on: a case has no deliverable, so nothing this function makes leaves the organization. */
@@ -75,14 +75,15 @@ describe("order to cash", () => {
    * A routine that names a measure key tells its agent to post a fact, which the server records as the
    * agent's word. A count the server makes itself is the whole point of the `count` source.
    */
-  it("counts all three numbers from our own rows, and declares no routine that posts one", () => {
+  it("counts operational measures locally and names the external monetary sources", () => {
     expect(ORDER_TO_CASH.reports.map((report) => [report.name, report.source, report.unit])).toEqual([
       ["Invoices approved with no change", "count", "percent"],
-      ["Days from close to cash", "count", "count"],
-      ["Amount outstanding", "count", "money_cents"],
+      ["Median days from deal creation to closure", "count", "count"],
+      ["Amount outstanding", "connector", "money_cents"],
+      ["Cash received", "connector", "money_cents"],
     ]);
     for (const report of ORDER_TO_CASH.reports) {
-      expect(report.from).toBe("deal rows");
+      if (report.source === "count") expect(report.from).toBe("deal rows");
       expect(report.origin).toBeNull();
       expect(report.readAt).toBeNull();
     }

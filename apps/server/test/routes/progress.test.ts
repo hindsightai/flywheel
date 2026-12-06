@@ -1,6 +1,6 @@
 import { videoObservations } from "../support/metric-observations";
-import { eq } from "drizzle-orm";
-import { businessFunctions, deliverableTypes, facts, goals, newId, workProducts } from "@hindsight-os/db";
+import { and, eq } from "drizzle-orm";
+import { businessFunctions, deliverableTypes, facts, goals, kpis, measures, newId, workProducts } from "@hindsight-os/db";
 import type { FunctionProgress } from "@hindsight-os/shared";
 import { asAgent, createCompany, createTask, hireAgent, startRun } from "../support/fixtures";
 import { updateKpiTarget } from "../../src/repos/facts";
@@ -28,6 +28,10 @@ beforeEach(async () => {
   companyId = (await createCompany(ctx)).id;
   const made = await ctx.services.solutions.instantiate(companyId, "run-a-youtube-channel", { name: "Example channel", variables: {}, harness: { kind: "fake", model: null } }, { kind: "user", id: ctx.operator.id });
   functionId = made.businessFunctionId;
+  // This suite exercises the pre-upgrade fallback and its original per-measure KPI.
+  await ctx.db.delete(kpis).where(and(eq(kpis.businessFunctionId, functionId), eq(kpis.key, "first-week-video-views")));
+  await ctx.db.update(kpis).set({ calculation: null }).where(eq(kpis.businessFunctionId, functionId));
+  await ctx.db.update(measures).set({ meaning: null }).where(eq(measures.businessFunctionId, functionId));
   pipelineId = made.pipelineId;
   agentIds = made.agentIds;
 });
@@ -41,7 +45,7 @@ const progress = async (query = "", company = companyId, headers?: Record<string
 };
 
 async function measureOf(unit: "count" | "percent") {
-  const measure = (await ctx.services.facts.listMeasures(companyId, functionId)).find((candidate) => candidate.unit === unit);
+  const measure = (await ctx.services.facts.listMeasures(companyId, functionId)).find((candidate) => candidate.key === (unit === "percent" ? "average-percentage-viewed" : "video-views"));
   if (!measure) throw new Error(`The YouTube entry reports no ${unit} measure`);
   return measure;
 }
@@ -51,7 +55,7 @@ async function read(measureId: string, value: number, readAt: string, options: {
   await ctx.services.facts.record(companyId, { measureId, taskId: options.taskId ?? null, value, dimensions: options.dimensions ?? {}, sampleSize: null, readAt }, null, "agent");
 }
 
-const deliverable = async (title: string) => ((await createTask(ctx, companyId, { title })) as { id: string }).id;
+const deliverable = async (title: string) => ((await createTask(ctx, companyId, { title, businessFunctionId: functionId })) as { id: string }).id;
 
 describe("GET .../business-functions/{id}/progress", () => {
   it("characterizes the empty legacy series after publication is backdated", async () => {

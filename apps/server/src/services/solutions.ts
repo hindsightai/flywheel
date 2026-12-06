@@ -1,3 +1,4 @@
+import { measuresOf, reportKpis, upgradeCatalogMetrics, METRIC_SOLUTIONS } from "./catalog-metrics";
 import {createHash} from "node:crypto";
 import { insertComment } from "../repos/task-comments";
 import catalogue from "@hindsight-os/shared/connectors/catalogue.json" with { type: "json" };
@@ -21,8 +22,6 @@ import {
   type AgentHarness,
   type AgentRole,
   type DeliverableTypeCreate,
-  type MeasureDefine,
-  measureKeyOf,
   type PipelineTransition,
   type Solution,
   type SetupAsk,
@@ -56,7 +55,6 @@ import type { TeamService } from "./company-teams";
 import { createTeamBanks } from "./team-banks";
 import type { DocumentService } from "./documents";
 import type { FactService } from "./facts";
-import { kpiOf } from "./kpis";
 import type { KpiService } from "./kpis";
 import type { InteractionService } from "./interactions";
 import type { PipelineService, StageToCreate } from "./pipelines";
@@ -283,7 +281,6 @@ export function lifecycleTypeKeyOf(solution: Solution): string | null {
 }
 
 /** The key a REPORTS line gets. The rule lives in the shared package, so a screen derives the same key. */
-export { measureKeyOf };
 
 /**
  * The timezone of the person who installs, and UTC when that person has none.
@@ -303,27 +300,7 @@ async function zoneOfInstaller(tx: Executor, actor: RequestActor): Promise<strin
   }
 }
 
-/**
- * The measures the solution's REPORTS lines become. One per line.
- *
- * The timezone is the function's own promise, so a number is read in the zone the function publishes in. A
- * solution that promises no zone takes the zone the install gives: the zone of the person who installs.
- */
-export function measuresOf(solution: Solution, fallbackZone = "UTC"): MeasureDefine[] {
-  const timezone = solution.promises?.timezone ?? fallbackZone;
-  return solution.reports.map((report, index) => ({
-    key: measureKeyOf(report, index),
-    name: report.name,
-    unit: report.unit,
-    source: report.source,
-    from: report.from,
-    // The page a `browser` number is read on. The server compares it to the origin the agent's browser is on.
-    origin: report.origin,
-    readAtClock: report.readAt,
-    timezone,
-    settleDays: 0,
-  }));
-}
+export { measuresOf } from "./catalog-metrics";
 
 /** The slug a function gets, derived from the name the person gave. The solution's own key is the fallback. */
 export function slugFor(name: string, fallback: string): string {
@@ -754,8 +731,11 @@ export function createSolutionService(deps: SolutionServiceDeps) {
     for (const [index, input] of measuresOf(solution, zone).entries()) {
       const measure = await deps.facts.defineWithin(tx, companyId, businessFunctionId, input);
       measureIds.push(measure.id);
-      const kpi = await deps.kpis.defineWithin(tx, companyId, businessFunctionId, kpiOf(measure, index));
-      kpiIds.push(kpi.id);
+      const report = solution.reports[index]!;
+      for (const definition of reportKpis(measure, report, index, solution.reports.length)) {
+        const kpi = await deps.kpis.defineWithin(tx, companyId, businessFunctionId, definition);
+        kpiIds.push(kpi.id);
+      }
     }
 
     const routineIds: string[] = [];
@@ -1026,6 +1006,13 @@ export function createSolutionService(deps: SolutionServiceDeps) {
   }
 
   return {
+    upgradeMetrics: (companyId: string, functionId: string, options?: { dryRun?: boolean }) =>
+      upgradeCatalogMetrics(deps, companyId, functionId, options?.dryRun),
+    async upgradeInstalledMetrics() {
+      const functions = await db.select({ id: functionRows.id, companyId: functionRows.companyId }).from(functionRows).where(inArray(functionRows.solutionKey, METRIC_SOLUTIONS));
+      for (const fn of functions) await upgradeCatalogMetrics(deps, fn.companyId, fn.id);
+    },
+
     /** Task 9.4: a hire by role key, for the agent service. */
     roleHires: { prepare: prepareRoleHire, applyWithin: applyRoleHireWithin } satisfies CatalogRoleSeam,
 

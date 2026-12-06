@@ -90,8 +90,17 @@ const definition: SolutionInput = {
    */
   reports: [
     { name: "Invoices approved with no change", does: "Agents will write each invoice so that you approve it with no change asked.", source: "count", from: "deal rows", unit: "percent" },
-    { name: "Days from close to cash", does: "Agents will send the invoice the day the deal closes and chase it until it is paid.", source: "count", from: "deal rows", unit: "count", better: "lower" },
-    { name: "Amount outstanding", does: "Agents will chase every unpaid invoice until it is paid.", source: "count", from: "deal rows", unit: "money_cents", better: "lower" },
+    { key: "days-from-deal-creation-to-closure", name: "Median days from deal creation to closure", meaning: { question: "How many days elapsed from deal creation to closure for the median closed deal?", subject: "function", reading: "cumulative_snapshot" }, calculation: { kind: "latest" }, does: "Agents will send the invoice the day the deal closes and chase it until it is paid.", source: "count", from: "deal rows", unit: "count", better: "lower" },
+    {
+      name: "Amount outstanding", does: "Agents will track the reconciled balance for each currency.", source: "connector", from: "Reconciled invoice ledger", unit: "money_cents", better: "lower",
+      meaning: { question: "How much was outstanding in this currency on the ledger date?", subject: "function", reading: "dated_balance", sourceStatus: "unconfigured", missingReason: "Connect a reconciled as-of invoice balance with a ledger date and currency." },
+      calculation: { kind: "latest", overview: true },
+    },
+    {
+      name: "Cash received", does: "Agents will total confirmed payments by payment date and currency.", source: "connector", from: "Confirmed payment ledger", unit: "money_cents",
+      meaning: { question: "How much cash was received in this currency over the period?", subject: "function", reading: "event", sourceStatus: "unconfigured", missingReason: "Connect confirmed payments with a stable payment ID, currency, amount and payment date." },
+      calculation: { kind: "period_sum" },
+    },
   ],
   /**
    * The rules this entry starts with. Every team also gets the standard rules.

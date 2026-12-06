@@ -44,6 +44,9 @@ const DENIED_TO_ALL = ["EnterWorktree", "ExitWorktree", "ListAgents", "NotebookE
 /** Denied to the three roles that never delegate. The Producer is the only one that gives work out. */
 const DENIED_TO_WORKERS = [...DENIED_TO_ALL, "Agent"];
 
+const studio = { source: "browser", from: "YouTube Studio", origin: "https://studio.youtube.com" } as const;
+const video = { subject: "work_product", workProductTypeKey: "short-video", reading: "cumulative_snapshot" } as const;
+
 const definition: SolutionInput = {
   key: "run-a-youtube-channel",
   similarWork: {
@@ -121,28 +124,29 @@ const definition: SolutionInput = {
    * the promise with set_cadence from it.
    */
   promises: null,
-  /**
-   * The three numbers, each read from a page rather than from an API. No line names a read time: the Studio
-   * reading routine reads them, at the times the Producer sets.
-   *
-   * `browser` and not `connector`: both YouTube entries in `connectors/catalogue.json` carry `methods: []`, so
-   * nothing can call an API for a view count. The Publisher opens `studio.youtube.com` in the browser this
-   * product runs and reads the three numbers there. The tile then says where the number came from in words.
-   *
-   * Each line names that page. The server records `browser` only while the agent's browser is on that origin,
-   * and records `agent` otherwise.
-   */
   reports: [
-    { name: "Video views", does: "Agents will build a content strategy to get more views.", source: "browser", from: "YouTube Studio", origin: "https://studio.youtube.com", unit: "count" },
     {
-      name: "Watch time",
-      does: "Agents will measure watch time and build videos that keep people engaged.",
-      source: "browser",
-      from: "YouTube Studio",
-      origin: "https://studio.youtube.com",
-      unit: "percent",
+      ...studio, name: "Video views", unit: "count", does: "Agents will read lifetime views for each published video.",
+      meaning: { ...video, question: "How many views has this video accumulated?" }, calculation: { kind: "latest" },
+      comparisons: [{ key: "first-week-video-views", name: "Median first-week video views", calculation: { kind: "checkpoint_median", checkpointHours: 168, toleranceHours: 24 } }],
     },
-    { name: "Video engagement", does: "Agents will optimize videos for likes and comments.", source: "browser", from: "YouTube Studio", origin: "https://studio.youtube.com", unit: "count" },
+    {
+      ...studio, name: "Average percentage viewed", unit: "percent", does: "Agents will check how much of each video viewers watch.",
+      meaning: { ...video, question: "What average percentage of this video did viewers watch?" }, calculation: { kind: "latest" },
+    },
+    {
+      ...studio, name: "Video likes", unit: "count", does: "Agents will read the likes on each video.",
+      meaning: { ...video, question: "How many likes does this video have?" }, calculation: { kind: "latest" },
+    },
+    {
+      ...studio, name: "Video comments", unit: "count", does: "Agents will read the comments on each video.",
+      meaning: { ...video, question: "How many comments does this video have?" }, calculation: { kind: "latest" },
+    },
+    {
+      ...studio, name: "Channel daily views", timezone: "America/Los_Angeles", unit: "count", does: "Agents will read total views for each completed channel reporting day.",
+      meaning: { subject: "function", reading: "period_total", question: "How many views did the channel receive on this reporting day?" },
+      calculation: { kind: "latest", overview: true },
+    },
   ],
   /**
    * The rules this entry starts with. Every team also gets the standard rules.
@@ -303,14 +307,14 @@ const definition: SolutionInput = {
       ownerRole: "producer",
       skills: ["learning-from-results"],
       instruction:
-        "Follow the learning-from-results skill. Read the numbers of each video that settled since the last review. A video settles 7 days after it goes out. Find the median of each number over the settled videos, and how much it moves from video to video. Take apart each video far above or far below the median: the hook, the script, the visuals, the narration and the point where viewers left. Then change the skill, the routine or the plan that the findings support, with the reason and the figures. When you judge a finding is noise, change nothing and say why.",
+        "Follow the learning-from-results skill. Read the first-week median and the due, observed and missed counts for videos that settled since the last review. The comparison is due at 7 days. Compare only videos measured at the seven-day checkpoint. Take apart each video far above or far below the median: the hook, the script, the visuals, the narration and the point where viewers left. Then change the skill, the routine or the plan that the findings support, with the reason and the figures. When you judge a finding is noise, change nothing and say why.",
     },
     {
       key: "studio-reading",
       name: "Studio reading",
       cron: "0 8 * * *",
       ownerRole: "publisher",
-      instruction: "Read the lifetime numbers in Studio for each published video: views, average percent watched and engaged views. Record each one with record_reading, for its video, at the time you read it.",
+      instruction: "Open Analytics for each published video. Record lifetime views, average percentage viewed, likes and comments separately for its video with record_reading, workProductId, sourceSubjectId and the actual readAt. Watch hours, stayed-to-watch rate and engaged views have different meanings. Collect the seven-day result at 168–192 hours after publication. Prefer an exact first-seven-day source report when available. In channel Analytics, read Views by day for the whole channel. For channel-daily-views record each completed Pacific reporting day as effectiveDate with its channel ID and a stable channel/day observationKey. Report a missing day as unavailable.",
     },
   ],
   /* What the team reports, scouts and answers, and how often, is a choice of the strategy. The Producer creates these. */
@@ -396,8 +400,8 @@ const definition: SolutionInput = {
   /** The measures the entry suggests for the north star. Each definition says what counts. The lead proposes the north star. */
   northStar: {
     measures: [
-      { key: "video-views", definition: "The views of all the videos of the channel, as YouTube Studio counts them." },
-      { key: "watch-time", definition: "The average share of a video that a viewer watches, in percent, as YouTube Studio counts it." },
+      { key: "video-views", definition: "The lifetime views of one published video as shown in Studio." },
+      { key: "average-percentage-viewed", definition: "The average share of a video that a viewer watches, in percent, as YouTube Studio counts it." },
     ],
   },
   /** PRD 4.12 and 8: the settings where this work differs from the defaults. A video settles 7 days after it goes out. The team plans 7 days ahead and reads its trend over 14 days. */

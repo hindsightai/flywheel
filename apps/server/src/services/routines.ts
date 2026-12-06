@@ -172,6 +172,32 @@ export const ROUTINE_WAITS_FOR_PILOT = (name: string) => `The boss has not appro
 /** Task 9.4: why a routine of a function did not run before the lead hired the agent that owns it. */
 export const ROUTINE_HAS_NO_OWNER = "Nobody owns this routine yet. The team lead gives it to the agent it hires for the role.";
 
+/** A revision per change, including the first, so a routine is never a definition with no history. */
+export async function writeRoutineRevision(tx: Executor, companyId: string, row: RoutineRow, summary: string | null, actor: RequestActor | null, reason: ReasonColumns = NO_REASON_LINK): Promise<void> {
+  const [last] = await tx
+    .select({ revisionNumber: routineRevisions.revisionNumber })
+    .from(routineRevisions)
+    .where(eq(routineRevisions.routineId, row.id))
+    .orderBy(desc(routineRevisions.revisionNumber))
+    .limit(1);
+  const revisionNumber = (last?.revisionNumber ?? 0) + 1;
+  const skillSlugs = ((await skillsOf(tx, [row.id])).get(row.id) ?? []).map((skill) => skill.slug);
+  const [run] = actor?.runId ? await tx.select({taskId:runs.taskId}).from(runs)
+    .where(and(eq(runs.companyId,companyId),eq(runs.id,actor.runId))) : [];
+  await tx.insert(routineRevisions).values({
+    id: newId(),
+    companyId,
+    routineId: row.id,
+    taskId: run?.taskId ?? null,
+    revisionNumber,
+    definition: definitionOf(row, skillSlugs),
+    summary,
+    authorKind: actor?.kind ?? null,
+    authorId: actor?.id ?? null,
+    ...reason,
+  });
+}
+
 export function createRoutineService(deps: RoutineServiceDeps) {
   const { db, log } = deps;
   const now = deps.now ?? (() => new Date());
@@ -324,32 +350,6 @@ export function createRoutineService(deps: RoutineServiceDeps) {
     return found;
   }
 
-  /** A revision per change, including the first, so a routine is never a definition with no history. */
-  async function writeRevision(tx: Executor, companyId: string, row: RoutineRow, summary: string | null, actor: RequestActor | null, reason: ReasonColumns = NO_REASON_LINK): Promise<void> {
-    const [last] = await tx
-      .select({ revisionNumber: routineRevisions.revisionNumber })
-      .from(routineRevisions)
-      .where(eq(routineRevisions.routineId, row.id))
-      .orderBy(desc(routineRevisions.revisionNumber))
-      .limit(1);
-    const revisionNumber = (last?.revisionNumber ?? 0) + 1;
-    const skillSlugs = ((await skillsOf(tx, [row.id])).get(row.id) ?? []).map((skill) => skill.slug);
-    const [run] = actor?.runId ? await tx.select({taskId:runs.taskId}).from(runs)
-      .where(and(eq(runs.companyId,companyId),eq(runs.id,actor.runId))) : [];
-    await tx.insert(routineRevisions).values({
-      id: newId(),
-      companyId,
-      routineId: row.id,
-      taskId: run?.taskId ?? null,
-      revisionNumber,
-      definition: definitionOf(row, skillSlugs),
-      summary,
-      authorKind: actor?.kind ?? null,
-      authorId: actor?.id ?? null,
-      ...reason,
-    });
-  }
-
   function scheduleOrThrow(schedule: RoutineSchedule | null, kind: "schedule" | "public"): RoutineSchedule | null {
     if (kind === "public") {
       if (schedule) throw new ValidationError("A public trigger fires when something posts to it, not on a clock", { field: "schedule" });
@@ -431,7 +431,7 @@ export function createRoutineService(deps: RoutineServiceDeps) {
       .returning();
     if (!row) throw new Error("the routine vanished after insert");
     await putSkills(tx, id, skillIds);
-    await writeRevision(tx, companyId, row, "Created", actor);
+    await writeRoutineRevision(tx, companyId, row, "Created", actor);
     if (!input.trigger) return { id, secret: null };
     return { id, secret: (await insertTrigger(tx, companyId, id, input.trigger)).secret };
   }
@@ -641,7 +641,7 @@ export function createRoutineService(deps: RoutineServiceDeps) {
         .set({ agentId: toAgentId, updatedAt: now() })
         .where(and(eq(routines.companyId, companyId), eq(routines.businessFunctionId, businessFunctionId), isNotNull(routines.keptKey), eq(routines.agentId, fromAgentId)))
         .returning();
-      for (const row of moved) await writeRevision(tx, companyId, row, "The lead of the business function changed.", null);
+      for (const row of moved) await writeRoutineRevision(tx, companyId, row, "The lead of the business function changed.", null);
       return moved.length;
     },
 
@@ -699,7 +699,7 @@ export function createRoutineService(deps: RoutineServiceDeps) {
       const same = ids.length === before.length && before.every((skill) => ids.includes(skill.id));
       if (!same) {
         await putSkills(tx, row.id, ids);
-        await writeRevision(tx, companyId, row, summary, null);
+        await writeRoutineRevision(tx, companyId, row, summary, null);
       }
       return ((await skillsOf(tx, [row.id])).get(row.id) ?? []).map((skill) => skill.slug);
     },
@@ -761,7 +761,7 @@ export function createRoutineService(deps: RoutineServiceDeps) {
         const [updated] = await tx.update(routines).set(changes).where(eq(routines.id, routineId)).returning();
         if (!updated) throw new NotFoundError("Routine not found", { routineId });
         if (skillIds) await putSkills(tx, routineId, skillIds);
-        await writeRevision(tx, companyId, updated, input.summary ?? null, actor, reason);
+        await writeRoutineRevision(tx, companyId, updated, input.summary ?? null, actor, reason);
         return updated;
       });
       if (clock && input.schedule) await this.patchTrigger(companyId, routineId, clock.id, { schedule: input.schedule });
@@ -858,7 +858,7 @@ export function createRoutineService(deps: RoutineServiceDeps) {
           .returning();
         if (!updated) throw new NotFoundError("Routine not found", { routineId });
         if (skillIds) await putSkills(tx, routineId, skillIds);
-        await writeRevision(tx, companyId, updated, `Restored revision ${revisionNumber}`, actor);
+        await writeRoutineRevision(tx, companyId, updated, `Restored revision ${revisionNumber}`, actor);
       });
       return one(companyId, routineId);
     },

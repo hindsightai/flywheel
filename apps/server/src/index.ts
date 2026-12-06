@@ -116,6 +116,7 @@ export async function main() {
     await bootstrap("could not make the first organization", () => services.companies.ensureFirst(), true);
     await bootstrap("could not create local environments", () => services.environments.ensureLocalForAllCompanies(), true);
     await bootstrap("could not record the running version", () => services.instance.recordVersionOnBoot(), true);
+    await bootstrap("could not upgrade catalog metrics", () => services.solutions.upgradeInstalledMetrics());
     await bootstrap("could not recount the count measures", () => services.facts.recountOnBoot(), true);
     await bootstrap("could not create the kept routines", () => services.keptRoutines.ensureAll(), true);
     await bootstrap("could not update the shipped skills", () => services.skills.bringUpToShippedAll());
