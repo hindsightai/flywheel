@@ -577,7 +577,7 @@ describe("the shipped skills", () => {
   /** Part 4: a number goes in as a reading. A Watcher kept counts in its own document and reported 0 after 3. */
   it("teach that a number lives in a reading, never in a document table", () => {
     const skill = shippedSkills().find((candidate) => candidate.slug === "metrics-and-ledger")!;
-    expect(String(skill.frontmatter.version)).toBe("4");
+    expect(String(skill.frontmatter.version)).toBe("5");
     const body = skill.files[0]!.body;
     expect(body).toContain("record_reading");
     expect(body).toContain("once per deliverable per read time");
@@ -672,7 +672,9 @@ describe("the shipped skills", () => {
 
     /** Plan Part F, Task F2: a fault that comes back changes the method that let it through. */
     it("teaches to change the step or the routine that let a fault through again, and to name the line", () => {
-      expect(String(skill().frontmatter.version)).toBe("22");
+      expect(String(skill().frontmatter.version)).toBe("23");
+      expect(body()).toContain("report_result_check");
+      expect(body()).toContain("both the check's `taskId` and the deliverable's `workProductId`");
       expect(body()).toContain("When one fault comes back, change the skill step or the routine that let the fault through. Say which line you changed.");
     });
 
