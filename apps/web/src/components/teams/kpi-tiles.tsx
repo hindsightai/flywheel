@@ -15,6 +15,7 @@ const COLUMNS: Record<number, string> = { 1: "sm:grid-cols-1", 2: "sm:grid-cols-
 export interface Tile {
   key: string;
   label: string;
+  metric?: KpiReading["reading"]["metric"];
   /** Null while nothing has read it. Never zero: zero is a number somebody could act on. */
   value: number | null;
   unit: MeasureUnit;
@@ -59,7 +60,7 @@ export function buildTiles(readings: readonly KpiReading[], measures: readonly M
  */
 function withPublished(tiles: Tile[], published: number | undefined): Tile[] {
   if (published === undefined) return tiles;
-  return tiles.map((tile) => (tile.value === null && tile.declared === "count" && PUBLISHED_COUNT_KEYS.includes(tile.measureKey) ? { ...tile, value: published, verified: true, fromPublished: true } : tile));
+  return tiles.map((tile) => (!tile.metric && tile.value === null && tile.declared === "count" && PUBLISHED_COUNT_KEYS.includes(tile.measureKey) ? { ...tile, value: published, verified: true, fromPublished: true } : tile));
 }
 
 function tilesOf(readings: readonly KpiReading[], measures: readonly Measure[]): Tile[] {
@@ -68,6 +69,7 @@ function tilesOf(readings: readonly KpiReading[], measures: readonly Measure[]):
     return readings.map((item) => ({
       key: item.kpi.id,
       label: item.kpi.name,
+      metric: item.reading.metric,
       value: item.reading.value,
       unit: item.unit,
       target: item.kpi.target,
@@ -122,6 +124,7 @@ export function unverifiedKey(tile: Tile): string | null {
 export function KpiTiles({ functionId, published, onlyRead = false, className }: { functionId: string; published?: number | undefined; onlyRead?: boolean | undefined; className?: string }) {
   const company = useCompany();
   const t = useTranslations("businessFunction");
+  const metricText = useTranslations("progress");
   const readings = useKpiReadings(company.id, functionId);
   const measures = useMeasures(company.id, functionId);
   const built = buildTiles(readings.data?.items ?? [], measures.data?.items ?? [], published);
@@ -143,13 +146,13 @@ export function KpiTiles({ functionId, published, onlyRead = false, className }:
                   &mdash;<span className="sr-only">{t("neverRead.value")}</span>
                 </span>
               ) : (
-                <span className="text-[22px] font-semibold leading-[22px] tabular-nums text-foreground">{formatMeasureValue(tile.value, tile.unit)}</span>
+                <span className="text-[22px] font-semibold leading-[22px] tabular-nums text-foreground">{formatMeasureValue(tile.value, tile.unit, tile.metric?.currency)}</span>
               )}
-              {tile.target === null ? null : <span className="text-[11px] tabular-nums text-muted-foreground">{tile.targetBy === null ? t("target", { target: formatMeasureValue(tile.target, tile.unit) }) : t("targetByShort", { target: formatMeasureValue(tile.target, tile.unit), date: formatCalendarDay(tile.targetBy) })}</span>}
+              {tile.target === null ? null : <span className="text-[11px] tabular-nums text-muted-foreground">{tile.targetBy === null ? t("target", { target: formatMeasureValue(tile.target, tile.unit, tile.metric?.currency) }) : t("targetByShort", { target: formatMeasureValue(tile.target, tile.unit, tile.metric?.currency), date: formatCalendarDay(tile.targetBy) })}</span>}
             </div>
             <div className="mt-1 text-[11px] text-muted-foreground">
               {/* Four sources, four sentences. Each one names the act that supplied the number. */}
-              {tile.fromPublished
+              {tile.metric && tile.value === null ? tile.metric.reason ?? metricText(`metricState.${tile.metric.status}`) : tile.fromPublished
                 ? t("countedFromPublished")
                 : tile.readAt === null || tile.readBy === null
                   ? t(`neverRead.${tile.declared}`, { from: tile.from })

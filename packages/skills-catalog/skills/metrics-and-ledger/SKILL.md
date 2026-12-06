@@ -1,7 +1,7 @@
 ---
 name: metrics-and-ledger
 description: "Open this when you read a number the work reports, or when you record a reading of one. Read here how to read the number, how to record one reading of it with record_reading, and where a number lives."
-version: 4
+version: 5
 tags: [doctrine, numbers]
 builtIn: true
 requires: [starting-and-ending-a-task]
@@ -37,17 +37,17 @@ Call `record_reading` once per deliverable per read time. Give the measure key, 
 
 Name the work product when the number is about one deliverable. A task of the work product names it too. Leave both out only when the number is about the whole function.
 
-Use the time the number was true. A reading of yesterday's total carries yesterday's time, whatever time you record it at.
+For a dated report give `effectiveDate`, the day covered by the source in its reporting timezone, and `readAt`, when you observed it. For an event, use the date the event occurred. For a balance, use the date of the statement. Use a stable `observationKey` from the source. A work product's lifetime total and a total across the function on one day answer different questions.
 
 The server refuses a second reading of the same deliverable and measure at the same time. Do not record it again with a new time to get past the refusal.
 
 You do not say what read it. The server decides that from who called and from what it can prove.
 
-You do not label the reading. The server copies the deliverable's choices onto it. Fill every choice field on the deliverable when you file it, so its numbers can be split by what the team chose.
+The server copies the deliverable's choices onto the reading. Give any additional dimensions only when the source identifies them. Fill every choice field on the deliverable when you file it, so its numbers can be split by what the team chose.
 
 ## A reading is never edited
 
-There is no correction in place. Correct a wrong number by recording the right number with a later time. The old reading stays, because somebody acted on it.
+When the source corrects an identified observation, keep the same key and subject and increase `revision` by one. Retry with the same key and revision if delivery failed. The earlier version remains available for audit. For older readings with no source key, leave the original in place and record a fresh observation when you next read the source.
 
 ## What the server counts
 
@@ -57,4 +57,4 @@ A count of our own work says what we did. It does not say what happened outside 
 
 ## When you cannot read it
 
-Say so, name the measure, and say what is in the way. A tile that says it has never been read is honest. A tile with an invented number is read as fact and acted on.
+On a scheduled result check use `report_result_check` for each expected key. Give the fact ID for a successful reading, or the reason the source was unavailable or the check was missed. A tile that says it has never been read is honest. A tile with an invented number is read as fact and acted on.

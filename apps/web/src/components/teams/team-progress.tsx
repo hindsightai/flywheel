@@ -1,9 +1,9 @@
 "use client";
 
 import { useEffect, useId, useRef, useState } from "react";
-import { useQueries } from "@tanstack/react-query";
+import { useQueries, useQuery } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
-import { betterOf, PUBLISHED_COUNT_KEYS, type BusinessFunction, type MeasureBetter, type OverviewMeasure, type ProgressMeasure } from "@hindsight-os/shared";
+import { betterOf, PUBLISHED_COUNT_KEYS, type BusinessFunction, type MeasureBetter, type OverviewMeasure, type ProgressMeasure, type WorkProductListItem } from "@hindsight-os/shared";
 import { SectionLabel, Skeleton, Tabs, TabsList, TabsTrigger, cn } from "@hindsight-os/ui";
 import { progressQuery } from "@/lib/api/business-functions";
 import { useApiErrorMessage } from "@/lib/api/errors";
@@ -66,8 +66,8 @@ export function axisOf(values: readonly number[]): {
 }
 
 /** A tick of the y axis. A count with a step below one shows every tick with the same decimals: 6.5, 7.0, 7.5. */
-function tickLabel(tick: number, ticks: readonly number[], unit: ProgressMeasure["unit"]): string {
-  if (unit !== "count" || ticks.every(Number.isInteger)) return formatMeasureValue(tick, unit);
+function tickLabel(tick: number, ticks: readonly number[], unit: ProgressMeasure["unit"], currency?: string | null): string {
+  if (unit !== "count" || ticks.every(Number.isInteger)) return formatMeasureValue(tick, unit, currency);
   const digits = Math.max(...ticks.map((value) => (String(value).split(".")[1] ?? "").length));
   return tick.toLocaleString("en-US", { minimumFractionDigits: digits, maximumFractionDigits: digits });
 }
@@ -90,8 +90,7 @@ export interface MeasureItem {
 /**
  * Every measure of the team, one item each, in the order of the functions and then of the server.
  *
- * The values come from the progress of each function. The main measure takes the overview's latest reading, so
- * this panel and the organization overview name the same number. A count of published work that nothing reads is
+ * Classified metrics use the server headline. Older main measures use the overview's latest reading. A count of published work that nothing reads is
  * left out: the work block under this panel shows the published work itself.
  */
 export function measureItems(
@@ -107,6 +106,10 @@ export function measureItems(
       const before = valued.at(-2);
       const start = valued.length >= 2 ? { value: valued[0]!.value!, day: valued[0]!.day } : null;
       const better = betterOfMeasure(fn, measure.key);
+      if (measure.metric) {
+        const headline = measure.metric.headline;
+        return { fn, measure, latest: headline ? { ...headline, readOn: formatDate(headline.day) } : null, previous: before?.value ?? null, first: start, better };
+      }
       if (main && main.id === measure.measureId && main.latest) {
         return {
           fn,
@@ -123,11 +126,11 @@ export function measureItems(
       return { fn, measure, latest: null, first: null, previous: null, better };
     }),
   );
-  const unreadCount = (item: MeasureItem) => item.latest === null && PUBLISHED_COUNT_KEYS.includes(item.measure.key);
+  const unreadCount = (item: MeasureItem) => !item.measure.metric && item.latest === null && PUBLISHED_COUNT_KEYS.includes(item.measure.key);
   const kept = items.filter((item) => !unreadCount(item));
   const listed = kept.length > 0 ? kept : items;
   // The main measure leads the tabs. The others keep their order, so a tab never moves when the person presses one.
-  const lead = listed.findIndex((item) => item.measure.measureId === main?.id);
+  const lead = listed.findIndex((item) => main?.metric ? item.measure.metric?.kpiId === main.metric.kpiId : item.measure.measureId === main?.id);
   return lead <= 0 ? listed : [listed[lead]!, ...listed.slice(0, lead), ...listed.slice(lead + 1)];
 }
 
@@ -141,7 +144,7 @@ export const verdictOf = (item: MeasureItem): boolean | null => (item.latest && 
  * Better or Worse, and the change since the first reading of the period. The panel under the tabs draws the chart
  * of the pressed measure. The panel opens on the main measure, which the organization overview shows.
  */
-export function TeamProgress({ functions, main = null, goalLines = false }: { functions: readonly BusinessFunction[]; main?: OverviewMeasure | null; goalLines?: boolean }) {
+export function TeamProgress({ functions, main = null, goalLines = false, workProducts = [] }: { workProducts?: readonly WorkProductListItem[]; functions: readonly BusinessFunction[]; main?: OverviewMeasure | null; goalLines?: boolean }) {
   const company = useCompany();
   const t = useTranslations("progress");
   const errorMessage = useApiErrorMessage();
@@ -172,7 +175,7 @@ export function TeamProgress({ functions, main = null, goalLines = false }: { fu
     // The active goal of each measure, as a line across its chart, in place of the goal's own tile.
     if (goalLines) {
       for (const item of items) {
-        const goal = progress[functions.indexOf(item.fn)]?.data?.goals.find((row) => row.status === "active" && row.measureKey === item.measure.key);
+        const goal = progress[functions.indexOf(item.fn)]?.data?.goals.find((row) => row.status === "active" && (item.measure.metric ? row.metricKpiId === item.measure.metric.kpiId : row.measureKey === item.measure.key));
         item.goal = goal ? { target: goal.target, endOn: goal.endOn } : null;
       }
     }
@@ -192,11 +195,11 @@ export function TeamProgress({ functions, main = null, goalLines = false }: { fu
     } else {
       const read = (item: MeasureItem) => item.latest !== null;
       const shown =
-        items.find((item) => item.measure.measureId === picked) ??
-        items.find((item) => item.measure.measureId === main?.id) ??
+        items.find((item) => item.measure.key === picked) ??
+        items.find((item) => main?.metric ? item.measure.metric?.kpiId === main.metric.kpiId : item.measure.measureId === main?.id) ??
         items.find(read) ??
         items[0]!;
-      body = <MeasurePanel items={items} shown={shown} several={false} onPick={setPicked} />;
+      body = <MeasurePanel items={items} shown={shown} several={false} onPick={setPicked} workProducts={workProducts} />;
     }
   }
 
@@ -228,7 +231,7 @@ export function TeamProgress({ functions, main = null, goalLines = false }: { fu
 }
 
 /** The card: the tabs across the top and the panel of the pressed measure under them. */
-function MeasurePanel({ items, shown, several, onPick }: { items: readonly MeasureItem[]; shown: MeasureItem; several: boolean; onPick: (id: string) => void }) {
+function MeasurePanel({ items, shown, several, onPick, workProducts }: { workProducts: readonly WorkProductListItem[]; items: readonly MeasureItem[]; shown: MeasureItem; several: boolean; onPick: (id: string) => void }) {
   const t = useTranslations("progress");
   const id = useId();
   const tabs = useRef<Array<HTMLButtonElement | null>>([]);
@@ -239,7 +242,7 @@ function MeasurePanel({ items, shown, several, onPick }: { items: readonly Measu
     const to = event.key === "Home" ? 0 : event.key === "End" ? items.length - 1 : step === 0 ? -1 : (at + step + items.length) % items.length;
     if (to < 0) return;
     event.preventDefault();
-    onPick(items[to]!.measure.measureId);
+    onPick(items[to]!.measure.key);
     tabs.current[to]?.focus();
   };
   return (
@@ -252,7 +255,7 @@ function MeasurePanel({ items, shown, several, onPick }: { items: readonly Measu
       >
         {items.map((item, index) => (
           <MeasureTab
-            key={item.measure.measureId}
+            key={item.measure.key}
             ref={(element) => {
               tabs.current[index] = element;
             }}
@@ -260,15 +263,88 @@ function MeasurePanel({ items, shown, several, onPick }: { items: readonly Measu
             several={several}
             selected={item === shown}
             panelId={`${id}-panel`}
-            onPress={() => onPick(item.measure.measureId)}
+            onPress={() => onPick(item.measure.key)}
           />
         ))}
       </div>
       <div role="tabpanel" id={`${id}-panel`} aria-label={t("panelLabel", { name: shown.measure.name })} className="flex flex-col gap-3 px-5 pb-4 pt-4">
-        <MeasureDetail item={shown} />
-        <MeasureView key={shown.measure.measureId} item={shown} />
+        <MetricPanelBody key={shown.measure.measureId + shown.measure.key} item={shown} workProducts={workProducts} />
       </div>
     </div>
+  );
+}
+
+/** A work-product question keeps its subject when fetching the series. Channel and cohort questions have their own tabs. */
+function needsSubject(measure: ProgressMeasure) {
+  return measure.metric?.subject === "work_product" && measure.metric.calculation === "latest";
+}
+
+function MetricPanelBody({ item, workProducts }: { item: MeasureItem; workProducts: readonly WorkProductListItem[] }) {
+  const t = useTranslations("progress");
+  const company = useCompany();
+  const errorMessage = useApiErrorMessage();
+  const [subject, setSubject] = useState("");
+  const [currency, setCurrency] = useState("");
+  const [campaign, setCampaign] = useState("");
+  const meta = item.measure.metric;
+  const picksSubject = needsSubject(item.measure);
+  const options = picksSubject ? workProducts.filter((work) => work.function.id === item.fn.id) : [];
+  const selected = options.find((work) => work.id === subject);
+  const currencies = meta?.availableCurrencies ?? [];
+  const chosenCurrency = currencies.includes(currency) ? currency : undefined;
+  const campaigns = meta?.availableCampaigns ?? [];
+  const chosenCampaign = campaigns.includes(campaign) ? campaign : undefined;
+  const scopedQuery = Boolean(selected || chosenCurrency || chosenCampaign);
+  const query = useQuery(progressQuery(company.id, scopedQuery ? item.fn.id : null, { workProductId: selected?.id, metricKey: item.measure.key, currency: chosenCurrency, campaign: chosenCampaign }));
+  let detail = item;
+  if (scopedQuery && query.data) {
+    const scoped = measureItems([item.fn], [query.data], null, () => item.better).find((row) => row.measure.key === item.measure.key);
+    if (scoped) detail = scoped;
+  }
+  const result = detail.measure.metric;
+  return (
+    <>
+      {meta ? <p className="text-[13px] text-foreground">{meta.question}</p> : null}
+      {picksSubject && options.length > 0 ? (
+        <label className="flex max-w-md flex-col gap-1 text-[12px] text-muted-foreground">
+          {t("workProduct")}
+          <select value={selected?.id ?? ""} onChange={(event) => setSubject(event.target.value)} className="rounded-md border border-border bg-card px-2 py-1.5 text-[13px] text-foreground">
+            <option value="">{t("chooseWorkProduct")}</option>
+            {options.map((work) => <option key={work.id} value={work.id}>{work.title}</option>)}
+          </select>
+        </label>
+      ) : null}
+      {currencies.length > 1 ? (
+        <label className="flex max-w-md flex-col gap-1 text-[12px] text-muted-foreground">
+          {t("currency")}
+          <select value={chosenCurrency ?? ""} onChange={(event) => setCurrency(event.target.value)} className="rounded-md border border-border bg-card px-2 py-1.5 text-[13px] text-foreground">
+            <option value="">{t("chooseCurrency")}</option>
+            {currencies.map((code) => <option key={code}>{code}</option>)}
+          </select>
+        </label>
+      ) : null}
+      {campaigns.length > 0 ? (
+        <label className="flex max-w-md flex-col gap-1 text-[12px] text-muted-foreground">
+          {t("campaign")}
+          <select value={chosenCampaign ?? ""} onChange={(event) => setCampaign(event.target.value)} className="rounded-md border border-border bg-card px-2 py-1.5 text-[13px] text-foreground">
+            <option value="">{t("allCampaigns")}</option>
+            {campaigns.map((name) => <option key={name}>{name}</option>)}
+          </select>
+        </label>
+      ) : null}
+      {scopedQuery && query.isPending ? <Skeleton className="h-32 rounded-md" /> : scopedQuery && query.error ? <p role="alert">{errorMessage(query.error)}</p> : (
+        <>
+          {result ? <p className="text-[12px] text-muted-foreground">{t("metricPeriod", { from: formatCalendarDay(result.period.from), to: formatCalendarDay(result.period.to), timezone: result.timezone })}</p> : null}
+          {result?.windowDays && (result.calculation === "period_sum" || result.calculation === "checkpoint_median") ? <p className="text-[12px] text-muted-foreground">{t("rollingWindow", { days: result.windowDays })}</p> : null}
+          {result?.headline ? <p className="text-[13px] tabular-nums">{formatMeasureValue(result.headline.value, detail.measure.unit, result.currency)} · {formatDate(result.headline.day)}</p> : null}
+          {result?.headline && result.status !== "observed" ? <p className="text-[12px] text-muted-foreground">{result.reason ?? t(`metricState.${result.status}`)}</p> : null}
+          {result && (result.calculation === "checkpoint_median" || result.coverage.due > 0) ? <p className="text-[12px] text-muted-foreground">{t("checkCoverage", result.coverage)}</p> : null}
+          {result && result.coverage.unattributed > 0 ? <p className="text-[12px] text-muted-foreground">{t("unattributed", { count: result.coverage.unattributed })}</p> : null}
+          <MeasureDetail item={detail} />
+          <MeasureView item={detail} />
+        </>
+      )}
+    </>
   );
 }
 
@@ -287,7 +363,7 @@ export function periodText(t: ProgressT, item: MeasureItem): string | null {
   if (first === null) return t("first", { date: formatCalendarMonthDay(latest.day) });
   const date = formatCalendarMonthDay(first.day);
   if (latest.value === first.value) return t("sameSince", { date });
-  return t(latest.value > first.value ? "upSince" : "downSince", { change: formatMeasureChange(Math.abs(latest.value - first.value), measure.unit), date });
+  return t(latest.value > first.value ? "upSince" : "downSince", { change: formatMeasureChange(Math.abs(latest.value - first.value), measure.unit, measure.metric?.currency), date });
 }
 
 /** The change since the reading before, in words: "Up 16 since the last reading". Null with one reading. */
@@ -295,7 +371,7 @@ function lastText(t: ProgressT, item: MeasureItem): string | null {
   const { latest, previous, measure } = item;
   if (latest === null || previous === null) return null;
   if (latest.value === previous) return t("sameLast");
-  return t(latest.value > previous ? "upLast" : "downLast", { change: formatMeasureChange(Math.abs(latest.value - previous), measure.unit) });
+  return t(latest.value > previous ? "upLast" : "downLast", { change: formatMeasureChange(Math.abs(latest.value - previous), measure.unit, measure.metric?.currency) });
 }
 
 /** Better in the success colour, Worse in the danger colour. The word carries the meaning, so the colour only repeats it. */
@@ -346,11 +422,11 @@ function MeasureTab({
       {selected ? <span aria-hidden className="absolute inset-x-0 top-0 h-0.5 bg-primary" /> : null}
       <span className={cn("max-w-full text-[12px] leading-4", selected ? "font-medium text-foreground" : "text-muted-foreground")}>{name}</span>
       {item.latest === null ? (
-        <span className="text-[15px] font-medium leading-7 text-muted-foreground">{t("noReading")}</span>
+        <span className="text-[15px] font-medium leading-7 text-muted-foreground">{needsSubject(item.measure) ? t("chooseWorkProduct") : t("noReading")}</span>
       ) : (
         <span className="flex flex-wrap items-baseline gap-x-2">
           <span title={t("readOn", { date: item.latest.readOn })} className="text-[24px] font-semibold leading-7 tracking-tight tabular-nums text-foreground">
-            {formatMeasureValue(item.latest.value, item.measure.unit)}
+            {formatMeasureValue(item.latest.value, item.measure.unit, item.measure.metric?.currency)}
           </span>
           <Verdict verdict={verdictOf(item)} className="text-[12px]" />
         </span>
@@ -392,8 +468,8 @@ function MeasureDetail({ item }: { item: MeasureItem }) {
       </p>
       <p data-testid="target-line">
         {item.goal && measure.target == null
-          ? t("goalLine", { target: formatMeasureValue(item.goal.target, measure.unit), date: formatCalendarDay(item.goal.endOn) })
-          : targetLine(t, measure, (value) => formatMeasureValue(value, measure.unit))}
+          ? t("goalLine", { target: formatMeasureValue(item.goal.target, measure.unit, measure.metric?.currency), date: formatCalendarDay(item.goal.endOn) })
+          : targetLine(t, measure, (value) => formatMeasureValue(value, measure.unit, measure.metric?.currency))}
       </p>
     </div>
   );
@@ -403,7 +479,7 @@ function MeasureDetail({ item }: { item: MeasureItem }) {
  * The chart of the measure on screen, when it has two readings or more. With fewer, one quiet line takes the same
  * height, so the card does not jump when the person presses another tab.
  */
-function MeasureView({ item }: { item: MeasureItem }) {
+export function MeasureView({ item }: { item: Pick<MeasureItem, "measure" | "better" | "goal"> }) {
   const t = useTranslations("progress");
   const { measure } = item;
   // The plot runs from the first reading to the last. The days outside them held nothing to draw.
@@ -414,7 +490,7 @@ function MeasureView({ item }: { item: MeasureItem }) {
   if (count < 2) {
     return (
       <div data-testid="no-chart" className="flex items-center justify-center rounded-md bg-muted/40 text-[12px] text-muted-foreground" style={{ height: CHART_HEIGHT + 28 }}>
-        {count === 0 ? t("noChart") : t("oneReading")}
+        {count === 0 ? (measure.metric?.reason ?? (measure.metric ? t(`metricState.${measure.metric.status}`) : t("noChart"))) : t("oneReading")}
       </div>
     );
   }
@@ -450,7 +526,11 @@ function MeasureChart({ measure, points, better, stale, goal }: { measure: Progr
   // Up is better. A lower-is-better measure puts its low values at the top.
   const share = (value: number) => (value - low) / (high - low);
   const yOf = (value: number) => (better === "lower" ? TOP + share(value) * (BOTTOM - TOP) : BOTTOM - share(value) * (BOTTOM - TOP));
-  const line = valued.map(({ point, index }) => `${xOf(index).toFixed(1)},${yOf(point.value!).toFixed(1)}`).join(" ");
+  const lines: string[][] = [];
+  for (const { point, index } of valued) {
+    if (index === 0 || points[index - 1]?.value == null) lines.push([]);
+    lines[lines.length - 1]!.push(`${xOf(index).toFixed(1)},${yOf(point.value!).toFixed(1)}`);
+  }
   const labelEvery = Math.max(1, Math.ceil((n - 1) / ((narrow ? NARROW_AXIS_LABELS : AXIS_LABELS) - 1)));
   // Every few days, and the last day. A last label too close to the one before it takes that one's place.
   const regular = points.map((_, index) => index).filter((index) => index % labelEvery === 0);
@@ -468,7 +548,7 @@ function MeasureChart({ measure, points, better, stale, goal }: { measure: Progr
   const hovered = hover === null ? null : points[hover];
   const firstReading = valued[0]!.index;
   const lastReading = valued.at(-1)!.index;
-  const dotted = valued.filter(({ index }) => !narrow || index === firstReading || index === lastReading);
+  const dotted = valued.filter(({ index }) => !narrow || points[index - 1]?.value == null || points[index + 1]?.value == null);
 
   return (
     <div className="flex flex-col gap-2">
@@ -491,7 +571,7 @@ function MeasureChart({ measure, points, better, stale, goal }: { measure: Progr
             <g key={tick}>
               <line x1={LEFT} x2={right} y1={yOf(tick)} y2={yOf(tick)} className="stroke-border" strokeWidth={1} />
               <text x={LEFT - 8} y={yOf(tick) + 4} textAnchor="end" className="fill-muted-foreground text-[11px] tabular-nums">
-                {tickLabel(tick, ticks, measure.unit)}
+                {tickLabel(tick, ticks, measure.unit, measure.metric?.currency)}
               </text>
             </g>
           ))}
@@ -504,12 +584,12 @@ function MeasureChart({ measure, points, better, stale, goal }: { measure: Progr
             <g data-testid="goal-line">
               <line x1={LEFT} x2={right} y1={yOf(goal.target)} y2={yOf(goal.target)} className="stroke-success" strokeWidth={1.5} strokeDasharray="6 4" />
               <text x={right} y={yOf(goal.target) - 6} textAnchor="end" className="fill-success-text text-[11px] font-medium">
-                {t("goalLine", { target: formatMeasureValue(goal.target, measure.unit), date: formatCalendarDay(goal.endOn) })}
+                {t("goalLine", { target: formatMeasureValue(goal.target, measure.unit, measure.metric?.currency), date: formatCalendarDay(goal.endOn) })}
               </text>
             </g>
           ) : null}
           {hovered && hover !== null ? <line x1={xOf(hover)} x2={xOf(hover)} y1={TOP} y2={BOTTOM} className="stroke-muted-foreground/50" strokeWidth={1} /> : null}
-          <polyline points={line} fill="none" className="stroke-primary" strokeWidth={2} strokeLinejoin="round" strokeLinecap="round" />
+          {lines.filter((segment) => segment.length > 1).map((segment) => <polyline key={segment[0]} points={segment.join(" ")} fill="none" className="stroke-primary" strokeWidth={2} strokeLinejoin="round" strokeLinecap="round" />)}
           {dotted.map(({ point, index }) => (
             <circle
               key={point.day}
@@ -533,7 +613,7 @@ function MeasureChart({ measure, points, better, stale, goal }: { measure: Progr
             }}
           >
             <div className="text-muted-foreground">{formatDate(hovered.day)}</div>
-            <div className="font-semibold tabular-nums text-foreground">{formatMeasureValue(hovered.value!, measure.unit)}</div>
+            <div className="font-semibold tabular-nums text-foreground">{formatMeasureValue(hovered.value!, measure.unit, measure.metric?.currency)}</div>
           </div>
         ) : null}
       </div>
@@ -556,7 +636,7 @@ function MeasureChart({ measure, points, better, stale, goal }: { measure: Progr
                   .map((point) => (
                     <tr key={point.day} className="border-t border-border">
                       <td className="py-1 pr-6">{formatDate(point.day)}</td>
-                      <td className="py-1 pr-6 tabular-nums">{point.value === null ? t("noValue") : formatMeasureValue(point.value, measure.unit)}</td>
+                      <td className="py-1 pr-6 tabular-nums">{point.value === null ? t("noValue") : formatMeasureValue(point.value, measure.unit, measure.metric?.currency)}</td>
                       <td className="py-1 tabular-nums">{point.readings}</td>
                     </tr>
                   ))}

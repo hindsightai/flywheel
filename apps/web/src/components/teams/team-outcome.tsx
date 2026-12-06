@@ -25,7 +25,7 @@ export function TeamOutcome({ functions, settingsHref }: { functions: readonly B
       {functions.map((fn, index) => {
         const query = progress[index];
         if (!query?.data) return query?.isPending ? <Skeleton key={fn.id} className="h-24 w-full rounded-lg" /> : null;
-        const measures = new Map<string, { name: string; unit: MeasureUnit }>(query.data.measures.map((measure) => [measure.key, { name: measure.name, unit: measure.unit }]));
+        const measures = new Map<string, { name: string; unit: MeasureUnit; currency?: string | null }>(query.data.measures.map((measure) => [measure.key, { name: measure.name, unit: measure.unit, ...(measure.metric ? { currency: measure.metric.currency } : {}) }]));
         const { northStar, goals, hypotheses } = query.data;
         return (
           <div key={fn.id} className="flex min-w-0 flex-col gap-3">

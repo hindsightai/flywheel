@@ -88,7 +88,7 @@ export function SentOutCard({ slug, item, fn, index = 0 }: { slug: string; item:
             {facts.map((fact) => (
               <div key={fact.id} className="flex flex-col">
                 <dt className="text-[11px] text-muted-foreground">{fact.measureName}</dt>
-                <dd className="text-[14px] font-semibold tabular-nums text-foreground">{formatMeasureValue(fact.value, fact.unit)}</dd>
+                <dd className="text-[14px] font-semibold tabular-nums text-foreground">{formatMeasureValue(fact.value, fact.unit, fact.currency)}</dd>
                 {fact.early ? (
                   <dd className="text-[11px] text-muted-foreground">
                     <ReadingMark fact={fact} />

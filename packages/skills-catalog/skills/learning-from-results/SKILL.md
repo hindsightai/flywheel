@@ -1,7 +1,7 @@
 ---
 name: learning-from-results
 description: "Open this when your team reviews the results of the deliverables it sent out, or before it changes how it works. Read here how to read the result of each deliverable, how to find what explains a number far from the median, and how to change the skills, routines or plan from what you find, with the hypothesis, goal or test behind each change."
-version: 22
+version: 23
 tags: [doctrine, numbers, memory]
 builtIn: true
 requires: [starting-and-ending-a-task, memory-protocol, metrics-and-ledger]
@@ -25,13 +25,17 @@ A settled deliverable with no reading has no result yet. Read its number and rec
 
 When the server gives you a task that starts with "Read the result of", do this.
 
-Record one reading for each measure, with the `workProductId`. Read each number of the function that applies to this work product. Record each one with `record_reading`. Give the `workProductId` of the task and `readAt`, the time the number was true.
+Record one reading for each measure, with the `workProductId`. Read each number of the function that applies to this work product. Record each one with `record_reading`. On a scheduled result check, give both the check's `taskId` and the deliverable's `workProductId`. Set `readAt` to the time the number was true.
+
+When the task names expected measures, report each result with `report_result_check`. Give the task ID, measure key and the fact ID returned by `record_reading`. If the source could not be read, give the reason. If the check was missed, say why. A missing reading has no value. Record zero only when the source actually shows zero.
+
+Read the definition before you record a value. A figure about the whole function belongs to the function. A daily figure belongs to the date the source reported, even when you collected it later. Keep the source identity and currency when the definition calls for them.
 
 When the function declares no number yet, record the numbers its plan names.
 
 The task says how many hours after the work product went out you read it. A type can ask for a reading before its result wait ends. That reading is an early reading. Record it in the same way.
 
-The server marks an early reading on the work product, with the hours after the work product went out. An early reading counts for no goal and no north star.
+The server marks an early reading on the work product, with the hours after the work product went out. It remains visible as an observation. Use the checkpoint in the goal or metric definition to decide when that reading qualifies for a comparison.
 
 Compare an early reading only with an early reading of another deliverable at the same age. Judge the result of a deliverable from its reading that is not early.
 

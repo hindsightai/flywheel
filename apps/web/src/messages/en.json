@@ -3132,6 +3132,10 @@
         "done": "{agent} resolved a work item",
         "tried": "{agent} tried to resolve a work item"
       },
+      "collectSourceReadings": {
+        "done": "{agent} collected source readings",
+        "tried": "{agent} tried to collect source readings"
+      },
       "reportResultCheck": {
         "done": "{agent} reported the outcome of a result check",
         "tried": "{agent} tried to report the outcome of a result check"
@@ -4861,6 +4865,25 @@
     }
   },
   "progress": {
+    "workProduct": "Work product",
+    "campaign": "Campaign",
+    "allCampaigns": "All campaigns",
+    "metricPeriod": "{from} – {to} · {timezone}",
+    "rollingWindow": "Each point covers the preceding {days, plural, one {day} other {# days}}, including the reporting day.",
+    "readingHistory": "Reading history",
+    "chooseCurrency": "Choose a currency",
+    "currency": "Currency",
+    "chooseWorkProduct": "Choose a work product",
+    "checkCoverage": "{observed} observed · {due} due · {missed} missed",
+    "unattributed": "{count} without attribution",
+    "metricState": {
+      "observed": "No readings in this period.",
+      "no_reading": "No reading yet.",
+      "next_check_due": "Waiting for the next scheduled check.",
+      "source_unavailable": "The team could not read the source.",
+      "source_not_configured": "The source is not configured.",
+      "missed_read": "The scheduled check has no reading."
+    },
     "title": "Is this team getting better?",
     "nameOf": "{name}, {fn}",
     "noMeasure": "No measure yet",

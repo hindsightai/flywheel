@@ -3,8 +3,9 @@ import type { FunctionProgress, OverviewMeasure, ProgressMeasure } from "@hindsi
 import { agent, api, company, ids, me } from "@test/fixtures";
 import { mockFetch } from "@test/mock-fetch";
 import { renderWithProviders } from "@test/render";
-import { businessFunction, functionIds, measureIds, solution } from "@/components/teams/test-fixtures";
+import { businessFunction, functionIds, kpiIds, measureIds, solution } from "@/components/teams/test-fixtures";
 import { TeamProgress } from "../../../src/components/teams/team-progress";
+import { workProductItem } from "@/components/work-products/test-fixtures";
 import { aGoal } from "@/components/teams/outcome-fixtures";
 
 const days = ["2026-10-17", "2026-10-18", "2026-10-19", "2026-10-20"];
@@ -68,6 +69,61 @@ const figure = () => screen.getByTestId("measure-figure");
 const tab = (name: RegExp) => screen.getByRole("tab", { name });
 
 describe("TeamProgress", () => {
+  it("uses the server's metric headline and keeps work-product readings separate from channel readings", async () => {
+    const work = workProductItem({ title: "Vending machine" });
+    const metric: NonNullable<ProgressMeasure["metric"]> = {
+      kpiId: kpiIds.views, question: "How many views has this video accumulated?", subject: "work_product", calculation: "latest",
+      timezone: "UTC", currency: null, period: { from: days[0]!, to: days[3]! }, headline: null,
+      coverage: { observed: 0, due: 0, missed: 0, unattributed: 0 }, status: "no_reading", reason: "Choose a video.",
+    };
+    const empty = series({ measureId: measureIds.views, key: "video-views", name: "Video views", metric }, []);
+    const specific = series({ measureId: empty.measureId, key: empty.key, name: empty.name, metric: { ...metric, coverage: { ...metric.coverage, observed: 2 }, status: "observed", reason: null, headline: { day: days[1]!, value: 3098 } } }, [2100, 3098]);
+    const path = api(`/companies/${ids.company}/business-functions/${functionIds.shorts}/progress`);
+    mockFetch([
+      { path, body: progress({ measures: [empty] }) },
+      { path: `${path}?workProductId=${work.id}&metricKey=video-views`, body: progress({ measures: [specific] }) },
+      { path: api("/me"), body: me() },
+    ]);
+    renderWithProviders(<TeamProgress functions={[businessFunction()]} main={mainViews()} workProducts={[work]} />, { company: company() });
+    expect(await screen.findByTestId("no-chart")).toHaveTextContent("Choose a video.");
+    expect(tab(/Video views/)).not.toHaveTextContent("9,000");
+    fireEvent.change(screen.getByRole("combobox", { name: "Work product" }), { target: { value: work.id } });
+    expect(await screen.findByTestId("progress-chart")).toHaveAccessibleName(/Video views/);
+    expect(screen.getByRole("tabpanel")).toHaveTextContent("3,098");
+  });
+
+  it("filters pipeline by campaign and currency, and shows a failed check beside the last reading", async () => {
+    const metric: NonNullable<ProgressMeasure["metric"]> = {
+      kpiId: kpiIds.views, question: "How much qualified pipeline was credited?", subject: "function", calculation: "period_sum",
+      timezone: "UTC", currency: null, availableCurrencies: ["EUR", "USD"], availableCampaigns: ["Spring"],
+      period: { from: days[0]!, to: days[3]! }, headline: null, coverage: { observed: 0, due: 0, missed: 0, unattributed: 0 },
+      status: "no_reading", reason: "Choose a currency.",
+    };
+    const empty = series({ measureId: measureIds.views, key: "pipeline", name: "Qualified pipeline", unit: "money_cents", metric }, []);
+    const specific = { ...empty, points: days.map(day => ({ day, value: 400000, readings: 1 })),
+      metric: { ...metric, currency: "EUR", status: "source_unavailable" as const, reason: "CRM connection expired.", headline: { day: days[1]!, value: 400000 } } };
+    const path = api(`/companies/${ids.company}/business-functions/${functionIds.shorts}/progress`);
+    mockFetch([
+      { path, body: progress({ measures: [empty] }) },
+      { path: `${path}?metricKey=pipeline&currency=EUR`, body: progress({ measures: [empty] }) },
+      { path: `${path}?metricKey=pipeline&currency=EUR&campaign=Spring`, body: progress({ measures: [specific] }) },
+      { path: api("/me"), body: me() },
+    ]);
+    renderWithProviders(<TeamProgress functions={[businessFunction()]} />, { company: company() });
+    fireEvent.change(await screen.findByRole("combobox", { name: "Currency" }), { target: { value: "EUR" } });
+    fireEvent.change(screen.getByRole("combobox", { name: "Campaign" }), { target: { value: "Spring" } });
+    expect(await screen.findByText("CRM connection expired.")).toBeVisible();
+    expect(screen.getByRole("tabpanel")).toHaveTextContent("€4,000.00");
+  });
+
+  it("breaks the chart line across a date without a reading", async () => {
+    renderProgress(progress({ measures: [series({ measureId: measureIds.views, key: "traffic", name: "Daily traffic" }, [8, null, 0, 3])] }));
+    const chart = await screen.findByTestId("progress-chart");
+    expect(chart.querySelectorAll("polyline")).toHaveLength(1);
+    expect(chart.querySelector("polyline")?.getAttribute("points")?.split(" ")).toHaveLength(2);
+    expect(within(chart).getAllByTestId("chart-dot")).toHaveLength(3);
+  });
+
   /**
    * The verdict compares the latest reading with the first reading on the chart. A rise on the last day of a fall
    * is not Better. The change since the reading before is a quiet line over the chart.

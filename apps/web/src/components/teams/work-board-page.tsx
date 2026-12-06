@@ -235,7 +235,7 @@ function WorkProductCard({ item, slug, terminal, declared }: { item: WorkProduct
             {facts.map((fact) => (
               <span key={fact.id} className="flex flex-col text-[11px] text-muted-foreground">
                 {fact.measureName}
-                <b className="text-[12.5px] font-semibold tabular-nums text-foreground">{formatMeasureValue(fact.value, fact.unit)}</b>
+                <b className="text-[12.5px] font-semibold tabular-nums text-foreground">{formatMeasureValue(fact.value, fact.unit, fact.currency)}</b>
                 {fact.early ? <ReadingMark fact={fact} /> : null}
               </span>
             ))}

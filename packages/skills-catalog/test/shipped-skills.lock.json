@@ -72,16 +72,16 @@
     "sha256": "5797671213c905ff4a1eedbffb7f74eaf85bd6d335a48d8a611e65e0d0252be8"
   },
   "learning-from-results": {
-    "version": "22",
-    "sha256": "59f453a919680966ebc0212f52bdc0741b9ec83a1862c18e6d6be89468987b5e"
+    "version": "23",
+    "sha256": "d4fc06a541f5af666f321e50bf63a7a7052e32fb028dc5a2026047174d4f7922"
   },
   "memory-protocol": {
     "version": "17",
     "sha256": "95a005b05be0e8d27c5ff20692f56306c22a3cf2838346fb022317920ad629b2"
   },
   "metrics-and-ledger": {
-    "version": "4",
-    "sha256": "658fd430c1cc427bf314f88b79432b56296bf835fa226a8ccd33e61b227285a7"
+    "version": "5",
+    "sha256": "68ec22a8078477a7cb094269bf1383ebfef447e037c70ea6a6ca494a749bb83c"
   },
   "outlining-a-search-page": {
     "version": "2",

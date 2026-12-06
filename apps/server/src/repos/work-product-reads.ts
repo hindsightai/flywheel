@@ -139,6 +139,7 @@ export async function factsOfWorkProducts(db: Executor, companyId: string, workP
       measureKey: measures.key,
       measureName: measures.name,
       unit: measures.unit,
+      currency: facts.currency,
       value: facts.value,
       readAt: facts.readAt,
       taskId: facts.taskId,
@@ -147,7 +148,8 @@ export async function factsOfWorkProducts(db: Executor, companyId: string, workP
     .from(facts)
     .innerJoin(measures, eq(measures.id, facts.measureId))
     .leftJoin(tasks, eq(tasks.id, facts.taskId))
-    .where(and(eq(facts.companyId, companyId), or(inArray(facts.workProductId, ids), inArray(tasks.workProductId, ids))))
+    .where(and(eq(facts.companyId, companyId), or(inArray(facts.workProductId, ids), inArray(tasks.workProductId, ids)),
+      sql`not exists (select 1 from ${facts} newer where newer.company_id = ${facts.companyId} and newer.measure_id = ${facts.measureId} and newer.observation_key = ${facts.observationKey} and newer.revision > ${facts.revision})`))
     .as("ranked");
   const rows = await db
     .select()

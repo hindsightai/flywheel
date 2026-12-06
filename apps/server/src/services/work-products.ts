@@ -70,6 +70,7 @@ const toFact = (row: FactRow, workProduct: ReadingWorkProduct): WorkProductFact 
   measureKey: row.measureKey,
   measureName: row.measureName,
   unit: row.unit,
+  ...(row.currency ? { currency: row.currency } : {}),
   value: row.value,
   readAt: row.readAt.toISOString(),
   taskId: row.taskId,

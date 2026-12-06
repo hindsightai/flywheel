@@ -73,9 +73,11 @@ const decimal = new Intl.NumberFormat("en-US", { maximumFractionDigits: 1 });
  * seconds once the value passes a minute. A `yes_no` fact reads as "yes" for 1 and "no" for 0. A value between the
  * two, such as an average, reads as a number.
  */
-export function formatMeasureValue(value: number, unit: MeasureUnit): string {
+export function formatMeasureValue(value: number, unit: MeasureUnit, currency?: string | null): string {
   if (unit === "yes_no" && (value === 0 || value === 1)) return value === 1 ? "yes" : "no";
   if (unit === "percent") return `${decimal.format(value)}%`;
+  if (unit === "money_cents" && currency === null) return (value / 100).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  if (unit === "money_cents" && currency && currency !== "USD") return new Intl.NumberFormat("en-US", { style: "currency", currency }).format(value / 100);
   if (unit === "money_cents") return formatMoney(value);
   if (unit === "seconds") {
     const total = Math.round(value);
@@ -86,8 +88,8 @@ export function formatMeasureValue(value: number, unit: MeasureUnit): string {
 }
 
 /** The difference between two values of one measure. The difference between a yes and a no reads as a number. */
-export function formatMeasureChange(value: number, unit: MeasureUnit): string {
-  return formatMeasureValue(value, unit === "yes_no" ? "count" : unit);
+export function formatMeasureChange(value: number, unit: MeasureUnit, currency?: string | null): string {
+  return formatMeasureValue(value, unit === "yes_no" ? "count" : unit, currency);
 }
 
 /**

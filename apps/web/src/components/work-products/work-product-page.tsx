@@ -1,5 +1,9 @@
 "use client";
 
+import { useQuery } from "@tanstack/react-query";
+import { progressQuery } from "@/lib/api/business-functions";
+import { useApiErrorMessage } from "@/lib/api/errors";
+import { MeasureView } from "@/components/teams/team-progress";
 import { useMemo, useState } from "react";
 import { Check, ChevronDown, LayoutGrid } from "lucide-react";
 import { useTranslations } from "next-intl";
@@ -28,7 +32,7 @@ import { ApiClientError } from "@/lib/api/client";
 import { renderBlockedSentence } from "@/lib/blocked-reason";
 import { identifierRuns } from "@/lib/linkify-identifiers";
 import { useMoveWorkProduct, useStopWorkProduct, useWorkProduct } from "@/lib/api/work-products";
-import { formatDateTime, formatDay, formatMeasureValue } from "@/lib/format";
+import { formatCalendarDay, formatDateTime, formatDay, formatMeasureValue } from "@/lib/format";
 import { useTeamWork } from "@/lib/team-work";
 import { PageContainer, PageHeader } from "@/components/app-shell";
 import { useCompany } from "@/components/company-context";
@@ -392,6 +396,28 @@ function createdBy(item: WorkProductDetail, words: { outside: string; routine: s
   return { text: created?.actor?.name ?? words.unknown, task: null };
 }
 
+/** Opens the same scoped series as the team dashboard, including for older work. */
+function WorkProductHistory({ item }: { item: WorkProductDetail }) {
+  const company = useCompany();
+  const t = useTranslations("progress");
+  const errorMessage = useApiErrorMessage();
+  const [open, setOpen] = useState(false);
+  const { data, error, isPending } = useQuery(progressQuery(company.id, open ? item.function.id : null, { workProductId: item.id }));
+  const measures = data?.measures.filter(row => row.metric?.subject === "work_product" && row.metric.calculation === "latest") ?? [];
+  return (
+    <details onToggle={event => setOpen(event.currentTarget.open)}>
+      <summary className="cursor-pointer text-primary">{t("readingHistory")}</summary>
+      {open && (error ? <p role="alert">{errorMessage(error)}</p> : isPending ? <CardSkeleton /> : measures.length === 0 ? <p>{t("noMeasure")}</p> : measures.map(measure => (
+        <section className="mt-3" key={measure.key}>
+          <h4>{measure.name}</h4>
+          {measure.metric?.headline ? <p>{formatMeasureValue(measure.metric.headline.value, measure.unit, measure.metric.currency)} · {formatCalendarDay(measure.metric.headline.day)}</p> : null}
+          <MeasureView item={{ measure, better: "higher" }} />
+        </section>
+      )))}
+    </details>
+  );
+}
+
 function Properties({ item, slug, declared }: { item: WorkProductDetail; slug: string; declared: Parameters<typeof fieldRows>[1] }) {
   const t = useTranslations("workProduct");
   const fields = fieldRows(item.fields, declared, t("yes"), t("no"));
@@ -429,7 +455,7 @@ function Properties({ item, slug, declared }: { item: WorkProductDetail; slug: s
           facts.map((fact) => (
             <Row key={fact.id} label={fact.measureName}>
               <span className="flex flex-col">
-                <span className="tabular-nums">{formatMeasureValue(fact.value, fact.unit)}</span>
+                <span className="tabular-nums">{formatMeasureValue(fact.value, fact.unit, fact.currency)}</span>
                 <span className="text-[11.5px] text-muted-foreground">
                   <ReadingMark fact={fact} />
                 </span>
@@ -438,6 +464,7 @@ function Properties({ item, slug, declared }: { item: WorkProductDetail; slug: s
           ))
         )}
       </PropertyBlock>
+      {item.sentOutAt || facts.length > 0 ? <WorkProductHistory item={item} /> : null}
       <PropertyBlock title={t("props.about")}>
         <Row label={t("props.function")}>
           <Link href={functionHref(slug, item.function.slug)} className="text-primary hover:underline">

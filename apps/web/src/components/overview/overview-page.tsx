@@ -209,6 +209,7 @@ function TeamRow({ slug, team }: { slug: string; team: OverviewTeam }) {
 
 function MeasureCell({ measure }: { measure: OverviewMeasure | null }) {
   const t = useTranslations("overview");
+  const metricText = useTranslations("progress");
   if (measure === null) return <p className="text-[13px] text-muted-foreground">{t("noMeasure")}</p>;
   const { latest, previous, trend } = measure;
   return (
@@ -216,19 +217,19 @@ function MeasureCell({ measure }: { measure: OverviewMeasure | null }) {
       <div className="min-w-0">
         <p className="break-words text-[12px] text-muted-foreground">{measure.name}</p>
         {latest === null ? (
-          <p className="text-[13px] text-muted-foreground">{t("noReading")}</p>
+          <p className="text-[13px] text-muted-foreground">{measure.metric ? measure.metric.reason ?? metricText(`metricState.${measure.metric.status}`) : t("noReading")}</p>
         ) : (
           <p className="flex flex-wrap items-baseline gap-x-2">
             <span title={t("readOn", { date: formatDay(latest.readAt) })} className="text-[15px] font-semibold tabular-nums text-foreground">
-              {formatMeasureValue(latest.value, measure.unit)}
+              {formatMeasureValue(latest.value, measure.unit, measure.metric?.currency)}
             </span>
-            <span className="text-[12px] text-muted-foreground">{changeText(t, measure.unit, latest, previous)}</span>
+            <span className="text-[12px] text-muted-foreground">{changeText(t, measure.unit, latest, previous, measure.metric?.currency)}</span>
           </p>
         )}
       </div>
       {trend.length >= 2 ? (
         <div className="flex items-center gap-2">
-          <TrendLine points={trend} />
+          <TrendLine points={trend} calendarDays={Boolean(measure.metric)} />
           <span className="text-[12px] text-muted-foreground">{trendText(t, measure.unit, trend)}</span>
         </div>
       ) : null}
@@ -239,9 +240,9 @@ function MeasureCell({ measure }: { measure: OverviewMeasure | null }) {
 type OverviewT = ReturnType<typeof useTranslations<"overview">>;
 
 /** The latest reading against the one before: "Up from 1,190". */
-function changeText(t: OverviewT, unit: OverviewMeasure["unit"], latest: OverviewReading, previous: OverviewReading | null): string {
+function changeText(t: OverviewT, unit: OverviewMeasure["unit"], latest: OverviewReading, previous: OverviewReading | null, currency?: string | null): string {
   if (previous === null) return t("firstReading", { date: formatMonthDay(latest.readAt) });
-  const value = formatMeasureValue(previous.value, unit);
+  const value = formatMeasureValue(previous.value, unit, currency);
   if (latest.value > previous.value) return t("upFrom", { value });
   if (latest.value < previous.value) return t("downFrom", { value });
   return t("sameAs");
@@ -266,21 +267,28 @@ const LINE_WIDTH = 72;
 const LINE_HEIGHT = 24;
 
 /** A small line of the trend's days. The text beside it says the same thing, so a screen reader skips it. */
-function TrendLine({ points }: { points: readonly OverviewReading[] }) {
+function TrendLine({ points, calendarDays }: { points: readonly OverviewReading[]; calendarDays: boolean }) {
   const values = points.map((point) => point.value);
   const min = Math.min(...values);
   const max = Math.max(...values);
   const span = max - min || 1;
   const pad = 3;
+  const days = points.map(point => Date.parse(point.readAt.slice(0, 10)) / 86_400_000);
   const xy = values.map((value, i) => {
-    const x = pad + (i * (LINE_WIDTH - pad * 2)) / (values.length - 1);
+    const fraction = calendarDays ? (days[i]! - days[0]!) / (days.at(-1)! - days[0]! || 1) : i / (values.length - 1);
+    const x = pad + fraction * (LINE_WIDTH - pad * 2);
     const y = max === min ? LINE_HEIGHT / 2 : pad + ((max - value) * (LINE_HEIGHT - pad * 2)) / span;
     return [Math.round(x * 10) / 10, Math.round(y * 10) / 10] as const;
+  });
+  const segments: (typeof xy)[] = [];
+  xy.forEach((point, index) => {
+    if (index === 0 || (calendarDays && days[index]! - days[index - 1]! > 1)) segments.push([]);
+    segments.at(-1)!.push(point);
   });
   const last = xy[xy.length - 1]!;
   return (
     <svg data-trend aria-hidden="true" width={LINE_WIDTH} height={LINE_HEIGHT} viewBox={`0 0 ${LINE_WIDTH} ${LINE_HEIGHT}`} className="shrink-0 text-muted-foreground">
-      <polyline points={xy.map(([x, y]) => `${x},${y}`).join(" ")} fill="none" stroke="currentColor" strokeWidth={1.5} strokeLinecap="round" strokeLinejoin="round" />
+      {segments.map((segment, index) => segment.length === 1 ? <circle key={index} cx={segment[0]![0]} cy={segment[0]![1]} r={2} fill="currentColor" /> : <polyline key={index} points={segment.map(([x, y]) => `${x},${y}`).join(" ")} fill="none" stroke="currentColor" strokeWidth={1.5} strokeLinecap="round" strokeLinejoin="round" />)}
       <circle cx={last[0]} cy={last[1]} r={2.25} fill="currentColor" />
     </svg>
   );

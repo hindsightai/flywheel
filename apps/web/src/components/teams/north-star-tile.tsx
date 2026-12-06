@@ -7,13 +7,13 @@ import { Link } from "@/i18n/navigation";
 import { formatMeasureChange, formatMeasureValue } from "@/lib/format";
 
 /** A change a day, with its sign. */
-const signed = (value: number, unit: MeasureUnit): string => `${value > 0 ? "+" : ""}${formatMeasureChange(value, unit)}`;
+const signed = (value: number, unit: MeasureUnit, currency?: string | null): string => `${value > 0 ? "+" : ""}${formatMeasureChange(value, unit, currency)}`;
 
 /**
  * PRD 5.2: the north star of one function. It shows the statement and each measure with its value
  * now and its trend. With no north star, the tile says the lead proposes one, and links to the function's settings.
  */
-export function NorthStarTile({ northStar, measures, setHref }: { northStar: ProgressNorthStar | null; measures: ReadonlyMap<string, { name: string; unit: MeasureUnit }>; setHref: string }) {
+export function NorthStarTile({ northStar, measures, setHref }: { northStar: ProgressNorthStar | null; measures: ReadonlyMap<string, { name: string; unit: MeasureUnit; currency?: string | null }>; setHref: string }) {
   const t = useTranslations("outcome.northStar");
   if (!northStar) {
     return (
@@ -35,7 +35,7 @@ export function NorthStarTile({ northStar, measures, setHref }: { northStar: Pro
 }
 
 /** Each measure of a north star in order, with its value now and its trend. The team page and the function's settings show it. */
-export function NorthStarMeasures({ northStar, measures, className }: { northStar: ProgressNorthStar; measures: ReadonlyMap<string, { name: string; unit: MeasureUnit }>; className?: string }) {
+export function NorthStarMeasures({ northStar, measures, className }: { northStar: ProgressNorthStar; measures: ReadonlyMap<string, { name: string; unit: MeasureUnit; currency?: string | null }>; className?: string }) {
   const t = useTranslations("outcome.northStar");
   const values = new Map(northStar.values?.measures.map((value) => [value.measureKey, value]));
   return (
@@ -49,9 +49,9 @@ export function NorthStarMeasures({ northStar, measures, className }: { northSta
             {value?.current == null ? (
               <span className="text-[22px] font-semibold leading-[22px] text-muted-foreground">{t("notRead")}</span>
             ) : (
-              <span className="text-[22px] font-semibold leading-[22px] tabular-nums text-foreground">{formatMeasureValue(value.current, unit)}</span>
+              <span className="text-[22px] font-semibold leading-[22px] tabular-nums text-foreground">{formatMeasureValue(value.current, unit, measures.get(key)?.currency)}</span>
             )}
-            <span className="text-[12px] tabular-nums text-muted-foreground">{value?.trend == null ? t("noTrend") : t("trend", { value: signed(value.trend, unit) })}</span>
+            <span className="text-[12px] tabular-nums text-muted-foreground">{value?.trend == null ? t("noTrend") : t("trend", { value: signed(value.trend, unit, measures.get(key)?.currency) })}</span>
           </li>
         );
       })}

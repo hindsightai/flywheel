@@ -210,7 +210,7 @@ export function TeamDashboard({ teamSlug }: { teamSlug: string }) {
                 text about them. Each active goal is a line on its measure's chart. The north star, the hypotheses
                 and the decisions are on the function page. */}
             <TeamDeliverables slug={company.slug} companyId={company.id} items={allWork} allHref={teamHref(company.slug, team.team.slug, "published")} />
-            <TeamProgress functions={team.functions} main={mainMeasure} goalLines />
+            <TeamProgress workProducts={allWork} functions={team.functions} main={mainMeasure} goalLines />
           </>
         ) : (
           <>
@@ -218,7 +218,7 @@ export function TeamDashboard({ teamSlug }: { teamSlug: string }) {
           <TeamOutcome functions={team.functions} settingsHref={teamHref(company.slug, team.team.slug, "settings/functions")} />
 
           {/* Block 2. It opens on the main measure, the one the organization overview shows. */}
-          <TeamProgress functions={team.functions} main={mainMeasure} />
+          <TeamProgress workProducts={allWork} functions={team.functions} main={mainMeasure} />
 
           {/* PRD 4.11: what the team decided from its results, and what the north star did after each decision. */}
           <DecisionsFromResults functions={team.functions} />

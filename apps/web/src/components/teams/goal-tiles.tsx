@@ -15,7 +15,7 @@ const COLUMNS: Record<number, string> = { 1: "sm:grid-cols-1", 2: "sm:grid-cols-
  * end day, the latest reading with its day and the goal's hypothesis. The tile does not judge the goal. A proposed goal
  * links to the request that waits for the person.
  */
-export function GoalTiles({ goals, measures }: { goals: readonly ProgressGoal[]; measures: ReadonlyMap<string, { name: string; unit: MeasureUnit }> }) {
+export function GoalTiles({ goals, measures }: { goals: readonly ProgressGoal[]; measures: ReadonlyMap<string, { name: string; unit: MeasureUnit; currency?: string | null }> }) {
   const company = useCompany();
   const t = useTranslations("outcome.goals");
   if (goals.length === 0) return <p className="text-[12px] text-muted-foreground">{t("none")}</p>;
@@ -24,12 +24,12 @@ export function GoalTiles({ goals, measures }: { goals: readonly ProgressGoal[];
       {goals.map((goal) => {
         const measure = measures.get(goal.measureKey);
         const unit = measure?.unit ?? "count";
-        const current = goal.current ?? goal.startValue;
+        const current = goal.current ?? (goal.metricKpiId ? null : goal.startValue);
         const latest = goal.latestReading;
         return (
           <div key={goal.id} data-testid="goal-tile" className="flex flex-col gap-1 bg-card p-3">
             <div className="truncate text-[11px] font-medium uppercase tracking-wider text-muted-foreground">{measure?.name ?? goal.measureKey}</div>
-            <div className="text-[18px] font-semibold tabular-nums text-foreground">{t("progress", { current: formatMeasureValue(current, unit), target: formatMeasureValue(goal.target, unit) })}</div>
+            <div className="text-[18px] font-semibold tabular-nums text-foreground">{t("progress", { current: current === null ? "—" : formatMeasureValue(current, unit, measure?.currency), target: formatMeasureValue(goal.target, unit, measure?.currency) })}</div>
             <div className="flex flex-wrap items-baseline gap-x-2 text-[12px]">
               {goal.status === "proposed" ? (
                 goal.request ? (
@@ -43,7 +43,7 @@ export function GoalTiles({ goals, measures }: { goals: readonly ProgressGoal[];
               <span className="text-muted-foreground">{t("ends", { day: formatCalendarDay(goal.endOn) })}</span>
               {goal.status === "active" ? (
                 <span data-testid="goal-latest-reading" className="text-muted-foreground">
-                  {latest ? t(latest.early ? "latestEarlyReading" : "latestReading", { value: formatMeasureValue(latest.value, unit), day: formatDay(latest.readAt) }) : t("noReading")}
+                  {latest ? t(latest.early ? "latestEarlyReading" : "latestReading", { value: formatMeasureValue(latest.value, unit, measure?.currency), day: formatDay(latest.readAt) }) : t("noReading")}
                 </span>
               ) : null}
             </div>

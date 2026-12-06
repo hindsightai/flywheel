@@ -48,7 +48,7 @@ export type WorkProductWorkingNow = z.infer<typeof WorkProductWorkingNow>;
  * reading from before the result wait of its kind of work ended. An early reading counts for no value of a measure.
  */
 export const WorkProductFact = z
-  .object({ id: Id, measureId: Id, measureKey: z.string(), measureName: z.string(), unit: MeasureUnit, value: z.number(), readAt: z.iso.datetime(), taskId: Id.nullable(), hoursAfterSentOut: z.number().int().nonnegative().nullable(), early: z.boolean() })
+  .object({ id: Id, measureId: Id, measureKey: z.string(), measureName: z.string(), unit: MeasureUnit, currency: z.string().nullable().optional(), value: z.number(), readAt: z.iso.datetime(), taskId: Id.nullable(), hoursAfterSentOut: z.number().int().nonnegative().nullable(), early: z.boolean() })
   .meta({ id: "WorkProductFact" });
 export type WorkProductFact = z.infer<typeof WorkProductFact>;
 
