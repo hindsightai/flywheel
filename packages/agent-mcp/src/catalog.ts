@@ -717,12 +717,13 @@ export const CATALOG: readonly ToolDescriptor[] = Object.freeze([
     name: "declare_deliverable_type",
     title: "Declare a deliverable type",
     description:
-      "Declare a kind of work your team makes. Only the team lead may do this. Give businessFunctionId for your team's function. Give key and label. Give fields: each field that the work needs. Set identity on the field that says which thing a work product is about. Set choice on a field when the team compares its values. Give completedBy when an act finishes one. Give resultAfterHours: the hours after one goes out before its result can be read. The server then puts a result check on the schedule each time one goes out. Give resultReadsAtHours to read the result at earlier points too: the hours after one goes out of each read, with resultAfterHours as the last. The server then puts one result check on the schedule for each. A reading from before resultAfterHours is an early reading. Give the reason: what the boss asked or what the work needs. Your prompt then names the type, its id and its fields.",
+      "Declare a kind of work your team makes. Only the team lead may do this. Give businessFunctionId for your team's function. Give key and label. Set isDeliverable to false for a case the team tracks internally, such as an incident. Give fields: each field that the work needs. Set identity on the field that says which thing a work product is about. Set choice on a field when the team compares its values. Give completedBy when an act finishes one. Give resultAfterHours: the hours after one goes out before its result can be read. The server then puts a result check on the schedule each time one goes out. Give resultReadsAtHours to read the result at earlier points too: the hours after one goes out of each read, with resultAfterHours as the last. The server then puts one result check on the schedule for each. A reading from before resultAfterHours is an early reading. Give the reason: what the boss asked or what the work needs. Your prompt then names the type, its id and its fields.",
     input: {
       businessFunctionId: Id,
       key: z.string().min(1).max(64),
       label: z.string().min(1).max(120),
       fields: z.array(z.object({ name: z.string().min(1).max(64), kind: z.enum(FIELD_KINDS).default("text"), required: z.boolean().default(false), identity: z.boolean().optional(), choice: z.boolean().optional() })).max(60).default([]),
+      isDeliverable: z.boolean().optional(),
       completedBy: z.string().min(1).max(60).optional(),
       resultAfterHours: z.number().int().min(0).max(RESULT_AFTER_HOURS_MAX).optional(),
       resultReadsAtHours: z.array(z.number().int().positive().max(RESULT_AFTER_HOURS_MAX)).min(1).max(6).optional(),
@@ -735,6 +736,7 @@ export const CATALOG: readonly ToolDescriptor[] = Object.freeze([
         key: a.key,
         label: a.label,
         fields: a.fields.map((field) => ({ name: field.name, kind: field.kind, required: field.required, identity: field.identity ?? false, choice: field.choice ?? false })),
+        ...(a.isDeliverable !== undefined ? { isDeliverable: a.isDeliverable } : {}),
         completedBy: a.completedBy ?? null,
         ...(a.resultAfterHours !== undefined ? { resultAfterHours: a.resultAfterHours } : {}),
         ...(a.resultReadsAtHours !== undefined ? { resultReadsAtHours: a.resultReadsAtHours } : {}),

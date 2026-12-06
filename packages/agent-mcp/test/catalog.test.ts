@@ -1244,6 +1244,11 @@ describe("the tools a team's lead shapes its work with", () => {
     expect(z.object(tool("declare_deliverable_type").input).safeParse({ businessFunctionId: "f1", key: "summary", label: "Summary" }).success).toBe(false);
   });
 
+  it("the lead can declare an incident that the team tracks internally", async () => {
+    const [call] = await callOf("declare_deliverable_type", { businessFunctionId: "f1", key: "incident", label: "Incident", isDeliverable: false, reason: "Track service recovery." });
+    expect(call?.body).toMatchObject({ key: "incident", isDeliverable: false });
+  });
+
   it("declare_deliverable_type posts the type with its fields and choices to the function's route", async () => {
     const calls = await callOf("declare_deliverable_type", {
       businessFunctionId: "f1",
