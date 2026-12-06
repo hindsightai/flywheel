@@ -69,10 +69,15 @@ const empty: Account = {
 const keyFor = (ctx: Context, outcome: string | null, completed = ctx.work.closedAt ?? ctx.work.sentOutAt) =>
   [premiseFingerprint(ctx), outcome ?? "open", completed?.toISOString() ?? "open"].join(":");
 
+/** Only the release receipt can authorize a URL for the bank, including URLs in a passage. */
+function safeExcerpt(text: string) {
+  return !/(?:[a-z][a-z\d+.-]*:\/\/|\bmailto:|\bwww\.|\]\(\s*(?:\/|#))/i.test(text);
+}
+
 async function validAccount(tx: Executor, ctx: Context, account: Account, outcome: string) {
   if (!account.sourceRevisionId || !account.summary || account.sourceFingerprint !== keyFor(ctx, outcome)) return false;
   const source = await accountSource(tx, ctx, account.sourceRevisionId);
-  return !!source && Object.values(account.summary).every((excerpt) => source.rev.body.includes(excerpt));
+  return !!source && Object.values(account.summary).every((excerpt) => safeExcerpt(excerpt) && source.rev.body.includes(excerpt));
 }
 
 export async function isWorkMemoryCurrent(tx: Executor, row: MemoryRow): Promise<boolean> {
@@ -156,7 +161,7 @@ async function briefAccount(tx: Executor, ctx: Context, approvalId: string): Pro
     .split(/\n+/)
     .map((s) => s.trim())
     .filter(Boolean);
-  if (!lines.length) return;
+  if (!lines.length || !lines.slice(0, 3).every(safeExcerpt)) return;
   // A commissioned brief is the audience-facing deliverable. Never copy a request thread, task comment or attachment.
   return {
     ...empty,
@@ -232,6 +237,8 @@ async function reconcile(tx: Executor, workId: string, submission?: { binding: B
       throw new ValidationError("The approval must establish this work product's commitment.");
     const source = await accountSource(tx, ctx, input.sourceRevisionId);
     const summary = { problem: input.problem, details: input.details, observedOutcome: input.observedOutcome };
+    if (![...Object.values(summary), input.nominationReason ?? ""].every(safeExcerpt))
+      throw new ValidationError("Use text excerpts without links. A verified public release supplies its own link.");
     if (
       !source ||
       ![...Object.values(summary), ...(input.nominationReason ? [input.nominationReason] : [])].every((text) =>

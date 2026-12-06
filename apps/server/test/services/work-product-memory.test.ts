@@ -53,18 +53,16 @@ async function caseDoc(workId: string, key: string, body: string, person = false
   await t.ctx.db
     .insert(documents)
     .values({ id: docId, companyId: t.companyId, key, ownerId: workId, ownerKind: "work_product", title: key });
-  await t.ctx.db
-    .insert(documentRevisions)
-    .values({
-      id: revisionId,
-      companyId: t.companyId,
-      documentId: docId,
-      revisionNumber: 1,
-      body,
-      summary: summary ?? null,
-      authorKind: person ? "user" : "agent",
-      authorId: person ? t.ctx.operator.id : t.writer.id,
-    });
+  await t.ctx.db.insert(documentRevisions).values({
+    id: revisionId,
+    companyId: t.companyId,
+    documentId: docId,
+    revisionNumber: 1,
+    body,
+    summary: summary ?? null,
+    authorKind: person ? "user" : "agent",
+    authorId: person ? t.ctx.operator.id : t.writer.id,
+  });
   await t.ctx.db.transaction((tx) => setCurrentRevision(tx, docId, revisionId));
   return { docId, revisionId };
 }
@@ -111,6 +109,7 @@ it("validates exact case evidence, suppresses a restricted source immediately an
   expect(await caseRow(work)).toMatchObject({ status: "pending_evidence", outcome: "resolved" });
   const source = await caseDoc(work, "team-case-summary", body);
   await expect(submit(work, source.revisionId, { problem: "Another customer" })).rejects.toThrow(/Quote/);
+  await expect(submit(work, source.revisionId, { details: "https://private.example/signed" })).rejects.toThrow(/without links/);
   await submit(work, source.revisionId);
   const safe = await caseRow(work);
   expect(safe).toMatchObject({ desiredOperation: "retain", outcome: "resolved", canonicalUrl: null });
