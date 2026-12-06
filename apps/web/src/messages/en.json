@@ -5100,6 +5100,7 @@
       "publicationDate": "Publication date and time (local time)",
       "dateMismatch": "The settlement date must match the payment date on this work ({date}).",
       "future": "Enter the time the publication occurred.",
+      "futurePayment": "Enter a settlement date that has already occurred.",
       "save": "Record receipt",
       "saved": "Receipt recorded."
     },

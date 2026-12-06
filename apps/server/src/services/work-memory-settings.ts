@@ -3,7 +3,7 @@ import { businessFunctions, type Database, type Executor } from "@hindsight-os/d
 import { findSolution, type WorkMemoryPolicy, type WorkMemorySettings } from "@hindsight-os/shared";
 import { findCompanyById } from "../repos/companies";
 import type { TeamBanks } from "./team-banks";
-import { NotFoundError } from "../errors";
+import { ConflictError, NotFoundError } from "../errors";
 import { findDeliverableType } from "../repos/business-functions";
 import { graphOfPipeline, isTerminal } from "../repos/work-products";
 import { getWorkMemoryPolicy, setWorkMemoryPolicyWithin } from "./work-product-memory";
@@ -55,13 +55,15 @@ export function createWorkMemorySettings(
   }
 
   async function write(companyId: string, functionId: string, typeId: string, policy: WorkMemoryPolicy) {
+    const { fn } = await scope(db, companyId, functionId, typeId);
+    if (policy.mode !== "disabled") {
+      const company = await findCompanyById(db, companyId);
+      if (!company || !(await banks.ofTeamId(company, fn.teamId))) throw new NotFoundError("Team bank unavailable.");
+    }
     await db.transaction(async (tx) => {
-      const { fn } = await scope(tx, companyId, functionId, typeId);
+      const current = await scope(tx, companyId, functionId, typeId);
+      if (current.fn.teamId !== fn.teamId) throw new ConflictError("The team changed. Reload its capture settings.");
       await setWorkMemoryPolicyWithin(tx, companyId, typeId, policy);
-      if (policy.mode !== "disabled") {
-        const company = await findCompanyById(tx, companyId);
-        if (!company || !(await banks.ofTeamId(company, fn.teamId))) throw new NotFoundError("Team bank unavailable.");
-      }
     });
     return read(companyId, functionId, typeId);
   }
