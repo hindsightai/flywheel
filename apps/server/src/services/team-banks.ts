@@ -148,6 +148,12 @@ export function createTeamBanks(deps: TeamBankDeps) {
     ofTeamId,
     existing,
     everyBank,
+    /** Resolve a previously recorded destination so a deleted or moved team can erase its old document. */
+    async destination(company: CompanyRow, teamId: string, bankId: string): Promise<OrganizationBank> {
+      const team = await findTeam(db, company.id, teamId);
+      const target = await banks.for(slotOf(company), { id: teamId, slug: team?.slug ?? teamId, hindsightBankId: bankId });
+      return { ...target, bankId };
+    },
 
     /** Every team of the organization. */
     teamsOf: (company: CompanyRow) => listTeams(db, company.id),

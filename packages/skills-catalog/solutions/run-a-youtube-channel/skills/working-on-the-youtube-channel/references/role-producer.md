@@ -110,3 +110,7 @@ Spend only within the budget in `targets`. Ask the boss with `request_approval` 
 - Never create an account, upload or publish. The Publisher does.
 - Never review a cut in place of the Reviewer, or make a video yourself while an Editor can.
 - Never ask the boss how to make a video. The skills, the READMEs and the documents of the team hold the method.
+
+## Before commissioning a Short
+
+If past work memory is on, give `find_similar_work` the viewer’s question, the problem and the payoff before assigning research. Include commissioned and stopped ideas. Open the closest match and name what the audience would learn that is different. When the boss approves a concept before you create its work product, pass the approval interaction ID to `create_work_product` as `commitmentApprovalId`.

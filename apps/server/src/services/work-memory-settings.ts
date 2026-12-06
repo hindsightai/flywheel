@@ -1,0 +1,69 @@
+import { and, eq } from "drizzle-orm";
+import { businessFunctions, type Database, type Executor } from "@hindsight-os/db";
+import { findSolution, type WorkMemoryPolicy, type WorkMemorySettings } from "@hindsight-os/shared";
+import { findCompanyById } from "../repos/companies";
+import type { TeamBanks } from "./team-banks";
+import { NotFoundError } from "../errors";
+import { findDeliverableType } from "../repos/business-functions";
+import { graphOfPipeline, isTerminal } from "../repos/work-products";
+import { getWorkMemoryPolicy, setWorkMemoryPolicyWithin } from "./work-product-memory";
+import type { createWorkProductMemorySearch } from "./work-product-memory-search";
+
+export function createWorkMemorySettings(
+  db: Database,
+  search: Pick<ReturnType<typeof createWorkProductMemorySearch>, "coverage">,
+  banks: Pick<TeamBanks, "ofTeamId">,
+) {
+  async function scope(tx: Executor, companyId: string, functionId: string, typeId: string) {
+    const type = await findDeliverableType(tx, companyId, typeId);
+    if (!type || type.businessFunctionId !== functionId) throw new NotFoundError("Work type unavailable.");
+    const [fn] = await tx
+      .select()
+      .from(businessFunctions)
+      .where(and(eq(businessFunctions.companyId, companyId), eq(businessFunctions.id, functionId)));
+    if (!fn) throw new NotFoundError("Business function unavailable.");
+    return { fn, type };
+  }
+
+  async function read(companyId: string, functionId: string, typeId: string): Promise<WorkMemorySettings> {
+    const { fn, type } = await scope(db, companyId, functionId, typeId);
+    const pipelineId = type.pipelineId;
+    const graph = pipelineId ? await graphOfPipeline(db, pipelineId) : null;
+    const terminalStages = graph?.stages.filter((stage) => isTerminal(graph, stage)).map(({ id, key, name }) => ({ id, key, name })) ?? [];
+    const template = fn.solutionKey ? findSolution(fn.solutionKey)?.similarWork : undefined;
+    let suggested: WorkMemoryPolicy | null = null;
+    if (template && template.typeKey === type.key) {
+      const terminals = template.terminals.flatMap(({ stageKey, ...mapping }) => {
+        const stage = terminalStages.find((s) => s.key === stageKey);
+        return stage ? [{ ...mapping, stageId: stage.id }] : [];
+      });
+      if (terminals.length === template.terminals.length) {
+        suggested = {
+          mode: template.mode,
+          terminals,
+          commitmentDecisionKey: template.commitmentDecisionKey,
+          captureStopped: template.captureStopped,
+        };
+      }
+    }
+    return {
+      ...(await getWorkMemoryPolicy(db, companyId, typeId)),
+      terminalStages,
+      suggested,
+      coverage: await search.coverage(companyId, functionId, typeId),
+    };
+  }
+
+  async function write(companyId: string, functionId: string, typeId: string, policy: WorkMemoryPolicy) {
+    await db.transaction(async (tx) => {
+      const { fn } = await scope(tx, companyId, functionId, typeId);
+      await setWorkMemoryPolicyWithin(tx, companyId, typeId, policy);
+      if (policy.mode !== "disabled") {
+        const company = await findCompanyById(tx, companyId);
+        if (!company || !(await banks.ofTeamId(company, fn.teamId))) throw new NotFoundError("Team bank unavailable.");
+      }
+    });
+    return read(companyId, functionId, typeId);
+  }
+  return { read, write };
+}

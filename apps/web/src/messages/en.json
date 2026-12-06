@@ -2844,6 +2844,18 @@
         "done": "{agent} moved a work product to another stage",
         "tried": "{agent} tried to move a work product to another stage"
       },
+      "writeWorkMemorySource": {
+        "done": "{agent} wrote a shared work summary",
+        "tried": "{agent} tried to write a shared work summary"
+      },
+      "recordWorkSummary": {
+        "done": "{agent} saved a work summary to team memory",
+        "tried": "{agent} tried to save a work summary to team memory"
+      },
+      "findSimilarWork": {
+        "done": "{agent} searched earlier work",
+        "tried": "{agent} tried to search earlier work"
+      },
       "recordFeedbackDecision": {
         "done": "{agent} recorded why feedback changed the team",
         "tried": "{agent} tried to record a feedback decision"
@@ -4308,6 +4320,35 @@
     "cancel": "Cancel",
     "deleted": "{name} is deleted"
   },
+  "workMemory": {
+    "title": "Past work memory",
+    "presetTitle": "Transfer settings",
+    "presetExport": "Download settings",
+    "presetImport": "Load settings file",
+    "presetLoaded": "The source used “{mode}”. Capture is off in this draft. Choose a mode and save to apply these settings.",
+    "presetFailed": "Check the file format, work type, terminal stage keys, approval key and evidence fields.",
+    "help": "Choose which work this team can save and find again in its Hindsight bank. Changes apply to future work.",
+    "noTypes": "Add a work type to this function to choose what the team remembers.",
+    "coverage": "{eligible} eligible · {pending} pending",
+    "updated": "Last indexed {date}",
+    "missing": "A selected stage was removed. Review the remaining stages and save the settings.",
+    "mode": "Save to team memory",
+    "disabled": "Off",
+    "all": "All eligible work products",
+    "exceptions": "Lead-nominated exceptions",
+    "suggest": "Use catalog suggestion",
+    "stops": "Include stopped work",
+    "commitment": "Approval key for commissioned work (optional)",
+    "whenStage": "When {stage} is complete",
+    "outcome": "Outcome key",
+    "evidence": "Required evidence",
+    "summary": "Shareable source revision",
+    "youtube": "Public YouTube release",
+    "bank": "Bank confirmation",
+    "save": "Save settings",
+    "saved": "Settings saved",
+    "loading": "Loading settings…"
+  },
   "businessFunction": {
     "running": "Running",
     "title": "Business function",
@@ -5049,6 +5090,19 @@
     "noTypesDetail": "A business function names the types it delivers or works. Add a function to the team to get one."
   },
   "workProduct": {
+    "receipt": {
+      "payment": "Confirm bank settlement",
+      "publication": "Confirm publication",
+      "publishedVersion": "Use the public release record for approved version {number}. Enter when that version was published.",
+      "bankHelp": "Use the transaction reference and settlement date from the bank record for this work.",
+      "bankReference": "Bank transaction reference",
+      "settlementDate": "Bank settlement date",
+      "publicationDate": "Publication date and time (local time)",
+      "dateMismatch": "The settlement date must match the payment date on this work ({date}).",
+      "future": "Enter the time the publication occurred.",
+      "save": "Record receipt",
+      "saved": "Receipt recorded."
+    },
     "work": "Work",
     "eyebrow": "{type} · {fn}",
     "rightNow": "now",

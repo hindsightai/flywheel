@@ -25,6 +25,10 @@ const DENIED_TO_RESEARCHER = [...DENIED_TO_ALL, "Agent"];
 
 const definition: SolutionInput = {
   key: "book-qualified-meetings",
+  similarWork: {
+    typeKey: "lead", mode: "all", captureStopped: false,
+    terminals: [{ stageKey: "booked", outcome: "booked", evidence: "approved_summary" }, { stageKey: "dropped", outcome: "dropped", evidence: "approved_summary" }],
+  },
   identity: {
     name: "Book sales meetings",
     functionName: "Outbound sales",

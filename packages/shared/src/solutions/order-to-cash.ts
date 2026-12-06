@@ -30,6 +30,10 @@ const DENIED_TO_WATCHER = [...DENIED_TO_ALL, "Agent"];
 
 const definition: SolutionInput = {
   key: "order-to-cash",
+  similarWork: {
+    typeKey: "deal", mode: "exceptions", captureStopped: false,
+    terminals: [{ stageKey: "paid", outcome: "paid", evidence: "bank_confirmation" }],
+  },
   identity: {
     name: "Turn orders into cash",
     functionName: "Accounts receivable",

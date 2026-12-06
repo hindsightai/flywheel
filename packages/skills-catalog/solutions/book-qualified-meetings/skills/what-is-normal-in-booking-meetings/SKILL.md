@@ -1,7 +1,7 @@
 ---
 name: what-is-normal-in-booking-meetings
 description: "Open this when you lead a team that books meetings with buyers, before you research, write the plan or review it. Read here how the number usually breaks down, what a team usually does not know at the start and where the answer shows, and what good work usually looks like."
-version: 1
+version: 2
 tags: [solution, knowledge]
 requires: []
 ---
@@ -33,3 +33,7 @@ This is background for your research and your plan. None of it is decided. Check
 ## What to read first
 
 Read the organization's site. Use the address in the answers. When the answers give none, find the site and say which address you read. Say what it sells, who it sells to and how a buyer books a meeting now.
+
+## When a buyer raises a familiar objection
+
+When past work memory is on, give `find_similar_work` the buyer’s role, the offer and the objection. Open the earlier exchange and compare the circumstances. A booked meeting tells you what happened; use the outcome review to investigate why.

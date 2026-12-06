@@ -85,7 +85,7 @@ const definition: SolutionInput = {
         "When the work makes something that goes out of the organization, declare a deliverable type with",
         "declare_deliverable_type. Give each field the work needs. Mark a field as a choice when the team",
         "compares its values. Give the reason.",
-        "For work the team tracks internally, such as a service incident or ticket, declare that unit with",
+        "For work the team tracks internally, declare its type with",
         "isDeliverable set to false. Agree on which evidence verifies resolution. The person can choose",
         "the terminal stages, evidence and coverage under Past work memory in the function settings.",
         "",

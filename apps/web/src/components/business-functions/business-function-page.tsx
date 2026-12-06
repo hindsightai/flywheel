@@ -21,6 +21,7 @@ import { PlanHero } from "@/components/business-functions/plan";
 import { PublishSlots } from "@/components/business-functions/publish-slots";
 import { ExperimentsList } from "@/components/business-functions/experiments-list";
 import { FunctionTools } from "@/components/business-functions/function-tools";
+import { WorkMemorySection } from "./work-memory-settings";
 import { FunctionWorkProducts } from "@/components/business-functions/function-work-products";
 import { useCompany } from "@/components/company-context";
 import { EmptyState } from "@/components/empty-state";
@@ -350,6 +351,7 @@ export function BusinessFunctionPage({ functionSlug }: { functionSlug: string })
       ) : null}
 
       {/* The delete plan of 2026-11-02, Task 7: the delete sits at the foot. After it, the page goes to the team. */}
+      <WorkMemorySection companyId={company.id} fn={fn} />
       <DeleteSection kind="function" id={fn.id} name={fn.name} next={teamPath} />
     </PageContainer>
   );

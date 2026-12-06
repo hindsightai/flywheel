@@ -68,6 +68,7 @@ describe("the solution schema", () => {
     const solution = withNoStepSkills();
     delete solution.tracks;
     delete solution.produces;
+    delete solution.similarWork;
     solution.steps = [];
     const parsed = Solution.safeParse(solution);
     expect(parsed.success).toBe(true);

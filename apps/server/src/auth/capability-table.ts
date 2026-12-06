@@ -85,6 +85,7 @@ export const ROUTE_CAPABILITIES: readonly (readonly [method: string, path: strin
   // Part 6, Task 6.2: a number the function reports from now on. The same authority as a type.
   ["POST", "business-functions/{id}/measures", "agents:hire"],
   // PRD 4.1: the outcome the person gives the team. The same authority as the function's settings.
+  ["PUT", "business-functions/{id}/work-memory/{typeId}", "agents:hire"],
   ["PUT", "business-functions/{id}/north-star", "agents:hire"],
   /**
    * Rules: a person creates, changes, drops and accepts a rule with `approvals:decide`.
@@ -326,6 +327,7 @@ export const ROUTE_CAPABILITIES: readonly (readonly [method: string, path: strin
   ["PATCH", "work-products/{id}", "tasks:write"],
   ["POST", "work-products/{id}/move", "tasks:write"],
   ["POST", "work-products/{id}/stop", "tasks:write"],
+  ["POST", "work-products/{id}/work-memory-receipt", "tasks:write"],
   ["POST", "tool-action-requests/{id}/approve", "approvals:decide"],
   ["POST", "tool-action-requests/{id}/reject", "approvals:decide"],
   ["POST", "tool-applications", "tools:configure"],

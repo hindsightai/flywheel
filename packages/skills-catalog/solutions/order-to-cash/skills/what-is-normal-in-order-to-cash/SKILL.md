@@ -1,7 +1,7 @@
 ---
 name: what-is-normal-in-order-to-cash
 description: "Open this when you lead a team that takes a closed deal to cash, before you research, write the plan or review it. Read here how the number usually breaks down, what a team usually does not know at the start and where the answer shows, and what good work usually looks like."
-version: 1
+version: 2
 tags: [solution, knowledge]
 requires: []
 ---
@@ -27,3 +27,7 @@ This is background for your research and your plan. None of it is decided. Check
 - No payment date is written by anything but the bank.
 - Days from close to cash fall month on month.
 - The boss approves at least 9 of 10 invoices with no change.
+
+## When a payment exception repeats
+
+When past work memory is on, search the portal error or payment exception with `find_similar_work`. Check the current customer instructions before reusing a correction. Confirm settlement from the bank for this deal. A past payment only establishes what happened on that earlier deal.

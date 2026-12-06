@@ -1,4 +1,4 @@
-import { RecordFeedbackDecision, CompleteLookbackInput, LookbackSourceRef, LookbackFinding, ReflectOnLookbacksInput, YoutubePublicationObservation, RequestThreadFollowUp, RequestMessageDraft, FeedbackContext,ACT_KINDS, AGENT_ROLES, ASK_AT_MOST_TWO, ASK_PROMPT_MAX, ASK_SHORT_PROMPT, ASK_WITH_OPTIONS, CLAIMS, ClockTime, COMMITMENT_KINDS, CONNECTOR_KIND_KEYS, EVIDENCE_KINDS, FIELD_KINDS, GOAL_SHAPES, GOAL_STATUSES, HYPOTHESIS_SCOPES, HYPOTHESIS_STATUSES, MEASURE_UNITS, NORTH_STAR_BODY_MAX, NORTH_STAR_MEASURES_MAX, PacingChange, REQUEST_ATTACHMENTS_MAX, RULE_EFFECTS, RuleTool, DAYS_MAX, Days, RESULT_AFTER_HOURS_MAX, SCHEDULE_ITEMS_MAX, Slug, type Claim } from "@hindsight-os/shared";
+import { FindSimilarWorkInput, SubmitWorkMemory, RecordFeedbackDecision, CompleteLookbackInput, LookbackSourceRef, LookbackFinding, ReflectOnLookbacksInput, YoutubePublicationObservation, RequestThreadFollowUp, RequestMessageDraft, FeedbackContext,ACT_KINDS, AGENT_ROLES, ASK_AT_MOST_TWO, ASK_PROMPT_MAX, ASK_SHORT_PROMPT, ASK_WITH_OPTIONS, CLAIMS, ClockTime, COMMITMENT_KINDS, CONNECTOR_KIND_KEYS, EVIDENCE_KINDS, FIELD_KINDS, GOAL_SHAPES, GOAL_STATUSES, HYPOTHESIS_SCOPES, HYPOTHESIS_STATUSES, MEASURE_UNITS, NORTH_STAR_BODY_MAX, NORTH_STAR_MEASURES_MAX, PacingChange, REQUEST_ATTACHMENTS_MAX, RULE_EFFECTS, RuleTool, DAYS_MAX, Days, RESULT_AFTER_HOURS_MAX, SCHEDULE_ITEMS_MAX, Slug, type Claim } from "@hindsight-os/shared";
 import { z } from "zod";
 import { ApiCallError, type ApiCall } from "./client";
 import type { AgentMcpEnv } from "./env";
@@ -148,7 +148,7 @@ export const CATALOG: readonly ToolDescriptor[] = Object.freeze([
    * Spec 2026-11-03: the work product carries the stage, and a task is one step of it. Done on the last open task
    * moves it, so these tools create it, send it back, let a stage owner choose, and read it.
    */
-  define({ name: "create_work_product", title: "Create a work product", description: "Create a work product: 1 new piece of what your team makes or tracks. Give typeId, or typeKey with businessFunctionId. The section Your business function of your prompt gives each type. Give title: the subject of the work product. Give fields: the required fields of the type, and the other values that you have. The work product starts in the first stage of its type. Give task: the title and the description of the task of the first stage. The owner of that stage gets that task. An open work product of the type can have the same identity value. The answer is then that work product, and no new one is made.", input: { businessFunctionId: Id.nullish(), typeId: Id.nullish(), typeKey: z.string().min(1).max(64).nullish(), title: z.string().min(1).max(200), fields: z.record(z.string(), z.unknown()).nullish(), task: z.object({ title: z.string().min(1).max(200), description: z.string().min(1).max(20000) }).nullish() }, claims: [], sideEffect: "write", call: (a, api) => {
+  define({ name: "create_work_product", title: "Create a work product", description: "Create a work product: 1 new piece of what your team makes or tracks. Give typeId, or typeKey with businessFunctionId. The section Your business function of your prompt gives each type. For a concept the boss already approved, commitmentApprovalId is the approval interaction ID. Give title: the subject of the work product. Give fields: the required fields of the type, and the other values that you have. The work product starts in the first stage of its type. Give task: the title and the description of the task of the first stage. The owner of that stage gets that task. An open work product of the type can have the same identity value. The answer is then that work product, and no new one is made.", input: { businessFunctionId: Id.nullish(), typeId: Id.nullish(), commitmentApprovalId: Id.nullish(), typeKey: z.string().min(1).max(64).nullish(), title: z.string().min(1).max(200), fields: z.record(z.string(), z.unknown()).nullish(), task: z.object({ title: z.string().min(1).max(200), description: z.string().min(1).max(20000) }).nullish() }, claims: [], sideEffect: "write", call: (a, api) => {
     const { businessFunctionId, ...rest } = setOnly(a);
     return api("POST", "/api/v1/agents/me/work-products", { ...rest, ...(businessFunctionId ? { functionId: businessFunctionId } : {}) });
   } }),
@@ -187,6 +187,32 @@ export const CATALOG: readonly ToolDescriptor[] = Object.freeze([
     for (const [k, v] of Object.entries(rest)) if (v !== undefined) p.set(k, String(v));
     return api("GET", `/api/v1/agents/me/work-products${p.size ? `?${p}` : ""}`);
   } }),
+  define({
+    name: "find_similar_work", title: "Find similar work",
+    description: "Describe the problem, audience, promise or symptom in your own words. Returns up to five earlier work products from your assigned business function and their sources. Omit outcomes to include both commissioned and finished work. Each match includes its source.",
+    input: FindSimilarWorkInput.shape, claims: [], sideEffect: "read", call: (a,api)=>api("POST","/api/v1/agents/me/similar-work",a),
+  }),
+  define({
+    name: "read_similar_work", title: "Read a past work product",
+    description: "Open the current shareable summary and its source revision from a similar-work match.",
+    input: { workProductId: Id }, claims: [], sideEffect: "read", call: (a,api)=>api("GET",`/api/v1/agents/me/similar-work/${a.workProductId}`),
+  }),
+  define({
+    name: "get_work_memory_context", title: "Read this work's memory settings",
+    description: "Read the capture policy, current revision and document revision IDs for a work product on your assignment.",
+    input: { workProductId: Id }, claims: [], sideEffect: "read", call: (a,api)=>api("GET",`/api/v1/agents/me/similar-work/${a.workProductId}/context`),
+  }),
+  define({
+    name: "write_work_memory_source", title: "Write a shareable work summary",
+    description: "Saves a separate document about the assigned work using information everyone on the team may see. expectedRevisionId comes from get_work_memory_context and is null for the first version.",
+    input: {workProductId:Id, text:z.string().trim().min(1).max(4000), expectedRevisionId:Id.nullable()}, claims: [], sideEffect:"write",
+    call: ({workProductId,...input},api)=>api("POST",`/api/v1/agents/me/similar-work/${workProductId}/source`,input),
+  }),
+  define({
+    name: "record_work_summary", title: "Save a searchable account of the work",
+    description: "Save a short account anchored to the work product's shareable source revision. get_work_memory_context supplies the current revision. A lead may nominate an exception and give its reason.",
+    input: {workProductId:Id, ...SubmitWorkMemory.shape}, claims: [], sideEffect: "write", call: ({workProductId,...input},api)=>api("POST",`/api/v1/agents/me/similar-work/${workProductId}/summary`, input),
+  }),
   define({
     name: "get_feedback_context", title: "Read feedback sources",
     description: "Lists feedback source IDs, saved changes and stage IDs for your current lead assignment.",
@@ -717,7 +743,7 @@ export const CATALOG: readonly ToolDescriptor[] = Object.freeze([
     name: "declare_deliverable_type",
     title: "Declare a deliverable type",
     description:
-      "Declare a kind of work your team makes. Only the team lead may do this. Give businessFunctionId for your team's function. Give key and label. Set isDeliverable to false for a case the team tracks internally, such as an incident. Give fields: each field that the work needs. Set identity on the field that says which thing a work product is about. Set choice on a field when the team compares its values. Give completedBy when an act finishes one. Give resultAfterHours: the hours after one goes out before its result can be read. The server then puts a result check on the schedule each time one goes out. Give resultReadsAtHours to read the result at earlier points too: the hours after one goes out of each read, with resultAfterHours as the last. The server then puts one result check on the schedule for each. A reading from before resultAfterHours is an early reading. Give the reason: what the boss asked or what the work needs. Your prompt then names the type, its id and its fields.",
+      "Declare a kind of work your team makes. Only the team lead may do this. Give businessFunctionId for your team's function. Give key and label. Set isDeliverable to false for work the team tracks internally. Give fields: each field that the work needs. Set identity on the field that says which thing a work product is about. Set choice on a field when the team compares its values. Give completedBy when an act finishes one. Give resultAfterHours: the hours after one goes out before its result can be read. The server then puts a result check on the schedule each time one goes out. Give resultReadsAtHours to read the result at earlier points too: the hours after one goes out of each read, with resultAfterHours as the last. The server then puts one result check on the schedule for each. A reading from before resultAfterHours is an early reading. Give the reason: what the boss asked or what the work needs. Your prompt then names the type, its id and its fields.",
     input: {
       businessFunctionId: Id,
       key: z.string().min(1).max(64),

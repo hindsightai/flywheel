@@ -683,6 +683,14 @@ export const Solution = z
     /** Stable, and what the instantiate route takes in its path. */
     key: Slug,
     identity: SolutionIdentity,
+    /** Suggested capture settings. Installation alone never enables export to a memory bank. */
+    similarWork: z.object({
+      typeKey: Slug,
+      mode: z.enum(["all", "exceptions"]),
+      captureStopped: z.boolean(),
+      commitmentDecisionKey: Slug.optional(),
+      terminals: z.array(z.object({ stageKey: Slug, outcome: Slug, evidence: z.enum(["public_youtube", "approved_summary", "bank_confirmation"]) })),
+    }).optional(),
     /**
      * The thing the function follows from start to finish.
      *
@@ -736,6 +744,13 @@ export const Solution = z
   })
   .superRefine((solution, ctx) => {
     const at = (path: (string | number)[], message: string) => ctx.addIssue({ code: "custom", message, path });
+    if (solution.similarWork) {
+      const preset = solution.similarWork;
+      if (![solution.tracks, ...solution.produces].some(type => type?.key === preset.typeKey)) at(["similarWork", "typeKey"], "Choose a declared work type");
+      for (const mapping of preset.terminals) {
+        if (!solution.steps.some(step => step.key === mapping.stageKey && step.next.length === 0)) at(["similarWork", "terminals"], "Choose a terminal step");
+      }
+    }
     const roleKeys = new Set(solution.roles.map((role) => role.key));
     if (roleKeys.size !== solution.roles.length) at(["roles"], "Name each role once");
     if (solution.roles.filter((role) => role.lead).length !== 1) at(["roles"], "Exactly one role leads");

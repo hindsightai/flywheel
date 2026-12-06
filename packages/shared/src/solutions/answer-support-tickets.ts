@@ -23,6 +23,10 @@ const DENIED_TO_WORKERS = [...DENIED_TO_ALL, "Agent"];
 
 const definition: SolutionInput = {
   key: "answer-support-tickets",
+  similarWork: {
+    typeKey: "ticket", mode: "all", captureStopped: false,
+    terminals: [{ stageKey: "resolved", outcome: "resolved", evidence: "approved_summary" }],
+  },
   identity: {
     name: "Answer support tickets",
     functionName: "Customer support",

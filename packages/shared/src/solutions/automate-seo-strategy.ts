@@ -25,6 +25,11 @@ const DENIED_TO_WORKERS = [...DENIED_TO_ALL, "Agent"];
 
 const definition: SolutionInput = {
   key: "automate-seo-strategy",
+  similarWork: {
+    typeKey: "article", mode: "all", captureStopped: true,
+    commitmentDecisionKey: "outline",
+    terminals: [{ stageKey: "published", outcome: "completed", evidence: "approved_summary" }],
+  },
   identity: {
     name: "Grow organic web traffic",
     functionName: "SEO content",

@@ -1,7 +1,7 @@
 ---
 name: reviewing-a-completed-work-product
 description: "Open this when you lead a function and receive a lookback task for a delivered, closed or stopped work product."
-version: 3
+version: 4
 tags: [doctrine, review]
 requires: [changing-how-the-team-works]
 ---
@@ -28,6 +28,8 @@ If the search finds nothing useful, remove a stage filter to widen it within the
 An empty result means the search found no precedent in that scope. Open the cited original before changing an instruction.
 Follow the report link, or read its local document with `get_document`. If neither is available, locate the original review task.
 If memory is unavailable, finish from the local evidence.
+
+If the work was stopped or delivered before the team recorded its outcome, check `get_work_memory_context` for this work product. When capture is enabled and you have shareable evidence, follow `memory-protocol` to record the disposition and its source. A resolved case can help a future investigation even when the process ran smoothly. Finish the lookback if the bank or evidence is unavailable.
 
 ## Decide what to keep
 

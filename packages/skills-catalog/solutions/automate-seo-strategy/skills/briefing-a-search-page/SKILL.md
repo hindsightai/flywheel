@@ -1,7 +1,7 @@
 ---
 name: briefing-a-search-page
 description: "Open this when your task is the Brief stage of a page for a search term. Read here how to read what ranks for the term, and what the brief must say."
-version: 3
+version: 4
 tags: [solution, search, stage]
 requires: []
 ---
@@ -54,3 +54,7 @@ says how. Put these facts of this article in that task:
 
 - the gap, in your own words for this term;
 - each thing that the brief could not find, such as a demand figure.
+
+## Before commissioning a page
+
+If past work memory is on, search with `find_similar_work` for the reader’s question and the answer the page promises. Open the closest page. Decide whether to update that page or commission a distinct one.

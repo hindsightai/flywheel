@@ -46,6 +46,11 @@ const DENIED_TO_WORKERS = [...DENIED_TO_ALL, "Agent"];
 
 const definition: SolutionInput = {
   key: "run-a-youtube-channel",
+  similarWork: {
+    typeKey: "short-video", mode: "all", captureStopped: true,
+    commitmentDecisionKey: "concept",
+    terminals: [{ stageKey: "upload", outcome: "published", evidence: "public_youtube" }],
+  },
   identity: {
     name: "Run a YouTube channel",
     functionName: "YouTube channel",
