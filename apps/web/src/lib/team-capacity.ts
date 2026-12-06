@@ -6,6 +6,11 @@ export interface FunctionWait {
   functionId: string;
   name: string;
   queued: number;
+  privateReleases: number;
+  olderRevisions: number;
+  retries: number;
+  limitRetries: number;
+  awaitingCheck: boolean;
   capacity: { waiting: number; cap: number } | null;
   releaseAt: string | null;
 }
@@ -19,12 +24,13 @@ export function teamCapacity(work: TeamWork, now: number) {
   const waitGroup = (functionId: string) => {
     let group = groups.get(functionId);
     if (!group) {
-      group = { functionId, name: functions.get(functionId)!.name, queued: 0, capacity: null, releaseAt: null };
+      group = { functionId, name: functions.get(functionId)!.name, queued: 0, privateReleases: 0, olderRevisions: 0, retries: 0, limitRetries: 0, awaitingCheck: false, capacity: null, releaseAt: null };
       groups.set(functionId, group);
     }
     return group;
   };
   const waiting = new Map<string, string>();
+  const explained = new Set<string>();
   const dependents = new Map<string, TaskListItem[]>();
   const remaining = new Map<string, number>();
   const latestCapacityAt = new Map<string, number>();
@@ -33,10 +39,27 @@ export function teamCapacity(work: TeamWork, now: number) {
     const reason = task.blockedReason;
     const fn = reason?.code === "wip_cap" ? reason.params.capacityFunctionId ?? task.businessFunctionId : task.businessFunctionId;
     if (typeof fn !== "string" || !functions.has(fn)) continue;
-    if (futurePublication(task, now)) {
+    const { nextCheckAt, releaseAt, detail } = task.publicationWait ?? {};
+    if (detail === "older_revision") {
+      waitGroup(fn).olderRevisions++;
+      explained.add(task.id);
+      continue;
+    }
+    if ((detail === "upload_retry" || detail === "upload_limit") && nextCheckAt && Date.parse(nextCheckAt) > now) {
       const group = waitGroup(fn);
+      if (detail === "upload_limit") group.limitRetries++;
+      else group.retries++;
+      explained.add(task.id);
+      continue;
+    }
+    const pendingCheck = !reason && (task.status === "todo" || task.status === "in_progress")
+      && releaseAt && nextCheckAt && Date.parse(nextCheckAt) > now;
+    if (futurePublication(task, now) || pendingCheck) {
+      const group = waitGroup(fn);
+      if (detail === "private_release") group.privateReleases++;
+      if (pendingCheck) group.awaitingCheck = true;
       const at = task.publicationWait!.releaseAt!;
-      if (!group.releaseAt || Date.parse(at) < Date.parse(group.releaseAt)) group.releaseAt = at;
+      if (Date.parse(at) > now && (!group.releaseAt || Date.parse(at) < Date.parse(group.releaseAt))) group.releaseAt = at;
       waiting.set(task.id, fn);
     } else if (reason?.code === "wip_cap" && !task.publicationWait) {
       waiting.set(task.id, fn);
@@ -71,8 +94,8 @@ export function teamCapacity(work: TeamWork, now: number) {
   }
   for (const task of board) {
     const fn = waiting.get(task.id);
-    if (fn && !futurePublication(task, now)) waitGroup(fn).queued++;
+    if (fn && !task.publicationWait) waitGroup(fn).queued++;
   }
-  const stalled = board.filter(task => isOpenTask(task, now) && !waiting.has(task.id) && task.blockedReason?.code !== "browser_capacity");
-  return { stalled, waits: [...groups.values()].filter(group => group.queued > 0) };
+  const stalled = board.filter(task => isOpenTask(task, now) && !waiting.has(task.id) && !explained.has(task.id) && task.blockedReason?.code !== "browser_capacity");
+  return { stalled, waits: [...groups.values()].filter(group => group.queued > 0 || group.awaitingCheck || group.privateReleases || group.olderRevisions || group.retries || group.limitRetries) };
 }

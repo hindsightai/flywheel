@@ -216,3 +216,12 @@ export async function hasBudgetParkedWakes(db: Executor, companyId: string): Pro
     .limit(1);
   return rows.length > 0;
 }
+
+/** Only a known check can be folded by an earlier publication check. Preserve publishing actions and other reminders. */
+export function isPublicationCheck(wake: Pick<WakeRow, "payload">): boolean {
+  if (wake.payload.publicationVerification) return true;
+  const note = wake.payload.note;
+  return typeof note === "string" && /\b(?:verify|check|confirm)\b[^.!?\n]{0,120}\b(?:public|visibility|plays)\b/i.test(note)
+    && !/\b(?:publish|reschedule)\b/i.test(note)
+    && !/\b(?:make|set|switch|turn)\b[^.!?\n]{0,60}\bpublic\b/i.test(note);
+}

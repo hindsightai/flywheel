@@ -6,7 +6,8 @@ import { publicationWaits } from "../repos/publication-waits";
 import { isAgentCapacityWait, lockTask } from "../repos/tasks";
 import { listActiveForTask } from "../repos/runs";
 import type { BlockerService } from "./blockers";
-import { isPublicationCheck, type WakeService } from "./wakes";
+import { isPublicationCheck } from "../repos/wakes";
+import type { WakeService } from "./wakes";
 
 /** Reconcile the durable observation with the queue after a restart, an interrupted verification, or a changed release time. */
 export async function recoverPublications(db: Database, queue: Pick<WakeService, "enqueue">, blockers: Pick<BlockerService, "block">, now: Date): Promise<number> {

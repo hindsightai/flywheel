@@ -5,8 +5,6 @@ import { useTranslations } from "next-intl";
 import { isNeedsYou, type Agent, type TaskListItem } from "@hindsight-os/shared";
 import { Button } from "@hindsight-os/ui";
 import { Link } from "@/i18n/navigation";
-import { useWakeAgent } from "@/lib/api/agents";
-import { useCompany } from "@/components/company-context";
 import type { TeamWork } from "@/lib/team-work";
 import { teamCapacity, type FunctionWait } from "@/lib/team-capacity";
 import { formatDateTime } from "@/lib/format";
@@ -14,7 +12,7 @@ import { renderBlockedSentence } from "@/lib/blocked-reason";
 import { companyHref, functionHref, teamHref } from "@/components/nav-items";
 
 export type WhyNothingRuns =
-  | { key: "capacity"; waits: FunctionWait[] }
+  | { key: "capacity"; waits: FunctionWait[]; updateHref: string | null }
   | { key: "stopped"; agent: string; sentence: string; href: string }
   | { key: "settingUp"; fn: string; count: number; href: string }
   | { key: "settingUpMany"; functions: number; count: number; href: string }
@@ -54,15 +52,19 @@ export function whyNothingRuns(slug: string, work: TeamWork, agents: readonly Ag
   if (liveAgentIds !== undefined && !runs && work.waitingCount === 0) {
     const { stalled, waits } = teamCapacity(work, now);
     const count = stalled.length;
-    if (count === 0) return waits.length ? { key: "capacity", waits } : null;
+    const updateHref = (id: string) => companyHref(slug, `inbox?${new URLSearchParams({ team: work.team.slug, item: "compose", updateFrom: id })}`);
+    if (count === 0) {
+      const id = work.team.leadAgentId ?? work.functions.find(fn => waits.some(wait => wait.functionId === fn.id))?.leadAgentId;
+      return waits.length ? { key: "capacity", waits, updateHref: id ? updateHref(id) : null } : null;
+    }
     const lead = stalledLead(work, agents, stalled);
-    return { key: "stalled", count, waits, lead: lead?.name ?? null, href: lead ? companyHref(slug, `agents/${lead.id}`) : companyHref(slug, "agents"), leadId: lead?.id ?? null, leadPaused: lead?.paused ?? false };
+    return { key: "stalled", count, waits, lead: lead?.name ?? null, href: lead && !lead.paused ? updateHref(lead.id) : lead ? companyHref(slug, `agents/${lead.id}`) : companyHref(slug, "agents"), leadId: lead?.id ?? null, leadPaused: lead?.paused ?? false };
   }
   return null;
 }
 
 /**
- * The lead to wake when the team has stalled. Functional teams, section 4.3.
+ * The lead responsible for the stalled work. Functional teams, section 4.3.
  *
  * A team can hold several functions, and each function has its own lead. The lead is the lead of a function with
  * open work. A paused lead comes first, because a paused lead runs nothing. A function with no lead of its own
@@ -88,17 +90,25 @@ export function stoppedAgents(work: TeamWork, agents: readonly Agent[]): Agent[]
 }
 
 
-function CapacityWaits({ waits }: { waits: FunctionWait[] }) {
+function CapacityWaits({ waits, onTrack = false, updateHref }: { waits: FunctionWait[]; onTrack?: boolean; updateHref?: string | null }) {
   const t = useTranslations("teams");
   return (
     <div data-testid="capacity-wait" className="space-y-2 rounded-xl border border-border bg-card px-5 py-4">
-      {waits.map(({ functionId, name, queued, capacity, releaseAt }) => (
+      {onTrack && !waits.some(w => w.olderRevisions || w.limitRetries || w.retries) && <p className="text-sm font-semibold">{t("whyNothingRuns.onTrack")}</p>}
+      {waits.map(({ functionId, name, queued, capacity, releaseAt, awaitingCheck, privateReleases, olderRevisions, retries, limitRetries }) => (
         <p key={functionId} className="text-[13px] text-foreground">
-          {t("whyNothingRuns.queued", { fn: name, count: queued })}
+          {privateReleases > 0 && <>{t("whyNothingRuns.privateReleases", { count: privateReleases })} </>}
+          {limitRetries > 0 && <>{t("whyNothingRuns.limitRetries", { count: limitRetries })} </>}
+          {retries > 0 && <>{t("whyNothingRuns.uploadRetries", { count: retries })} </>}
+          {olderRevisions > 0 && <>{t("whyNothingRuns.olderRevisions", { count: olderRevisions })} </>}
+          {!capacity && (releaseAt || awaitingCheck) && queued > 0
+            ? t("whyNothingRuns.scheduledVideos")
+            : queued > 0 && t("whyNothingRuns.queued", { fn: name, count: queued })}
           {capacity && <> {t("whyNothingRuns.capacity", capacity)}</>}
           {releaseAt && <> {t("whyNothingRuns.release", { time: formatDateTime(releaseAt) })}</>}
         </p>
       ))}
+      {updateHref && <Button asChild size="sm" variant="outline"><Link href={updateHref}>{t("whyNothingRuns.ask")}</Link></Button>}
     </div>
   );
 }
@@ -106,44 +116,32 @@ function CapacityWaits({ waits }: { waits: FunctionWait[] }) {
 /** The reason the team stopped, or the work it waits for. */
 export function WhyNothingRunsBar({ why }: { why: WhyNothingRuns }) {
   const t = useTranslations("teams");
-  if (why.key === "capacity") return <CapacityWaits waits={why.waits} />;
-  const sentence =
-    why.key === "stalled"
-      ? why.lead
-        ? t("whyNothingRuns.stalled", { count: why.count, lead: why.lead })
-        : t("whyNothingRuns.stalledNoLead", { count: why.count })
-      : why.key === "stopped"
+  if (why.key === "capacity") return <CapacityWaits waits={why.waits} onTrack updateHref={why.updateHref} />;
+  if (why.key === "stalled") {
+    const action = why.leadId && !why.leadPaused ? t("whyNothingRuns.ask")
+      : why.lead ? t("whyNothingRunsAction.stalled", { lead: why.lead }) : t("whyNothingRunsAction.stalledNoLead");
+    return <>
+      <div data-testid="why-nothing-runs" role="status" className="flex flex-wrap items-baseline gap-x-3 gap-y-1 text-sm text-muted-foreground">
+        <span>{t("whyNothingRuns.stalled", { count: why.count })}</span>
+        <Link href={why.href} className="underline underline-offset-4 hover:text-foreground">{action}</Link>
+      </div>
+      {why.waits.length > 0 && <CapacityWaits waits={why.waits} />}
+    </>;
+  }
+  const sentence = why.key === "stopped"
       ? t("whyNothingRuns.stopped", { agent: why.agent, sentence: why.sentence })
       : why.key === "settingUp" ? t("whyNothingRuns.settingUp", { fn: why.fn, count: why.count }) : why.key === "settingUpMany" ? t("whyNothingRuns.settingUpMany", { functions: why.functions, count: why.count }) : why.key === "paused" ? t("whyNothingRuns.paused", { fn: why.fn }) : t(`whyNothingRuns.${why.key}`);
-  const bar = (
+  return (
     <div data-testid="why-nothing-runs" className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-danger/20 bg-danger/10 p-4">
       <div className="flex min-w-0 items-start gap-2">
         <CircleAlert className="mt-0.5 size-4 shrink-0 text-danger-text" aria-hidden />
         <p className="min-w-0 text-[13px] font-medium text-foreground">{sentence}</p>
       </div>
-      {/* The sentence says wake, so the button wakes. A paused lead runs nothing when woken, so its page opens instead. */}
-      {why.key === "stalled" && why.leadId && why.lead && !why.leadPaused ? (
-        <WakeLead leadId={why.leadId} lead={why.lead} />
-      ) : (
-        <Button asChild size="sm">
-          <Link href={why.href}>
-            {why.key === "stalled" ? (why.lead ? t("whyNothingRunsAction.stalled", { lead: why.lead }) : t("whyNothingRunsAction.stalledNoLead")) : t(`whyNothingRunsAction.${why.key}`)}
-          </Link>
-        </Button>
-      )}
+      <Button asChild size="sm">
+        <Link href={why.href}>
+          {t(`whyNothingRunsAction.${why.key}`)}
+        </Link>
+      </Button>
     </div>
-  );
-  return why.key === "stalled" && why.waits.length ? <>{bar}<CapacityWaits waits={why.waits} /></> : bar;
-}
-
-/** Wakes the lead in one press. The bar goes away when its run starts. */
-function WakeLead({ leadId, lead }: { leadId: string; lead: string }) {
-  const t = useTranslations("teams");
-  const company = useCompany();
-  const wake = useWakeAgent(company.id, leadId);
-  return (
-    <Button size="sm" disabled={wake.isPending || wake.isSuccess} onClick={() => wake.mutate()}>
-      {wake.isSuccess ? t("whyNothingRunsAction.woken", { lead }) : t("whyNothingRunsAction.wake", { lead })}
-    </Button>
   );
 }

@@ -108,7 +108,7 @@ export function MailboxPage() {
   const company = useCompany(),
     router = useRouter(),
     params = useSearchParams();
-  const draft = useNewMessageDraft(company.id);
+  const draft = useNewMessageDraft(company.id, params.get("item") === "compose" ? params.get("updateFrom") : null);
   const mailbox = useMailbox(company.id);
   const conversations = useConversations(company.id);
   const feedback = useQuery({

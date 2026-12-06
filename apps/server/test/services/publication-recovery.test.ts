@@ -25,6 +25,38 @@ async function upload() {
   return { workProduct, taskId, revisionId };
 }
 
+it("distinguishes a booked private release from a check blocked by a superseded video", async () => {
+  const { taskId, workProduct, revisionId } = await upload();
+  const releaseAt = new Date(Date.now() + 86_400_000);
+  const read = async () => (await publicationWaitsOf(t.ctx.db, t.companyId, [taskId])).get(taskId);
+  await t.ctx.db.insert(youtubePublications).values({ workProductId: workProduct.id, companyId: t.companyId, revisionId,
+    channelId: "UC123", videoId: "video123", visibility: "private", releaseAt, observedAt: new Date(),
+    sourceTaskId: taskId, sourceRunId: newId(), evidence: "Studio shows Private." });
+  expect(await read()).toEqual({ releaseAt: null });
+  await t.ctx.runtime.supervisor.sweep();
+  expect(await read()).toEqual({ releaseAt: releaseAt.toISOString(), detail: "private_release" });
+  const [doc] = await t.ctx.db.select().from(documents).where(eq(documents.currentRevisionId, revisionId));
+  const newer = newId();
+  await t.ctx.db.insert(documentRevisions).values({ id: newer, documentId: doc!.id, companyId: t.companyId, revisionNumber: 2, body: "Revised" });
+  await t.ctx.db.update(documents).set({ currentRevisionId: newer }).where(eq(documents.id, doc!.id));
+  await t.ctx.db.update(workProducts).set({ approvedRevisionId: newer }).where(eq(workProducts.id, workProduct.id));
+  await t.ctx.db.update(tasks).set({ blockedReasonCode: "supervisor_retried_failed" }).where(eq(tasks.id, taskId));
+  expect(await read()).toEqual({ releaseAt: null, detail: "older_revision" });
+});
+
+it("reports the upload retry and attributes a YouTube limit only with supporting evidence", async () => {
+  const { taskId } = await upload();
+  await t.ctx.db.update(tasks).set({ blockedReasonCode: "supervisor_retried_failed" }).where(eq(tasks.id, taskId));
+  const at = new Date(Date.now() + 86_400_000);
+  const read = async () => (await publicationWaitsOf(t.ctx.db, t.companyId, [taskId])).get(taskId);
+  await t.ctx.runtime.wakes.enqueue(null, { companyId: t.companyId, agentId: t.writer.id, taskId, reason: "scheduled",
+    detail: "retry", requestedBy: null, notBefore: at, payload: { note: "Retry the upload in Studio." } });
+  expect(await read()).toEqual({ releaseAt: null, nextCheckAt: at.toISOString(), detail: "upload_retry" });
+  await t.ctx.db.update(agentWakeupRequests).set({ payload: { note: "Retry the upload after YouTube's upload limit resets." } })
+    .where(eq(agentWakeupRequests.taskId, taskId));
+  expect(await read()).toEqual({ releaseAt: null, nextCheckAt: at.toISOString(), detail: "upload_limit" });
+});
+
 it("recovers a legacy upload immediately despite conflicting future reminders and concurrent sweeps", async () => {
   const { taskId, workProduct } = await upload();
   const now = new Date();
@@ -61,6 +93,22 @@ it("honors an observed Studio slot, restores a consumed wake, and replaces a sup
   await t.ctx.runtime.supervisor.sweep(changed);
   expect(await pending()).toMatchObject([{ notBefore: changed }]);
   expect((await publicationWaitsOf(t.ctx.db, t.companyId, [taskId])).get(taskId)).toEqual({ releaseAt: changed.toISOString() });
+});
+
+it("exposes the booked follow-up after release only while a publication check is pending", async () => {
+  const { taskId, workProduct, revisionId } = await upload();
+  const releaseAt = new Date(Date.now() - 60_000);
+  const nextCheckAt = new Date(Date.now() + 12 * 3_600_000);
+  await t.ctx.db.insert(youtubePublications).values({ workProductId: workProduct.id, companyId: t.companyId, revisionId,
+    channelId: "UC123", videoId: "video123", visibility: "scheduled", releaseAt, observedAt: releaseAt,
+    sourceTaskId: taskId, sourceRunId: newId(), evidence: "Studio still shows Scheduled." });
+  const read = async () => (await publicationWaitsOf(t.ctx.db, t.companyId, [taskId])).get(taskId);
+  await t.ctx.runtime.wakes.enqueue(null, { companyId: t.companyId, agentId: t.writer.id, taskId, reason: "scheduled",
+    detail: "unrelated", requestedBy: null, notBefore: new Date(+nextCheckAt - 60_000), payload: { note: "Review the backup report" } });
+  expect(await read()).toEqual({ releaseAt: releaseAt.toISOString() });
+  await t.ctx.runtime.wakes.enqueue(null, { companyId: t.companyId, agentId: t.writer.id, taskId, reason: "scheduled",
+    detail: "follow-up", requestedBy: null, notBefore: nextCheckAt, payload: { note: "Confirm video123 Public in Studio" } });
+  expect(await read()).toEqual({ releaseAt: releaseAt.toISOString(), nextCheckAt: nextCheckAt.toISOString() });
 });
 
 it("preserves pending approval, ignores new unstaged uploads and refuses a superseded approved revision", async () => {

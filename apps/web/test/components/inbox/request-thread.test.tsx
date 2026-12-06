@@ -68,6 +68,24 @@ beforeEach(() => {
 });
 afterEach(() => { globalThis.__hosTestSearch = ""; });
 
+it("opens an editable team update addressed to the lead without sending it or replacing another draft", async () => {
+  globalThis.__hosTestSearch = `team=video&item=compose&updateFrom=${ids.writer}`;
+  const recipient = agent({ id: ids.writer, title: "Producer" });
+  const existing = `inbox-draft:${me().user.id}:${ids.company}:compose`;
+  sessionStorage.setItem(existing, "Unsent question");
+  const calls = mockFetch(routes(review, [
+    { path: `/api/v1/companies/${ids.company}/agents`, body: { items: [recipient] } },
+  ]));
+  renderWithProviders(<MailboxPage />, { company: company() });
+  await waitFor(() => expect(screen.getByRole("combobox", { name: "To" })).toHaveTextContent("Producer"));
+  const body = screen.getByLabelText("Message", { exact: true });
+  expect(body).toHaveValue("How are we doing, and what’s coming up next?");
+  await userEvent.setup().type(body, " Any risks?");
+  expect(body).toHaveValue("How are we doing, and what’s coming up next? Any risks?");
+  expect(sessionStorage.getItem(existing)).toBe("Unsent question");
+  expect(calls.some(call => call.method === "POST")).toBe(false);
+});
+
 it("restores a new message draft and sends it to the selected agent with its assigned avatar", async () => {
   globalThis.__hosTestSearch = "view=all&team=video&item=compose";
   const recipient = agent({ id: ids.writer, title: "Editor", avatarSeed: "composer-color" });

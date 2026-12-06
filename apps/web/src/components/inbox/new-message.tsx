@@ -14,18 +14,21 @@ import { useMe } from "@/lib/api/me";
 const blank = { agent: "", subject: "", body: "" };
 type Fields = typeof blank;
 
-export function useNewMessageDraft(companyId: string) {
+export function useNewMessageDraft(companyId: string, updateFrom: string | null = null) {
+  const t = useTranslations("mailbox");
+  const subject = updateFrom ? t("updateSubject") : "";
+  const body = updateFrom ? t("updateBody") : "";
   const user = useMe().data?.user.id;
-  const key = user ? `inbox-draft:${user}:${companyId}:compose` : "";
+  const key = user ? `inbox-draft:${user}:${companyId}:compose${updateFrom ? ":update:" + updateFrom : ""}` : "";
   const [saved, setSaved] = useState({ key: "", fields: blank });
   useEffect(() => {
     if (!key) return;
     setSaved({ key, fields: {
-      agent: sessionStorage.getItem(key + ":agent") ?? "",
-      subject: sessionStorage.getItem(key + ":subject") ?? "",
-      body: sessionStorage.getItem(key) ?? "",
+      agent: sessionStorage.getItem(key + ":agent") ?? updateFrom ?? "",
+      subject: sessionStorage.getItem(key + ":subject") ?? subject,
+      body: sessionStorage.getItem(key) ?? body,
     } });
-  }, [key]);
+  }, [key, updateFrom, subject, body]);
   const ready = !!key && saved.key === key;
   const fields = ready ? saved.fields : blank;
   function update(field: keyof Fields, value: string) {

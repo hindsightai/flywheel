@@ -5,7 +5,7 @@ import { findAgent, type AgentRow } from "../repos/agents";
 import { insertActivity } from "../repos/task-activity";
 import { findRunningRunForTask } from "../repos/runs";
 import { findTask, isAgentCapacityWait, lockTask } from "../repos/tasks";
-import { bumpCoalesced, findPendingWakeForTask, insertWake, listWakesForAgent, lockBookedWakesForTask, refusedKey, toWakeupRequest, updateWake, type WakeRow } from "../repos/wakes";
+import { isPublicationCheck, bumpCoalesced, findPendingWakeForTask, insertWake, listWakesForAgent, lockBookedWakesForTask, refusedKey, toWakeupRequest, updateWake, type WakeRow } from "../repos/wakes";
 import type { BlockerService } from "./blockers";
 import { OPERATOR_OWED_CODES } from "./governance-blockers";
 
@@ -225,15 +225,6 @@ export function createWakeService(deps: WakeServiceDeps) {
 }
 
 const isClosed = (task: { status: string } | null | undefined): boolean => task?.status === "done" || task?.status === "cancelled";
-
-/** Only a known check can be folded by an earlier publication check. Preserve publishing actions and other reminders. */
-export function isPublicationCheck(wake: Pick<WakeRow, "payload">): boolean {
-  if (wake.payload.publicationVerification) return true;
-  const note = wake.payload.note;
-  return typeof note === "string" && /\b(?:verify|check|confirm)\b[^.!?\n]{0,120}\b(?:public|visibility|plays)\b/i.test(note)
-    && !/\b(?:publish|reschedule)\b/i.test(note)
-    && !/\b(?:make|set|switch|turn)\b[^.!?\n]{0,60}\bpublic\b/i.test(note);
-}
 
 /** Each of these wakes ends here: the wake `intoId` runs for it. */
 async function foldInto(tx: Executor, rows: readonly WakeRow[], intoId: string): Promise<void> {

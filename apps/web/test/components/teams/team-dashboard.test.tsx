@@ -1,5 +1,4 @@
 import { screen, waitFor, within } from "@testing-library/react";
-import userEvent from "@testing-library/user-event";
 import { agent, api, blocked, cmo, company, ids, liveRunItem, me, overview, overviewTeam, retiredAgent, writer } from "@test/fixtures";
 import { mockFetch } from "@test/mock-fetch";
 import { renderWithProviders } from "@test/render";
@@ -380,14 +379,14 @@ describe("TeamDashboard", () => {
       const calls = mockFetch([
         ...routes({ groups: [], agents: [lead], teams: [team({ leadAgentId: ids.cmo, leadAgentName: "Team lead" })] }),
         { path: api(`/companies/${ids.company}/runs/live`), body: { items: [] } },
-        { method: "POST", path: api(`/companies/${ids.company}/agents/${ids.cmo}/wakeup`), status: 200, body: { wake: null, run: null, refused: null } },
       ]);
       renderWithProviders(<TeamDashboard teamSlug="video-production" />, { company: company() });
       const why = await screen.findByTestId("why-nothing-runs");
-      expect(why).toHaveTextContent("1 task is open. No agent runs and nothing waits on you. Wake Team lead to start it again.");
-      // 2026-11-03: the sentence said wake and the button opened the agent's page. The button now wakes.
-      await userEvent.setup().click(within(why).getByRole("button", { name: "Wake Team lead" }));
-      await waitFor(() => expect(calls.some((call) => call.method === "POST" && call.url.endsWith(`/agents/${ids.cmo}/wakeup`))).toBe(true));
+      expect(why).toHaveAttribute("role", "status");
+      expect(why).not.toHaveClass("bg-danger/10");
+      expect(why).toHaveTextContent("1 task is open. The team is idle. Nothing needs your attention.");
+      expect(within(why).getByRole("link", { name: "Ask for an update" })).toHaveAttribute("href", `/c/acme/inbox?team=video-production&item=compose&updateFrom=${ids.cmo}`);
+      expect(calls.some(call => call.method === "POST")).toBe(false);
     });
 
     /**
@@ -412,7 +411,7 @@ describe("TeamDashboard", () => {
       ]);
       renderWithProviders(<TeamDashboard teamSlug="video-production" />, { company: company() });
       const why = await screen.findByTestId("why-nothing-runs");
-      expect(why).toHaveTextContent("2 tasks are open. No agent runs and nothing waits on you. Wake Wren Ito to start it again.");
+      expect(why).toHaveTextContent("2 tasks are open.");
       // A paused lead runs nothing when woken, so the bar opens its page to resume it.
       expect(within(why).getByRole("link", { name: "Open Wren Ito" })).toHaveAttribute("href", `/c/acme/agents/${ids.writer}`);
     });
@@ -429,10 +428,27 @@ describe("TeamDashboard", () => {
       renderWithProviders(<TeamDashboard teamSlug="video-production" />, { company: company() });
     };
 
+    it("summarizes six idle uploads with private releases, replacement records and a YouTube retry", async () => {
+      const waits: NonNullable<TaskListItem["publicationWait"]>[] = [
+        ...Array.from({ length: 3 }, () => ({ detail: "private_release" as const, releaseAt: futureRelease })),
+        { detail: "older_revision", releaseAt: null }, { detail: "older_revision", releaseAt: null },
+        { detail: "upload_limit", releaseAt: null, nextCheckAt: futureRelease },
+      ];
+      quietDashboard(waits.map((publicationWait, index) => ({
+        ...workProduct({ status: "in_progress", id: crypto.randomUUID(), identifier: `MEDA-${500 + index}` }), publicationWait,
+      })));
+      const summary = await screen.findByTestId("capacity-wait");
+      expect(summary).toHaveTextContent("3 private videos are waiting for their release dates");
+      expect(summary).toHaveTextContent("One upload is waiting for YouTube’s daily limit to reset. A retry is booked");
+      expect(summary).toHaveTextContent("2 publication records still point to older videos");
+      expect(summary).not.toHaveTextContent("on track");
+      expect(screen.queryByTestId("why-nothing-runs")).toBeNull();
+    });
+
     it("follows every dependency to a scheduled release without guessing a cap", async () => {
       quietDashboard([{ ...second, status: "todo" }, first, upload]);
       const wait = await screen.findByTestId("capacity-wait");
-      expect(wait).toHaveTextContent("Example channel has 2 tasks waiting for work to go out. Next scheduled release is Dec 4, 2099, 5:00 PM.");
+      expect(wait).toHaveTextContent("There are enough videos scheduled. The team will start the next one when a spot opens up. Next scheduled release is Dec 4, 2099, 5:00 PM.");
       expect(wait).not.toHaveTextContent("limit");
       expect(screen.queryByTestId("why-nothing-runs")).toBeNull();
     });
@@ -460,6 +476,12 @@ describe("TeamDashboard", () => {
     it("keeps a dependency with a missing blocker and its dependents in the stalled count", async () => {
       quietDashboard([second, { ...first, blockedReason: blocked("dependency", { blocker: `${upload.identifier}, MEDA-999` }) }, upload]);
       expect(await screen.findByTestId("why-nothing-runs")).toHaveTextContent("2 tasks are open.");
+    });
+
+    it("shows the team is on track after release while a publication check is booked", async () => {
+      quietDashboard([second, first, { ...upload, publicationWait: { releaseAt: "2020-12-04T17:00:00Z", nextCheckAt: futureRelease } }]);
+      expect(await screen.findByTestId("capacity-wait")).toHaveTextContent("The team is on track");
+      expect(screen.queryByTestId("why-nothing-runs")).toBeNull();
     });
 
     it("keeps an overdue release and its dependency chain in the stalled count", async () => {

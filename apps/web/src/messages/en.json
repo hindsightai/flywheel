@@ -49,6 +49,8 @@
     "closeComposer": "Close",
     "addSubject": "Add a subject",
     "writeMessage": "Write your message…",
+    "updateSubject": "Team update",
+    "updateBody": "How are we doing, and what’s coming up next?",
     "newMessage": "New message",
     "yourUnsentFeedback": "Your unsent feedback",
     "giveFeedback": "Give feedback",
@@ -4224,6 +4226,13 @@
     "stateBlocked": "{count} blocked",
     "startsWhen": "The team starts producing on its own as soon as everything that waits on you is settled.",
     "whyNothingRuns": {
+      "onTrack": "The team is on track",
+      "privateReleases": "{count, plural, one {One private video is waiting for its release date.} other {# private videos are waiting for their release dates.}}",
+      "limitRetries": "{count, plural, one {One upload is waiting for YouTube’s daily limit to reset. A retry is booked.} other {# uploads are waiting for YouTube’s daily limit to reset. Retries are booked.}}",
+      "uploadRetries": "{count, plural, one {One upload has a retry booked.} other {# uploads have retries booked.}}",
+      "olderRevisions": "{count, plural, one {One publication record still points to an older video.} other {# publication records still point to older videos.}}",
+      "scheduledVideos": "There are enough videos scheduled. The team will start the next one when a spot opens up.",
+      "ask": "Ask for an update",
       "queued": "{fn} has {count, plural, one {1 task} other {# tasks}} waiting for work to go out.",
       "capacity": "{waiting, plural, one {1 finished work product is waiting} other {# finished work products are waiting}} to go out (limit {cap}).",
       "release": "Next scheduled release is {time}.",
@@ -4232,8 +4241,7 @@
       "settingUpMany": "{functions} functions are still setting up. {count, plural, =0 {Nothing waits} one {1 thing waits} other {# things wait}} on you before they start.",
       "allPaused": "Every agent on this team is paused. Nothing runs until one is resumed.",
       "paused": "{fn} is paused.",
-      "stalled": "{count, plural, one {1 task is open} other {# tasks are open}}. No agent runs and nothing waits on you. Wake {lead} to start it again.",
-      "stalledNoLead": "{count, plural, one {1 task is open} other {# tasks are open}}. No agent runs and nothing waits on you. Wake an agent to start it again."
+      "stalled": "{count, plural, one {1 task is open} other {# tasks are open}}. The team is idle. Nothing needs your attention."
     },
     "whyNothingRunsAction": {
       "stopped": "Open the agent",
@@ -4242,9 +4250,7 @@
       "allPaused": "Open the agents",
       "paused": "Open the function",
       "stalled": "Open {lead}",
-      "stalledNoLead": "Open the agents",
-      "wake": "Wake {lead}",
-      "woken": "{lead} is woken"
+      "stalledNoLead": "Open the agents"
     },
     "causeWaiting": "{count, plural, one {1 work item waits on you} other {# work items wait on you}}",
     "causeWaitingDetail": "The team waits for your answer before it publishes.",
