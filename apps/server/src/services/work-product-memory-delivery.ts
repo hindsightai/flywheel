@@ -4,6 +4,7 @@ import { and, eq, gt, lte, sql } from "drizzle-orm";
 import type { Logger } from "../log";
 import { findCompanyById } from "../repos/companies";
 import type { TeamBanks } from "./team-banks";
+import { requireWorkMemoryBank, WorkMemoryProviderChanged } from "./work-product-memory-bank";
 import { isWorkMemoryCurrent, refreshWorkMemoryWithin } from "./work-product-memory";
 
 type Case = typeof cases.$inferSelect;
@@ -17,7 +18,7 @@ function documentOf(row: Case): RetainDocumentInput {
     bankId: row.bankId,
     documentId: `work_product:${row.workProductId}`,
     timestamp,
-    content: [row.title, row.summary.problem, row.summary.details, row.summary.observedOutcome].join("\n\n"),
+    content: [...new Set([row.summary.problem, row.summary.details, row.summary.observedOutcome])].join("\n\n"),
     tags: [
       "kind:work_product",
       `team:${row.teamId}`,
@@ -47,17 +48,22 @@ export function createWorkProductMemoryDelivery(db: Database, banks: Pick<TeamBa
     const auditAt = new Date(now.getTime() + AUDIT_MS);
     const due = (audit: boolean) =>
       db
-        .select({ id: cases.id, revision: cases.desiredRevision })
+        .select({ id: cases.id, revision: cases.desiredRevision, companyId: cases.companyId, teamId: cases.teamId, bankId: cases.bankId })
         .from(cases)
         .where(and(lte(cases.nextDeliveryAt, now), audit ? eq(cases.desiredRevision, cases.acknowledgedRevision) : outstanding))
         .orderBy(cases.nextDeliveryAt, cases.id)
         .limit(10);
     const [pending, audits] = await Promise.all([due(false), due(true)]);
     let count = 0;
-    for (const { id, revision } of [...pending, ...audits]) {
+    for (const { id, revision, companyId, teamId, bankId } of [...pending, ...audits]) {
       if (shutdown.signal.aborted) break;
-      const key = and(eq(cases.id, id), eq(cases.desiredRevision, revision));
+      const key = and(eq(cases.id, id), eq(cases.desiredRevision, revision), eq(cases.teamId, teamId));
       try {
+        const company = await findCompanyById(db, companyId);
+        if (!company) throw new Error("Work memory organization unavailable");
+        const target = await banks.destination(company, teamId, bankId);
+        if (target.bankId !== bankId) throw new Error("Work memory bank unavailable");
+        await requireWorkMemoryBank(db, companyId, target);
         count += await db.transaction(async (tx) => {
           // One immutable row per destination and work ID. Capture never takes this advisory lock.
           const locked = await tx.execute<{ acquired: boolean }>(
@@ -76,12 +82,13 @@ export function createWorkProductMemoryDelivery(db: Database, banks: Pick<TeamBa
             await tx.update(cases).set({ nextDeliveryAt: retryAt }).where(key);
             return 0;
           }
-          const company = await findCompanyById(tx, row.companyId);
-          if (!company) throw new Error("Work memory organization unavailable");
           const documentId = `work_product:${row.workProductId}`;
           const retaining = row.desiredOperation === "retain";
-          const target = retaining ? await banks.existing(company, row.teamId) : await banks.destination(company, row.teamId, row.bankId);
-          if (!target || target.bankId !== row.bankId) throw new Error("Work memory bank reassigned");
+          if (retaining) {
+            const current = await banks.existing(company, teamId);
+            if (!current || current.bankId !== bankId || current.providerFingerprint !== target.providerFingerprint)
+              throw new WorkMemoryProviderChanged();
+          }
           if (audit) {
             // A provider can finish a timed-out request after a newer HTTP request succeeded. Compare the durable
             // remote document at its exact destination, including tombstones, before deciding an audit is settled.
@@ -115,7 +122,10 @@ export function createWorkProductMemoryDelivery(db: Database, banks: Pick<TeamBa
         log.warn("Work memory delivery will retry", { caseId: id, error: String(error) });
         await db
           .update(cases)
-          .set({ lastDeliveryError: "Work memory delivery could not be confirmed", nextDeliveryAt: retryAt })
+          .set({
+            lastDeliveryError: error instanceof WorkMemoryProviderChanged ? error.message : "Work memory delivery could not be confirmed",
+            nextDeliveryAt: retryAt,
+          })
           .where(and(key, lte(cases.nextDeliveryAt, now)));
       }
     }

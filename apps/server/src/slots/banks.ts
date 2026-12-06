@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { createRealHindsight, type HindsightBanks } from "@hindsight-os/hindsight-client";
 import type { MemorySlot, SlotOrganization, SlotTeam } from "@hindsight-os/shared";
 
@@ -5,6 +6,8 @@ import type { MemorySlot, SlotOrganization, SlotTeam } from "@hindsight-os/share
 export interface OrganizationBank {
   hindsight: HindsightBanks;
   bankId: string;
+  /** A credential rotation can select a different tenant even on the same server. */
+  providerFingerprint: string;
 }
 
 /** Every service asks this for a team's bank and client. Nothing else derives a bank id. */
@@ -35,14 +38,17 @@ export function createOrganizationBanks(options: OrganizationBanksOptions): Orga
   return {
     async for(organization, team) {
       const target = await options.memory.forOrganization(organization, team);
-      if (options.fake) return { hindsight: options.client, bankId: target.bankId };
+      const providerFingerprint = createHash("sha256")
+        .update(JSON.stringify([options.fake ? "fake" : "hindsight", new URL(target.url).href.replace(/\/+$/, ""), target.apiKey || null]))
+        .digest("hex");
+      if (options.fake) return { hindsight: options.client, bankId: target.bankId, providerFingerprint };
       const k = key(target.url, target.apiKey);
       let client = clients.get(k);
       if (!client) {
         client = connect(target.url, target.apiKey);
         clients.set(k, client);
       }
-      return { hindsight: client, bankId: target.bankId };
+      return { hindsight: client, bankId: target.bankId, providerFingerprint };
     },
   };
 }

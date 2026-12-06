@@ -8,6 +8,7 @@ import {
   tasks,
   teams,
   workProductMemoryCases as cases,
+  workProductMemoryBanks as bindings,
   workProducts,
   type Database,
   type Executor,
@@ -26,6 +27,7 @@ import { findCompanyById } from "../repos/companies";
 import { functionIdOfTask, leadOfFunction } from "../repos/function-of-task";
 import type { OrganizationBank } from "../slots/banks";
 import type { TeamBanks } from "./team-banks";
+import { requireWorkMemoryBank, WorkMemoryProviderChanged } from "./work-product-memory-bank";
 import { getWorkMemoryPolicy, isWorkMemoryCurrent } from "./work-product-memory";
 
 type Principal = AgentPrincipal & { runId: string };
@@ -126,10 +128,13 @@ export function createWorkProductMemorySearch(db: Database, banks: Pick<TeamBank
     const [row] = await db
       .select({
         eligible: sql<number>`count(*)::int`,
+        teamId: sql<string | null>`min(${cases.teamId}::text)`,
+        providerFingerprint: sql<string | null>`max(${bindings.providerFingerprint})`,
         pending: sql<number>`count(*) filter (where ${cases.status} <> 'delivered' or ${cases.desiredRevision} <> ${cases.acknowledgedRevision})::int`,
         lastUpdatedAt: sql<string | null>`max(${cases.deliveredAt})`,
       })
       .from(cases)
+      .leftJoin(bindings, and(eq(bindings.companyId, cases.companyId), eq(bindings.bankId, cases.bankId)))
       .innerJoin(workProducts, and(eq(cases.workProductId, workProducts.id), eq(cases.businessFunctionId, workProducts.businessFunctionId)))
       .innerJoin(businessFunctions, and(eq(businessFunctions.id, cases.businessFunctionId), eq(businessFunctions.teamId, cases.teamId)))
       .innerJoin(teams, and(eq(teams.id, cases.teamId), eq(teams.hindsightBankId, cases.bankId)))
@@ -143,6 +148,15 @@ export function createWorkProductMemorySearch(db: Database, banks: Pick<TeamBank
           or(eq(cases.desiredOperation, "retain"), eq(cases.status, "pending_evidence")),
         ),
       );
+    if (row?.teamId && row.providerFingerprint) {
+      try {
+        const bank = await target({ companyId, teamId: row.teamId });
+        if (bank?.providerFingerprint !== row.providerFingerprint)
+          return { eligible: row.eligible, pending: row.eligible, lastUpdatedAt: null };
+      } catch {
+        return { eligible: row.eligible, pending: row.eligible, lastUpdatedAt: null };
+      }
+    }
     return {
       eligible: row?.eligible ?? 0,
       pending: row?.pending ?? 0,
@@ -170,7 +184,7 @@ export function createWorkProductMemorySearch(db: Database, banks: Pick<TeamBank
       );
     return new Map(rows.map(({ row }) => [row.workProductId, row]));
   }
-  async function target(scope: Scope) {
+  async function target(scope: Pick<Scope, "companyId" | "teamId">) {
     const company = await findCompanyById(db, scope.companyId);
     return company && banks.existing(company, scope.teamId);
   }
@@ -199,6 +213,7 @@ export function createWorkProductMemorySearch(db: Database, banks: Pick<TeamBank
       const destination = await target(scope);
       if (!destination) return { state: "incomplete_coverage", coverage: counts, matches: [] };
       bank = destination;
+      await requireWorkMemoryBank(db, scope.companyId, bank);
       const outcomes = input.outcomes?.length ? [...new Set(input.outcomes)] : [null];
       ids = rankedWorkIds(
         await Promise.all(
@@ -212,8 +227,12 @@ export function createWorkProductMemorySearch(db: Database, banks: Pick<TeamBank
           ),
         ),
       );
-    } catch {
-      return { state: "provider_unavailable", matches: [], coverage: counts };
+    } catch (error) {
+      return {
+        state: "provider_unavailable",
+        matches: [],
+        coverage: error instanceof WorkMemoryProviderChanged ? { ...counts, pending: counts.eligible, lastUpdatedAt: null } : counts,
+      };
     }
     const candidates = await readable(db, scope, bank.bankId, ids);
     const eligible = ids.filter((id) => candidates.has(id) && id !== scope.currentWorkProductId);
@@ -268,10 +287,20 @@ export function createWorkProductMemorySearch(db: Database, banks: Pick<TeamBank
   async function open(p: Principal, id: string): Promise<SimilarWorkSource> {
     const missing = () => new NotFoundError("This work source is unavailable.");
     if (!Id.safeParse(id).success) throw missing();
+    const initial = await authorizedWorkAssignment(db, p);
+    const bank = await target(initial);
+    if (!bank) throw missing();
+    try {
+      await requireWorkMemoryBank(db, initial.companyId, bank);
+    } catch (error) {
+      if (error instanceof WorkMemoryProviderChanged) throw missing();
+      throw error;
+    }
     return db.transaction(
       async (tx) => {
         const scope = await authorizedWorkAssignment(tx, p);
-        const row = (await readable(tx, scope, null, [id])).get(id);
+        if (scope.functionId !== initial.functionId || scope.teamId !== initial.teamId) throw missing();
+        const row = (await readable(tx, scope, bank.bankId, [id])).get(id);
         const match = row && matchOf(row);
         if (!row || !match || !row.summary || !row.sourceRevisionId || !(await isWorkMemoryCurrent(tx, row))) throw missing();
         // The original is the exact authorized evidence revision. A separate shareable account points only to its own document.

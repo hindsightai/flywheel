@@ -60,3 +60,11 @@ HOS_RUN_RECALL_CONTRACT=1 HOS_HINDSIGHT_URL=https://api.hindsight.ai \
   HOS_HINDSIGHT_API_KEY="$HINDSIGHT_API_KEY" \
   pnpm --filter @hindsight-os/hindsight-client exec vitest run test/similar-work.contract.test.ts
 ```
+
+## Changing the Hindsight endpoint or API key
+
+The server records a fingerprint of the configured Hindsight endpoint and credential before the first work-memory request for each organization and bank ID. A change to either pauses lookup and delivery for that bank. A deletion stays pending until the original destination confirms it. The delivery error appears on the case row in `hindsight_os.work_product_memory_cases`.
+
+For a move to another tenant, keep the original credential available. Disable capture for the affected types while connected to the old tenant, then verify that every case for the old bank has `desired_operation = 'remove'` and `acknowledged_revision = desired_revision`. Configure a fresh bank ID for the destination tenant and enable the chosen types again. Keep the old bank and its binding associated with their original tenant.
+
+For a credential rotation within the same tenant, first verify through the provider that the new credential identifies the same tenant and bank. Pause all server instances that use the database. An administrator can then remove the single matching `(company_id, bank_id)` row from `hindsight_os.work_product_memory_banks`, configure the verified replacement credential on every instance, and restart. The first request binds that bank to the replacement credential. If the original tenant cannot be verified, restore its original configuration to complete pending cleanup.

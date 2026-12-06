@@ -1,3 +1,4 @@
+import { createFakeHindsight } from "@hindsight-os/hindsight-client";
 import {
   businessFunctions,
   tasks,
@@ -313,4 +314,39 @@ it("releases the scheduler during I/O and drains an interrupted write on shutdow
     await delivery.stopDelivery();
     write.mockRestore();
   }
+});
+
+it("keeps a deletion pending if a new credential resolves the same bank ID in another tenant", async () => {
+  const p = await setup();
+  const { row } = await ticket("Tenant-bound history");
+  await worker().deliverPending();
+  const old = t.ctx.hindsight;
+  const other = createFakeHindsight();
+  const id = `work_product:${row.workProductId}`;
+  await other.retainDocument(old.documents.get(row.bankId)!.get(id)!);
+  const changed = { bankId: row.bankId, providerFingerprint: "different-tenant", hindsight: other };
+  const existing = vi.spyOn(t.ctx.services.teamBanks, "existing").mockResolvedValue(changed);
+  const destination = vi.spyOn(t.ctx.services.teamBanks, "destination").mockResolvedValue(changed);
+  try {
+    const before = other.calls.length;
+    expect(await search().coverage(t.companyId, t.functionId, t.ticketTypeId)).toEqual({ eligible: 1, pending: 1, lastUpdatedAt: null });
+    expect((await search().find(p, { description: "Keep meat cold" })).state).toBe("provider_unavailable");
+    await expect(search().open(p, row.workProductId)).rejects.toThrow("unavailable");
+    await t.ctx.db.transaction(async (tx) => {
+      await tx.delete(workProducts).where(eq(workProducts.id, row.workProductId));
+      await refreshWorkMemoryWithin(tx, row.workProductId);
+    });
+    expect(await worker().deliverPending()).toBe(0);
+    const pending = await rowFor(row.workProductId);
+    expect(pending.lastDeliveryError).toContain("original connection");
+    expect(pending.acknowledgedRevision).toBeLessThan(pending.desiredRevision);
+    expect(other.calls).toHaveLength(before);
+    expect(old.documents.get(row.bankId)?.has(id)).toBe(true);
+  } finally {
+    existing.mockRestore();
+    destination.mockRestore();
+  }
+  expect(await worker().deliverPending((await rowFor(row.workProductId)).nextDeliveryAt)).toBe(1);
+  expect(old.documents.get(row.bankId)?.has(id)).toBe(false);
+  expect(other.documents.get(row.bankId)?.has(id)).toBe(true);
 });

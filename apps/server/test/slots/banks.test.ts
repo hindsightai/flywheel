@@ -11,7 +11,7 @@ describe("createOrganizationBanks", () => {
     const client = createFakeHindsight();
     const memory: MemorySlot = { forOrganization: async (o, t) => ({ url: "http://hs.test", apiKey: "k", bankId: `hos-${o.slug}-${t.slug}` }) };
     const banks = createOrganizationBanks({ memory, client, url: "http://hs.test", apiKey: "k", fake: false, connect: () => { throw new Error("no other server"); } });
-    expect(await banks.for(acme, video)).toEqual({ hindsight: client, bankId: "hos-acme-video" });
+    expect(await banks.for(acme, video)).toEqual({ hindsight: client, bankId: "hos-acme-video", providerFingerprint: expect.stringMatching(/^[a-f0-9]{64}$/) });
   });
 
   it("builds one client for each other server and key, and keeps it", async () => {
@@ -24,7 +24,10 @@ describe("createOrganizationBanks", () => {
     const banks = createOrganizationBanks({ memory, client: createFakeHindsight(), url: "http://hs.test", apiKey: undefined, fake: false, connect });
     const first = await banks.for(acme, video);
     expect((await banks.for(acme, video)).hindsight).toBe(first.hindsight);
-    expect((await banks.for(beta, video)).hindsight).not.toBe(first.hindsight);
+    const second = await banks.for(beta, video);
+    expect(second.hindsight).not.toBe(first.hindsight);
+    expect(second.providerFingerprint).not.toBe(first.providerFingerprint);
+    expect((await banks.for(acme,video)).providerFingerprint).toBe(first.providerFingerprint);
     expect(built).toEqual(["http://cloud.test key-acme", "http://cloud.test key-beta"]);
   });
 
