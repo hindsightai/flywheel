@@ -3132,6 +3132,10 @@
         "done": "{agent} resolved a work item",
         "tried": "{agent} tried to resolve a work item"
       },
+      "reportResultCheck": {
+        "done": "{agent} reported the outcome of a result check",
+        "tried": "{agent} tried to report the outcome of a result check"
+      },
       "recordFact": {
         "done": "{agent} recorded a number",
         "tried": "{agent} tried to record a number"

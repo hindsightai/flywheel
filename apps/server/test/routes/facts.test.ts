@@ -1,3 +1,5 @@
+import { eq } from "drizzle-orm";
+import { resultCheckMeasures, tasks } from "@hindsight-os/db";
 import { MeasureDefine } from "@hindsight-os/shared";
 import { aWorkProduct, asAgent, createBusinessFunction, createCompany, createTask, createTeam, hireAgent, UNKNOWN_ID } from "../support/fixtures";
 import { createTestContext, type TestContext } from "../support/harness";
@@ -118,6 +120,7 @@ describe("POST .../facts", () => {
  * The server copies the deliverable's choices into the fact's dimensions. The agent sends none.
  */
 describe("POST /api/v1/agents/me/facts", () => {
+  let readerId: string;
   let videoId: string;
   let videoWorkProductId: string;
   let readerKey: Record<string, string>;
@@ -125,6 +128,7 @@ describe("POST /api/v1/agents/me/facts", () => {
 
   beforeEach(async () => {
     const reader = (await hireAgent(ctx, companyId, { role: "general", name: "Analyst" })) as { id: string; apiKey: { token: string } };
+    readerId = reader.id;
     readerKey = asAgent(reader.apiKey.token);
     const team = await createTeam(ctx, companyId, { name: "Channel", slug: "channel", agentIds: [reader.id] });
     const fn = await createBusinessFunction(ctx, companyId, {
@@ -161,6 +165,22 @@ describe("POST /api/v1/agents/me/facts", () => {
     const res = await ctx.request("POST", "/api/v1/agents/me/facts", body, headers);
     return { res, body: (await res.json()) as Record<string, unknown> };
   };
+
+  it("persists a partial check, permits retry and accepts the eventual measured fact", async () => {
+    const first = await record({ measureKey: "video-views", value: 0, taskId: videoId, readAt: ONE_DAY_AGO });
+    const expected = { measureId: String(first.body.measureId), businessFunctionId: String(first.body.businessFunctionId), companyId, taskId: videoId };
+    await ctx.db.update(tasks).set({ resultOfWorkProductId: videoWorkProductId, assigneeKind: "agent", assigneeId: readerId }).where(eq(tasks.id, videoId));
+    await ctx.db.insert(resultCheckMeasures).values(expected);
+    const report = (outcome: object) => ctx.request("POST", "/api/v1/agents/me/result-checks", { taskId: videoId, measureKey: "video-views", ...outcome }, readerKey);
+    const missed = { status: "source_unavailable", reason: "Studio is signed out." };
+    expect((await report(missed)).status).toBe(200);
+    const [before] = await ctx.db.select().from(resultCheckMeasures);
+    expect((await report(missed)).status).toBe(200);
+    expect(await ctx.db.select().from(resultCheckMeasures)).toEqual([before]);
+    expect((await report({ status: "recorded", factId: first.body.id })).status).toBe(200);
+    expect((await report(missed)).status).toBe(409);
+    expect(await ctx.db.select().from(resultCheckMeasures)).toMatchObject([{ status: "recorded", factId: first.body.id }]);
+  });
 
   it("records 1,200 views for a video, with the video's choices as dimensions", async () => {
     const { res, body } = await record({ measureKey: "video-views", value: 1200, taskId: videoId, readAt: TWO_DAYS_AGO });

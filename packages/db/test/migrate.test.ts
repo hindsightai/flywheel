@@ -2047,3 +2047,29 @@ it("0165 adopts a legacy profile once and quarantines a profile used by multiple
     await rm(dir,{recursive:true,force:true});
   }
 },120000);
+
+it("upgrades populated unclassified metrics without reinterpreting readings or an approved goal", async () => {
+  const dir = await migrationsThrough(172);
+  const old = await createTestDatabase({ fresh: true, suffix: "metric_upgrade", dir });
+  try {
+    const company = newId(), fn = newId(), measure = newId(), metric = newId(), fact = newId(), goal = newId();
+    await old.sql.begin(async (tx) => {
+      // Only the four rows under migration matter to the fixture.
+      await tx.unsafe("set local session_replication_role = replica");
+      await tx`insert into hindsight_os.measures (id,company_id,business_function_id,key,name,source) values (${measure},${company},${fn},'custom','Custom','agent')`;
+      await tx`insert into hindsight_os.kpis (id,company_id,business_function_id,key,name,measure_id) values (${metric},${company},${fn},'custom','Custom',${measure})`;
+      await tx`insert into hindsight_os.facts (id,company_id,business_function_id,measure_id,value,source,read_at) values (${fact},${company},${fn},${measure},0,'agent','2026-12-01T05:00:00Z')`;
+      await tx`insert into hindsight_os.goals (id,company_id,business_function_id,hypothesis_id,measure_key,start_value,target,start_on,end_on,approach,status)
+        values (${goal},${company},${fn},${newId()},'custom',0,58,'2026-11-01','2027-01-01','Approved by operator','active')`;
+    });
+    await migrate(old.db);
+    await migrate(old.db);
+    expect(await old.sql`select id, meaning from hindsight_os.measures`).toEqual([{ id: measure, meaning: null }]);
+    expect(await old.sql`select id, calculation from hindsight_os.kpis`).toEqual([{ id: metric, calculation: null }]);
+    expect(await old.sql`select id, value::float, source, revision, effective_date, extract(epoch from read_at)::float as observed from hindsight_os.facts`).toEqual([{ id: fact, value: 0, source: "agent", revision: 1, effective_date: null, observed: Date.parse("2026-12-01T05:00:00Z") / 1000 }]);
+    expect(await old.sql`select id, metric_kpi_id, measure_key, target, status from hindsight_os.goals`).toEqual([{ id: goal, metric_kpi_id: null, measure_key: "custom", target: 58, status: "active" }]);
+  } finally {
+    await old.close();
+    await rm(dir, { recursive: true, force: true });
+  }
+}, 120_000);

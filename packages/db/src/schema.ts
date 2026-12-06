@@ -1,4 +1,4 @@
-import type { WorkMemoryPolicy, SubmitWorkMemory, FeedbackDecisionReport, RequestReviewEvidence } from "@hindsight-os/shared";
+import type { MeasureMeaning, MetricCalculation, WorkMemoryPolicy, SubmitWorkMemory, FeedbackDecisionReport, RequestReviewEvidence } from "@hindsight-os/shared";
 import type {SolutionInstantiated} from "@hindsight-os/shared";
 import { sql } from "drizzle-orm";
 import {
@@ -5185,6 +5185,7 @@ export const measures = hos.table(
       .references(() => businessFunctions.id, { onDelete: "cascade" }),
     key: text("key").notNull(),
     name: text("name").notNull(),
+    meaning: jsonb("meaning").$type<MeasureMeaning>(),
     unit: measureUnit("unit").notNull().default("count"),
     source: reportSource("source").notNull(),
     fromName: text("from_name").notNull().default(""),
@@ -5244,6 +5245,11 @@ export const facts = hos.table(
     taskId: uuid("task_id").references((): AnyPgColumn => tasks.id, { onDelete: "set null" }),
     /** The work product this number is about. Null for a number about no one work product. */
     workProductId: uuid("work_product_id").references((): AnyPgColumn => workProducts.id, { onDelete: "set null" }),
+    sourceSubjectId: text("source_subject_id"),
+    observationKey: text("observation_key"),
+    effectiveDate: date("effective_date"),
+    revision: integer("revision").notNull().default(1),
+    currency: text("currency"),
     value: numeric("value", { precision: 30, scale: 6 }).notNull(),
     /** Labels such as `{"variant":"B"}`. An A/B test needs them and nothing else does yet. */
     dimensions: jsonb("dimensions").$type<Record<string, string>>().notNull().default({}),
@@ -5257,6 +5263,8 @@ export const facts = hos.table(
   },
   (t) => [
     /** Every query is "the newest facts for this measure", so the index is the measure and the reading time. */
+    uniqueIndex("facts_observation_revision_uq").on(t.companyId, t.measureId, t.observationKey, t.revision),
+    index("facts_measure_effective_date_idx").on(t.companyId, t.measureId, t.effectiveDate),
     index("facts_measure_read_at_idx").on(t.measureId, t.readAt.desc()),
     index("facts_function_read_at_idx").on(t.businessFunctionId, t.readAt.desc()),
     actorPair("facts_recorded_by_pair", t.recordedByKind, t.recordedById),
@@ -5264,8 +5272,8 @@ export const facts = hos.table(
      * Part 4: one reading per work product, measure and read time. A retry of the same reading is refused, from
      * any task of the work product. A reading of a task with no work product is one per task.
      */
-    uniqueIndex("facts_work_product_measure_read_at_unique").on(t.workProductId, t.measureId, t.readAt).where(sql`${t.workProductId} IS NOT NULL`),
-    uniqueIndex("facts_task_measure_read_at_unique").on(t.taskId, t.measureId, t.readAt).where(sql`${t.taskId} IS NOT NULL AND ${t.workProductId} IS NULL`),
+    uniqueIndex("facts_work_product_measure_read_at_unique").on(t.workProductId, t.measureId, t.readAt).where(sql`${t.workProductId} IS NOT NULL AND ${t.revision} = 1`),
+    uniqueIndex("facts_task_measure_read_at_unique").on(t.taskId, t.measureId, t.readAt).where(sql`${t.taskId} IS NOT NULL AND ${t.workProductId} IS NULL AND ${t.revision} = 1`),
   ],
 );
 
@@ -5278,6 +5286,21 @@ export const facts = hos.table(
  * percent of invoices paid with no human touch means nothing until the bank confirmed the money arrived. So
  * the KPI names what it rests on, and the reading is unverified while any of them is an agent's word.
  */
+export const resultCheckMeasures = hos.table("result_check_measures", {
+  companyId: companyId(),
+  businessFunctionId: uuid("business_function_id").notNull().references(() => businessFunctions.id, { onDelete: "cascade" }),
+  taskId: uuid("task_id").notNull().references(() => tasks.id, { onDelete: "cascade" }),
+  measureId: uuid("measure_id").notNull().references(() => measures.id, { onDelete: "cascade" }),
+  status: text("status").$type<"recorded" | "source_unavailable" | "missed">(),
+  reason: text("reason"),
+  factId: uuid("fact_id").references(() => facts.id, { onDelete: "restrict" }),
+  updatedAt: updatedAt(),
+}, (t) => [
+  primaryKey({ columns: [t.taskId, t.measureId] }),
+  index("result_check_measures_scope_idx").on(t.companyId, t.businessFunctionId, t.measureId),
+  check("result_check_measures_outcome", sql`coalesce((${t.status} is null and ${t.factId} is null and ${t.reason} is null) or (${t.status} = 'recorded' and ${t.factId} is not null) or (${t.status} in ('source_unavailable','missed') and ${t.reason} is not null and ${t.factId} is null), false)`),
+]);
+
 export const kpis = hos.table(
   "kpis",
   {
@@ -5292,6 +5315,7 @@ export const kpis = hos.table(
       .notNull()
       .references(() => measures.id, { onDelete: "cascade" }),
     windowDays: integer("window_days").notNull().default(7),
+    calculation: jsonb("calculation").$type<MetricCalculation>(),
     combine: kpiCombine("combine").notNull().default("latest"),
     /**
      * The measure the numerator is divided by. Required by `ratio` and null for the other three.
@@ -5464,6 +5488,7 @@ export const goals = hos.table(
     /** No cascade: a hypothesis is dropped by its status, and a delete must not erase the history that names it. */
     hypothesisId: uuid("hypothesis_id").notNull().references(() => hypotheses.id),
     measureKey: text("measure_key").notNull(),
+    metricKpiId: uuid("metric_kpi_id").references(() => kpis.id, { onDelete: "restrict" }),
     startValue: doublePrecision("start_value").notNull(),
     /**
      * Task G3: true when the start value came from a reading of the measure, false when the agent gave it. Null for a

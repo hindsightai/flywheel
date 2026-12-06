@@ -1,3 +1,4 @@
+import { MeasureMeaning, MetricCalculation, ObservationFields, MetricTimezone } from "./metric-definitions";
 import { z } from "zod";
 import { Id, Slug } from "../domain/slug";
 import { Actor } from "./actors";
@@ -27,6 +28,7 @@ export const Measure = z
     unit: MeasureUnit,
     /** What reads it: a connector, a count over our own rows, an agent's word, or a page in the browser. */
     source: ReportSource,
+    meaning: MeasureMeaning.nullable().optional(),
     /** What supplies it, named: `YouTube Studio`, or `deal rows`. */
     from: z.string(),
     /** The page it is read on. Null for every source but `browser`. */
@@ -52,6 +54,7 @@ export const MeasureDefine = z
     name: z.string().trim().min(1).max(120),
     unit: MeasureUnit.default("count"),
     source: ReportSource,
+    meaning: MeasureMeaning.nullable().optional(),
     from: z.string().trim().min(1).max(120),
     /**
      * The page the number is read on. Required by `browser` and null for the other three sources.
@@ -61,10 +64,12 @@ export const MeasureDefine = z
      */
     origin: z.url().max(2048).nullable().default(null),
     readAtClock: ClockTime.nullable().default(null),
-    timezone: z.string().trim().min(1).max(64).default("UTC"),
+    timezone: MetricTimezone.default("UTC"),
     /** PRD 4.5: the days before a reading on no work product is final. A reading on a work product waits for its type's result instead. */
     settleDays: z.number().int().min(0).max(DAYS_MAX).default(0),
     /** Part 6, Task 6.2: why the team needs the number. An agent must give one. The progress route lists it. */
+    calculation: MetricCalculation.optional(),
+    windowDays: z.number().int().min(1).max(3650).optional(),
     reason: z.string().trim().min(1).max(1000).optional(),
   })
   .refine((measure) => measure.source !== "browser" || measure.origin !== null, {
@@ -83,10 +88,12 @@ export const Fact = z
   .object({
     id: Id,
     companyId: Id,
+    ...ObservationFields,
     measureId: Id,
     businessFunctionId: Id,
     /** The task this number is about. Null for a number about the whole function. */
     taskId: Id.nullable(),
+    workProductId: Id.nullable().optional(),
     value: z.number(),
     dimensions: FactDimensions,
     /** How many the number is over. Null for a number that is not a sample. */
@@ -115,6 +122,7 @@ export type FactList = z.infer<typeof FactList>;
  */
 export const FactRecord = z
   .object({
+    ...ObservationFields,
     measureId: Id,
     taskId: Id.nullable().default(null),
     /** The work product this number is about. Omitted: none. */
@@ -143,7 +151,9 @@ export const READING_MAX_AGE_DAYS = 400;
  */
 export const ReadingRecord = z
   .object({
+    ...ObservationFields,
     measureKey: Slug,
+    dimensions: FactDimensions.optional(),
     value: z.number(),
     /** The task the number is about. Leave it out for a number about the whole function. */
     taskId: Id.nullable().default(null),
@@ -155,3 +165,14 @@ export const ReadingRecord = z
   .meta({ id: "ReadingRecord" });
 export type ReadingRecord = z.infer<typeof ReadingRecord>;
 export type ReadingRecordInput = z.input<typeof ReadingRecord>;
+
+export const ResultCheckReport = z.object({
+  taskId: Id,
+  measureKey: Slug,
+  status: z.enum(["recorded", "source_unavailable", "missed"]),
+  factId: Id.optional(),
+  reason: z.string().trim().min(1).max(600).optional(),
+}).refine((report) => report.status === "recorded" ? !!report.factId : !!report.reason && !report.factId, {
+  message: "A recorded result names its fact. An unavailable or missed result gives the reason.",
+});
+export type ResultCheckReport = z.infer<typeof ResultCheckReport>;

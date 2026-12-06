@@ -75,10 +75,25 @@ export function kpiOf(measure: { id: string; key: string; name: string }, positi
 export async function defineKpiWithin(tx: Executor, companyId: string, functionId: string, input: KpiDefine): Promise<Kpi> {
   const measure = await repo.findMeasure(tx, companyId, input.measureId);
   if (!measure) throw new NotFoundError("Measure not found in this organization", { field: "measureId", measureId: input.measureId });
+  if (measure.businessFunctionId !== functionId) throw new ValidationError("The measure belongs to another function.", { field: "measureId" });
+  const calculation = input.calculation;
+  if (calculation) {
+    const meaning = measure.meaning;
+    if (!meaning || calculation.unit !== measure.unit) throw new ValidationError("Give the meaning and unit of the measure this calculation reads.", { field: "calculation" });
+    if (calculation.kind === "period_sum" && !["event", "period_total"].includes(meaning.reading)) {
+      throw new ValidationError("A period sum requires distinct events or period totals.", { field: "calculation" });
+    }
+    if (calculation.kind === "checkpoint_median" && (meaning.subject !== "work_product" || meaning.reading !== "cumulative_snapshot")) {
+      throw new ValidationError("A checkpoint compares cumulative readings of individual work products.", { field: "calculation" });
+    }
+    if (calculation.kind === "weighted_percentage" && calculation.unit !== "percent") {
+      throw new ValidationError("A weighted percentage requires percent values with a sample size.", { field: "calculation" });
+    }
+  }
   if (input.combine === "ratio" && !input.ratioDenominatorMeasureId) {
     throw new ValidationError("A ratio names the measure it divides by", { field: "ratioDenominatorMeasureId" });
   }
-  if (input.ratioDenominatorMeasureId && !(await repo.findMeasure(tx, companyId, input.ratioDenominatorMeasureId))) {
+  if (input.ratioDenominatorMeasureId && (await repo.findMeasure(tx, companyId, input.ratioDenominatorMeasureId))?.businessFunctionId !== functionId) {
     throw new NotFoundError("Measure not found in this organization", { field: "ratioDenominatorMeasureId", measureId: input.ratioDenominatorMeasureId });
   }
   try {
@@ -90,6 +105,7 @@ export async function defineKpiWithin(tx: Executor, companyId: string, functionI
       name: input.name,
       measureId: measure.id,
       windowDays: input.windowDays,
+      calculation: input.calculation ?? null,
       combine: input.combine,
       ratioDenominatorMeasureId: input.ratioDenominatorMeasureId,
       dependsOn: input.dependsOn,

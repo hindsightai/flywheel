@@ -112,6 +112,7 @@ describe("tool catalog", () => {
       "change_scheduled_work",
       "suggest_connection",
       "record_reading",
+      "report_result_check",
       "use_skill",
       "read_progress",
       "list_deliverable_types",

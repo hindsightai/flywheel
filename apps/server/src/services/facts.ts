@@ -1,5 +1,7 @@
-import { newId, type Database, type Executor } from "@hindsight-os/db";
-import { connectorIdentity, FactDimensions, READING_MAX_AGE_DAYS, READING_MAX_AHEAD_MS, type Fact, type FactRecord, type Measure, type MeasureDefine, type ReadingRecord, type ReportSource } from "@hindsight-os/shared";
+import { and, eq } from "drizzle-orm";
+import { isDeepStrictEqual } from "node:util";
+import { facts, measures, resultCheckMeasures, newId, type Database, type Executor } from "@hindsight-os/db";
+import { connectorIdentity, FactDimensions, READING_MAX_AGE_DAYS, READING_MAX_AHEAD_MS, type Fact, type FactRecord, type Measure, type MeasureDefine, type ReadingRecord, type ResultCheckReport, type ReportSource } from "@hindsight-os/shared";
 import { isUniqueViolation } from "../db/errors";
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from "../errors";
 import type { Logger } from "../log";
@@ -8,7 +10,7 @@ import { findAgent } from "../repos/agents";
 import { findCompanyById } from "../repos/companies";
 import * as repo from "../repos/facts";
 import { findDeliverableType, findFunction } from "../repos/business-functions";
-import { functionOfTask, scopeOfCall } from "../repos/function-of-task";
+import { functionIdOfTask, functionOfTask, scopeOfCall } from "../repos/function-of-task";
 import { findTask } from "../repos/tasks";
 import { readingEvidenceSince } from "../repos/tool-invocations";
 import { findWorkProduct } from "../repos/work-products";
@@ -149,6 +151,7 @@ export function createFactService(deps: FactServiceDeps) {
         unit: input.unit,
         source: input.source,
         fromName: input.from,
+        meaning: input.meaning ?? null,
         origin: input.origin,
         readAtClock: input.readAtClock,
         timezone: input.timezone,
@@ -179,6 +182,9 @@ export function createFactService(deps: FactServiceDeps) {
    */
   /** The source, and for a connector the identities of the tool that read the number. */
   async function proofForAgent(companyId: string, actor: RequestActor, measure: repo.MeasureRow, value: number): Promise<{ source: ReportSource; identities: string[] }> {
+    if (measure.unit === "money_cents" && measure.meaning) {
+      throw new ValidationError("This monetary measure requires a confirmed source record with its currency and identity.", { field: "source" });
+    }
     const agent = { source: "agent" as const, identities: [] };
     if (actor.kind !== "agent") return agent;
     if (measure.source === "agent" || measure.source === "count") return agent;
@@ -292,12 +298,52 @@ export function createFactService(deps: FactServiceDeps) {
     const measure = await repo.findMeasure(tx, companyId, input.measureId);
     if (!measure) throw new NotFoundError("Measure not found in this organization", { field: "measureId", measureId: input.measureId });
     if (measure.unit === "yes_no" && input.value !== 0 && input.value !== 1) throw new ValidationError(`${measure.name} is a yes/no number. Give the value 1 for yes or 0 for no.`, { field: "value", measureKey: measure.key });
+    if (input.workProductId) {
+      const product = await findWorkProduct(tx, companyId, input.workProductId);
+      if (product?.businessFunctionId !== measure.businessFunctionId) throw new ValidationError("That work product belongs to another business function.", { field: "workProductId" });
+    }
+    if (input.taskId && await functionIdOfTask(tx, companyId, input.taskId) !== measure.businessFunctionId) {
+      throw new ValidationError("That task belongs to another business function.", { field: "taskId" });
+    }
+    if (measure.meaning?.subject === "function" && input.workProductId) throw new ValidationError("A function reading has no work product.", { field: "workProductId" });
+    if (measure.meaning?.subject === "work_product" && !input.workProductId) throw new ValidationError("This reading names its work product.", { field: "workProductId" });
+    if (measure.meaning && ["event", "period_total", "dated_balance"].includes(measure.meaning.reading) && (!input.observationKey || !input.effectiveDate)) {
+      throw new ValidationError("Name the source observation and its effective reporting date.", { field: "observationKey" });
+    }
+    if (measure.meaning && measure.unit === "money_cents" && !input.currency) throw new ValidationError("A monetary reading requires its source currency.", { field: "currency" });
+    const revision = input.revision ?? 1;
+    if (revision > 1 && !input.observationKey) throw new ValidationError("A correction names the original source observation.", { field: "observationKey" });
+    if (input.observationKey) {
+      await repo.lockObservation(tx, companyId, measure.id, input.observationKey);
+      const existing = await repo.observationRevision(tx, companyId, measure.id, input.observationKey, revision);
+      if (existing) {
+        if (Number(existing.value) !== input.value || existing.workProductId !== (input.workProductId ?? null)
+          || existing.sourceSubjectId !== (input.sourceSubjectId ?? null) || existing.effectiveDate !== (input.effectiveDate ?? null)
+          || existing.currency !== (input.currency ?? null) || existing.sampleSize !== input.sampleSize
+          || (!input.effectiveDate && existing.readAt.getTime() !== Date.parse(input.readAt))
+          || !isDeepStrictEqual(existing.dimensions, input.dimensions)) {
+          throw new ConflictError("That revision already contains a different reading. Send a new revision for a correction.", { field: "revision" });
+        }
+        return repo.toFact(existing);
+      }
+      if (revision > 1) {
+        const prior = await repo.observationRevision(tx, companyId, measure.id, input.observationKey, revision - 1);
+        if (!prior || prior.workProductId !== (input.workProductId ?? null) || prior.sourceSubjectId !== (input.sourceSubjectId ?? null)) {
+          throw new ConflictError("A correction must follow the previous revision of the same subject.", { field: "revision" });
+        }
+      }
+    }
     const row = await insertOnce(tx, {
       id: newId(),
       companyId,
       measureId: measure.id,
       // The function comes from the measure, so a reading cannot be filed against the wrong one.
       businessFunctionId: measure.businessFunctionId,
+      observationKey: input.observationKey ?? null,
+      revision,
+      effectiveDate: input.effectiveDate ?? null,
+      currency: input.currency ?? null,
+      sourceSubjectId: input.sourceSubjectId ?? null,
       taskId: input.taskId,
       workProductId: input.workProductId ?? null,
       value: String(input.value),
@@ -329,6 +375,32 @@ export function createFactService(deps: FactServiceDeps) {
     defineWithin,
     recordWithin,
 
+    async reportCheck(companyId: string, agentId: string, report: ResultCheckReport): Promise<ResultCheckReport> {
+      return db.transaction(async (tx) => {
+        const task = await findTask(tx, companyId, report.taskId);
+        if (!task?.businessFunctionId || !task.resultOfWorkProductId) throw new NotFoundError("Result check not found.");
+        if (task.assigneeKind !== "agent" || task.assigneeId !== agentId || !(await scopeOfCall(tx, companyId, { agentId, taskId: null })).functionIds.includes(task.businessFunctionId)) {
+          throw new ForbiddenError("Only the assigned reader can report this result check.");
+        }
+        const [expected] = await tx.select({ row: resultCheckMeasures }).from(resultCheckMeasures)
+          .innerJoin(measures, eq(measures.id, resultCheckMeasures.measureId))
+          .where(and(eq(resultCheckMeasures.companyId, companyId), eq(resultCheckMeasures.businessFunctionId, task.businessFunctionId),
+            eq(measures.businessFunctionId, task.businessFunctionId), eq(measures.companyId, companyId),
+            eq(resultCheckMeasures.taskId, task.id), eq(measures.key, report.measureKey))).for("update");
+        if (!expected) throw new ValidationError("That measure was not requested by this result check.", { field: "measureKey" });
+        if (report.factId) {
+          const [fact] = await tx.select().from(facts).where(and(eq(facts.id, report.factId), eq(facts.companyId, companyId),
+            eq(facts.businessFunctionId, task.businessFunctionId), eq(facts.measureId, expected.row.measureId), eq(facts.workProductId, task.resultOfWorkProductId)));
+          if (!fact || (task.startsAt && fact.readAt < task.startsAt)) throw new ValidationError("Give a reading of this measure and work product taken for this check.", { field: "factId" });
+        }
+        if (expected.row.status === report.status && expected.row.reason === (report.reason ?? null) && expected.row.factId === (report.factId ?? null)) return report;
+        if (expected.row.status === "recorded") throw new ConflictError("The check already has its recorded reading.");
+        await tx.update(resultCheckMeasures).set({ status: report.status, reason: report.reason ?? null, factId: report.factId ?? null, updatedAt: now() })
+          .where(and(eq(resultCheckMeasures.companyId, companyId), eq(resultCheckMeasures.taskId, task.id), eq(resultCheckMeasures.measureId, expected.row.measureId)));
+        return report;
+      });
+    },
+
     /** One reading, on its own transaction. The caller inside the server names the source. */
     async record(companyId: string, input: FactRecord, actor: RequestActor | null, source: ReportSource): Promise<Fact> {
       await requireCompany(companyId);
@@ -346,6 +418,9 @@ export function createFactService(deps: FactServiceDeps) {
       requireReadAtInRange(input.readAt);
       const measure = await repo.findMeasure(db, companyId, input.measureId);
       if (!measure) throw new NotFoundError("Measure not found in this organization", { field: "measureId", measureId: input.measureId });
+      if (actor.kind === "agent" && !(await scopeOfCall(db, companyId, { agentId: actor.id, taskId: null })).functionIds.includes(measure.businessFunctionId)) {
+        throw new ForbiddenError("That measure belongs to another business function.", { field: "measureId" });
+      }
       const proof = await proofForAgent(companyId, actor, measure, input.value);
       return db.transaction(async (tx) => {
         const written = await recordWithin(tx, companyId, input, actor, proof.source);
@@ -377,9 +452,9 @@ export function createFactService(deps: FactServiceDeps) {
         throw new NotFoundError(`This business function reports no number called ${input.measureKey}.`, { field: "measureKey", measureKey: input.measureKey });
       }
       // The work product holds the type and the fields. A reading with no work product has no choices.
-      const dimensions = workProduct ? await choicesOf(companyId, workProduct) : {};
+      const dimensions = { ...input.dimensions, ...(workProduct ? await choicesOf(companyId, workProduct) : {}) };
       const proof = await proofForAgent(companyId, actor, measure, input.value);
-      const record: FactRecord = { measureId: measure.id, taskId: input.taskId, workProductId, value: input.value, dimensions, sampleSize: input.sampleSize, readAt: input.readAt };
+      const record: FactRecord = { ...input, measureId: measure.id, taskId: input.taskId, workProductId, value: input.value, dimensions, sampleSize: input.sampleSize, readAt: input.readAt };
       const fact = await db.transaction(async (tx) => {
         const written = await recordWithin(tx, companyId, record, actor, proof.source);
         await settleSetupWithin(tx, companyId, measure, proof, actor);
@@ -455,7 +530,7 @@ export function createFactService(deps: FactServiceDeps) {
       const measure = await db.transaction(async (tx) => {
         const made = await defineWithin(tx, companyId, functionId, input, actor);
         const position = (await repo.listKpis(tx, companyId, functionId)).length;
-        await defineKpiWithin(tx, companyId, functionId, kpiOf(made, position));
+        await defineKpiWithin(tx, companyId, functionId, { ...kpiOf(made, position), calculation: input.calculation ?? (made.meaning ? { kind: "latest", timezone: made.timezone, unit: made.unit } : null), ...(input.windowDays && { windowDays: input.windowDays }) });
         return made;
       });
       return measure;

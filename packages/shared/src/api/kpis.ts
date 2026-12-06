@@ -1,3 +1,4 @@
+import { MetricCalculation } from "./metric-definitions";
 import { z } from "zod";
 import { CalendarDate } from "../domain/dates";
 import { Id, Slug } from "../domain/slug";
@@ -25,6 +26,7 @@ export const Kpi = z
     name: z.string(),
     /** The measure it reads. */
     measureId: Id,
+    calculation: MetricCalculation.nullable().optional(),
     /** How far back it looks, in days. */
     windowDays: z.number().int().positive(),
     combine: KpiCombine,
@@ -59,6 +61,7 @@ export const KpiDefine = z
     key: Slug,
     name: z.string().trim().min(1).max(120),
     measureId: Id,
+    calculation: MetricCalculation.nullable().optional(),
     windowDays: z.number().int().positive().max(3650).default(7),
     combine: KpiCombine.default("latest"),
     ratioDenominatorMeasureId: Id.nullable().default(null),

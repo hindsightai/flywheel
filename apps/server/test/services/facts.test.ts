@@ -298,3 +298,29 @@ describe("the recount at boot", () => {
     expect((await ctx.services.facts.listFacts(companyId, published.id))[0]).toMatchObject({ value: 3 });
   });
 });
+
+describe("source observation identity", () => {
+  it("replays concurrent payment deliveries once, keeps a correction, and rejects conflicting replays", async () => {
+    const measure = await define({ key: "payments", unit: "money_cents", meaning: { subject: "function", reading: "event", question: "How much settled?" }, calculation: { kind: "period_sum", timezone: "UTC", unit: "money_cents", currency: "USD" } });
+    const record = { measureId: measure.id, taskId: null, value: 4000, dimensions: {}, sampleSize: null, readAt: "2026-11-01T12:00:00.000Z", currency: "USD", effectiveDate: "2026-10-30", observationKey: "masked-payment" };
+    const write = (revision: number, value = 4000) => ctx.services.facts.record(companyId, { ...record, revision, value }, operator, "connector");
+    const [first, retry] = await Promise.all([write(1), write(1)]);
+    expect(retry.id).toBe(first.id);
+    expect(await write(2, 0)).toMatchObject({ value: 0, revision: 2, observationKey: record.observationKey });
+    await expect(write(2, 5)).rejects.toMatchObject({ status: 409 });
+    expect((await ctx.services.facts.listFacts(companyId, measure.id))).toHaveLength(2);
+    expect(measure.meaning?.reading).toBe("event");
+  });
+  it("refuses an additive KPI over a balance and rejects generic agent claims about confirmed money", async () => {
+    const meaning = { subject: "function", reading: "dated_balance", question: "How much was owed?" } as const;
+    await expect(define({ meaning, calculation: { kind: "period_sum", unit: "count", timezone: "UTC" } })).rejects.toMatchObject({ status: 400 });
+    const measure = await define({ meaning, unit: "money_cents", calculation: { kind: "latest", unit: "money_cents", timezone: "UTC" } });
+    await expect(ctx.services.facts.recordByAgent(companyId, { measureId: measure.id, currency: "USD", taskId: null, value: 25, dimensions: {}, sampleSize: null, readAt: new Date().toISOString() }, operator)).rejects.toMatchObject({ status: 400, details: { field: "source" } });
+  });
+  it("refuses a subject in another function on the generic fact path", async () => {
+    const measure = await define();
+    const other = await aFunctionWithADeliverable("example", "Example");
+    const subject = await aCard(other.functionId, other.typeId, "Other work");
+    await expect(ctx.services.facts.record(companyId, { measureId: measure.id, workProductId: subject.id, taskId: null, value: 1, dimensions: {}, sampleSize: null, readAt: new Date().toISOString() }, operator, "agent")).rejects.toMatchObject({ status: 400 });
+  });
+});

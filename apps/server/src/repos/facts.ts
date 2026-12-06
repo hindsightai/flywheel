@@ -21,6 +21,7 @@ export function toMeasure(row: MeasureRow): Measure {
     name: row.name,
     unit: row.unit,
     source: row.source,
+    meaning: row.meaning,
     from: row.fromName,
     origin: row.origin,
     readAtClock: row.readAtClock,
@@ -39,6 +40,11 @@ export function toFact(row: FactRow): Fact {
     measureId: row.measureId,
     businessFunctionId: row.businessFunctionId,
     taskId: row.taskId,
+    ...(row.sourceSubjectId && { sourceSubjectId: row.sourceSubjectId }),
+    ...(row.observationKey && { observationKey: row.observationKey, revision: row.revision }),
+    ...(row.effectiveDate && { effectiveDate: row.effectiveDate }),
+    ...(row.currency && { currency: row.currency }),
+    workProductId: row.workProductId,
     value: amount(row.value),
     dimensions: row.dimensions,
     sampleSize: row.sampleSize,
@@ -57,6 +63,7 @@ export function toKpi(row: KpiRow): Kpi {
     key: row.key,
     name: row.name,
     measureId: row.measureId,
+    calculation: row.calculation,
     windowDays: row.windowDays,
     combine: row.combine,
     ratioDenominatorMeasureId: row.ratioDenominatorMeasureId,
@@ -112,6 +119,16 @@ export async function insertFact(db: Executor, row: NewFactRow): Promise<FactRow
   const [inserted] = await db.insert(facts).values(row).returning();
   if (!inserted) throw new Error("insert into facts returned no row");
   return inserted;
+}
+
+/** Serialize only deliveries of the same observation across workers, including its first delivery. */
+export async function lockObservation(db: Executor, companyId: string, measureId: string, key: string): Promise<void> {
+  await db.execute(sql`select pg_advisory_xact_lock(hashtextextended(${JSON.stringify([companyId, measureId, key])}, 0))`);
+}
+
+export async function observationRevision(db: Executor, companyId: string, measureId: string, key: string, revision: number): Promise<FactRow | undefined> {
+  const [row] = await db.select().from(facts).where(and(eq(facts.companyId, companyId), eq(facts.measureId, measureId), eq(facts.observationKey, key), eq(facts.revision, revision)));
+  return row;
 }
 
 /** The facts of one measure at or after a time, newest first. The window's lower edge is inclusive. */

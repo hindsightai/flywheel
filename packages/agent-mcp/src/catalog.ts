@@ -1,4 +1,4 @@
-import { FindSimilarWorkInput, SubmitWorkMemory, RecordFeedbackDecision, CompleteLookbackInput, LookbackSourceRef, LookbackFinding, ReflectOnLookbacksInput, YoutubePublicationObservation, RequestThreadFollowUp, RequestMessageDraft, FeedbackContext,ACT_KINDS, AGENT_ROLES, ASK_AT_MOST_TWO, ASK_PROMPT_MAX, ASK_SHORT_PROMPT, ASK_WITH_OPTIONS, CLAIMS, ClockTime, COMMITMENT_KINDS, CONNECTOR_KIND_KEYS, EVIDENCE_KINDS, FIELD_KINDS, GOAL_SHAPES, GOAL_STATUSES, HYPOTHESIS_SCOPES, HYPOTHESIS_STATUSES, MEASURE_UNITS, NORTH_STAR_BODY_MAX, NORTH_STAR_MEASURES_MAX, PacingChange, REQUEST_ATTACHMENTS_MAX, RULE_EFFECTS, RuleTool, DAYS_MAX, Days, RESULT_AFTER_HOURS_MAX, SCHEDULE_ITEMS_MAX, Slug, type Claim } from "@hindsight-os/shared";
+import { FactDimensions, MeasureMeaning, MetricCalculation, MetricTimezone, ObservationFields, ResultCheckReport, FindSimilarWorkInput, SubmitWorkMemory, RecordFeedbackDecision, CompleteLookbackInput, LookbackSourceRef, LookbackFinding, ReflectOnLookbacksInput, YoutubePublicationObservation, RequestThreadFollowUp, RequestMessageDraft, FeedbackContext,ACT_KINDS, AGENT_ROLES, ASK_AT_MOST_TWO, ASK_PROMPT_MAX, ASK_SHORT_PROMPT, ASK_WITH_OPTIONS, CLAIMS, ClockTime, COMMITMENT_KINDS, CONNECTOR_KIND_KEYS, EVIDENCE_KINDS, FIELD_KINDS, GOAL_SHAPES, GOAL_STATUSES, HYPOTHESIS_SCOPES, HYPOTHESIS_STATUSES, MEASURE_UNITS, NORTH_STAR_BODY_MAX, NORTH_STAR_MEASURES_MAX, PacingChange, REQUEST_ATTACHMENTS_MAX, RULE_EFFECTS, RuleTool, DAYS_MAX, Days, RESULT_AFTER_HOURS_MAX, SCHEDULE_ITEMS_MAX, Slug, type Claim } from "@hindsight-os/shared";
 import { z } from "zod";
 import { ApiCallError, type ApiCall } from "./client";
 import type { AgentMcpEnv } from "./env";
@@ -257,7 +257,7 @@ export const CATALOG: readonly ToolDescriptor[] = Object.freeze([
     const { workProductId, ...observation } = a;
     return api("POST", `/api/v1/agents/me/work-products/${workProductId}/youtube-publication`, observation);
   } }),
-  define({ name: "get_work_product", title: "Get work product", description: "One work product: its type's stages with their owners, its stage now, every task with the stage it served, what happened, its artifacts and its readings. Each reading gives hoursAfterSentOut: the whole hours from the time the work product went out to the reading. A reading with early true is from before the result wait of its type ended. An early reading counts for no goal and no north star. The result is the reading with early false.", input: { workProductId: Id }, claims: [], sideEffect: "read", call: (a, api) => api("GET", `/api/v1/agents/me/work-products/${a.workProductId}`) }),
+  define({ name: "get_work_product", title: "Get work product", description: "One work product: its type's stages with their owners, its stage now, every task with the stage it served, what happened, its artifacts and its readings. Each reading gives hoursAfterSentOut: the whole hours from the time the work product went out to the reading. A reading with early true precedes the result wait of its type. A goal uses its approved comparison and collection window.", input: { workProductId: Id }, claims: [], sideEffect: "read", call: (a, api) => api("GET", `/api/v1/agents/me/work-products/${a.workProductId}`) }),
   define({ name: "update_work_product", title: "Update a work product", description: "Change the title or the field values of a work product of your team, such as when its task reaches your stage or the boss asks for a change. Send only the fields you change. The other values stay. The identity field does not change. A work product that is out does not change.", input: { workProductId: Id, title: z.string().min(1).max(200).nullish(), fields: z.record(z.string(), z.unknown()).nullish() }, claims: [], sideEffect: "write", call: (a, api) => {
     const { workProductId, ...patch } = setOnly(a);
     return api("PATCH", `/api/v1/agents/me/work-products/${workProductId}`, patch);
@@ -693,11 +693,20 @@ export const CATALOG: readonly ToolDescriptor[] = Object.freeze([
     name: "record_reading",
     title: "Record a reading",
     description:
-      "Record one number you read. Give measureKey: the key of a number your function reports. Give workProductId: the work product the number is about. Or give taskId, and the reading takes the task's work product. Leave workProductId and taskId out only for a number about the whole function. You can read a work product before the result wait of its type ends. The server keeps that reading as an early reading of the work product. It counts for no goal and no north star. Give readAt: the time the number was true. For a number with the unit yes_no, give value 1 for yes or 0 for no. The server refuses any other value. The server refuses a second reading of 1 work product and 1 number at the same read time. The server copies the work product's choices onto the reading. When your browser is on the page of the number, the server records that the browser read it.",
-    input: { measureKey: z.string().min(1).max(64), value: z.number(), taskId: Id.optional(), workProductId: Id.optional(), readAt: z.iso.datetime(), sampleSize: z.number().int().min(0).optional() },
+      "Record one number you read. Give measureKey: the key of a number your function reports. Give workProductId: the work product the number is about. Or give taskId, and the reading takes the task's work product. Leave workProductId and taskId out only for a number about the whole function. You can read a work product before the result wait of its type ends. The work product keeps its early readings. A goal uses its approved comparison and collection window. Give readAt: the observation time. For a dated period, balance or event, give effectiveDate from the source and a stable observationKey. Replay the same revision on retry. Increase revision for corrections. Give sourceSubjectId and currency when supplied. For a number with the unit yes_no, give value 1 for yes or 0 for no. The server refuses any other value. The server refuses a second reading of 1 work product and 1 number at the same read time. The server copies the work product's choices onto the reading. When your browser is on the page of the number, the server records that the browser read it.",
+    input: { ...ObservationFields, dimensions: FactDimensions.optional(), measureKey: z.string().min(1).max(64), value: z.number(), taskId: Id.optional(), workProductId: Id.optional(), readAt: z.iso.datetime(), sampleSize: z.number().int().min(0).optional() },
     claims: [],
     sideEffect: "write",
-    call: (a, api) => api("POST", "/api/v1/agents/me/facts", { measureKey: a.measureKey, value: a.value, readAt: a.readAt, ...(a.taskId ? { taskId: a.taskId } : {}), ...(a.workProductId ? { workProductId: a.workProductId } : {}), ...(a.sampleSize !== undefined ? { sampleSize: a.sampleSize } : {}) }),
+    call: (a, api) => api("POST", "/api/v1/agents/me/facts", a),
+  }),
+  define({
+    name: "report_result_check",
+    title: "Report a result check",
+    description: "Report one expected measure on your assigned result check. Give taskId and measureKey. For a recorded reading, give its factId. For a source you could not access, give source_unavailable and the reason. For a missed reading, give missed and the reason. Repeat for each requested measure.",
+    input: ResultCheckReport.shape,
+    claims: [],
+    sideEffect: "write",
+    call: (a, api) => api("POST", "/api/v1/agents/me/result-checks", a),
   }),
   // The skill of a task.
   define({
@@ -857,9 +866,13 @@ export const CATALOG: readonly ToolDescriptor[] = Object.freeze([
     name: "declare_measure",
     title: "Declare a number",
     description:
-      "Declare a number your team reports from now on. Only the team lead may do this. Give businessFunctionId for your team's function. Give key and name. Give unit. Give the unit yes_no for a fact that is true or not. Give source: agent for a number an agent reads, or browser for a number read on one page in the browser. Give origin, the page's address, for browser. Give settleDays when a reading on no work product changes for some days after it is read: the days before it is final. Give the reason: what the boss asked or what the work needs. The tool record_reading takes the key as measureKey, and create_task takes it as moves.",
+      "Declare a number your team reports from now on. Only the team lead may do this. Give businessFunctionId for your team's function. Give key and name. Give meaning for the question, subject and kind of reading. Give calculation for the aggregation, reporting timezone and unit, and windowDays for the comparison period. Give the unit yes_no for a fact that is true or not. Give source: agent for a number an agent reads, or browser for a number read on one page in the browser. Give origin, the page's address, for browser. Give settleDays when a reading on no work product changes for some days after it is read: the days before it is final. Give the reason: what the boss asked or what the work needs. The tool record_reading takes the key as measureKey, and create_task takes it as moves.",
     input: {
       businessFunctionId: Id,
+      meaning: MeasureMeaning.optional(),
+      calculation: MetricCalculation.optional(),
+      timezone: MetricTimezone.optional(),
+      windowDays: z.number().int().min(1).max(3650).optional(),
       key: z.string().min(1).max(64),
       name: z.string().min(1).max(120),
       unit: z.enum(MEASURE_UNITS).default("count"),
@@ -873,6 +886,10 @@ export const CATALOG: readonly ToolDescriptor[] = Object.freeze([
     sideEffect: "write",
     call: (a, api, env) =>
       api("POST", company(env, `/business-functions/${a.businessFunctionId}/measures`), {
+        ...(a.meaning && { meaning: a.meaning }),
+        ...(a.calculation && { calculation: a.calculation }),
+        ...(a.timezone && { timezone: a.timezone }),
+        ...(a.windowDays && { windowDays: a.windowDays }),
         key: a.key,
         name: a.name,
         unit: a.unit,

@@ -1,6 +1,6 @@
 import { createRoute, OpenAPIHono } from "@hono/zod-openapi";
 import type { z } from "@hono/zod-openapi";
-import { Fact, FactRecord, ReadingRecord } from "@hindsight-os/shared";
+import { Fact, FactRecord, ReadingRecord, ResultCheckReport } from "@hindsight-os/shared";
 import { requireAgentPrincipal, type CurrentActorResolver, type PrincipalResolver } from "../auth/current-actor";
 import type { AppEnv } from "../env";
 import type { FactService } from "../services/facts";
@@ -62,6 +62,15 @@ const readingRoute = createRoute({
   },
 });
 
+const checkRoute = createRoute({
+  method: "post",
+  path: "/api/v1/agents/me/result-checks",
+  tags,
+  summary: "Report the outcome of one expected measure on a result check",
+  request: { body: { required: true, content: { "application/json": { schema: ResultCheckReport } } } },
+  responses: { 200: json("Result check outcome", ResultCheckReport), 400: errorResponse("Invalid outcome"), 403: errorResponse("Only the assigned reader can report"), 409: errorResponse("A fact was already reported") },
+});
+
 export function factRoutes(deps: FactRouteDeps) {
   const app = new OpenAPIHono<AppEnv>();
   app.openapi(recordRoute, async (c) => {
@@ -75,6 +84,10 @@ export function factRoutes(deps: FactRouteDeps) {
     const p = await requireAgentPrincipal(deps.principal, c);
     const actor = await deps.currentActor(c);
     return c.json(await deps.facts.recordReading(p.companyId, c.req.valid("json"), actor), 201);
+  });
+  app.openapi(checkRoute, async (c) => {
+    const p = await requireAgentPrincipal(deps.principal, c);
+    return c.json(await deps.facts.reportCheck(p.companyId, p.agentId, c.req.valid("json")), 200);
   });
   return app;
 }
