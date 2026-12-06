@@ -1,7 +1,7 @@
 ---
 name: changing-how-the-team-works
 description: "Open this when you lead a business function and there is a reason to change how the team works: the boss said so in a note, the boss made, changed or removed a rule, or a result of the team's own work shows it. Read here how to read the whole setup, how to find each place that the change affects, where each change goes, how to give 1 function its own version of a skill, and what to write when you close the task."
-version: 7
+version: 8
 tags: [doctrine, plan]
 requires: [starting-and-ending-a-task, asking-the-person-to-answer-or-approve]
 ---
@@ -143,9 +143,9 @@ If the note changes future work, call `get_feedback_context`. It gives the sourc
 
 The boss may ask for one change and you may choose another. Record each on its own, even when both went into one file. Mark an edit to this piece as local. A one-off edit alone needs no record. Finish the work even if team memory is down.
 
-You can ask `reflect_on_feedback_decisions` why an earlier change was made. Open its sources with `read_feedback_decision`. Check the current skill before changing it. When you reverse a change, link its decision and entry. On a direct reply, keep doing the task it belongs to.
+You can ask `reflect_on_feedback_decisions` why an earlier change was made. Open its sources with `read_feedback_decision`. Check the current skill before changing it. When you reverse a change, link its decision and entry. On a direct reply, send your response and keep doing the task it belongs to.
 
-Mark the task done with `update_task`. Give a resolution that lists each change and where it is. When nothing changed, the resolution says so and says why. The boss reads the resolution.
+When the task was opened to handle this feedback, mark it done with `update_task`. Give a resolution that lists each change and where it is. When nothing changed, the resolution says so and says why. The boss reads the resolution.
 
 A result can come with no task from the server. Then write that list on the task of the review.
 

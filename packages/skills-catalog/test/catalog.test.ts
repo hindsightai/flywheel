@@ -733,7 +733,7 @@ describe("the shipped skills", () => {
 
     /** Plan Part 4, Task 4.4: feedback on a piece of work changes the skill of the stage that made it, before the fix. */
     it("puts feedback about how a stage is done in the skill of that stage, before the fix, and closes the task the fix waits for", () => {
-      expect(String(skill().frontmatter.version)).toBe("7");
+      expect(String(skill().frontmatter.version)).toBe("8");
       expect(text()).toContain("A note on a piece of work can say how that kind of work is done. That note changes the skill of the stage that made the work. Change the skill before the fix is made. The plan and the reference documents never take it.");
       expect(text()).toContain("When the boss says a thing again, replace the earlier wording in the skill with the boss's words.");
       expect(text()).toContain("The fix starts when you close the task. It reads the skill as you left it. So close the task once the skill is changed.");
