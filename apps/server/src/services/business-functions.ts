@@ -1,3 +1,4 @@
+import { retireFunctionWorkMemoryWithin } from "./work-product-memory";
 import { and, eq } from "drizzle-orm";
 import { entryInstalledBefore } from "../repos/browser-scope";
 import { deliverableTypes, newId, pipelineStages, pipelineTransitions, pipelines, teams, type Database, type Executor } from "@hindsight-os/db";
@@ -279,7 +280,10 @@ export function createBusinessFunctionService(deps: BusinessFunctionServiceDeps)
       const leadBefore = patch.teamId !== undefined && patch.teamId !== current.teamId && deps.keptRoutines ? await leadOfFunction(tx, companyId, id) : undefined;
       if (patch.teamId !== undefined) {
         await requireTeam(tx, companyId, patch.teamId);
-        if (current.teamId !== patch.teamId) await retireTransferredLookbacks(tx, deps.tasks, companyId, id, current.teamId);
+        if (current.teamId !== patch.teamId) {
+          await retireTransferredLookbacks(tx, deps.tasks, companyId, id, current.teamId);
+          await retireFunctionWorkMemoryWithin(tx, companyId, id);
+        }
         changes.teamId = patch.teamId;
       }
       if (patch.lookbacksEnabled !== undefined) changes.lookbacksEnabled = patch.lookbacksEnabled;

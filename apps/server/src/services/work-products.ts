@@ -1,4 +1,5 @@
-import { youtubePublications, newId, workProducts as workProductsTable, type Database, type Executor } from "@hindsight-os/db";
+import { refreshWorkMemoryWithin } from "./work-product-memory";
+import { taskInteractions, youtubePublications, newId, workProducts as workProductsTable, type Database, type Executor } from "@hindsight-os/db";
 import { and, eq, isNull, sql } from "drizzle-orm";
 import { WORK_PRODUCT_DELIVERABLE_KEY, type Actor, type DeliverableField, type DeliverableMedia, type WorkProductCreate, type WorkProductDetail, type WorkProductFact, type WorkProductListItem, type WorkProductListQuery, type WorkProductMove, type WorkProductPatch, type WorkProductStop } from "@hindsight-os/shared";
 import type { RequestActor } from "../auth/current-actor";
@@ -43,6 +44,7 @@ interface WorkProductCreateInput {
   externalRef?: string | null;
   by: RequestActor | null;
   createdByTaskId?: string | null;
+  commitmentApprovalId?: string | undefined;
   /** The task of the first stage, written by the creator. A type with no owner of its first stage takes none. */
   task: WrittenStageTask | null;
   /** An item on the schedule creates the work product: who gets the first task, when it starts and the goal it serves. Null for any other create. */
@@ -272,6 +274,7 @@ export function createWorkProductService(deps: WorkProductServiceDeps) {
         }
         if (Object.keys(changes).length > 0) {
           await repo.updateWorkProduct(tx, companyId, id, changes);
+          await refreshWorkMemoryWithin(tx, id);
           const changed = [...(changes.title !== undefined ? ["title"] : []), ...(changes.fields !== undefined ? ["fields"] : [])];
           await repo.insertWorkProductActivity(tx, { companyId, workProductId: id, kind: "fields_changed", toStageId: workProduct.stageId, actor: actorOf(by), note: `Changed ${changed.join(" and ")}` });
         }
@@ -349,6 +352,15 @@ export function createWorkProductService(deps: WorkProductServiceDeps) {
       if ((first?.ownerAgentId || input.scheduled) && !(task?.title && task.description)) throw new ValidationError(`The server created no work product. The call gave no title and description of the task of ${first?.name ?? type.label}.`, { field: "task", ...(first ? { stage: first.name } : {}) });
       if (!first?.ownerAgentId && !input.scheduled && task) throw new ValidationError(`${type.label} has no first stage with an owner, so it takes no task.`, { field: "task" });
       const by = actorOf(input.by);
+      if (input.commitmentApprovalId) {
+        const [origin] = input.createdByTaskId ? await tx.select({ id: taskInteractions.id }).from(taskInteractions)
+          .where(and(eq(taskInteractions.id, input.commitmentApprovalId), eq(taskInteractions.companyId, input.companyId),
+            eq(taskInteractions.taskId, input.createdByTaskId), eq(taskInteractions.kind, "approve"))).for("update") : [];
+        if (!origin) throw new ValidationError("Choose the commissioning approval from the creating task.");
+        const [bound] = await tx.select({ id: workProductsTable.id }).from(workProductsTable)
+          .where(eq(workProductsTable.commitmentApprovalId, origin.id));
+        if (bound) throw new ConflictError("The commissioning approval already belongs to a work product.");
+      }
       const workProduct = await repo.insertWorkProduct(tx, {
         id: newId(),
         companyId: input.companyId,
@@ -363,9 +375,11 @@ export function createWorkProductService(deps: WorkProductServiceDeps) {
         createdByKind: by?.kind ?? null,
         createdById: by?.id ?? null,
         createdByTaskId: input.createdByTaskId ?? null,
+        commitmentApprovalId: input.commitmentApprovalId ?? null,
       });
       if (pilotRow) await recordPilotWithin(tx, pilotRow, workProduct.id);
       await repo.insertWorkProductActivity(tx, { companyId: input.companyId, workProductId: workProduct.id, kind: "created", toStageId: first?.id ?? null, actor: by, taskId: input.createdByTaskId ?? null });
+      await refreshWorkMemoryWithin(tx, workProduct.id);
       log.info("work product created", { companyId: input.companyId, workProductId: workProduct.id, typeId: type.id });
       // The work product waits in its first stage until the start of the item. The assignee of the item gets the task.
       if (input.scheduled) return { workProduct, openedTask: await deps.moves.openGivenTask(tx, workProduct, first, input.by, task!, input.scheduled) };

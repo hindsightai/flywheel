@@ -1,3 +1,4 @@
+import { retireFunctionWorkMemoryWithin } from "./work-product-memory";
 import { and, count, eq, inArray, isNull, ne, notInArray, or } from "drizzle-orm";
 import {
   accessRequests,
@@ -206,6 +207,7 @@ export function createFunctionRemovalService(deps: FunctionRemovalDeps) {
   async function removeFunctionWithin(tx: Executor, companyId: string, fn: FunctionRow, by: Actor): Promise<void> {
     const agentIds = await agentIdsOf(tx, companyId, fn);
     await closeWorkWithin(tx, companyId, [fn.id], agentIds, by);
+    await retireFunctionWorkMemoryWithin(tx, companyId, fn.id);
     await tx.delete(workProducts).where(and(eq(workProducts.companyId, companyId), eq(workProducts.businessFunctionId, fn.id)));
     await tx.delete(routines).where(and(eq(routines.companyId, companyId), eq(routines.businessFunctionId, fn.id)));
     for (const pipelineId of await pipelineIdsOfFunction(tx, companyId, fn)) {

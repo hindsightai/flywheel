@@ -107,6 +107,7 @@ const StageTaskText = z.object({ title: z.string().trim().min(1).max(200), descr
 /** The same, with the documents that the mover attaches to the task. */
 const MovedStageTask = StageTaskText.extend({ documentIds: unsetOr(AttachedDocumentIds, []) });
 const CreateWorkProductBody = z.object({
+  commitmentApprovalId: unset(Id),
   functionId: unset(Id),
   typeId: unset(Id),
   typeKey: unset(z.string().trim().min(1).max(64)),

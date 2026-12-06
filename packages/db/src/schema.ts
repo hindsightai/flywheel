@@ -1,4 +1,4 @@
-import type { FeedbackDecisionReport, RequestReviewEvidence } from "@hindsight-os/shared";
+import type { WorkMemoryPolicy, SubmitWorkMemory, FeedbackDecisionReport, RequestReviewEvidence } from "@hindsight-os/shared";
 import type {SolutionInstantiated} from "@hindsight-os/shared";
 import { sql } from "drizzle-orm";
 import {
@@ -4874,6 +4874,7 @@ export const deliverableTypes = hos.table(
       .notNull()
       .references(() => businessFunctions.id, { onDelete: "cascade" }),
     key: text("key").notNull(),
+    workMemoryPolicy: jsonb("work_memory_policy").$type<WorkMemoryPolicy>(),
     label: text("label").notNull(),
     /** `[{ name, kind: "text" | "number" | "date" | "money" | "file" | "boolean", required }]`. Validated on write. */
     fields: jsonb("fields").$type<DeliverableField[]>().notNull().default([]),
@@ -4948,18 +4949,55 @@ export const workProducts = hos.table(
     externalRef: text("external_ref"),
     createdByKind: actorKind("created_by_kind"),
     createdById: uuid("created_by_id"),
+    /** The exact commissioning request on the creating task. Internal provenance, omitted from public activity. */
+    commitmentApprovalId: uuid("commitment_approval_id").references(() => taskInteractions.id, { onDelete: "set null" }),
     /** The task whose agent created it. Null for one a person, a routine or an outside system created. */
     createdByTaskId: uuid("created_by_task_id").references((): AnyPgColumn => tasks.id, { onDelete: "set null" }),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
   (t) => [
+    uniqueIndex("work_products_commissioning_approval_uq").on(t.commitmentApprovalId),
     index("work_products_company_function_stage_idx").on(t.companyId, t.businessFunctionId, t.stageId),
     index("work_products_company_type_sent_out_idx").on(t.companyId, t.typeId, t.sentOutAt.desc()),
     check("work_products_source", sql`${t.source} in ('agent', 'person', 'routine', 'external')`),
     actorPair("work_products_created_by_pair", t.createdByKind, t.createdById),
   ],
 );
+
+/** Delivery receipts survive deletion of the work, its function and its team. */
+export const workProductMemoryCases = hos.table("work_product_memory_cases", {
+  id: uuid("id").primaryKey(),
+  companyId: companyId(),
+  workProductId: uuid("work_product_id").notNull(),
+  teamId: uuid("team_id").notNull(),
+  businessFunctionId: uuid("business_function_id").notNull(),
+  typeId: uuid("type_id").notNull(),
+  typeKey: text("type_key").notNull(),
+  bankId: text("bank_id").notNull(),
+  title: text("title").notNull(),
+  outcome: text("outcome"),
+  summary: jsonb("summary").$type<Pick<SubmitWorkMemory,"problem" | "details" | "observedOutcome">>(),
+  authorId: uuid("author_id"),
+  nominationReason: text("nomination_reason"),
+  approvalId: uuid("approval_id"),
+  sourceRevisionId: uuid("source_revision_id"),
+  sourceDate: tz("source_date"),
+  sourceFingerprint: text("source_fingerprint"),
+  receiptRefs: jsonb("receipt_refs").$type<{ kind: "document_revision" | "approval" | "release" | "closure"; id: string; at: string }[]>().notNull().default([]),
+  canonicalUrl: text("canonical_url"),
+  desiredOperation: text("desired_operation").$type<"retain" | "remove">().notNull(),
+  desiredRevision: integer("desired_revision").notNull(),
+  acknowledgedRevision: integer("acknowledged_revision").notNull().default(0),
+  status: text("status").$type<"pending_evidence" | "queued" | "delivered" | "removed">().notNull(),
+  deliveredAt: tz("delivered_at"),
+  nextDeliveryAt: tz("next_delivery_at").notNull().defaultNow(),
+  lastDeliveryError: text("last_delivery_error"),
+}, t => [
+  uniqueIndex("work_product_memory_destination_uq").on(t.workProductId, t.bankId),
+  index("work_product_memory_due_idx").on(t.nextDeliveryAt, t.id),
+  index("work_product_memory_scope_idx").on(t.companyId, t.teamId, t.businessFunctionId),
+]);
 
 /** One prospective review of a terminal product. Task creation and report delivery claim this row independently. */
 export const workProductLookbacks = hos.table(

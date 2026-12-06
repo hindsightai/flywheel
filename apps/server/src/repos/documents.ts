@@ -1,3 +1,4 @@
+import { refreshWorkMemoryWithin } from "../services/work-product-memory";
 import { WORK_PRODUCT_DELIVERABLE_KEY } from "@hindsight-os/shared";
 import { supersedeReviewsForRevision } from "./request-reviews";
 import { and, asc, count, desc, eq, getTableColumns, max, sql } from "drizzle-orm";
@@ -120,6 +121,7 @@ export async function insertDocument(db: Executor, row: NewDocumentRow): Promise
 /** Moves the current pointer; called in the same transaction as the revision insert (spec §5). */
 export async function setCurrentRevision(tx: Executor, id: string, revisionId: string): Promise<DocumentRow | null> {
   const [row] = await tx.update(documents).set({ currentRevisionId: revisionId, updatedAt: sql`now()` }).where(eq(documents.id, id)).returning();
+  if (row?.ownerKind === "work_product") await refreshWorkMemoryWithin(tx, row.ownerId);
   if (row?.ownerKind === "work_product" && row.key === WORK_PRODUCT_DELIVERABLE_KEY) {
     await supersedeReviewsForRevision(tx, row.companyId, row.ownerId, revisionId);
   }
@@ -140,13 +142,15 @@ export async function deleteDocument(db: Executor, companyId: string, id: string
   const rows = await db
     .delete(documents)
     .where(and(eq(documents.companyId, companyId), eq(documents.id, id)))
-    .returning({ id: documents.id });
+    .returning({ id: documents.id, ownerKind: documents.ownerKind, ownerId: documents.ownerId });
+  if (rows[0]?.ownerKind === "work_product") await refreshWorkMemoryWithin(db, rows[0].ownerId);
   return rows.length > 0;
 }
 
 /** Removes every document an entity owns. The delete of the owner calls it. */
 export async function deleteDocumentsByOwner(tx: Executor, companyId: string, ownerKind: DocumentOwnerKind, ownerId: string): Promise<void> {
   await tx.delete(documents).where(and(eq(documents.companyId, companyId), eq(documents.ownerKind, ownerKind), eq(documents.ownerId, ownerId)));
+  if (ownerKind === "work_product") await refreshWorkMemoryWithin(tx, ownerId);
 }
 
 /**
@@ -211,8 +215,9 @@ export async function maxRevisionNumber(tx: Executor, documentId: string): Promi
 
 /** P3 trust: the quarantine stamp lives on the document, not the revision, so one decision covers the current body. */
 export async function setDocumentSourceTrust(db: Executor, companyId: string, id: string, sourceTrust: SourceTrust | null): Promise<void> {
-  await db
+  const [row] = await db
     .update(documents)
     .set({ sourceTrust, updatedAt: new Date() })
-    .where(and(eq(documents.companyId, companyId), eq(documents.id, id)));
+    .where(and(eq(documents.companyId, companyId), eq(documents.id, id))).returning();
+  if (row?.ownerKind === "work_product") await refreshWorkMemoryWithin(db, row.ownerId);
 }

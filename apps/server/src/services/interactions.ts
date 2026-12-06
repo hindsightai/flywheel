@@ -1,3 +1,4 @@
+import { refreshApprovalWorkMemoryWithin } from "./work-product-memory";
 import { isDeepStrictEqual } from "node:util";
 import { artifacts, newId, workProducts, type Database, type Executor, type Tx } from "@hindsight-os/db";
 import { and, eq, inArray } from "drizzle-orm";
@@ -653,6 +654,7 @@ export function createInteractionService(deps: InteractionServiceDeps) {
         ...(delivery === "pending" ? { deliveredAt: new Date() } : {}),
       }))!;
       await insertActivity(tx, { id: newId(), companyId, taskId: row.taskId, actorKind: by.kind, actorId: by.id, kind: "approval_decided", data: { interactionId: id, status, ...(note ? { note } : {}), ...(options.releasedByRule ? { releasedByRule: true } : {}) } });
+      await refreshApprovalWorkMemoryWithin(tx, companyId, row.taskId);
       // Part 5: a round counts every decision on the task's approve requests. A request sent back and asked again is decided twice.
       after = { row, round: await countActivityOfKind(tx, companyId, row.taskId, "approval_decided") };
       await deps.governance.release(tx, { companyId, taskId: row.taskId, codes: REQUEST_CODES, resolvedBy: "operator" });

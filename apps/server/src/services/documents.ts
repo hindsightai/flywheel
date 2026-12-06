@@ -467,7 +467,8 @@ export function createDocumentService(deps: DocumentServiceDeps) {
 
     async remove(companyId: string, id: string): Promise<void> {
       await requireCompany(companyId);
-      if (!(await repo.deleteDocument(db, companyId, id))) throw new NotFoundError("Document not found", { companyId, documentId: id });
+      const deleted = await db.transaction(tx => repo.deleteDocument(tx, companyId, id));
+      if (!deleted) throw new NotFoundError("Document not found", { companyId, documentId: id });
       log.info("document deleted", { companyId, documentId: id });
     },
   };

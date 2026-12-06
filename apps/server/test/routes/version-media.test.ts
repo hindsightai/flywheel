@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { pipelineStages, workProductLookbacks, businessFunctions, deliverableTypes, taskComments, workProductActivity, agentWakeupRequests, newId, requestReviewObligations, requestThreadAttempts, taskInteractions } from "@hindsight-os/db";
+import { workProductMemoryCases, pipelineStages, workProductLookbacks, businessFunctions, deliverableTypes, taskComments, workProductActivity, agentWakeupRequests, newId, requestReviewObligations, requestThreadAttempts, taskInteractions } from "@hindsight-os/db";
 import { readFileSync } from "node:fs";
 import { mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -9,6 +9,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { aWorkProduct, boundAgent, createBusinessFunction, createCompany, createTask, createTeam, finishRun, hireAgent, stagesForType, startRun, wakesFor, writeNextTask } from "../support/fixtures";
 import { createTestContext, type TestContext } from "../support/harness";
 import { DISTRIBUTE_CONTENT_ON_SOCIAL, LOOK_FOR_INVESTMENT_OPPORTUNITIES, PUBLISH_LONG_FORM_CONTENT, RUN_A_YOUTUBE_CHANNEL, type Solution } from "@hindsight-os/shared";
+import { setWorkMemoryPolicyWithin, submitWorkMemoryWithin } from "../../src/services/work-product-memory";
 import { lifecycleTypeKeyOf, typesOf } from "../../src/services/solutions";
 import { agentWorkDir } from "../../src/runtime/workdir";
 
@@ -116,6 +117,14 @@ describe("Studio publication evidence", () => {
     const upload = await writeNextTask(ctx, short.key, short.workProduct.id, "upload");
     await ctx.services.tasks.patch(companyId, short.task.id, { status: "done", resolution: "Final approved" }, { kind: "user", id: ctx.operator.id });
     const revisionId = (await detailOf(short.workProduct.id)).approved!.revisionId;
+    const [stage] = await ctx.db.select().from(pipelineStages).where(and(eq(pipelineStages.companyId,companyId),eq(pipelineStages.key,"upload")));
+    const [videoType] = await ctx.db.select().from(deliverableTypes).where(eq(deliverableTypes.businessFunctionId,short.functionId));
+    await ctx.db.transaction(async tx => {
+      await setWorkMemoryPolicyWithin(tx,companyId,videoType!.id,{mode:"all",terminals:[{stageId:stage!.id,outcome:"published",evidence:"public_youtube"}]});
+      await submitWorkMemoryWithin(tx,{companyId,workProductId:short.workProduct.id,actorId:short.editorId,isLead:true},
+        {expectedRevision:0,sourceRevisionId:revisionId,problem:"Final",details:"Final",observedOutcome:"Final"});
+    });
+    const memory = async () => (await ctx.db.select().from(workProductMemoryCases).where(eq(workProductMemoryCases.workProductId,short.workProduct.id)))[0]!;
     const routine = await createTask(ctx, companyId, { title: "Read channel metrics", businessFunctionId: short.functionId, assignee: { kind: "agent", id: short.editorId } });
     await finishRun(ctx, short.runId);
     const reading = boundAgent(short.token, (await startRun(ctx, companyId, short.editorId, routine.id)).id);
@@ -129,6 +138,7 @@ describe("Studio publication evidence", () => {
     const scheduled = await post(observed);
     expect(scheduled.status, await scheduled.clone().text()).toBe(200);
     expect(await scheduled.json()).toMatchObject({ completed: false, taskId: upload.id });
+    expect(await memory()).toMatchObject({status:"pending_evidence",desiredOperation:"remove",canonicalUrl:null});
     const markDone = await ctx.request("PATCH", `${base()}/tasks/${upload.id}`, { status: "done", resolution: "Scheduled." }, reading);
     expect(markDone.status).toBe(409);
     expect(await ctx.db.select().from(workProductLookbacks)).toEqual([]);
@@ -152,6 +162,8 @@ describe("Studio publication evidence", () => {
     const published = { ...observed, visibility: "public", observedAt: new Date().toISOString(), evidence: "Public in Studio and plays on the watch page." };
     const responses = await Promise.all([post(published), post(published)]);
     for (const res of responses) expect(res.status, await res.clone().text()).toBe(200);
+    expect(await memory()).toMatchObject({desiredOperation:"retain",outcome:"published",canonicalUrl:"https://www.youtube.com/watch?v=" + observed.videoId,
+      receiptRefs:expect.arrayContaining([{kind:"release",id:short.workProduct.id,at:published.observedAt}])});
     expect(await detailOf(short.workProduct.id)).toMatchObject({ sentOutAt: expect.any(String), youtubePublication: { visibility: "public", sourceTaskId: routine.id } });
     expect(await ctx.services.tasks.getPlain(companyId, upload.id)).toMatchObject({ status: "done", resolution: expect.stringContaining(observed.videoId) });
     expect((await ctx.services.tasks.getPlain(companyId, routine.id)).status).not.toBe("done");

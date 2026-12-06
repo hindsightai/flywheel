@@ -1,3 +1,4 @@
+import { refreshWorkMemoryWithin } from "./work-product-memory";
 import { captureLookbackWithin } from "./work-product-lookbacks";
 import { withdrawReviewsForWorkProduct } from "../repos/request-reviews";
 import { tasks as taskTable, workProducts as workProductsTable, type Executor } from "@hindsight-os/db";
@@ -159,6 +160,7 @@ export function createStageMoves(deps: StageMoveDeps) {
     const updated = (await repo.updateWorkProduct(tx, workProduct.companyId, workProduct.id, changes)) ?? workProduct;
     await repo.insertWorkProductActivity(tx, { companyId: workProduct.companyId, workProductId: workProduct.id, kind: type.isDeliverable ? "sent_out" : "closed", toStageId: stage.id, actor: actorOf(by), taskId });
     await captureLookbackWithin(tx, updated);
+    await refreshWorkMemoryWithin(tx, updated.id);
     if (type.isDeliverable) {
       await reach(tx, log, workProduct.companyId, workProduct.businessFunctionId, "first_published", { workProductId: workProduct.id, ...(taskId ? { taskId } : {}) });
       // The time it went out is `sentOutAt`, the time the server records "Published" today.
@@ -267,6 +269,7 @@ export function createStageMoves(deps: StageMoveDeps) {
     const moved = await repo.updateWorkProduct(tx, workProduct.companyId, workProduct.id, { stageId: to.id, enteredStageAt: now() });
     if (!moved) throw new NotFoundError("Work product not found", { workProductId: workProduct.id });
     await repo.insertWorkProductActivity(tx, { companyId: workProduct.companyId, workProductId: workProduct.id, kind: backward ? "sent_back" : "moved", fromStageId: workProduct.stageId, toStageId: to.id, actor: actorOf(by), taskId, note });
+    await refreshWorkMemoryWithin(tx, moved.id);
     const outcome = await enter(tx, moved, type, graph, to, by, taskId, given);
     await cancelWrittenOutOfReach(tx, outcome.workProduct, graph, to, by);
     await recountFunctionWithin(tx, log, workProduct.companyId, workProduct.businessFunctionId);
@@ -314,6 +317,7 @@ export function createStageMoves(deps: StageMoveDeps) {
     await repo.insertWorkProductActivity(tx, { companyId: input.companyId, workProductId: workProduct.id, kind: "closed", fromStageId: workProduct.stageId, actor: actorOf(input.by), taskId: input.taskId, note: reason });
     await recountFunctionWithin(tx, log, input.companyId, workProduct.businessFunctionId);
     await captureLookbackWithin(tx, updated);
+    await refreshWorkMemoryWithin(tx, updated.id);
     log.info("a work product stopped", { companyId: input.companyId, workProductId: workProduct.id });
     return { workProduct: updated, openedTask: null, closedTaskIds };
   }
