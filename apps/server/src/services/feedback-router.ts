@@ -1,3 +1,4 @@
+import { bindFeedback } from "./feedback-bindings";
 import { and, eq, sql } from "drizzle-orm";
 import { deliverableTypes, pipelineStages, skills, skillVersions, tasks, teams, workProducts, type Database, type Executor } from "@hindsight-os/db";
 import type { Logger } from "../log";
@@ -128,7 +129,10 @@ export function createFeedbackRouter(deps: FeedbackRouterDeps) {
     // It locks no row, so it never waits on a transaction that holds the note's task.
     await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${`note:${note.companyId}:${note.sourceId}`}, 0))`);
     const [open] = await tx.select({ id: tasks.id }).from(tasks).where(and(eq(tasks.companyId, note.companyId), eq(tasks.noteSourceId, note.sourceId))).limit(1);
-    if (open) return null;
+    if (open) {
+      await bindFeedback(tx, note, open.id);
+      return null;
+    }
     const opened = await openTaskForLead(tx, deps, {
       companyId: note.companyId,
       businessFunctionId: note.businessFunctionId,
@@ -137,6 +141,7 @@ export function createFeedbackRouter(deps: FeedbackRouterDeps) {
       facts,
       noteSourceId: note.sourceId,
     });
+    if (opened) await bindFeedback(tx, note, opened.id);
     if (!opened) log.warn("a note of the person has no team lead to go to", { companyId: note.companyId, sourceId: note.sourceId, businessFunctionId: note.businessFunctionId });
     return opened;
   }
@@ -208,9 +213,15 @@ export function createFeedbackRouter(deps: FeedbackRouterDeps) {
       const stageId = note.sentBack && task && task.workProductId !== null ? await stageOfWork(task) : null;
       const stageWork = stageId !== null;
       // The lead already has this note: the server woke the lead with it, to change the request the lead made.
-      if (note.sentBackTo && note.sentBackTo === leadId && !stageWork) return;
+      if (note.sentBackTo && note.sentBackTo === leadId && !stageWork && task) {
+        await bindFeedback(db, note, task.id);
+        return;
+      }
       // The lead already has this note too: a comment on a task of the lead wakes the lead on that task with the comment.
-      if (isComment(note) && leadId && task?.assigneeKind === "agent" && task.assigneeId === leadId) return;
+      if (isComment(note) && leadId && task?.assigneeKind === "agent" && task.assigneeId === leadId) {
+        await bindFeedback(db, note, task.id);
+        return;
+      }
       const d1 = await sort(note, task);
       const decided = d1?.outcome === "decided" ? (d1.answer as NoteSort) : null;
       const toLead = stageWork || (isBrief(note) ? decided === "general" : decided !== "this-work");

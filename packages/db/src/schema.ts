@@ -5881,3 +5881,23 @@ export const requestThreadAttachments = hos.table(
     unique("request_attachment_message_asset_uq").on(t.messageId, t.assetId),
   ],
 );
+
+/** One handling assignment per original feedback event, including direct replies on existing tasks. */
+export const feedbackDecisions = hos.table("feedback_decisions", {
+  id: uuid("id").primaryKey(),
+  companyId: companyId(),
+  teamId: uuid("team_id").notNull().references(() => teams.id, { onDelete: "cascade" }),
+  functionId: uuid("function_id").notNull().references(() => businessFunctions.id, { onDelete: "cascade" }),
+  taskId: uuid("task_id").notNull().references(() => tasks.id, { onDelete: "cascade" }),
+  sourceId: text("source_id").notNull(),
+  revision: integer("revision").notNull().default(0),
+  delivered: integer("delivered").notNull().default(0),
+  nextDelivery: tz("next_delivery"),
+}, t => [unique("feedback_decision_source_uq").on(t.companyId,t.sourceId), index("feedback_decision_task_idx").on(t.taskId), index("feedback_decision_delivery_idx").on(t.nextDelivery)]);
+
+export const feedbackDecisionRevisions = hos.table("feedback_decision_revisions", {
+  decisionId: uuid("decision_id").notNull().references(() => feedbackDecisions.id, { onDelete: "cascade" }),
+  number: integer("number").notNull(),
+  content: jsonb("content").$type<import("@hindsight-os/shared").FeedbackDecisionReport>().notNull(),
+  createdAt: createdAt(),
+}, t => [primaryKey({columns:[t.decisionId,t.number]})]);

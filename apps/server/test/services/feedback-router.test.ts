@@ -717,3 +717,13 @@ describe("a note that sends back the work of a stage", () => {
     expect(cleared[0]!.payload).toMatchObject({ sentBack: { note: "Note thirty-nine." } });
   });
 });
+
+it("binds distinct direct feedback to the same lead task and deduplicates retries", async () => {
+  const { feedbackDecisions } = await import("@hindsight-os/db");
+  const task = await aTask(lead.id);
+  const first = await comment(task.id, "Send the final text.");
+  const second = await comment(task.id, "Include the source.");
+  for (const sourceId of [first, second, first]) await router().route({ companyId, sourceId });
+  const bound = await ctx.db.select().from(feedbackDecisions).where(eq(feedbackDecisions.taskId, task.id));
+  expect(bound.map(row => row.sourceId).sort()).toEqual([first, second].sort());
+});

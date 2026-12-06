@@ -101,3 +101,4 @@ export * from "./api/mailbox";
 
 export * from "./api/request-message";
 export * from "./api/lookbacks";
+export * from "./api/feedback-decisions";
