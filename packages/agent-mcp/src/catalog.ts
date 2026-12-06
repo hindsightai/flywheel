@@ -690,6 +690,12 @@ export const CATALOG: readonly ToolDescriptor[] = Object.freeze([
    * choices onto the reading, so a number splits by what the team chose.
    */
   define({
+    name: "collect_source_readings", title: "Collect source readings",
+    description: "Collect reconciled balances, confirmed payments or qualified opportunities through the source configured for this measure. Give measureId from the team's KPI list. The response gives the reason when the source is unavailable.",
+    input: { measureId: Id }, claims: [], sideEffect: "write",
+    call: (a, api) => api("POST", "/api/v1/agents/me/collect-metric", { measureId: a.measureId }),
+  }),
+  define({
     name: "record_reading",
     title: "Record a reading",
     description:

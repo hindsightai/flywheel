@@ -111,6 +111,7 @@ describe("tool catalog", () => {
       "schedule_work",
       "change_scheduled_work",
       "suggest_connection",
+      "collect_source_readings",
       "record_reading",
       "report_result_check",
       "use_skill",

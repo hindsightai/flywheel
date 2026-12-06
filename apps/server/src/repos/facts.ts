@@ -271,7 +271,16 @@ const DAYS_TO_FINISH = [
   "days-from-found-to-decided",
 ];
 
-export type Counter = (db: Executor, companyId: string, functionId: string) => Promise<number>;
+export type Counter = (db: Executor, companyId: string, functionId: string) => Promise<number | null>;
+
+/** A case reaches its terminal stage at closedAt. Deliverable send-out is a separate event. */
+async function medianDaysToCaseClosure(db: Executor, companyId: string, functionId: string) {
+  const [row] = await db.select({ days: sql<number | null>`percentile_cont(0.5) within group (order by extract(epoch from (${workProducts.closedAt} - ${workProducts.createdAt})) / 86400)` })
+    .from(workProducts).innerJoin(deliverableTypes, eq(deliverableTypes.id, workProducts.typeId))
+    .where(and(eq(workProducts.companyId, companyId), eq(workProducts.businessFunctionId, functionId),
+      eq(deliverableTypes.businessFunctionId, functionId), eq(deliverableTypes.key, "deal"), isNotNull(workProducts.closedAt)));
+  return row?.days == null ? null : Number(row.days);
+}
 
 /** Every key of one list, pointing at the one count that serves it. */
 function countFor(keys: readonly string[], counter: Counter): Record<string, Counter> {
@@ -293,6 +302,7 @@ function countFor(keys: readonly string[], counter: Counter): Record<string, Cou
  * sentence, which is the honest answer.
  */
 export const COUNTS: Record<string, Counter> = {
+  "days-from-deal-creation-to-closure": medianDaysToCaseClosure,
   ...countFor(RESOLVED_WORK_ITEMS, (db, companyId, functionId) => countDoneDeliverables(db, companyId, functionId)),
   ...countFor(APPROVED_WITH_NO_CHANGE, (db, companyId, functionId) => percentApprovedWithNoChange(db, companyId, functionId)),
   ...countFor(DAYS_TO_FINISH, (db, companyId, functionId) => medianDaysToDone(db, companyId, functionId)),

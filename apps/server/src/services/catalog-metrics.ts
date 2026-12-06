@@ -59,11 +59,13 @@ export async function upgradeCatalogMetrics(deps: Pick<SolutionServiceDeps, "db"
     const metrics = await listKpis(tx, companyId, functionId);
     const zone = existing.find((m) => !m.createdByKind && !m.reason)?.timezone ?? "UTC";
     const changes: string[] = [];
-    for (const [index, input] of measuresOf(solution, zone).entries()) {
+    let bookingKey = "meetings-booked";
+    for (const [index, template] of measuresOf(solution, zone).entries()) {
+      let input = template;
       if (!input.meaning) continue;
       const report = solution.reports[index]!;
-      const stored = existing.find((m) => m.key === input.key);
-      const primary = metrics.find((k) => k.key === input.key);
+      let stored = existing.find((m) => m.key === input.key);
+      let primary = metrics.find((k) => k.key === input.key);
       if (stored?.meaning) continue;
       if (stored) {
         // Without an install signature, retain the team's original definitions and evidence.
@@ -73,7 +75,14 @@ export async function upgradeCatalogMetrics(deps: Pick<SolutionServiceDeps, "db"
         if (primary && (primary.measureId !== stored.id || primary.name !== stored.name || primary.combine !== "latest" || primary.windowDays !== 30 || primary.dependsOn.length || primary.target !== null || primary.calculation)) continue;
         if (oldBalance || input.key === "meetings-booked") {
           const prior = await tx.select({ id: facts.id }).from(facts).where(and(eq(facts.companyId, companyId), eq(facts.businessFunctionId, functionId), eq(facts.measureId, stored.id))).limit(1);
-          if (prior.length) continue; // Older booking periods and currencies cannot be recovered from a label.
+          if (prior.length) {
+            const key = oldBalance ? "reconciled-amount-outstanding" : "daily-meetings-booked";
+            if (!oldBalance) bookingKey = key;
+            if (existing.some(m => m.key === key) || metrics.some(k => k.key === key)) continue;
+            input = { ...input, key, name: oldBalance ? "Reconciled amount outstanding" : "Daily meetings booked" };
+            stored = undefined;
+            primary = undefined;
+          }
         }
       } else if (primary) continue;
       changes.push((stored ? "classify " : "create ") + input.key);
@@ -100,7 +109,7 @@ export async function upgradeCatalogMetrics(deps: Pick<SolutionServiceDeps, "db"
       if (!(await tx.select({ id: routines.id }).from(routines).where(where).limit(1)).length) continue;
       changes.push("update routine " + routine.key);
       if (!dryRun) {
-        const changed = await tx.update(routines).set({ instructions: routine.instruction, updatedAt: new Date() }).where(where).returning();
+        const changed = await tx.update(routines).set({ instructions: routine.instruction.replace("meetings-booked", bookingKey), updatedAt: new Date() }).where(where).returning();
         for (const row of changed) await writeRoutineRevision(tx, companyId, row, "Updated the catalog metric reading instructions.", null);
       }
     }

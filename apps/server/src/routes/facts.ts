@@ -1,6 +1,6 @@
 import { createRoute, OpenAPIHono } from "@hono/zod-openapi";
-import type { z } from "@hono/zod-openapi";
-import { Fact, FactRecord, ReadingRecord, ResultCheckReport } from "@hindsight-os/shared";
+import { z } from "@hono/zod-openapi";
+import { Fact, FactList, Id, FactRecord, ReadingRecord, ResultCheckReport } from "@hindsight-os/shared";
 import { requireAgentPrincipal, type CurrentActorResolver, type PrincipalResolver } from "../auth/current-actor";
 import type { AppEnv } from "../env";
 import type { FactService } from "../services/facts";
@@ -62,6 +62,13 @@ const readingRoute = createRoute({
   },
 });
 
+const collectRoute = createRoute({
+  method: "post", path: "/api/v1/agents/me/collect-metric", tags,
+  summary: "Collect authenticated readings from the configured source",
+  request: { body: { required: true, content: { "application/json": { schema: z.object({ measureId: Id }).strict() } } } },
+  responses: { 200: json("Source readings", FactList), 400: errorResponse("Source unavailable"), 403: errorResponse("Function outside this agent's scope") },
+});
+
 const checkRoute = createRoute({
   method: "post",
   path: "/api/v1/agents/me/result-checks",
@@ -84,6 +91,10 @@ export function factRoutes(deps: FactRouteDeps) {
     const p = await requireAgentPrincipal(deps.principal, c);
     const actor = await deps.currentActor(c);
     return c.json(await deps.facts.recordReading(p.companyId, c.req.valid("json"), actor), 201);
+  });
+  app.openapi(collectRoute, async (c) => {
+    const principal = await requireAgentPrincipal(deps.principal, c);
+    return c.json(await deps.facts.collectMetric(principal.companyId, principal.agentId, c.req.valid("json").measureId), 200);
   });
   app.openapi(checkRoute, async (c) => {
     const p = await requireAgentPrincipal(deps.principal, c);

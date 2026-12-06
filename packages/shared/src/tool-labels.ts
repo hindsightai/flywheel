@@ -47,6 +47,7 @@ const COMPANY: Record<string, string> = {
   write_deliverable: "Wrote a new version of the deliverable",
   hand_over: "Handed over a deliverable",
   attach_file: "Attached a file to the task",
+  collect_source_readings: "Collected source readings",
   report_result_check: "Reported a result check",
   record_reading: "Recorded a reading",
   use_skill: "Named the skill of the task",

@@ -143,6 +143,7 @@ export interface TestContext {
 }
 
 export interface TestContextOptions {
+  metricSourceFor?: AppDeps["metricSourceFor"];
   /** Replaces the fake for the app under test (the gated live test passes the real client). `ctx.hindsight` stays the unused fake. */
   hindsight?: HindsightBanks;
   /**
@@ -311,6 +312,7 @@ export async function createTestContext(configOverrides: Partial<Config> = {}, o
     skillGit: options.skillGit ?? createSkillGit({ git: { run: async () => { throw new Error("no git in tests"); } }, rootDir: join(tmpdir(), `hos-skills-${randomUUID()}`) }),
     skillCatalog: options.skillCatalog,
     skillSolutionCatalog: options.skillSolutionCatalog,
+    metricSourceFor: options.metricSourceFor,
     oauthAuth: options.oauthAuth,
     publicMcpFetch: options.publicMcpFetch,
     browserRequest: options.browserRequest,

@@ -57,3 +57,15 @@ The runtime counters in `apps/server/src/repos/facts.ts` query sent-out work pro
 | look-for-investment-opportunities | amount-committed | count · opportunity rows | Function, money_cents | No implemented counter |
 
 Build your own has no reports. The three migration slices introduce explicit definitions. Other entries retain their original readers.
+
+## Authoritative source integration
+
+The shipped bank, accounting and CRM connections have no adapter supplying these measurements. A server integration supplies `AppDeps.metricSourceFor` and resolves a trusted binding for the organization, function and measure. `collect_source_readings` accepts the measure ID. The binding provides its account identity, the configured CRM qualification criterion or the consolidated ledger ID for each currency, and the authenticated source records. A successful empty read records the connection state. A disconnected check preserves earlier evidence.
+
+| Measure | Required source fields | Identity and correction |
+|---|---|---|
+| Outstanding balance | Reconciled account-wide balance in minor currency units, ledger ID, ISO currency, as-of date, read time and revision | Account, ledger, currency and reporting date identify the balance. A later revision corrects that period. |
+| Cash received | Confirmed or voided payment, payment ID, amount in minor units, ISO currency, payment date, read time and revision | The account and payment ID identify an event. A correction can revise the original date, currency or amount. A void supersedes its confirmed value with zero. |
+| Qualified pipeline | Opportunity ID, amount in minor units, ISO currency, qualifying criterion, qualification date, list of all credited campaigns, read time and revision | The account and opportunity ID identify an event. Exactly one distinct credited campaign receives the amount. Missing and multiple campaign credits remain unallocated. |
+
+The operational duration in new order-to-cash teams is the median elapsed time from a deal row's creation to its terminal case closure. The earlier send-out counter selected deliverables and therefore had no eligible deal rows in a standard installation. Existing readings keep their original key.

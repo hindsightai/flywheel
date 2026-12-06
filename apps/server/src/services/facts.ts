@@ -1,3 +1,4 @@
+import { ingestSourceReportWithin, type MetricSourceFor } from "./catalog-source-reader";
 import { and, eq } from "drizzle-orm";
 import { isDeepStrictEqual } from "node:util";
 import { facts, kpis, measures, resultCheckMeasures, newId, type Database, type Executor } from "@hindsight-os/db";
@@ -23,6 +24,7 @@ import { requireLeadWhenAgent } from "./team-lead";
 import type { ConnectTasksService } from "./connect-tasks";
 
 export interface FactServiceDeps {
+  metricSourceFor?: MetricSourceFor | undefined;
   db: Database;
   log: Logger;
   /** The clock a reading's time is checked against. */
@@ -82,7 +84,9 @@ export async function recountFunctionWithin(executor: Executor, log: Logger, com
       for (const measure of await repo.listMeasures(inner, companyId, functionId)) {
         const counter = measure.source === "count" ? COUNTS[measure.key] : undefined;
         if (!counter) continue;
-        await repo.insertFact(inner, countRow(measure, await counter(inner, companyId, functionId), readAt));
+        const value = await counter(inner, companyId, functionId);
+        if (value === null) continue;
+        await repo.insertFact(inner, countRow(measure, value, readAt));
         n += 1;
       }
       return n;
@@ -382,6 +386,28 @@ export function createFactService(deps: FactServiceDeps) {
   return {
     defineWithin,
     recordWithin,
+    async collectMetric(companyId: string, agentId: string, measureId: string) {
+      const measure = await repo.findMeasure(db, companyId, measureId);
+      if (!measure) throw new NotFoundError("Measure not found.");
+      if (!(await scopeOfCall(db, companyId, { agentId, taskId: null })).functionIds.includes(measure.businessFunctionId)) {
+        throw new ForbiddenError("That measure belongs to another business function.");
+      }
+      const meaning = measure.meaning;
+      if (!meaning || measure.source !== "connector" || measure.unit !== "money_cents") throw new ValidationError("This measure has no monetary source reader.");
+      const scope = and(eq(measures.companyId, companyId), eq(measures.businessFunctionId, measure.businessFunctionId), eq(measures.id, measure.id));
+      const binding = await deps.metricSourceFor?.(companyId, measure.businessFunctionId, measure.key);
+      if (!binding) {
+        if (!meaning.sourceStatus) await db.update(measures).set({ meaning: { ...meaning, sourceStatus: "unconfigured" } }).where(scope);
+        throw new ValidationError(meaning.missingReason ?? "No authoritative source reader is configured.");
+      }
+      const reports = await binding.read();
+      return db.transaction(async tx => {
+        const items: Fact[] = [];
+        for (const report of reports) items.push(await ingestSourceReportWithin(tx, companyId, measure.businessFunctionId, measure.id, binding, report, recordWithin));
+        if (meaning.sourceStatus) await tx.update(measures).set({ meaning: { ...meaning, sourceStatus: undefined } }).where(scope);
+        return { items };
+      });
+    },
 
     async reportCheck(companyId: string, agentId: string, report: ResultCheckReport): Promise<ResultCheckReport> {
       return db.transaction(async (tx) => {
@@ -506,6 +532,7 @@ export function createFactService(deps: FactServiceDeps) {
         throw new ValidationError(`This server has no count for ${measure.key}, so there is no number to write`, { field: "measureId" });
       }
       const value = await counter(db, companyId, measure.businessFunctionId);
+      if (value === null) throw new ValidationError("No completed sample is available yet.", { field: "measureId" });
       const readAt = new Date().toISOString();
       return db.transaction((tx) =>
         recordWithin(tx, companyId, { measureId: measure.id, taskId: null, value, dimensions: {}, sampleSize: null, readAt }, null, "count"),
@@ -526,6 +553,7 @@ export function createFactService(deps: FactServiceDeps) {
         if (!counter) continue;
         try {
           const value = await counter(db, measure.companyId, measure.businessFunctionId);
+          if (value === null) continue;
           const newest = await repo.newestFact(db, measure.id);
           const readAt = now();
           if (newest && Number(newest.value) === value && utcDay(newest.readAt) === utcDay(readAt)) continue;

@@ -390,7 +390,10 @@ async function countsOf(db: Executor, companyId: string, functionId: string): Pr
     // A measure two KPIs read comes back twice from the join. It is one count.
     if (seen.has(row.key)) continue;
     seen.add(row.key);
-    if (counter) counts.push({ name: row.name, value: await counter(db, companyId, functionId), unit: row.unit });
+    if (counter) {
+      const value = await counter(db, companyId, functionId);
+      if (value !== null) counts.push({ name: row.name, value, unit: row.unit });
+    }
   }
   return counts;
 }

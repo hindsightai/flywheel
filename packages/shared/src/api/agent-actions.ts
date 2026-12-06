@@ -84,6 +84,7 @@ export const AGENT_ACTION_SENTENCES = Object.freeze({
   "POST /agents/me/access-requests/{id}/verify": "reportAccountAccess",
   "POST /agents/me/access-requests": "requestAccess",
   "POST /agents/me/projects": "createProject",
+  "POST /agents/me/collect-metric": "collectSourceReadings",
   "POST /agents/me/result-checks": "reportResultCheck",
   "POST /agents/me/facts": "recordFact",
   "POST /agents/me/tasks/{id}/skill": "useSkill",
