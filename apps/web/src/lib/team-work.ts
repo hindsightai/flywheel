@@ -140,9 +140,9 @@ export const isOpenTask = (item: Pick<TaskListItem, "status" | "publicationWait"
  * PRD 4.4: when the next planned work starts, for tasks with work on the schedule and none in progress. Null when
  * nothing is scheduled or work is in progress.
  */
-export function nextStartOf(items: readonly Pick<Task, "status" | "startsAt">[]): string | null {
+export function nextStartOf(items: readonly (Pick<Task, "status" | "startsAt"> & Partial<Pick<Task, "blockedReason">>)[]): string | null {
   if (items.some((item) => item.status === "in_progress")) return null;
-  const starts = items.flatMap((item) => (item.status === "scheduled" && item.startsAt ? [item.startsAt] : [])).sort((a, b) => Date.parse(a) - Date.parse(b));
+  const starts = items.flatMap((item) => (item.status === "scheduled" && item.blockedReason?.code !== "wip_cap" && item.startsAt ? [item.startsAt] : [])).sort((a, b) => Date.parse(a) - Date.parse(b));
   return starts[0] ?? null;
 }
 

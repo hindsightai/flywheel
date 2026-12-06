@@ -23,7 +23,7 @@ import {
 } from "@/components/teams/test-fixtures";
 import { pipeline, stage } from "@/components/pipelines/test-fixtures";
 import { inStage, workProductIds, workProductItem } from "@/components/work-products/test-fixtures";
-import type { FunctionProgress, TaskListItem } from "@hindsight-os/shared";
+import type { FunctionProgress, Task, TaskListItem } from "@hindsight-os/shared";
 import { TeamDashboard } from "../../../src/components/teams/team-dashboard";
 
 /** The Ford video went out yesterday. The published cards show it. */
@@ -415,6 +415,56 @@ describe("TeamDashboard", () => {
       expect(why).toHaveTextContent("2 tasks are open. No agent runs and nothing waits on you. Wake Wren Ito to start it again.");
       // A paused lead runs nothing when woken, so the bar opens its page to resume it.
       expect(within(why).getByRole("link", { name: "Open Wren Ito" })).toHaveAttribute("href", `/c/acme/agents/${ids.writer}`);
+    });
+
+    const futureRelease = "2099-12-04T17:00:00Z";
+    const upload = { ...workProduct({ status: "in_progress" }), publicationWait: { releaseAt: futureRelease } };
+    const dependent = (id: string, identifier: string, blocker: string) =>
+      workProduct({ id, identifier, status: "blocked", blockedReason: blocked("dependency", { blocker }) });
+    const first = dependent(ids.writer, "MEDA-389", upload.identifier);
+    const second = dependent(ids.cmo, "MEDA-390", first.identifier);
+    const capTask = workProduct({ id: ids.writer, identifier: "MEDA-389", status: "todo", blockedReason: blocked("wip_cap", { capacityFunctionId: functionIds.shorts, waiting: 3, cap: 2 }) });
+    const quietDashboard = (tasks: (Task & Pick<TaskListItem, "publicationWait">)[]) => {
+      mockFetch([...routes({ groups: [], tasks, functions: [businessFunction(), sreFunction()] }), { path: api(`/companies/${ids.company}/runs/live`), body: { items: [] } }]);
+      renderWithProviders(<TeamDashboard teamSlug="video-production" />, { company: company() });
+    };
+
+    it("follows every dependency to a scheduled release without guessing a cap", async () => {
+      quietDashboard([{ ...second, status: "todo" }, first, upload]);
+      const wait = await screen.findByTestId("capacity-wait");
+      expect(wait).toHaveTextContent("Example channel has 2 tasks waiting for work to go out. Next scheduled release is Dec 4, 2099, 5:00 PM.");
+      expect(wait).not.toHaveTextContent("limit");
+      expect(screen.queryByTestId("why-nothing-runs")).toBeNull();
+    });
+
+    it("shows the recorded count and limit with only the function's own release time", async () => {
+      const other = { ...upload, businessFunctionId: functionIds.sre, id: ids.cmo, identifier: "MEDA-390", publicationWait: { releaseAt: "2099-12-03T10:00:00Z" } };
+      quietDashboard([other, capTask, upload]);
+      expect(await screen.findByTestId("capacity-wait")).toHaveTextContent("3 finished work products are waiting to go out (limit 2). Next scheduled release is Dec 4, 2099, 5:00 PM.");
+    });
+
+    it("keeps runnable work visible alongside the capacity wait", async () => {
+      quietDashboard([capTask, upload, workProduct({ id: ids.cmo, identifier: "MEDA-390" })]);
+      expect(await screen.findByTestId("why-nothing-runs")).toHaveTextContent("1 task is open.");
+      expect(screen.getByTestId("capacity-wait")).toHaveTextContent("limit 2");
+    });
+
+    it("recognizes a scheduled capacity hold with no known release time", async () => {
+      quietDashboard([{ ...capTask, status: "scheduled", startsAt: "2020-01-01T00:00:00Z" }]);
+      const wait = await screen.findByTestId("capacity-wait");
+      expect(wait).toHaveTextContent("limit 2");
+      expect(wait).not.toHaveTextContent("Next scheduled release");
+      expect(screen.queryByTestId("next-work-starts")).toBeNull();
+    });
+
+    it("keeps a dependency with a missing blocker and its dependents in the stalled count", async () => {
+      quietDashboard([second, { ...first, blockedReason: blocked("dependency", { blocker: `${upload.identifier}, MEDA-999` }) }, upload]);
+      expect(await screen.findByTestId("why-nothing-runs")).toHaveTextContent("2 tasks are open.");
+    });
+
+    it("keeps an overdue release and its dependency chain in the stalled count", async () => {
+      quietDashboard([second, first, { ...upload, publicationWait: { releaseAt: "2020-12-04T17:00:00Z" } }]);
+      expect(await screen.findByTestId("why-nothing-runs")).toHaveTextContent("3 tasks are open.");
     });
 
     it("excludes a task waiting for browser capacity from the stalled task count", async () => {

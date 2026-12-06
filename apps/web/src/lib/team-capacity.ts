@@ -1,0 +1,78 @@
+import type { TaskListItem } from "@hindsight-os/shared";
+import { afterOf, futurePublication } from "@/components/teams/board-lanes";
+import { boardTasks, isOpenTask, type TeamWork } from "@/lib/team-work";
+
+export interface FunctionWait {
+  functionId: string;
+  name: string;
+  queued: number;
+  capacity: { waiting: number; cap: number } | null;
+  releaseAt: string | null;
+}
+
+/** A dependency is an intentional wait only when every named blocker leads to a known wait in the same function. */
+export function teamCapacity(work: TeamWork, now: number) {
+  const board = boardTasks(work.items, work.functions, work.team.agentIds);
+  const functions = new Map(work.functions.map(fn => [fn.id, fn]));
+  const byIdentifier = new Map(work.items.map(task => [task.identifier, task]));
+  const groups = new Map<string, FunctionWait>();
+  const waitGroup = (functionId: string) => {
+    let group = groups.get(functionId);
+    if (!group) {
+      group = { functionId, name: functions.get(functionId)!.name, queued: 0, capacity: null, releaseAt: null };
+      groups.set(functionId, group);
+    }
+    return group;
+  };
+  const waiting = new Map<string, string>();
+  const dependents = new Map<string, TaskListItem[]>();
+  const remaining = new Map<string, number>();
+  const latestCapacityAt = new Map<string, number>();
+  for (const task of work.items) {
+    if (task.status === "done" || task.status === "cancelled") continue;
+    const reason = task.blockedReason;
+    const fn = reason?.code === "wip_cap" ? reason.params.capacityFunctionId ?? task.businessFunctionId : task.businessFunctionId;
+    if (typeof fn !== "string" || !functions.has(fn)) continue;
+    if (futurePublication(task, now)) {
+      const group = waitGroup(fn);
+      const at = task.publicationWait!.releaseAt!;
+      if (!group.releaseAt || Date.parse(at) < Date.parse(group.releaseAt)) group.releaseAt = at;
+      waiting.set(task.id, fn);
+    } else if (reason?.code === "wip_cap" && !task.publicationWait) {
+      waiting.set(task.id, fn);
+      const group = waitGroup(fn);
+      const { waiting: count, cap } = reason.params;
+      if (Date.parse(reason.since) >= (latestCapacityAt.get(fn) ?? -Infinity)) {
+        latestCapacityAt.set(fn, Date.parse(reason.since));
+        const valid = typeof count === "number" && Number.isInteger(count)
+          && typeof cap === "number" && Number.isInteger(cap) && cap > 0 && count >= cap;
+        group.capacity = valid ? { waiting: count, cap } : null;
+      }
+    } else if (reason?.code === "dependency" && !task.publicationWait) {
+      const blockers = new Set(afterOf(task));
+      remaining.set(task.id, blockers.size);
+      for (const identifier of blockers) {
+        const blocker = byIdentifier.get(identifier);
+        if (blocker?.businessFunctionId !== fn) continue;
+        const children = dependents.get(blocker.id) ?? [];
+        children.push(task);
+        dependents.set(blocker.id, children);
+      }
+    }
+  }
+  // Walk outwards from verified waits. Missing references and cycles never become verified.
+  for (const [id, fn] of waiting) {
+    for (const task of dependents.get(id) ?? []) {
+      if (task.businessFunctionId !== fn) continue;
+      const left = remaining.get(task.id)! - 1;
+      remaining.set(task.id, left);
+      if (!left) waiting.set(task.id, fn);
+    }
+  }
+  for (const task of board) {
+    const fn = waiting.get(task.id);
+    if (fn && !futurePublication(task, now)) waitGroup(fn).queued++;
+  }
+  const stalled = board.filter(task => isOpenTask(task, now) && !waiting.has(task.id) && task.blockedReason?.code !== "browser_capacity");
+  return { stalled, waits: [...groups.values()].filter(group => group.queued > 0) };
+}

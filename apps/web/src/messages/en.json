@@ -4216,6 +4216,9 @@
     "stateBlocked": "{count} blocked",
     "startsWhen": "The team starts producing on its own as soon as everything that waits on you is settled.",
     "whyNothingRuns": {
+      "queued": "{fn} has {count, plural, one {1 task} other {# tasks}} waiting for work to go out.",
+      "capacity": "{waiting, plural, one {1 finished work product is waiting} other {# finished work products are waiting}} to go out (limit {cap}).",
+      "release": "Next scheduled release is {time}.",
       "stopped": "{agent} is stopped. {sentence}",
       "settingUp": "{fn} is still setting up. {count, plural, =0 {Nothing waits} one {1 thing waits} other {# things wait}} on you before it starts.",
       "settingUpMany": "{functions} functions are still setting up. {count, plural, =0 {Nothing waits} one {1 thing waits} other {# things wait}} on you before they start.",

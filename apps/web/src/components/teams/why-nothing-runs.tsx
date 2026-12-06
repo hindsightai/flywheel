@@ -2,22 +2,25 @@
 
 import { CircleAlert } from "lucide-react";
 import { useTranslations } from "next-intl";
-import { isNeedsYou, type Agent } from "@hindsight-os/shared";
+import { isNeedsYou, type Agent, type TaskListItem } from "@hindsight-os/shared";
 import { Button } from "@hindsight-os/ui";
 import { Link } from "@/i18n/navigation";
 import { useWakeAgent } from "@/lib/api/agents";
 import { useCompany } from "@/components/company-context";
-import { boardTasks, isOpenTask, type TeamWork } from "@/lib/team-work";
+import type { TeamWork } from "@/lib/team-work";
+import { teamCapacity, type FunctionWait } from "@/lib/team-capacity";
+import { formatDateTime } from "@/lib/format";
 import { renderBlockedSentence } from "@/lib/blocked-reason";
 import { companyHref, functionHref, teamHref } from "@/components/nav-items";
 
 export type WhyNothingRuns =
+  | { key: "capacity"; waits: FunctionWait[] }
   | { key: "stopped"; agent: string; sentence: string; href: string }
   | { key: "settingUp"; fn: string; count: number; href: string }
   | { key: "settingUpMany"; functions: number; count: number; href: string }
   | { key: "allPaused"; href: string }
   | { key: "paused"; fn: string; href: string }
-  | { key: "stalled"; count: number; lead: string | null; href: string; leadId: string | null; leadPaused: boolean };
+  | { key: "stalled"; count: number; waits: FunctionWait[]; lead: string | null; href: string; leadId: string | null; leadPaused: boolean };
 
 /**
  * The one reason nothing runs on this team, or null when something does.
@@ -29,7 +32,7 @@ export type WhyNothingRuns =
  * `liveAgentIds` names the agents with a run queued or running. It is undefined until the live runs land. The team
  * has stalled only once that is known.
  */
-export function whyNothingRuns(slug: string, work: TeamWork, agents: readonly Agent[], liveAgentIds?: ReadonlySet<string>): WhyNothingRuns | null {
+export function whyNothingRuns(slug: string, work: TeamWork, agents: readonly Agent[], liveAgentIds?: ReadonlySet<string>, now = Date.now()): WhyNothingRuns | null {
   const mine = agents.filter((agent) => work.team.agentIds.includes(agent.id));
   // A run that failed at setup, or an agent with an error, stops before anything else can be the reason.
   const stopped = stoppedAgents(work, agents)[0];
@@ -48,12 +51,12 @@ export function whyNothingRuns(slug: string, work: TeamWork, agents: readonly Ag
    * person. The dashboard showed no cause, and the team did nothing until the person pressed Wake.
    */
   const runs = liveAgentIds !== undefined && (mine.some((agent) => agent.runtime.runningRuns > 0) || work.team.agentIds.some((id) => liveAgentIds.has(id)));
-  if (liveAgentIds !== undefined && !runs && work.boardCount > 0 && work.waitingCount === 0) {
-    const capacityWaits = boardTasks(work.items, work.functions, work.team.agentIds).filter(item => isOpenTask(item) && item.blockedReason?.code === "browser_capacity").length;
-    const count = work.boardCount - capacityWaits;
-    if (count <= 0) return null;
-    const lead = stalledLead(work, agents);
-    return { key: "stalled", count, lead: lead?.name ?? null, href: lead ? companyHref(slug, `agents/${lead.id}`) : companyHref(slug, "agents"), leadId: lead?.id ?? null, leadPaused: lead?.paused ?? false };
+  if (liveAgentIds !== undefined && !runs && work.waitingCount === 0) {
+    const { stalled, waits } = teamCapacity(work, now);
+    const count = stalled.length;
+    if (count === 0) return waits.length ? { key: "capacity", waits } : null;
+    const lead = stalledLead(work, agents, stalled);
+    return { key: "stalled", count, waits, lead: lead?.name ?? null, href: lead ? companyHref(slug, `agents/${lead.id}`) : companyHref(slug, "agents"), leadId: lead?.id ?? null, leadPaused: lead?.paused ?? false };
   }
   return null;
 }
@@ -65,8 +68,8 @@ export function whyNothingRuns(slug: string, work: TeamWork, agents: readonly Ag
  * open work. A paused lead comes first, because a paused lead runs nothing. A function with no lead of its own
  * uses the team's lead.
  */
-function stalledLead(work: TeamWork, agents: readonly Agent[]): { id: string; name: string | null; paused: boolean } | null {
-  const open = work.functions.filter((fn) => boardTasks(work.items, [fn]).some(item => isOpenTask(item) && item.blockedReason?.code !== "browser_capacity"));
+function stalledLead(work: TeamWork, agents: readonly Agent[], stalled: readonly TaskListItem[]): { id: string; name: string | null; paused: boolean } | null {
+  const open = work.functions.filter((fn) => stalled.some(item => item.businessFunctionId === fn.id));
   const leads = open.map((fn) => fn.leadAgentId ?? work.team.leadAgentId).filter((id): id is string => id !== null);
   const id = leads.find((lead) => agents.find((agent) => agent.id === lead)?.status === "paused") ?? leads[0] ?? work.team.leadAgentId;
   if (!id) return null;
@@ -85,9 +88,25 @@ export function stoppedAgents(work: TeamWork, agents: readonly Agent[]): Agent[]
 }
 
 
-/** The sentence and the one button that fixes it. */
+function CapacityWaits({ waits }: { waits: FunctionWait[] }) {
+  const t = useTranslations("teams");
+  return (
+    <div data-testid="capacity-wait" className="space-y-2 rounded-xl border border-border bg-card px-5 py-4">
+      {waits.map(({ functionId, name, queued, capacity, releaseAt }) => (
+        <p key={functionId} className="text-[13px] text-foreground">
+          {t("whyNothingRuns.queued", { fn: name, count: queued })}
+          {capacity && <> {t("whyNothingRuns.capacity", capacity)}</>}
+          {releaseAt && <> {t("whyNothingRuns.release", { time: formatDateTime(releaseAt) })}</>}
+        </p>
+      ))}
+    </div>
+  );
+}
+
+/** The reason the team stopped, or the work it waits for. */
 export function WhyNothingRunsBar({ why }: { why: WhyNothingRuns }) {
   const t = useTranslations("teams");
+  if (why.key === "capacity") return <CapacityWaits waits={why.waits} />;
   const sentence =
     why.key === "stalled"
       ? why.lead
@@ -96,7 +115,7 @@ export function WhyNothingRunsBar({ why }: { why: WhyNothingRuns }) {
       : why.key === "stopped"
       ? t("whyNothingRuns.stopped", { agent: why.agent, sentence: why.sentence })
       : why.key === "settingUp" ? t("whyNothingRuns.settingUp", { fn: why.fn, count: why.count }) : why.key === "settingUpMany" ? t("whyNothingRuns.settingUpMany", { functions: why.functions, count: why.count }) : why.key === "paused" ? t("whyNothingRuns.paused", { fn: why.fn }) : t(`whyNothingRuns.${why.key}`);
-  return (
+  const bar = (
     <div data-testid="why-nothing-runs" className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-danger/20 bg-danger/10 p-4">
       <div className="flex min-w-0 items-start gap-2">
         <CircleAlert className="mt-0.5 size-4 shrink-0 text-danger-text" aria-hidden />
@@ -114,6 +133,7 @@ export function WhyNothingRunsBar({ why }: { why: WhyNothingRuns }) {
       )}
     </div>
   );
+  return why.key === "stalled" && why.waits.length ? <>{bar}<CapacityWaits waits={why.waits} /></> : bar;
 }
 
 /** Wakes the lead in one press. The bar goes away when its run starts. */
