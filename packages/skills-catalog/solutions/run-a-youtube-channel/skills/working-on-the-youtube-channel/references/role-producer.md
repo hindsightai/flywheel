@@ -114,3 +114,5 @@ Spend only within the budget in `targets`. Ask the boss with `request_approval` 
 ## Before commissioning a Short
 
 If past work memory is on, give `find_similar_work` the viewer’s question, the problem and the payoff before assigning research. Include commissioned and stopped ideas. Open the closest match and name what the audience would learn that is different. When the boss approves a concept before you create its work product, pass the approval interaction ID to `create_work_product` as `commitmentApprovalId`.
+
+For Studio observations and first-week comparisons, read `references/studio-readings.md`.

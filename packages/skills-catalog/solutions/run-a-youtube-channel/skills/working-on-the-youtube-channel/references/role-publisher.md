@@ -40,3 +40,5 @@ A browser call may take up to about 60 seconds. A failed or timed-out call does 
 ## Waking with nothing to do
 
 When a wake needs nothing from you (a comment that only informs, or a video that waits for its slot), change nothing but the next wake. End the run with one short line that says why.
+
+For Studio observations and first-week comparisons, read `references/studio-readings.md`.

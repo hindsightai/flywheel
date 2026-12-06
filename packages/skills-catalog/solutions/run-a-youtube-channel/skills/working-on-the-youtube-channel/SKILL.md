@@ -1,7 +1,7 @@
 ---
 name: working-on-the-youtube-channel
 description: "Open this when you work on any task of the YouTube channel team. Read here what your role does, where the channel file and the projects are, and the rules on claims, slots and money."
-version: 51
+version: 52
 tags: [solution, youtube]
 ---
 
@@ -124,11 +124,3 @@ Topics stay within YouTube's Community Guidelines and its advertiser-friendly gu
 ## Disclosure on the platforms
 
 Answer every upload question for what the video is. When a platform requires a label for altered or synthetic content, follow its rule. An optional label is the boss's decision: follow the rules of the team.
-
-## Recording Studio results
-
-Open the video in Studio and select its lifetime range. Record the video ID, work product and actual observation time. Read Views, Average percentage viewed, Likes and Comments under their own measure keys. Watch time in hours measures duration. Stayed to watch measures the share who kept watching. Engaged views counts views. Keep each under the field Studio shows.
-
-For the seven-day comparison, use the result check due 168 hours after publication. The daily Studio routine supplies a second chance through 192 hours. When Studio gives an exact first-seven-day total, record the checkpoint in dimensions as `checkpointHours: "168"` and its ending reporting date. Record later lifetime reads for the video's history even when the checkpoint was missed.
-
-For channel daily views open channel Analytics, choose Views by day, and clear video filters. Use the date on the report as `effectiveDate`, the channel ID as `sourceSubjectId`, and the channel ID plus reporting date as `observationKey`. Record `readAt` when you read the report. Reuse the key and increase the revision for a corrected day. Report each unavailable period and its reason. [YouTube Analytics reporting days](https://developers.google.com/youtube/analytics/dimensions#Time_Periods)
