@@ -1,8 +1,9 @@
-import { agentApiKeys, documents } from "@hindsight-os/db";
+import { agentApiKeys, documents, resultCheckMeasures } from "@hindsight-os/db";
 import { eq } from "drizzle-orm";
+import { MeasureDefine } from "@hindsight-os/shared";
 import type { CompanyBundle, CompanyExport, ExportPreview, FidelityReport, ImportJob, ImportPreview, ImportResult, Skill } from "@hindsight-os/shared";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { createCompany, createProject, createTask, hireAgent } from "../support/fixtures";
+import { createBusinessFunction, createTeam, createCompany, createProject, createTask, hireAgent } from "../support/fixtures";
 import { createTestContext, type TestContext } from "../support/harness";
 
 /**
@@ -326,4 +327,18 @@ describe("import", () => {
       expect((await builtIn(result.company.id)).find((skill) => skill.slug === "memory-protocol")).toMatchObject({ currentVersion: 1, edited: false });
     });
   });
+});
+
+
+it("counts result-check observations in the export fidelity report for their own company", async () => {
+  await ctx.reset();
+  const company = await createCompany(ctx);
+  const team = await createTeam(ctx, company.id);
+  const fn = await createBusinessFunction(ctx, company.id, { teamId: team.id, slug: "traffic", name: "Traffic" });
+  const measure = await ctx.services.facts.define(company.id, fn.id, MeasureDefine.parse({ key: "visits", name: "Visits", source: "agent", from: "Analytics" }));
+  const task = await createTask(ctx, company.id, { title: "Read visits", businessFunctionId: fn.id });
+  await ctx.db.insert(resultCheckMeasures).values({ companyId: company.id, businessFunctionId: fn.id, taskId: task.id, measureId: measure.id, status: "missed", reason: "No source reading" });
+  const result = await ctx.request("GET", `/api/v1/companies/${company.id}/export/fidelity`, undefined);
+  const report = await result.json() as FidelityReport;
+  expect(report.warnings).toContainEqual({ code: "result_checks_not_exported", severity: "info", message: "1 expected result-check reading stays in this instance." });
 });

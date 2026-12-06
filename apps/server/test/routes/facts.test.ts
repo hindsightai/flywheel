@@ -1,5 +1,5 @@
 import { eq } from "drizzle-orm";
-import { resultCheckMeasures, tasks } from "@hindsight-os/db";
+import { kpis, resultCheckMeasures, tasks, workProducts } from "@hindsight-os/db";
 import { MeasureDefine } from "@hindsight-os/shared";
 import { aWorkProduct, asAgent, createBusinessFunction, createCompany, createTask, createTeam, hireAgent, UNKNOWN_ID } from "../support/fixtures";
 import { createTestContext, type TestContext } from "../support/harness";
@@ -121,6 +121,7 @@ describe("POST .../facts", () => {
  */
 describe("POST /api/v1/agents/me/facts", () => {
   let readerId: string;
+  let videoTypeId: string;
   let videoId: string;
   let videoWorkProductId: string;
   let readerKey: Record<string, string>;
@@ -154,6 +155,7 @@ describe("POST /api/v1/agents/me/facts", () => {
       MeasureDefine.parse({ key: "video-views", name: "Video views", source: "browser", from: "YouTube Studio", origin: "https://studio.youtube.com", readAtClock: "07:00" }),
     );
     const typeId = fn.deliverableTypes[0]!.id;
+    videoTypeId = typeId;
     const video = await aWorkProduct(ctx, companyId, { functionId: fn.id, typeId, title: "Why the sky is blue", fields: { title: "Why the sky is blue", hook: "A question", topic: "Light" }, task: {} });
     videoId = video.task!.id;
     videoWorkProductId = video.workProduct.id;
@@ -180,6 +182,37 @@ describe("POST /api/v1/agents/me/facts", () => {
     expect((await report({ status: "recorded", factId: first.body.id })).status).toBe(200);
     expect((await report(missed)).status).toBe(409);
     expect(await ctx.db.select().from(resultCheckMeasures)).toMatchObject([{ status: "recorded", factId: first.body.id }]);
+  });
+
+  it("rejects a day-30 lifetime observation for a scheduled day-seven check", async () => {
+    const observed = await record({ measureKey: "video-views", value: 5000, workProductId: videoWorkProductId, readAt: ONE_DAY_AGO });
+    const measureId = String(observed.body.measureId);
+    const sentAt = new Date(Date.parse(ONE_DAY_AGO) - 30 * DAY_MS);
+    await ctx.db.update(workProducts).set({ sentOutAt: sentAt }).where(eq(workProducts.id, videoWorkProductId));
+    await ctx.db.update(kpis).set({ calculation: { kind: "checkpoint_median", checkpointHours: 168, toleranceHours: 24, timezone: "UTC", unit: "count" } }).where(eq(kpis.measureId,measureId));
+    await ctx.db.update(tasks).set({ resultOfWorkProductId: videoWorkProductId, resultOffsetHours: 168, startsAt: new Date(+sentAt + 7 * DAY_MS), assigneeKind: "agent", assigneeId: readerId }).where(eq(tasks.id, videoId));
+    await ctx.db.insert(resultCheckMeasures).values({ companyId, businessFunctionId: String(observed.body.businessFunctionId), taskId: videoId, measureId });
+    const report = (factId: unknown) => ctx.request("POST", "/api/v1/agents/me/result-checks", { taskId: videoId, measureKey: "video-views", status: "recorded", factId }, readerKey);
+    expect((await report(observed.body.id)).status).toBe(400);
+    const within = await record({ measureKey: "video-views", value: 4000, workProductId: videoWorkProductId, readAt: new Date(+sentAt + 7.5 * DAY_MS).toISOString() });
+    expect((await report(within.body.id)).status).toBe(200);
+  });
+
+  it("requires team membership for work-product writes through the compatible company route", async () => {
+    const saved = await record({ measureKey: "video-views", value: 1, workProductId: videoWorkProductId, readAt: TWO_DAYS_AGO });
+    const response = await ctx.request("POST", `/api/v1/companies/${companyId}/facts`, {
+      measureId: saved.body.measureId, workProductId: videoWorkProductId, value: 2, readAt: ONE_DAY_AGO,
+    }, agentKey);
+    expect(response.status).toBe(403);
+  });
+
+  it("rejects a generic fact linking a task to another subject in the same function", async () => {
+    const saved = await record({ measureKey: "video-views", value: 1, workProductId: videoWorkProductId, readAt: TWO_DAYS_AGO });
+    const other = await aWorkProduct(ctx, companyId, { functionId: String(saved.body.businessFunctionId), typeId: videoTypeId, title: "Another subject", fields: { title: "Example", hook: "Example", topic: "Example" } });
+    const response = await ctx.request("POST", `/api/v1/companies/${companyId}/facts`, {
+      measureId: saved.body.measureId, taskId: videoId, workProductId: other.workProduct.id, value: 2, readAt: ONE_DAY_AGO,
+    }, readerKey);
+    expect(response.status).toBe(400);
   });
 
   it("records 1,200 views for a video, with the video's choices as dimensions", async () => {

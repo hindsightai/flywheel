@@ -1,5 +1,5 @@
 import { and, desc, eq } from "drizzle-orm";
-import { agentWakeupRequests, agents as agentsTable, businessFunctions, deliverableTypes, facts, functionMilestones, goals, hypotheses, measures, newId, pipelineStages, runs, skills as skillsTable, tasks as tasksTable, workProducts } from "@hindsight-os/db";
+import { agentWakeupRequests, agents as agentsTable, businessFunctions, deliverableTypes, facts, functionMilestones, goals, hypotheses, measures, newId, pipelineStages, resultCheckMeasures, runs, skills as skillsTable, tasks as tasksTable, workProducts } from "@hindsight-os/db";
 import { MeasureDefine, TaskPatch } from "@hindsight-os/shared";
 import { FIRST_TASK, hireAgent } from "../support/fixtures";
 import { expectFactLines } from "../support/fact-lines";
@@ -693,6 +693,25 @@ describe("the result check", () => {
     expect(checks.map((check) => check.startsAt!.getTime() - out.sentOutAt!.getTime())).toEqual([24 * HOUR_MS, 72 * HOUR_MS, 168 * HOUR_MS]);
     expect(checks[1]!.description).toContain("- Offset: 72 hours after it went out (day 3). This reading is early. The result wait of this kind of work ends 168 hours after it went out");
     expect(checks[2]!.description).toContain("- Offset: 168 hours after it went out (day 7)\n");
+  });
+
+  it("records only the expected measures for this type of work on each scheduled result check", async () => {
+    await articleStages();
+    await ctx.db.update(deliverableTypes).set({ resultAfterHours: 72 }).where(eq(deliverableTypes.id, articleTypeId));
+    await ctx.db.update(businessFunctions).set({ leadAgentId: editor.id }).where(eq(businessFunctions.id, functionId));
+    for (const [key, subject] of [["page-readers", "work_product"], ["site-readers", "function"]] as const) {
+      await ctx.db.insert(measures).values({ id: newId(), companyId, businessFunctionId: functionId, key, name: key, source: "agent",
+        meaning: { subject, question: "How many readers?", reading: "cumulative_snapshot" } });
+    }
+    const { workProduct, openedTask } = await anArticle();
+    await sendOut(workProduct.id, openedTask!.id);
+    const [check] = await resultChecksOf(workProduct.id);
+    const expected = await ctx.db.select({ key: measures.key, status: resultCheckMeasures.status })
+      .from(resultCheckMeasures).innerJoin(measures, eq(measures.id, resultCheckMeasures.measureId))
+      .where(eq(resultCheckMeasures.taskId, check!.id));
+    expect(expected).toEqual([{ key: "page-readers", status: null }]);
+    expect(check!.description).toContain("page-readers");
+    expect(check!.description).not.toContain("site-readers");
   });
 
   it("a second send-out of a type with 3 offsets puts no duplicate check on the schedule", async () => {

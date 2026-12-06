@@ -1,5 +1,5 @@
-import { and, eq, inArray, isNotNull, isNull, lte, ne, notInArray, or, sql } from "drizzle-orm";
-import { deliverableTypes, goals, newId, tasks, workProducts as workProductsTable, type Database, type Executor } from "@hindsight-os/db";
+import { and, eq, inArray, isNotNull, isNull, lte, ne, notExists, notInArray, or, sql } from "drizzle-orm";
+import { deliverableTypes, goals, measures, newId, resultCheckMeasures, tasks, workProducts as workProductsTable, type Database, type Executor } from "@hindsight-os/db";
 import { SYSTEM_ACTOR, type Actor, type GoalStatus, type GoalWarning, type ScheduleItem, type Task } from "@hindsight-os/shared";
 import { ConflictError, ValidationError } from "../errors";
 import { findAgent } from "../repos/agents";
@@ -354,6 +354,42 @@ export async function backlogWorkOfClosedGoalsWithin(tx: Executor, companyId: st
   }
 }
 
+async function resultMeasures(tx: Executor, companyId: string, functionId: string) {
+  return tx.select({ id: measures.id, key: measures.key, meaning: measures.meaning }).from(measures)
+    .where(and(eq(measures.companyId, companyId), eq(measures.businessFunctionId, functionId), ne(measures.source, "count")))
+    .orderBy(measures.key);
+}
+
+function forResultType(defined: Awaited<ReturnType<typeof resultMeasures>>, typeKey: string) {
+  return defined.filter(({ meaning }) => meaning?.subject === "work_product" && (!meaning.workProductTypeKey || meaning.workProductTypeKey === typeKey));
+}
+
+async function expectMeasures(tx: Executor, companyId: string, businessFunctionId: string, taskId: string, expected: { id: string }[]) {
+  if (expected.length) await tx.insert(resultCheckMeasures).values(expected.map(({ id: measureId }) => ({ companyId, businessFunctionId, taskId, measureId })));
+}
+
+/** Classifying a function also gives its still-open legacy checks their first list of expected readings. */
+export async function upgradePendingChecksWithin(tx: Executor, companyId: string, functionId: string) {
+  const pending = await tx.select({ taskId: tasks.id, typeKey: deliverableTypes.key }).from(tasks)
+    .innerJoin(workProductsTable, and(eq(workProductsTable.id, tasks.resultOfWorkProductId), eq(workProductsTable.companyId, companyId), eq(workProductsTable.businessFunctionId, functionId)))
+    .innerJoin(deliverableTypes, and(eq(deliverableTypes.id, workProductsTable.typeId), eq(deliverableTypes.companyId, companyId), eq(deliverableTypes.businessFunctionId, functionId)))
+    .where(and(eq(tasks.companyId, companyId), eq(tasks.businessFunctionId, functionId), notInArray(tasks.status, [...CLOSED]),
+      notExists(tx.select({ id: resultCheckMeasures.taskId }).from(resultCheckMeasures).where(eq(resultCheckMeasures.taskId, tasks.id)))))
+    .orderBy(tasks.id);
+  if (!pending.length) return;
+  const defined = await resultMeasures(tx, companyId, functionId);
+  for (const { taskId, typeKey } of pending) {
+    const expected = forResultType(defined, typeKey);
+    if (!expected.length) continue;
+    const check = await lockTask(tx, companyId, taskId);
+    if (!check || check.status === "done" || check.status === "cancelled") continue;
+    await expectMeasures(tx, companyId, functionId, taskId, expected);
+    const line = "- Expected measures: " + expected.map(({ key }) => key).join(", ");
+    await tx.update(tasks).set({ description: [check.description, line].filter(Boolean).join("\n"), updatedAt: new Date() })
+      .where(and(eq(tasks.companyId, companyId), eq(tasks.businessFunctionId, functionId), eq(tasks.id, taskId)));
+  }
+}
+
 /** The title of the result check of a work product (PRD 4.5). A type that reads at more than one offset names the offset. */
 export const resultCheckTitle = (workProductTitle: string, offsetHours: number | null = null): string =>
   (offsetHours === null ? `Read the result of ${workProductTitle}` : `Read the result of ${workProductTitle} at ${offsetWords(offsetHours)}`).slice(0, 500);
@@ -372,7 +408,7 @@ export async function putResultCheckWithin(
   taskService: Pick<TaskService, "openTriggered">,
   log: Logger,
   workProduct: { id: string; companyId: string; businessFunctionId: string; title: string; sentOutAt: Date | null; createdByTaskId: string | null },
-  type: { resultAfterHours: number | null; resultReadsAtHours?: readonly number[] | null },
+  type: { key: string; resultAfterHours: number | null; resultReadsAtHours?: readonly number[] | null },
   movedByTaskId: string | null,
 ): Promise<Task[]> {
   const offsets = readOffsetsOf(type);
@@ -388,25 +424,27 @@ export async function putResultCheckWithin(
     return [];
   }
   const goalId = (await goalOfTasks(tx, workProduct.companyId, [workProduct.createdByTaskId, movedByTaskId])) ?? (await goalOfWorkProduct(tx, workProduct.companyId, workProduct.id));
+  const expected = forResultType(await resultMeasures(tx, workProduct.companyId, workProduct.businessFunctionId), type.key);
   const made: Task[] = [];
   for (const offset of missing) {
     const named = offsets.length > 1 ? offset : null;
-    made.push(
-      await taskService.openTriggered(tx, {
-        companyId: workProduct.companyId,
-        businessFunctionId: workProduct.businessFunctionId,
-        agentId: reader,
-        title: resultCheckTitle(workProduct.title, named),
-        start: { at: new Date(workProduct.sentOutAt.getTime() + offset * HOUR_MS) },
-        facts: [
-          ["Work product", JSON.stringify(workProduct.title)],
-          ["workProductId", workProduct.id],
-          ["Offset", `${offset} hours after it went out (${offsetWords(offset)})${type.resultAfterHours !== null && offset < type.resultAfterHours ? `. This reading is early. The result wait of this kind of work ends ${type.resultAfterHours} hours after it went out` : ""}`],
-        ],
-        skill: "learning-from-results",
-        links: { goalId, resultOfWorkProductId: workProduct.id, resultOffsetHours: offset },
-      }),
-    );
+    const check = await taskService.openTriggered(tx, {
+      companyId: workProduct.companyId,
+      businessFunctionId: workProduct.businessFunctionId,
+      agentId: reader,
+      title: resultCheckTitle(workProduct.title, named),
+      start: { at: new Date(workProduct.sentOutAt.getTime() + offset * HOUR_MS) },
+      facts: [
+        ["Work product", JSON.stringify(workProduct.title)],
+        ["workProductId", workProduct.id],
+        ...(expected.length ? [["Expected measures", expected.map((measure) => measure.key).join(", ")] as [string, string]] : []),
+        ["Offset", `${offset} hours after it went out (${offsetWords(offset)})${type.resultAfterHours !== null && offset < type.resultAfterHours ? `. This reading is early. The result wait of this kind of work ends ${type.resultAfterHours} hours after it went out` : ""}`],
+      ],
+      skill: "learning-from-results",
+      links: { goalId, resultOfWorkProductId: workProduct.id, resultOffsetHours: offset },
+    });
+    await expectMeasures(tx, workProduct.companyId, workProduct.businessFunctionId, check.id, expected);
+    made.push(check);
   }
   return made;
 }

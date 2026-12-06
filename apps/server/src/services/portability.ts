@@ -9,6 +9,7 @@ import {
   newId,
   pluginState,
   runs,
+  resultCheckMeasures,
   skillSources,
   taskActivity,
   taskInteractions,
@@ -158,6 +159,11 @@ export function createPortabilityService(deps: PortabilityDeps) {
       if (value <= 0) continue;
       warnings.push({ code: `${key}_not_exported`, severity: sentence.severity, message: `${value} ${value === 1 ? sentence.singular : sentence.plural} ${sentence.tail}` });
     }
+    const checks = await n(db.select({ n: count() }).from(resultCheckMeasures).where(eq(resultCheckMeasures.companyId, companyId)));
+    if (checks > 0) warnings.push({
+      code: "result_checks_not_exported", severity: "info",
+      message: `${checks} expected result-check ${checks === 1 ? "reading stays" : "readings stay"} in this instance.`,
+    });
     return { schema: "hindsight-export-fidelity/1", companyId, counts, warnings, generatedAt: new Date().toISOString() };
   }
 

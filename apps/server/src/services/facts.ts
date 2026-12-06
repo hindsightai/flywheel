@@ -1,6 +1,6 @@
 import { and, eq } from "drizzle-orm";
 import { isDeepStrictEqual } from "node:util";
-import { facts, measures, resultCheckMeasures, newId, type Database, type Executor } from "@hindsight-os/db";
+import { facts, kpis, measures, resultCheckMeasures, newId, type Database, type Executor } from "@hindsight-os/db";
 import { connectorIdentity, FactDimensions, READING_MAX_AGE_DAYS, READING_MAX_AHEAD_MS, type Fact, type FactRecord, type Measure, type MeasureDefine, type ReadingRecord, type ResultCheckReport, type ReportSource } from "@hindsight-os/shared";
 import { isUniqueViolation } from "../db/errors";
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from "../errors";
@@ -15,6 +15,7 @@ import { findTask } from "../repos/tasks";
 import { readingEvidenceSince } from "../repos/tool-invocations";
 import { findWorkProduct } from "../repos/work-products";
 import { choiceFieldsOf } from "./deliverable-fields";
+import { checkpointSample } from "./metric-checkpoint";
 import { provingNames } from "./reading-evidence";
 import { measureGoalStartsWithin } from "./goals";
 import { defineKpiWithin, kpiOf } from "./kpis";
@@ -302,8 +303,15 @@ export function createFactService(deps: FactServiceDeps) {
       const product = await findWorkProduct(tx, companyId, input.workProductId);
       if (product?.businessFunctionId !== measure.businessFunctionId) throw new ValidationError("That work product belongs to another business function.", { field: "workProductId" });
     }
-    if (input.taskId && await functionIdOfTask(tx, companyId, input.taskId) !== measure.businessFunctionId) {
-      throw new ValidationError("That task belongs to another business function.", { field: "taskId" });
+    if (input.taskId) {
+      if (await functionIdOfTask(tx, companyId, input.taskId) !== measure.businessFunctionId) {
+        throw new ValidationError("That task belongs to another business function.", { field: "taskId" });
+      }
+      if (input.workProductId) {
+        const task = await findTask(tx, companyId, input.taskId);
+        const subject = task?.workProductId ?? task?.resultOfWorkProductId;
+        if (subject && subject !== input.workProductId) throw new ValidationError("That task is a step of another work product.", { field: "workProductId" });
+      }
     }
     if (measure.meaning?.subject === "function" && input.workProductId) throw new ValidationError("A function reading has no work product.", { field: "workProductId" });
     if (measure.meaning?.subject === "work_product" && !input.workProductId) throw new ValidationError("This reading names its work product.", { field: "workProductId" });
@@ -391,7 +399,15 @@ export function createFactService(deps: FactServiceDeps) {
         if (report.factId) {
           const [fact] = await tx.select().from(facts).where(and(eq(facts.id, report.factId), eq(facts.companyId, companyId),
             eq(facts.businessFunctionId, task.businessFunctionId), eq(facts.measureId, expected.row.measureId), eq(facts.workProductId, task.resultOfWorkProductId)));
-          if (!fact || (task.startsAt && fact.readAt < task.startsAt)) throw new ValidationError("Give a reading of this measure and work product taken for this check.", { field: "factId" });
+          const policies = task.resultOffsetHours === null ? [] : await tx.select({ calculation: kpis.calculation }).from(kpis)
+            .where(and(eq(kpis.companyId, companyId), eq(kpis.businessFunctionId, task.businessFunctionId), eq(kpis.measureId, expected.row.measureId)));
+          const checkpoints = policies.flatMap(({ calculation }) =>
+            calculation?.kind === "checkpoint_median" && calculation.checkpointHours === task.resultOffsetHours ? [calculation] : []);
+          const product = checkpoints.length ? await findWorkProduct(tx, companyId, task.resultOfWorkProductId) : null;
+          const eligible = fact && (checkpoints.length
+            ? product?.sentOutAt && checkpoints.every(calc => checkpointSample(fact, product.sentOutAt!, calc))
+            : fact.taskId === task.id && (!task.startsAt || fact.readAt >= task.startsAt));
+          if (!eligible) throw new ValidationError("Give a reading eligible for this result check.", { field: "factId" });
         }
         if (expected.row.status === report.status && expected.row.reason === (report.reason ?? null) && expected.row.factId === (report.factId ?? null)) return report;
         if (expected.row.status === "recorded") throw new ConflictError("The check already has its recorded reading.");
@@ -418,8 +434,13 @@ export function createFactService(deps: FactServiceDeps) {
       requireReadAtInRange(input.readAt);
       const measure = await repo.findMeasure(db, companyId, input.measureId);
       if (!measure) throw new NotFoundError("Measure not found in this organization", { field: "measureId", measureId: input.measureId });
-      if (actor.kind === "agent" && !(await scopeOfCall(db, companyId, { agentId: actor.id, taskId: null })).functionIds.includes(measure.businessFunctionId)) {
-        throw new ForbiddenError("That measure belongs to another business function.", { field: "measureId" });
+      if (actor.kind === "agent") {
+        if (!(await scopeOfCall(db, companyId, { agentId: actor.id, taskId: null })).functionIds.includes(measure.businessFunctionId)) {
+          throw new ForbiddenError("That measure belongs to another business function.", { field: "measureId" });
+        }
+        if (input.workProductId || input.taskId) {
+          if (!(await findAgent(db, companyId, actor.id))?.teamId) throw new ForbiddenError("Join a team before you record a reading on its work.");
+        }
       }
       const proof = await proofForAgent(companyId, actor, measure, input.value);
       return db.transaction(async (tx) => {
@@ -442,7 +463,7 @@ export function createFactService(deps: FactServiceDeps) {
       const task = input.taskId ? await findTask(db, companyId, input.taskId) : null;
       if (input.taskId && !task) throw new NotFoundError("Task not found", { field: "taskId", taskId: input.taskId });
       // Spec 2026-11-03, rule 9: a reading hangs on the work product of its task, when the agent names none.
-      const workProductId = input.workProductId ?? task?.workProductId ?? null;
+      const workProductId = input.workProductId ?? task?.workProductId ?? task?.resultOfWorkProductId ?? null;
       const workProduct = workProductId ? await findWorkProduct(db, companyId, workProductId) : null;
       if (workProductId && !workProduct) throw new NotFoundError("Work product not found", { field: "workProductId", workProductId });
       if (task && workProduct && task.workProductId && task.workProductId !== workProduct.id) throw new ValidationError("That task is a step of another work product.", { field: "workProductId" });

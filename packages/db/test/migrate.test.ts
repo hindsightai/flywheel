@@ -1751,7 +1751,7 @@ describe("0072 the north star, goals, hypotheses and team tests", () => {
     expect(await columnNames("north_star_measures")).toEqual(["measure_key", "north_star_id", "position"]);
     expect(await columnNames("north_star_days")).toEqual(["current", "day", "north_star_id", "projected_done_on", "trend"]);
     expect(await columnNames("goals")).toEqual(
-      ["approach", "business_function_id", "company_id", "created_at", "created_by_id", "created_by_kind", "decision", "end_on", "hypothesis_id", "id", "measure_key", "plan_quiet_reason", "plan_quiet_since", "shape", "start_measured", "start_on", "start_value", "status", "target", "updated_at"],
+      ["approach", "business_function_id", "company_id", "created_at", "created_by_id", "created_by_kind", "decision", "end_on", "hypothesis_id", "id", "measure_key", "metric_kpi_id", "plan_quiet_reason", "plan_quiet_since", "shape", "start_measured", "start_on", "start_value", "status", "target", "updated_at"],
     );
     expect(await columnNames("goal_paces")).toEqual(["actual_rate", "actual_rate_kind", "current", "day", "expected_now", "goal_id", "needed_rate", "needed_rate_kind", "projected", "status"]);
     expect(await columnNames("hypotheses")).toEqual(
