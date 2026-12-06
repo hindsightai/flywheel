@@ -1,3 +1,4 @@
+import { defaultBankId } from "../../src/slots/defaults";
 import { eq } from "drizzle-orm";
 import { companies } from "@hindsight-os/db";
 import { MANAGER_MONTHLY_BUDGET_CENTS, PACING_DEFAULTS } from "@hindsight-os/shared";
@@ -19,8 +20,6 @@ async function create(body: Record<string, unknown> = acme) {
   return { res, body: await res.json() };
 }
 
-/** Part A: the organization keeps no bank. A team of it has the bank `hos-acme-video-studio`. */
-const teamBank = "hos-acme-video-studio";
 const aTeam = (companyId: string) => createTeam(ctx, companyId, { name: "Studio", slug: "studio" });
 
 describe("agent keys on the company routes", () => {
@@ -124,8 +123,8 @@ describe("POST /api/v1/companies", () => {
     const { res, body } = await create({ ...acme, taskKey: "ACM", settings: { disposition: { skepticism: 5, literalism: 1, empathy: 2 } } });
     expect(res.status).toBe(201);
     expect(body.taskKey).toBe("ACM");
-    await aTeam(body.id);
-    expect(ctx.hindsight.banks.get(teamBank)?.disposition).toEqual({ skepticism: 5, literalism: 1, empathy: 2 });
+    const studio = await aTeam(body.id);
+    expect(ctx.hindsight.banks.get(defaultBankId("acme-video", "studio", studio.id))?.disposition).toEqual({ skepticism: 5, literalism: 1, empathy: 2 });
   });
 
   it("rejects a duplicate slug with 409 and does not touch Hindsight", async () => {
@@ -152,7 +151,7 @@ describe("POST /api/v1/companies", () => {
     expect(team.status).toBe(502);
     const body = await team.json();
     expect(body.error.code).toBe("hindsight_unavailable");
-    expect(body.error.details).toEqual({ operation: "ensureBank", bankId: teamBank });
+    expect(body.error.details).toEqual({ operation: "ensureBank", bankId: expect.stringMatching(/^hos2-acme-video-studio-[A-Za-z0-9_-]{8}$/) });
     ctx.hindsight.setUnreachable(null);
     expect((await (await ctx.request("GET", `/api/v1/companies/${company.id}/teams`)).json()).items).toEqual([]);
   });
@@ -190,7 +189,7 @@ describe("GET /api/v1/companies/{id} and by-slug", () => {
 describe("PATCH /api/v1/companies/{id}", () => {
   it("updates fields and resyncs each team bank when the disposition changes", async () => {
     const { body: created } = await create();
-    await aTeam(created.id);
+    const studio = await aTeam(created.id);
     const res = await ctx.request("PATCH", `/api/v1/companies/${created.id}`, {
       description: "Ship two videos a week",
       settings: { disposition: { skepticism: 4, literalism: 3, empathy: 3 } },
@@ -200,7 +199,7 @@ describe("PATCH /api/v1/companies/{id}", () => {
     expect(body.description).toBe("Ship two videos a week");
     expect(body.settings.disposition.skepticism).toBe(4);
     expect(new Date(body.updatedAt).getTime()).toBeGreaterThanOrEqual(new Date(created.updatedAt).getTime());
-    expect(ctx.hindsight.banks.get(teamBank)).toMatchObject({ reflectMission: "", disposition: { skepticism: 4, literalism: 3, empathy: 3 } });
+    expect(ctx.hindsight.banks.get(defaultBankId("acme-video", "studio", studio.id))).toMatchObject({ reflectMission: "", disposition: { skepticism: 4, literalism: 3, empathy: 3 } });
     expect(ctx.hindsight.calls.filter((c) => c.operation === "ensureBank")).toHaveLength(2);
   });
 
@@ -263,21 +262,21 @@ describe("PATCH /api/v1/companies/{id}", () => {
 describe("DELETE /api/v1/companies/{id}", () => {
   it("deletes the company and keeps the team banks by default", async () => {
     const { body: created } = await create();
-    await aTeam(created.id);
+    const studio = await aTeam(created.id);
     const res = await ctx.request("DELETE", `/api/v1/companies/${created.id}`);
     expect(res.status).toBe(204);
     expect((await ctx.request("GET", `/api/v1/companies/${created.id}`)).status).toBe(404);
-    expect(ctx.hindsight.banks.has(teamBank)).toBe(true);
+    expect(ctx.hindsight.banks.has(defaultBankId("acme-video", "studio", studio.id))).toBe(true);
     expect((await (await ctx.request("GET", "/api/v1/me")).json()).memberships).toEqual([]);
   });
 
   it("deletes every team bank too when deleteBank=true", async () => {
     const { body: created } = await create();
-    await aTeam(created.id);
-    await createTeam(ctx, created.id, { name: "Search", slug: "search" });
+    const studio = await aTeam(created.id);
+    const search = await createTeam(ctx, created.id, { name: "Search", slug: "search" });
     expect((await ctx.request("DELETE", `/api/v1/companies/${created.id}?deleteBank=true`)).status).toBe(204);
-    expect(ctx.hindsight.banks.has(teamBank)).toBe(false);
-    expect(ctx.hindsight.banks.has("hos-acme-video-search")).toBe(false);
+    expect(ctx.hindsight.banks.has(defaultBankId("acme-video", "studio", studio.id))).toBe(false);
+    expect(ctx.hindsight.banks.has(defaultBankId("acme-video", "search", search.id))).toBe(false);
   });
 
   it("keeps the company when the bank delete fails, and 404s for an unknown id", async () => {

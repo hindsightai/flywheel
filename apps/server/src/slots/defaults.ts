@@ -1,5 +1,5 @@
+import { createHash } from "node:crypto";
 import type { HttpSlot, IdentitySlot, MemorySlot, Slots, TenancySlot, UsageSlot, User } from "@hindsight-os/shared";
-import { bankIdFor } from "../services/companies";
 
 export interface DefaultSlotOptions {
   hindsightUrl: string;
@@ -26,9 +26,17 @@ export const defaultUsage: UsageSlot = {
   afterRun: async () => undefined,
 };
 
+/** Keep both names visible in the picker. Hash the whole UUID because UUIDv7 starts with a timestamp. */
+export function defaultBankId(orgSlug: string, teamSlug: string, teamId: string): string {
+  const suffix = createHash("sha256").update(teamId).digest("base64url").slice(0, 8);
+  const org = orgSlug.slice(0, 18).replace(/-+$/, "");
+  const team = teamSlug.slice(0, 22).replace(/-+$/, "");
+  return `hos2-${org}-${team}-${suffix}`;
+}
+
 /** MEMORY in open source: the configured Hindsight server and key, and the team's own bank. */
 export function defaultMemory(url: string, apiKey: string | undefined): MemorySlot {
-  return { forOrganization: async (organization, team) => ({ url, apiKey, bankId: team.hindsightBankId ?? bankIdFor(organization.slug, team.slug) }) };
+  return { forOrganization: async (organization, team) => ({ url, apiKey, bankId: team.hindsightBankId ?? defaultBankId(organization.slug, team.slug, team.id) }) };
 }
 
 /** HTTP in open source: no routes. */

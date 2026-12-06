@@ -19,10 +19,25 @@ describe("loadSlots", () => {
     expect(await slots.TENANCY.mayCreate(boss)).toBe(true);
     expect(await slots.USAGE.beforeRun({ organizationId: "o1", agentId: "a1", taskId: null, reason: "manual" })).toEqual({ allow: true });
     const team = { id: "t1", slug: "video", hindsightBankId: null };
-    expect(await slots.MEMORY.forOrganization(organization, team)).toEqual({ url: "http://hs.test", apiKey: "key-1", bankId: "hos-acme-video" });
+    expect(await slots.MEMORY.forOrganization(organization, team)).toEqual({ url: "http://hs.test", apiKey: "key-1", bankId: expect.stringMatching(/^hos2-acme-video-[A-Za-z0-9_-]{8}$/) });
     expect(await slots.MEMORY.forOrganization(organization, { ...team, hindsightBankId: "stored-bank" })).toMatchObject({ bankId: "stored-bank" });
     expect(await slots.HTTP.handle(new Request("http://hos.test/api/v1/ext/x"))).toBeNull();
     expect(provides).toEqual({ signIn: false, organizationSwitch: false, members: false, billing: false });
+  });
+
+  it("isolates identically named teams on separate installs and preserves bank identity across renames", async () => {
+    const memory = defaults().MEMORY;
+    const org = { id: crypto.randomUUID(), slug: "my-organization", hindsightBankId: null };
+    const team = { id: crypto.randomUUID(), slug: "video-team", hindsightBankId: null };
+    const first = await memory.forOrganization(org, team);
+    const second = await memory.forOrganization({ ...org, id: crypto.randomUUID() }, { ...team, id: crypto.randomUUID() });
+    expect(first.bankId).toMatch(/^hos2-my-organization-video-team-[A-Za-z0-9_-]{8}$/);
+    const long = await memory.forOrganization({ ...org, slug: "long-organization-name".repeat(2) }, { ...team, slug: "marketing-team-name".repeat(3) });
+    expect(long.bankId).toMatch(/^hos2-long-organization.*-marketing-team-name.*-[A-Za-z0-9_-]{8}$/);
+    expect(long.bankId.length).toBeLessThanOrEqual(63);
+    expect(second.bankId).not.toBe(first.bankId);
+    expect((await memory.forOrganization({ ...org, slug: "renamed" }, { ...team, slug: "new-name", hindsightBankId: first.bankId })).bankId).toBe(first.bankId);
+    expect((await memory.forOrganization(org, { ...team, hindsightBankId: "hos-my-organization-video-team" })).bankId).toBe("hos-my-organization-video-team");
   });
 
   it("loads the export that a variable names, and gives it the other variables of its slot as config", async () => {

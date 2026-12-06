@@ -1,3 +1,4 @@
+import { defaultBankId } from "../../src/slots/defaults";
 import { createRealHindsight, health } from "@hindsight-os/hindsight-client";
 import { createTestContext, type TestContext } from "../support/harness";
 
@@ -10,7 +11,7 @@ else if (probe && !probe.ok) console.log(`hindsight-live.test.ts: Hindsight at $
 describe.skipIf(!url || !probe?.ok)(`companies and agents over a live Hindsight at ${url}`, () => {
   const slug = `live-${Date.now().toString(36)}-${process.pid}`;
   /** Part A: the bank of the team "Video". */
-  const bankId = `hos-${slug}-video`;
+  let bankId: string;
   const apiKey = process.env.HOS_HINDSIGHT_API_KEY;
   // The raw fetches below bypass the client, so they carry the same key it would send.
   const headers: HeadersInit = apiKey ? { Authorization: `Bearer ${apiKey}` } : {};
@@ -20,7 +21,7 @@ describe.skipIf(!url || !probe?.ok)(`companies and agents over a live Hindsight 
     ctx = await createTestContext({ hindsightUrl: url }, { hindsight: createRealHindsight({ baseUrl: url, apiKey }) });
   });
   afterAll(async () => {
-    await fetch(`${url}/v1/default/banks/${bankId}`, { method: "DELETE", headers }).catch(() => undefined);
+    if (bankId) await fetch(`${url}/v1/default/banks/${bankId}`, { method: "DELETE", headers }).catch(() => undefined);
     await ctx?.close();
   });
 
@@ -37,6 +38,7 @@ describe.skipIf(!url || !probe?.ok)(`companies and agents over a live Hindsight 
     const agent = await hired.json();
     const team = await ctx.request("POST", `/api/v1/companies/${company.id}/teams`, { name: "Video", slug: "video", agentIds: [agent.id] });
     expect(team.status).toBe(201);
+    bankId = defaultBankId(slug, "video", (await team.json()).id);
     expect((await config()).config.reflect_mission).toBe("");
 
     const patched = await ctx.request("PATCH", `/api/v1/companies/${company.id}`, { settings: { disposition: { skepticism: 5, literalism: 1, empathy: 2 } } });

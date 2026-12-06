@@ -1,3 +1,4 @@
+import { defaultBankId } from "../../src/slots/defaults";
 import { join } from "node:path";
 import { eq } from "drizzle-orm";
 import { newId, taskBlockers, teams, users } from "@hindsight-os/db";
@@ -21,14 +22,14 @@ describe("the slots with no variable set", () => {
     expect(await res.json()).toEqual({ provides: { signIn: false, organizationSwitch: false, members: false, billing: false }, version: "development", update: null, updated: null, releaseCheck: null });
   });
 
-  it("runs a request as the Boss, gives the organization no bank, and gives each team the bank hos-<org>-<team>", async () => {
+  it("runs a request as the Boss, gives the organization no bank, and gives each team the bank for its own ID", async () => {
     const me = await (await ctx.request("GET", "/api/v1/me")).json();
     expect(me.user.id).toBe(ctx.operator.id);
     const company = (await createCompany(ctx)) as unknown as { id: string; hindsightBankId: string | null };
     expect(company.hindsightBankId).toBeNull();
     expect(ctx.hindsight.banks.has("hos-acme")).toBe(false);
-    await createTeam(ctx, company.id, { name: "Video", slug: "video" });
-    expect(ctx.hindsight.banks.has("hos-acme-video")).toBe(true);
+    const team = await createTeam(ctx, company.id, { name: "Video", slug: "video" });
+    expect(ctx.hindsight.banks.has(defaultBankId("acme", "video", team.id))).toBe(true);
   });
 
   it("answers 404 under /api/v1/ext, because the default HTTP slot has no routes", async () => {
@@ -125,7 +126,7 @@ describe("a MEMORY slot named by a variable", () => {
     const agent = (await hireAgent(ctx, company.id, { role: "engineer", name: "Writer" })) as { id: string };
     const team = (await createTeam(ctx, company.id, { name: "Video", slug: "video", agentIds: [agent.id] })) as { id: string };
     expect(ctx.hindsight.banks.has("cloud-acme-video")).toBe(true);
-    expect(ctx.hindsight.banks.has("hos-acme-video")).toBe(false);
+    expect(ctx.hindsight.banks.has(defaultBankId("acme", "video", team.id))).toBe(false);
     const [row] = await ctx.db.select().from(teams).where(eq(teams.id, team.id));
     expect(row?.hindsightBankId).toBe("cloud-acme-video");
   });

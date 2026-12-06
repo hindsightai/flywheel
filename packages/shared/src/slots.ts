@@ -140,7 +140,7 @@ export interface MemoryTarget {
 /**
  * MEMORY answers: which Hindsight server, key and bank does this team of this organization use?
  *
- * The open-source default: the configured server and key, and one bank for each team, `hos-<org>-<team>`.
+ * The open-source default: the configured server and key, and one bank for each team, `hos2-<org>-<team>-<team fingerprint>`.
  */
 export interface MemorySlot extends ProvidingSlot {
   forOrganization(organization: SlotOrganization, team: SlotTeam): Promise<MemoryTarget>;

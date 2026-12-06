@@ -30,9 +30,6 @@ export interface CompanyServiceDeps {
   skills: { writeBuiltInWithin(tx: Executor, companyId: string): Promise<void> };
 }
 
-/** Part A: one bank for each team, id fixed at creation and stored on the team's row. Only the default MEMORY slot reads it. */
-export const bankIdFor = (organizationSlug: string, teamSlug: string): string => `hos-${organizationSlug}-${teamSlug}`;
-
 /**
  * The organization every install starts with. The Boss renames it; the slug is what the first URLs carry.
  */

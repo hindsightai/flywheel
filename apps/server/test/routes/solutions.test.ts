@@ -1,3 +1,4 @@
+import { defaultBankId } from "../../src/slots/defaults";
 import { and, eq } from "drizzle-orm";
 import { accessRequests, agents, agentWakeupRequests, businessFunctions, deliverableTypes, documentRevisions, documents, measures, northStars, pipelineStages, pipelines, routines, rules, taskInteractions, tasks, teams } from "@hindsight-os/db";
 import { MeasureDefine, RUN_A_YOUTUBE_CHANNEL, SOLUTIONS, STANDARD_GUARDRAILS } from "@hindsight-os/shared";
@@ -166,7 +167,7 @@ describe("purposeOfPlan", () => {
 });
 
 /** Part A: the bank of the team an install made or joined. */
-const bankOf = (installed: { teamSlug: string }) => `hos-acme-${installed.teamSlug}`;
+const bankOf = (installed: { teamId: string; teamSlug: string }) => defaultBankId("acme", installed.teamSlug, installed.teamId);
 
 /** Part A: an install makes the bank of its team. */
 describe("the bank of an installed team", () => {
@@ -231,7 +232,7 @@ describe("the bank of an installed team", () => {
 
   it("a Hindsight failure is logged, and the install stands", async () => {
     ctx.hindsight.setUnreachable("timeout");
-    let installed: { teamSlug: string };
+    let installed: { teamId: string; teamSlug: string };
     try {
       const { res, body } = await instantiate({ name: "Battlecards" }, companyId, "watch-competitors");
       expect(res.status).toBe(201);

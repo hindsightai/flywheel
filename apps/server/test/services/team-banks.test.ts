@@ -1,3 +1,4 @@
+import { defaultBankId } from "../../src/slots/defaults";
 import { eq } from "drizzle-orm";
 import { businessFunctions, pipelines, teams as teamsTable } from "@hindsight-os/db";
 import { createBusinessFunction, createCompany, createTeam, hireAgent } from "../support/fixtures";
@@ -19,10 +20,10 @@ afterAll(() => ctx.close());
 
 describe("one bank for each team", () => {
   it("a new team gets its own bank, with the disposition of the organization", async () => {
-    const bank = ctx.hindsight.banks.get("hos-acme-media-network");
+    const bank = ctx.hindsight.banks.get(defaultBankId("acme", "media-network", teamId));
     expect(bank?.disposition).toEqual({ skepticism: 3, literalism: 3, empathy: 3 });
     const [row] = await ctx.db.query.teams.findMany({ where: (t, { eq: is }) => is(t.id, teamId) });
-    expect(row?.hindsightBankId).toBe("hos-acme-media-network");
+    expect(row?.hindsightBankId).toBe(defaultBankId("acme", "media-network", teamId));
     // The organization keeps no bank.
     expect(ctx.hindsight.banks.has("hos-acme")).toBe(false);
   });
@@ -40,7 +41,7 @@ describe("one bank for each team", () => {
     const bankOfTeam = async () => (await ctx.db.query.teams.findMany({ where: (t, { eq: is }) => is(t.id, teamId) }))[0]?.hindsightBankId;
     const deadline = Date.now() + 5000;
     while ((await bankOfTeam()) === null && Date.now() < deadline) await new Promise((r) => setTimeout(r, 10));
-    expect(await bankOfTeam()).toBe("hos-acme-media-network");
-    expect(ctx.hindsight.banks.get("hos-acme-media-network")?.reflectMission).toBe("Publish two videos a week.");
+    expect(await bankOfTeam()).toBe(defaultBankId("acme", "media-network", teamId));
+    expect(ctx.hindsight.banks.get(defaultBankId("acme", "media-network", teamId))?.reflectMission).toBe("Publish two videos a week.");
   });
 });

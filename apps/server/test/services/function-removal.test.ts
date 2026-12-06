@@ -1,3 +1,4 @@
+import { defaultBankId } from "../../src/slots/defaults";
 import { and, eq, inArray } from "drizzle-orm";
 import { agents, businessFunctions, connectorScopeTeams, hypotheses, newId, connectorScopes, deliverableTypes, documents, facts, kpis, measures, pipelines, routines, rules, runs, taskInteractions, tasks, teams, workProductActivity, workProducts } from "@hindsight-os/db";
 import { HindsightError } from "@hindsight-os/hindsight-client";
@@ -21,7 +22,7 @@ beforeEach(async () => {
   actor = { kind: "user", id: ctx.operator.id };
   made = await ctx.services.solutions.instantiate(companyId, "publish-long-form-content", { name: "", variables: {}, harness: { kind: "fake", model: null } }, actor);
   // Part A: the bank of the team the install made.
-  bankId = `hos-acme-${made.teamSlug}`;
+  bankId = defaultBankId("acme", made.teamSlug, made.teamId);
 });
 afterAll(() => ctx.close());
 

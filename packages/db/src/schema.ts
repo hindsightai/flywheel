@@ -4675,7 +4675,7 @@ export const teams = hos.table(
     /** Set null rather than cascade: a team outlives the agent who led it, and the rail still draws it. */
     leadAgentId: uuid("lead_agent_id").references((): AnyPgColumn => agents.id, { onDelete: "set null" }),
     /**
-     * The team's own Hindsight bank, `hos-<org>-<team>` in open source. Every memory of the team goes into it.
+     * The team's own Hindsight bank, `hos2-<org>-<team>-<team fingerprint>` in open source. Every memory of the team goes into it.
      * Null until the server makes the bank: a team from before the team banks gets one on its first memory.
      */
     hindsightBankId: text("hindsight_bank_id"),
