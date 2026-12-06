@@ -1,0 +1,43 @@
+import { randomUUID } from "node:crypto";
+import { createRealHindsight } from "../src/real";
+
+it.skipIf(process.env.HOS_RUN_RECALL_CONTRACT !== "1")("replaces scoped facts and deletes every passage in a disposable live bank", async () => {
+  const baseUrl = process.env.HOS_HINDSIGHT_URL;
+  if (!baseUrl) throw new Error("Set HOS_HINDSIGHT_URL for the live contract");
+  const hs = createRealHindsight({ baseUrl, apiKey: process.env.HOS_HINDSIGHT_API_KEY });
+  const bankId = `hos-contract-recall-${randomUUID()}`;
+  const scope = ["kind:work_product", "team:contract", "business_function:editorial"];
+  const documentId = "work_product:case-1";
+  const query = "What is the current Vela project disposition and its mechanism?";
+  const recall = (tags: string[]) => hs.recallDocuments({ bankId, query, tags, maxTokens: 512 });
+  const retain = (id: string, content: string, tags: string[]) => hs.retainDocument({
+    bankId, documentId: id, content, tags, timestamp: new Date().toISOString(), metadata: {},
+  });
+  const until = async (label: string, check: () => Promise<boolean>) => {
+    const start = Date.now();
+    while (!(await check())) {
+      if (Date.now() - start > 90_000) throw new Error(`Timed out waiting for ${label}`);
+      await new Promise((resolve) => setTimeout(resolve, 1000));
+    }
+    console.log(`${label}: ${Date.now() - start}ms after write acknowledgement`);
+  };
+  try {
+    await hs.ensureBank({ bankId, reflectMission: "Disposable retrieval test", disposition: { skepticism: 3, literalism: 3, empathy: 3 } });
+    await retain("untagged", "The Vela project uses a copper flywheel.", []);
+    expect((await recall(scope)).map((fact) => fact.documentId)).not.toContain("untagged");
+    await retain(documentId, "The Vela project commissioned a turbine demonstration.", [...scope, "outcome:committed"]);
+    await until("committed", async () => (await recall([...scope, "outcome:committed"])).some((r) => r.documentId === documentId && /turbine/i.test(r.text)));
+    await retain(documentId, "The Vela project published a gearbox demonstration.", [...scope, "outcome:published"]);
+    await until("replaced", async () => {
+      const current = await recall(scope);
+      return current.some((r) => /gearbox/i.test(r.text)) && current.every((r) => r.documentId === documentId && !/turbine/i.test(r.text))
+        && (await recall([...scope, "outcome:published"])).some((r) => r.documentId === documentId)
+        && !(await recall([...scope, "outcome:committed"])).length;
+    });
+    await hs.removeDocument({ bankId, documentId });
+    await until("removed", async () => !(await recall(scope)).length);
+    await hs.removeDocument({ bankId, documentId });
+  } finally {
+    await hs.deleteBank(bankId);
+  }
+}, 600_000);

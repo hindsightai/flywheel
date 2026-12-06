@@ -55,6 +55,29 @@ export function createFakeHindsight(): FakeHindsight {
       entries.set(input.documentId, structuredClone(input));
       documents.set(input.bankId, entries);
     },
+    async recallDocuments({ bankId, tags, query, maxTokens }, signal) {
+      signal?.throwIfAborted();
+      touch("recallDocuments", bankId);
+      if (!tags.length || !Number.isSafeInteger(maxTokens) || maxTokens <= 0) {
+        throw new HindsightError({ operation: "recallDocuments", bankId, message: "Scoped Recall needs tags and a positive token budget" });
+      }
+      const terms = new Set(query.toLowerCase().match(/\w+/g));
+      let remaining = maxTokens;
+      return [...documents.get(bankId)?.values() ?? []]
+        .filter((doc) => tags.every((tag) => doc.tags.includes(tag)))
+        .map((doc) => ({ doc, score: (doc.content.toLowerCase().match(/\w+/g) ?? []).filter((term) => terms.has(term)).length }))
+        .sort((a, b) => b.score - a.score)
+        .flatMap(({ doc }) => {
+          const words = doc.content.split(/\s+/).slice(0, remaining);
+          remaining -= words.length;
+          return words.length ? [{ documentId: doc.documentId, text: words.join(" ") }] : [];
+        });
+    },
+    async removeDocument({ bankId, documentId }, signal) {
+      signal?.throwIfAborted();
+      touch("removeDocument", bankId);
+      documents.get(bankId)?.delete(documentId);
+    },
     async reflect({ bankId, tags }) {
       touch("reflect", bankId);
       const sources = Array.from(documents.get(bankId)?.values() ?? [])

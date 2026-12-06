@@ -159,3 +159,21 @@ it("cancels synchronous retention when the worker shuts down", async () => {
   shutdown.abort();
   await expect(write).rejects.toMatchObject({ operation: "retainDocument", bankId: "team" });
 });
+
+it("requests a bounded strict Recall and preserves the order of sourced facts", async () => {
+  const { fetch, calls } = scriptedFetch([{ status: 200, body: { results: [
+    { document_id: "b", text: "first" }, { text: "unattributed" }, { document_id: "a", text: "second" },
+  ] } }]);
+  const hs = createRealHindsight({ baseUrl: "http://hs.test", fetch });
+  expect(await hs.recallDocuments({ bankId: "t", tags: ["team:t"], maxTokens: 300, query: "food" })).toEqual([
+    { documentId: "b", text: "first" }, { documentId: "a", text: "second" },
+  ]);
+  expect(calls[0]?.body).toMatchObject({ query: "food", tags: ["team:t"], tags_match: "all_strict", max_tokens: 300 });
+});
+
+it("removes a single document and accepts an already absent source", async () => {
+  const { fetch, calls } = scriptedFetch([{ status: 404 }]);
+  await createRealHindsight({ baseUrl: "http://hs.test", fetch }).removeDocument({ bankId: "t", documentId: "work:1" });
+  expect(decodeURIComponent(calls[0]!.url.pathname)).toBe("/v1/default/banks/t/documents/work:1");
+  expect(calls[0]?.method).toBe("DELETE");
+});

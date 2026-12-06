@@ -78,6 +78,28 @@ export function createRealHindsight(options: RealHindsightOptions): HindsightBan
       }
     },
 
+    async recallDocuments({ bankId, query, tags, maxTokens }, shutdown) {
+      if (!tags.length || !Number.isSafeInteger(maxTokens) || maxTokens <= 0) {
+        throw new HindsightError({ operation: "recallDocuments", bankId, message: "Scoped Recall needs tags and a positive token budget" });
+      }
+      const result = await call("recallDocuments", bankId, (signal) =>
+        sdk.recallMemories({
+          client, path: path(bankId), signal: shutdown ? AbortSignal.any([signal, shutdown]) : signal,
+          body: { query, tags, tags_match: "all_strict", max_tokens: maxTokens, types: ["world", "experience"], budget: "low" },
+        }), { deadlineMs: memoryTimeoutMs });
+      if (!Array.isArray(result.data?.results)) {
+        throw new HindsightError({ operation: "recallDocuments", bankId, message: "Hindsight returned no Recall results array" });
+      }
+      return result.data.results.flatMap(({ document_id, text }) =>
+        document_id && typeof text === "string" ? [{ documentId: document_id, text }] : []);
+    },
+
+    async removeDocument({ bankId, documentId }, shutdown) {
+      await call("removeDocument", bankId, (signal) => sdk.deleteDocument({
+        client, path: { bank_id: bankId, document_id: documentId }, signal: shutdown ? AbortSignal.any([signal, shutdown]) : signal,
+      }), { okOn404: true, deadlineMs: memoryTimeoutMs });
+    },
+
     async reflect({ bankId, question, tags }) {
       const result = await call("reflect", bankId, (signal) =>
         sdk.reflect({
