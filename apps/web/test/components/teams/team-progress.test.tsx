@@ -69,6 +69,29 @@ const figure = () => screen.getByTestId("measure-figure");
 const tab = (name: RegExp) => screen.getByRole("tab", { name });
 
 describe("TeamProgress", () => {
+  it("separates the channel trend from published videos and loads each video's own readings on demand", async () => {
+    const work = workProductItem({ title: "Vending machine", sentOutAt: "2026-10-17T12:00:00Z" });
+    const daily = series({ key: "channel-daily-views", measureId: measureIds.views, name: "Channel daily views" }, [180, 250, null, 220]);
+    const metric: NonNullable<ProgressMeasure["metric"]> = {
+      kpiId: kpiIds.views, question: "How many views?", subject: "work_product", calculation: "latest", timezone: "UTC", currency: null,
+      period: { from: days[0]!, to: days[3]! }, headline: null, coverage: { observed: 0, due: 0, missed: 0, unattributed: 0 }, status: "no_reading", reason: null,
+    };
+    const views = series({ key: "video-views", measureId: measureIds.engaged, name: "Video views", metric }, []);
+    const path = api(`/companies/${ids.company}/business-functions/${functionIds.shorts}/progress`);
+    const scoped = path + "?workProductId=" + work.id;
+    const calls = mockFetch([
+      { path, body: progress({ measures: [daily, views] }) },
+      { path: scoped, body: progress({ measures: [{ ...views, metric: { ...metric, headline: { day: days[3]!, value: 3098 } } }] }) },
+    ]);
+    renderWithProviders(<TeamProgress functions={[businessFunction()]} workProducts={[work]} />, { company: company() });
+    expect(await screen.findByRole("heading", { name: "Daily views" })).toBeVisible();
+    expect(screen.getByText(/Down 30 since 18 Oct/)).toBeVisible();
+    expect(calls.some(call => call.url.includes("workProductId="))).toBe(false);
+    fireEvent.mouseDown(tab(/Published videos/), { button: 0 });
+    expect(await screen.findByText("3,098")).toBeVisible();
+    expect(screen.getByRole("rowheader", { name: "Vending machine" })).toBeVisible();
+  });
+
   it("uses the server's metric headline and keeps work-product readings separate from channel readings", async () => {
     const work = workProductItem({ title: "Vending machine" });
     const metric: NonNullable<ProgressMeasure["metric"]> = {
