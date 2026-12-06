@@ -1,3 +1,4 @@
+import { resumeWorkCapacityWaiters } from "./services/work-capacity";
 import { similarWorkRoutes } from "./routes/agent-similar-work";
 import { createWorkProductMemorySearch } from "./services/work-product-memory-search";
 import { createWorkProductMemoryDelivery } from "./services/work-product-memory-delivery";
@@ -943,6 +944,7 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
     },
   });
   /** PRD 4.4 and 5.3: planned work starts at its time. Every 30 seconds, as the routine clock above (decision 8 of the plan). */
+  runtime.registerPhase("work-capacity", { everyMs: 30_000, run: () => resumeWorkCapacityWaiters(deps.db, wakes) });
   runtime.registerPhase("scheduled-starts", { everyMs: 30_000, run: (now) => schedule.startDue(now).then(() => undefined) });
   /** Subscription deliveries: new activity becomes deliveries and due deliveries go out, every 15 s. */
   runtime.registerPhase("public-mcp-deliveries", { everyMs: 15_000, run: (now) => publicMcpExtras.sweep(now).then(() => undefined) });

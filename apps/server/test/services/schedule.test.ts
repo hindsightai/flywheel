@@ -4,6 +4,7 @@ import { MeasureDefine, TaskPatch, type GoalList, type GoalSetResult, type Sched
 import { FIRST_TASK, aWrittenTask, boundAgent, createBusinessFunction, createCompany, createTeam, hireAgent, stagesForType, startRun } from "../support/fixtures";
 import { createTestContext, type TestContext } from "../support/harness";
 import type { Logger } from "../../src/log";
+import { resumeWorkCapacityWaiters } from "../../src/services/work-capacity";
 import { waitingToGoOut } from "../../src/repos/work-product-reads";
 import { createScheduleService, endsBeforeResults, startWords } from "../../src/services/schedule";
 
@@ -251,7 +252,7 @@ const anArticleHeldForThePerson = async (typeId: string, term = "agent memory") 
   const review = await aWrittenTask(ctx, companyId, open.id, "review");
   await ctx.services.tasks.patch(companyId, draft!.id, TaskPatch.parse({ status: "done" }), { kind: "agent", id: writer.id });
   await expect(ctx.services.tasks.patch(companyId, review.id, TaskPatch.parse({ status: "done" }), { kind: "agent", id: lead.id })).rejects.toMatchObject({ code: "held" });
-  const [request] = await pendingOf("send_out");
+  const request = (await pendingOf("send_out")).find(r => r.taskId === review.id);
   expect(request, "the send-out is held").toBeDefined();
   return { workProductId: open.id, requestId: request!.id };
 };
@@ -617,6 +618,40 @@ describe("schedule.startDue", () => {
 
   describe("the cap of the commitment", () => {
     const after = (task: { startsAt: string | null }) => new Date(Date.parse(task.startsAt!) + 1000);
+
+    it("wakes the oldest eligible assignment once when any finished product frees room", async () => {
+      const { typeId } = await anArticleType();
+      await aCommitment({ wipCap: 2 });
+      const first = await anArticleHeldForThePerson(typeId, "first");
+      const other = await anArticleHeldForThePerson(typeId, "second");
+      async function park(title: string) {
+        const id = newId();
+        await ctx.db.insert(tasks).values({ id, companyId, identifier: title, title, status: "in_progress", businessFunctionId: functionId, assigneeKind: "agent", assigneeId: writer.id });
+        await ctx.services.blockers.block(null, { companyId, taskId: id, cause: "wip_cap", params: { capacityFunctionId: functionId, waiting: 2, cap: 2 } });
+        return id;
+      }
+      const oldest = await park("Queued first");
+      const next = await park("Queued second");
+      const sweep = () => resumeWorkCapacityWaiters(ctx.db, ctx.services.wakes);
+      await sweep();
+      expect(await wakesOf(oldest)).toHaveLength(0);
+      // Lowering the limit updates the recorded wait, without moving the assignment in the queue.
+      const since = (await taskRow(oldest)).blockedSince;
+      await ctx.db.update(commitments).set({ wipCap: 1 }).where(eq(commitments.businessFunctionId, functionId));
+      await sweep();
+      expect(await taskRow(oldest)).toMatchObject({ blockedSince: since, blockedReasonParams: { waiting: 2, cap: 1 } });
+      await ctx.db.update(commitments).set({ wipCap: 2 }).where(eq(commitments.businessFunctionId, functionId));
+      expect((await accept(other.requestId)).status).toBe(200);
+      await Promise.all([sweep(), sweep()]);
+      expect((await taskRow(oldest)).blockedReasonCode).toBeNull();
+      expect((await wakesOf(oldest)).map(w => w.payload)).toEqual([expect.objectContaining({ capacityFunctionId: functionId })]);
+      expect(await wakesOf(next)).toHaveLength(0);
+      // Once the first resume is admitted, unfinished research consumes no finished-work capacity.
+      await ctx.db.update(agentWakeupRequests).set({ status: "done" }).where(eq(agentWakeupRequests.taskId, oldest));
+      await sweep();
+      expect(await wakesOf(next)).toHaveLength(1);
+      expect((await pendingOf("send_out")).some(r => r.id === first.requestId)).toBe(true);
+    });
 
     it("does not start a due task while the cap is full, and says why on the task", async () => {
       const { typeId } = await anArticleType();

@@ -89,9 +89,14 @@ export function wakeSection(input: PromptInput): string[] {
   const publication = payload.publicationVerification;
   const checkPublication = publication && typeof publication === "object" && !Array.isArray(publication)
     ? "The server is checking the publication status of an existing upload." : null;
-  lines.push("", "## Why you run", (input.wakeReason === "scheduled" && !input.wake?.by ? checkPublication : null) ?? filedWords ?? carryOn ?? blockedForTheLead ?? answeredAfterDone ?? accountAnswered ?? WAKE_FACTS[input.wakeReason]);
+  const capacityAvailable = typeof payload.capacityFunctionId === "string";
+  lines.push("", "## Why you run", (input.wakeReason === "continuation" && capacityAvailable ? "The function has finished-work capacity again." : null) ?? (input.wakeReason === "scheduled" && !input.wake?.by ? checkPublication : null) ?? filedWords ?? carryOn ?? blockedForTheLead ?? answeredAfterDone ?? accountAnswered ?? WAKE_FACTS[input.wakeReason]);
   if (input.wake) lines.push(`- Asked by ${input.wake.by ? JSON.stringify(input.wake.by) : "the server"} at ${input.wake.at}.`);
   lines.push(...decisionLines(input.wakeReason, payload));
+  if (capacityAvailable) {
+    lines.push("Retry the original work product on this assignment.");
+    if (typeof payload.commitmentApprovalId === "string") lines.push(`Original commitment approval ID: ${JSON.stringify(payload.commitmentApprovalId)}.`);
+  }
   if (payload.browserVerificationOnly === true) lines.push("A browser is available again. Verify the current state of the existing work by reading it and report what you observe. Any publication, schedule change, or other external write requires a separate decision.");
   else if (typeof payload.browserCapacityWaitId === "string") lines.push("A browser is available again. Retry the browser start for this task.");
   if (checkPublication) {

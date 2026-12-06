@@ -21,6 +21,12 @@ describe("why the run started", () => {
 describe("the other texts of a wake", () => {
   const run = (over: Partial<Parameters<typeof buildRunPrompt>[0]>) => buildRunPrompt({ ...base, ...over }).prompt;
 
+  it("identifies the original approval on a capacity retry", () => {
+    const section = sectionNamed(run({ wakeReason: "continuation", wakePayload: { capacityFunctionId: "function", commitmentApprovalId: "original-approval" } }), "## Why you run");
+    expect(section).toContain("finished-work capacity");
+    expect(section).toContain("original-approval");
+  });
+
   it("a carry-on run states that the last run stopped, and gives no order", () => {
     expect(sectionNamed(run({ wakeReason: "continuation", wakePayload: { carryOn: true } }), "## Why you run").split("\n")[1]).toBe("Your last run moved this task forward, then stopped with nothing scheduled.");
   });
