@@ -37,3 +37,14 @@ export const SubmitWorkMemory = z
   })
   .strict();
 export type SubmitWorkMemory = z.infer<typeof SubmitWorkMemory>;
+
+/** The person verifies a settlement against a bank statement or a release against the published artifact. */
+export const WorkMemoryReceipt = z.discriminatedUnion("kind", [
+  z.strictObject({
+    kind: z.literal("bank_settlement"),
+    bankTransactionId: z.string().trim().min(1).max(200),
+    settledOn: z.iso.date(),
+  }),
+  z.strictObject({ kind: z.literal("publication"), revisionId: Id, publishedAt: z.iso.datetime({ offset: true }) }),
+]);
+export type WorkMemoryReceipt = z.infer<typeof WorkMemoryReceipt>;

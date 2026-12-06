@@ -77,7 +77,25 @@ function safeExcerpt(text: string) {
 async function validAccount(tx: Executor, ctx: Context, account: Account, outcome: string) {
   if (!account.sourceRevisionId || !account.summary || account.sourceFingerprint !== keyFor(ctx, outcome)) return false;
   const source = await accountSource(tx, ctx, account.sourceRevisionId);
-  return !!source && Object.values(account.summary).every((excerpt) => safeExcerpt(excerpt) && source.rev.body.includes(excerpt));
+  const excerpts = Object.values(account.summary);
+  if (!source || !excerpts.every((excerpt) => safeExcerpt(excerpt) && source.rev.body.includes(excerpt))) return false;
+  if (outcome === "committed" && ctx.type.workMemoryPolicy?.commitmentDecisionKey) {
+    const request = await commissioning(tx, ctx, ctx.type.workMemoryPolicy.commitmentDecisionKey);
+    const payload = ApprovePayload.safeParse(request?.payload).data;
+    if (!payload) return false;
+    if (payload.revisionId && payload.revisionId !== source.rev.id) {
+      const approved = await accountSource(tx, ctx, payload.revisionId);
+      if (!approved || !excerpts.every((excerpt) => approved.rev.body.includes(excerpt))) return false;
+    }
+    const subject = payload.subject?.kind === "document" ? payload.subject : null;
+    if (
+      subject &&
+      (!excerpts.every((excerpt) => subject.body.includes(excerpt)) ||
+        (subject.documentId && source.doc.key === WORK_PRODUCT_DELIVERABLE_KEY && source.doc.id !== subject.documentId))
+    )
+      return false;
+  }
+  return true;
 }
 
 export async function isWorkMemoryCurrent(tx: Executor, row: MemoryRow): Promise<boolean> {
@@ -149,8 +167,14 @@ async function briefAccount(tx: Executor, ctx: Context, approvalId: string): Pro
   const request = await commissioning(tx, ctx, ctx.type.workMemoryPolicy!.commitmentDecisionKey!);
   const payload = ApprovePayload.safeParse(request?.payload).data;
   if (!payload || !request || request.id !== approvalId || !brief.rev.authorId) return;
-  const exactApproved =
-    payload.revisionId === brief.rev.id || (payload.subject?.kind === "document" && payload.subject.body === brief.rev.body);
+  // Every explicit reference on the approval must describe this version. A producer's label cannot override it.
+  const subject = payload.subject?.kind === "document" ? payload.subject : null;
+  if (
+    (payload.revisionId && payload.revisionId !== brief.rev.id) ||
+    (subject && ((subject.documentId && subject.documentId !== brief.rev.documentId) || subject.body !== brief.rev.body))
+  )
+    return;
+  const exactApproved = !!payload.revisionId || !!subject;
   const leadBrief =
     brief.rev.revisionNumber === 1 &&
     brief.rev.summary?.trim().toLowerCase() === "brief" &&

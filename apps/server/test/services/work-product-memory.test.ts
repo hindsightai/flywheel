@@ -1,4 +1,5 @@
 import {
+  businessFunctions,
   workProductMemoryCases,
   pipelineStages,
   documents,
@@ -142,17 +143,17 @@ it("requires an exception nomination and a matched bank settlement before record
   const source = await caseDoc(work, "team-case-summary", body);
   await submit(work, source.revisionId, { nominationReason: excerpts.details });
   expect(await caseRow(work)).toMatchObject({ desiredOperation: "remove", status: "pending_evidence" });
-  const receipt = JSON.stringify({
-    kind: "bank_settlement",
-    status: "settled",
-    bankTransactionId: "statement-row-7",
-    workProductId: work,
-    settledOn: "2026-02-04",
-  });
-  const proof = await caseDoc(work, "bank-confirmation", receipt, true);
+  const receipt = { kind: "bank_settlement", bankTransactionId: "statement-row-7", settledOn: "2026-02-04" };
+  const path = `/api/v1/companies/${t.companyId}/work-products/${work}/work-memory-receipt`;
+  expect((await t.ctx.request("POST", path, { ...receipt, settledOn: "2026-02-05" })).status).toBe(409);
+  const posted = await t.ctx.request("POST", path, receipt);
+  expect(posted.status, await posted.clone().text()).toBe(200);
+  const proof = (await posted.json()) as { revisionId: string };
+  expect(await (await t.ctx.request("POST", path, receipt)).json()).toEqual(proof);
+  const [document] = await t.ctx.db.select().from(documents).where(eq(documents.currentRevisionId, proof.revisionId));
   const settled = await caseRow(work);
   expect(settled).toMatchObject({ desiredOperation: "retain", outcome: "paid" });
-  await t.ctx.db.transaction((tx) => deleteDocument(tx, t.companyId, proof.docId));
+  await t.ctx.db.transaction((tx) => deleteDocument(tx, t.companyId, document!.id));
   expect(await isWorkMemoryCurrent(t.ctx.db, settled)).toBe(false);
   expect(await caseRow(work)).toMatchObject({ desiredOperation: "remove" });
 });
@@ -308,4 +309,58 @@ it("refuses a deliverable whose source task became a private conversation", asyn
     .where(eq(tasks.id, task.id));
   expect(await isWorkMemoryCurrent(t.ctx.db, live)).toBe(false);
   await expect(submit(work, source.revisionId)).rejects.toThrow(/Quote/);
+});
+
+it("keeps the lead's separately written Brief pending when the approval names another revision", async () => {
+  await t.articleStages();
+  await t.ctx.db.update(businessFunctions).set({ leadAgentId: t.writer.id }).where(eq(businessFunctions.id, t.functionId));
+  await t.ctx.db.transaction((tx) =>
+    setWorkMemoryPolicyWithin(tx, t.companyId, t.articleTypeId, { mode: "all", terminals: [], commitmentDecisionKey: "concept" }),
+  );
+  const { workProduct, openedTask } = await t.anArticle();
+  const ask = await t.ctx.db.transaction((tx) =>
+    t.ctx.services.interactions.requestApprovalWithin(
+      tx,
+      t.companyId,
+      openedTask!.id,
+      { title: "Approve a concept", decisionKey: "concept", revisionId: newId() },
+      { kind: "agent", id: t.writer.id },
+    ),
+  );
+  await t.ctx.services.interactions.accept(t.companyId, ask.id, {}, t.by());
+  const source = await caseDoc(workProduct.id, "deliverable", body, false, "Brief");
+  expect(await caseRow(workProduct.id)).toMatchObject({ desiredOperation: "remove", status: "pending_evidence" });
+  await submit(workProduct.id, source.revisionId);
+  expect(await caseRow(workProduct.id)).toMatchObject({ desiredOperation: "remove", status: "pending_evidence" });
+});
+
+it("records a named approved release through the user receipt route with a dated source", async () => {
+  const stages = await t.stagesFor(
+    t.articleTypeId,
+    "public-page",
+    [{ key: "draft" }, { key: "published", isTerminal: true }],
+    [["draft", "published"]],
+  );
+  await t.ctx.db.transaction((tx) =>
+    setWorkMemoryPolicyWithin(tx, t.companyId, t.articleTypeId, {
+      mode: "all",
+      terminals: [{ stageId: stages.get("published")!, outcome: "published", evidence: "approved_summary" }],
+    }),
+  );
+  const { workProduct } = await t.anArticle("Portal guidance", null);
+  const source = await caseDoc(workProduct.id, "deliverable", body);
+  await t.moveTo(workProduct.id, "published");
+  await submit(workProduct.id, source.revisionId);
+  expect(await caseRow(workProduct.id)).toMatchObject({ status: "pending_evidence" });
+  const path = `/api/v1/companies/${t.companyId}/work-products/${workProduct.id}/work-memory-receipt`;
+  const input = { kind: "publication", publishedAt: new Date().toISOString(), revisionId: source.revisionId };
+  expect((await t.ctx.request("POST", path, { ...input, revisionId: newId() })).status).toBe(409);
+  const response = await t.ctx.request("POST", path, input);
+  expect(response.status, await response.clone().text()).toBe(200);
+  const { revisionId } = (await response.json()) as { revisionId: string };
+  expect(await caseRow(workProduct.id)).toMatchObject({
+    desiredOperation: "retain",
+    outcome: "published",
+    receiptRefs: expect.arrayContaining([expect.objectContaining({ kind: "document_revision", id: revisionId })]),
+  });
 });
