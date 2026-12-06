@@ -59,7 +59,9 @@ async function example() {
 
 it("binds a direct response before routing completes, waits for an applied rule, and retains once", async () => {
   const { p, input, ruleId, service } = await example();
-  expect((await service.context(p)).sources).toContainEqual(expect.objectContaining({ sourceId: input.sourceId, revision: 0 }));
+  const context = await service.context(p);
+  expect(context.sources).toContainEqual(expect.objectContaining({ sourceId: input.sourceId, revision: 0 }));
+  expect(context.proposedRules).toContainEqual(expect.objectContaining({ id: ruleId }));
   const first = await service.record(p, input);
   expect(await service.record(p, input)).toEqual(first);
   expect(await service.deliverPending()).toBe(0);

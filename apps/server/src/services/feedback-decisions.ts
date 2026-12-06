@@ -214,6 +214,17 @@ export function createFeedbackDecisionStore(db: Database, notes: PersonNotes, ba
           eq(documentRevisions.companyId, p.companyId),
         ),
       );
+    const proposedRules = await db
+      .select({ id: rules.id, text: rules.text, status: rules.status })
+      .from(rules)
+      .where(
+        and(
+          eq(rules.companyId, p.companyId),
+          eq(rules.proposedOnTaskId, task.id),
+          eq(rules.businessFunctionId, fn),
+          eq(rules.status, "proposed"),
+        ),
+      );
     const pendingSkills = await db
       .select({ id: taskInteractions.id })
       .from(taskInteractions)
@@ -248,6 +259,7 @@ export function createFeedbackDecisionStore(db: Database, notes: PersonNotes, ba
       skillVersions: versionIds,
       documentRevisions: revisionIds,
       heldSkills: pendingSkills,
+      proposedRules,
     };
   }
   async function source(p: Lead, id: string, revision: number) {
