@@ -64,8 +64,10 @@ The shipped bank, accounting and CRM connections have no adapter supplying these
 
 | Measure | Required source fields | Identity and correction |
 |---|---|---|
-| Outstanding balance | Reconciled account-wide balance in minor currency units, ledger ID, ISO currency, as-of date, read time and revision | Account, ledger, currency and reporting date identify the balance. A later revision corrects that period. |
-| Cash received | Confirmed or voided payment, payment ID, amount in minor units, ISO currency, payment date, read time and revision | The account and payment ID identify an event. A correction can revise the original date, currency or amount. A void supersedes its confirmed value with zero. |
-| Qualified pipeline | Opportunity ID, amount in minor units, ISO currency, qualifying criterion, qualification date, list of all credited campaigns, read time and revision | The account and opportunity ID identify an event. Exactly one distinct credited campaign receives the amount. Missing and multiple campaign credits remain unallocated. |
+| Outstanding balance | Reconciled account-wide balance in hundredths of the stated currency, ledger ID, ISO currency, as-of date, read time and revision | Account, ledger, currency and reporting date identify the balance. A later revision corrects that period. |
+| Cash received | Confirmed or voided payment, payment ID, amount in hundredths of the stated currency, ISO currency, payment date, read time and revision | The account and payment ID identify an event. A correction can revise the original date, currency or amount. A void supersedes its confirmed value with zero. |
+| Qualified pipeline | Opportunity ID, amount in hundredths of the stated currency, ISO currency, qualifying criterion, qualification date, list of all credited campaigns, read time and revision | The account and opportunity ID identify an event. Exactly one distinct credited campaign receives the amount. Missing and multiple campaign credits remain unallocated. |
+
+The cash KPI totals the seven reporting dates ending on each observed date. Its unit `money_cents` always represents hundredths of the named currency. An adapter converts the source amount exactly into integer hundredths before collection and declines amounts requiring finer precision. The ISO currency stays with the observation.
 
 The operational duration in new order-to-cash teams is the median elapsed time from a deal row's creation to its terminal case closure. The earlier send-out counter selected deliverables and therefore had no eligible deal rows in a standard installation. Existing readings keep their original key.

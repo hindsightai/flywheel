@@ -5,6 +5,7 @@ import { type Fact, type FactRecord } from "@hindsight-os/shared";
 import { ValidationError } from "../errors";
 
 const id = z.string().trim().min(1).max(120);
+// amountCents uses integer hundredths of the named currency, independent of the source’s native exponent.
 const money = {
   currency: z.string().regex(/^[A-Z]{3}$/), amountCents: z.number().int().safe(),
   revision: z.number().int().positive(), readAt: z.iso.datetime(),

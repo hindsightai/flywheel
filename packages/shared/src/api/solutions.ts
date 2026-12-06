@@ -223,6 +223,7 @@ export const SolutionReport = z
     meaning: MeasureMeaning.optional(),
     timezone: MetricTimezone.optional(),
     calculation: ReportCalculation.optional(),
+    windowDays: z.number().int().positive().max(3650).optional(),
     comparisons: z.array(z.object({ key: Slug, name: z.string().min(1).max(120), calculation: ReportCalculation })).max(8).optional(),
     source: ReportSource,
     /** What supplies it, named: `YouTube Studio`, or `deal rows`. */

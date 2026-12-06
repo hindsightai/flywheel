@@ -16,7 +16,7 @@ describe("reported questions", () => {
 
   it("requires reconciled balances, confirmed payments and one attributed opportunity", () => {
     expect(ORDER_TO_CASH.reports.find((r) => r.name === "Amount outstanding")).toMatchObject({ meaning: { reading: "dated_balance", sourceStatus: "unconfigured" } });
-    expect(ORDER_TO_CASH.reports.find((r) => r.name === "Cash received")).toMatchObject({ meaning: { reading: "event", sourceStatus: "unconfigured" }, calculation: { kind: "period_sum" } });
+    expect(ORDER_TO_CASH.reports.find((r) => r.name === "Cash received")).toMatchObject({ windowDays: 7, meaning: { reading: "event", sourceStatus: "unconfigured" }, calculation: { kind: "period_sum" } });
     expect(BOOK_QUALIFIED_MEETINGS.reports.find((r) => r.name === "Qualified pipeline")).toMatchObject({ meaning: { reading: "event", sourceStatus: "unconfigured" }, calculation: { attributionDimension: "campaign" } });
   });
 });

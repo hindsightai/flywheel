@@ -97,8 +97,8 @@ const definition: SolutionInput = {
       calculation: { kind: "latest", overview: true },
     },
     {
-      name: "Cash received", does: "Agents will total confirmed payments by payment date and currency.", source: "connector", from: "Confirmed payment ledger", unit: "money_cents",
-      meaning: { question: "How much cash was received in this currency over the period?", subject: "function", reading: "event", sourceStatus: "unconfigured", missingReason: "Connect confirmed payments with a stable payment ID, currency, amount and payment date." },
+      name: "Cash received", windowDays: 7, does: "Agents will total confirmed payments for the seven reporting days ending on each date, by currency.", source: "connector", from: "Confirmed payment ledger", unit: "money_cents",
+      meaning: { question: "How much cash was received in this currency over the seven reporting days ending on this date?", subject: "function", reading: "event", sourceStatus: "unconfigured", missingReason: "Connect confirmed payments with a stable payment ID, currency, amount and payment date." },
       calculation: { kind: "period_sum" },
     },
   ],

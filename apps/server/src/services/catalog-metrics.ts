@@ -31,18 +31,24 @@ export function measuresOf(solution: Solution, fallbackZone = "UTC"): MeasureDef
   }));
 }
 
-
 export function reportKpis(measure: Pick<Measure, "id" | "key" | "name" | "timezone" | "unit">, report: SolutionReport, index: number, reportCount: number): KpiDefine[] {
   const defaults = kpiOf(measure, index);
+  const windowDays = report.windowDays ?? defaults.windowDays;
   const source = { timezone: measure.timezone, unit: measure.unit };
   return [
-    { ...defaults, ...(report.calculation ? { calculation: { ...report.calculation, ...source } } : {}) },
+    { ...defaults, windowDays, ...(report.calculation ? { calculation: { ...report.calculation, ...source } } : {}) },
     ...(report.comparisons ?? []).map((comparison, offset) => ({
       ...defaults, name: comparison.name, key: comparison.key,
       position: reportCount + index * 8 + offset, calculation: { ...comparison.calculation, ...source },
     })),
   ];
 }
+
+const legacyKeys: Record<string, string[]> = {
+  "run-a-youtube-channel": ["video-views", "average-percentage-viewed"],
+  "order-to-cash": ["amount-outstanding"],
+  "book-qualified-meetings": ["meetings-booked"],
+};
 
 const priorInstructions: Record<string, string> = {
   "studio-reading": "Read the lifetime numbers in Studio for each published video: views, average percent watched and engaged views. Record each one with record_reading, for its video, at the time you read it.",
@@ -68,6 +74,7 @@ export async function upgradeCatalogMetrics(deps: Pick<SolutionServiceDeps, "db"
       let primary = metrics.find((k) => k.key === input.key);
       if (stored?.meaning) continue;
       if (stored) {
+        if (!legacyKeys[fn.key]?.includes(input.key)) continue;
         // Without an install signature, retain the team's original definitions and evidence.
         if (stored.createdByKind || stored.reason || stored.unit !== input.unit || stored.settleDays !== 0) continue;
         const oldBalance = fn.key === "order-to-cash" && input.key === "amount-outstanding" && stored.source === "count" && stored.fromName === "deal rows";

@@ -396,7 +396,10 @@ export function createFactService(deps: FactServiceDeps) {
       if (!meaning || measure.source !== "connector" || measure.unit !== "money_cents") throw new ValidationError("This measure has no monetary source reader.");
       const scope = and(eq(measures.companyId, companyId), eq(measures.businessFunctionId, measure.businessFunctionId), eq(measures.id, measure.id));
       const binding = await deps.metricSourceFor?.(companyId, measure.businessFunctionId, measure.key);
-      if (!binding) {
+      const requiresLedger = ["amount-outstanding", "reconciled-amount-outstanding"].includes(measure.key);
+      if (!binding?.accountId.trim()
+        || (measure.key === "qualified-pipeline" && !binding.qualificationCriterion?.trim())
+        || (requiresLedger && !Object.values(binding.balanceLedgerForCurrency ?? {}).some(id => id.trim()))) {
         if (!meaning.sourceStatus) await db.update(measures).set({ meaning: { ...meaning, sourceStatus: "unconfigured" } }).where(scope);
         throw new ValidationError(meaning.missingReason ?? "No authoritative source reader is configured.");
       }

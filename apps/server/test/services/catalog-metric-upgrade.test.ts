@@ -45,12 +45,15 @@ it("keeps ambiguous historical money and creates an independent reconciled balan
   await ctx.db.update(businessFunctions).set({ solutionKey: "order-to-cash" }).where(eq(businessFunctions.id, fn.id));
   const old = await ctx.services.facts.define(org.id, fn.id, { key: "amount-outstanding", name: "Amount outstanding", unit: "money_cents", source: "count", from: "deal rows", origin: null, readAtClock: null, timezone: "UTC", settleDays: 0 });
   await ctx.services.facts.record(org.id, { measureId: old.id, taskId: null, value: 10000, readAt: new Date().toISOString(), dimensions: {}, sampleSize: null }, null, "agent");
+  // Cash received was never a legacy catalog key. Matching labels and source text alone are insufficient.
+  const customCash = await ctx.services.facts.define(org.id, fn.id, { key: "cash-received", name: "Cash received", unit: "money_cents", source: "connector", from: "Confirmed payment ledger", origin: null, readAtClock: null, timezone: "UTC", settleDays: 0 });
   const preview = await ctx.services.solutions.upgradeMetrics(org.id, fn.id, { dryRun: true });
   expect(preview).toContain("create reconciled-amount-outstanding");
   expect(await ctx.services.solutions.upgradeMetrics(org.id, fn.id)).toEqual(preview);
   expect(await ctx.services.solutions.upgradeMetrics(org.id, fn.id)).toEqual([]);
   expect(await ctx.services.facts.listMeasures(org.id, fn.id)).toEqual(expect.arrayContaining([
     expect.objectContaining({ id: old.id, key: old.key, meaning: null }),
+    expect.objectContaining({ id: customCash.id, key: customCash.key, meaning: null }),
     expect.objectContaining({ key: "reconciled-amount-outstanding", meaning: expect.objectContaining({ sourceStatus: "unconfigured" }) }),
   ]));
 });

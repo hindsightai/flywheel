@@ -11,13 +11,14 @@ let ctx: TestContext;
 let org: string;
 let currentRow: unknown;
 let connected: boolean;
+let qualificationCriterion: string;
 let headers: Record<string, string>;
 beforeAll(async () => {
   ctx = await createTestContext({}, { databaseSuffix: "sources", metricSourceFor: async () => connected ? ({
-    accountId: "masked", balanceLedgerForCurrency: { USD: "ledger-a" }, qualificationCriterion: "Sales accepted", read: async () => currentRow ? [currentRow] : [],
+    accountId: "masked", balanceLedgerForCurrency: { USD: "ledger-a" }, qualificationCriterion, read: async () => currentRow ? [currentRow] : [],
   }) : null });
 }, 120000);
-beforeEach(async () => { connected = true; currentRow = null; await ctx.reset(); org = (await createCompany(ctx)).id; });
+beforeEach(async () => { connected = true; qualificationCriterion = "Sales accepted"; currentRow = null; await ctx.reset(); org = (await createCompany(ctx)).id; });
 afterAll(async () => ctx.close());
 async function install(key: string) {
   const made = await ctx.services.solutions.instantiate(org, key, { name: "Test function", variables: {} }, { kind: "user", id: ctx.operator.id });
@@ -131,4 +132,26 @@ it("accepts balances only from the configured consolidated ledger for that curre
   const res = await ctx.request("POST", "/api/v1/agents/me/collect-metric", { measureId: measure.id }, headers);
   expect(res.status).toBe(400);
   expect((await series(fn, "amount-outstanding")).headline).toBeNull();
+});
+
+it("drops the eighth reporting day from the cash-received API even though that day had a confirmed payment", async () => {
+  const fn = await install("order-to-cash");
+  const payment = { kind: "payment", state: "confirmed", currency: "USD", revision: 1, readAt: "2026-12-05T18:00:00Z" };
+  for (const [date, amountCents] of [["2026-11-28", 2500], ["2026-11-30", 4000], ["2026-12-04", 1000], ["2026-12-05", 1000]] as const) {
+    await collect(fn, { ...payment, id: "paid-on-" + date, date, amountCents });
+  }
+  const response = await ctx.request("GET", `/api/v1/companies/${org}/business-functions/${fn}/progress?metricKey=cash-received&currency=USD&from=2026-12-04&to=2026-12-05`, undefined, headers);
+  expect(response.status).toBe(200);
+  const week = ((await response.json()) as FunctionProgress).measures.find(m => m.key === "cash-received")!;
+  expect(week.points.find(p => p.day === "2026-12-04")?.value).toBe(7500);
+  expect(week.points.find(p => p.day === "2026-12-05")?.value).toBe(6000);
+});
+
+it("keeps pipeline unconfigured until the source binding supplies the team's qualification rule", async () => {
+  const fn = await install("book-qualified-meetings");
+  qualificationCriterion = "";
+  const measure = (await listMeasures(ctx.db, org, fn)).find(m => m.key === "qualified-pipeline")!;
+  const response = await ctx.request("POST", "/api/v1/agents/me/collect-metric", { measureId: measure.id }, headers);
+  expect(response.status).toBe(400);
+  expect((await series(fn, "qualified-pipeline")).status).toBe("source_not_configured");
 });
