@@ -24,12 +24,14 @@ export function useSlots(companyId: string, functionId: string) {
  * The server picks the window, so the page and an agent read the same days.
  */
 /** The query of one function's progress, alone, so the team dashboard reads one per function with `useQueries`. */
-export const progressQuery = (companyId: string, functionId: string | null, filters?: { workProductId?: string | undefined; metricKey?: string; currency?: string | undefined; campaign?: string | undefined }) => {
+export const progressQuery = (companyId: string, functionId: string | null, filters?: { workProductId?: string | undefined; metricKey?: string; currency?: string | undefined; campaign?: string | undefined; from?: string; to?: string }) => {
   const params = new URLSearchParams();
   if (filters?.workProductId) params.set("workProductId", filters.workProductId);
   if (filters?.metricKey) params.set("metricKey", filters.metricKey);
   if (filters?.currency) params.set("currency", filters.currency);
   if (filters?.campaign) params.set("campaign", filters.campaign);
+  if (filters?.from) params.set("from", filters.from);
+  if (filters?.to) params.set("to", filters.to);
   const search = params.toString();
   const key = queryKeys.progress(companyId, functionId ?? "");
   return {

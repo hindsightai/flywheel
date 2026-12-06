@@ -77,6 +77,16 @@ describe("WorkProductPage", () => {
     expect(screen.queryByTestId("now-next")).toBeNull();
   });
 
+  it("loads an older work product’s chart on demand around its own latest reading", async () => {
+    const detail = workProductDetail({ facts: [{ id: ids.task2, measureId: ids.task3, measureKey: "views", measureName: "Views", unit: "count", value: 900, readAt: "2024-10-30T10:00:00.000Z", taskId: null, hoursAfterSentOut: null, early: false }] });
+    const path = api(`/companies/${ids.company}/business-functions/${detail.function.id}/progress?workProductId=${detail.id}&from=2023-11-01&to=2024-10-31`);
+    const { calls } = render(detail, [{ path, body: { businessFunctionId: detail.function.id, from: "2023-11-01", to: "2024-10-31", choice: null, measures: [], changes: [], northStar: null, goals: [], hypotheses: [], nextStartsAt: null } }]);
+    const history = await screen.findByText("Reading history");
+    expect(calls.some(call => call.url === path)).toBe(false);
+    await userEvent.click(history);
+    await waitFor(() => expect(calls.some(call => call.url === path)).toBe(true));
+  });
+
   it("groups the tasks under their stage, and a row opens the task page", async () => {
     render();
     const groups = await screen.findByTestId("task-groups");

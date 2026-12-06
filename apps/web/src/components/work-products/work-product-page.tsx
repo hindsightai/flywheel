@@ -7,6 +7,7 @@ import { MeasureView } from "@/components/teams/team-progress";
 import { useMemo, useState } from "react";
 import { Check, ChevronDown, LayoutGrid } from "lucide-react";
 import { useTranslations } from "next-intl";
+import { PROGRESS_MAX_DAYS } from "@hindsight-os/shared";
 import type { WorkProductActivity, WorkProductDetail, WorkProductStage, WorkProductTask } from "@hindsight-os/shared";
 import {
   Button,
@@ -402,7 +403,14 @@ function WorkProductHistory({ item }: { item: WorkProductDetail }) {
   const t = useTranslations("progress");
   const errorMessage = useApiErrorMessage();
   const [open, setOpen] = useState(false);
-  const { data, error, isPending } = useQuery(progressQuery(company.id, open ? item.function.id : null, { workProductId: item.id }));
+  // Center history on this product's observations even when its last activity was years ago.
+  const latest = item.facts[0]?.readAt ?? item.latestFacts[0]?.readAt;
+  const end = latest ? Date.parse(latest.slice(0, 10)) + 86400000 : null;
+  const period = end === null ? {} : {
+    from: new Date(end - (PROGRESS_MAX_DAYS - 1) * 86400000).toISOString().slice(0, 10),
+    to: new Date(end).toISOString().slice(0, 10),
+  };
+  const { data, error, isPending } = useQuery(progressQuery(company.id, open ? item.function.id : null, { workProductId: item.id, ...period }));
   const measures = data?.measures.filter(row => row.metric?.subject === "work_product" && row.metric.calculation === "latest") ?? [];
   return (
     <details onToggle={event => setOpen(event.currentTarget.open)}>
