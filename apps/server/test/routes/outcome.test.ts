@@ -1,6 +1,6 @@
 import { and, eq } from "drizzle-orm";
-import { agentWakeupRequests, businessFunctions, facts, goals, hypotheses, newId, northStarMeasures, northStars, routines, rules, runs, taskInteractions, tasks } from "@hindsight-os/db";
-import { MeasureDefine, NorthStarRead, RoutineCreate, STANDARD_GUARDRAILS } from "@hindsight-os/shared";
+import { agentWakeupRequests, businessFunctions, experiments, facts, goals, hypotheses, newId, northStarMeasures, northStars, routines, rules, runs, taskComments, taskInteractions, tasks, teamTests } from "@hindsight-os/db";
+import { FunctionProgress, MeasureDefine, NorthStarRead, RoutineCreate, STANDARD_GUARDRAILS } from "@hindsight-os/shared";
 import { boundAgent, createBusinessFunctionWithNoGuardrails, createCompany, createTask, createTeam, finishRun, hireAgent, startRun } from "../support/fixtures";
 import { sectionNamed } from "../runtime/prompt/base";
 import { createTestContext, type TestContext } from "../support/harness";
@@ -392,5 +392,76 @@ describe("GET /agents/me/plan-needs", () => {
     expect(res.status).toBe(403);
     expect((await res.json()).error.message).toBe("Only the lead, or the agent of Plan the schedule, reads why the team needs a plan.");
     expect((await ctx.request("GET", `/api/v1/agents/me/plan-needs?businessFunctionId=${newId()}`, undefined, await on(lead))).status).toBe(404);
+  });
+});
+
+describe("strategy and evidence in function progress", () => {
+  const progress = async () => {
+    const res = await ctx.request("GET", `/api/v1/companies/${companyId}/business-functions/${functionId}/progress`);
+    expect(res.status, await res.clone().text()).toBe(200);
+    return FunctionProgress.parse(await res.json());
+  };
+
+  it("shows the lead's completed review with no hypotheses, ignoring open reviews and other authors", async () => {
+    expect((await progress()).latestStrategyReview).toBeNull();
+    const review = async (identifier: string, status: "done" | "in_progress", date: string) => {
+      const id = newId();
+      await ctx.db.insert(tasks).values({
+        id, companyId, businessFunctionId: functionId, identifier, title: "Review the strategy", openedWith: "strategy_review",
+        status, completedAt: status === "done" ? new Date(date) : null,
+      });
+      return id;
+    };
+    const comment = (taskId: string, authorId: string, body: string, date: string) => ctx.db.insert(taskComments).values({
+      id: newId(), companyId, taskId, authorKind: "agent", authorId, body, createdAt: new Date(date),
+    });
+    const reviewed = await review("SITE-10", "done", "2026-10-03");
+    const open = await review("SITE-11", "in_progress", "2026-10-04");
+    const other = await review("SITE-12", "done", "2026-10-05");
+    await comment(open, lead.id, "I am still checking the newest readings.", "2026-10-04");
+    await comment(other, writer.id, "The writer's report belongs on the full task.", "2026-10-05");
+    expect((await progress()).latestStrategyReview).toEqual({ identifier: "SITE-12" });
+    const body = "Repeat readers rose after the new guides went out.";
+    await comment(reviewed, lead.id, body, "2026-10-02");
+    await comment(reviewed, lead.id, "Done.", "2026-10-03");
+    expect((await progress()).latestStrategyReview).toEqual({
+      identifier: "SITE-10", assessment: { author: { id: lead.id, name: "Editor" }, excerpt: body, at: "2026-10-02T00:00:00.000Z" },
+    });
+
+    const report = "The gains held for a second week. Keep the guides on the schedule.";
+    const run = await startRun(ctx, companyId, lead.id, reviewed);
+    await ctx.db.update(runs).set({ harness: "codex_local", status: "completed", outcome: "completed", summary: report, finishedAt: new Date("2026-10-03") }).where(eq(runs.id, run.id));
+    expect((await progress()).latestStrategyReview?.assessment).toMatchObject({ excerpt: report, at: "2026-10-03T00:00:00.000Z" });
+  });
+
+  it("includes only running linked tests and active or proposed goals", async () => {
+    const makeHypothesis = (scope: "piece" | "team") => ctx.services.hypotheses.propose(companyId, lead.id, {
+      businessFunctionId: functionId, title: scope === "piece" ? "Guide length" : "Editorial schedule",
+      statement: "Guides bring readers.", measureKey: "readers", expected: { direction: "up", size: "ten percent", showsBy: "2027-01-01" }, scope, evidence: [],
+    });
+    const piece = await makeHypothesis("piece");
+    const team = await makeHypothesis("team");
+    const experiment = { companyId, businessFunctionId: functionId, hypothesisId: piece.id, measureId, choiceField: "length", values: ["short", "long"] as [string, string], startedAt: "2026-10-01", reviewOn: "2026-10-15", expected: "More readers" };
+    await ctx.db.insert(experiments).values([
+      { ...experiment, id: newId(), question: "Does length help?" },
+      { ...experiment, id: newId(), question: "Finished test", status: "dropped" },
+      { ...experiment, id: newId(), question: "Unlinked test", hypothesisId: null },
+    ]);
+    const period = { companyId, businessFunctionId: functionId, hypothesisId: team.id, measureKey: "readers", startOn: "2026-10-01", periodDays: 7, reviewOn: "2026-10-22" };
+    await ctx.db.insert(teamTests).values([
+      { ...period, id: newId(), change: "Publish on Fridays" },
+      { ...period, id: newId(), change: "Past the review day", status: "due" },
+    ]);
+    const goal = { companyId, businessFunctionId: functionId, hypothesisId: piece.id, measureKey: "readers", startValue: 50, target: 100, startOn: "2026-10-01", endOn: "2026-11-01", approach: "Publish guides" };
+    await ctx.db.insert(goals).values([
+      { ...goal, id: newId(), status: "active" }, { ...goal, id: newId(), status: "proposed" }, { ...goal, id: newId(), status: "met" },
+    ]);
+    const result = await progress();
+    expect(result.runningHypothesisTests).toEqual([
+      { hypothesisId: piece.id, title: "Does length help?", reviewOn: experiment.reviewOn },
+      { hypothesisId: team.id, title: "Publish on Fridays", reviewOn: period.reviewOn },
+    ]);
+    expect(result.goals.map(row => row.status).sort()).toEqual(["active", "proposed"]);
+    expect(result.goals.every(row => row.hypothesisId === piece.id)).toBe(true);
   });
 });

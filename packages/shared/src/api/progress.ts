@@ -142,6 +142,16 @@ export const FunctionProgress = z
     goals: z.array(ProgressGoal),
     /** Every hypothesis of the function, the oldest first. */
     hypotheses: z.array(Hypothesis),
+    /** Latest completed strategy review with an assessment from the function lead, or the latest completed review link. */
+    latestStrategyReview: z.object({
+      identifier: z.string(),
+      assessment: z.object({
+        excerpt: z.string(),
+        at: z.iso.datetime(),
+        author: z.object({ id: Id, name: z.string() }),
+      }).optional(),
+    }).nullable().optional(),
+    runningHypothesisTests: z.array(z.object({ hypothesisId: Id, title: z.string(), reviewOn: CalendarDate })).optional(),
     /** The earliest start of scheduled work, when work waits on the schedule and no task is in progress. Else null. */
     nextStartsAt: z.iso.datetime().nullable(),
   })

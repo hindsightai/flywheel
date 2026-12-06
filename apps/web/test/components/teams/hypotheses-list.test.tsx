@@ -19,6 +19,34 @@ describe("HypothesesList (PRD 5.2, Task L1)", () => {
     expect(groups[1]).toHaveTextContent("Views rose by 40 percent.");
   });
 
+  it("shows the prediction and distinguishes the expected date from a scheduled test review", () => {
+    const row = aHypothesis({ status: "proposed", evidence: [{ kind: "finding", ref: "baseline", note: "Earlier work averaged 400 views." }] });
+    const progress = {
+      businessFunctionId: row.businessFunctionId, from: "2026-10-01", to: "2026-11-01", choice: null,
+      measures: [], changes: [], northStar: null, goals: [], hypotheses: [row], nextStartsAt: null,
+      latestStrategyReview: { identifier: "VIDEO-20" }, runningHypothesisTests: [],
+    };
+    renderWithProviders(<HypothesesList hypotheses={[row]} progress={progress} />, { company: company() });
+    expect(screen.getByText("Ideas to test")).toBeInTheDocument();
+    expect(screen.getByText(/Expected by/)).toBeInTheDocument();
+    expect(screen.getByText("No active test or goal linked")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /latest strategy review/ })).toHaveAttribute("href", expect.stringContaining("/tasks/VIDEO-20"));
+    expect(screen.getByText(/Earlier work averaged 400 views/)).toBeInTheDocument();
+  });
+
+  it("surfaces a linked running test even when the original proposal still says proposed", () => {
+    const row = aHypothesis({ status: "proposed" });
+    renderWithProviders(<HypothesesList hypotheses={[row]} compactIdeas progress={{
+      businessFunctionId: row.businessFunctionId, from: "2026-11-01", to: "2026-11-30", choice: null,
+      measures: [], changes: [], northStar: null, goals: [], hypotheses: [row], nextStartsAt: null,
+      runningHypothesisTests: [{ hypothesisId: row.id, title: "Compare the opening lines", reviewOn: "2026-11-18" }],
+    }} />, { company: company() });
+    expect(screen.getByTestId("hypothesis-group")).toHaveAttribute("data-status", "testing");
+    expect(screen.getByText(/Compare the opening lines/)).toBeVisible();
+    expect(screen.getByText(/Expected by/)).toBeVisible();
+    expect(screen.queryByText("Ideas to test")).toBeNull();
+  });
+
   it("says when the team has no hypothesis", () => {
     renderWithProviders(<HypothesesList hypotheses={[]} />, { company: company() });
     expect(screen.getByTestId("hypotheses")).toHaveTextContent("No hypothesis yet.");

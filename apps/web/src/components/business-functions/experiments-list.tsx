@@ -17,12 +17,16 @@ const dayOf = (iso: string): string => iso.slice(0, 10);
  * when it is read or what the team decided. A kept test names the value that won. The list draws nothing for a function that does not test, and nothing
  * for a function with no test. A decided test shows its result in the team's words.
  */
-export function ExperimentsList({ fn }: { fn: BusinessFunction }) {
+export function ExperimentsList({ fn, omitLinked = false }: { fn: BusinessFunction; omitLinked?: boolean }) {
   const company = useCompany();
-  const t = useTranslations("businessFunction.experiments");
   const tests = fn.traits.hasArms === true;
   const experiments = useExperiments(company.id, fn.id, tests);
-  const items = tests ? (experiments.data?.items ?? []) : [];
+  const items = tests ? (experiments.data?.items ?? []).filter(item => !omitLinked || !item.hypothesisId) : [];
+  return <ExperimentResults items={items} />;
+}
+
+export function ExperimentResults({ items }: { items: readonly ExperimentRead[] }) {
+  const t = useTranslations("businessFunction.experiments");
   if (items.length === 0) return null;
 
   const closing = (item: ExperimentRead): string => {

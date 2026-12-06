@@ -28,6 +28,3 @@ export function promises(fn: BusinessFunction): boolean {
   if (promise.kind === "response_window") return promise.withinMinutes !== null;
   return false;
 }
-
-/** The deliverable types a function produces, named. Empty for a function that produces nothing. */
-export const deliverableLabels = (fn: BusinessFunction): string[] => fn.deliverableTypes.filter((type) => type.isDeliverable).map((type) => type.label);

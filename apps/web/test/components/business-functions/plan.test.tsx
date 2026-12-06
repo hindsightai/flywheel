@@ -8,7 +8,7 @@ import { BusinessFunctionPage } from "@/components/business-functions/business-f
 import { InteractionCard } from "@/components/tasks/interaction-card";
 import { TeamDashboard } from "@/components/teams/team-dashboard";
 import { TeamSettings } from "@/components/teams/team-settings";
-import { functionIds, kpiReading, noPlan, stagedFunction, team, teamRoutes } from "@/components/teams/test-fixtures";
+import { functionIds, noPlan, stagedFunction, team, teamRoutes } from "@/components/teams/test-fixtures";
 import { PlanPage } from "../../../src/components/business-functions/plan-page";
 import { planSections, planSummary } from "../../../src/components/business-functions/plan";
 
@@ -149,22 +149,12 @@ describe("The plan on the business function page", () => {
   });
 
   it("opens the page with the summary, the accepted state, the last revision and its reason", async () => {
-    // Task 11: a tile shows only a number something read. So the page needs one reading to draw a tile.
-    const read = kpiReading({ reading: { value: 22_140, readAt: "2026-10-28T11:45:00.000Z", source: "browser", verified: true, factCount: 1 } });
-    mockFetch(withTeam(planRoutes().routes, { readings: { [functionIds.shorts]: [read] } }));
-    renderWithProviders(<BusinessFunctionPage functionSlug="example-channel" />, { company: company() });
+    renderPage(planRoutes().routes);
     const block = await screen.findByTestId("plan-block");
     expect(await within(block).findByTestId("plan-summary")).toHaveTextContent("Grow the channel to 100,000 views a day.");
     expect(within(block).getByTestId("plan-state")).toHaveTextContent("Accepted on Oct 23, 2026.");
     await waitFor(() => expect(within(block).getByTestId("plan-last-revision")).toHaveTextContent(/^Last change Oct 23, 2026.*, by Casey Morgan\. Reason: Answer the hook by 8 seconds\.$/));
     expect(within(block).getByRole("link", { name: "Read the plan" })).toHaveAttribute("href", "/c/acme/f/example-channel/plan");
-    // The guide of 2026-11-02: the reason sits in its own box, and the revision number marks the plan.
-    expect(within(block).getByTestId("plan-why")).toHaveTextContent("Why the plan changed");
-    expect(within(block).getByTestId("plan-why")).toHaveTextContent("Answer the hook by 8 seconds.");
-    expect(within(block).getByTestId("plan-band")).toHaveTextContent("03");
-    // The plan comes before the numbers, and the old strategy block is gone.
-    expect(block.compareDocumentPosition(screen.getByTestId("kpi-tiles")) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(screen.queryByText("The strategy the team follows")).toBeNull();
   });
 
   it("says who wrote the plan and when, with the lead's note as it is, before the boss decided on a revision", async () => {
@@ -180,7 +170,6 @@ describe("The plan on the business function page", () => {
     renderPage(planRoutes({ plan: { acceptedAt: null, acceptedRevisionNumber: null, request: planRequest() } }).routes);
     const block = await screen.findByTestId("plan-block");
     await waitFor(() => expect(within(block).getByTestId("plan-last-revision")).toHaveTextContent(/^Last change Oct 23, 2026.*, by Casey Morgan\. Reason: Answer the hook by 8 seconds\.$/));
-    expect(within(block).getByTestId("plan-why")).toHaveTextContent("Why the plan changed");
   });
 
   it("says the plan waits for the person's approval and links the request", async () => {

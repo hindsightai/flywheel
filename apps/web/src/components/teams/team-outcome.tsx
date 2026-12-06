@@ -39,25 +39,11 @@ export function TeamOutcome({ functions, settingsHref }: { functions: readonly B
             ) : null}
             <div className="flex flex-col gap-2">
               <SectionLabel>{t("hypotheses.title")}</SectionLabel>
-              <HypothesesList hypotheses={hypotheses} />
+              <HypothesesList hypotheses={hypotheses} progress={query.data} />
             </div>
           </div>
         );
       })}
-    </section>
-  );
-}
-
-/** The hypotheses of one function, as the function page lists them. */
-export function FunctionHypotheses({ fn }: { fn: BusinessFunction }) {
-  const company = useCompany();
-  const t = useTranslations("outcome");
-  const [progress] = useQueries({ queries: [progressQuery(company.id, fn.id)] });
-  if (!progress?.data) return progress?.isPending ? <Skeleton className="h-24 w-full rounded-lg" /> : null;
-  return (
-    <section data-testid="function-hypotheses" className="flex flex-col gap-2">
-      <SectionLabel>{t("hypotheses.title")}</SectionLabel>
-      <HypothesesList hypotheses={progress.data.hypotheses} />
     </section>
   );
 }

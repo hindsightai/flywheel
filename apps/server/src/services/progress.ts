@@ -328,7 +328,7 @@ export function createProgressService(deps: ProgressServiceDeps) {
         ...(await skillChanges(companyId, fn.teamId, start, end)),
       ].sort((a, b) => a.at.localeCompare(b.at));
 
-      return { businessFunctionId: fn.id, from, to, choice: query.choice ?? null, measures, changes, ...(await outcomeOfFunction(db, companyId, fn, now())) };
+      return { businessFunctionId: fn.id, from, to, choice: query.choice ?? null, measures, changes, ...(await outcomeOfFunction(db, companyId, fn, now(), !query.workProductId)) };
     },
   };
 }
