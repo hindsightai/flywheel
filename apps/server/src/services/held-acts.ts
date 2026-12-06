@@ -56,6 +56,7 @@ import { decideHypothesisWithin, dayOf, findHypothesis, requireDecisionFits, req
 import type { PlanHook } from "./outcome-loop";
 import { openDiscoveryWithin, refuseScheduleBeforePilotWithin, type GettingStartedService } from "./getting-started";
 import { valueWords } from "./number-words";
+import { namedMetric } from "./measure-value";
 import { applyGoalWithin, declineGoalWithin, endGoalWithin, findGoal, goalWarningsOf, hasCompoundLine, mergeFields, requireActive, requireEndAfterStart, requireOpenHypothesis, requireRoomForGoal, sameFields, startValueOf, toGoal, type GoalEnd, type GoalFields, type GoalRow } from "./goals";
 import type { TeamBanks } from "./team-banks";
 import { backlogWorkOfClosedGoalsWithin, checkItems, checkWorkProductsOfItems, goalScheduleInWords, OFF_THE_SCHEDULE, requireFuture, requireNoHeldIdentity, requireScheduled, scheduleWithin, startWords, zoneOf } from "./schedule";
@@ -902,9 +903,10 @@ export function createHeldActService(deps: HeldActServiceDeps) {
           await requireRoomForGoal(tx, companyId, fn);
           const rule = await actHold(tx, companyId, fn.id, "set_goal", placeOf(open));
           const now = new Date();
+          const metric = await namedMetric(tx, companyId, fn.id, input.measureKey);
           const [row] = await tx
             .insert(goals)
-            .values({ id: goalId, companyId, businessFunctionId: fn.id, hypothesisId: input.hypothesisId, measureKey: input.measureKey, startValue: start.value, startMeasured: start.measured, target: input.target, startOn: input.startOn, endOn: input.endOn, shape: input.shape, approach: input.approach.trim(), status: "proposed", createdByKind: "agent", createdById: agentId, createdAt: now, updatedAt: now })
+            .values({ id: goalId, metricKpiId: metric?.kpi.id ?? null, companyId, businessFunctionId: fn.id, hypothesisId: input.hypothesisId, measureKey: input.measureKey, startValue: start.value, startMeasured: start.measured, target: input.target, startOn: input.startOn, endOn: input.endOn, shape: input.shape, approach: input.approach.trim(), status: "proposed", createdByKind: "agent", createdById: agentId, createdAt: now, updatedAt: now })
             .returning();
           const warnings = await goalWarningsOf(tx, companyId, row!);
           if (!rule) return { kind: "done" as const, written: await applyGoalWithin(tx, companyId, goalId, null), warnings };

@@ -1,9 +1,10 @@
 import { and, asc, eq, gte, inArray, lt, sql } from "drizzle-orm";
-import { agents, businessFunctions, costEvents, facts, measures, tasks, teams, type Database } from "@hindsight-os/db";
+import { agents, businessFunctions, costEvents, facts, kpis, measures, tasks, teams, type Database } from "@hindsight-os/db";
 import { OVERVIEW_TREND_DAYS, utcWindow, type Overview, type OverviewMeasure, type OverviewReading, type OverviewTeam, type OverviewTeamStatus } from "@hindsight-os/shared";
 import { NotFoundError } from "../errors";
 import { findCompanyById } from "../repos/companies";
 import type { RunService } from "../runtime/runs";
+import { classified, metricSeries } from "./metric-series";
 import { dayValue, type ProgressReading } from "./progress";
 import type { WaitingService } from "./waiting";
 
@@ -52,18 +53,26 @@ export function createOverviewService(deps: OverviewServiceDeps) {
   const { db, runs, waiting } = deps;
 
   /** The main measure of each team, by team id. A team whose first function declares no measure has none. */
-  async function mainMeasures(companyId: string, first: Map<string, FunctionRow>): Promise<Map<string, OverviewMeasure>> {
+  async function mainMeasures(companyId: string, first: Map<string, FunctionRow>, now: Date): Promise<Map<string, OverviewMeasure>> {
     const functionIds = [...first.values()].map((fn) => fn.id);
     const out = new Map<string, OverviewMeasure>();
     if (functionIds.length === 0) return out;
     const rows = await db
-      .select({ id: measures.id, businessFunctionId: measures.businessFunctionId, name: measures.name, unit: measures.unit })
+      .select()
       .from(measures)
       .where(and(eq(measures.companyId, companyId), inArray(measures.businessFunctionId, functionIds)))
       .orderBy(asc(measures.createdAt), asc(measures.id));
     const measureOf = new Map<string, (typeof rows)[number]>();
     for (const row of rows) if (!measureOf.has(row.businessFunctionId)) measureOf.set(row.businessFunctionId, row);
-    const measureIds = [...measureOf.values()].map((row) => row.id);
+    const definitions = await db.select().from(kpis).where(and(eq(kpis.companyId, companyId), inArray(kpis.businessFunctionId, functionIds))).orderBy(asc(kpis.position), asc(kpis.id));
+    const named = new Map<string, typeof definitions[number]>();
+    for (const fn of first.values()) {
+      const primary = definitions.find(k => k.businessFunctionId === fn.id && k.calculation?.overview);
+      const kpi = primary ?? definitions.find(k => k.businessFunctionId === fn.id && k.measureId === measureOf.get(fn.id)?.id);
+      const measure = rows.find(m => m.id === kpi?.measureId);
+      if (kpi && measure && classified(measure, kpi)) { named.set(fn.id, kpi); measureOf.set(fn.id, measure); }
+    }
+    const measureIds = [...measureOf.values()].filter(row => !named.has(row.businessFunctionId)).map((row) => row.id);
     // The readings of the newest days with a reading, per measure. One query for every team.
     const readings =
       measureIds.length === 0
@@ -88,7 +97,9 @@ export function createOverviewService(deps: OverviewServiceDeps) {
     for (const [teamId, fn] of first) {
       const measure = measureOf.get(fn.id);
       if (!measure) continue;
-      const trend = dailyReadings(
+      const kpi = named.get(fn.id);
+      const series = kpi ? await metricSeries(db, measure, kpi, { companyId, functionId: fn.id, asOf: now }) : null;
+      const trend = series ? series.points.flatMap(p => p.value === null ? [] : [{ value: p.value, readAt: p.day + "T00:00:00.000Z" }]).slice(-OVERVIEW_TREND_DAYS) : dailyReadings(
         measure.unit,
         readings.filter((row) => row.measureId === measure.id).map((row) => ({ taskId: row.taskId, workProductId: row.workProductId, value: Number(row.value), readAt: row.readAt, dimensions: {} })),
       );
@@ -96,9 +107,10 @@ export function createOverviewService(deps: OverviewServiceDeps) {
         id: measure.id,
         businessFunctionId: fn.id,
         businessFunctionName: fn.name,
-        name: measure.name,
+        name: kpi?.name ?? measure.name,
+        ...(series ? { metric: series.metric } : {}),
         unit: measure.unit,
-        latest: trend.at(-1) ?? null,
+        latest: series?.metric.headline ? { value: series.metric.headline.value, readAt: series.metric.headline.day + "T00:00:00.000Z" } : trend.at(-1) ?? null,
         previous: trend.at(-2) ?? null,
         trend,
       });
@@ -149,7 +161,7 @@ export function createOverviewService(deps: OverviewServiceDeps) {
         spendByTeam(companyId, now),
       ]);
       const first = firstFunctionOfEachTeam(functionRows);
-      const main = await mainMeasures(companyId, first);
+      const main = await mainMeasures(companyId, first, now);
       const teamOfAgent = new Map(agentRows.map((agent) => [agent.id, agent.teamId]));
       const workingTeams = new Set(live.items.filter((item) => item.run.status === "running").map((item) => teamOfAgent.get(item.agent.id) ?? null));
 

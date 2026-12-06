@@ -6,8 +6,9 @@ import type { Logger } from "../log";
 import { findFunction, findFunctionForUpdate, type BusinessFunctionRow, type FunctionLock } from "../repos/business-functions";
 import { findCompanyById } from "../repos/companies";
 import { measuresByKeys } from "../repos/facts";
+import { metricSeries, shiftDay } from "./metric-series";
 import { dayIn } from "./business-functions";
-import { isSettled, measureValues, seriesOf, valueOn } from "./measure-value";
+import { isSettled, namedMetric, measureValues, seriesOf, valueOn } from "./measure-value";
 import { requireOnTeam } from "./team-lead";
 import type { GettingStartedService } from "./getting-started";
 
@@ -56,7 +57,7 @@ export async function activeNorthStarOf(db: Executor, companyId: string, busines
 /** A 400 that names the field when the function does not declare the measure. */
 export async function requireDeclaredMeasure(db: Executor, companyId: string, businessFunctionId: string, measureKey: string): Promise<void> {
   const [measure] = await measuresByKeys(db, businessFunctionId, [measureKey]);
-  if (!measure || measure.companyId !== companyId) throw new ValidationError(notDeclared(measureKey), { field: "measureKey", measureKey });
+  if ((!measure || measure.companyId !== companyId) && !await namedMetric(db, companyId, businessFunctionId, measureKey)) throw new ValidationError(notDeclared(measureKey), { field: "measureKey", measureKey });
 }
 
 /** Each measure of a north star is one the function declares. */
@@ -127,6 +128,14 @@ export async function northStarValuesWithin(db: Executor, companyId: string, fn:
   let day = dayIn("UTC", now);
   const measures: NorthStarValues["measures"] = [];
   for (const [index, measureKey] of northStar.measureKeys.entries()) {
+    const def = await namedMetric(db, companyId, fn.id, measureKey);
+    if (def) {
+      const to = dayIn(def.kpi.calculation!.timezone, now);
+      const result = await metricSeries(db, def.measure, def.kpi, { companyId, functionId: fn.id, asOf: now, from: shiftDay(to, 1 - trendDays), to });
+      if (index === 0) day = to;
+      measures.push({ measureKey, current: result.metric.headline?.value ?? null, trend: trendOf(result.points.flatMap(p => p.value === null ? [] : [{ day: p.day, value: p.value }])) });
+      continue;
+    }
     const loaded = await measureValues(db, companyId, fn.id, measureKey);
     if (!loaded) {
       measures.push({ measureKey, current: null, trend: null });

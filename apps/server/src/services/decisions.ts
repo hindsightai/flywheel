@@ -6,7 +6,7 @@ import { findFunction } from "../repos/business-functions";
 import { findCompanyById } from "../repos/companies";
 import { dayIn } from "./business-functions";
 import { effectOf } from "./decision-effect";
-import { isSettled, measureValues, seriesOf } from "./measure-value";
+import { isSettled, namedSeries, measureValues, seriesOf } from "./measure-value";
 import { activeNorthStarOf } from "./north-stars";
 import { median } from "./progress";
 import { endOfDay, zoneOf } from "./schedule";
@@ -114,11 +114,12 @@ export function createDecisionService(deps: DecisionServiceDeps) {
       const northStar = await activeNorthStarOf(db, companyId, fn.id);
       // The direction of the north star is the direction in which its first measure gets better.
       const up = northStar !== null && betterOf(findSolution(fn.solutionKey), northStar.measureKey) === "higher";
-      const values = northStar ? await measureValues(db, companyId, fn.id, northStar.measureKey) : null;
+    const first = decided.at(-1)?.decidedOn;
+    const named = northStar && first ? await namedSeries(db, companyId, fn.id, northStar.measureKey, now, { from: addDays(first, -window) }) : null;
+    const values = northStar && !named ? await measureValues(db, companyId, fn.id, northStar.measureKey) : null;
       const settleDays = values?.combine.settleDays ?? 0;
       // One value for each day, read at the end of the day in the function's timezone, from the first day any row compares.
-      const first = decided.at(-1)?.decidedOn;
-      const series = values && first ? seriesOf(values.readings, values.combine, new Date(endOfDay(addDays(first, -window), zone) - 1), now, now, zone) : [];
+    const series = named ? named.points.flatMap(p => p.value === null ? [] : [{ day: p.day, value: p.value }]) : values && first ? seriesOf(values.readings, values.combine, new Date(endOfDay(addDays(first, -window), zone) - 1), now, now, zone) : [];
 
       const items = decided.map((row): DecisionRow => {
         const before = medianOver(series, addDays(row.decidedOn, -window), addDays(row.decidedOn, -1));

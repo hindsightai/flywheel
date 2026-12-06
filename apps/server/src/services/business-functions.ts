@@ -68,6 +68,8 @@ export function validateCommitment(input: CommitmentUpsert): void {
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
+const reportingDayFormats = new Map<string, Intl.DateTimeFormat>();
+
 /**
  * The calendar day an instant falls on in a timezone, as `2026-10-28`.
  *
@@ -75,7 +77,13 @@ const DAY_MS = 24 * 60 * 60 * 1000;
  * person sees is the Chicago one, so the day is read through the zone.
  */
 export function dayIn(timezone: string, at: Date): string {
-  const parts = new Intl.DateTimeFormat("en-CA", { timeZone: timezone, year: "numeric", month: "2-digit", day: "2-digit" }).formatToParts(at);
+  if (timezone === "UTC") return at.toISOString().slice(0, 10);
+  let format = reportingDayFormats.get(timezone);
+  if (!format) {
+    format = new Intl.DateTimeFormat("en-CA", { timeZone: timezone, year: "numeric", month: "2-digit", day: "2-digit" });
+    reportingDayFormats.set(timezone, format);
+  }
+  const parts = format.formatToParts(at);
   const part = (type: string) => parts.find((candidate) => candidate.type === type)?.value ?? "";
   return `${part("year")}-${part("month")}-${part("day")}`;
 }

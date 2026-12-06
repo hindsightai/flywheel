@@ -1,11 +1,12 @@
 import { newId, type Database, type Executor } from "@hindsight-os/db";
-import type { Kpi, KpiDefine, KpiEvaluation, KpiReading, KpiTargetSet, MeasureUnit } from "@hindsight-os/shared";
+import type { Kpi, KpiDefine, KpiEvaluation, KpiReading, KpiTargetSet, MeasureUnit, ProgressQuery } from "@hindsight-os/shared";
 import { isUniqueViolation } from "../db/errors";
 import { ConflictError, NotFoundError, ValidationError } from "../errors";
 import type { Logger } from "../log";
 import type { RequestActor } from "../auth/current-actor";
 import { findCompanyById } from "../repos/companies";
 import * as repo from "../repos/facts";
+import { classified, metricSeries } from "./metric-series";
 import { dayIn } from "./business-functions";
 import { requireLeadWhenAgent } from "./team-lead";
 
@@ -147,13 +148,17 @@ export function createKpiService(deps: KpiServiceDeps) {
    * The measure comes in from `readingsOf`, which has already read it, and is read here for `evaluate`. The
    * unit decides how a ratio answers, so the combine cannot be done without it.
    */
-  async function evaluateRow(kpi: repo.KpiRow, loaded?: repo.MeasureRow): Promise<KpiEvaluation> {
+  async function evaluateRow(kpi: repo.KpiRow, loaded?: repo.MeasureRow, query: ProgressQuery = {}): Promise<KpiEvaluation> {
+    const measure = loaded ?? (await repo.findMeasure(db, kpi.companyId, kpi.measureId));
+    if (!measure) throw new NotFoundError("Measure not found in this organization", { kpiId: kpi.id, measureId: kpi.measureId });
+    if (classified(measure, kpi)) {
+      const series = await metricSeries(db, measure, kpi, { ...query, companyId: kpi.companyId, functionId: kpi.businessFunctionId, asOf: now() });
+      return { value: series.metric.headline?.value ?? null, readAt: series.lastReadAt, verified: series.verified, factCount: series.factCount, source: series.source, metric: series.metric };
+    }
     const since = windowStart(now(), kpi.windowDays);
     const rows = await repo.factsSince(db, kpi.measureId, since);
     if (rows.length === 0) return NEVER_READ;
     const newest = rows[0]!;
-    const measure = loaded ?? (await repo.findMeasure(db, kpi.companyId, kpi.measureId));
-    if (!measure) throw new NotFoundError("Measure not found in this organization", { kpiId: kpi.id, measureId: kpi.measureId });
     const denominator = kpi.ratioDenominatorMeasureId ? await repo.factsSince(db, kpi.ratioDenominatorMeasureId, since) : [];
     const value = combineValues(
       kpi.combine,
@@ -200,9 +205,16 @@ export function createKpiService(deps: KpiServiceDeps) {
       await requireLeadWhenAgent(db, companyId, input.businessFunctionId, actor, input.reason);
       const kpi = await repo.findKpiByKey(db, companyId, input.businessFunctionId, input.measureKey);
       if (!kpi) throw new NotFoundError("This function does not report that number.", { field: "measureKey", measureKey: input.measureKey });
+      const measure = await repo.findMeasure(db, companyId, kpi.measureId);
+      if (measure && classified(measure, kpi)) {
+        const result = await metricSeries(db, measure, kpi, { companyId, functionId: input.businessFunctionId, asOf: now() });
+        const baseline = result.metric.headline;
+        if (!baseline) throw new ConflictError("Read the number before you set a target.", { field: "measureKey", measureKey: input.measureKey });
+        if (input.targetBy <= baseline.day) throw new ValidationError("Choose a day after the start value was read.", { field: "targetBy" });
+        return repo.toKpi(await repo.updateKpiTarget(db, kpi.id, { target: String(input.target), baseline: String(baseline.value), baselineAt: baseline.day, targetBy: input.targetBy }));
+      }
       const newest = await repo.newestFunctionFact(db, kpi.measureId);
       if (!newest) throw new ConflictError("Read the number before you set a target.", { field: "measureKey", measureKey: input.measureKey });
-      const measure = await repo.findMeasure(db, companyId, kpi.measureId);
       const baselineAt = dayIn(measure?.timezone ?? "UTC", newest.readAt);
       if (input.targetBy <= baselineAt) throw new ValidationError("Choose a day after the start value was read.", { field: "targetBy" });
       const row = await repo.updateKpiTarget(db, kpi.id, { target: String(input.target), baseline: String(Number(newest.value)), baselineAt, targetBy: input.targetBy });
@@ -211,17 +223,17 @@ export function createKpiService(deps: KpiServiceDeps) {
     },
 
     /** What one KPI reads: the value, when it was read, what read it, and whether anything verified it. */
-    async evaluate(companyId: string, kpiId: string): Promise<KpiEvaluation> {
+    async evaluate(companyId: string, kpiId: string, query: ProgressQuery = {}): Promise<KpiEvaluation> {
       await requireCompany(companyId);
       const kpi = await repo.findKpi(db, companyId, kpiId);
       if (!kpi) throw new NotFoundError("KPI not found", { companyId, kpiId });
-      return evaluateRow(kpi);
+      return evaluateRow(kpi, undefined, query);
     },
 
     /** Every KPI of one function with its reading. One request fills a dashboard card. */
-    async readingsOf(companyId: string, functionId: string): Promise<KpiReading[]> {
+    async readingsOf(companyId: string, functionId: string, query: ProgressQuery = {}): Promise<KpiReading[]> {
       await requireCompany(companyId);
-      const rows = await repo.listKpis(db, companyId, functionId);
+      const rows = (await repo.listKpis(db, companyId, functionId)).filter(row => !query.metricKey || row.key === query.metricKey);
       if (rows.length === 0) return [];
       const measures = await repo.measuresByIds(db, [...new Set(rows.map((row) => row.measureId))]);
       const byId = new Map(measures.map((measure) => [measure.id, measure]));
@@ -237,7 +249,7 @@ export function createKpiService(deps: KpiServiceDeps) {
           from: measure.fromName,
           // What is meant to read it. A tile nothing has read says what would fill it from this alone.
           measureSource: measure.source,
-          reading: await evaluateRow(row, measure),
+          reading: await evaluateRow(row, measure, query),
         });
       }
       return readings;

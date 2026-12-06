@@ -1,3 +1,4 @@
+import { MetricResult } from "./metric-result";
 import { z } from "zod";
 import { Id, Slug } from "../domain/slug";
 import { Actor } from "./actors";
@@ -55,6 +56,7 @@ export type ProgressChoiceMedian = z.infer<typeof ProgressChoiceMedian>;
 export const ProgressMeasure = z
   .object({
     measureId: Id,
+    metric: MetricResult.optional(),
     key: Slug,
     name: z.string(),
     unit: MeasureUnit,
@@ -147,6 +149,10 @@ export const FunctionProgress = z
 export type FunctionProgress = z.infer<typeof FunctionProgress>;
 
 export const ProgressQuery = z.object({
+  metricKey: Slug.optional(),
+  workProductId: Id.optional(),
+  currency: z.string().regex(/^[A-Z]{3}$/).optional(),
+  campaign: z.string().min(1).max(240).optional(),
   from: CalendarDay.optional(),
   to: CalendarDay.optional(),
   /** A choice field of the function's deliverable type, such as `hook`. */

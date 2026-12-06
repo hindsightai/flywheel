@@ -4,6 +4,7 @@ import { PACING_DEFAULTS, pacingOf, type KpiCombine, type MeasureUnit } from "@h
 import { findFunction } from "../repos/business-functions";
 import { findCompanyById } from "../repos/companies";
 import * as repo from "../repos/facts";
+import { classified, metricSeries } from "./metric-series";
 import { dayIn } from "./business-functions";
 import { combineValues, windowStart } from "./kpis";
 
@@ -150,4 +151,18 @@ export async function measureValues(db: Executor, companyId: string, functionId:
     },
     timezone: measure.timezone,
   };
+}
+
+/** A null pin names a pre-classification goal. New goals store the immutable KPI row they approved. */
+export async function namedMetric(db: Executor, companyId: string, functionId: string, key: string, pin?: string | null) {
+  if (pin === null) return null;
+  const kpi = pin ? await repo.findKpi(db, companyId, pin) : await repo.findKpiByKey(db, companyId, functionId, key);
+  if (!kpi || kpi.businessFunctionId !== functionId || kpi.key !== key) return null;
+  const measure = await repo.findMeasure(db, companyId, kpi.measureId);
+  return measure && measure.businessFunctionId === functionId && classified(measure, kpi) ? { measure, kpi } : null;
+}
+
+export async function namedSeries(db: Executor, companyId: string, functionId: string, key: string, at: Date, range: { from?: string; to?: string } = {}, pin?: string | null) {
+  const def = await namedMetric(db, companyId, functionId, key, pin);
+  return def ? metricSeries(db, def.measure, def.kpi, { companyId, functionId, asOf: at, ...range }) : null;
 }

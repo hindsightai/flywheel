@@ -1,4 +1,5 @@
 import { MetricCalculation } from "./metric-definitions";
+import { MetricResult } from "./metric-result";
 import { z } from "zod";
 import { CalendarDate } from "../domain/dates";
 import { Id, Slug } from "../domain/slug";
@@ -118,6 +119,7 @@ export const KpiEvaluation = z
     verified: z.boolean(),
     /** How many facts the number is made of. */
     factCount: z.number().int().nonnegative(),
+    metric: MetricResult.optional(),
   })
   .meta({ id: "KpiEvaluation" });
 export type KpiEvaluation = z.infer<typeof KpiEvaluation>;

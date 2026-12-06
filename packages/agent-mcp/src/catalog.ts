@@ -723,12 +723,12 @@ export const CATALOG: readonly ToolDescriptor[] = Object.freeze([
     name: "read_progress",
     title: "Read progress",
     description:
-      "Read your function's numbers per day and the changes made to the team, with their reasons. Give businessFunctionId. Give from and to as days, such as 2026-10-01, or leave them out for the last 30 days. Give choice: the name of a choice field of your deliverable type. Then each number also gives the median per value of that choice and its sample size. The sample size counts the newest reading of each deliverable. An early reading of a work product counts for no number here. get_work_product gives the early readings of a work product.",
-    input: { businessFunctionId: Id, choice: z.string().min(1).max(60).optional(), from: Day.optional(), to: Day.optional() },
+      "Read your function's numbers per day and the changes made to the team, with their reasons. Give businessFunctionId. Give from and to as days, such as 2026-10-01, or leave them out for the last 30 days. Give choice: the name of a choice field of your deliverable type. Then each number also gives the median per value of that choice and its sample size. The sample size counts the newest reading of each deliverable. Give metricKey and workProductId to see one work product’s observations, including early readings. A checkpoint KPI reports eligible samples and coverage. Give campaign or currency to scope attributed amounts.",
+    input: { businessFunctionId: Id, metricKey: z.string().optional(), workProductId: Id.optional(), currency: z.string().regex(/^[A-Z]{3}$/).optional(), campaign: z.string().min(1).max(240).optional(), choice: z.string().min(1).max(60).optional(), from: Day.optional(), to: Day.optional() },
     claims: [],
     sideEffect: "read",
     call: (a, api, env) => {
-      const query = new URLSearchParams({ ...(a.from ? { from: a.from } : {}), ...(a.to ? { to: a.to } : {}), ...(a.choice ? { choice: a.choice } : {}) }).toString();
+      const query = new URLSearchParams({ ...(a.from ? { from: a.from } : {}), ...(a.to ? { to: a.to } : {}), ...(a.choice ? { choice: a.choice } : {}), ...(a.metricKey ? { metricKey: a.metricKey } : {}), ...(a.workProductId ? { workProductId: a.workProductId } : {}), ...(a.currency ? { currency: a.currency } : {}), ...(a.campaign ? { campaign: a.campaign } : {}) }).toString();
       return api("GET", company(env, `/business-functions/${a.businessFunctionId}/progress${query ? `?${query}` : ""}`));
     },
   }),

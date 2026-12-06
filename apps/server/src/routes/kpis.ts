@@ -1,6 +1,6 @@
 import { createRoute, OpenAPIHono } from "@hono/zod-openapi";
 import type { z } from "@hono/zod-openapi";
-import { KpiReadingList, KpiTargetSet, KpiTargetSetResult, Measure, MeasureDefine, MeasureList } from "@hindsight-os/shared";
+import { KpiReadingList, KpiTargetSet, KpiTargetSetResult, Measure, MeasureDefine, MeasureList, ProgressQuery } from "@hindsight-os/shared";
 import { requireAgentPrincipal, type CurrentActorResolver, type PrincipalResolver } from "../auth/current-actor";
 import type { AppEnv } from "../env";
 import type { FactService } from "../services/facts";
@@ -31,7 +31,7 @@ const readingsRoute = createRoute({
   path: "/api/v1/companies/{companyId}/business-functions/{id}/kpis",
   tags,
   summary: "The function's KPIs, each with its value, when it was read, and whether it is verified",
-  request: { params: CompanyScopedIdParam },
+  request: { params: CompanyScopedIdParam, query: ProgressQuery },
   responses: { 200: json("KPIs and their readings", KpiReadingList), 400: errorResponse("Malformed id"), 404: notFound },
 });
 
@@ -91,7 +91,7 @@ export function kpiRoutes(deps: KpiRouteDeps) {
   const app = new OpenAPIHono<AppEnv>();
   app.openapi(readingsRoute, async (c) => {
     const { companyId, id } = c.req.valid("param");
-    return c.json({ items: await deps.kpis.readingsOf(companyId, id) }, 200);
+    return c.json({ items: await deps.kpis.readingsOf(companyId, id, c.req.valid("query")) }, 200);
   });
   app.openapi(measuresRoute, async (c) => {
     const { companyId, id } = c.req.valid("param");

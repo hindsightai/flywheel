@@ -13,9 +13,11 @@ import {
   type ProgressPoint,
   type ProgressQuery,
 } from "@hindsight-os/shared";
-import { NotFoundError, ValidationError } from "../errors";
+import { requireOnTeam } from "./team-lead";
+import { ForbiddenError, NotFoundError, ValidationError } from "../errors";
 import { findFunction } from "../repos/business-functions";
 import { listKpis, listMeasures } from "../repos/facts";
+import { classified, metricSeries } from "./metric-series";
 import { isEarly } from "./measure-value";
 import { UPSTREAM_SUMMARIES } from "./skills";
 import { outcomeOfFunction } from "./function-outcome";
@@ -237,26 +239,32 @@ export function createProgressService(deps: ProgressServiceDeps) {
   }
 
   return {
-    async read(companyId: string, functionId: string, query: ProgressQuery): Promise<FunctionProgress> {
+    async read(companyId: string, functionId: string, query: ProgressQuery, agentId?: string): Promise<FunctionProgress> {
       const fn = await findFunction(db, companyId, functionId);
       if (!fn) throw new NotFoundError("Business function not found", { companyId, businessFunctionId: functionId });
+      if (agentId) await requireOnTeam(db, companyId, functionId, agentId, () => new ForbiddenError("This function belongs to another team."));
+      if (query.workProductId) {
+        const [subject] = await db.select({ id: workProducts.id }).from(workProducts).where(and(eq(workProducts.companyId, companyId), eq(workProducts.businessFunctionId, functionId), eq(workProducts.id, query.workProductId))).limit(1);
+        if (!subject) throw new NotFoundError("Work product not found in this function.");
+      }
       const { from, to } = windowOf(query);
       const start = startOf(from);
       const end = new Date(startOf(to).getTime() + DAY_MS);
       const days = daysBetween(from, to);
 
       const [measureRows, kpiRows] = await Promise.all([listMeasures(db, companyId, functionId), listKpis(db, companyId, functionId)]);
+      const legacyRows = measureRows.filter(measure => !kpiRows.some(kpi => kpi.measureId === measure.id && classified(measure, kpi)));
       // An early reading counts for no value of a measure, so it counts for no number here.
-      const factRows = (
+      const factRows = legacyRows.length === 0 ? [] : (
         await db
           .select({ measureId: facts.measureId, taskId: facts.taskId, workProductId: facts.workProductId, value: facts.value, readAt: facts.readAt, dimensions: facts.dimensions, sentOutAt: workProducts.sentOutAt, resultAfterHours: deliverableTypes.resultAfterHours })
           .from(facts)
           .leftJoin(workProducts, eq(workProducts.id, facts.workProductId))
           .leftJoin(deliverableTypes, eq(deliverableTypes.id, workProducts.typeId))
-          .where(and(eq(facts.companyId, companyId), eq(facts.businessFunctionId, functionId), gte(facts.readAt, start), lt(facts.readAt, end)))
+          .where(and(eq(facts.companyId, companyId), eq(facts.businessFunctionId, functionId), inArray(facts.measureId, legacyRows.map(m => m.id)), query.workProductId ? eq(facts.workProductId, query.workProductId) : undefined, gte(facts.readAt, start), lt(facts.readAt, end)))
       ).filter((row) => !isEarly(row.workProductId ? { sentOutAt: row.sentOutAt, resultAfterHours: row.resultAfterHours } : null, row.readAt));
 
-      const measures = measureRows.map((measure) => {
+      const measures: FunctionProgress["measures"] = legacyRows.filter(row => !query.metricKey || query.metricKey === row.key).map((measure) => {
         const kpi = kpiRows.find((row) => row.measureId === measure.id);
         const readings: ProgressReading[] = factRows
           .filter((row) => row.measureId === measure.id)
@@ -288,6 +296,17 @@ export function createProgressService(deps: ProgressServiceDeps) {
           baselineAt: kpi?.baselineAt ?? null,
         };
       });
+
+      for (const kpi of kpiRows) {
+        const measure = measureRows.find(m => m.id === kpi.measureId);
+        if (!measure || !classified(measure, kpi) || (query.metricKey && query.metricKey !== kpi.key)) continue;
+        const series = await metricSeries(db, measure, kpi, { ...query, from, to, asOf: now(), companyId, functionId });
+        measures.push({
+          measureId: measure.id, key: kpi.key, name: kpi.name, unit: kpi.calculation!.unit, from: measure.fromName,
+          points: series.points, metric: series.metric, lastReadAt: series.lastReadAt, choices: series.choices,
+          target: kpi.target === null ? null : Number(kpi.target), baseline: kpi.baseline === null ? null : Number(kpi.baseline), baselineAt: kpi.baselineAt, targetBy: kpi.targetBy
+        });
+      }
 
       const teamAgents = fn.teamId ? await db.select({ id: agents.id, name: agents.name }).from(agents).where(and(eq(agents.companyId, companyId), eq(agents.teamId, fn.teamId))) : [];
       const nameOf = new Map(teamAgents.map((agent) => [agent.id, agent.name]));

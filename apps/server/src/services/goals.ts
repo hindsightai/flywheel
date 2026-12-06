@@ -1,13 +1,15 @@
 import { and, eq, inArray, isNull, or } from "drizzle-orm";
-import { goals, type Database, type Executor } from "@hindsight-os/db";
+import { goals, kpis, measures, type Database, type Executor } from "@hindsight-os/db";
 import { EVIDENCE_NOTE_MAX, PACING_LABELS, pacingOf, type Goal, type RequestEffect, type GoalCreate, type GoalRead, type GoalStatus, type GoalWarning } from "@hindsight-os/shared";
+import { metricSeries } from "./metric-series";
+import { dayIn } from "./business-functions";
 import { toActor } from "../db/actors";
 import type { Logger } from "../log";
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from "../errors";
 import { findFunction, findFunctionForUpdate, type BusinessFunctionRow } from "../repos/business-functions";
 import { findCompanyById } from "../repos/companies";
 import { addEvidenceWithin, dayOf, decideHypothesisWithin, findHypothesis, type HypothesisChange } from "./hypotheses";
-import { isEarly, isSettled, measureValues, valueOn } from "./measure-value";
+import { isEarly, isSettled, namedMetric, namedSeries, measureValues, valueOn } from "./measure-value";
 import type { PlanHook } from "./outcome-loop";
 import { onGoalStatus, scheduleWarningsOf } from "./schedule";
 import { requireOnTeam } from "./team-lead";
@@ -37,6 +39,7 @@ export function toGoal(row: GoalRow): Goal {
     businessFunctionId: row.businessFunctionId,
     hypothesisId: row.hypothesisId,
     measureKey: row.measureKey,
+    metricKpiId: row.metricKpiId,
     startValue: row.startValue,
     target: row.target,
     startOn: row.startOn,
@@ -104,6 +107,13 @@ export async function startValueOf(db: Executor, companyId: string, input: Pick<
 
 /** The value of the measure at the end of the start day, or now when the day has not ended. Null with no settled reading. */
 async function measuredStartOf(db: Executor, companyId: string, input: Pick<GoalCreate, "businessFunctionId" | "measureKey" | "startOn">, now: Date): Promise<number | null> {
+  const pin = "metricKpiId" in input ? (input.metricKpiId as string | null) : undefined;
+  const def = await namedMetric(db, companyId, input.businessFunctionId, input.measureKey, pin);
+  if (def) {
+    const lastDay = dayIn(def.kpi.calculation!.timezone, now);
+    const series = await metricSeries(db, def.measure, def.kpi, { companyId, functionId: input.businessFunctionId, asOf: now, to: input.startOn < lastDay ? input.startOn : lastDay });
+    return series.metric.headline?.value ?? null;
+  }
   const loaded = await measureValues(db, companyId, input.businessFunctionId, input.measureKey);
   const endOfDay = new Date(Date.parse(`${input.startOn}T00:00:00Z`) + DAY_MS - 1);
   const at = endOfDay.getTime() < now.getTime() ? endOfDay : now;
@@ -127,7 +137,7 @@ export async function measureGoalStartsWithin(tx: Executor, companyId: string, b
   const open = await tx
     .select()
     .from(goals)
-    .where(and(eq(goals.companyId, companyId), eq(goals.businessFunctionId, businessFunctionId), eq(goals.measureKey, measureKey), inArray(goals.status, ["proposed", "active"]), eq(goals.createdByKind, "agent"), or(isNull(goals.startMeasured), eq(goals.startMeasured, false))));
+    .where(and(eq(goals.companyId, companyId), eq(goals.businessFunctionId, businessFunctionId), or(eq(goals.measureKey, measureKey), inArray(goals.metricKpiId, tx.select({ id: kpis.id }).from(kpis).innerJoin(measures, eq(measures.id, kpis.measureId)).where(and(eq(kpis.companyId, companyId), eq(kpis.businessFunctionId, businessFunctionId), eq(measures.key, measureKey))))), inArray(goals.status, ["proposed", "active"]), eq(goals.createdByKind, "agent"), or(isNull(goals.startMeasured), eq(goals.startMeasured, false))));
   const changed: StartMeasured[] = [];
   for (const goal of open) {
     const value = await measuredStartOf(tx, companyId, goal, now);
@@ -257,7 +267,12 @@ export const hasCompoundLine = (goal: Pick<GoalRow, "startValue" | "target" | "s
  * The value of the measure of a goal now, from settled readings, and its newest readings, the newest first, at most
  * `limit`. The lead and the boss judge the goal from them. The server does not.
  */
-export async function goalReadings(db: Executor, companyId: string, row: Pick<GoalRow, "businessFunctionId" | "measureKey">, now: Date, limit: number): Promise<{ current: number | null; readings: Array<NonNullable<GoalRead["latestReading"]>> }> {
+export async function goalReadings(db: Executor, companyId: string, row: Pick<GoalRow, "businessFunctionId" | "measureKey" | "metricKpiId">, now: Date, limit: number): Promise<{ current: number | null; readings: Array<NonNullable<GoalRead["latestReading"]>> }> {
+  const series = await namedSeries(db, companyId, row.businessFunctionId, row.measureKey, now, {}, row.metricKpiId);
+  if (series) {
+    const readings = series.observedPoints.map(p => ({ value: p.value, readAt: p.readAt, early: false })).reverse().slice(0, limit);
+    return { current: series.metric.headline?.value ?? null, readings };
+  }
   const loaded = await measureValues(db, companyId, row.businessFunctionId, row.measureKey);
   if (!loaded) return { current: null, readings: [] };
   const newest = loaded.readings.filter((reading) => reading.readAt.getTime() <= now.getTime()).sort((a, b) => b.readAt.getTime() - a.readAt.getTime()).slice(0, limit);
@@ -268,7 +283,7 @@ export async function goalReadings(db: Executor, companyId: string, row: Pick<Go
 }
 
 /** The numbers of the measure of a goal now: its value from settled readings, and its newest reading. */
-export async function goalNumbers(db: Executor, companyId: string, row: Pick<GoalRow, "businessFunctionId" | "measureKey">, now: Date): Promise<Pick<GoalRead, "current" | "latestReading">> {
+export async function goalNumbers(db: Executor, companyId: string, row: Pick<GoalRow, "businessFunctionId" | "measureKey" | "metricKpiId">, now: Date): Promise<Pick<GoalRead, "current" | "latestReading">> {
   const { current, readings } = await goalReadings(db, companyId, row, now, 1);
   return { current, latestReading: readings[0] ?? null };
 }

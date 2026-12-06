@@ -1,3 +1,4 @@
+import { MetricResult } from "./metric-result";
 import { z } from "zod";
 import { Id, Slug } from "../domain/slug";
 import { MeasureUnit } from "./solutions";
@@ -32,6 +33,7 @@ export const OverviewMeasure = z
     id: Id,
     businessFunctionId: Id,
     businessFunctionName: z.string(),
+    metric: MetricResult.optional(),
     name: z.string(),
     unit: MeasureUnit,
     /** The newest day with a reading. Null when the measure has no reading. */

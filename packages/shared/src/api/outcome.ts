@@ -116,6 +116,7 @@ export const Goal = z
     businessFunctionId: Id,
     hypothesisId: Id,
     measureKey: Slug,
+    metricKpiId: Id.nullable().optional(),
     /** The value of the measure on `startOn`. */
     startValue: z.number(),
     target: z.number(),

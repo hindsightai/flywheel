@@ -241,10 +241,10 @@ describe("GET .../business-functions/{id}/progress", () => {
     ]);
   });
 
-  it("lets an agent of the organization read it", async () => {
+  it("refuses an agent outside the team", async () => {
     const agent = (await hireAgent(ctx, companyId, { role: "general", name: "Reader" })) as { apiKey: { token: string } };
     const { res } = await progress("", companyId, asAgent(agent.apiKey.token));
-    expect(res.status).toBe(200);
+    expect(res.status).toBe(403);
   });
 
   it("answers 404 for another organization's function", async () => {

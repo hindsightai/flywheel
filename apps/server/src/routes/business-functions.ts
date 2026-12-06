@@ -193,7 +193,8 @@ export function businessFunctionRoutes(deps: BusinessFunctionRouteDeps) {
   });
   app.openapi(r.progress, async (c) => {
     const { companyId, id } = c.req.valid("param");
-    return c.json(await deps.progress.read(companyId, id, c.req.valid("query")), 200);
+    const principal = await deps.principal(c);
+    return c.json(await deps.progress.read(companyId, id, c.req.valid("query"), principal.kind === "agent" ? principal.agentId : undefined), 200);
   });
   return app;
 }
