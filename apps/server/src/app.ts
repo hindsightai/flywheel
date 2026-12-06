@@ -1,3 +1,4 @@
+import type { MetricSourceFor } from "./services/catalog-source-reader";
 import { resumeWorkCapacityWaiters } from "./services/work-capacity";
 import { similarWorkRoutes } from "./routes/agent-similar-work";
 import { createWorkProductMemorySearch } from "./services/work-product-memory-search";
@@ -266,7 +267,7 @@ export interface RuntimeOptions {
 }
 
 export type AppDeps = HealthDeps & {
-  metricSourceFor?: import("./services/catalog-source-reader").MetricSourceFor | undefined;
+  metricSourceFor?: MetricSourceFor | undefined;
   runGuardDb?: Database | undefined;
   log: Logger;
   db: Database;
