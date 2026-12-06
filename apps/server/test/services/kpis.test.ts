@@ -1,3 +1,4 @@
+import { videoObservations } from "../support/metric-observations";
 import { KpiDefine, MeasureDefine, type KpiDefineInput, type MeasureDefineInput, type ReportSource } from "@hindsight-os/shared";
 import { createBusinessFunction, createCompany, createTeam, UNKNOWN_ID } from "../support/fixtures";
 import { createTestContext, type TestContext } from "../support/harness";
@@ -66,6 +67,15 @@ describe("combining the facts in a window", () => {
 });
 
 describe("reading a KPI", () => {
+  it("characterizes the newest individual video as the legacy headline", async () => {
+    const views = await measure();
+    const metric = await kpi({ measureId: views.id, windowDays: 3650 });
+    for (const row of [...videoObservations.vending, videoObservations.toll]) {
+      await ctx.services.facts.record(companyId, { measureId: views.id, taskId: null, dimensions: {}, sampleSize: null, ...row }, operator, "browser");
+    }
+    expect(await ctx.services.kpis.evaluate(companyId, metric.id)).toMatchObject({ value: 3098, factCount: 3 });
+  });
+
   it("answers null and a count of zero when nothing has read it", async () => {
     const views = await measure();
     const row = await kpi({ measureId: views.id });

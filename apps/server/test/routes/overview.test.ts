@@ -1,3 +1,4 @@
+import { videoObservations } from "../support/metric-observations";
 import { costEvents, newId } from "@hindsight-os/db";
 import type { Overview, WaitingQueue } from "@hindsight-os/shared";
 import { aWorkProduct, aWrittenNextTask, boundAgent, createBusinessFunction, createCompany, createTask, createTeam, hireAgent, startRun, UNKNOWN_ID } from "../support/fixtures";
@@ -73,6 +74,16 @@ async function aCost(input: { cents: string; agentId?: string | null; taskId?: s
 }
 
 describe("GET .../overview", () => {
+  it("characterizes a legacy partial sum when only one video was read on the second day", async () => {
+    const yt = await aTeam("Video", "video");
+    const views = await aMeasure(yt.fn.id, "views", "Views");
+    const first = (await createTask(ctx, companyId, { title: "Vending" })) as { id: string };
+    const second = (await createTask(ctx, companyId, { title: "Toll" })) as { id: string };
+    for (const row of videoObservations.vending) await aReading(views.id, row.value, row.readAt, first.id);
+    await aReading(views.id, videoObservations.toll.value, videoObservations.toll.readAt, second.id);
+    expect((await overview()).teams[0]!.mainMeasure).toMatchObject({ latest: { value: 3098 }, previous: { value: 3414 } });
+  });
+
   it("is empty for an organization with no team, and 404 for an unknown one", async () => {
     expect(await overview()).toEqual({ waitingCount: 0, oldestWaitingSince: null, teams: [] });
     expect((await ctx.request("GET", `/api/v1/companies/${UNKNOWN_ID}/overview`)).status).toBe(404);

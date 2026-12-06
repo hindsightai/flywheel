@@ -1,3 +1,4 @@
+import { videoObservations } from "../support/metric-observations";
 import { eq } from "drizzle-orm";
 import { businessFunctions, deliverableTypes, facts, goals, newId, workProducts } from "@hindsight-os/db";
 import type { FunctionProgress } from "@hindsight-os/shared";
@@ -53,6 +54,19 @@ async function read(measureId: string, value: number, readAt: string, options: {
 const deliverable = async (title: string) => ((await createTask(ctx, companyId, { title })) as { id: string }).id;
 
 describe("GET .../business-functions/{id}/progress", () => {
+  it("characterizes the empty legacy series after publication is backdated", async () => {
+    const views = await measureOf("count");
+    const [type] = await ctx.db.select().from(deliverableTypes).where(eq(deliverableTypes.businessFunctionId, functionId));
+    for (const [title, rows] of [["Vending", videoObservations.vending], ["Toll", [videoObservations.toll]]] as const) {
+      const workProductId = newId();
+      await ctx.db.insert(workProducts).values({ id: workProductId, companyId, businessFunctionId: functionId, typeId: type!.id, title, source: "person" });
+      for (const row of rows) await ctx.db.insert(facts).values({ id: newId(), companyId, measureId: views.id, businessFunctionId: functionId, workProductId, value: String(row.value), source: "browser", readAt: new Date(row.readAt) });
+      await ctx.db.update(workProducts).set({ sentOutAt: new Date(videoObservations.publishedAt) }).where(eq(workProducts.id, workProductId));
+    }
+    const { body } = await progress("?from=2026-12-02&to=2026-12-03");
+    expect(body.measures.find((entry) => entry.measureId === views.id)?.points.map((point) => point.value)).toEqual([null, null]);
+  });
+
   it("returns one point per day for each measure, with the readings each day is over", async () => {
     const views = await measureOf("count");
     const first = await deliverable("Video one");
