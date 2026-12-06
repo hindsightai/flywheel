@@ -266,3 +266,58 @@ it("links a reversal to one change while preserving the sibling instruction and 
     leadEntry.entryId,
   ]);
 });
+
+it("delivers the newest revision after an acknowledgement is lost while the lead records another change", async () => {
+  const { p, input, service, ruleId } = await example();
+  await t.ctx.services.rules.accept(t.companyId, ruleId, t.by());
+  const first = await service.record(p, input);
+  let notifyArrival!: () => void;
+  let release!: () => void;
+  const arrived = new Promise<void>((resolve) => {
+    notifyArrival = resolve;
+  });
+  const released = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const bank = t.ctx.hindsight;
+  const retain = bank.retainDocument.bind(bank);
+  const spy = vi.spyOn(bank, "retainDocument").mockImplementationOnce(async (...args) => {
+    await retain(...args);
+    notifyArrival();
+    await released;
+    throw new Error("The acknowledgement was lost.");
+  });
+  const sending = service.deliverPending();
+  try {
+    await arrived;
+    const { documentRevisions, documents } = await import("@hindsight-os/db");
+    const docId = newId(),
+      id = newId(),
+      change = "Include the final link.";
+    await t.ctx.db
+      .insert(documents)
+      .values({ id: docId, companyId: t.companyId, ownerKind: "task", ownerId: p.taskId, key: "links", title: "Links" });
+    await t.ctx.db
+      .insert(documentRevisions)
+      .values({ id, companyId: t.companyId, taskId: p.taskId, documentId: docId, revisionNumber: 1, body: change });
+    const next = {
+      ...input.changes[0]!,
+      entryId: newId(),
+      decidedBy: "lead" as const,
+      change,
+      decisionQuote: change,
+      effect: { kind: "revision" as const, id },
+    };
+    const second = await service.record(p, { ...input, expectedRevision: first.revision, changes: [...input.changes, next] });
+    expect(second.revision).toBe(2);
+  } finally {
+    release();
+    await sending;
+    spy.mockRestore();
+  }
+  expect(await service.deliverPending(new Date(Date.now() + 120000))).toBe(1);
+  const docs = [...bank.documents.values()].flatMap((g) => [...g.values()]);
+  expect(docs).toHaveLength(1);
+  expect(docs[0]).toMatchObject({ documentId: "feedback_decision:" + first.decisionId, metadata: { local_revision: "2" } });
+  expect(docs[0]!.content).toContain("Include the final link.");
+});
