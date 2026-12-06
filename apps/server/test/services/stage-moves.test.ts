@@ -129,7 +129,8 @@ describe("entering a stage starts its task", () => {
     expect(await skillOfTask(ctx.db, companyId, written.id)).toEqual({ id: skillId, ofStage: true });
     expect((await tasksOf(workProduct.id)).filter((task) => task.workProductStageId === stages.get("review")).map((task) => task.id)).toEqual([written.id]);
     expect((await wakesOf(written.id)).map((wake) => [wake.agentId, wake.reason])).toEqual([[editor.id, "assigned"]]);
-    // The mark is clear before the wake, so admission admits the wake and a run starts.
+    // Observe admission while the run is active. A completed run can already have enqueued a continuation.
+    ctx.fakeAdapter.behave({ sleepMs: 60_000 });
     await ctx.runtime.tick();
     expect((await wakesOf(written.id)).map((wake) => wake.refusedCode)).toEqual([null]);
     expect(await ctx.db.select().from(runs).where(eq(runs.taskId, written.id))).toHaveLength(1);
