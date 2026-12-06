@@ -5263,7 +5263,7 @@ export const facts = hos.table(
   },
   (t) => [
     /** Every query is "the newest facts for this measure", so the index is the measure and the reading time. */
-    uniqueIndex("facts_observation_revision_uq").on(t.companyId, t.measureId, t.observationKey, t.revision),
+    uniqueIndex("facts_observation_revision_uq").on(t.companyId, t.measureId, t.observationKey, t.revision).where(sql`${t.observationKey} IS NOT NULL`),
     index("facts_measure_effective_date_idx").on(t.companyId, t.measureId, t.effectiveDate),
     index("facts_measure_read_at_idx").on(t.measureId, t.readAt.desc()),
     index("facts_function_read_at_idx").on(t.businessFunctionId, t.readAt.desc()),

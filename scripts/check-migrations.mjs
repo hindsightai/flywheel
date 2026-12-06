@@ -22,7 +22,7 @@
  *
  *   node scripts/check-migrations.mjs
  */
-import { readFileSync, readdirSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -195,14 +195,68 @@ function reasonsOf(code, onNewTable) {
     .map((rule) => rule.reason);
 }
 
+/** Old writers omit newly added columns. A partial unique index whose sole guard
+ * requires that new column to be non-null imposes no constraint on those writes.
+ * For an existing unique index we also verify its old definition against the
+ * preceding Drizzle snapshot. These two indexes are used by plain INSERT, never
+ * as ON CONFLICT inference targets (which would require the original predicate).
+ */
+const PLAIN_INSERT_INDEXES = new Set(["hindsight_os.facts.facts_work_product_measure_read_at_unique", "hindsight_os.facts.facts_task_measure_read_at_unique"]);
+const uniqueIndex = /^CREATE UNIQUE INDEX "(\w+)" ON "(\w+)"\."(\w+)" USING btree \(("\w+"(?:,"\w+")*)\) WHERE (.+)$/;
+const freshColumn = /^ALTER TABLE ("\w+"\."\w+") ADD COLUMN ("\w+") (text|uuid|integer)(?: DEFAULT (\d+) NOT NULL)?$/;
+
+function compatibleIndexes(statements, previousVersion) {
+  const safe = new Set();
+  if (statements.some(stmt => /\bSET\s+DEFAULT\b/i.test(stmt.code))) return safe;
+  const defaults = new Map();
+  const dropped = new Map();
+  let previous;
+  for (const stmt of statements) {
+    const column = freshColumn.exec(stmt.text);
+    if (column) defaults.set(column[1] + "." + column[2], column[4] ?? null);
+    const drop = /^DROP INDEX ("\w+"\."\w+")$/.exec(stmt.text);
+    if (drop) dropped.set(drop[1], stmt);
+    const index = uniqueIndex.exec(stmt.text);
+    if (!index) continue;
+    const [, name, schema, table, columns, predicate] = index;
+    const qualified = `"${schema}"."${table}".`;
+    const nullable = /^("\w+"\."\w+"\."\w+") IS NOT NULL$/.exec(predicate)?.[1];
+    if (nullable?.startsWith(qualified) && defaults.get(nullable) === null) {
+      safe.add(stmt);
+      continue;
+    }
+    if (!PLAIN_INSERT_INDEXES.has(`${schema}.${table}.${name}`) || previousVersion === undefined) continue;
+    const priorDrop = dropped.get(`"${schema}"."${name}"`);
+    if (!priorDrop) continue;
+    const guard = / AND ("\w+"\."\w+"\."\w+") = (\d+)$/.exec(predicate);
+    if (!guard || !guard[1].startsWith(qualified) || defaults.get(guard[1]) !== guard[2]) continue;
+    if (!previous) {
+      const path = join(migrationsDir, "meta", String(previousVersion).padStart(4, "0") + "_snapshot.json");
+      if (!existsSync(path)) continue;
+      previous = JSON.parse(readFileSync(path, "utf8"));
+    }
+    const old = previous.tables[`${schema}.${table}`]?.indexes[name];
+    if (!old?.isUnique || old.method !== "btree" || Object.keys(old.with ?? {}).length || old.where !== predicate.slice(0, guard.index)) continue;
+    if (old.columns.some(c => c.isExpression || !c.asc || c.nulls !== "last" || c.opclass || c.opClass)) continue;
+    if (columns !== old.columns.map(c => `"${c.expression}"`).join(",")) continue;
+    safe.add(priorDrop);
+    safe.add(stmt);
+  }
+  return safe;
+}
+
 /**
  * The statements in a migration that the previous version cannot run against, each with its reason. Empty when the
  * first line is a contract line.
  */
-export function contractingStatements(sql) {
+export function contractingStatements(sql, previousVersion) {
   if (CONTRACT_LINE.test(sql.split("\n", 1)[0].trim())) return [];
   const created = new Set();
-  return statementsOf(sql).flatMap(({ text, code }) => {
+  const statements = statementsOf(sql);
+  const safeIndexes = compatibleIndexes(statements, previousVersion);
+  return statements.flatMap((statement) => {
+    if (safeIndexes.has(statement)) return [];
+    const { text, code } = statement;
     const made = CREATES_TABLE.exec(text)?.[1];
     if (made) created.add(tableKey(made));
     const target = (ALTERS_TABLE.exec(text) ?? INDEXES_TABLE.exec(text))?.[1];
@@ -216,7 +270,7 @@ export function migrationProblems(file, sql) {
   const problems = unsafeEnumUse(sql).map((label) => `${file}: uses enum label '${label}' in the transaction that adds it`);
   const number = migrationNumber(file);
   if (number !== null && number >= FIRST_RELEASED_MIGRATION) {
-    for (const { statement, reason } of contractingStatements(sql)) {
+    for (const { statement, reason } of contractingStatements(sql, number - 1)) {
       problems.push(`${file}: ${reason}: ${statement}`);
     }
   }

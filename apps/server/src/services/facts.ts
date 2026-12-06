@@ -16,6 +16,7 @@ import { findTask } from "../repos/tasks";
 import { readingEvidenceSince } from "../repos/tool-invocations";
 import { findWorkProduct } from "../repos/work-products";
 import { choiceFieldsOf } from "./deliverable-fields";
+import { dayIn } from "./business-functions";
 import { checkpointSample } from "./metric-checkpoint";
 import { provingNames } from "./reading-evidence";
 import { measureGoalStartsWithin } from "./goals";
@@ -308,14 +309,17 @@ export function createFactService(deps: FactServiceDeps) {
       if (product?.businessFunctionId !== measure.businessFunctionId) throw new ValidationError("That work product belongs to another business function.", { field: "workProductId" });
     }
     if (input.taskId) {
-      if (await functionIdOfTask(tx, companyId, input.taskId) !== measure.businessFunctionId) {
+      const task = await findTask(tx, companyId, input.taskId);
+      if (!task) throw new NotFoundError("Task not found.", { field: "taskId" });
+      const taskFunction = await functionIdOfTask(tx, companyId, task.id);
+      const subject = task.workProductId ?? task.resultOfWorkProductId;
+      if ((taskFunction && taskFunction !== measure.businessFunctionId) || (!taskFunction && (subject || input.workProductId))) {
         throw new ValidationError("That task belongs to another business function.", { field: "taskId" });
       }
-      if (input.workProductId) {
-        const task = await findTask(tx, companyId, input.taskId);
-        const subject = task?.workProductId ?? task?.resultOfWorkProductId;
-        if (subject && subject !== input.workProductId) throw new ValidationError("That task is a step of another work product.", { field: "workProductId" });
-      }
+      if (subject && input.workProductId && subject !== input.workProductId) throw new ValidationError("That task is a step of another work product.", { field: "workProductId" });
+    }
+    if (input.effectiveDate && measure.meaning && input.effectiveDate > dayIn(measure.timezone, new Date(input.readAt))) {
+      throw new ValidationError("The reporting date is after the observation in the source timezone.", { field: "effectiveDate" });
     }
     if (measure.meaning?.subject === "function" && input.workProductId) throw new ValidationError("A function reading has no work product.", { field: "workProductId" });
     if (measure.meaning?.subject === "work_product" && !input.workProductId) throw new ValidationError("This reading names its work product.", { field: "workProductId" });

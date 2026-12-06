@@ -218,3 +218,24 @@ test("every migration in the repository keeps the schema usable by the version b
   const files = readdirSync(migrationsDir).filter((name) => name.endsWith(".sql")).sort();
   for (const file of files) assert.deepEqual(migrationProblems(file, readFileSync(join(migrationsDir, file), "utf8")), [], `${file} breaks the rule`);
 });
+
+test("unique observation identities exempt old writes only when the guard is a newly added nullable column", () => {
+  const column = `ALTER TABLE ${T} ADD COLUMN "event_key" text;`;
+  const index = `CREATE UNIQUE INDEX "event_uq" ON ${T} USING btree ("event_key") WHERE ${T}."event_key" IS NOT NULL;`;
+  assert.deepEqual(migrationProblems("0173_check.sql", column + index), []);
+  for (const unsafe of [index, column.replace("text", "text DEFAULT 'x'") + index, column + index.replace('IS NOT NULL','IS NOT NULL OR true'), column + index + `ALTER TABLE ${T} ALTER COLUMN "event_key" SET DEFAULT 'x';`]) {
+    assert.ok(migrationProblems("0173_check.sql", unsafe).length);
+  }
+});
+
+test("rebuilding a unique index must preserve its previous keys and predicate for rows written with the default", () => {
+  const facts = '"hindsight_os"."facts"';
+  const name = '"facts_work_product_measure_read_at_unique"';
+  const old = `CREATE UNIQUE INDEX ${name} ON ${facts} USING btree ("work_product_id","measure_id","read_at") WHERE ${facts}."work_product_id" IS NOT NULL`;
+  const prefix = `DROP INDEX "hindsight_os".${name}; ALTER TABLE ${facts} ADD COLUMN "revision" integer DEFAULT 1 NOT NULL;`;
+  const create = `${old} AND ${facts}."revision" = 1;`;
+  assert.deepEqual(migrationProblems("0173_check.sql", prefix + create), []);
+  for (const modified of [create.replace('"measure_id",',''), create.replace('IS NOT NULL','IS NULL'), create.replace('= 1','= 2'), '']) {
+    assert.ok(migrationProblems("0173_check.sql", prefix + modified).length);
+  }
+});

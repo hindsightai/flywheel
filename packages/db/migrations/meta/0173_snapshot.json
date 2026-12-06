@@ -1,5 +1,5 @@
 {
-  "id": "c6c3f09b-aa18-4740-9e55-651348b9a2d6",
+  "id": "ff25b1e2-586d-4e04-8d60-131c1509a1c9",
   "prevId": "8d584752-ff21-461e-be85-77b2327cf098",
   "version": "7",
   "dialect": "postgresql",
@@ -10534,6 +10534,7 @@
             }
           ],
           "isUnique": true,
+          "where": "\"hindsight_os\".\"facts\".\"observation_key\" IS NOT NULL",
           "concurrently": false,
           "method": "btree",
           "with": {}
@@ -10630,7 +10631,7 @@
             }
           ],
           "isUnique": true,
-          "where": "\"hindsight_os\".\"facts\".\"work_product_id\" IS NOT NULL",
+          "where": "\"hindsight_os\".\"facts\".\"work_product_id\" IS NOT NULL AND \"hindsight_os\".\"facts\".\"revision\" = 1",
           "concurrently": false,
           "method": "btree",
           "with": {}
@@ -10658,7 +10659,7 @@
             }
           ],
           "isUnique": true,
-          "where": "\"hindsight_os\".\"facts\".\"task_id\" IS NOT NULL AND \"hindsight_os\".\"facts\".\"work_product_id\" IS NULL",
+          "where": "\"hindsight_os\".\"facts\".\"task_id\" IS NOT NULL AND \"hindsight_os\".\"facts\".\"work_product_id\" IS NULL AND \"hindsight_os\".\"facts\".\"revision\" = 1",
           "concurrently": false,
           "method": "btree",
           "with": {}
@@ -11638,6 +11639,12 @@
           "primaryKey": false,
           "notNull": true
         },
+        "metric_kpi_id": {
+          "name": "metric_kpi_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
         "start_value": {
           "name": "start_value",
           "type": "double precision",
@@ -11800,6 +11807,20 @@
             "id"
           ],
           "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "goals_metric_kpi_id_kpis_id_fk": {
+          "name": "goals_metric_kpi_id_kpis_id_fk",
+          "tableFrom": "goals",
+          "tableTo": "kpis",
+          "schemaTo": "hindsight_os",
+          "columnsFrom": [
+            "metric_kpi_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "restrict",
           "onUpdate": "no action"
         }
       },
@@ -17664,7 +17685,7 @@
       "checkConstraints": {
         "result_check_measures_outcome": {
           "name": "result_check_measures_outcome",
-          "value": "(\"hindsight_os\".\"result_check_measures\".\"status\" is null and \"hindsight_os\".\"result_check_measures\".\"fact_id\" is null and \"hindsight_os\".\"result_check_measures\".\"reason\" is null) or (\"hindsight_os\".\"result_check_measures\".\"status\" = 'recorded' and \"hindsight_os\".\"result_check_measures\".\"fact_id\" is not null) or (\"hindsight_os\".\"result_check_measures\".\"status\" in ('source_unavailable','missed') and \"hindsight_os\".\"result_check_measures\".\"reason\" is not null and \"hindsight_os\".\"result_check_measures\".\"fact_id\" is null)"
+          "value": "coalesce((\"hindsight_os\".\"result_check_measures\".\"status\" is null and \"hindsight_os\".\"result_check_measures\".\"fact_id\" is null and \"hindsight_os\".\"result_check_measures\".\"reason\" is null) or (\"hindsight_os\".\"result_check_measures\".\"status\" = 'recorded' and \"hindsight_os\".\"result_check_measures\".\"fact_id\" is not null) or (\"hindsight_os\".\"result_check_measures\".\"status\" in ('source_unavailable','missed') and \"hindsight_os\".\"result_check_measures\".\"reason\" is not null and \"hindsight_os\".\"result_check_measures\".\"fact_id\" is null), false)"
         }
       },
       "isRLSEnabled": false

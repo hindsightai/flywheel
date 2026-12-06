@@ -311,6 +311,28 @@ describe("source observation identity", () => {
     expect((await ctx.services.facts.listFacts(companyId, measure.id))).toHaveLength(2);
     expect(measure.meaning?.reading).toBe("event");
   });
+  it("corrects a snapshot at the original instant and preserves the old writer's duplicate guard", async () => {
+    const scope = await aFunctionWithADeliverable("video", "Video");
+    const product = await aCard(scope.functionId, scope.typeId, "Example");
+    const measure = await ctx.services.facts.define(companyId, scope.functionId, MeasureDefine.parse(videoViews({
+      meaning: { question: "How many views?", subject: "work_product", reading: "cumulative_snapshot" },
+    })));
+    const input = { measureId: measure.id, workProductId: product.id, taskId: null, readAt: "2026-12-02T12:00:00.000Z", value: 2100, dimensions: {}, sampleSize: null };
+    await ctx.services.facts.record(companyId, { ...input, observationKey: "video-observation", revision: 1 }, operator, "browser");
+    expect(await ctx.services.facts.record(companyId, { ...input, value: 2110, observationKey: "video-observation", revision: 2 }, operator, "browser")).toMatchObject({ revision: 2, value: 2110, readAt: input.readAt });
+    const legacyWrite = (at: string) => ctx.sql`insert into hindsight_os.facts (id,company_id,business_function_id,measure_id,work_product_id,value,source,read_at)
+      values (${newId()},${companyId},${scope.functionId},${measure.id},${product.id},11,'agent',${at})`;
+    await expect(legacyWrite(input.readAt)).rejects.toMatchObject({ code: "23505" });
+    await legacyWrite("2026-12-03T12:00:00.000Z");
+    await expect(legacyWrite("2026-12-03T12:00:00.000Z")).rejects.toMatchObject({ code: "23505" });
+  });
+  it("refuses a reporting date after the observed day in the source timezone on the DST boundary", async () => {
+    const measure = await define({ timezone: "America/Los_Angeles", meaning: { subject: "function", reading: "period_total", question: "How many visits?" } });
+    const record = { measureId: measure.id, taskId: null, dimensions: {}, sampleSize: null, value: 0, observationKey: "visits-day", readAt: "2026-11-02T07:30:00.000Z" };
+    await expect(ctx.services.facts.record(companyId, { ...record, effectiveDate: "2026-11-02" }, operator, "browser")).rejects.toMatchObject({ status: 400, details: { field: "effectiveDate" } });
+    const fact = await ctx.services.facts.record(companyId, { ...record, effectiveDate: "2026-11-01" }, operator, "browser");
+    expect(fact).toMatchObject({ effectiveDate: "2026-11-01", readAt: record.readAt, value: 0 });
+  });
   it("refuses an additive KPI over a balance and rejects generic agent claims about confirmed money", async () => {
     const meaning = { subject: "function", reading: "dated_balance", question: "How much was owed?" } as const;
     await expect(define({ meaning, calculation: { kind: "period_sum", unit: "count", timezone: "UTC" } })).rejects.toMatchObject({ status: 400 });
