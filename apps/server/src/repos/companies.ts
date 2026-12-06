@@ -85,12 +85,12 @@ export async function deleteCompany(db: Executor, id: string): Promise<boolean> 
 }
 
 /**
- * `SELECT ... FOR UPDATE` on the company row. Serializes per-company writes that must see committed
+ * Locks the company row. Serializes per-company writes that must see committed
  * state (org-chart edits, task re-parenting) and guards `next_task_number` for project-less tasks.
  * Null when there is no such company, so callers double it as the existence check.
  */
-export async function lockCompany(tx: Executor, id: string): Promise<CompanyRow | null> {
-  const [row] = await tx.select().from(companies).where(eq(companies.id, id)).for("update");
+export async function lockCompany(tx: Executor, id: string, strength: "update" | "no key update" = "update"): Promise<CompanyRow | null> {
+  const [row] = await tx.select().from(companies).where(eq(companies.id, id)).for(strength);
   return row ?? null;
 }
 

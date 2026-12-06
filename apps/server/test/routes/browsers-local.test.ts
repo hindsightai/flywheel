@@ -4,7 +4,9 @@ import { mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { and, eq, inArray } from "drizzle-orm";
-import { accessRequests, agentWakeupRequests, browserCapacityWaits, browserIdentities, browserInstances, browserSessions, businessFunctions, connectorAppSnapshots, costEvents, documentRevisions, environmentLeases, newId, runs, tasks, toolApplications, toolCatalogEntries, toolConnections, toolInvocations, workProducts } from "@hindsight-os/db";
+import { accessRequests, agentWakeupRequests, browserCapacityWaits, browserIdentities, browserInstances, browserSessions, businessFunctions, companies, connectorAppSnapshots, costEvents, documentRevisions, environmentLeases, newId, runs, tasks, toolApplications, toolCatalogEntries, toolConnections, toolInvocations, workProducts } from "@hindsight-os/db";
+import { repairStrandedBrowser } from "../../src/services/browser-capacity";
+import { findOpenBlocker } from "../../src/repos/task-blockers";
 import { browserScopeOfFunction } from "../../src/repos/browser-scope";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { LOCAL_BROWSER_IDENTITY, type TaskBrowser, type ToolConnection } from "@hindsight-os/shared";
@@ -2026,6 +2028,27 @@ describe("a browser the agents cannot start", () => {
     await ctx.runtime.supervisor.sweep();
     const wakes = await ctx.db.select().from(agentWakeupRequests).where(eq(agentWakeupRequests.taskId, task.id));
     expect(wakes.filter(w => w.payload.browserVerificationOnly === true)).toHaveLength(1);
+  });
+
+  it("can repair a browser wait while task activity holds a foreign-key lock on the company", async () => {
+    await strandAtLimit();
+    const blocker = await findOpenBlocker(ctx.db, companyId, task.id);
+    let repair: Promise<boolean> | undefined;
+    try {
+      await ctx.db.transaction(async tx => {
+        await tx.select({ id: companies.id }).from(companies).where(eq(companies.id, companyId)).for("key share");
+        repair = repairStrandedBrowser(ctx.db, ctx.services.wakes, blocker!);
+        let timer: ReturnType<typeof setTimeout> | undefined;
+        try {
+          const waiting = new Promise<string>(resolve => { timer = setTimeout(() => resolve("waiting for the company"), 3000); });
+          expect(await Promise.race([repair, waiting])).toBe(true);
+        } finally {
+          clearTimeout(timer);
+        }
+      });
+    } finally {
+      await repair;
+    }
   });
 
   it("preserves a human sign-in request on a stranded run with an otherwise repairable browser fault", async () => {

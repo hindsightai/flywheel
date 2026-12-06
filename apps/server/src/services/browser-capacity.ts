@@ -55,7 +55,7 @@ export async function consumeBrowserWait(tx: Executor, companyId: string, taskId
 
 export async function registerBrowserWait(db: Database, input: WaitInput): Promise<string> {
   return db.transaction(async tx => {
-    await lockCompany(tx, input.companyId);
+    await lockCompany(tx, input.companyId, "no key update");
     const task = await lockTask(tx, input.companyId, input.taskId);
     if (!task || task.status === "done" || task.status === "cancelled") throw new Error("The task closed before its browser could start.");
     const [prior] = await tx.select().from(waits).where(and(eq(waits.taskId, task.id), eq(waits.profileId, input.profileId)));
@@ -123,7 +123,7 @@ async function recoveryWakeState(tx: Executor, w: Wait): Promise<"queued" | "del
 export async function wakeBrowserWaiters(db: Database, queue: Queue, companyId?: string, now = new Date()) {
   const companies = await db.selectDistinct({ id: waits.companyId }).from(waits).where(companyId ? eq(waits.companyId, companyId) : undefined);
   for (const { id } of companies) await db.transaction(async tx => {
-    const company = await lockCompany(tx, id);
+    const company = await lockCompany(tx, id, "no key update");
     if (!company) return;
     const rows = await tx.select().from(waits).where(eq(waits.companyId, id)).orderBy(asc(waits.createdAt), asc(waits.id));
     const live = await tx.selectDistinct({ status: browserSessions.status, profile: sql<string>`coalesce(${browserSessions.processProfileId}, ${browserSessions.id}::text)` }).from(browserSessions)
@@ -180,10 +180,11 @@ export async function repairStrandedBrowser(db: Database, queue: Queue, blocker:
   const { companyId, taskId, runId } = blocker;
   if (!runId) return false;
   const matched = await db.transaction(async tx => {
-    await lockCompany(tx, companyId);
-    const task = await lockTask(tx, companyId, taskId);
     const [run] = await tx.select().from(runs).where(and(eq(runs.id, runId), eq(runs.companyId, companyId), eq(runs.taskId, taskId)));
     if (run?.marks.runtimeFault?.kind !== "browser_limit") return false;
+    // Serialize with browser admission while allowing concurrent task activity to reference the company.
+    await lockCompany(tx, companyId, "no key update");
+    const task = await lockTask(tx, companyId, taskId);
     // A matching fault with insufficient evidence stays out of generic force-release.
     if (!task || task.status === "done" || task.status === "cancelled" || task.assigneeKind !== "agent" || task.assigneeId !== run.agentId ||
       task.blockedReasonCode !== "stranded" || (await findOpenBlocker(tx, companyId, taskId))?.id !== blocker.id || task.waitsForStage || await humanHold(tx, companyId, taskId)) return true;
