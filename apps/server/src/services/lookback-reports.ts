@@ -1,3 +1,5 @@
+import { feedbackCitation } from "./feedback-decisions";
+import { createPersonNotes } from "./person-notes";
 import { and, eq, inArray, lte } from "drizzle-orm";
 import {
   businessFunctions,
@@ -82,6 +84,12 @@ export function createLookbackReports(deps: {
       let revisionId: string | null = null;
       if (input.disposition === "finding" && evidence) {
         const allowed = new Set(evidence.sourceRefs);
+        const citedDecisions = distinct(input.findings.flatMap(f=>f.sourceRefs).filter(ref=>ref.startsWith("feedback_decision:")));
+        const notes=createPersonNotes({db:deps.db});
+        for(const ref of citedDecisions){
+          const link=await feedbackCitation(tx,notes,receipt,ref);
+          if(link){allowed.add(ref);evidence.sourceLinks[ref]=link;}
+        }
         const sections = input.findings.map((finding, index) => {
           validateStages(receipt, finding.stageIds);
           if (finding.sourceRefs.some((ref) => !allowed.has(ref)))

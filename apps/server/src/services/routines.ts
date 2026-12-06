@@ -334,10 +334,13 @@ export function createRoutineService(deps: RoutineServiceDeps) {
       .limit(1);
     const revisionNumber = (last?.revisionNumber ?? 0) + 1;
     const skillSlugs = ((await skillsOf(tx, [row.id])).get(row.id) ?? []).map((skill) => skill.slug);
+    const [run] = actor?.runId ? await tx.select({taskId:runs.taskId}).from(runs)
+      .where(and(eq(runs.companyId,companyId),eq(runs.id,actor.runId))) : [];
     await tx.insert(routineRevisions).values({
       id: newId(),
       companyId,
       routineId: row.id,
+      taskId: run?.taskId ?? null,
       revisionNumber,
       definition: definitionOf(row, skillSlugs),
       summary,

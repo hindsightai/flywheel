@@ -29101,14 +29101,14 @@
           "name": "work_product_lookbacks_dispatch_idx",
           "columns": [
             {
-              "expression": "next_dispatch_at",
+              "expression": "closed_at",
               "isExpression": false,
               "asc": true,
               "nulls": "last"
             }
           ],
           "isUnique": false,
-          "where": "\"hindsight_os\".\"work_product_lookbacks\".\"disposition\" is null and \"hindsight_os\".\"work_product_lookbacks\".\"retired_reason\" is null",
+          "where": "\"hindsight_os\".\"work_product_lookbacks\".\"lead_task_id\" is null",
           "concurrently": false,
           "method": "btree",
           "with": {}
@@ -29125,6 +29125,22 @@
           ],
           "isUnique": false,
           "where": "\"hindsight_os\".\"work_product_lookbacks\".\"retention_status\" = 'pending'",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "work_product_lookbacks_next_dispatch_idx": {
+          "name": "work_product_lookbacks_next_dispatch_idx",
+          "columns": [
+            {
+              "expression": "next_dispatch_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"hindsight_os\".\"work_product_lookbacks\".\"disposition\" is null and \"hindsight_os\".\"work_product_lookbacks\".\"retired_reason\" is null",
           "concurrently": false,
           "method": "btree",
           "with": {}

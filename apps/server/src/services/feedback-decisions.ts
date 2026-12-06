@@ -1,51 +1,39 @@
 import { isDeepStrictEqual } from "node:util";
-import { and, eq, inArray, isNull, or, sql } from "drizzle-orm";
+import { and, eq, inArray, or, sql } from "drizzle-orm";
 import {
-  agents,
-  workProducts,
-  workProductLookbacks,
-  routines,
-  businessFunctions,
-  deliverableTypes,
   documentRevisions,
   documents,
   feedbackDecisions as bindings,
   feedbackDecisionRevisions as revisions,
-  pipelineStages,
-  pipelines,
-  requestThreadMessages,
-  requestThreads,
-  taskInteractions,
-  runs,
+  routineRevisions,
   rules,
+  runs,
   skillFiles,
-  skillVersions,
   skills,
+  skillVersions,
+  taskComments,
+  taskInteractions,
   tasks,
   type Database,
   type Executor,
 } from "@hindsight-os/db";
-import {
-  ApprovePayload,
-  Id,
-  type FeedbackDecisionReport,
-  type RecordFeedbackDecision,
-  type ReflectOnLookbacksInput,
-} from "@hindsight-os/shared";
-import type { AgentPrincipal } from "../auth/current-actor";
-import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from "../errors";
+import { Id, type FeedbackDecisionReport, type RecordFeedbackDecision, type ReflectOnLookbacksInput } from "@hindsight-os/shared";
+import { ConflictError, NotFoundError, ValidationError } from "../errors";
 import { findCompanyById } from "../repos/companies";
-import { functionIdOfTask, leadOfFunction } from "../repos/function-of-task";
-import { mailRecipient } from "../repos/mail-recipient";
 import { bindFeedback } from "./feedback-bindings";
-import type { PersonNotes, ReadNote } from "./person-notes";
+import type { PersonNotes } from "./person-notes";
 import type { TeamBanks } from "./team-banks";
-
-type Lead = AgentPrincipal & { runId: string };
+import {
+  allowedDocument,
+  assignment,
+  denied,
+  requireMemoryAssignment,
+  shareableNote,
+  type Lead,
+  type Binding,
+} from "./feedback-decision-scope";
+import { appliedEffect, invalid, routineVersion, visibleReport } from "./feedback-decision-evidence";
 type Entry = FeedbackDecisionReport["entries"][number];
-type Binding = typeof bindings.$inferSelect;
-const denied = () => new ForbiddenError("Only the assigned function lead can read or record this feedback.");
-const invalid = () => new ValidationError("Cite the saved change from this feedback assignment.");
 export const feedbackTags = (team: string, fn: string, stages: string[]) => [
   "kind:feedback_decision",
   "team:" + team,
@@ -53,251 +41,10 @@ export const feedbackTags = (team: string, fn: string, stages: string[]) => [
   ...[...new Set(stages)].sort().map((id) => "stage:" + id),
 ];
 
-async function assignment(tx: Executor, p: Lead) {
-  if (!p.taskId) throw denied();
-  const [task] = await tx
-    .select()
-    .from(tasks)
-    .where(and(eq(tasks.companyId, p.companyId), eq(tasks.id, p.taskId)));
-  if (!task || task.assigneeKind !== "agent" || task.assigneeId !== p.agentId || ["cancelled", "done"].includes(task.status))
-    throw denied();
-  const fn = await functionIdOfTask(tx, p.companyId, task.id);
-  if (!fn || (await leadOfFunction(tx, p.companyId, fn)) !== p.agentId) throw denied();
-  const [scope] = await tx
-    .select()
-    .from(businessFunctions)
-    .where(and(eq(businessFunctions.companyId, p.companyId), eq(businessFunctions.id, fn)));
-  if (!scope) throw denied();
-  const stages = await tx
-    .select({ id: pipelineStages.id })
-    .from(pipelineStages)
-    .innerJoin(pipelines, eq(pipelines.id, pipelineStages.pipelineId))
-    .where(
-      and(
-        eq(pipelines.companyId, p.companyId),
-        or(
-          eq(pipelines.businessFunctionId, fn),
-          scope.pipelineId ? eq(pipelines.id, scope.pipelineId) : undefined,
-          inArray(
-            pipelines.id,
-            tx.select({ id: deliverableTypes.pipelineId }).from(deliverableTypes).where(eq(deliverableTypes.businessFunctionId, fn)),
-          ),
-        ),
-      ),
-    );
-  return { task, fn, team: scope.teamId, stageIds: stages.map((s) => s.id) };
+function submittedFields(e: Entry) {
+  const { status: _status, decidingId: _decidingId, appliedBy: _appliedBy, evidence: _evidence, ...submitted } = e;
+  return submitted;
 }
-
-async function requireMemoryAssignment(db: Executor, p: Lead) {
-  const scope = await assignment(db, p);
-  const { task, fn, team } = scope;
-  const [bound] = await db
-    .select({ id: bindings.id })
-    .from(bindings)
-    .where(and(eq(bindings.companyId, p.companyId), eq(bindings.taskId, task.id), eq(bindings.functionId, fn), eq(bindings.teamId, team)))
-    .limit(1);
-  if (bound || task.noteSourceId) return scope;
-  const [review] = await db
-    .select({ id: workProductLookbacks.workProductId })
-    .from(workProductLookbacks)
-    .where(
-      and(
-        eq(workProductLookbacks.companyId, p.companyId),
-        eq(workProductLookbacks.leadTaskId, task.id),
-        eq(workProductLookbacks.businessFunctionId, fn),
-        eq(workProductLookbacks.teamId, team),
-        isNull(workProductLookbacks.retiredReason),
-      ),
-    );
-  if (!review) throw denied();
-  return scope;
-}
-
-async function allowedDocument(tx: Executor, b: Binding, doc: typeof documents.$inferSelect) {
-  if (doc.companyId !== b.companyId || doc.sourceTrust) return false;
-  const owner = doc.ownerId;
-  switch (doc.ownerKind) {
-    case "task": {
-      const [task] = await tx
-        .select({ id: tasks.id })
-        .from(tasks)
-        .where(
-          and(eq(tasks.id, owner), eq(tasks.businessFunctionId, b.functionId), isNull(tasks.conversationAgentId), isNull(mailRecipient)),
-        );
-      return !!task;
-    }
-    case "work_product":
-      return !!(
-        await tx
-          .select({ id: workProducts.id })
-          .from(workProducts)
-          .where(and(eq(workProducts.id, owner), eq(workProducts.businessFunctionId, b.functionId)))
-      )[0];
-    case "agent":
-      return !!(
-        await tx
-          .select({ id: agents.id })
-          .from(agents)
-          .where(
-            and(
-              eq(agents.id, owner),
-              eq(agents.teamId, b.teamId),
-              or(eq(agents.businessFunctionId, b.functionId), isNull(agents.businessFunctionId)),
-            ),
-          )
-      )[0];
-    case "routine":
-      return !!(
-        await tx
-          .select({ id: routines.id })
-          .from(routines)
-          .where(and(eq(routines.id, owner), eq(routines.businessFunctionId, b.functionId)))
-      )[0];
-    case "pipeline":
-      return !!(
-        await tx
-          .select({ id: pipelines.id })
-          .from(pipelines)
-          .where(
-            and(
-              eq(pipelines.id, owner),
-              or(
-                eq(pipelines.businessFunctionId, b.functionId),
-                inArray(
-                  pipelines.id,
-                  tx.select({ id: businessFunctions.pipelineId }).from(businessFunctions).where(eq(businessFunctions.id, b.functionId)),
-                ),
-                inArray(
-                  pipelines.id,
-                  tx
-                    .select({ id: deliverableTypes.pipelineId })
-                    .from(deliverableTypes)
-                    .where(eq(deliverableTypes.businessFunctionId, b.functionId)),
-                ),
-              ),
-            ),
-          )
-      )[0];
-    default:
-      return false;
-  }
-}
-
-export async function shareableNote(tx: Executor, note: ReadNote) {
-  if (note.taskId) {
-    const [task] = await tx
-      .select({ id: tasks.id })
-      .from(tasks)
-      .where(and(eq(tasks.companyId, note.companyId), eq(tasks.id, note.taskId), isNull(tasks.conversationAgentId), isNull(mailRecipient)));
-    if (!task) return false;
-  }
-  if (note.sourceId.startsWith("inbox:")) {
-    const [thread] = await tx
-      .select({ id: requestThreads.id })
-      .from(requestThreads)
-      .innerJoin(requestThreadMessages, eq(requestThreads.id, requestThreadMessages.threadId))
-      .where(
-        and(
-          eq(requestThreads.companyId, note.companyId),
-          eq(requestThreadMessages.id, note.sourceId.slice(6)),
-          eq(requestThreads.teamId, note.teamId),
-          isNull(requestThreads.recipientUserId),
-          inArray(requestThreads.readCapability, ["company:read", "decisions:answer", "approvals:decide", "tasks:write"]),
-        ),
-      );
-    return !!thread;
-  }
-  return !!note.taskId;
-}
-
-export async function appliedEffect(
-  tx: Executor,
-  b: Binding,
-  change: RecordFeedbackDecision["changes"][number],
-  at: Date,
-): Promise<Pick<Entry, "status" | "appliedBy" | "evidence">> {
-  const ref = change.effect;
-  if (ref.kind === "held_skill") {
-    const [ask] = await tx
-      .select()
-      .from(taskInteractions)
-      .where(and(eq(taskInteractions.id, ref.id), eq(taskInteractions.companyId, b.companyId)));
-    const held = ApprovePayload.safeParse(ask?.payload).data?.effect;
-    if (
-      !ask ||
-      ask.createdAt < at ||
-      held?.kind !== "write_skill" ||
-      held.taskId !== b.taskId ||
-      held.teamId !== b.teamId ||
-      !held.files.some((f) => f.body.includes(change.change))
-    )
-      throw invalid();
-    const version = Id.safeParse(ask.result?.skillVersionId);
-    if (ask.result?.effectState === "done" && version.success)
-      return appliedEffect(tx, b, { ...change, effect: { kind: "skill_version", id: version.data } }, at);
-    const waiting = ask.status === "pending" || ask.status === "change_requested";
-    return { status: waiting ? ("pending" as const) : ("refused" as const), appliedBy: null, evidence: "interaction:" + ref.id };
-  }
-  if (ref.kind === "rule") {
-    const [rule] = await tx
-      .select()
-      .from(rules)
-      .where(
-        and(
-          eq(rules.companyId, b.companyId),
-          eq(rules.id, ref.id),
-          eq(rules.businessFunctionId, b.functionId),
-          eq(rules.proposedOnTaskId, b.taskId),
-        ),
-      );
-    if (!rule || rule.createdAt < at || rule.text !== change.change) throw invalid();
-    const [next] = await tx
-      .select()
-      .from(rules)
-      .where(and(eq(rules.companyId, b.companyId), eq(rules.replacesRuleId, rule.id)));
-    const applied = next?.status === "active" && next.text === change.change;
-    return {
-      status: applied ? ("applied" as const) : next ? ("refused" as const) : ("pending" as const),
-      appliedBy: applied ? next.createdById : null,
-      evidence: "rule:" + (next?.id ?? rule.id),
-    };
-  }
-  if (ref.kind === "skill_version") {
-    const [row] = await tx
-      .select({ v: skillVersions })
-      .from(skillVersions)
-      .innerJoin(skills, eq(skills.id, skillVersions.skillId))
-      .where(
-        and(
-          eq(skillVersions.id, ref.id),
-          eq(skillVersions.companyId, b.companyId),
-          eq(skillVersions.taskId, b.taskId),
-          eq(skills.teamId, b.teamId),
-        ),
-      );
-    const files = row && (await tx.select({ body: skillFiles.body }).from(skillFiles).where(eq(skillFiles.versionId, ref.id)));
-    if (!row || row.v.createdAt < at || !files?.some((f) => f.body.includes(change.change))) throw invalid();
-    return { status: "applied" as const, appliedBy: row.v.authorId, evidence: "skill_version:" + ref.id };
-  }
-  const [row] = await tx
-    .select({ v: documentRevisions, doc: documents })
-    .from(documentRevisions)
-    .innerJoin(documents, eq(documents.id, documentRevisions.documentId))
-    .where(
-      and(
-        eq(documentRevisions.companyId, b.companyId),
-        eq(documentRevisions.id, ref.id),
-        or(
-          eq(documentRevisions.taskId, b.taskId),
-          inArray(documentRevisions.runId, tx.select({ id: runs.id }).from(runs).where(eq(runs.taskId, b.taskId))),
-        ),
-        isNull(documents.sourceTrust),
-      ),
-    );
-  if (!row || row.v.createdAt < at || !row.v.body.includes(change.change) || !(await allowedDocument(tx, b, row.doc))) throw invalid();
-  return { status: "applied" as const, appliedBy: row.v.authorId, evidence: "revision:" + ref.id };
-}
-
 export async function latestReport(tx: Executor, b: Binding, number = b.revision) {
   const [revision] = await tx
     .select()
@@ -305,8 +52,36 @@ export async function latestReport(tx: Executor, b: Binding, number = b.revision
     .where(and(eq(revisions.decisionId, b.id), eq(revisions.number, number)));
   return revision?.content;
 }
+/** A stable citation that the assigned lead can use in a later work-product lookback. */
+export async function feedbackCitation(
+  tx: Executor,
+  notes: PersonNotes,
+  scope: { companyId: string; teamId: string; businessFunctionId: string },
+  ref: string,
+) {
+  const [kind, id, number, extra] = ref.split(":");
+  if (kind !== "feedback_decision" || !id || !Id.safeParse(id).success || !number || !/^[1-9]\d{0,8}$/.test(number) || extra !== undefined)
+    return null;
+  const [b] = await tx
+    .select()
+    .from(bindings)
+    .where(
+      and(
+        eq(bindings.companyId, scope.companyId),
+        eq(bindings.id, id),
+        eq(bindings.teamId, scope.teamId),
+        eq(bindings.functionId, scope.businessFunctionId),
+      ),
+    );
+  if (!b) return null;
+  const note = await notes.readNoteWithin(tx, { companyId: b.companyId, sourceId: b.sourceId });
+  const report = await latestReport(tx, b, Number(number));
+  if (!note || !report || !(await shareableNote(tx, note)) || !(await visibleReport(tx, b, report))) return null;
+  return `/api/v1/agents/me/feedback-decisions/${id}/${number}`;
+}
 export async function appendReport(tx: Executor, b: Binding, report: FeedbackDecisionReport) {
   const number = b.revision + 1;
+  report.decidedAt = new Date().toISOString();
   await tx.insert(revisions).values({ decisionId: b.id, number, content: report });
   const queued = report.entries.some((e) => e.scope === "ongoing" && e.status !== "refused");
   await tx
@@ -324,7 +99,10 @@ export function createFeedbackDecisionStore(db: Database, notes: PersonNotes, ba
       if (!note || fn !== note.businessFunctionId || team !== note.teamId) throw denied();
       if (
         task.noteSourceId === note.sourceId ||
-        (note.taskId === task.id && (note.sourceId.startsWith("comment:") || note.sentBackTo === p.agentId))
+        (note.taskId === task.id &&
+          (note.sourceId.startsWith("comment:") ||
+            note.inboxOwnerAgentId === p.agentId ||
+            (note.sentBackTo === p.agentId && !task.workProductStageId && !task.workProductId)))
       )
         await bindFeedback(tx, note, task.id);
       const [b] = await tx
@@ -342,6 +120,13 @@ export function createFeedbackDecisionStore(db: Database, notes: PersonNotes, ba
         .for("update");
       if (!b) throw denied();
       const before = await latestReport(tx, b);
+      // Retrying an earlier submission returns its original receipt, including after approval reconciliation.
+      if (input.expectedRevision < b.revision) {
+        const prior = await latestReport(tx, b, input.expectedRevision + 1);
+        if (prior && isDeepStrictEqual(prior.entries.map(submittedFields), input.changes))
+          return { decisionId: b.id, revision: input.expectedRevision + 1 };
+        throw new ConflictError("Read the current feedback decision before updating it.");
+      }
       if (new Set(input.changes.map((c) => c.entryId)).size !== input.changes.length)
         throw new ValidationError("Give each change its own entry ID.");
       const entries: Entry[] = [];
@@ -372,17 +157,30 @@ export function createFeedbackDecisionStore(db: Database, notes: PersonNotes, ba
       }
       if (before && isDeepStrictEqual(before.entries, entries)) return { decisionId: b.id, revision: b.revision };
       if (b.revision !== input.expectedRevision) throw new ConflictError("Read the current feedback decision before updating it.");
-      if (before?.entries.some((e) => !entries.some((n) => n.entryId === e.entryId)))
+      if (
+        before?.entries.some(
+          (e) => !entries.some((n) => n.entryId === e.entryId && isDeepStrictEqual(submittedFields(n), submittedFields(e))),
+        )
+      )
         throw new ValidationError("Preserve the existing change entries.");
       if (!before && !entries.some((e) => e.scope === "ongoing" && e.status !== "refused")) return { decisionId: b.id, revision: 0 };
       const [sourceTask] = note.taskId
         ? await tx.select({ workProductId: tasks.workProductId }).from(tasks).where(eq(tasks.id, note.taskId))
         : [];
+      const [reviewed] =
+        note.reviewedRevisionId && Id.safeParse(note.reviewedRevisionId).success
+          ? await tx
+              .select({ id: documentRevisions.id, number: documentRevisions.revisionNumber })
+              .from(documentRevisions)
+              .where(and(eq(documentRevisions.id, note.reviewedRevisionId), eq(documentRevisions.companyId, b.companyId)))
+          : [];
       const report = {
         sourceId: note.sourceId,
         taskId: note.taskId,
         workProductId: sourceTask?.workProductId ?? null,
-        reviewedRevision: note.version?.revisionNumber ?? null,
+        reviewedRevision: reviewed?.number ?? null,
+        reviewedRevisionId: reviewed?.id ?? null,
+        threadId: note.inboxThreadId ?? null,
         speaker: note.speaker,
         personId: note.personId,
         quote: note.text,
@@ -425,7 +223,32 @@ export function createFeedbackDecisionStore(db: Database, notes: PersonNotes, ba
           sql`${taskInteractions.payload}->'effect'->>'kind' = 'write_skill' and ${taskInteractions.payload}->'effect'->>'taskId' = ${task.id}`,
         ),
       );
-    return { sources, stageIds, skillVersions: versionIds, documentRevisions: revisionIds, heldSkills: pendingSkills };
+    const routineVersions = await db
+      .select({ id: routineRevisions.id, summary: routineRevisions.summary })
+      .from(routineRevisions)
+      .where(and(eq(routineRevisions.taskId, task.id), eq(routineRevisions.companyId, p.companyId)));
+    // Direct comments are available to the lead even before the feedback router runs.
+    const comments = await db
+      .select({ id: taskComments.id })
+      .from(taskComments)
+      .where(and(eq(taskComments.taskId, task.id), eq(taskComments.companyId, p.companyId), eq(taskComments.authorKind, "user")));
+    const known = new Set(sources.map((s) => s.sourceId));
+    const unbound = [task.noteSourceId, ...comments.map((c) => "comment:" + c.id)].filter((id): id is string => !!id && !known.has(id));
+    const candidates = [...sources, ...[...new Set(unbound)].map((sourceId) => ({ sourceId, decisionId: null, revision: 0 }))];
+    const attributed = await Promise.all(
+      candidates.map(async (s) => {
+        const n = await notes.readNote({ sourceId: s.sourceId, companyId: p.companyId });
+        return n && n.teamId === team && n.businessFunctionId === fn ? { ...s, excerpt: n.text.slice(0, 400), at: n.at } : null;
+      }),
+    );
+    return {
+      sources: attributed.filter((s) => s !== null),
+      routineVersions,
+      stageIds,
+      skillVersions: versionIds,
+      documentRevisions: revisionIds,
+      heldSkills: pendingSkills,
+    };
   }
   async function source(p: Lead, id: string, revision: number) {
     const { fn, team, task } = await requireMemoryAssignment(db, p);
@@ -437,7 +260,7 @@ export function createFeedbackDecisionStore(db: Database, notes: PersonNotes, ba
       const note = await notes.readNote({ companyId: b.companyId, sourceId: b.sourceId });
       if (note && (b.taskId === task.id || (await shareableNote(db, note)))) {
         const r = await latestReport(db, b, revision);
-        if (r) return r;
+        if (r && (await visibleReport(db, b, r))) return r;
       }
     }
     throw new NotFoundError("Decision revision unavailable.");
@@ -449,20 +272,46 @@ export function createFeedbackDecisionStore(db: Database, notes: PersonNotes, ba
     const target = company && (await banks.existing(company, team));
     const empty = { answer: "No earlier decisions with accessible evidence were found.", references: [] };
     if (!target) return empty;
-    const result = await target.hindsight.reflect({
-      bankId: target.bankId,
-      question: input.question,
-      tags: feedbackTags(team, fn, input.stageIds),
-    });
-    const ids = result.sources
-      .map((s) => s.documentId)
-      .filter((s) => s.startsWith("feedback_decision:"))
-      .map((s) => s.slice(18))
-      .filter((id) => Id.safeParse(id).success);
+    // Reject a citation if the remote document was replaced while the question was being answered.
+    // Snapshot local revision numbers as of the start of Reflect without scanning the team's history.
+    const { result, ids, versions } = await db.transaction(
+      async (tx) => {
+        await tx.execute(sql`select pg_current_snapshot()`);
+        const result = await target.hindsight.reflect({
+          bankId: target.bankId,
+          question: input.question,
+          tags: feedbackTags(team, fn, input.stageIds),
+        });
+        const prefix = "feedback_decision:";
+        const ids = [
+          ...new Set(
+            result.sources
+              .filter((s) => s.documentId.startsWith(prefix))
+              .map((s) => s.documentId.slice(prefix.length))
+              .filter((id) => Id.safeParse(id).success),
+          ),
+        ];
+        const stable = await tx
+          .select({ id: bindings.id, number: bindings.delivered })
+          .from(bindings)
+          .where(
+            and(
+              eq(bindings.companyId, p.companyId),
+              eq(bindings.functionId, fn),
+              eq(bindings.teamId, team),
+              inArray(bindings.id, ids),
+              eq(bindings.revision, bindings.delivered),
+            ),
+          );
+        return { result, ids, versions: new Map(stable.map((r) => [r.id, r.number])) };
+      },
+      { isolationLevel: "repeatable read", accessMode: "read only" },
+    );
     const references: Array<{
       decisionId: string;
       revision: number;
       sourceId: string;
+      sourceRef: string;
       entries: Array<{ entryId: string; evidence: string }>;
     }> = [];
     for (const id of new Set(ids)) {
@@ -470,15 +319,16 @@ export function createFeedbackDecisionStore(db: Database, notes: PersonNotes, ba
         .select()
         .from(bindings)
         .where(and(eq(bindings.id, id), eq(bindings.companyId, p.companyId), eq(bindings.functionId, fn), eq(bindings.teamId, team)));
-      if (!b?.delivered) continue;
+      if (!b?.delivered || b.revision !== b.delivered || versions.get(id) !== b.delivered) continue;
       const note = await notes.readNote({ companyId: p.companyId, sourceId: b.sourceId });
       if (!note || !(await shareableNote(db, note))) continue;
       const report = await latestReport(db, b, b.delivered);
-      if (report)
+      if (report && (await visibleReport(db, b, report)))
         references.push({
           decisionId: id,
           revision: b.delivered,
           sourceId: b.sourceId,
+          sourceRef: `feedback_decision:${b.id}:${b.delivered}`,
           entries: report.entries.map((e) => ({ entryId: e.entryId, evidence: e.evidence })),
         });
     }
@@ -497,6 +347,11 @@ export function createFeedbackDecisionStore(db: Database, notes: PersonNotes, ba
       .from(bindings)
       .where(and(eq(bindings.companyId, p.companyId), eq(bindings.id, id)));
     if (!b || !ref) throw missing();
+    if (kind === "routine_revision") {
+      const [row] = await routineVersion(db, b, ref);
+      if (!row) throw missing();
+      return { reference: entry.evidence, title: row.name, definition: row.v.definition, at: row.v.createdAt };
+    }
     if (kind === "revision") {
       const [row] = await db
         .select({ v: documentRevisions, doc: documents })

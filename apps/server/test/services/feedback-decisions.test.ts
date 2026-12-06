@@ -17,31 +17,27 @@ async function example() {
     claims: [],
   };
   const id = newId();
-  await t.ctx.db
-    .insert(taskComments)
-    .values({
-      companyId: t.companyId,
-      id,
-      taskId: p.taskId,
-      authorKind: "user",
-      authorId: t.ctx.operator.id,
-      body: "Send the final text.",
-    });
+  await t.ctx.db.insert(taskComments).values({
+    companyId: t.companyId,
+    id,
+    taskId: p.taskId,
+    authorKind: "user",
+    authorId: t.ctx.operator.id,
+    body: "Send the final text.",
+  });
   const sourceId = "comment:" + id;
   const ruleId = newId();
-  await t.ctx.db
-    .insert(rules)
-    .values({
-      id: ruleId,
-      companyId: t.companyId,
-      businessFunctionId: t.functionId,
-      text: "Send the final text.",
-      source: "proposed",
-      status: "proposed",
-      createdByKind: "agent",
-      createdById: p.agentId,
-      proposedOnTaskId: p.taskId,
-    });
+  await t.ctx.db.insert(rules).values({
+    id: ruleId,
+    companyId: t.companyId,
+    businessFunctionId: t.functionId,
+    text: "Send the final text.",
+    source: "proposed",
+    status: "proposed",
+    createdByKind: "agent",
+    createdById: p.agentId,
+    proposedOnTaskId: p.taskId,
+  });
   const input = {
     sourceId,
     expectedRevision: 0,
@@ -63,6 +59,7 @@ async function example() {
 
 it("binds a direct response before routing completes, waits for an applied rule, and retains once", async () => {
   const { p, input, ruleId, service } = await example();
+  expect((await service.context(p)).sources).toContainEqual(expect.objectContaining({ sourceId: input.sourceId, revision: 0 }));
   const first = await service.record(p, input);
   expect(await service.record(p, input)).toEqual(first);
   expect(await service.deliverPending()).toBe(0);
@@ -93,18 +90,16 @@ it("keeps each instruction's authority and reads its original even when a long r
     .insert(documents)
     .values({ companyId: t.companyId, id: docId, ownerKind: "task", ownerId: p.taskId, key: "standards", title: "Review standards" });
   const body = "Send the final text. Explain team-originated edits separately.";
-  await t.ctx.db
-    .insert(documentRevisions)
-    .values({
-      companyId: t.companyId,
-      id,
-      documentId: docId,
-      revisionNumber: 1,
-      body,
-      authorId: p.agentId,
-      authorKind: "agent",
-      taskId: p.taskId,
-    });
+  await t.ctx.db.insert(documentRevisions).values({
+    companyId: t.companyId,
+    id,
+    documentId: docId,
+    revisionNumber: 1,
+    body,
+    authorId: p.agentId,
+    authorKind: "agent",
+    taskId: p.taskId,
+  });
   const stageIds = (await service.context(p)).stageIds.slice(0, 2);
   const one = { ...input.changes[0]!, stageIds, effect: { kind: "revision" as const, id } };
   const two = {
@@ -148,4 +143,124 @@ it("keeps local edits out of the bank and suppresses private feedback from deliv
   await t.ctx.db.update(tasks).set({ conversationUserId: t.ctx.operator.id }).where(eq(tasks.id, p.taskId));
   expect(await service.deliverPending()).toBe(0);
   expect(t.ctx.hindsight.calls.filter((c) => c.operation === "retainDocument")).toEqual([]);
+});
+
+it("does not turn a deliverable edit into an ongoing instruction", async () => {
+  const { p, input, service } = await example();
+  const { documents, documentRevisions, tasks } = await import("@hindsight-os/db");
+  const [task] = await t.ctx.db.select().from(tasks).where(eq(tasks.id, p.taskId));
+  const docId = newId(),
+    id = newId();
+  await t.ctx.db
+    .insert(documents)
+    .values({ id: docId, companyId: t.companyId, ownerKind: "work_product", ownerId: task!.workProductId!, key: "text", title: "Script" });
+  await t.ctx.db
+    .insert(documentRevisions)
+    .values({ id, documentId: docId, companyId: t.companyId, revisionNumber: 1, body: input.changes[0]!.change, taskId: p.taskId });
+  await expect(service.record(p, { ...input, changes: [{ ...input.changes[0]!, effect: { kind: "revision", id } }] })).rejects.toThrow();
+});
+
+it("rechecks the visibility of each cited revision before delivery", async () => {
+  const { p, input, service } = await example();
+  const { documents, documentRevisions } = await import("@hindsight-os/db");
+  const docId = newId(),
+    id = newId();
+  await t.ctx.db
+    .insert(documents)
+    .values({ id: docId, companyId: t.companyId, ownerKind: "task", ownerId: p.taskId, key: "standards", title: "Standards" });
+  await t.ctx.db
+    .insert(documentRevisions)
+    .values({ id, documentId: docId, companyId: t.companyId, revisionNumber: 1, body: input.changes[0]!.change, taskId: p.taskId });
+  await service.record(p, { ...input, changes: [{ ...input.changes[0]!, effect: { kind: "revision", id } }] });
+  await t.ctx.db.update(documents).set({ ownerKind: "company", ownerId: t.companyId }).where(eq(documents.id, docId));
+  expect(await service.deliverPending()).toBe(0);
+  expect(t.ctx.hindsight.calls.filter((c) => c.operation === "retainDocument")).toEqual([]);
+});
+
+it("accepts a held skill only after the approval applied its exact revision", async () => {
+  const { p, input, service } = await example();
+  const [fn] = await t.ctx.db.select().from(businessFunctions).where(eq(businessFunctions.id, t.functionId));
+  const slug = "review-final-text";
+  const body = "---\nname: " + slug + "\ndescription: Review the final text.\n---\n\nSend the final text.";
+  const ask = await t.ctx.db.transaction((tx) =>
+    t.ctx.services.interactions.requestApprovalWithin(
+      tx,
+      t.companyId,
+      p.taskId,
+      {
+        title: "Apply the review instruction?",
+        effect: {
+          kind: "write_skill",
+          slug,
+          teamId: fn!.teamId,
+          agentId: p.agentId,
+          taskId: p.taskId,
+          files: [{ path: "SKILL.md", body }],
+          agentIds: null,
+          reason: "Feedback on the approval.",
+        },
+      },
+      { kind: "agent", id: p.agentId },
+    ),
+  );
+  const capture = { ...input, changes: [{ ...input.changes[0]!, effect: { kind: "held_skill" as const, id: ask.id } }] };
+  const receipt = await service.record(p, capture);
+  expect(await service.deliverPending()).toBe(0);
+  const accepted = await t.ctx.services.interactions.accept(t.companyId, ask.id, {}, t.by());
+  expect(accepted.result).toMatchObject({ effectState: "done", skillVersionId: expect.any(String) });
+  expect(await service.deliverPending(new Date(Date.now() + 120000))).toBe(1);
+  expect(await service.record(p, capture)).toEqual(receipt);
+  const applied = await service.source(p, receipt.decisionId, 2);
+  expect(applied.entries[0]).toMatchObject({ status: "applied", evidence: "skill_version:" + accepted.result!.skillVersionId });
+});
+
+it("links a reversal to one change while preserving the sibling instruction and original decision", async () => {
+  const { p, input, service, ruleId } = await example();
+  const { documentRevisions, documents } = await import("@hindsight-os/db");
+  const docId = newId(),
+    firstId = newId(),
+    secondId = newId();
+  await t.ctx.db.insert(documents).values({
+    id: docId,
+    companyId: t.companyId,
+    ownerKind: "task",
+    ownerId: p.taskId,
+    key: "review-notes",
+    title: "Review instructions",
+  });
+  const base = { companyId: t.companyId, documentId: docId, taskId: p.taskId, authorKind: "agent" as const, authorId: p.agentId };
+  const wording = "Explain the reason for team edits.";
+  await t.ctx.db.insert(documentRevisions).values({ ...base, id: firstId, revisionNumber: 1, body: wording });
+  await t.ctx.services.rules.accept(t.companyId, ruleId, t.by());
+  const leadEntry = {
+    ...input.changes[0]!,
+    decidedBy: "lead" as const,
+    entryId: newId(),
+    change: wording,
+    decisionQuote: wording,
+    effect: { kind: "revision" as const, id: firstId },
+  };
+  const old = await service.record(p, { ...input, changes: [...input.changes, leadEntry] });
+  const id = newId();
+  const request = "Skip the reason next time.";
+  await t.ctx.db
+    .insert(taskComments)
+    .values({ id, taskId: p.taskId, companyId: t.companyId, authorId: t.ctx.operator.id, authorKind: "user", body: request });
+  await t.ctx.db.insert(documentRevisions).values({ ...base, id: secondId, revisionNumber: 2, body: "Send the final text." });
+  const change = {
+    ...input.changes[0]!,
+    entryId: newId(),
+    decisionQuote: request,
+    change: wording,
+    operation: "remove" as const,
+    effect: { kind: "revision" as const, id: secondId },
+    supersedes: { decisionId: old.decisionId, entryId: leadEntry.entryId },
+  };
+  const update = { sourceId: "comment:" + id, expectedRevision: 0, changes: [change] };
+  const current = await service.record(p, update);
+  expect((await service.source(p, current.decisionId, 1)).entries[0]).toMatchObject({ supersedes: change.supersedes, status: "applied" });
+  expect((await service.source(p, old.decisionId, 1)).entries.map((e) => e.entryId)).toEqual([
+    input.changes[0]!.entryId,
+    leadEntry.entryId,
+  ]);
 });

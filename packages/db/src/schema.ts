@@ -4029,6 +4029,8 @@ export const routineRevisions = hos.table(
     reasonHypothesisId: uuid("reason_hypothesis_id").references((): AnyPgColumn => hypotheses.id, { onDelete: "set null" }),
     reasonGoalId: uuid("reason_goal_id").references((): AnyPgColumn => goals.id, { onDelete: "set null" }),
     reasonExperimentId: uuid("reason_experiment_id").references((): AnyPgColumn => experiments.id, { onDelete: "set null" }),
+    /** Audit provenance survives the deletion of the originating task. */
+    taskId: uuid("task_id"),
     createdAt: createdAt(),
   },
   (t) => [
@@ -4985,7 +4987,8 @@ export const workProductLookbacks = hos.table(
   (t) => [
     primaryKey({ columns: [t.companyId, t.workProductId] }),
     uniqueIndex("work_product_lookbacks_lead_task_idx").on(t.leadTaskId),
-    index("work_product_lookbacks_dispatch_idx").on(t.nextDispatchAt).where(sql`${t.disposition} is null and ${t.retiredReason} is null`),
+    index("work_product_lookbacks_dispatch_idx").on(t.closedAt).where(sql`${t.leadTaskId} is null`),
+    index("work_product_lookbacks_next_dispatch_idx").on(t.nextDispatchAt).where(sql`${t.disposition} is null and ${t.retiredReason} is null`),
     index("work_product_lookbacks_delivery_idx").on(t.nextDeliveryAt).where(sql`${t.retentionStatus} = 'pending'`),
     check("work_product_lookbacks_outcome", sql`${t.terminalOutcome} in ('sent_out', 'closed', 'stopped')`),
     check("work_product_lookbacks_disposition", sql`${t.disposition} in ('finding', 'no_finding')`),

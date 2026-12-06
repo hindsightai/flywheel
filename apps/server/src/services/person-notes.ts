@@ -24,6 +24,10 @@ export interface NoteSource {
 export interface ReadNote extends NoteSource {
   taskId: string | null;
   inboxSubject?: string;
+  inboxThreadId?: string;
+  inboxOwnerAgentId?: string | null;
+  interactionId?: string;
+  reviewedRevisionId?: string;
   personId: string;
   businessFunctionId: string;
   teamId: string;
@@ -113,7 +117,7 @@ function notesOn(db: Executor) {
     const { companyId, sourceId } = source;
     const [prefix, id, round] = sourceId.split(":");
     if (!id) return null;
-    let found: { taskId: string; personId: string; text: string; at: Date; version?: NoteVersion | null; sentBackTo?: string | null; sentBack?: boolean } | null = null;
+    let found: { taskId: string; personId: string; text: string; at: Date; interactionId?: string; reviewedRevisionId?: string; version?: NoteVersion | null; sentBackTo?: string | null; sentBack?: boolean } | null = null;
     if (prefix === "inbox") {
       const [row] = await db.select({ message: requestThreadMessages, thread: requestThreads }).from(requestThreadMessages)
         .innerJoin(requestThreads, eq(requestThreads.id, requestThreadMessages.threadId))
@@ -131,7 +135,7 @@ function notesOn(db: Executor) {
       if (!fn || (thread.teamId && fn.teamId !== thread.teamId)) return null;
       const personId = row.message.sender.id;
       const speaker = await speakerOf(db, companyId, { kind: "user", id: personId });
-      return { companyId, sourceId, taskId: task?.id ?? null, inboxSubject: thread.subject, personId, businessFunctionId: fn.id, teamId: fn.teamId,
+      return { companyId, sourceId, taskId: task?.id ?? null, inboxSubject: thread.subject, inboxThreadId: thread.id, inboxOwnerAgentId: thread.ownerAgentId, personId, businessFunctionId: fn.id, teamId: fn.teamId,
         at: message.createdAt, speaker: speaker.name, text: message.body.trim(), version: null, sentBackTo: null, sentBack: false };
     }
     if (prefix === "comment") {
@@ -148,7 +152,7 @@ function notesOn(db: Executor) {
       const row = await findInteraction(db, companyId, id);
       // An answer to a question that an agent asked is the answer to that question. The server wakes the agent with it.
       if (!row || row.requestedByAgentId || row.kind === "approve" || row.resolvedByKind !== "user" || !row.resolvedById || !row.resolvedAt || !answerHasWords(row.result ?? {})) return null;
-      found = { taskId: row.taskId, personId: row.resolvedById, text: answerInWords(row, row.status, row.result ?? {}), at: row.resolvedAt };
+      found = { interactionId:row.id, taskId: row.taskId, personId: row.resolvedById, text: answerInWords(row, row.status, row.result ?? {}), at: row.resolvedAt };
     } else if (prefix === "verdict" && round?.startsWith("r")) {
       // The round counts every decision on the task's approve requests, oldest first.
       const n = Number(round.slice(1));
@@ -159,14 +163,14 @@ function notesOn(db: Executor) {
       const request = await findInteraction(db, companyId, str(decision.data.interactionId));
       const effect = (request?.payload as { effect?: { kind: string } | null } | undefined)?.effect;
       const sentBackTo = request && decision.data.status === "change_requested" && effect?.kind !== "send_out" ? request.requestedByAgentId : null;
-      found = { taskId: id, personId: decision.actorId, text: note, at: decision.createdAt, version: request ? await versionOf(companyId, request, decision.actorId) : null, sentBackTo, sentBack: decision.data.status === "change_requested" };
+      found = { ...(request ? {interactionId:request.id} : {}), ...(typeof request?.payload.revisionId === "string" ? {reviewedRevisionId: request.payload.revisionId}:{}), taskId: id, personId: decision.actorId, text: note, at: decision.createdAt, version: request ? await versionOf(companyId, request, decision.actorId) : null, sentBackTo, sentBack: decision.data.status === "change_requested" };
     }
     if (!found) return null;
     const task = await findTask(db, companyId, found.taskId);
     const fn = task ? await functionOf(companyId, task) : null;
     if (!task || !fn) return null;
     const speaker = await speakerOf(db, companyId, { kind: "user", id: found.personId });
-    return { companyId, sourceId, taskId: task.id, personId: found.personId, businessFunctionId: fn.id, teamId: fn.teamId, at: found.at, speaker: speaker.name, text: found.text, version: found.version ?? null, sentBackTo: found.sentBackTo ?? null, sentBack: found.sentBack ?? false };
+    return { ...(found.interactionId ? {interactionId:found.interactionId}:{}), ...(found.reviewedRevisionId ? {reviewedRevisionId:found.reviewedRevisionId}:{}), companyId, sourceId, taskId: task.id, personId: found.personId, businessFunctionId: fn.id, teamId: fn.teamId, at: found.at, speaker: speaker.name, text: found.text, version: found.version ?? null, sentBackTo: found.sentBackTo ?? null, sentBack: found.sentBack ?? false };
   }
 
   return { readNote };
