@@ -46,7 +46,11 @@ export async function metricSeries(db: Executor, measure: MeasureRow, kpi: KpiRo
   const start = new Date(endOfDay(shiftDay(readFrom, -1), calc.timezone));
   const end = new Date(endOfDay(to, calc.timezone));
   const readEnd = calc.kind === "checkpoint_median" ? new Date(end.getTime() + calc.toleranceHours! * HOUR) : end;
+  const money = calc.unit === "money_cents";
+  // Generic tool evidence carries the reporting actor. Only the bound source adapter writes an unattributed receipt.
+  const authoritativeRevision = money ? sql`and newer.source = 'connector' and newer.recorded_by_kind is null` : sql``;
   const scope = and(
+    money ? and(eq(facts.source, "connector"), isNull(facts.recordedByKind)) : undefined,
     eq(facts.companyId, companyId),
     eq(facts.businessFunctionId, functionId),
     eq(facts.measureId, measure.id),
@@ -57,7 +61,7 @@ export async function metricSeries(db: Executor, measure: MeasureRow, kpi: KpiRo
     sql`(${facts.observationKey} is null or not exists (
       select 1 from ${facts} newer where newer.company_id = ${facts.companyId} and newer.business_function_id = ${facts.businessFunctionId}
       and newer.measure_id = ${facts.measureId} and newer.observation_key = ${facts.observationKey}
-      and newer.revision > ${facts.revision} and newer.created_at <= ${asOf.toISOString()} and newer.read_at <= ${asOf.toISOString()}))`,
+      ${authoritativeRevision} and newer.revision > ${facts.revision} and newer.created_at <= ${asOf.toISOString()} and newer.read_at <= ${asOf.toISOString()}))`,
   );
   const range = or(
     and(gte(facts.effectiveDate, readFrom), lte(facts.effectiveDate, to)),
@@ -89,7 +93,6 @@ export async function metricSeries(db: Executor, measure: MeasureRow, kpi: KpiRo
   const dayOf = (row: FactRow) => row.effectiveDate ?? dayIn(calc.timezone, row.readAt);
   const subject = (row: FactRow) => row.workProductId ?? row.sourceSubjectId;
   const coverage = { due: 0, observed: 0, missed: 0, unattributed: 0 };
-  const money = calc.unit === "money_cents";
   const requestedCurrency = calc.currency ?? query.currency;
   const incompatibleCurrency = Boolean(calc.currency && query.currency && calc.currency !== query.currency);
   const campaigns = new Set<string>();

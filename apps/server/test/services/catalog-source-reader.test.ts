@@ -17,9 +17,19 @@ beforeAll(async () => {
   ctx = await createTestContext({}, { databaseSuffix: "sources", metricSourceFor: async () => connected ? ({
     accountId: "masked", balanceLedgerForCurrency: { USD: "ledger-a" }, qualificationCriterion, read: async () => currentRow ? [currentRow] : [],
   }) : null });
+  // The replay uses short-lived observations. Pin their database receipt time as well as the application clock.
+  await ctx.sql`alter table hindsight_os.facts alter column created_at set default timestamptz '2026-12-06 11:00:00+00'`;
 }, 120000);
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(new Date("2026-12-06T12:00:00Z"));
+});
+afterEach(() => vi.useRealTimers());
 beforeEach(async () => { connected = true; qualificationCriterion = "Sales accepted"; currentRow = null; await ctx.reset(); org = (await createCompany(ctx)).id; });
-afterAll(async () => ctx.close());
+afterAll(async () => {
+  await ctx.sql`alter table hindsight_os.facts alter column created_at set default now()`;
+  await ctx.close();
+});
 async function install(key: string) {
   const made = await ctx.services.solutions.instantiate(org, key, { name: "Test function", variables: {} }, { kind: "user", id: ctx.operator.id });
   headers = asAgent((await ctx.services.keys.issueForAgent(org, made.agentIds[0]!, "test", "standing")).token);
@@ -57,6 +67,17 @@ it("ingests reconciled balances and confirmed payment IDs, including partial pay
   await collect(fn, { ...payment, ...partial, revision: 2, state: "void" });
   expect((await series(fn, "cash-received", { currency: "USD" })).headline?.value).toBe(6000);
   expect(await ctx.db.select().from(facts).where(and(eq(facts.companyId, org), eq(facts.observationKey, "masked/" + partial.id)))).toHaveLength(2);
+});
+
+it("requires an adapter receipt for a monetary observation marked as connector data", async () => {
+  const fn = await install("order-to-cash");
+  const measure = (await listMeasures(ctx.db, org, fn)).find(row => row.key === "cash-received")!;
+  await ctx.db.insert(facts).values({
+    id: newId(), companyId: org, businessFunctionId: fn, measureId: measure.id, source: "connector",
+    value: "9900", currency: "USD", effectiveDate: "2026-12-02", readAt: new Date("2026-12-04T18:00:00Z"),
+    observationKey: "unverified-payment", recordedByKind: "user", recordedById: ctx.operator.id,
+  });
+  expect((await series(fn, measure.key, { currency: "USD" })).headline).toBeNull();
 });
 
 it("books no pipeline from a meeting and credits a qualified opportunity once on its qualification date", async () => {
