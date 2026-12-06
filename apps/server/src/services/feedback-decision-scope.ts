@@ -1,9 +1,10 @@
 import { and, eq, inArray, isNull, or, sql } from "drizzle-orm";
+import type {
+  documents} from "@hindsight-os/db";
 import {
   agents,
   businessFunctions,
   deliverableTypes,
-  documents,
   feedbackDecisions as bindings,
   pipelines,
   pipelineStages,
