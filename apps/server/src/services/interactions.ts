@@ -638,7 +638,7 @@ export function createInteractionService(deps: InteractionServiceDeps) {
           : next === "approved" ? (settled.effectState === "done" ? "approved" : "ready") : "withdrawn");
       }
       afterAct = settled.after ?? null;
-      const result = { ...(note ? { note } : {}), effectState: settled.effectState, effectError: settled.effectError };
+      const result = { ...(note ? { note } : {}), effectState: settled.effectState, effectError: settled.effectError, ...("skillVersionId" in settled && settled.skillVersionId ? {skillVersionId:settled.skillVersionId} : {}) };
       // A change asked waits on the agent. The wake below carries the note, so nothing is owed a delivery.
       const delivery = next !== "revision_requested" && row.requestedByAgentId ? await deliver(tx, row, by, { status, result }) : "not_applicable";
       const updated = (await repo.updateInteraction(tx, id, {

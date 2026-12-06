@@ -1,3 +1,6 @@
+import { feedbackDecisionRoutes } from "./routes/agent-feedback-decisions";
+import { createFeedbackDecisionStore } from "./services/feedback-decisions";
+import { createFeedbackDelivery } from "./services/feedback-decision-delivery";
 import { createLookbackReports } from "./services/lookback-reports";
 import { dispatchPendingLookbacks } from "./services/work-product-lookbacks";
 import { readLookbackSource } from "./services/lookback-source";
@@ -659,6 +662,7 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   const heldCallsCheckRef: { current: HeldCallCheck | null } = { current: null };
   const rules = createRuleService({ db: deps.db, log: deps.log, requests: interactions, holdNow: { current: createHoldNow({ heldCalls: heldCallsCheckRef }) }, tasks });
   const personNotes = createPersonNotes({ db: deps.db });
+  const feedbackDecisions = { ...createFeedbackDecisionStore(deps.db, personNotes, teamBanks), ...createFeedbackDelivery(deps.db, personNotes, teamBanks, deps.log) };
   const setupChanges = createSetupChangeService({ db: deps.db, notes: personNotes });
   const teamChanges = createTeamChangeService({ db: deps.db, notes: personNotes });
   // D1 sorts each note of the person. The note stays on its task, or the team lead gets a task.
@@ -902,6 +906,7 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   const supervisor = createSupervisorService({ db: deps.db, log: deps.log, blockers, tasks, runs, recovery: runtime.recovery, executor: runtime.executor, agentApi, wakes });
   runtime.attachSupervisor(supervisor);
   runtime.registerPhase("lookback-dispatch", { everyMs: 30_000, run: () => dispatchPendingLookbacks(deps.db, tasks, skillsService).then(() => undefined) });
+  runtime.registerPhase("feedback-decision-retention", { everyMs: 30_000, run: async now => feedbackDecisions.startDelivery(now) });
   runtime.registerPhase("lookback-retention", { everyMs: 30_000, run: async (now) => lookbackReports.startDelivery(now) });
   runtime.registerPhase("supervisor", { everyMs: 60_000, run: (now) => supervisor.sweep(now).then(() => undefined) });
   // Part F: a running test whose review day has come gets one task for the lead. Once an hour is enough for a day.
@@ -961,7 +966,7 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
       await pluginsService.pruneLogs();
     },
   });
-  return { lookbackReports, slots, provides, principal, currentActor, instance, mailbox, mail, requestThreadReads, requestThreadMutations, mailboxConversations, attention, attachments, audit, artifacts, conversations, statusCards, routines, keptRoutines, routineFireLimit, annotations, pipelines, teamSetup, setup, waiting, teams: companyTeams, businessFunctions, functionRemoval, progress, decisions, reviews, experiments, teamTests, northStars, hypotheses: hypothesesService, goals: goalsService, schedule, outcomeLoop, facts, kpis, rules, personNotes, decide, feedbackRouter, setupChanges, teamChanges, taskSkill, ruleHolds, plans, solutions, skills: skillsService, plugins: pluginsService, portability, connectorDirect, publicMcpExtras, browsers, learnings, companies, keys, blockers, trust, governance, interactions, bus, organizationEvents, runs, costs, budgets, wakes, agents, agentApi, projects, tasks, workProducts, stageMoves, documents, environments, inbox, overview, activity, teamBanks, registry, secrets, secretProposals, accessRequests, aggregators, channels, emailChannels, connectors, waysToConnect, connectionReach, connectTasks, improvements, heldActs, pendingConnects, connectorConnect, connectorApps, toolConnections, toolProfiles, toolPolicies, toolPermissions, toolPermissionSettings, toolInvocations, toolActionRequests, toolCatalogStart, toolGateways, publicMcp, toolRuntime, harnesses, claudeLogin, supervisor, runtime };
+  return { feedbackDecisions, lookbackReports, slots, provides, principal, currentActor, instance, mailbox, mail, requestThreadReads, requestThreadMutations, mailboxConversations, attention, attachments, audit, artifacts, conversations, statusCards, routines, keptRoutines, routineFireLimit, annotations, pipelines, teamSetup, setup, waiting, teams: companyTeams, businessFunctions, functionRemoval, progress, decisions, reviews, experiments, teamTests, northStars, hypotheses: hypothesesService, goals: goalsService, schedule, outcomeLoop, facts, kpis, rules, personNotes, decide, feedbackRouter, setupChanges, teamChanges, taskSkill, ruleHolds, plans, solutions, skills: skillsService, plugins: pluginsService, portability, connectorDirect, publicMcpExtras, browsers, learnings, companies, keys, blockers, trust, governance, interactions, bus, organizationEvents, runs, costs, budgets, wakes, agents, agentApi, projects, tasks, workProducts, stageMoves, documents, environments, inbox, overview, activity, teamBanks, registry, secrets, secretProposals, accessRequests, aggregators, channels, emailChannels, connectors, waysToConnect, connectionReach, connectTasks, improvements, heldActs, pendingConnects, connectorConnect, connectorApps, toolConnections, toolProfiles, toolPolicies, toolPermissions, toolPermissionSettings, toolInvocations, toolActionRequests, toolCatalogStart, toolGateways, publicMcp, toolRuntime, harnesses, claudeLogin, supervisor, runtime };
 }
 export type Services = ReturnType<typeof createServices>;
 
@@ -1054,6 +1059,7 @@ export function createApp({ config, deps, services = createServices({ config, de
   app.route("/", businessFunctionRoutes({ businessFunctions, progress, decisions, functionRemoval, currentActor, principal }));
   app.route("/", factRoutes({ facts, currentActor, principal }));
   app.route("/", agentYoutubePublicationRoutes({ db: deps.db, principal, tasks, trust }));
+  app.route("/", feedbackDecisionRoutes(principal, trust, services.feedbackDecisions));
   app.route("/", agentLookbackRoutes({ principal, trust, lookbacks: services.lookbackReports, readSource: (p, ref) => readLookbackSource(deps.db, p, ref) }));
   app.route("/", agentReviewRoutes({ principal, trust, reviews: services.reviews }));
   app.route("/", taskSkillRoutes({ principal, trust, taskSkill: services.taskSkill }));

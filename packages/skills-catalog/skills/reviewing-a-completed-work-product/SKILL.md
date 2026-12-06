@@ -1,7 +1,7 @@
 ---
 name: reviewing-a-completed-work-product
 description: "Open this when you lead a function and receive a lookback task for a delivered, closed or stopped work product."
-version: 2
+version: 3
 tags: [doctrine, review]
 requires: [changing-how-the-team-works]
 ---
@@ -48,3 +48,5 @@ Call `complete_lookback` with disposition `finding` and all findings together. F
 - Give the IDs of the stages whose work or instructions the finding explains. Leave the list empty for a function-wide finding and explain its scope. Leave uncertain stage links unassigned.
 
 The completion saves the review. Use the ordinary inbox path only for an actual decision or permission the boss needs to give.
+
+If a finding concerns an earlier change from the boss, ask `reflect_on_feedback_decisions` with the relevant stage IDs. Open its cited decision with `read_feedback_decision`. Refer to the decision when explaining what happened after the change.

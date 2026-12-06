@@ -1,4 +1,4 @@
-import type { RequestReviewEvidence } from "@hindsight-os/shared";
+import type { FeedbackDecisionReport, RequestReviewEvidence } from "@hindsight-os/shared";
 import type {SolutionInstantiated} from "@hindsight-os/shared";
 import { sql } from "drizzle-orm";
 import {
@@ -5898,6 +5898,6 @@ export const feedbackDecisions = hos.table("feedback_decisions", {
 export const feedbackDecisionRevisions = hos.table("feedback_decision_revisions", {
   decisionId: uuid("decision_id").notNull().references(() => feedbackDecisions.id, { onDelete: "cascade" }),
   number: integer("number").notNull(),
-  content: jsonb("content").$type<import("@hindsight-os/shared").FeedbackDecisionReport>().notNull(),
+  content: jsonb("content").$type<FeedbackDecisionReport>().notNull(),
   createdAt: createdAt(),
 }, t => [primaryKey({columns:[t.decisionId,t.number]})]);

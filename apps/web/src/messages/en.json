@@ -2844,6 +2844,14 @@
         "done": "{agent} moved a work product to another stage",
         "tried": "{agent} tried to move a work product to another stage"
       },
+      "recordFeedbackDecision": {
+        "done": "{agent} recorded why feedback changed the team",
+        "tried": "{agent} tried to record a feedback decision"
+      },
+      "reflectOnFeedbackDecisions": {
+        "done": "{agent} searched past feedback decisions",
+        "tried": "{agent} tried to search past feedback decisions"
+      },
       "completeLookback": {
         "done": "{agent} completed a work product lookback",
         "tried": "{agent} tried to complete a work product lookback"

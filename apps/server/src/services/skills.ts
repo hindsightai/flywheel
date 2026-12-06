@@ -618,7 +618,7 @@ export function createSkillService(deps: SkillServiceDeps) {
    * A held write runs this on the yes, so it checks the files and the agents again: the team can change while the
    * request waits.
    */
-  async function applyAgentWriteWithin(tx: Executor, companyId: string, write: Omit<HeldSkillWrite, "kind">): Promise<{ skillId: string; versionNumber: number }> {
+  async function applyAgentWriteWithin(tx: Executor, companyId: string, write: Omit<HeldSkillWrite, "kind">): Promise<{ skillId: string; versionNumber: number; versionId: string }> {
     const meta = checkFiles(write.files);
     if (meta.slug !== write.slug) throw new ValidationError(`The frontmatter names this skill ${meta.slug}. Give the slug ${meta.slug}, or change the name in SKILL.md.`, { field: "SKILL.md.name" });
     const author: RequestActor = { kind: "agent", id: write.agentId };
@@ -644,14 +644,14 @@ export function createSkillService(deps: SkillServiceDeps) {
     // The task of the run can be deleted while the request waits. The yes then writes the version with no task.
     const [task] = write.taskId ? await tx.select({ id: tasks.id }).from(tasks).where(and(eq(tasks.companyId, companyId), eq(tasks.id, write.taskId))).limit(1) : [];
     // PRD 4.11: the link was checked when the agent asked. A link deleted while the request waited is cleared on the yes.
-    const { versionNumber } = await writeVersion(tx, companyId, skillId, write.files, meta, write.reason, author, await keptReasonColumnsOf(tx, companyId, linkOf(write)), task?.id ?? null);
+    const { versionNumber, versionId } = await writeVersion(tx, companyId, skillId, write.files, meta, write.reason, author, await keptReasonColumnsOf(tx, companyId, linkOf(write)), task?.id ?? null);
     if (write.agentIds !== null) {
       const unique = [...new Set(write.agentIds)];
       await requireAgentsOfTeam(tx, companyId, write.teamId, write.slug, unique);
       await tx.delete(agentSkills).where(eq(agentSkills.skillId, skillId));
       if (unique.length > 0) await tx.insert(agentSkills).values(unique.map((agentId) => ({ agentId, skillId })));
     }
-    return { skillId, versionNumber };
+    return { skillId, versionNumber, versionId };
   }
 
   const CHANGED_COPY_KEEPS_ITS_TEXT = "a changed copy of a built-in skill keeps its text";
@@ -986,9 +986,9 @@ export function createSkillService(deps: SkillServiceDeps) {
     },
 
     /** Part C2: the yes to a held skill change writes it, on the deciding transaction. */
-    async applyHeldWriteWithin(tx: Executor, companyId: string, write: HeldSkillWrite): Promise<void> {
+    async applyHeldWriteWithin(tx: Executor, companyId: string, write: HeldSkillWrite): Promise<string> {
       const { kind: _kind, ...rest } = write;
-      await applyAgentWriteWithin(tx, companyId, rest);
+      return (await applyAgentWriteWithin(tx, companyId, rest)).versionId;
     },
 
     // ---- skills ----

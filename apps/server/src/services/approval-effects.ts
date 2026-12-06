@@ -19,6 +19,7 @@ export type ApprovalDecision = "approved" | "rejected" | "revision_requested";
 export interface EffectOutcome {
   effectState: RequestEffectState;
   effectError: string | null;
+  skillVersionId?: string;
   /** Part C5b: work the act left for after the deciding transaction commits, because it reaches Hindsight. */
   after?: () => Promise<void>;
 }
@@ -146,6 +147,7 @@ export function createApprovalEffects(deps: ApprovalEffectsDeps) {
       }
       return refused;
     }
+    let skillVersionId: string | undefined;
     let after: (() => Promise<void>) | null = null;
     try {
       await tx.transaction(async (inner) => {
@@ -167,7 +169,7 @@ export function createApprovalEffects(deps: ApprovalEffectsDeps) {
             await deps.plans.acceptWithin(inner, companyId, effect);
             break;
           case "write_skill":
-            await deps.skills.applyHeldWriteWithin(inner, companyId, effect);
+            skillVersionId = await deps.skills.applyHeldWriteWithin(inner, companyId, effect);
             break;
           case "cancel_task":
           case "change_testing":
@@ -196,7 +198,7 @@ export function createApprovalEffects(deps: ApprovalEffectsDeps) {
         }
       });
       deps.log.info("a request did the act it carried", { companyId, interactionId: request.id, ...loggedEffect(effect) });
-      return { effectState: "done", effectError: null, ...(after ? { after } : {}) };
+      return { effectState: "done", effectError: null, ...(skillVersionId ? { skillVersionId } : {}), ...(after ? { after } : {}) };
     } catch (err) {
       // A request that changed during the yes is not decided. The person opens it again and decides what it says now.
       // Part E, Task E3b: an agent's setting that changed since the card opened is the same case.

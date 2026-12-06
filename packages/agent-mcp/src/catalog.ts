@@ -1,4 +1,4 @@
-import { CompleteLookbackInput, LookbackSourceRef, LookbackFinding, ReflectOnLookbacksInput, YoutubePublicationObservation, RequestThreadFollowUp, RequestMessageDraft, FeedbackContext,ACT_KINDS, AGENT_ROLES, ASK_AT_MOST_TWO, ASK_PROMPT_MAX, ASK_SHORT_PROMPT, ASK_WITH_OPTIONS, CLAIMS, ClockTime, COMMITMENT_KINDS, CONNECTOR_KIND_KEYS, EVIDENCE_KINDS, FIELD_KINDS, GOAL_SHAPES, GOAL_STATUSES, HYPOTHESIS_SCOPES, HYPOTHESIS_STATUSES, MEASURE_UNITS, NORTH_STAR_BODY_MAX, NORTH_STAR_MEASURES_MAX, PacingChange, REQUEST_ATTACHMENTS_MAX, RULE_EFFECTS, RuleTool, DAYS_MAX, Days, RESULT_AFTER_HOURS_MAX, SCHEDULE_ITEMS_MAX, Slug, type Claim } from "@hindsight-os/shared";
+import { RecordFeedbackDecision, CompleteLookbackInput, LookbackSourceRef, LookbackFinding, ReflectOnLookbacksInput, YoutubePublicationObservation, RequestThreadFollowUp, RequestMessageDraft, FeedbackContext,ACT_KINDS, AGENT_ROLES, ASK_AT_MOST_TWO, ASK_PROMPT_MAX, ASK_SHORT_PROMPT, ASK_WITH_OPTIONS, CLAIMS, ClockTime, COMMITMENT_KINDS, CONNECTOR_KIND_KEYS, EVIDENCE_KINDS, FIELD_KINDS, GOAL_SHAPES, GOAL_STATUSES, HYPOTHESIS_SCOPES, HYPOTHESIS_STATUSES, MEASURE_UNITS, NORTH_STAR_BODY_MAX, NORTH_STAR_MEASURES_MAX, PacingChange, REQUEST_ATTACHMENTS_MAX, RULE_EFFECTS, RuleTool, DAYS_MAX, Days, RESULT_AFTER_HOURS_MAX, SCHEDULE_ITEMS_MAX, Slug, type Claim } from "@hindsight-os/shared";
 import { z } from "zod";
 import { ApiCallError, type ApiCall } from "./client";
 import type { AgentMcpEnv } from "./env";
@@ -187,6 +187,27 @@ export const CATALOG: readonly ToolDescriptor[] = Object.freeze([
     for (const [k, v] of Object.entries(rest)) if (v !== undefined) p.set(k, String(v));
     return api("GET", `/api/v1/agents/me/work-products${p.size ? `?${p}` : ""}`);
   } }),
+  define({
+    name: "get_feedback_context", title: "Read feedback sources",
+    description: "Lists feedback source IDs, saved changes and stage IDs for your current lead assignment.",
+    input: {}, claims: [], sideEffect: "read", call: (_a,api)=>api("GET","/api/v1/agents/me/feedback-decisions"),
+  }),
+  define({
+    name: "record_feedback_decision", title: "Record why feedback changed the team",
+    description: "Record applied changes or a pending rule from this feedback. Give one stable entry ID per decision, a verbatim change from its saved version, deciding actor and reason. expectedRevision is the current revision from get_feedback_context. A lead decisionQuote is your own attributable explanation.",
+    input: RecordFeedbackDecision.shape, claims: [], sideEffect: "write", call: (a,api)=>api("POST","/api/v1/agents/me/feedback-decisions",a),
+  }),
+  define({
+    name: "read_feedback_decision", title: "Read a feedback decision",
+    description: "Reads a cited decision revision. With entryId it opens the original evidence for that change.",
+    input: {decisionId:z.uuid(),revision:z.number().int().positive(), entryId:z.uuid().nullish()}, claims: [], sideEffect: "read",
+    call: (a,api)=>api("GET",`/api/v1/agents/me/feedback-decisions/${a.decisionId}/${a.revision}${a.entryId ? "?entryId="+a.entryId : ""}`),
+  }),
+  define({
+    name: "reflect_on_feedback_decisions", title: "Search past feedback decisions",
+    description: "Finds earlier feedback decisions for the assigned function. Each result matches every stage in stageIds. An empty list searches the whole function. The answer includes references for read_feedback_decision.",
+    input: ReflectOnLookbacksInput.shape, claims: [], sideEffect: "read", call:(a,api)=>api("POST","/api/v1/agents/me/feedback-decisions/reflect",a),
+  }),
   define({
     name: "read_lookback_source", title: "Read a lookback source",
     description: "Reads one original source listed in your assigned review. Give the full sourceRef from the brief. Request threads include the messages and decisions through withdrawal or replacement. A skill revision includes its saved files.",

@@ -1,7 +1,7 @@
 ---
 name: changing-how-the-team-works
 description: "Open this when you lead a business function and there is a reason to change how the team works: the boss said so in a note, the boss made, changed or removed a rule, or a result of the team's own work shows it. Read here how to read the whole setup, how to find each place that the change affects, where each change goes, how to give 1 function its own version of a skill, and what to write when you close the task."
-version: 6
+version: 7
 tags: [doctrine, plan]
 requires: [starting-and-ending-a-task, asking-the-person-to-answer-or-approve]
 ---
@@ -138,6 +138,12 @@ For a rule that the boss made or changed, the task gives its text, its stage and
 For a rule that the boss removed, the task gives the text of the rule. Read what the team changed for that rule. `list_skills` gives the reason of the last change of each skill. `get_skill` with `version` gives an earlier version. `list_document_revisions` gives the earlier versions of a document. Decide which of those changes to take back.
 
 ## 9. Close the task
+
+If the note changes future work, call `get_feedback_context`. It gives the source ID, stage IDs and saved versions. Call `record_feedback_decision` with the source ID and its current revision. Give each change its own entry ID. Say who chose it, what they said, what changed and why. Cite the saved version or the rule that waits for the boss. Use held_skill for a skill write that waits for the boss.
+
+The boss may ask for one change and you may choose another. Record each on its own, even when both went into one file. Mark an edit to this piece as local. A one-off edit alone needs no record. Finish the work even if team memory is down.
+
+You can ask `reflect_on_feedback_decisions` why an earlier change was made. Open its sources with `read_feedback_decision`. Check the current skill before changing it. When you reverse a change, link its decision and entry. On a direct reply, keep doing the task it belongs to.
 
 Mark the task done with `update_task`. Give a resolution that lists each change and where it is. When nothing changed, the resolution says so and says why. The boss reads the resolution.
 

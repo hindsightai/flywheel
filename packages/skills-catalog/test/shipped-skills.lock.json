@@ -20,8 +20,8 @@
     "sha256": "e800837ad75e162f1e082375030fabfa1335da7361fa49c6ecfaae83b83b9ce9"
   },
   "changing-how-the-team-works": {
-    "version": "6",
-    "sha256": "5e7dd51c9eb00a7cb4643f1c8cc8164538f1f4ec67d80c1282c416666a6ae3ac"
+    "version": "7",
+    "sha256": "e981da4222d0c36e6d2898272312982685dae73659cada4649503bf9398df523"
   },
   "changing-the-plan": {
     "version": "14",
@@ -104,8 +104,8 @@
     "sha256": "039aa6af68fc16bfdba05f8b50dff8a3cadd3152a195115d93a2a376fd2a9837"
   },
   "reviewing-a-completed-work-product": {
-    "version": "2",
-    "sha256": "e74ef2630d7ef8f5285ba8cb01223edc5379e833403c3c0a162234fcefcba57b"
+    "version": "3",
+    "sha256": "0ce31c10df3f04962ccc0d2743f2e1e99a72ebd8fad1649d27894781603c0a41"
   },
   "reviewing-a-search-page": {
     "version": "3",
