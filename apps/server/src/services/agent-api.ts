@@ -1,5 +1,5 @@
 import type { RequestMessageDraft } from "@hindsight-os/shared";
-import { artifacts, assets, deliverableTypes, documentRevisions, documents, newId, workProducts, type Database, type Executor } from "@hindsight-os/db";
+import { agentWakeupRequests, artifacts, assets, runs, deliverableTypes, documentRevisions, documents, newId, workProductCommissions, workProducts, type Database, type Executor } from "@hindsight-os/db";
 import { checkpointBeforeReview, checkpointOwedWithin } from "./getting-started";
 import { and, asc, eq } from "drizzle-orm";
 import { WORK_PRODUCT_DELIVERABLE_KEY, type WorkProductDeliverable } from "@hindsight-os/shared";
@@ -10,7 +10,7 @@ import { retryOnLockConflict } from "../db/errors";
 import { ConflictError, ForbiddenError, NotFoundError, UnauthorizedError, ValidationError } from "../errors";
 import type { Logger } from "../log";
 import { findAgent } from "../repos/agents";
-import { findDeliverableType, type DeliverableTypeRow } from "../repos/business-functions";
+import { findDeliverableType, findFunctionForUpdate, type DeliverableTypeRow } from "../repos/business-functions";
 import { listMeasures } from "../repos/facts";
 import { functionOfTask, functionsOfItsTeam, leadOfFunction, scopeOfCall, teamsLedBy } from "../repos/function-of-task";
 import { priorAuthoredRequest } from "./request-thread-authorship";
@@ -21,8 +21,10 @@ import { deleteCheckout, findCheckout, isStaleCheckout, lockCheckout, toTaskChec
 import { discardQueued, insertQueuedComment, listQueuedForTask, markDelivered, nextPosition, setPositions, toQueuedComment } from "../repos/queued-comments";
 import { findRunById, findRunningRunForTask, mergeMarks } from "../repos/runs";
 import { insertActivity } from "../repos/task-activity";
+import { taskHasOtherWorkHold } from "../repos/task-work-holds";
+import { findOpenBlocker } from "../repos/task-blockers";
 import { listOpenBlockersForTask } from "../repos/task-relations";
-import { countOpenChildren, findTask, listChildren, listAssignedTasksForAgent, toTask, toTaskSummary, updateTask, type TaskChanges } from "../repos/tasks";
+import { countOpenChildren, findTask, isAgentCapacityWait, lockTask, listChildren, listAssignedTasksForAgent, toTask, toTaskSummary, updateTask, type TaskChanges, type TaskRow } from "../repos/tasks";
 import { findWorkProduct, openTasksOf, stagesOfPipeline as stagesOfType } from "../repos/work-products";
 import type { RunService } from "../runtime/runs";
 import { readFile } from "node:fs/promises";
@@ -46,7 +48,7 @@ import { nextStageFor, waitsForStage, waitsForStageRefusal, wouldSendOut } from 
 import { nextTaskRefusal } from "./stage-refusals";
 import type { StageMoves, WrittenStageTask } from "./stage-moves";
 import { attachedCountOf } from "./attached-documents";
-import type { WorkProductService } from "./work-products";
+import { WorkProductCapacityError, type WorkProductService } from "./work-products";
 import { assertChangedFile, assertVersionMediaWithin } from "./version-media";
 
 /** An agent principal inside a running run: every action route requires it (`requireRun`). */
@@ -74,6 +76,25 @@ export interface AgentApiServiceDeps {
   moves: Pick<StageMoves, "moveWithin" | "stopWithin" | "afterStop">;
   /** Plan Part F, Task F2: a failed check of a send-back is counted after the commit. */
   reviews?: Pick<ReviewService, "afterFailures"> | undefined;
+}
+
+const retryCapacityWait = "Leave this task open and end the run. Retry on this task when the server wakes you. Keep the same approval if you have one. Do not create a dependency or schedule a retry.";
+
+function assertCapacityWaitEnded(task: TaskRow | null) {
+  if (isAgentCapacityWait(task)) throw new ConflictError(`This task waits for work product capacity. ${retryCapacityWait}`, { code: "wip_cap", ...task?.blockedReasonParams });
+}
+
+/** A server capacity wake can fold into another wake on the task. Its approval still belongs to its function. */
+async function approvalForCreate(tx: Executor, p: BoundAgent, functionId: string, supplied?: string) {
+  if (!p.taskId) return supplied;
+  const [wake] = await tx.select({ payload: agentWakeupRequests.payload }).from(runs)
+    .innerJoin(agentWakeupRequests, eq(agentWakeupRequests.id, runs.wakeId))
+    .where(and(eq(runs.id, p.runId), eq(agentWakeupRequests.companyId, p.companyId),
+      eq(agentWakeupRequests.taskId, p.taskId), eq(agentWakeupRequests.agentId, p.agentId)));
+  const original = wake?.payload.capacityFunctionId === functionId ? wake.payload.commitmentApprovalId : null;
+  if (typeof original !== "string") return supplied;
+  if (supplied && supplied !== original) throw new ConflictError("Retry with the original commissioning approval.", { commitmentApprovalId: original });
+  return original;
 }
 
 /** A Label in the request store is at most 200 characters. */
@@ -456,8 +477,9 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
       if (!p.runId) throw new UnauthorizedError("Checkout needs the run id header (x-hos-run-id)");
       const runId = p.runId;
       return db.transaction(async (tx) => {
-        const task = await findTask(tx, p.companyId, taskId);
+        const task = await lockTask(tx, p.companyId, taskId);
         if (!task) throw new NotFoundError("Task not found", { taskId });
+        assertCapacityWaitEnded(task);
         if (task.status === "done" || task.status === "cancelled") throw new ConflictError(`Task is ${task.status}`, { status: task.status });
         if (task.status === "scheduled") throw new ConflictError(STARTS_AT_ITS_TIME, { status: task.status, taskId });
         // Part E: a task written for the next stage starts when the work product enters that stage.
@@ -494,8 +516,9 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
     /** Release: assignee-only, in_progress → todo, assignee cleared unless terminal. */
     async release(p: AgentPrincipal, taskId: string): Promise<Task> {
       return db.transaction(async (tx) => {
-        const task = await findTask(tx, p.companyId, taskId);
+        const task = await lockTask(tx, p.companyId, taskId);
         if (!task) throw new NotFoundError("Task not found", { taskId });
+        assertCapacityWaitEnded(task);
         const checkout = await lockCheckout(tx, taskId);
         if (checkout && checkout.agentId !== p.agentId) throw new ConflictError("Only the assignee can release the task", { checkedOutBy: checkout.agentId });
         if (task.assigneeKind === "agent" && task.assigneeId !== p.agentId) throw new ConflictError("Only the assignee can release the task", { assignee: task.assigneeId });
@@ -518,14 +541,16 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
     /** `actor` is null when the supervisor releases a stranded task (Task 9); the activity row's actor columns are nullable, as the blocker service's own rows already are. */
     async forceRelease(companyId: string, taskId: string, actor: Actor | null, clearAssignee: boolean): Promise<Task> {
       const { task, cancelRunId } = await db.transaction(async (tx) => {
-        const task = await findTask(tx, companyId, taskId);
+        const task = await lockTask(tx, companyId, taskId);
         if (!task) throw new NotFoundError("Task not found", { taskId });
+        if (!actor && isAgentCapacityWait(task)) return { task: toTask(task), cancelRunId: null };
         const previous = await deleteCheckout(tx, taskId);
         let cancelRunId: string | null = null;
         if (previous?.runId) {
           const run = await findRunById(tx, previous.runId);
           if (run && (run.status === "queued" || run.status === "running")) cancelRunId = run.id;
         }
+        if (clearAssignee && isAgentCapacityWait(task)) await deps.blockers.clear(tx, { companyId, taskId, resolvedBy: "operator" });
         const updated = clearAssignee && task.assigneeKind ? (await updateTask(tx, companyId, taskId, { assigneeKind: null, assigneeId: null }))! : task;
         await insertActivity(tx, { id: newId(), companyId, taskId, actorKind: actor?.kind ?? null, actorId: actor?.id ?? null, kind: "released", data: { forced: true, previousRunId: previous?.runId ?? null, clearAssignee } });
         if (task.blockedReasonCode === "task_locked" || task.blockedReasonCode === "stranded") await deps.blockers.clear(tx, { companyId, taskId, resolvedBy: "operator" });
@@ -740,11 +765,41 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
       await assertItsTeam(p, type.businessFunctionId);
       const actor: RequestActor = { kind: "agent", id: p.agentId, runId: p.runId };
       const outcome = await db.transaction(async (tx) => {
+        // Recovery takes the function before the task. The same order also serializes identity lookups.
+        await findFunctionForUpdate(tx, p.companyId, type.businessFunctionId, "no key update");
+        const task = p.taskId ? await lockTask(tx, p.companyId, p.taskId) : null;
+        const commitmentApprovalId = await approvalForCreate(tx, p, type.businessFunctionId, input.commitmentApprovalId);
+        if (isAgentCapacityWait(task) && commitmentApprovalId !== task?.blockedReasonParams?.commitmentApprovalId) assertCapacityWaitEnded(task);
+        if (commitmentApprovalId) {
+          const [commission] = await tx.select({ id: workProducts.id, typeId: workProducts.typeId, taskId: workProducts.createdByTaskId })
+            .from(workProductCommissions).innerJoin(workProducts, eq(workProducts.id, workProductCommissions.workProductId))
+            .where(and(eq(workProductCommissions.companyId, p.companyId), eq(workProductCommissions.approvalId, commitmentApprovalId)));
+          if (commission) {
+            if (commission.taskId !== p.taskId || commission.typeId !== type.id) throw new ConflictError("The commissioning approval already belongs to another work product.");
+            return { id: commission.id, reused: true };
+          }
+        }
         const open = await deps.workProducts.openWithIdentity(tx, p.companyId, type, input.fields);
         if (open) return { id: open, reused: true };
-        const created = await deps.workProducts.createWithin(tx, { companyId: p.companyId, functionId: type.businessFunctionId, typeId: type.id, title: input.title, fields: input.fields, source: "agent", by: actor, createdByTaskId: p.taskId, commitmentApprovalId: input.commitmentApprovalId, task: input.task ?? null, scheduled: null });
-        return { id: created.workProduct.id, reused: false };
+        assertCapacityWaitEnded(task);
+        try {
+          const created = await deps.workProducts.createWithin(tx, { companyId: p.companyId, functionId: type.businessFunctionId, typeId: type.id, title: input.title, fields: input.fields, source: "agent", by: actor, createdByTaskId: p.taskId, commitmentApprovalId, task: input.task ?? null, scheduled: null });
+          return { id: created.workProduct.id, reused: false };
+        } catch (error) {
+          if (!(error instanceof WorkProductCapacityError)) throw error;
+          if (!task || task.assigneeKind !== "agent" || task.assigneeId !== p.agentId || (task.status !== "todo" && task.status !== "in_progress")) throw error;
+          if (task.blockedReasonCode || task.workProductId || task.waitsForStage) throw error;
+          const scope = await scopeOfCall(tx, p.companyId, { agentId: p.agentId, taskId: task.id });
+          if (!scope.functionIds.includes(type.businessFunctionId)) throw error;
+          if (await findOpenBlocker(tx, p.companyId, task.id) || await taskHasOtherWorkHold(tx, p.companyId, task.id)) throw error;
+          await deps.blockers.block(tx, {
+            companyId: p.companyId, taskId: task.id, runId: p.runId, cause: "wip_cap",
+            params: { waiting: error.waiting, cap: error.cap, capacityFunctionId: type.businessFunctionId, ...(commitmentApprovalId && { commitmentApprovalId }) },
+          });
+          return { refusal: new ConflictError(`${error.message} ${retryCapacityWait}`, error.details) };
+        }
       });
+      if (outcome.refusal) throw outcome.refusal;
       return { workProduct: await deps.workProducts.get(p.companyId, outcome.id), reused: outcome.reused };
     },
 
@@ -996,6 +1051,7 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
      * when the person answers. The agent's own words would hide it, and nothing would clear them.
      */
     async blockTask(p: BoundAgent, taskId: string, reason: string, blockedByTaskIds: string[], needsPerson = false, draft?: RequestMessageDraft): Promise<Task> {
+      assertCapacityWaitEnded(await findTask(db, p.companyId, taskId));
       const actor: RequestActor = { kind: "agent", id: p.agentId, runId: p.runId };
       const agent = await findAgent(db, p.companyId, p.agentId);
       const detail = reason.trim().replace(/[.!?]+$/, "");
@@ -1030,6 +1086,7 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
       const leadId = !asks && open.length === 0 && blocked?.businessFunctionId ? await leadOfFunction(db, p.companyId, blocked.businessFunctionId) : null;
       const lead = leadId && leadId !== p.agentId ? await findAgent(db, p.companyId, leadId) : null;
       await db.transaction(async (tx) => {
+        assertCapacityWaitEnded(await lockTask(tx, p.companyId, taskId));
         await deps.tasks.blockStatus(tx, p.companyId, taskId, actor);
         await deleteCheckout(tx, taskId);
         const stall = open.length
@@ -1049,13 +1106,18 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
       return deps.tasks.getPlain(p.companyId, taskId);
     },
     async setDependencies(p: BoundAgent, taskId: string, blockedByTaskIds: string[]): Promise<TaskDetail> {
+      assertCapacityWaitEnded(await findTask(db, p.companyId, taskId));
       const actor: RequestActor = { kind: "agent", id: p.agentId, runId: p.runId };
       await deps.tasks.changeDependencies(p.companyId, taskId, blockedByTaskIds, actor, "replace");
       return deps.tasks.get(p.companyId, taskId);
     },
     async scheduleWake(p: BoundAgent, taskId: string, delaySec: number, note: string | null): Promise<WakeupResult> {
-      if (!(await findTask(db, p.companyId, taskId))) throw new NotFoundError("Task not found", { taskId });
-      const outcome = await deps.wakes.enqueue(null, { companyId: p.companyId, agentId: p.agentId, taskId, reason: "scheduled", detail: p.runId, requestedBy: { kind: "agent", id: p.agentId }, payload: { note }, notBefore: new Date(Date.now() + delaySec * 1000) });
+      const outcome = await db.transaction(async tx => {
+        const task = await lockTask(tx, p.companyId, taskId);
+        if (!task) throw new NotFoundError("Task not found", { taskId });
+        assertCapacityWaitEnded(task);
+        return deps.wakes.enqueue(tx, { companyId: p.companyId, agentId: p.agentId, taskId, reason: "scheduled", detail: p.runId, requestedBy: { kind: "agent", id: p.agentId }, payload: { note }, notBefore: new Date(Date.now() + delaySec * 1000) });
+      });
       // The wake is keyed on its minute: asking again for the same minute is answered, not swallowed (the MCP tool shows the body to the model).
       if (outcome.kind === "duplicate") throw new ConflictError("A wake for this task at that time is already scheduled", { code: "duplicate", taskId });
       await mergeMarks(db, p.runId, { wakeScheduled: true });

@@ -1,8 +1,10 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { and, eq } from "drizzle-orm";
-import { agentWakeupRequests, agents as agentsTable, artifacts, commitments, facts, measures, newId, pipelineStages, pipelineTransitions, runs, skills, taskComments, taskInteractions, tasks, workProductActivity, workProducts } from "@hindsight-os/db";
+import { agentWakeupRequests, agents as agentsTable, artifacts, commitments, deliverableTypes, facts, measures, newId, pipelineStages, pipelineTransitions, runs, skills, taskBlockers, taskComments, taskInteractions, taskRelations, tasks, workProductCommissions, workProductActivity, workProducts } from "@hindsight-os/db";
 import type { Pipeline, Task, TaskDetail, WorkProductDetail, WorkProductList } from "@hindsight-os/shared";
-import { FIRST_TASK, aWrittenNextTask, boundAgent, createBusinessFunction, createCompany, createTask, createTeam, hireAgent, stagesForType, startRun } from "../support/fixtures";
+import { FIRST_TASK, aWrittenNextTask, boundAgent, createBusinessFunction, createCompany, createTask, createTeam, finishRun, hireAgent, stagesForType, startRun } from "../support/fixtures";
+import { RUN_ID_HEADER } from "../../src/auth/current-actor";
+import { resumeWorkCapacityWaiters } from "../../src/services/work-capacity";
 import { createTestContext, type TestContext } from "../support/harness";
 
 /**
@@ -148,7 +150,7 @@ describe("create_work_product", () => {
   });
 
   it("refuses a new work product while the cap is full, and answers the open one with the same identity", async () => {
-    const { key } = await watcherOnItsRoutine();
+    const { task, key } = await watcherOnItsRoutine();
     const first = (await (await createCard(key)).json()) as WorkProductDetail;
     await ctx.db.insert(commitments).values({ id: newId(), companyId, businessFunctionId: functionId, kind: "response_window", withinMinutes: 60, wipCap: 1 });
     expect((await createCard(key, "Zep")).status).toBe(201);
@@ -156,8 +158,85 @@ describe("create_work_product", () => {
     await ctx.db.update(workProducts).set({ stageId: stageIds.get("published")! }).where(eq(workProducts.id, first.id));
     const res = await createCard(key, "Letta");
     expect(res.status).toBe(409);
-    expect(((await res.json()) as { error: { code: string; message: string } }).error).toMatchObject({ code: "wip_cap", message: "The server created no work product. Finished work products that wait to go out: 1. The cap is 1." });
+    const blockers = () => ctx.db.select().from(taskBlockers).where(eq(taskBlockers.taskId, task.id));
+    const [wait] = await blockers();
+    expect(wait).toMatchObject({ cause: "wip_cap", params: { waiting: 1, cap: 1, capacityFunctionId: functionId }, resolvedAt: null });
+    expect(await json<Task>("GET", `/tasks/${task.id}`)).toMatchObject({ status: "in_progress", blockedReason: { code: "wip_cap" } });
+    expect(((await res.json()) as { error: { code: string; message: string } }).error).toMatchObject({ code: "wip_cap", message: expect.stringContaining("Retry on this task") });
+    expect((await createCard(key, "Letta")).status).toBe(409);
     expect((await createCard(key)).status).toBe(200);
+    expect(await blockers()).toEqual([wait]);
+    const dependency = await ctx.request("PUT", `/api/v1/agents/me/tasks/${task.id}/dependencies`, { blockedByTaskIds: [first.tasks.items[0]!.id] }, key);
+    expect(dependency.status).toBe(409);
+    expect(await dependency.json()).toMatchObject({ error: { code: "wip_cap" } });
+    for (const [action, body] of [["checkout", {}], ["release", {}], ["schedule-wake", { delaySec: 60 }], ["block", { reason: "Capacity" }]] as const) {
+      const attempt = await ctx.request("POST", `/api/v1/agents/me/tasks/${task.id}/${action}`, body, key);
+      expect(attempt.status).toBe(409);
+      expect(await attempt.json()).toMatchObject({ error: { code: "wip_cap" } });
+    }
+    expect(await ctx.services.agentApi.forceRelease(companyId, task.id, null, true)).toMatchObject({ assignee: { id: watcher.id }, blockedReason: { code: "wip_cap" } });
+    expect(await ctx.services.agentApi.forceRelease(companyId, task.id, { kind: "user", id: ctx.operator.id }, true)).toMatchObject({ assignee: null, blockedReason: null });
+    expect(await blockers()).toMatchObject([{ resolvedBy: "operator" }]);
+  });
+
+  it("keeps the original approval and creates its work product once after capacity returns", async () => {
+    const { task, key } = await watcherOnItsRoutine();
+    const first = (await (await createCard(key)).json()) as WorkProductDetail;
+    await ctx.db.update(workProducts).set({ stageId: stageIds.get("published")! }).where(eq(workProducts.id, first.id));
+    await ctx.db.insert(commitments).values({ id: newId(), companyId, businessFunctionId: functionId, kind: "response_window", withinMinutes: 60, wipCap: 1 });
+    // Commissioning approvals also identify retries for types without an identity field.
+    await ctx.db.update(deliverableTypes).set({ fields: [{ name: "competitor", kind: "text", required: true, identity: false, choice: false }] }).where(eq(deliverableTypes.id, cardTypeId));
+    const approvalId = newId();
+    await ctx.db.insert(taskInteractions).values({ id: approvalId, companyId, taskId: task.id, kind: "approve", status: "accepted", title: "Commission the Letta card", payload: {} });
+    const createApproved = (commitmentApprovalId: string | undefined, headers = key) => ctx.request("POST", "/api/v1/agents/me/work-products", {
+      typeId: cardTypeId, title: "Letta card", fields: { competitor: "Letta" }, task: FIRST_TASK, commitmentApprovalId,
+    }, headers);
+    expect((await createApproved(newId())).status).toBe(400);
+    const refusedApproval = newId();
+    await ctx.db.insert(taskInteractions).values({ id: refusedApproval, companyId, taskId: task.id, kind: "approve", status: "rejected", title: "Decline the idea", payload: {} });
+    expect((await createApproved(refusedApproval)).status).toBe(400);
+    expect((await createApproved(approvalId)).status).toBe(409);
+    expect(await ctx.db.select().from(workProductCommissions)).toHaveLength(0);
+    expect(await ctx.db.select().from(taskRelations)).toHaveLength(0);
+    expect(await ctx.db.select().from(taskBlockers).where(eq(taskBlockers.taskId, task.id))).toMatchObject([
+      { cause: "wip_cap", params: { commitmentApprovalId: approvalId, capacityFunctionId: functionId } },
+    ]);
+    await ctx.db.update(workProducts).set({ sentOutAt: new Date() }).where(eq(workProducts.id, first.id));
+    expect((await createApproved(newId())).status).toBe(409);
+    expect((await createApproved(approvalId)).status).toBe(409);
+    await finishRun(ctx, key[RUN_ID_HEADER]!, { outcome: "blocked" });
+    await resumeWorkCapacityWaiters(ctx.db, ctx.services.wakes);
+    const wakes = await ctx.db.select().from(agentWakeupRequests).where(eq(agentWakeupRequests.taskId, task.id));
+    const wake = wakes.find(row => row.status === "pending" && row.payload?.capacityFunctionId === functionId);
+    expect(wake).toMatchObject({ agentId: watcher.id, taskId: task.id, payload: { commitmentApprovalId: approvalId } });
+    const resumed = await ctx.runtime.runs.create(null, { companyId, agentId: watcher.id, taskId: task.id, wakeId: wake!.id, invocationSource: "continuation", harness: "fake" });
+    await ctx.runtime.runs.start(resumed.id);
+    const resumedKey = boundAgent(watcher.apiKey.token, resumed.id);
+    expect((await createApproved(newId(), resumedKey)).status).toBe(409);
+    const created = await createApproved(undefined, resumedKey);
+    expect(created.status).toBe(201);
+    const card = (await created.json()) as WorkProductDetail;
+    expect((await createApproved(approvalId, resumedKey)).status).toBe(200);
+    expect(await ctx.db.select().from(workProductCommissions)).toMatchObject([{ workProductId: card.id, approvalId }]);
+    expect(await ctx.db.select().from(workProducts).where(eq(workProducts.id, card.id))).toMatchObject([{ createdByTaskId: task.id }]);
+  });
+
+  it("preserves a real blocker and leaves another assignee's task alone on a capacity refusal", async () => {
+    const { task, key } = await watcherOnItsRoutine();
+    const first = (await (await createCard(key)).json()) as WorkProductDetail;
+    await ctx.db.update(workProducts).set({ stageId: stageIds.get("published")! }).where(eq(workProducts.id, first.id));
+    await ctx.db.insert(commitments).values({ id: newId(), companyId, businessFunctionId: functionId, kind: "response_window", withinMinutes: 60, wipCap: 1 });
+    const stageTask = first.tasks.items[0]!;
+    const onStage = boundAgent(watcher.apiKey.token, (await startRun(ctx, companyId, watcher.id, stageTask.id)).id);
+    expect((await createCard(onStage, "Letta")).status).toBe(409);
+    expect(await ctx.db.select().from(taskBlockers).where(eq(taskBlockers.taskId, stageTask.id))).toHaveLength(0);
+    await ctx.services.blockers.block(null, { companyId, taskId: task.id, cause: "dependency", params: {} });
+    expect((await createCard(key, "Letta")).status).toBe(409);
+    expect(await ctx.db.select().from(taskBlockers).where(eq(taskBlockers.taskId, task.id))).toMatchObject([{ cause: "dependency", resolvedAt: null }]);
+    await ctx.services.blockers.clear(null, { companyId, taskId: task.id, resolvedBy: "operator" });
+    await ctx.db.update(tasks).set({ assigneeId: writer.id }).where(eq(tasks.id, task.id));
+    expect((await createCard(key, "Letta")).status).toBe(409);
+    expect(await ctx.db.select().from(taskBlockers).where(eq(taskBlockers.taskId, task.id))).toMatchObject([{ cause: "dependency", resolvedBy: "operator" }]);
   });
 
   it("refuses a work product of a function of another team, and a type the function does not have", async () => {

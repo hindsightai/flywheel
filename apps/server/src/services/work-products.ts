@@ -32,6 +32,12 @@ interface WorkProductServiceDeps {
   now?: () => Date;
 }
 
+export class WorkProductCapacityError extends ConflictError {
+  constructor(readonly waiting: number, readonly cap: number) {
+    super(`The server created no work product. Finished work products that wait to go out: ${waiting}. The cap is ${cap}.`, { code: "wip_cap", waiting, cap });
+  }
+}
+
 type WorkProductSource = "agent" | "person" | "routine" | "external";
 
 interface WorkProductCreateInput {
@@ -338,11 +344,6 @@ export function createWorkProductService(deps: WorkProductServiceDeps) {
       // Part 3: a function whose entry has a pilot makes no work before the pilot step, and only the pilot during it.
       // It holds scheduled work too, so it sits outside the cap's check. The boss's own work product is never refused.
       const pilotRow = await pilotGateWithin(tx, input.companyId, input.functionId, type, input.source === "person");
-      // An agent starts no new work product while the cap is full. The person owns the cap, and the start of a scheduled item waits for it.
-      if (input.source === "agent" && !input.scheduled) {
-        const [waiting, cap] = await Promise.all([reads.waitingToGoOut(tx, input.companyId, input.functionId), wipCapOfFunction(tx, input.functionId)]);
-        if (cap !== null && waiting >= cap) throw new ConflictError(`The server created no work product. Finished work products that wait to go out: ${waiting}. The cap is ${cap}.`, { code: "wip_cap", waiting, cap });
-      }
       const title = input.title.trim();
       if (title === "") throw new ValidationError("A work product needs a title", { field: "title" });
       const graph = await graphOf(tx, type);
@@ -355,11 +356,16 @@ export function createWorkProductService(deps: WorkProductServiceDeps) {
       if (input.commitmentApprovalId) {
         const [origin] = input.createdByTaskId ? await tx.select({ id: taskInteractions.id }).from(taskInteractions)
           .where(and(eq(taskInteractions.id, input.commitmentApprovalId), eq(taskInteractions.companyId, input.companyId),
-            eq(taskInteractions.taskId, input.createdByTaskId), eq(taskInteractions.kind, "approve"))).for("update") : [];
-        if (!origin) throw new ValidationError("Choose the commissioning approval from the creating task.");
+            eq(taskInteractions.taskId, input.createdByTaskId), eq(taskInteractions.kind, "approve"), eq(taskInteractions.status, "accepted"))).for("update") : [];
+        if (!origin) throw new ValidationError("Choose an accepted commissioning approval from the creating task.");
         const [bound] = await tx.select({ id: workProductCommissions.workProductId }).from(workProductCommissions)
           .where(eq(workProductCommissions.approvalId, origin.id));
         if (bound) throw new ConflictError("The commissioning approval already belongs to a work product.");
+      }
+      // An agent starts no new work product while the cap is full. The person owns the cap, and the start of a scheduled item waits for it.
+      if (input.source === "agent" && !input.scheduled) {
+        const [waiting, cap] = await Promise.all([reads.waitingToGoOut(tx, input.companyId, input.functionId), wipCapOfFunction(tx, input.functionId)]);
+        if (cap !== null && waiting >= cap) throw new WorkProductCapacityError(waiting, cap);
       }
       const workProduct = await repo.insertWorkProduct(tx, {
         id: newId(),
