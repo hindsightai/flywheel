@@ -24,7 +24,7 @@ import { findRunById, listOpenRuntimeFaults, listPastDeadline, listRecentRunsFor
 import { deleteSession, findSession, lastSessionRecordOf, upsertSession } from "../repos/sessions";
 import { listCommentsForTask } from "../repos/task-comments";
 import { listDoneBlockersForTask, reviewsAwaitingRevision } from "../repos/task-relations";
-import { findRoutineOfRun, findTask, listChildren, listTasksBlockedByCodes, openConnectTasksOf, type TaskRow } from "../repos/tasks";
+import { findRoutineOfRun, findTask, isAgentCapacityWait, listChildren, listTasksBlockedByCodes, openConnectTasksOf, type TaskRow } from "../repos/tasks";
 import { findUserById } from "../repos/users";
 import { findPendingWakeForTask, findWake, listDeferredForTask } from "../repos/wakes";
 import { mediaEnv } from "./media-env";
@@ -706,7 +706,7 @@ export function createExecutor(deps: ExecutorDeps) {
     const effects = await countEffects(deps, runId, run.taskId, run.companyId);
     // A person asking for a change clears the wait, so a run that ignores that request still gets a continuation.
     const decided = decideOutcome(effects, task?.status ?? null, failureCode !== null);
-    const outcome = run.marks.browserCapacityWaitId && failureCode === null && task?.status !== "done" && task?.status !== "cancelled" ? "blocked" : decided;
+    const outcome = (run.marks.browserCapacityWaitId || isAgentCapacityWait(task)) && failureCode === null && task?.status !== "done" && task?.status !== "cancelled" ? "blocked" : decided;
     if (result.sessionId && run.taskId && harness) {
       // The directory the run used. The sweep and the orphan path do not know it, so they keep the stored one.
       const cwd = typeof harness.config.cwd === "string" ? harness.config.cwd : ((await findSession(db, agent.id, run.taskId))?.cwd ?? null);
@@ -768,7 +768,7 @@ export function createExecutor(deps: ExecutorDeps) {
     } else if (failureCode === "cancelled") {
       await deps.runs.finish(runId, { ...base, status: "cancelled", outcome: null, failureCode: "cancelled" });
       // A cancelled run leaves no stale watchdog sentence behind.
-      if (task && task.blockedReasonCode === "inactivity") await deps.blockers.clear(null, { companyId: run.companyId, taskId: task.id, resolvedBy: "operator", runId });
+      if (task && task.blockedReasonCode === "inactivity") await deps.blockers.clear(null, { companyId: run.companyId, taskId: task.id, resolvedBy: "operator", runId, expectedCause: "inactivity" });
     } else if (failureCode === "auth_required") {
       await deps.runs.finish(runId, { ...base, status: "failed", outcome: "failed", failureCode });
       // `lastError` is read back into the `agent_error` sentence, so only a readable line may be kept.

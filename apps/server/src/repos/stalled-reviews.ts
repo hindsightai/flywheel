@@ -4,6 +4,7 @@ import {
 } from "@hindsight-os/db";
 import { WORK_PRODUCT_DELIVERABLE_KEY } from "@hindsight-os/shared";
 import { and, count, desc, eq, gt, inArray, isNull, notExists, or, sql } from "drizzle-orm";
+import { outsideAgentCapacityWait } from "./tasks";
 
 const SCAN_SIZE = 100;
 
@@ -65,7 +66,7 @@ export function stalledReviews(db: Executor, retryBefore: Date, filter: { thread
     .where(and(eq(reviews.status, "ready"), filter.threadId ? eq(reviews.threadId, filter.threadId) : undefined,
       filter.afterThreadId ? gt(reviews.threadId, filter.afterThreadId) : undefined,
       // A task that closed or a product that went out can no longer receive a review.
-      inArray(tasks.status, ["todo", "in_progress", "blocked", "in_review", "triage", "backlog"]), eq(tasks.waitsForStage, false),
+      inArray(tasks.status, ["todo", "in_progress", "blocked", "in_review", "triage", "backlog"]), eq(tasks.waitsForStage, false), outsideAgentCapacityWait,
       isNull(workProducts.sentOutAt), isNull(workProducts.closedAt),
       notExists(activeRuns), notExists(queuedWakes), notExists(undeliveredReplies), notExists(liveApproval), notExists(recentRecovery)))
     .orderBy(reviews.threadId).limit(SCAN_SIZE);

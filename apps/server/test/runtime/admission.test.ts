@@ -9,7 +9,7 @@ const base: AdmissionSnapshot = {
   runsToday: 0,
   costTodayCents: 0,
   budget: null,
-  task: { id: "t", identifier: "ACME-1", status: "todo", assigneeAgentId: "a", authorAgentId: null, openBlockers: [], openChildren: 0, checkout: null, runningRunId: null, waitsForStage: false },
+  task: { id: "t", identifier: "ACME-1", status: "todo", assigneeAgentId: "a", authorAgentId: null, openBlockers: [], openChildren: 0, checkout: null, runningRunId: null, waitsForStage: false, capacityWait: false },
   noProgressStreak: 0,
   lastRunFinishedAt: null,
   now: new Date("2026-10-19T12:00:00Z"),

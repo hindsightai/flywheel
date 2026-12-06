@@ -3,7 +3,7 @@ import type { BlockedReasonCode, BlockedReasonParams } from "@hindsight-os/share
 import { lockAgent, setAgentBlocked } from "../repos/agents";
 import { insertActivity } from "../repos/task-activity";
 import { findOpenBlocker, insertBlocker, listBlockersForTask, resolveBlocker, resolveOpenBlockers, toTaskBlocker, updateBlockerParams, type BlockerRow } from "../repos/task-blockers";
-import { clearTaskBlockedByCode, listOpenTasksForAgent, lockTask, setTaskBlocked } from "../repos/tasks";
+import { clearTaskBlockedByCode, isAgentCapacityWait, listOpenTasksForAgent, lockTask, setTaskBlocked } from "../repos/tasks";
 
 export interface BlockerServiceDeps {
   db: Database;
@@ -21,6 +21,8 @@ export interface ClearInput {
   companyId: string;
   taskId: string;
   resolvedBy: NonNullable<BlockerRow["resolvedBy"]>;
+  /** Only clear the observed cause if it still owns the locked task. */
+  expectedCause?: string;
   runId?: string | undefined;
 }
 export interface BlockAgentInput {
@@ -35,7 +37,7 @@ export interface BlockAgentInput {
 /** Resolves every open record, including legacy rows whose task no longer carries the reason. */
 export async function clearTaskBlockersWithin(tx: Executor, input: ClearInput): Promise<boolean> {
   const task = await lockTask(tx, input.companyId, input.taskId);
-  if (!task) return false;
+  if (!task || (input.expectedCause !== undefined && task.blockedReasonCode !== input.expectedCause)) return false;
   const closed = await resolveOpenBlockers(tx, input.companyId, input.taskId, input.resolvedBy);
   const cause = task.blockedReasonCode ?? closed[0]?.cause;
   if (!cause) return false;
@@ -71,6 +73,8 @@ export function createBlockerService(deps: BlockerServiceDeps) {
     const tx = executor;
     const task = await lockTask(tx, input.companyId, input.taskId);
     if (!task || task.status === "done" || task.status === "cancelled") return;
+    // The capacity check owns this wait. A mirrored fault or queue update cannot release it.
+    if (isAgentCapacityWait(task) && !(input.cause === "wip_cap" && input.params.capacityFunctionId === task.blockedReasonParams?.capacityFunctionId)) return;
     const open = await findOpenBlocker(tx, input.companyId, input.taskId);
     if (open && open.cause === input.cause) {
       // Same cause: keep `since` (the operator wants to know how long), refresh the words.
@@ -126,7 +130,7 @@ export function createBlockerService(deps: BlockerServiceDeps) {
     const code = agent.blockedReasonCode;
     await setAgentBlocked(tx, input.companyId, input.agentId, { blockedReasonCode: null, blockedReasonParams: null, blockedSince: null });
     for (const task of await listOpenTasksForAgent(tx, input.companyId, input.agentId)) {
-      if (task.blockedReasonCode === code) await clear(tx, { companyId: input.companyId, taskId: task.id, resolvedBy: input.resolvedBy });
+      if (task.blockedReasonCode === code) await clear(tx, { companyId: input.companyId, taskId: task.id, resolvedBy: input.resolvedBy, expectedCause: code });
     }
     await clearTaskBlockedByCode(tx, input.companyId, input.agentId, code); // belt and braces for tasks whose blocker row was already resolved
   }

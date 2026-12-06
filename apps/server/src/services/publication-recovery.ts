@@ -3,7 +3,7 @@ import { NEEDS_YOU_CODES } from "@hindsight-os/shared";
 import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import { retryOnLockConflict } from "../db/errors";
 import { publicationWaits } from "../repos/publication-waits";
-import { lockTask } from "../repos/tasks";
+import { isAgentCapacityWait, lockTask } from "../repos/tasks";
 import { listActiveForTask } from "../repos/runs";
 import type { BlockerService } from "./blockers";
 import { isPublicationCheck, type WakeService } from "./wakes";
@@ -16,7 +16,7 @@ export async function recoverPublications(db: Database, queue: Pick<WakeService,
     const batch = await publicationWaits(db, after ? { after } : {});
     for (const candidate of batch) {
       acted += await retryOnLockConflict(() => db.transaction(async tx => {
-        await lockTask(tx, candidate.companyId, candidate.taskId);
+        if (isAgentCapacityWait(await lockTask(tx, candidate.companyId, candidate.taskId))) return 0;
         const [row] = await publicationWaits(tx, { companyId: candidate.companyId, ids: [candidate.taskId] });
         if (!row || row.agentStatus !== "active" || row.functionStatus === "paused" || NEEDS_YOU_CODES.some(code => code === row.blockedReason)) return 0;
         const { companyId, taskId, agentId } = row;

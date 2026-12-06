@@ -1,7 +1,8 @@
 import { and, asc, desc, eq, gt, inArray, isNotNull, isNull, lte, not, or, sql } from "drizzle-orm";
-import { agentWakeupRequests, type Executor } from "@hindsight-os/db";
+import { agentWakeupRequests, tasks, type Executor } from "@hindsight-os/db";
 import type { WakeupRequest } from "@hindsight-os/shared";
 import { toActor } from "../db/actors";
+import { outsideAgentCapacityWait } from "./tasks";
 
 export type WakeRow = typeof agentWakeupRequests.$inferSelect;
 export type NewWakeRow = typeof agentWakeupRequests.$inferInsert;
@@ -105,7 +106,12 @@ export async function updateWake(db: Executor, id: string, changes: Partial<Pick
   await db.update(agentWakeupRequests).set(changes).where(eq(agentWakeupRequests.id, id));
 }
 
-/** Due pending wakes, oldest first, locked for this tick only (Decisions: one SQL claim). */
+/** Keep the original wake and its payload while the task waits. It becomes claimable when capacity returns. */
+function dueWake(now: Date) {
+  return and(eq(agentWakeupRequests.status, "pending"), or(isNull(agentWakeupRequests.notBefore), lte(agentWakeupRequests.notBefore, now)),
+    sql`not exists (select 1 from ${tasks} where ${tasks.id} = ${agentWakeupRequests.taskId} and not ${outsideAgentCapacityWait})`);
+}
+
 /**
  * The due wakes one tick admits: each agent's oldest wake first, and a wake parked by an earlier refusal last.
  *
@@ -114,7 +120,7 @@ export async function updateWake(db: Executor, id: string, changes: Partial<Pick
  * Postgres refuses a window function beside `FOR UPDATE`, so the order is read first and the rows are locked next.
  */
 export async function claimDueWakes(tx: Executor, limit: number, now: Date): Promise<WakeRow[]> {
-  const due = and(eq(agentWakeupRequests.status, "pending"), or(isNull(agentWakeupRequests.notBefore), lte(agentWakeupRequests.notBefore, now)));
+  const due = dueWake(now);
   const ranked = tx
     .select({
       id: agentWakeupRequests.id,
@@ -141,7 +147,7 @@ export async function claimDueWakesById(tx: Executor, ids: readonly string[], no
   return tx
     .select()
     .from(agentWakeupRequests)
-    .where(and(inArray(agentWakeupRequests.id, [...ids]), eq(agentWakeupRequests.status, "pending"), or(isNull(agentWakeupRequests.notBefore), lte(agentWakeupRequests.notBefore, now))))
+    .where(and(inArray(agentWakeupRequests.id, [...ids]), dueWake(now)))
     .orderBy(asc(agentWakeupRequests.createdAt))
     .for("update", { skipLocked: true });
 }

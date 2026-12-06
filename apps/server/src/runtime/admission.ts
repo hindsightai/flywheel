@@ -18,7 +18,7 @@ export interface AdmissionSnapshot {
   /** From `budgets.checkAdmission`: the first covering policy that refuses, or null. Loaded under the claim lock. */
   /** `retryAt` is the end of the window the policy counts in: when it is worth asking again without a raise. */
   budget: { code: Extract<BlockedReasonCode, "budget_hard_stop" | "budget_would_exceed" | "budget_unpriced">; params: BlockedReasonParams; retryAt: Date } | null;
-  task: { id: string; identifier: string; status: TaskStatus; assigneeAgentId: string | null; /** The agent that wrote the task, when one did: a person's answer on it reaches them. */ authorAgentId: string | null; openBlockers: string[]; openChildren: number; checkout: { agentId: string; agentName: string; forced: boolean } | null; /** A queued or running run on the task (findRunningRunForTask). */ runningRunId: string | null; /** Part E: an agent wrote the task for the next stage, and it waits for that stage (`waitsForStage`). */ waitsForStage: boolean } | null;
+  task: { id: string; identifier: string; status: TaskStatus; assigneeAgentId: string | null; /** The agent that wrote the task, when one did: a person's answer on it reaches them. */ authorAgentId: string | null; openBlockers: string[]; openChildren: number; checkout: { agentId: string; agentName: string; forced: boolean } | null; /** A queued or running run on the task (findRunningRunForTask). */ runningRunId: string | null; /** Part E: an agent wrote the task for the next stage, and it waits for that stage (`waitsForStage`). */ waitsForStage: boolean; capacityWait: boolean } | null;
   /** Timer wakes only: the count of tasks the agent can act on. */
   actionableTasks?: number | undefined;
   noProgressStreak: number;
@@ -68,6 +68,7 @@ export function decideAdmission(s: AdmissionSnapshot): AdmissionDecision {
    * the drain stops the work resumes with nothing to undo.
    */
   if (s.instanceDraining) return { kind: "refuse", code: "instance_draining", params: agentParams, keep: true, silent: true };
+  if (s.task?.capacityWait) return { kind: "refuse", code: "wip_cap", params: {}, keep: true, silent: true };
   // A hire the operator has not answered yet: nothing runs for it, and the task says whose move it is.
   if (s.agent.status === "pending_approval") return { kind: "refuse", code: "hire_pending_approval", params: agentParams, keep: false, agentLevel: true };
   if (s.agent.status === "paused" || s.agent.pausedAt) {

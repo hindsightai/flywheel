@@ -12,7 +12,7 @@ import * as repo from "../repos/supervisor-actions";
 import { currentDeliverableRevisionOfTask } from "../repos/work-product-reads";
 import { insertActivity } from "../repos/task-activity";
 import { listOpenBlockersByCause, type BlockerRow } from "../repos/task-blockers";
-import { findTask, lockTask } from "../repos/tasks";
+import { findTask, lockTask, outsideAgentCapacityWait } from "../repos/tasks";
 import { detailParam } from "../runtime/detail";
 import type { Executor as RunExecutor } from "../runtime/executor";
 import type { Recovery } from "../runtime/recovery";
@@ -76,7 +76,7 @@ export function createSupervisorService(deps: SupervisorServiceDeps) {
       .from(tasks)
       .leftJoin(businessFunctions, eq(businessFunctions.id, tasks.businessFunctionId))
       .leftJoin(agents, eq(agents.id, tasks.assigneeId))
-      .where(and(eq(tasks.companyId, companyId), inArray(tasks.id, taskIds), sql`coalesce(${businessFunctions.teamId}, ${agents.teamId}) = ${teamId}`));
+      .where(and(eq(tasks.companyId, companyId), inArray(tasks.id, taskIds), outsideAgentCapacityWait, sql`coalesce(${businessFunctions.teamId}, ${agents.teamId}) = ${teamId}`));
     return new Set(rows.map((row) => row.id));
   }
 

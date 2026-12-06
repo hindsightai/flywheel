@@ -1,5 +1,6 @@
 import { eq, inArray } from "drizzle-orm";
 import { agentWakeupRequests, runs, tasks } from "@hindsight-os/db";
+import { countActionableTasksForAgent, listAssignedTasksForAgent } from "../../src/repos/tasks";
 import { createCompany, createTask, hireAgent } from "../support/fixtures";
 import { createTestContext, type TestContext } from "../support/harness";
 
@@ -26,6 +27,49 @@ describe("wake enqueue", () => {
     expect(wakes).toHaveLength(1);
     expect(wakes[0]).toMatchObject({ reason: "assigned", status: "pending", taskId: task.id, requestedByKind: "user" });
     expect(wakes[0]?.idempotencyKey).toMatch(new RegExp(`^assigned:${agent.id}:${task.id}:${task.id}@`));
+  });
+
+  it("parks a production run through finalization, deferred wake admission and a new comment", async () => {
+    const agent = await hireAgent(ctx, companyId, { name: "Writer", title: "Writer", harness: { kind: "fake", config: {} } });
+    const task = await createTask(ctx, companyId, { title: "Produce", assignee: { kind: "agent", id: agent.id }, status: "todo" });
+    ctx.fakeAdapter.behave({ sleepMs: 60_000 });
+    await ctx.runtime.tick();
+    await ctx.request("POST", `/api/v1/companies/${companyId}/tasks/${task.id}/comments`, { body: "Queued before the hold" });
+    const params = { capacityFunctionId: companyId, waiting: 1, cap: 1 };
+    await ctx.services.blockers.block(null, { companyId, taskId: task.id, cause: "wip_cap", params });
+    expect(await countActionableTasksForAgent(ctx.db, companyId, agent.id)).toBe(0);
+    expect(await listAssignedTasksForAgent(ctx.db, companyId, agent.id, ["in_progress", "todo"])).toEqual([]);
+    await ctx.services.blockers.blockAgent(null, { companyId, agentId: agent.id, cause: "slot_full", params: {}, mirrorToTasks: true });
+    await ctx.request("POST", `/api/v1/companies/${companyId}/tasks/${task.id}/comments`, { body: "Arrived during the hold" });
+    ctx.fakeAdapter.releaseAll();
+    await ctx.runtime.drain();
+    expect(await ctx.runtime.tick()).toMatchObject({ admitted: 0 });
+    const history = await ctx.db.select().from(runs).where(eq(runs.taskId, task.id));
+    expect(history.map(run => run.outcome)).toEqual(["blocked"]);
+    const receipts = await wakesFor(agent.id);
+    const parked = receipts.filter(wake => wake.status === "pending");
+    expect(parked).toHaveLength(1);
+    expect(parked[0]?.payload.commentIds).toHaveLength(2);
+    expect(receipts.some(wake => wake.reason === "continuation")).toBe(false);
+    const [held] = await ctx.db.select().from(tasks).where(eq(tasks.id, task.id));
+    expect(held).toMatchObject({ blockedReasonCode: "wip_cap", blockedReasonParams: params });
+
+    await ctx.db.transaction(async tx => {
+      await ctx.services.blockers.clear(tx, { companyId, taskId: task.id, resolvedBy: "superseded" });
+      await ctx.services.wakes.enqueue(tx, { companyId, agentId: agent.id, taskId: task.id, reason: "continuation", detail: "capacity", requestedBy: null, payload: { capacityFunctionId: companyId } });
+    });
+    const ready = (await wakesFor(agent.id)).filter(wake => wake.status === "pending");
+    expect(ready).toHaveLength(1);
+    expect(ready[0]?.payload).toMatchObject({ capacityFunctionId: companyId, commentIds: parked[0]?.payload.commentIds });
+  });
+
+  it("clears the production wait when an operator unassigns its task", async () => {
+    const agent = await hireAgent(ctx, companyId, { name: "Writer", title: "Writer" });
+    const task = await createTask(ctx, companyId, { title: "Produce", assignee: { kind: "agent", id: agent.id }, status: "todo" });
+    await ctx.services.blockers.block(null, { companyId, taskId: task.id, cause: "wip_cap", params: { capacityFunctionId: companyId, waiting: 1, cap: 1 } });
+    const moved = await ctx.request("PATCH", `/api/v1/companies/${companyId}/tasks/${task.id}`, { assignee: null });
+    expect(moved.status).toBe(200);
+    expect((await moved.json()).blockedReason).toBeNull();
   });
 
   it("a second comment while the first wake is pending is coalesced into it, and the task says so", async () => {

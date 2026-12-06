@@ -41,7 +41,7 @@ import { closeRequestAttemptForSource } from "../repos/request-threads";
 import { decideAccessRequest, lockPendingByTask, lockPendingRunAsksForTask } from "../repos/access-requests";
 import { findAgent, findAgentBySlug } from "../repos/agents";
 import { findFunction } from "../repos/business-functions";
-import { functionOfAssignee, solutionOfTask } from "../repos/function-of-task";
+import { functionOfAssignee, functionsOfItsTeam, solutionOfTask } from "../repos/function-of-task";
 import { findMeasure } from "../repos/facts";
 import { findCheckout, toTaskCheckout } from "../repos/checkouts";
 import { findCompanyById, lockCompany, setCompanyNextTaskNumber } from "../repos/companies";
@@ -543,6 +543,18 @@ export function createTaskService(deps: TaskServiceDeps) {
     });
   }
 
+  async function clearInapplicableCapacityWait(tx: Executor, task: repo.TaskRow, reassigned: boolean) {
+    if (!repo.isAgentCapacityWait(task) || isClosed(task.status)) return;
+    if (task.status === "todo" || task.status === "in_progress") {
+      if (!reassigned) return;
+      const functionId = task.blockedReasonParams?.capacityFunctionId;
+      if (task.assigneeKind === "agent" && task.assigneeId && typeof functionId === "string") {
+        if ((await functionsOfItsTeam(tx, task.companyId, task.assigneeId)).includes(functionId)) return;
+      }
+    }
+    await deps.blockers.clear(tx, { companyId: task.companyId, taskId: task.id, resolvedBy: "superseded" });
+  }
+
   /**
    * P10c R21: hand one open task to somebody else, on the caller's transaction.
    *
@@ -556,7 +568,8 @@ export function createTaskService(deps: TaskServiceDeps) {
     if (sameActor(before, assignee)) return;
     await validateActor(tx, deps.tenancy, companyId, assignee, "assignee");
     const pair = actorPair(assignee);
-    await repo.updateTask(tx, companyId, taskId, { assigneeKind: pair.kind, assigneeId: pair.id });
+    const updated = await repo.updateTask(tx, companyId, taskId, { assigneeKind: pair.kind, assigneeId: pair.id });
+    if (updated) await clearInapplicableCapacityWait(tx, updated, true);
     await record(tx, companyId, taskId, null, { kind: "assigned", data: { before, after: assignee } });
     if (assignee.kind === "agent" && !isClosed(current.status)) {
       await deps.wakes.enqueue(tx, {
@@ -1278,6 +1291,7 @@ export function createTaskService(deps: TaskServiceDeps) {
         if (Object.keys(changes).length === 0) return current;
         const updated = await repo.updateTask(tx, companyId, id, changes);
         if (!updated) throw new NotFoundError("Task not found", { companyId, taskId: id });
+        if (changes.status !== undefined || changes.assigneeKind !== undefined) await clearInapplicableCapacityWait(tx, updated, changes.assigneeKind !== undefined);
         let statusActivityId: string | null = null;
         for (const event of events) {
           const activityId = await record(tx, companyId, id, actor, event);
@@ -1453,7 +1467,9 @@ export function createTaskService(deps: TaskServiceDeps) {
     /** Replace or extend the incoming edges as one edit. A rejected edge rolls back the entire batch. */
     async changeDependencies(companyId: string, taskId: string, blockerIds: string[], actor: RequestActor, mode: "add" | "replace"): Promise<void> {
       await retryOnLockConflict(() => db.transaction(async tx => {
-        await load(tx, companyId, taskId);
+        const task = await repo.lockTask(tx, companyId, taskId);
+        if (!task) throw new NotFoundError("Task not found", { companyId, taskId });
+        if (actor.kind === "agent" && repo.isAgentCapacityWait(task)) throw new ConflictError("This task is waiting for production capacity. The server will wake it.", { ...task.blockedReasonParams, code: "wip_cap", taskId });
         const incoming = (await relations.listRelationsForTask(tx, companyId, taskId)).filter(r => r.kind === "blocks" && r.relatedTaskId === taskId);
         let changed: string | undefined;
         for (const blockerId of new Set(blockerIds)) {

@@ -33,8 +33,7 @@ export function createWatchdog(deps: { db: Database; log: Logger; runs: RunServi
 
   /** Only the watchdog's own sentence is cleared: a task that meanwhile says `coalesced` or `agent_blocked` keeps that. */
   async function clearInactivity(companyId: string, taskId: string, resolvedBy: "run_advanced" | "operator", runId: string): Promise<void> {
-    const task = await findTask(db, companyId, taskId);
-    if (task?.blockedReasonCode === "inactivity") await deps.blockers.clear(null, { companyId, taskId, resolvedBy, runId });
+    await deps.blockers.clear(null, { companyId, taskId, resolvedBy, runId, expectedCause: "inactivity" });
   }
 
   return {

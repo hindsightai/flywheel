@@ -4,7 +4,7 @@ import type { Logger } from "../log";
 import { findAgent, type AgentRow } from "../repos/agents";
 import { insertActivity } from "../repos/task-activity";
 import { findRunningRunForTask } from "../repos/runs";
-import { findTask } from "../repos/tasks";
+import { findTask, isAgentCapacityWait, lockTask } from "../repos/tasks";
 import { bumpCoalesced, findPendingWakeForTask, insertWake, listWakesForAgent, lockBookedWakesForTask, refusedKey, toWakeupRequest, updateWake, type WakeRow } from "../repos/wakes";
 import type { BlockerService } from "./blockers";
 import { OPERATOR_OWED_CODES } from "./governance-blockers";
@@ -91,16 +91,18 @@ export function createWakeService(deps: WakeServiceDeps) {
       if (!agent || agent.status === "retired") return { kind: "refused", code: "agent_paused", reason: reasonFor("agent_paused", agent, {}), wake: null };
       // A mention is dropped before anything else; the receipt keeps it visible.
       if (input.reason === "mentioned") return ignore(tx, input, "mention_only");
-      const refusal = refusalFor(agent, input.reason);
+      const task = input.taskId ? await lockTask(tx, input.companyId, input.taskId) : null;
+      // Keep incoming replies and comments on the normal queue. Claim skips the task until the hold ends.
+      const capacityWait = isAgentCapacityWait(task);
+      const refusal = capacityWait ? null : refusalFor(agent, input.reason);
       if (refusal) return refuse(tx, input, agent, refusal.code, refusal.params);
       // A done task carries no sentence. Nothing on it waits, so a sentence there tells the person nothing true.
-      const task = input.taskId ? await findTask(tx, input.companyId, input.taskId) : null;
       const taskIsOpen = input.taskId ? !isClosed(task) : false;
       // "Deferred" and "folded into the next run" are the runtime's own bookkeeping. Neither may replace a sentence the
       // person owes an answer to: the page hides both, so a pending question read as nothing at all until the run ended.
       // The active run can still need a watchdog decision or a browser slot while the next wake waits.
       const cause = task?.blockedReasonCode;
-      const saysWhyItWaits = taskIsOpen && cause !== "inactivity" && cause !== "browser_capacity" && !(cause && OPERATOR_OWED_CODES.includes(cause as BlockedReasonCode));
+      const saysWhyItWaits = taskIsOpen && !capacityWait && cause !== "inactivity" && cause !== "browser_capacity" && !(cause && OPERATOR_OWED_CODES.includes(cause as BlockedReasonCode));
 
       let booked: WakeRow[] = [];
       const replaced: WakeRow[] = [];
@@ -176,15 +178,20 @@ export function createWakeService(deps: WakeServiceDeps) {
    * The oldest survives. The rest become `coalesced` rows that point at it. Answers 1, or 0 for an empty group.
    */
   async function promoteOne(tx: Executor, rows: WakeRow[]): Promise<number> {
-    const [first, ...rest] = rows;
-    if (!first) return 0;
+    const oldest = rows[0];
+    if (!oldest) return 0;
+    // The run is already terminal. A new comment or a capacity wake may have arrived before its deferred replies are promoted.
+    const task = oldest.taskId ? await lockTask(tx, oldest.companyId, oldest.taskId) : null;
+    const pending = task ? await findPendingWakeForTask(tx, oldest.companyId, oldest.agentId, task.id, { lock: true, dueBy: new Date() }) : null;
+    const intoPending = pending && (isAgentCapacityWait(task) || typeof pending.payload.capacityFunctionId === "string");
+    const first = intoPending ? pending : oldest;
     let payload = first.payload;
-    for (const row of rest) {
+    for (const row of intoPending ? rows : rows.slice(1)) {
       payload = mergePayload(payload, row.payload);
       await updateWake(tx, row.id, { status: "coalesced", coalescedIntoId: first.id, resolvedAt: new Date() });
       await bumpCoalesced(tx, first.id, payload);
     }
-    await updateWake(tx, first.id, { status: "pending", notBefore: null, payload });
+    if (!intoPending) await updateWake(tx, first.id, { status: "pending", notBefore: null, payload });
     return 1;
   }
 

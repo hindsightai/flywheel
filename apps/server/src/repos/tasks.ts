@@ -8,6 +8,13 @@ import { toBlockedReason } from "../db/blocked";
 export type TaskRow = typeof tasks.$inferSelect;
 export type NewTaskRow = typeof tasks.$inferInsert;
 
+/** A running task parks on the production cap until capacity is checked again. */
+export function isAgentCapacityWait(task: Pick<TaskRow, "blockedReasonCode" | "blockedReasonParams"> | null): boolean {
+  return task?.blockedReasonCode === "wip_cap" && typeof task.blockedReasonParams?.capacityFunctionId === "string";
+}
+
+export const outsideAgentCapacityWait = sql`(${tasks.blockedReasonCode} is distinct from 'wip_cap' or jsonb_typeof(${tasks.blockedReasonParams}->'capacityFunctionId') is distinct from 'string')`;
+
 export function toTask(row: TaskRow): Task {
   return {
     id: row.id,
@@ -317,6 +324,7 @@ export async function listAssignedTasksForAgent(db: Executor, companyId: string,
       and(
         eq(tasks.companyId, companyId),
         eq(tasks.assigneeKind, "agent"),
+        outsideAgentCapacityWait,
         or(
           and(eq(tasks.assigneeId, agentId), inArray(tasks.status, [...statuses])),
           and(eq(tasks.status, "in_review"), eq(author.reportsToAgentId, agentId), isNull(tasks.conversationAgentId)),
@@ -360,6 +368,7 @@ export async function countActionableTasksForAgent(db: Executor, companyId: stri
       and(
         eq(tasks.companyId, companyId),
         eq(tasks.assigneeKind, "agent"),
+        outsideAgentCapacityWait,
         or(
           and(eq(tasks.assigneeId, agentId), inArray(tasks.status, ["todo", "in_progress"])),
           freed,

@@ -8,7 +8,7 @@ import { findAgent, listTimerCandidates, updateAgent, type AgentRow } from "../r
 import { findLiveCheckout } from "../repos/checkouts";
 import { countActiveForAgent, countRunsStartedInWindow, findRunningRunForTask, listDueRetries, listRecentRunsForTask } from "../repos/runs";
 import { listOpenBlockersForTask } from "../repos/task-relations";
-import { countActionableTasksForAgent, countOpenChildren, findTask } from "../repos/tasks";
+import { countActionableTasksForAgent, countOpenChildren, isAgentCapacityWait, lockTask } from "../repos/tasks";
 import { claimDueWakes, claimDueWakesById, findWake, refuseWake, updateWake, type WakeRow } from "../repos/wakes";
 import type { BlockerService } from "../services/blockers";
 import type { BudgetService } from "../services/budgets";
@@ -129,7 +129,7 @@ export function createScheduler(deps: SchedulerDeps) {
 
   async function snapshot(tx: Executor, wake: WakeRow, agent: AgentRow, now: Date) {
     const window = utcDayWindow(now);
-    const task = wake.taskId ? await findTask(tx, wake.companyId, wake.taskId) : null;
+    const task = wake.taskId ? await lockTask(tx, wake.companyId, wake.taskId) : null;
     let taskSnapshot = null;
     let noProgressStreak = 0;
     let lastRunFinishedAt: Date | null = null;
@@ -148,6 +148,7 @@ export function createScheduler(deps: SchedulerDeps) {
         checkout: checkout ? { agentId: checkout.agentId, agentName: other?.name ?? agent.name, forced: checkout.forced } : null,
         runningRunId: (await findRunningRunForTask(tx, wake.companyId, task.id))?.id ?? null,
         waitsForStage: waitsForStage(task),
+        capacityWait: isAgentCapacityWait(task),
       };
       const recent = await listRecentRunsForTask(tx, task.id);
       for (const run of recent) {
@@ -221,6 +222,8 @@ export function createScheduler(deps: SchedulerDeps) {
         await deps.blockers.block(tx, { companyId: wake.companyId, taskId: wake.taskId, cause: decision.code, params: decision.params, wakeId: wake.id });
         if (decision.setStatus) await deps.tasks.blockStatus(tx, wake.companyId, wake.taskId, { kind: "agent", id: agent.id });
       }
+      // A wait installed between claim and the task lock parks this wake in place. Future claims skip it.
+      if (decision.code === "wip_cap") return { counter: "refused", runId: null };
       if (decision.keep) {
         // slot_full and a run still on the task wait for the finalizer's kick (no fixed delay); the daily caps wait for the next UTC day; throttle carries its own time.
         const notBefore = decision.notBefore ?? (decision.code === "daily_run_cap" || decision.code === "daily_cost_cap" ? utcDayWindow(now).end : null);

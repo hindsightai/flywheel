@@ -1,6 +1,6 @@
 import type { Executor } from "@hindsight-os/db";
 import { BLOCKED_REASON_CODES, type BlockedReasonCode, type BlockedReasonParams } from "@hindsight-os/shared";
-import { lockTask } from "../repos/tasks";
+import { isAgentCapacityWait, lockTask } from "../repos/tasks";
 import type { BlockerService, ClearInput } from "./blockers";
 
 /** One open governance cause on a task: the oldest wins, because the inbox orders by age and the task must agree. */
@@ -104,7 +104,7 @@ export function createGovernanceBlockers(deps: { blockers: BlockerService }) {
     async release(tx: Executor, input: ReleaseInput): Promise<GovernanceCause | null> {
       const task = await lockTask(tx, input.companyId, input.taskId);
       if (!task) return null;
-      if (task.blockedReasonCode && input.codes.includes(task.blockedReasonCode as BlockedReasonCode)) {
+      if (!isAgentCapacityWait(task) && task.blockedReasonCode && input.codes.includes(task.blockedReasonCode as BlockedReasonCode)) {
         await deps.blockers.clear(tx, { companyId: input.companyId, taskId: input.taskId, resolvedBy: input.resolvedBy, runId: input.runId });
       }
       return recompute(tx, input.companyId, input.taskId);
