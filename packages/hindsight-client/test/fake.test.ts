@@ -67,3 +67,21 @@ it("upserts within a bank, filters on every selected tag and clears documents on
   hs.reset();
   expect(hs.documents.size).toBe(0);
 });
+
+it("recalls ranked scoped passages within budget and honors cancellation on removal", async () => {
+  const hs = createFakeHindsight();
+  const tags = ["kind:work_product", "team:t"];
+  const common = { bankId: "t", tags, metadata: {}, timestamp: "2026-12-01T00:00:00Z" };
+  await hs.retainDocument({ ...common, documentId: "generic", content: "generic item" });
+  await hs.retainDocument({ ...common, documentId: "wanted", content: "wanted story" });
+  await hs.retainDocument({ ...common, tags: [], documentId: "untagged", content: "wanted wanted" });
+  const input = { bankId: "t", tags, query: "wanted", maxTokens: 3 };
+  expect(await hs.recallDocuments(input)).toEqual([{ documentId: "wanted", text: "wanted story" }, { documentId: "generic", text: "generic" }]);
+  const document = { bankId: "t", documentId: "wanted" };
+  await expect(hs.removeDocument(document, AbortSignal.abort())).rejects.toThrow();
+  await hs.removeDocument(document);
+  await hs.removeDocument(document);
+  expect(await hs.recallDocuments(input)).toEqual([{ documentId: "generic", text: "generic item" }]);
+  await expect(hs.recallDocuments({ ...input, tags: [] })).rejects.toThrow();
+  await expect(hs.recallDocuments({ ...input, maxTokens: Infinity })).rejects.toThrow();
+});
