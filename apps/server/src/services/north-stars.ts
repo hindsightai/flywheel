@@ -8,7 +8,7 @@ import { findCompanyById } from "../repos/companies";
 import { measuresByKeys } from "../repos/facts";
 import { metricSeries, shiftDay } from "./metric-series";
 import { dayIn } from "./business-functions";
-import { isSettled, namedMetric, measureValues, seriesOf, valueOn } from "./measure-value";
+import { comparableLegacyUnits, isSettled, namedMetric, measureValues, seriesOf, valueOn } from "./measure-value";
 import { requireOnTeam } from "./team-lead";
 import type { GettingStartedService } from "./getting-started";
 
@@ -142,8 +142,9 @@ export async function northStarValuesWithin(db: Executor, companyId: string, fn:
       continue;
     }
     if (index === 0) day = dayIn(loaded.timezone, now);
-    const series = seriesOf(loaded.readings, loaded.combine, new Date(now.getTime() - trendDays * DAY_MS), now, now, loaded.timezone);
-    measures.push({ measureKey, current: valueOn(loaded.readings, loaded.combine, now, (reading, settleDays) => isSettled(reading, settleDays, now)), trend: trendOf(series) });
+    const from = new Date(now.getTime() - trendDays * DAY_MS);
+    const series = seriesOf(loaded.readings, loaded.combine, from, now, now, loaded.timezone);
+    measures.push({ measureKey, current: valueOn(loaded.readings, loaded.combine, now, (reading, settleDays) => isSettled(reading, settleDays, now)), trend: comparableLegacyUnits(loaded, from, now) ? trendOf(series) : null });
   }
   return { day, measures };
 }

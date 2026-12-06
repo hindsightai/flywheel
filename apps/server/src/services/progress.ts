@@ -300,7 +300,7 @@ export function createProgressService(deps: ProgressServiceDeps) {
       for (const kpi of kpiRows) {
         const measure = measureRows.find(m => m.id === kpi.measureId);
         if (!measure || !classified(measure, kpi) || (query.metricKey && query.metricKey !== kpi.key)) continue;
-        const series = await metricSeries(db, measure, kpi, { ...query, from, to, asOf: now(), companyId, functionId });
+        const series = await metricSeries(db, measure, kpi, { ...query, asOf: now(), companyId, functionId });
         measures.push({
           measureId: measure.id, key: kpi.key, name: kpi.name, unit: kpi.calculation!.unit, from: measure.fromName,
           points: series.points, metric: series.metric, lastReadAt: series.lastReadAt, choices: series.choices,

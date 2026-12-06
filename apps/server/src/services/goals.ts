@@ -1,6 +1,8 @@
 import { and, eq, inArray, isNull, or } from "drizzle-orm";
 import { goals, kpis, measures, type Database, type Executor } from "@hindsight-os/db";
 import { EVIDENCE_NOTE_MAX, PACING_LABELS, pacingOf, type Goal, type RequestEffect, type GoalCreate, type GoalRead, type GoalStatus, type GoalWarning } from "@hindsight-os/shared";
+import { requireTargetCurrency } from "./kpis";
+import { findKpiByKey, findMeasure, measuresByKeys } from "../repos/facts";
 import { metricSeries } from "./metric-series";
 import { dayIn } from "./business-functions";
 import { toActor } from "../db/actors";
@@ -99,6 +101,9 @@ export function requireEndAfterStart(row: Pick<GoalRow, "startOn">, fields: Goal
  * `measured` is true when the value came from the readings, and false when the body gave it (Task G3).
  */
 export async function startValueOf(db: Executor, companyId: string, input: Pick<GoalCreate, "businessFunctionId" | "measureKey" | "startOn" | "startValue">, now: Date): Promise<{ value: number; measured: boolean }> {
+  const kpi = await findKpiByKey(db, companyId, input.businessFunctionId, input.measureKey);
+  const measure = kpi ? await findMeasure(db, companyId, kpi.measureId) : (await measuresByKeys(db, input.businessFunctionId, [input.measureKey]))[0];
+  if (measure?.companyId === companyId) requireTargetCurrency(measure.unit, kpi?.calculation?.currency);
   const value = await measuredStartOf(db, companyId, input, now);
   if (value !== null) return { value, measured: true };
   if (input.startValue !== undefined) return { value: input.startValue, measured: false };

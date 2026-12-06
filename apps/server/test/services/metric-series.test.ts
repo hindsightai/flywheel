@@ -247,6 +247,14 @@ it("moves a corrected source interval off its original day only after the revisi
   expect((await first.series("2026-11-05T12:00:00Z"))?.metric.headline).toBeNull();
   expect((await first.series("2026-11-05T12:00:00Z", "2026-11-02"))?.metric.headline?.value).toBe(9);
   expect((await second.series("2026-11-05T12:00:00Z"))?.metric.headline?.value).toBe(500);
+  await ctx.db.insert(facts).values({
+    id: newId(), ...first.fact, observationKey: "future-period", effectiveDate: "2026-11-10", value: "10000",
+    readAt: new Date("2026-11-04T10:00:00Z"), createdAt: new Date("2026-11-04T10:00:00Z")
+  });
+  expect((await first.series("2026-11-05T12:00:00Z", "2026-11-10"))?.metric.headline).toBeNull();
+  vi.setSystemTime(new Date("2026-11-18T02:00:00Z"));
+  const dashboard = await ctx.services.progress.read(first.fact.companyId, first.fact.businessFunctionId, {});
+  expect(dashboard.measures[0]?.metric).toMatchObject({ headline: null, period: { from: "2026-11-11", to: "2026-11-17" } });
 });
 
 it("keeps both occurrences of the repeated hour and the last minute of the 25-hour source day", async () => {

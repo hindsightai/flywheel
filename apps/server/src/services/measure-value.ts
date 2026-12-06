@@ -23,6 +23,7 @@ export interface ReadingWorkProduct {
 }
 
 export interface Reading {
+  currency?: string | null;
   value: number;
   readAt: Date;
   workProduct: ReadingWorkProduct | null;
@@ -102,13 +103,14 @@ export function seriesOf(readings: readonly Reading[], combine: MeasureCombine, 
 /** The readings of one measure, each with its work product's send time and the result wait of its kind of work. */
 async function readingsOf(db: Executor, measureId: string): Promise<Reading[]> {
   const rows = await db
-    .select({ value: facts.value, readAt: facts.readAt, workProductId: facts.workProductId, sentOutAt: workProducts.sentOutAt, resultAfterHours: deliverableTypes.resultAfterHours })
+    .select({ value: facts.value, currency: facts.currency, readAt: facts.readAt, workProductId: facts.workProductId, sentOutAt: workProducts.sentOutAt, resultAfterHours: deliverableTypes.resultAfterHours })
     .from(facts)
     .leftJoin(workProducts, eq(workProducts.id, facts.workProductId))
     .leftJoin(deliverableTypes, eq(deliverableTypes.id, workProducts.typeId))
     .where(eq(facts.measureId, measureId));
   return rows.map((row) => ({
     value: Number(row.value),
+    currency: row.currency,
     readAt: row.readAt,
     workProduct: row.workProductId ? { sentOutAt: row.sentOutAt, resultAfterHours: row.resultAfterHours } : null,
   }));
@@ -118,6 +120,20 @@ export interface MeasureValues {
   readings: Reading[];
   combine: MeasureCombine & { measureWindowDays: number; settleDays: number };
   timezone: string;
+}
+
+/** Old financial definitions do not fix a currency. Their trends are comparable only with explicit, consistent source units. */
+export function comparableLegacyUnits(values: MeasureValues, from: Date, now: Date): boolean {
+  if (values.combine.unit !== "money_cents") return true;
+  const settled = values.readings.filter(reading => reading.readAt <= now && isSettled(reading, values.combine.settleDays, now));
+  const latest = values.combine.combine === "latest";
+  const since = latest ? from : windowStart(from, values.combine.windowDays ?? values.combine.measureWindowDays);
+  const currencies = new Set(settled.filter(reading => reading.readAt >= since).map(reading => reading.currency));
+  if (latest) {
+    const preceding = settled.filter(reading => reading.readAt < from).sort((a, b) => b.readAt.getTime() - a.readAt.getTime())[0];
+    if (preceding) currencies.add(preceding.currency);
+  }
+  return currencies.size === 1 && !currencies.has(null) && !currencies.has(undefined);
 }
 
 /**

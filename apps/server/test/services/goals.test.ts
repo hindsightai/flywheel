@@ -392,3 +392,112 @@ describe("the offer to stop asking", () => {
     expect(listed.items.find((item) => item.id === rule.id)?.offers).toEqual(expect.arrayContaining([expect.objectContaining({ kind: "stop" })]));
   });
 });
+
+it("requires a fixed reporting currency for a new monetary goal and target", async () => {
+  const cash = await ctx.services.facts.define(
+    companyId,
+    functionId,
+    MeasureDefine.parse({
+      key: "cash",
+      name: "Cash",
+      unit: "money_cents",
+      source: "connector",
+      from: "Bank",
+      meaning: { question: "How much was received?", subject: "function", reading: "event" },
+      calculation: { kind: "period_sum", timezone: "UTC", unit: "money_cents" },
+    }),
+  );
+  const today = inDays(0);
+  const input = {
+    measureId: cash.id,
+    value: 5000,
+    currency: "USD",
+    effectiveDate: today,
+    observationKey: "bank-one",
+    taskId: null,
+    sampleSize: null,
+    dimensions: {},
+    readAt: new Date().toISOString(),
+  };
+  await ctx.services.facts.record(companyId, input, null, "connector");
+  expect((await setGoal(lead, { measureKey: cash.key })).status).toBe(400);
+  const target = {
+    businessFunctionId: functionId,
+    measureKey: cash.key,
+    target: 9000,
+    targetBy: inDays(15),
+    reason: "Compare this month's receipts.",
+  };
+  await expect(ctx.services.kpis.setTarget(companyId, target, { kind: "user", id: ctx.operator.id })).rejects.toThrow(/currency/i);
+  const { KpiDefine } = await import("@hindsight-os/shared");
+  const fixed = await ctx.services.kpis.define(
+    companyId,
+    functionId,
+    KpiDefine.parse({
+      key: "usd-receipts",
+      name: "USD receipts",
+      measureId: cash.id,
+      calculation: { kind: "period_sum", timezone: "UTC", unit: "money_cents", currency: "USD" },
+    }),
+  );
+  const approved = await setGoal(lead, { measureKey: fixed.key });
+  expect([201, 202]).toContain(approved.status);
+  expect(
+    await ctx.services.kpis.setTarget(companyId, { ...target, measureKey: fixed.key }, { kind: "user", id: ctx.operator.id }),
+  ).toMatchObject({ baseline: 5000 });
+  const earlier = inDays(-1);
+  await ctx.services.facts.record(
+    companyId,
+    { ...input, value: 8000, currency: "EUR", effectiveDate: earlier, observationKey: "bank-euro" },
+    null,
+    "connector",
+  );
+  const { northStarValuesWithin } = await import("../../src/services/north-stars");
+  const [fn] = await ctx.db.select().from(businessFunctions).where(eq(businessFunctions.id, functionId));
+  const star = await northStarValuesWithin(ctx.db, companyId, fn!, { measureKeys: [cash.key, fixed.key] }, new Date());
+  expect(star.measures[0]).toMatchObject({ current: null, trend: null });
+  expect(star.measures[1]).toMatchObject({ current: 5000, trend: null });
+  await expect(
+    ctx.services.kpis.define(
+      companyId,
+      functionId,
+      KpiDefine.parse({
+        key: "ambiguous-target",
+        name: "Cash target",
+        measureId: cash.id,
+        target: 3000,
+        targetBy: inDays(15),
+        calculation: { kind: "period_sum", timezone: "UTC", unit: "money_cents" },
+      }),
+    ),
+  ).rejects.toThrow(/currency/i);
+  const foreign = await ctx.services.kpis.evaluate(companyId, fixed.id, { currency: "EUR" });
+  expect(foreign).toMatchObject({ value: null, metric: { currency: "USD" } });
+
+  const historic = await ctx.services.facts.define(
+    companyId,
+    functionId,
+    MeasureDefine.parse({ key: "old-cash", name: "Original cash", unit: "money_cents", source: "connector", from: "Legacy bank" }),
+  );
+  for (const [day, currency, value] of [
+    [-2, "USD", 1200],
+    [-1, "EUR", 1800],
+  ] as const) {
+    await ctx.services.facts.record(
+      companyId,
+      {
+        measureId: historic.id,
+        taskId: null,
+        value,
+        currency,
+        sampleSize: null,
+        dimensions: {},
+        readAt: new Date(Date.now() + day * DAY_MS).toISOString(),
+      },
+      null,
+      "connector",
+    );
+  }
+  const oldStar = await northStarValuesWithin(ctx.db, companyId, fn!, { measureKeys: [historic.key] }, new Date());
+  expect(oldStar.measures[0]).toMatchObject({ current: 1800, trend: null });
+});

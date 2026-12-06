@@ -5,6 +5,7 @@ import { ValidationError } from "../errors";
 import type { MetricResult, ProgressPoint, ProgressQuery } from "@hindsight-os/shared";
 import type { FactRow, KpiRow, MeasureRow } from "../repos/facts";
 import { dayIn } from "./business-functions";
+import { checkpointSample } from "./metric-checkpoint";
 import { endOfDay } from "./schedule";
 
 const DAY = 86_400_000;
@@ -35,7 +36,8 @@ export async function metricSeries(db: Executor, measure: MeasureRow, kpi: KpiRo
     [measure, kpi].some((row) => row.companyId !== companyId || row.businessFunctionId !== functionId)
   )
     throw new Error("Metric definition does not belong to this function.");
-  const to = query.to ?? dayIn(calc.timezone, asOf);
+  const asOfDay = dayIn(calc.timezone, asOf);
+  const to = query.to ?? asOfDay;
   const from = query.from ?? shiftDay(to, 1 - kpi.windowDays);
   if (from > to || (query.from && to > shiftDay(from, PROGRESS_MAX_DAYS - 1)))
     throw new ValidationError("Choose an ordered reporting period of up to one year.", { field: "from" });
@@ -50,6 +52,7 @@ export async function metricSeries(db: Executor, measure: MeasureRow, kpi: KpiRo
     eq(facts.measureId, measure.id),
     lte(facts.createdAt, asOf),
     lte(facts.readAt, asOf),
+    or(isNull(facts.effectiveDate), lte(facts.effectiveDate, asOfDay)),
     query.workProductId ? eq(facts.workProductId, query.workProductId) : undefined,
     sql`(${facts.observationKey} is null or not exists (
       select 1 from ${facts} newer where newer.company_id = ${facts.companyId} and newer.business_function_id = ${facts.businessFunctionId}
@@ -87,7 +90,8 @@ export async function metricSeries(db: Executor, measure: MeasureRow, kpi: KpiRo
   const subject = (row: FactRow) => row.workProductId ?? row.sourceSubjectId;
   const coverage = { due: 0, observed: 0, missed: 0, unattributed: 0 };
   const money = calc.unit === "money_cents";
-  const requestedCurrency = query.currency ?? calc.currency;
+  const requestedCurrency = calc.currency ?? query.currency;
+  const incompatibleCurrency = Boolean(calc.currency && query.currency && calc.currency !== query.currency);
   const campaigns = new Set<string>();
   const scoped = raw.filter((row) => {
     if (meaning.subject === "work_product" && !subject(row)) return false;
@@ -108,22 +112,23 @@ export async function metricSeries(db: Executor, measure: MeasureRow, kpi: KpiRo
     return true;
   });
   const availableCurrencies = [...new Set(scoped.flatMap((row) => (row.currency ? [row.currency] : [])))].sort();
-  const rows = selectSubject ? [] : scoped.filter((row) => !requestedCurrency || row.currency === requestedCurrency);
+  const rows = selectSubject || incompatibleCurrency ? [] : scoped.filter((row) => !requestedCurrency || row.currency === requestedCurrency);
   const currencies = new Set(rows.map((r) => r.currency));
   const mixed = money && currencies.size > 1;
   let currency = requestedCurrency ?? (money && currencies.size === 1 ? rows[0]?.currency : null) ?? null;
   const samples = new Map<string, FactRow>();
-  const exact = (row: FactRow) => row.effectiveDate !== null && row.dimensions.checkpointHours === String(calc.checkpointHours);
+  const exactSubjects = new Set<string>();
   if (calc.kind === "checkpoint_median") {
     for (const row of rows) {
       const id = row.workProductId;
       const sent = id ? sentAt.get(id) : undefined;
       if (!id || sent === undefined) continue;
-      const hours = (row.readAt.getTime() - sent) / HOUR;
-      const target = calc.checkpointHours!;
-      const exactCheckpoint = exact(row) && row.source !== "agent" && hours >= target && row.effectiveDate === dayIn(calc.timezone, new Date(sent + target * HOUR));
-      if (!exactCheckpoint && (hours < target || hours > target + calc.toleranceHours! || exact(row))) continue;
-      if (!samples.has(id) || (exactCheckpoint && !exact(samples.get(id)!))) samples.set(id, row);
+      const eligible = checkpointSample(row, new Date(sent), calc);
+      if (!eligible) continue;
+      if (!samples.has(id) || (eligible === "exact" && !exactSubjects.has(id))) {
+        samples.set(id, row);
+        if (eligible === "exact") exactSubjects.add(id);
+      }
     }
     const cutoff = Math.min(asOf.getTime(), end.getTime() - 1);
     for (const [id, sent] of sentAt) {
@@ -189,6 +194,7 @@ export async function metricSeries(db: Executor, measure: MeasureRow, kpi: KpiRo
   if (
     !headline &&
     !selectSubject &&
+    !incompatibleCurrency &&
     calc.kind === "latest" &&
     ["cumulative_snapshot", "dated_balance"].includes(meaning.reading) &&
     (!money || requestedCurrency)
@@ -226,7 +232,8 @@ export async function metricSeries(db: Executor, measure: MeasureRow, kpi: KpiRo
   if (calc.kind !== "checkpoint_median") coverage.observed = evidence.length;
   let status: MetricResult["status"] = headline ? "observed" : "no_reading";
   let reason: string | null = null;
-  if (mixed) reason = "Select a currency to compare monetary readings.";
+  if (incompatibleCurrency) reason = "The selected currency differs from the currency of this metric.";
+  else if (mixed) reason = "Select a currency to compare monetary readings.";
   else if (selectSubject) reason = "Select a work product to see its observations.";
   else if (missingDenominator) {
     status = "no_reading";
@@ -304,7 +311,7 @@ export async function metricSeries(db: Executor, measure: MeasureRow, kpi: KpiRo
     status,
     reason,
   };
-  const choices = query.choice
+  const choices = query.choice && !incompatibleCurrency
     ? choiceGroups(
         query.choice,
         calc.kind === "checkpoint_median"

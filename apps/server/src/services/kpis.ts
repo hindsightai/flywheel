@@ -72,12 +72,20 @@ export function kpiOf(measure: { id: string; key: string; name: string }, positi
   };
 }
 
+/** A target outlives a reporting window. Its monetary unit must stay the same as new observations arrive. */
+export function requireTargetCurrency(unit: MeasureUnit, currency?: string) {
+  if (unit === "money_cents" && !currency) {
+    throw new ValidationError("Choose a metric with a fixed reporting currency before setting a monetary goal or target.", { field: "currency" });
+  }
+}
+
 /** One KPI, from one measure. A ratio needs the measure it divides by, and both must be in this company. */
 export async function defineKpiWithin(tx: Executor, companyId: string, functionId: string, input: KpiDefine): Promise<Kpi> {
   const measure = await repo.findMeasure(tx, companyId, input.measureId);
   if (!measure) throw new NotFoundError("Measure not found in this organization", { field: "measureId", measureId: input.measureId });
   if (measure.businessFunctionId !== functionId) throw new ValidationError("The measure belongs to another function.", { field: "measureId" });
   const calculation = input.calculation;
+  if (input.target !== null || input.baseline !== null) requireTargetCurrency(measure.unit, calculation?.currency);
   if (calculation) {
     const meaning = measure.meaning;
     if (!meaning || calculation.unit !== measure.unit) throw new ValidationError("Give the meaning and unit of the measure this calculation reads.", { field: "calculation" });
@@ -206,6 +214,7 @@ export function createKpiService(deps: KpiServiceDeps) {
       const kpi = await repo.findKpiByKey(db, companyId, input.businessFunctionId, input.measureKey);
       if (!kpi) throw new NotFoundError("This function does not report that number.", { field: "measureKey", measureKey: input.measureKey });
       const measure = await repo.findMeasure(db, companyId, kpi.measureId);
+      if (measure) requireTargetCurrency(measure.unit, kpi.calculation?.currency);
       if (measure && classified(measure, kpi)) {
         const result = await metricSeries(db, measure, kpi, { companyId, functionId: input.businessFunctionId, asOf: now() });
         const baseline = result.metric.headline;
