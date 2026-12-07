@@ -1,3 +1,4 @@
+import overviewHistory from "./stage-overviews.lock.json" with { type: "json" };
 import { describe, expect, it } from "vitest";
 import { ANY_WORK_CATEGORY, PRESETS, SOLUTION_CATEGORIES, SolutionCategory, defaultTeamName, ROLE_CHARTER_MAX_CHARS, Solution, traitsOfPreset, installHiresOf, teamRolesOf, teamSizeOf, type PresetName } from "../../src/api/solutions";
 import { slugify } from "../../src/domain/slug";
@@ -1008,4 +1009,16 @@ describe("the entries that test", () => {
       .sort();
     expect(testing).toEqual(["turn-visitors-into-customers"]);
   });
+});
+
+it("each shipped stage overview matches its latest numbered catalog revision", () => {
+  const history: Record<string, string[]> = overviewHistory;
+  for (const solution of Object.values(SOLUTIONS)) {
+    for (const step of solution.steps) {
+      const key = solution.key + "/" + step.key;
+      const revisions = history[key] ?? [];
+      expect(revisions.length, key + ": bump overviewRevision and append the new description to stage-overviews.lock.json").toBe(step.overviewRevision ?? 1);
+      expect(revisions.at(-1), key + ": changed overview needs a new revision").toBe(step.description);
+    }
+  }
 });

@@ -3846,7 +3846,8 @@ export const pipelineStages = hos.table(
       stepKey: string;
       variables: Record<string, string>;
       body: string;
-      review?: { taskId: string; incoming: string; local: string };
+      revision?: number;
+      review?: { taskId: string; incoming: string; local: string; revision?: number };
     }>(),
     position: integer("position").notNull().default(0),
     ownerAgentId: uuid("owner_agent_id").references(() => agents.id, { onDelete: "set null" }),

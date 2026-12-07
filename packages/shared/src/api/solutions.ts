@@ -163,6 +163,8 @@ export const SolutionStep = z
     key: Slug,
     name: z.string().min(1).max(120),
     description: z.string().max(2000).default(""),
+    /** Omitted for revision 1. Bump when changing a shipped overview and append its text to stage-overviews.lock.json. */
+    overviewRevision: z.number().int().positive().optional(),
     /** The role key that owns this step. */
     ownerRole: Slug,
     /** The steps that may follow this one. Empty means the work finishes here. */

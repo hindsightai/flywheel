@@ -329,7 +329,7 @@ export function createPipelineService(deps: PipelineServiceDeps) {
           if (expected !== undefined && expected !== stage.description) {
             throw new ConflictError("The stage overview changed. Read it with list_stages. Give its current text in expectedDescription.", { stageId });
           }
-          if (resolvesReview) changes.catalogOverview = acceptedStageOverview(base, review.incoming);
+          if (resolvesReview) changes.catalogOverview = acceptedStageOverview(base, review.incoming, review.revision ?? 1);
           changes.description = input.description;
           if (resolvesReview || input.description !== stage.description) history.push({ field: "description", earlierValue: stage.description, newValue: input.description });
         }
