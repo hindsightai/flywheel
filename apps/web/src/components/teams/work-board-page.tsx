@@ -168,7 +168,7 @@ function TypeBoard({ tab, items, filter, onFilter, slug, galleryHref }: { tab: W
 
       {/* The lanes scroll sideways and the page does not, as on the Task Board. */}
       <div className="max-h-[calc(100vh-14rem)] overflow-auto px-px pb-2" data-testid="work-board">
-        <div className="flex min-w-max items-start gap-3">
+        <div className="flex min-w-max items-stretch gap-3">
           {lanes.map((lane) => (
             <Lane key={lane.key} lane={lane} slug={slug} galleryHref={galleryHref} declared={tab.type.fields} />
           ))}

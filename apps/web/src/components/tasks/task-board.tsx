@@ -87,7 +87,7 @@ export function TaskBoard({ tasks, slug, companyId, lanes = "all" }: TaskBoardPr
 
   return (
     <div className="-mx-6 overflow-auto px-6 pb-3" style={{ maxHeight: "calc(100dvh - 196px)" }} data-testid="task-board">
-      <div className="flex min-w-max items-start gap-3">
+      <div className="flex min-w-max items-stretch gap-3">
         {columns.map(({ status, items }) => {
           // With warm lanes the two that wait on a person stay open even when empty, so there is somewhere to drop a card.
           // P5: otherwise only an empty lane folds. A folded Done lane that held 6 tasks hid the team's finished work.
