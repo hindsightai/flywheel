@@ -10,7 +10,7 @@ import { listsAsRows } from "@/lib/traits";
 import { usePlanReadHref } from "@/components/business-functions/plan";
 import { useCompany } from "@/components/company-context";
 import { functionHref } from "@/components/nav-items";
-import { paragraphsOf } from "@/components/teams/deliverable-card";
+import { formatDay, formatMeasureValue } from "@/lib/format";
 import { DeliverableMedia } from "@/components/teams/deliverable-media";
 import type { WorkTab } from "@/components/teams/work-board";
 import { workProductPath } from "@/components/work-products/part-of-chip";
@@ -147,7 +147,7 @@ export function WeekOfFunction({
         <ul data-testid="week-cards" className={cn("grid grid-cols-1 gap-3", columns)}>
           {cards.map((card) =>
             card.kind === "published" ? (
-              <PublishedCard key={card.item.id} slug={slug} item={card.item} />
+              <PublishedCard key={card.item.id} slug={slug} item={card.item} fn={fn} />
             ) : (
               <ProgressCard key={card.item.id} slug={slug} item={card.item} stages={stagesOf.get(card.item.type.id) ?? []} />
             ),
@@ -213,29 +213,41 @@ const BODY = "flex min-w-0 flex-1 flex-col justify-between gap-1 px-3.5 py-3";
 const TITLE =
   "line-clamp-2 min-h-[2.5rem] break-words text-[13px] font-medium leading-5 text-foreground after:absolute after:inset-0 after:rounded-lg group-hover:underline focus-visible:outline-none focus-visible:after:ring-2 focus-visible:after:ring-ring";
 
-/**
- * A work product that went out this week. The picture is the finished work: its image or its video frame when it has
- * one, else a small drawn page. The title opens the work product page.
- */
-function PublishedCard({ slug, item }: { slug: string; item: WorkProductListItem }) {
+function webDestination(value: unknown): URL | null {
+  if (typeof value !== "string") return null;
+  try {
+    const url = new URL(value);
+    return ["https:", "http:"].includes(url.protocol) && !url.username && !url.password ? url : null;
+  } catch {
+    return null;
+  }
+}
+
+function PublishedCard({ slug, item, fn }: { slug: string; item: WorkProductListItem; fn: BusinessFunction }) {
   const t = useTranslations("teams");
   const company = useCompany();
   const media = useArtifact(company.id, item.preview?.mediaArtifactId ?? null);
   const type = media.data?.asset?.contentType ?? "";
+  const fields = fn.deliverableTypes.find(type => type.id === item.type.id)?.fields ?? [];
+  const identity = fields.find(field => field.identity);
+  const subject = identity && item.fields[identity.name];
+  const destination = fields.some(field => field.name === "url") ? webDestination(item.fields.url) : null;
+  const result = item.latestFacts.find(fact => !fact.early);
   const playable = type.startsWith("video/") || type.startsWith("image/");
   return (
     <li data-testid="sent-out-card" data-kind="published" className={cn(CARD, "border border-border bg-card shadow-sm transition-colors hover:border-foreground/30")}>
-      <div aria-hidden className={cn(PICTURE, "bg-primary/10")}>
-        {media.data && playable ? (
-          <DeliverableMedia artifact={media.data} autoPlayable={false} className="h-full rounded-none border-0 object-cover" />
-        ) : (
-          <DrawnSheet text={paragraphsOf(item.preview?.text ?? "").slice(0, 3).join(" ")} />
-        )}
-      </div>
+      {media.data && playable && <div className={PICTURE}>
+        <DeliverableMedia artifact={media.data} autoPlayable={false} className="h-full rounded-none border-0 object-cover" />
+      </div>}
       <div className={BODY}>
         <Link href={workProductPath(slug, item.id)} title={item.title} className={TITLE}>
           {item.title}
         </Link>
+        {identity && typeof subject === "string" && subject !== item.title && (
+          <p className="text-sm text-muted-foreground"><span className="capitalize">{identity.label ?? identity.name.replaceAll("-", " ")}</span> · {subject}</p>
+        )}
+        {result && <p className="text-sm">{result.measureName} · {formatMeasureValue(result.value, result.unit, result.currency)} · {formatDay(result.readAt)}</p>}
+        {destination && <a href={destination.href} target="_blank" rel="noreferrer" className="relative z-10 self-start text-sm text-info-text hover:underline">{t("openOnSite", { host: destination.host })}</a>}
         {item.sentOutAt ? <RelativeTime at={item.sentOutAt} prefix={t("out")} ago className="text-[12px] text-muted-foreground" /> : null}
       </div>
     </li>
@@ -258,34 +270,16 @@ function ProgressCard({ slug, item, stages }: { slug: string; item: WorkProductL
         </Link>
         <span data-testid="in-progress-stage" className="flex min-w-0 items-center gap-1.5 text-[12px] text-muted-foreground">
           <span className="truncate">
-            {index >= 0 ? <span className="sr-only">{t("stageOf", { position: index + 1, count: stages.length })} </span> : null}
+            {index >= 0 ? <span>{t("stageOf", { position: index + 1, count: stages.length })} </span> : null}
             {item.stage?.name ?? t("inProgress")}
           </span>
           <Who item={item} owner={owner} />
         </span>
+        {item.workingNow && item.workingNow.task.title !== item.title && (
+          <Link href={`/c/${slug}/tasks/${item.workingNow.task.identifier}`} className="relative z-10 self-start text-sm text-info-text hover:underline">{item.workingNow.task.title}</Link>
+        )}
       </div>
     </li>
-  );
-}
-
-/**
- * A small page that stands for a written work product. It carries no title, no number and no text: the card's
- * title says which work it is. A draft page is paler and dashed.
- */
-function DrawnSheet({ draft = false }: { draft?: boolean; text?: string }) {
-  return (
-    <div
-      data-testid="deliverable-sheet"
-      className={cn(
-        "absolute inset-x-3 bottom-0 top-3 flex flex-col gap-1.5 overflow-hidden rounded-t-md border border-b-0 px-3 pt-3 sm:inset-x-8 sm:top-4",
-        draft ? "border-dashed border-foreground/20 bg-card/70" : "border-border bg-card shadow-sm",
-      )}
-    >
-      <span className={cn("h-1.5 w-2/3 shrink-0 rounded-full", draft ? "bg-foreground/15" : "bg-foreground/70")} />
-      <span className="h-1 w-full rounded-full bg-muted" />
-      <span className="h-1 w-full rounded-full bg-muted" />
-      {draft ? null : <span className="h-1 w-5/6 rounded-full bg-muted" />}
-    </div>
   );
 }
 

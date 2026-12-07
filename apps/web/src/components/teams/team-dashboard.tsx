@@ -14,7 +14,7 @@ import { useOverview } from "@/lib/api/overview";
 import { useWorkProducts } from "@/lib/api/work-products";
 import { useArtifacts } from "@/lib/api/artifacts";
 import { formatDay } from "@/lib/format";
-import { isPublishedWork, nextStartOf, teamHandOvers, useTeamWork, type TeamWork } from "@/lib/team-work";
+import { isPublishedWork, nextScheduledTask, teamHandOvers, useTeamWork, type TeamWork } from "@/lib/team-work";
 import { PageContainer, PageHeader, READING_COLUMN } from "@/components/app-shell";
 import { useCompany } from "@/components/company-context";
 import { EmptyState } from "@/components/empty-state";
@@ -143,11 +143,29 @@ export function TeamDashboard({ teamSlug }: { teamSlug: string }) {
   }).format(at);
   const single = team.functions.length === 1 ? team.functions[0]! : null;
   // PRD 4.4: work on the schedule and none in progress. The line tells a quiet team from a stalled one.
-  const nextStart = nextStartOf(team.items);
+  const nextTask = nextScheduledTask(team.items);
   const unplaced = handedOver.filter((artifact) => {
     const id = functionIdOf(artifact);
     return single === null && (id === null || !team.functions.some((fn) => fn.id === id));
   });
+
+  const prioritizeAttention = Boolean(why || quota || inFlight.some(item => item.flags.waitingOnYou));
+  const liveTask = !inFlight.length && openWork.data && live.data?.items.find(item =>
+    item.run.status === "running" && item.task && team.team.agentIds.includes(item.agent.id)
+  );
+  const attention = why && !(quota && (why.key === "capacity" || why.key === "stalled")) ? (
+    <WhyNothingRunsBar why={why} />
+  ) : requests[0] ? (
+    <NextAction
+      slug={company.slug}
+      moreHref={teamHref(company.slug, team.team.slug, "waiting")}
+      row={requests[0]}
+      workProduct={requests[0].kind === "request" ? (workProductOf.get(requests[0].request.taskId) ?? null) : null}
+      more={team.waitingCount - 1}
+    />
+  ) : quota ? null : (
+    <p data-testid="nothing-waits" className="text-sm text-muted-foreground">{t("nothingWaiting")}</p>
+  );
 
   return (
     <PageContainer>
@@ -165,11 +183,12 @@ export function TeamDashboard({ teamSlug }: { teamSlug: string }) {
               <TeamAgents slug={company.slug} team={team} agents={agents.data ?? []} working={running} />
             </details>
           )}
-          {nextStart ? (
-            <p data-testid="next-work-starts" className="text-[12px] text-muted-foreground">
-              {t("nextWorkStarts", { day: formatDay(nextStart) })}
+          {nextTask?.startsAt && (
+            <p className="text-sm text-muted-foreground">
+              <span data-testid="next-work-starts">{t("nextWorkStarts", { day: formatDay(nextTask.startsAt) })}</span>{" "}
+              <Link className="text-info-text hover:underline" href={companyHref(company.slug, `tasks/${nextTask.identifier}`)}>{nextTask.title}</Link>
             </p>
-          ) : null}
+          )}
         </div>
 
         {quota && <div role="status" className="rounded-lg border border-border bg-card px-5 py-4">
@@ -196,26 +215,9 @@ export function TeamDashboard({ teamSlug }: { teamSlug: string }) {
             />
           ))}
 
-        {!showsMedia && <TeamProgress workProducts={allWork} functions={team.functions} main={mainMeasure} homeSummary />}
-
-        {/* Block 1. One cause when something stops the team. Otherwise the one thing to do next, which is the request
-            that waited longest. When nothing waits, one quiet line says so. */}
-        {why && !(quota && (why.key === "capacity" || why.key === "stalled")) ? (
-          <WhyNothingRunsBar why={why} />
-        ) : requests[0] ? (
-          <NextAction
-            slug={company.slug}
-            moreHref={teamHref(company.slug, team.team.slug, "waiting")}
-            row={requests[0]}
-            workProduct={requests[0].kind === "request" ? (workProductOf.get(requests[0].request.taskId) ?? null) : null}
-            more={team.waitingCount - 1}
-          />
-        ) : quota ? null : (
-          <p data-testid="nothing-waits" className="text-sm text-muted-foreground">{t("nothingWaiting")}</p>
-        )}
-
         {showsMedia ? (
           <>
+            {attention}
             {/* 2026-11-19: on a team that makes videos, the owner wants the videos and the numbers, and none of the
                 text about them. Each active goal is a line on its measure's chart. The north star, the hypotheses
                 and the decisions are on the function page. */}
@@ -224,10 +226,18 @@ export function TeamDashboard({ teamSlug }: { teamSlug: string }) {
           </>
         ) : (
           <>
-
+          {prioritizeAttention && attention}
           {/* Block 3. Is the team delivering what the plan promised this week? One sentence and a row of cards per function. */}
           <section data-testid="team-work" aria-labelledby="team-work-title" className="flex min-w-0 flex-col gap-3">
             <SectionLabel id="team-work-title">{t("thisWeek")}</SectionLabel>
+            {liveTask && liveTask.task && (
+              <p className="text-sm">
+                <span className="font-medium">{liveTask.agent.name}</span>{" · "}
+                <Link className="text-info-text hover:underline" href={companyHref(company.slug, `tasks/${liveTask.task.identifier}`)}>
+                  {liveTask.task.title}
+                </Link>
+              </p>
+            )}
             {team.functions.length === 0 ? (
               <EmptyState icon={Workflow} title={t("noFunctions")} description={t("noFunctionsDetail")} />
             ) : (
@@ -264,6 +274,8 @@ export function TeamDashboard({ teamSlug }: { teamSlug: string }) {
               </ul>
             ) : null}
           </section>
+          {!prioritizeAttention && attention}
+          <TeamProgress workProducts={allWork} functions={team.functions} main={mainMeasure} homeSummary />
           {team.functions.length > 0 && (
             <details className="border-t border-border pt-3">
               <summary className="cursor-pointer text-sm font-medium text-muted-foreground">{t("strategyDetails")}</summary>
@@ -276,6 +288,12 @@ export function TeamDashboard({ teamSlug }: { teamSlug: string }) {
           </>
         )}
 
+        {!showsMedia && why?.key !== "capacity" && why?.key !== "stalled" && team.team.leadAgentId && (
+          <Link className="self-start text-sm font-medium text-info-text hover:underline"
+            href={companyHref(company.slug, `inbox?${new URLSearchParams({ team: team.team.slug, item: "compose", updateFrom: team.team.leadAgentId })}`)}>
+            {t("messageTeamLead")}
+          </Link>
+        )}
         {/* Block 4. Runs and every other event are in the audit log. */}
         <Link href={companyHref(company.slug, "audit")} className="flex items-center gap-1 self-start text-[12px] font-medium text-muted-foreground hover:text-foreground hover:underline">
           {t("allActivity")}

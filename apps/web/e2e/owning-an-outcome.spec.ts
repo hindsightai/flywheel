@@ -224,6 +224,7 @@ test.describe.serial("a team owns an outcome: north star, goals, schedule and de
     await closeWakes();
     await page.goto(teamScreen());
     await expect(page.getByTestId("next-work-starts")).toHaveText(`Next work starts ${shownDay(scheduled[1]!.startsAt)}.`);
+    await expect(page.getByRole("link", { name: scheduled[1]!.title, exact: true }).first()).toBeVisible();
   });
 
   test("the team page shows the north star, the goal tiles, the hypotheses, and the decisions from results", async ({ page }) => {

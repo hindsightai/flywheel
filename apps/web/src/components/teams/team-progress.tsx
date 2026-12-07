@@ -4,7 +4,6 @@ import { useEffect, useId, useRef, useState } from "react";
 import { useQueries, useQuery } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
 import { betterOf, type BusinessFunction, type MeasureBetter, type OverviewMeasure, type ProgressMeasure, type WorkProductListItem } from "@hindsight-os/shared";
-import { isTesting } from "./hypotheses-list";
 import { ChannelPerformance } from "./channel-performance";
 import { SectionLabel, Skeleton, Tabs, TabsList, TabsTrigger, cn } from "@hindsight-os/ui";
 import { progressQuery } from "@/lib/api/business-functions";
@@ -169,7 +168,6 @@ export function TeamProgress({ functions, main = null, homeSummary = false, goal
   const report = progress[shownIndex]?.data;
   const activeGoal = report?.goals.find(goal => goal.status === "active" && report.northStar?.measureKeys.includes(goal.measureKey))
     ?? report?.goals.find(goal => goal.status === "active");
-  const activeTest = homeSummary && report ? report.hypotheses.find(row => isTesting(row, report)) : null;
   let body: React.ReactNode;
   if (progress.some((query) => query.isPending && query.fetchStatus !== "idle")) {
     body = <Skeleton aria-busy="true" className="h-72 w-full rounded-lg" />;
@@ -259,14 +257,7 @@ export function TeamProgress({ functions, main = null, homeSummary = false, goal
           </Tabs>
         ) : null}
       </div>
-      {homeSummary && report?.northStar?.statement && <p className="max-w-prose text-base leading-relaxed">{report.northStar.statement}</p>}
       {body}
-      {activeTest && (
-        <p className="max-w-prose text-sm text-muted-foreground">
-          <span className="font-medium text-foreground">{t("currentlyTesting")}</span>{" "}
-          {activeTest.title}
-        </p>
-      )}
     </section>
   );
 }

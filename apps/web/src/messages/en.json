@@ -4199,6 +4199,8 @@
     }
   },
   "teams": {
+    "messageTeamLead": "Ask the lead for an update",
+    "openOnSite": "Open on {host}",
     "strategyDetails": "Goals, experiments and decisions",
     "title": "Team",
     "handedOver": "Handed over",
@@ -4955,7 +4957,6 @@
   },
   "progress": {
     "outcomeTitle": "Team outcome",
-    "currentlyTesting": "Testing",
     "allMetrics": "Explore metrics",
     "awaitingReading": "Awaiting first reading",
     "startingValue": "Starting value {value}",

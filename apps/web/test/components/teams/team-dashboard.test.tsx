@@ -65,14 +65,14 @@ const ask = (n: number) =>
 
 describe("TeamDashboard", () => {
   /** The owner's layout of 2026-11-07: four blocks in one column, and no count tiles. */
-  it("shows the outcome, the next action, current work and the activity link in order", async () => {
+  it("leads with the work delivered, then the request and the outcome", async () => {
     render();
     const next = await screen.findByTestId("next-action");
     const progress = await screen.findByTestId("team-progress");
     const work = screen.getByTestId("team-work");
     const activity = screen.getByRole("link", { name: "All activity" });
     expect(activity).toHaveAttribute("href", "/c/acme/audit");
-    const order = [progress, next, work, activity];
+    const order = [work, next, progress, activity];
     for (const [index, element] of order.slice(1).entries()) expect(order[index]!.compareDocumentPosition(element) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(within(work).getByRole("heading", { name: "This week" })).toBeInTheDocument();
     // The count tiles and the function card are gone. Each number shows once.
@@ -601,10 +601,11 @@ describe("TeamDashboard", () => {
         ],
       });
       const rows = await screen.findAllByTestId("in-progress-row");
-      expect(rows.map((row) => within(row).getByRole("link").textContent)).toEqual(["Waits in triage", "Being written", "Stuck in working", "Picked in triage"]);
+      expect(rows.map((row) => within(row).getAllByRole("link")[0]!.textContent)).toEqual(["Waits in triage", "Being written", "Stuck in working", "Picked in triage"]);
       expect(within(rows[0]!).getByRole("link")).toHaveAttribute("href", "/c/acme/work/019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e8b14");
       expect(within(rows[0]!).getByTestId("in-progress-stage")).toHaveTextContent("Stage 1 of 3: Triage·Waits on you");
       expect(within(rows[0]!).getByText("Waits on you")).not.toHaveClass("text-warning-text");
+      expect(within(rows[1]!).getByRole("link", { name: "Draft" })).toHaveAttribute("href", "/c/acme/tasks/MEDA-9");
       expect(within(rows[1]!).getByTestId("in-progress-stage")).toHaveTextContent("Wren Ito, working now");
       expect(within(rows[2]!).getByText("Blocked")).toHaveClass("text-danger-text");
       expect(within(rows[3]!).getByTestId("in-progress-stage")).toHaveTextContent("Maya Chen");
@@ -660,16 +661,19 @@ describe("TeamDashboard", () => {
       await waitFor(() => expect(screen.getByTestId("week-sentence")).toHaveTextContent("No short videos published this week. Nothing in progress."));
     });
 
-    /** The picture of a written work product is a plain drawn page. It carries no text, title or number. */
-    it("draws a small page with no text, title, number or page data", async () => {
-      const preview = { title: "Ford", text: "**Title tag:** Ford Model T | Cars\n**Meta description:** A short film on the Ford Model T.\n\n# Ford Model T\n\nThe Ford Model T put a country on wheels in nineteen years.", mediaArtifactId: null, by: "Wren Ito" };
-      render({ workProducts: [workProductItem({ stage: inStage("done"), sentOutAt: new Date(Date.now() - 86_400_000).toISOString(), preview })] });
+    it("opens the delivered page and shows the subject the team targeted", async () => {
+      const product = sent(1, 1);
+      const type = deliverableType({ id: product.type.id, fields: [
+        { name: "search-term", kind: "text", required: true, identity: true, choice: false },
+        { name: "url", kind: "text", required: false, identity: false, choice: false },
+      ] });
+      render({ functions: [businessFunction({ deliverableTypes: [type] })], workProducts: [
+        { ...product, fields: { "search-term": "memory for agents", url: "https://example.com/articles/memory" } },
+      ] });
       const card = await screen.findByTestId("sent-out-card");
-      const sheet = within(card).getByTestId("deliverable-sheet");
-      expect(sheet).toHaveTextContent("");
-      expect(within(sheet).queryByTestId("deliverable-sheet-text")).toBeNull();
-      expect(screen.queryByTestId("deliverable-number")).toBeNull();
-      expect(screen.queryByTestId("deliverable-sheet-title")).toBeNull();
+      expect(card).toHaveTextContent("memory for agents");
+      expect(within(card).getByRole("link", { name: "Open on example.com" })).toHaveAttribute("href", "https://example.com/articles/memory");
+      expect(within(card).getByRole("link", { name: product.title })).toHaveAttribute("href", `/c/acme/work/${product.id}`);
     });
 
     it("names each function in its sentence when the team has several", async () => {
