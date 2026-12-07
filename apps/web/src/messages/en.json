@@ -5467,6 +5467,25 @@
     "noTeam": "No team here",
     "noTeamDetail": "This team does not exist, or it was deleted."
   },
+  "workHistory": {
+    "filters": "Filter history by outcome",
+    "outcome": {
+      "all": "All",
+      "completed": "Completed",
+      "stopped": "Stopped",
+      "closed": "Closed"
+    },
+    "empty": {
+      "all": "No finished work yet.",
+      "completed": "No completed work yet.",
+      "stopped": "No stopped work yet."
+    },
+    "lastStage": "Last stage: {name}",
+    "stopReason": "Stop reason",
+    "loadOlder": "Load older",
+    "loadingOlder": "Loading older work…",
+    "olderFailed": "Couldn’t load older work"
+  },
   "teamSettings": {
     "northStar": {
       "title": "North star of {name}",

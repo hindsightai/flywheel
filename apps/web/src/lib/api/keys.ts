@@ -1,4 +1,4 @@
-import type { DocumentOwnerKind } from "@hindsight-os/shared";
+import type { DocumentOwnerKind, WorkProductHistoryOutcome } from "@hindsight-os/shared";
 
 /**
  * Company-scoped data lives under ["company", id, ...] so one invalidation of ["company", id]
@@ -224,6 +224,7 @@ export const queryKeys = {
    * The filters are in the key, so a filter change is a different query.
    */
   workProductsRoot: (companyId: string) => ["company", companyId, "work-products"] as const,
+  workProductHistory: (companyId: string, teamId: string, typeId: string, outcome: WorkProductHistoryOutcome) => ["company", companyId, "work-products", "history", teamId, typeId, outcome] as const,
   workProducts: (companyId: string, filters: unknown) => ["company", companyId, "work-products", "list", filters] as const,
   workProduct: (companyId: string, workProductId: string) => ["company", companyId, "work-products", "one", workProductId] as const,
 };

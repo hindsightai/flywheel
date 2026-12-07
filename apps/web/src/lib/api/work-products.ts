@@ -1,7 +1,7 @@
 "use client";
 
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { WorkProductDetail, WorkProductList, type WorkProductMove, type WorkProductStop } from "@hindsight-os/shared";
+import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { WorkProductDetail, WorkProductHistoryPage, WorkProductList, type WorkProductHistoryOutcome, type WorkProductMove, type WorkProductStop } from "@hindsight-os/shared";
 import { apiFetch } from "./client";
 import { useErrorToast } from "./errors";
 import { queryKeys } from "./keys";
@@ -42,6 +42,22 @@ export function useWorkProducts(companyId: string, filters: WorkProductFilters =
     queryKey: queryKeys.workProducts(companyId, filters),
     queryFn: ({ signal }) => apiFetch(`/companies/${companyId}/work-products${buildWorkProductSearch(filters)}`, { schema: WorkProductList, signal }),
     enabled: enabled && companyId !== "",
+  });
+}
+
+export function useWorkProductHistory(companyId: string, teamId: string, typeId: string, outcome: WorkProductHistoryOutcome) {
+  return useInfiniteQuery({
+    queryKey: queryKeys.workProductHistory(companyId, teamId, typeId, outcome),
+    enabled: Boolean(companyId && teamId && typeId),
+    // Returning to a filter starts its list from the most recent page.
+    gcTime: 0,
+    initialPageParam: null as string | null,
+    queryFn: ({ pageParam, signal }) => {
+      const params = new URLSearchParams({ teamId, typeId, outcome });
+      if (pageParam !== null) params.set("cursor", pageParam);
+      return apiFetch(`/companies/${companyId}/work-products/history?${params}`, { schema: WorkProductHistoryPage, signal });
+    },
+    getNextPageParam: (page) => page.nextCursor,
   });
 }
 

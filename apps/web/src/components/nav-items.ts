@@ -181,6 +181,9 @@ export const ALL_NAV_ITEMS: readonly NavItem[] = [...RAIL_ITEMS, ...FOLDED_ITEMS
 
 export const companyHref = (slug: string, segment: string): string => (segment.startsWith("/") ? segment : segment === "" ? `/c/${slug}` : `/c/${slug}/${segment}`);
 
+/** The path of one work product's page. */
+export const workProductHref = (slug: string, workProductId: string): string => `/c/${slug}/work/${workProductId}`;
+
 /** A team's own path, and the rows under it. */
 export const teamHref = (slug: string, teamSlug: string, segment = ""): string => (segment === "" ? `/c/${slug}/teams/${teamSlug}` : `/c/${slug}/teams/${teamSlug}/${segment}`);
 
