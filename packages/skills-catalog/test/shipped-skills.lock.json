@@ -20,8 +20,8 @@
     "sha256": "22e9e2b5ba008cae7cacb79209b7d23e1aa6aa9170dd9bcbb0ae8cf2931c9501"
   },
   "changing-how-the-team-works": {
-    "version": "8",
-    "sha256": "a4e0c4243bf9b54b73733e396830a7d9241c4623179a4a99584b406c339be82f"
+    "version": "9",
+    "sha256": "a1489049c0b70ba120cf0b2f971f2acd1b93a96d9d98b422e3aca322ab3339b0"
   },
   "changing-the-plan": {
     "version": "14",
@@ -128,8 +128,8 @@
     "sha256": "bc84e9a0e49ca077aa3af5f4fe9fc6837da61ddad875ef2f3ceff1f13e25f632"
   },
   "starting-and-ending-a-task": {
-    "version": "26",
-    "sha256": "f14eac80dd4ff57775b7dbb3612910523b16f807663ebcb8e5a88c4b2aedf599"
+    "version": "27",
+    "sha256": "8057f9d70118622751304c6655e12c34d3c6fed7be87a4cf7584662cd0c48b64"
   },
   "testing-two-values-of-a-choice": {
     "version": "9",
@@ -220,8 +220,8 @@
     "sha256": "78bb7f37c72403fba8f9eee90e1a2f8988c3ae596c6900e8179637b2587f881c"
   },
   "writing-a-comparison-page": {
-    "version": "3",
-    "sha256": "82293d4ba0ce3a44f4140cf6e797a0fac2b5cfe9c07ef43234260a3a01f1ebd2"
+    "version": "4",
+    "sha256": "5fcb20042b915e72d33e518c8ac9b0bd7528e9fdc4b72d19fff494d8565fafc8"
   },
   "writing-a-newsletter-issue": {
     "version": "1",

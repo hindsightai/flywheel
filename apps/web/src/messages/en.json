@@ -3352,7 +3352,7 @@
     },
     "documents": {
       "title": "Documents",
-      "hint": "The prompt of each routine task marks the checked documents, and the agent reads one when it needs it."
+      "hint": "Attach business-function references that agents will need on tasks from this routine."
     },
     "taskTitle": "Task title",
     "taskTitleHint": "'{'date'}', '{'time'}' and '{'name'}' are filled in, so a month of runs is not one repeated line.",

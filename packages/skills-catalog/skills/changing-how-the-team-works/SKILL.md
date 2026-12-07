@@ -1,7 +1,7 @@
 ---
 name: changing-how-the-team-works
 description: "Open this when you lead a business function and there is a reason to change how the team works: the boss said so in a note, the boss made, changed or removed a rule, or a result of the team's own work shows it. Read here how to read the whole setup, how to find each place that the change affects, where each change goes, how to give 1 function its own version of a skill, and what to write when you close the task."
-version: 8
+version: 9
 tags: [doctrine, plan]
 requires: [starting-and-ending-a-task, asking-the-person-to-answer-or-approve]
 ---
@@ -54,7 +54,7 @@ Read all of the setup before you change any part of it.
 4. Read the other skills of the team with `list_skills`. The answer gives the agents that have each skill.
 5. Read the rules with `list_rules`.
 6. Read the routines with `list_routines`.
-7. Read the reference documents of the team with `list_documents` and `get_document`.
+7. Read the reference documents of the business function with `list_documents` and `get_document`.
 8. Read the charter of each agent that the change concerns, with `get_agent`.
 
 ## 4. Find every place that the change affects
@@ -83,10 +83,16 @@ The task can say that a fix waits for it. The fix starts when you close the task
 
 ## 5. Choose the place by what the change is about
 
-- A fact about a subject goes in the reference document for that subject. Change it with `edit_document`.
+Keep task-specific material on the task or work product. Use a business-function document only when you can identify a future use across assignments.
+
+Keep the deliverable in its work product. Put a verdict on the review with a link to the revision.
+Look for an existing reference before creating one. Add a reusable finding there with a link to its source.
+Attach the reference to tasks that need it.
+
+- A fact used across assignments goes in the reference for that subject. Change it with `edit_document`.
 - What the function makes, how much and for whom goes in the plan. Change it with `write_plan`. Follow the skill `changing-the-plan`.
-- What 1 stage hands over goes in the description of that stage. Change it with `update_stage`.
-- How 1 stage is done goes in the skill of that stage. It goes in the section for how this team does the stage. The description of a stage says only what the stage hands over.
+- A stage overview gives its purpose, inputs, completion conditions and handoff. Change it with `update_stage`.
+- How 1 stage is done goes in the skill of that stage. It goes in the section for how this team does the stage.
 - How more than 1 stage does a kind of work goes in the skill for that work.
 - When work starts, and in which order, goes in a routine. Change it with `update_routine`.
 - A thing that the boss wants enforced, checked or held for approval is a rule. Propose it with `propose_rule`. The boss accepts it.

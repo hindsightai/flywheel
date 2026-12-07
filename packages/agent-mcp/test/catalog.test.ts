@@ -158,6 +158,8 @@ describe("tool catalog", () => {
   /** The prompt names the team's documents as pipeline-owned. A tool that refused the kind sent the Watcher to block_task. */
   it("upsert_document writes a pipeline document when the agent names the pipeline", async () => {
     const upsert = CATALOG.find((t) => t.name === "upsert_document")!;
+    expect(upsert.description).toContain("Keep assignment-specific evidence and decisions on the task or review");
+    expect(CATALOG.find((t) => t.name === "list_documents")!.description).toContain("references used across assignments");
     const calls: { method: string; path: string; body: unknown }[] = [];
     const api = (async (method: string, path: string, body?: unknown) => {
       calls.push({ method, path, body });

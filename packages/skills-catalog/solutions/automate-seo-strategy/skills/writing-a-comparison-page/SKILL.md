@@ -1,7 +1,7 @@
 ---
 name: writing-a-comparison-page
 description: "Open this when your task is a search page that compares the organization with a competitor. Read here which of the 4 formats fits the search term, and how to keep each competitor fact true."
-version: 3
+version: 4
 tags: [solution, search, competitors]
 requires: []
 ---
@@ -73,7 +73,8 @@ Never make a competitor look better than our product. Put our product first. Com
 on the same metric. Lead with the competitor's weak points, each with its source. Use no word of praise for a
 competitor.
 
-Keep one fact sheet per competitor as a team document. Write it with `upsert_document`, with ownerKind `pipeline`.
+Look for the competitor’s existing fact sheet in the business function. Update it with `edit_document`.
+If none exists, create one with `upsert_document` and ownerKind `pipeline`.
 It holds what the competitor does, its prices, its strengths, its weak points and who it fits. Each fact
 carries its date. Every page takes its facts from the fact sheet, so every page says the same thing. When a fact changes,
 change the fact sheet first, then each page that uses it. Prices and features change. Read a fact sheet again before a new page uses it, when its dates are old enough
