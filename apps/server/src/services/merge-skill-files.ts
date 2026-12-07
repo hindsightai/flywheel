@@ -10,7 +10,7 @@ function mergeBody(base: string | undefined, local: string | undefined, incoming
   const lines: string[] = [];
   for (const region of diff3Merge(local.split("\n"), base.split("\n"), incoming.split("\n"))) {
     if ("conflict" in region) return null;
-    lines.push(...region.ok);
+    for (const line of region.ok) lines.push(line);
   }
   return lines.join("\n");
 }

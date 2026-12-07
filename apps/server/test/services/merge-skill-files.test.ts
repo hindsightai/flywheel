@@ -22,3 +22,9 @@ it("keeps the entire local version on an edit/delete, rename, or competing chang
   const incoming = [file("theirs"), file("two", "reference.md")];
   expect(mergeSkillFiles(base, local, incoming)).toEqual({ files: local, conflicts: ["SKILL.md", "guide.md"] });
 });
+
+it("merges a long unchanged section without exhausting the argument stack", () => {
+  const text = "before\n" + "\n".repeat(140_000) + "after";
+  expect(mergeSkillFiles([file(text)], [file(text.replace("before", "local"))], [file(text.replace("after", "shipped"))]).files)
+    .toEqual([file(text.replace("before", "local").replace("after", "shipped"))]);
+});
