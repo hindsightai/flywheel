@@ -18,11 +18,11 @@ import { EmptyState } from "@/components/empty-state";
 import { ErrorState } from "@/components/error-state";
 import { CardSkeleton } from "@/components/page-skeleton";
 import { teamHref } from "@/components/nav-items";
-import { cardLine, fieldRows, isOpenWork, newestFacts, passesWork, WORK_FILTERS, workLanes, workTabs, type WorkFilter, type WorkLane, type WorkTab } from "./work-board";
+import { cardLine, fieldRows, newestFacts, passesWork, WORK_FILTERS, workLanes, workTabs, type WorkFilter, type WorkLane, type WorkTab } from "./work-board";
 import { AgentAvatar } from "@/components/agent-character/agent-avatar";
 
-/** The work products sent out or closed that the last lanes show. The gallery keeps the full list. */
-const FINISHED_SHOWN = 60;
+const ACTIVE_LIMIT = 500;
+const EMPTY_ITEMS: WorkProductListItem[] = [];
 
 /** The path of one work product's page. */
 export const workProductHref = (slug: string, workProductId: string): string => `/c/${slug}/work/${workProductId}`;
@@ -42,12 +42,11 @@ export function WorkBoardPage({ teamSlug }: { teamSlug: string }) {
   const team = work.find((candidate) => candidate.team.slug === teamSlug);
   const teamId = team?.team.id;
   const pipelines = usePipelines(company.id);
-  const open = useWorkProducts(company.id, { teamId, open: true, limit: 500 }, teamId !== undefined);
-  const finished = useWorkProducts(company.id, { teamId, open: false, limit: FINISHED_SHOWN }, teamId !== undefined);
+  const open = useWorkProducts(company.id, { teamId, open: true, limit: ACTIVE_LIMIT }, teamId !== undefined);
   const [typeId, setTypeId] = useState<string | null>(null);
   const [filter, setFilter] = useState<WorkFilter>("all");
 
-  const items = useMemo(() => [...(open.data?.items ?? []), ...(finished.data?.items ?? [])], [open.data, finished.data]);
+  const items = open.data?.items ?? EMPTY_ITEMS;
   const tabs = useMemo(() => (team ? workTabs(team.functions, pipelines.data?.items ?? [], items) : []), [team, pipelines.data, items]);
 
   const header = <PageHeader title={t("title")} crumbs={team ? [{ label: team.team.name }] : undefined} />;
@@ -78,15 +77,14 @@ export function WorkBoardPage({ teamSlug }: { teamSlug: string }) {
   }
 
   const chosen = tabs.find((tab) => tab.type.id === typeId) ?? tabs[0] ?? null;
-  const inFlight = items.filter(isOpenWork).length;
 
   return (
     <PageContainer>
       {header}
       <header className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h2 className="text-[20px] font-semibold text-foreground">{t("heading", { count: inFlight })}</h2>
-          <p className="mt-1 text-[13px] text-muted-foreground">{t("opensWorkProduct")}</p>
+          <h2 className="text-[20px] font-semibold text-foreground">{t(items.length >= ACTIVE_LIMIT ? "displayedHeading" : "heading", { count: items.length })}</h2>
+          <p className="mt-1 text-[13px] text-muted-foreground">{t(items.length >= ACTIVE_LIMIT ? "displayedCounts" : "opensWorkProduct")}</p>
         </div>
         <div className="flex rounded-md border border-border p-0.5" role="group" aria-label={t("views")}>
           <span aria-current="page" className="rounded bg-foreground px-3 py-1 text-[12.5px] font-medium text-background">

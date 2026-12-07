@@ -5197,6 +5197,8 @@
   "workBoard": {
     "title": "Work in progress",
     "heading": "{count, plural, =0 {Nothing is in flight} one {1 work product is in flight} other {# work products are in flight}}",
+    "displayedHeading": "Showing {count} active work products",
+    "displayedCounts": "Counts on this board cover the displayed work products.",
     "opensWorkProduct": "A card is one work product. It opens its page.",
     "views": "Views",
     "byStage": "By stage",

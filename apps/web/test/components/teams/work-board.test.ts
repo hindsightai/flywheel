@@ -46,6 +46,13 @@ describe("the Work page's lanes", () => {
     expect(lanes.at(-1)!.cards).toHaveLength(1);
   });
 
+  it("keeps open work whose stage was removed, including a type with no stages", () => {
+    const item = workProductItem({ stage: inStage("working") });
+    for (const remaining of [stages.filter((s) => s.id !== stageIds.working), []]) {
+      expect(workLanes(remaining, [item]).at(-1)).toMatchObject({ key: "none", cards: [item] });
+    }
+  });
+
   it("keeps the cards each chip names", () => {
     const working = workProductItem({ workingNow: { agent: { id: second, name: "Maya Chen" }, task: { id: third, identifier: "MEDA-402", title: "Write the script" }, since: "2026-10-28T10:00:00.000Z" } });
     expect(passesWork(working, "working")).toBe(true);

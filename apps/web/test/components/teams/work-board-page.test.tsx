@@ -18,7 +18,7 @@ const render = (items: WorkProductListItem[]) => {
     { path: api("/me"), body: me() },
     {
       path: new RegExp(`^${api(`/companies/${ids.company}/work-products`)}\\?`),
-      body: (_: unknown, url: string) => ({ items: items.filter((item) => (url.includes("open=true") ? item.sentOutAt === null : item.sentOutAt !== null)) }),
+      body: (_: unknown, url: string) => ({ items: items.filter((item) => (url.includes("open=true") ? item.sentOutAt === null && item.closedAt === null : item.sentOutAt !== null || item.closedAt !== null)) }),
     },
     ...teamRoutes({ functions: [staged()], pipelines: [owned] }),
   ]);
@@ -26,6 +26,30 @@ const render = (items: WorkProductListItem[]) => {
 };
 
 describe("WorkBoardPage", () => {
+  it("counts only open work and keeps its final-stage card", async () => {
+    const finishedAt = "2026-10-29T09:00:00.000Z";
+    const { calls } = render([
+      workProductItem({ title: "Awaiting release", stage: inStage("done"), flags: { waitingOnYou: true, blocked: false, blockedReason: null } }),
+      workProductItem({ id: workProductIds.second, title: "Stopped in Script", stage: inStage("triage"), closedAt: finishedAt }),
+      workProductItem({ id: workProductIds.third, title: "Already delivered", stage: inStage("done"), sentOutAt: finishedAt }),
+    ]);
+    expect(await screen.findByText("Awaiting release")).toBeInTheDocument();
+    expect(screen.queryByText("Stopped in Script")).toBeNull();
+    expect(screen.queryByText("Already delivered")).toBeNull();
+    expect(screen.getByRole("heading", { name: "1 work product is in flight" })).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: "Short video 1" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Waiting on you 1" })).toBeInTheDocument();
+    expect(within(screen.getByRole("region", { name: "Triage" })).getByText("0")).toBeInTheDocument();
+    expect(calls.filter(({ url }) => url.includes("open=false") || url.includes("/work-products/history"))).toEqual([]);
+  });
+
+  it("labels counts at the active fetch ceiling as displayed work", async () => {
+    const items = Array.from({ length: 500 }, (_, n) => workProductItem({ id: `019a0f6e-3c8b-7d2a-9f3e-${String(n).padStart(12, "0")}` }));
+    render(items);
+    expect(await screen.findByTestId("work-board")).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Showing 500 active work products" })).toBeInTheDocument();
+  });
+
   it("draws one lane per stage of the type, with the stage owner and a count", async () => {
     render([workProductItem()]);
     const board = await screen.findByTestId("work-board");
@@ -56,7 +80,6 @@ describe("WorkBoardPage", () => {
     render([
       workProductItem({
         stage: inStage("done"),
-        sentOutAt: "2026-10-29T09:00:00.000Z",
         latestFacts: [{ id: ids.task2, measureId: ids.task3, measureKey: "views", measureName: "Views", unit: "count", value: 41200, readAt: "2026-10-30T09:00:00.000Z", taskId: null, hoursAfterSentOut: null, early: false }],
       }),
     ]);
