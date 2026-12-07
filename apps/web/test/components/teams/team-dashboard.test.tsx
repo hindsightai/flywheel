@@ -928,19 +928,18 @@ describe("TeamDashboard on a phone", () => {
   });
 });
 
-/** 2026-11-19: a team that makes videos sees them play, then the numbers. Every other team keeps the dashboard above. */
 describe("TeamDashboard of a team that makes videos", () => {
   /** The newest version of the Ford video names its file. The card plays that file (MYORGA-818). */
   const naming = (id: string) => ({ title: null, text: "", by: null, mediaArtifactId: id });
   const withVideo = () => ({ workProducts: [{ ...sentFord(), preview: naming(videoArtifact().id) }, openLego()], artifacts: [videoArtifact({ workProductId: workProductIds.first })] });
 
-  it("draws Next for you, What the team made, the numbers and All activity, and none of the text blocks", async () => {
+  it("draws Next for you, analytics, What the team made and All activity, and none of the text blocks", async () => {
     render(withVideo());
     const next = await screen.findByTestId("next-action");
     const made = await screen.findByTestId("team-deliverables");
     const progress = await screen.findByTestId("team-progress");
     const activity = screen.getByRole("link", { name: "All activity" });
-    const order = [next, made, progress, activity];
+    const order = [next, progress, made, activity];
     for (const [index, element] of order.slice(1).entries()) expect(order[index]!.compareDocumentPosition(element) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(screen.queryByTestId("team-work")).toBeNull();
     expect(screen.queryByTestId("hypotheses")).toBeNull();

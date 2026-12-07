@@ -229,8 +229,8 @@ export function TeamDashboard({ teamSlug }: { teamSlug: string }) {
             {/* 2026-11-19: on a team that makes videos, the owner wants the videos and the numbers, and none of the
                 text about them. Each active goal is a line on its measure's chart. The north star, the hypotheses
                 and the decisions are on the function page. */}
-            <TeamDeliverables slug={company.slug} companyId={company.id} items={allWork} allHref={teamHref(company.slug, team.team.slug, "published")} />
             <TeamProgress workProducts={allWork} functions={team.functions} main={mainMeasure} goalLines />
+            <TeamDeliverables slug={company.slug} companyId={company.id} items={allWork} allHref={teamHref(company.slug, team.team.slug, "published")} />
           </>
         ) : (
           <>
