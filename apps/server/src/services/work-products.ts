@@ -1,9 +1,10 @@
+import { z } from "zod";
 import { effectiveDefinition, validatePatchVersion } from "./work-definitions";
 import { refreshWorkMemoryWithin } from "./work-product-memory";
 import { currentCompletionEvidence, pinCurrentEvidencePolicy } from "./work-evidence";
 import { deliverableTypes, workProductEvidence, workProductCommissions, taskInteractions, newId, workProducts as workProductsTable, type Database, type Executor } from "@hindsight-os/db";
 import { and, desc, eq, isNull, sql } from "drizzle-orm";
-import { WORK_PRODUCT_DELIVERABLE_KEY, type Actor, type DeliverableField, type DeliverableMedia, type WorkProductCreate, type WorkProductDetail, type WorkProductFact, type WorkProductListItem, type WorkProductListQuery, type WorkProductMove, type WorkProductPatch, type WorkProductStop } from "@hindsight-os/shared";
+import { Id, WorkProductHistoryOutcome, WORK_PRODUCT_DELIVERABLE_KEY, type WorkProductHistoryQuery, type WorkProductHistoryPage, type Actor, type DeliverableField, type DeliverableMedia, type WorkProductCreate, type WorkProductDetail, type WorkProductFact, type WorkProductListItem, type WorkProductListQuery, type WorkProductMove, type WorkProductPatch, type WorkProductStop } from "@hindsight-os/shared";
 import type { RequestActor } from "../auth/current-actor";
 import { toBlockedReason } from "../db/blocked";
 import { ConflictError, NotFoundError, ValidationError } from "../errors";
@@ -25,6 +26,25 @@ import { actorOf, type ScheduledStart, type StageMoves, type WorkProductOutcome,
  * When the last open task is done and the stage has one forward transition, the work product moves on. A move to an
  * earlier stage needs no transition. A stage with no forward transition is terminal: the work product is out.
  */
+
+const HistoryCursor = z.object({
+  companyId: Id, teamId: Id, typeId: Id, outcome: WorkProductHistoryOutcome,
+  id: Id, finishedAt: z.iso.datetime({ precision: 6 }).refine(value => !value.startsWith("0000")),
+});
+
+function historyPosition(companyId: string, query: WorkProductHistoryQuery) {
+  if (query.cursor === undefined) return undefined;
+  try {
+    const bytes = Buffer.from(query.cursor, "base64url");
+    if (bytes.toString("base64url") === query.cursor) {
+      const cursor = HistoryCursor.parse(JSON.parse(bytes.toString("utf8")));
+      if (cursor.companyId === companyId && cursor.teamId === query.teamId && cursor.typeId === query.typeId && cursor.outcome === query.outcome) return cursor;
+    }
+  } catch {
+    // Invalid encoding, JSON or tuple.
+  }
+  throw new ValidationError("Invalid history cursor for this selection", { field: "cursor" });
+}
 
 interface WorkProductServiceDeps {
   db: Database;
@@ -258,6 +278,15 @@ export function createWorkProductService(deps: WorkProductServiceDeps) {
         },
         { isolationLevel: "repeatable read", accessMode: "read only" },
       );
+    },
+
+    async history(companyId: string, query: WorkProductHistoryQuery): Promise<WorkProductHistoryPage> {
+      const rows = await reads.workProductHistoryRows(deps.db, companyId, query, historyPosition(companyId, query));
+      if (rows.length <= query.limit) return { items: rows, nextCursor: null };
+      const items = rows.slice(0, query.limit);
+      const { id, finishedAt } = items[items.length - 1]!;
+      const cursor = { companyId, teamId: query.teamId, typeId: query.typeId, outcome: query.outcome, id, finishedAt };
+      return { items, nextCursor: Buffer.from(JSON.stringify(cursor)).toString("base64url") };
     },
 
     /** The work product page: the list item, the type's stages, every task, what happened, artifacts and facts. */

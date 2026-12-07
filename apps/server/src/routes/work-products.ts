@@ -1,5 +1,5 @@
 import { createRoute, OpenAPIHono, type z } from "@hono/zod-openapi";
-import { WorkProductCreate, WorkProductDetail, WorkProductList, WorkProductListQuery, WorkProductMove, WorkProductPatch, WorkProductStop } from "@hindsight-os/shared";
+import { WorkProductCreate, WorkProductDetail, WorkProductHistoryPage, WorkProductHistoryQuery, WorkProductList, WorkProductListQuery, WorkProductMove, WorkProductPatch, WorkProductStop } from "@hindsight-os/shared";
 import type { CurrentActorResolver } from "../auth/current-actor";
 import type { AppEnv } from "../env";
 import type { WorkProductService } from "../services/work-products";
@@ -25,6 +25,14 @@ const r = {
     summary: "Work products, newest first, with their type, stage, task counts, the task worked on now, flags and newest facts",
     request: { params: CompanyIdParam, query: WorkProductListQuery },
     responses: { 200: json("Work products", WorkProductList), 400: errorResponse("Malformed filter"), 404: notFound },
+  }),
+  history: createRoute({
+    method: "get",
+    path: "/api/v1/companies/{companyId}/work-products/history",
+    tags,
+    summary: "Finished work by team, type and outcome, newest finish first",
+    request: { params: CompanyIdParam, query: WorkProductHistoryQuery },
+    responses: { 200: json("Work product history", WorkProductHistoryPage), 400: errorResponse("Invalid scope, filter or cursor") },
   }),
   get: createRoute({
     method: "get",
@@ -77,6 +85,7 @@ export function workProductRoutes(deps: WorkProductRouteDeps) {
   const app = new OpenAPIHono<AppEnv>();
   const { workProducts } = deps;
   app.openapi(r.list, async (c) => c.json(await workProducts.list(c.req.valid("param").companyId, c.req.valid("query")), 200));
+  app.openapi(r.history, async (c) => c.json(await workProducts.history(c.req.valid("param").companyId, c.req.valid("query")), 200));
   app.openapi(r.get, async (c) => {
     const { companyId, id } = c.req.valid("param");
     return c.json(await workProducts.get(companyId, id), 200);

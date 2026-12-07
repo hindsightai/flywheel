@@ -104,6 +104,34 @@ export type WorkProductListItem = z.infer<typeof WorkProductListItem>;
 export const WorkProductList = z.object({ items: z.array(WorkProductListItem) }).meta({ id: "WorkProductList" });
 export type WorkProductList = z.infer<typeof WorkProductList>;
 
+export const WorkProductHistoryOutcome = z.enum(["all", "completed", "stopped"]);
+export type WorkProductHistoryOutcome = z.infer<typeof WorkProductHistoryOutcome>;
+
+export const WorkProductHistoryQuery = z.object({
+  teamId: Id,
+  typeId: Id,
+  outcome: WorkProductHistoryOutcome.default("all"),
+  limit: z.coerce.number().int().min(1).max(100).default(30),
+  cursor: z.string().min(1).max(1024).regex(/^[A-Za-z0-9_-]+$/).optional(),
+});
+export type WorkProductHistoryQuery = z.infer<typeof WorkProductHistoryQuery>;
+
+export const WorkProductHistoryItem = z.object({
+  id: Id,
+  title: z.string(),
+  stageName: z.string().nullable(),
+  outcome: z.enum(["completed", "stopped", "closed"]),
+  finishedAt: z.iso.datetime(),
+  stopReason: z.string().nullable(),
+}).meta({ id: "WorkProductHistoryItem" });
+export type WorkProductHistoryItem = z.infer<typeof WorkProductHistoryItem>;
+
+export const WorkProductHistoryPage = z.object({
+  items: z.array(WorkProductHistoryItem),
+  nextCursor: z.string().nullable(),
+}).meta({ id: "WorkProductHistoryPage" });
+export type WorkProductHistoryPage = z.infer<typeof WorkProductHistoryPage>;
+
 export const WorkProductListQuery = z.object({
   teamId: Id.optional(),
   functionId: Id.optional(),

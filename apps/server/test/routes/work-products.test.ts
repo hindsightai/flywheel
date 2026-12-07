@@ -1,6 +1,6 @@
-import { eq } from "drizzle-orm";
-import { artifacts, deliverableTypes, facts, measures, newId, taskInteractions, tasks as tasksTable, workProducts } from "@hindsight-os/db";
-import type { TaskDetail, TaskList, WorkProductDetail, WorkProductList } from "@hindsight-os/shared";
+import { eq, sql } from "drizzle-orm";
+import { artifacts, deliverableTypes, facts, measures, newId, taskInteractions, tasks as tasksTable, workProductActivity, workProducts } from "@hindsight-os/db";
+import type { TaskDetail, TaskList, WorkProductDetail, WorkProductHistoryPage, WorkProductList } from "@hindsight-os/shared";
 import { FIRST_TASK, aWorkProduct, aWrittenTask, createBusinessFunction, createCompany, createTask, createTeam, hireAgent, stagesForType, startRun, UNKNOWN_ID } from "../support/fixtures";
 import { createTestContext, type TestContext } from "../support/harness";
 
@@ -163,6 +163,77 @@ describe("GET /work-products", () => {
 
   it("refuses a malformed flag", async () => {
     expect((await ctx.request("GET", `${base()}/work-products?open=yes`)).status).toBe(400);
+  });
+});
+
+describe("GET /work-products/history", () => {
+  const path = (query = "") => `/work-products/history?teamId=${teamId}&typeId=${ticketTypeId}${query}`;
+  const history = (query = "") => read<WorkProductHistoryPage>(path(query));
+  const row = (title: string, overrides: Partial<typeof workProducts.$inferInsert> = {}) => ({
+    id: newId(), companyId, businessFunctionId: functionId, typeId: ticketTypeId, source: "person",
+    title, closedAt: new Date("2026-10-02T00:00:00Z"), ...overrides,
+  });
+
+  it("classifies scoped terminal records from send-out, stop reason and closing activity", async () => {
+    const last = (await stagesForType(ctx, companyId, ticketTypeId, [{ key: "resolved", name: "Resolved" }])).get("resolved")!;
+    const sent = row("Sent", { sentOutAt: new Date("2026-10-03T00:00:00Z"), stopReason: "Old reason" });
+    const closed = row("Resolved internally", { stageId: last });
+    const stopped = row("Stopped", { stopReason: "Customer withdrew" });
+    const legacy = row("Older closure");
+    await ctx.db.insert(workProducts).values([sent, closed, stopped, legacy,
+      row("Monitoring", { stageId: last, closedAt: null }), row("Other type", { typeId: articleTypeId })]);
+    await ctx.db.insert(workProductActivity).values({ id: newId(), companyId, workProductId: closed.id, kind: "closed", toStageId: last });
+    const page = await history();
+    expect(page.nextCursor).toBeNull();
+    expect(page.items.map(item => item.title)).toEqual(["Sent", "Older closure", "Stopped", "Resolved internally"]);
+    expect(page.items[0]).toMatchObject({ outcome: "completed", finishedAt: expect.stringMatching(/^2026-10-03T/), stopReason: null });
+    expect(page.items[1]).toMatchObject({ outcome: "closed", stageName: null });
+    expect(page.items[3]).toMatchObject({ outcome: "completed", stageName: "Resolved" });
+    expect((await history("&outcome=completed")).items.map(item => item.id)).toEqual([sent.id, closed.id]);
+    expect((await history("&outcome=stopped")).items).toEqual([expect.objectContaining({ id: stopped.id, outcome: "stopped", stopReason: "Customer withdrew" })]);
+    const otherTeam = await createTeam(ctx, companyId);
+    expect((await read<WorkProductHistoryPage>(path().replace(teamId, otherTeam.id))).items).toEqual([]);
+    const otherCompany = await createCompany(ctx, { name: "Elsewhere", slug: "elsewhere" });
+    const foreign = await ctx.request("GET", `/api/v1/companies/${otherCompany.id}${path()}`);
+    expect(foreign.status).toBe(200);
+    expect(await foreign.json()).toEqual({ items: [], nextCursor: null });
+  });
+
+  it("uses the precise finish time and ID for stable pages as new completions arrive", async () => {
+    const older = row("Created later, finished earlier", { createdAt: new Date("2026-09-01T00:00:00Z") });
+    const tied = ["First tied", "Second tied"].map(title => row(title, { createdAt: new Date("2026-08-01T00:00:00Z") }));
+    await ctx.db.insert(workProducts).values([older, ...tied]);
+    await ctx.db.update(workProducts).set({ closedAt: sql`'2026-10-02T00:00:00.000701Z'::timestamptz` });
+    await ctx.db.update(workProducts).set({ closedAt: sql`'2026-10-02T00:00:00.000100Z'::timestamptz` }).where(eq(workProducts.id, older.id));
+    const first = await history("&limit=1");
+    expect(first.items.map(item => item.title)).toEqual(["Second tied"]);
+    expect(first.items[0]!.finishedAt).toBe("2026-10-02T00:00:00.000701Z");
+    expect(first.nextCursor).toEqual(expect.any(String));
+    await ctx.db.insert(workProducts).values(row("Just finished", { closedAt: new Date("2026-12-01T00:00:00Z") }));
+    const after = `&cursor=${first.nextCursor}`;
+    const second = await history(after);
+    expect(second.items.map(item => item.title)).toEqual(["First tied", "Created later, finished earlier"]);
+    expect(second.nextCursor).toBeNull();
+    for (const invalid of [path(after + "&outcome=stopped"), path(after).replace(ticketTypeId, articleTypeId),
+      path(after).replace(teamId, UNKNOWN_ID), path("&cursor=bad!"), path(after + "!")]) {
+      expect((await ctx.request("GET", base() + invalid)).status).toBe(400);
+    }
+    const otherCompany = await createCompany(ctx, { name: "Elsewhere", slug: "elsewhere" });
+    expect((await ctx.request("GET", `/api/v1/companies/${otherCompany.id}${path(after)}`)).status).toBe(400);
+    await ctx.db.delete(workProducts).where(eq(workProducts.companyId, companyId));
+    expect(await history(after)).toEqual({ items: [], nextCursor: null });
+  });
+
+  it("filters older matches before limiting, defaults to thirty and requires a bounded scope", async () => {
+    const old = row("Stopped long ago", { closedAt: new Date("2026-01-01T00:00:00Z"), stopReason: "Withdrawn" });
+    await ctx.db.insert(workProducts).values([old, ...Array.from({ length: 65 }, (_, i) => row(`Recent ${i}`))]);
+    expect((await history()).items).toHaveLength(30);
+    expect((await history("&limit=100")).items).toHaveLength(66);
+    expect((await history("&outcome=stopped")).items.map(item => item.id)).toEqual([old.id]);
+    for (const invalid of [path("&limit=101"), path("&outcome=closed"), "/work-products/history?teamId=" + teamId,
+      "/work-products/history?typeId=" + ticketTypeId]) {
+      expect((await ctx.request("GET", base() + invalid)).status).toBe(400);
+    }
   });
 });
 

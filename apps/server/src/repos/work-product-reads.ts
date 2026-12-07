@@ -2,8 +2,8 @@ import { and, asc, desc, eq, gt, inArray, isNotNull, isNull, or, sql, type SQL }
 import { finalStageWaits } from "./final-stage-waits";
 import { holdsTaskSql } from "./interactions";
 import { graphOfPipeline, isTerminal, type StageGraph } from "./work-products";
-import { agents, artifacts, assets, businessFunctions, deliverableTypes, documentRevisions, documents, facts, goals, measures, pipelineStages, runs, skills, taskInteractions, tasks, users, workProducts, type Executor } from "@hindsight-os/db";
-import { type RequestReviewEvidence, type DeliverableMedia, WORK_PRODUCT_DELIVERABLE_KEY, type ActorKind, type BlockedReasonParams, type TaskListItem, type TaskGoal, type TaskStatus, type TaskWorkProduct } from "@hindsight-os/shared";
+import { agents, artifacts, assets, businessFunctions, deliverableTypes, documentRevisions, documents, facts, goals, measures, pipelineStages, runs, skills, taskInteractions, tasks, users, workProductActivity, workProducts, type Executor } from "@hindsight-os/db";
+import { type WorkProductHistoryQuery, type WorkProductHistoryItem, type RequestReviewEvidence, type DeliverableMedia, WORK_PRODUCT_DELIVERABLE_KEY, type ActorKind, type BlockedReasonParams, type TaskListItem, type TaskGoal, type TaskStatus, type TaskWorkProduct } from "@hindsight-os/shared";
 
 /**
  * The reads behind the Work page, the work product page and the Task Board. Each one is a batch: a list of fifty
@@ -52,6 +52,39 @@ export async function listWorkProductRows(db: Executor, companyId: string, filte
     .limit(limit);
 }
 export type WorkProductListRow = Awaited<ReturnType<typeof listWorkProductRows>>[number];
+
+export async function workProductHistoryRows(
+  db: Executor, companyId: string, query: WorkProductHistoryQuery,
+  before?: Pick<WorkProductHistoryItem, "finishedAt" | "id">,
+): Promise<WorkProductHistoryItem[]> {
+  const finish = sql`coalesce(${workProducts.sentOutAt}, ${workProducts.closedAt})`;
+  // A normal close records its terminal destination. The activity retains that ID even if the stage is removed.
+  const outcome = sql<WorkProductHistoryItem["outcome"]>`case
+    when ${workProducts.sentOutAt} is not null then 'completed'
+    when nullif(${workProducts.stopReason}, '') is not null then 'stopped'
+    when exists (
+      select 1 from ${workProductActivity}
+      where ${workProductActivity.companyId} = ${workProducts.companyId}
+        and ${workProductActivity.workProductId} = ${workProducts.id}
+        and ${workProductActivity.kind} = 'closed' and ${workProductActivity.toStageId} is not null
+    ) then 'completed' else 'closed' end`;
+  return db.select({
+    id: workProducts.id, title: workProducts.title, stageName: pipelineStages.name, outcome,
+    // Format in PostgreSQL so the cursor retains all six fractional digits.
+    finishedAt: sql<string>`to_char(${finish} at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`,
+    stopReason: sql<string | null>`case when ${workProducts.sentOutAt} is null then nullif(${workProducts.stopReason}, '') end`,
+  }).from(workProducts)
+    .innerJoin(businessFunctions, eq(businessFunctions.id, workProducts.businessFunctionId))
+    .leftJoin(pipelineStages, eq(pipelineStages.id, workProducts.stageId))
+    .where(and(
+      eq(workProducts.companyId, companyId), eq(businessFunctions.teamId, query.teamId), eq(workProducts.typeId, query.typeId),
+      isNotNull(finish),
+      query.outcome === "all" ? undefined : eq(outcome, query.outcome),
+      before ? sql`(${finish}, ${workProducts.id}) < (${before.finishedAt}::timestamptz, ${before.id}::uuid)` : undefined,
+    ))
+    .orderBy(desc(finish), desc(workProducts.id))
+    .limit(query.limit + 1);
+}
 
 export interface WorkProductTaskRow {
   id: string;
