@@ -1,7 +1,7 @@
 ---
 name: reviewing-a-completed-work-product
 description: "Open this when you lead a function and receive a lookback task for a delivered, closed or stopped work product."
-version: 4
+version: 5
 tags: [doctrine, review]
 requires: [changing-how-the-team-works]
 ---
@@ -13,6 +13,7 @@ Call `read_lookback_source` with a source reference from the brief. Read each re
 Read the original tasks, the feedback through its resolution, and each replaced or withdrawn request.
 Check the saved revisions and the owner of any open follow-up. Trace the handoff where work had to be repeated.
 Attribute each decision to the boss or agent who made it. Separate their words from conclusions someone else drew.
+Compare what the boss wanted with what happened. Investigate significant failures, repeated handoffs and successes that took an expensive workaround. Find the first event that changed the outcome. Follow what the agents did afterward. Open the task assignment and the recorded tool outcomes when a call failed. Check where later assignments copied the workaround. Inspect the relevant stage overview and skill. If the evidence cannot establish the cause, say which source is missing.
 Use measured costs when available. Record uncertainty in the review task.
 
 ## Ask about earlier cases when they could change your decision
@@ -46,7 +47,7 @@ Call `complete_lookback` with disposition `finding` and all findings together. F
 
 - Give the source references from the brief that support the attribution, the cost and the decision.
 - Name the role, the instruction before and after the change, who decided, and why.
-- For a proposed change, explain the step it would save and what later evidence would test that expectation.
+- Explain why the change should improve the outcome and which useful behavior it preserves. Name a later observation that would show whether it worked.
 - Give the IDs of the stages whose work or instructions the finding explains. Leave the list empty for a function-wide finding and explain its scope. Leave uncertain stage links unassigned.
 
 The completion saves the review. Use the ordinary inbox path only for an actual decision or permission the boss needs to give.

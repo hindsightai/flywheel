@@ -1,7 +1,7 @@
 ---
 name: starting-and-ending-a-task
 description: "Open this when you start work on a task, before you do the work. Read here what to read first, how to write the steps of the task, which choices you make yourself, which choices only the boss makes, and what to write before your run ends."
-version: 27
+version: 28
 tags: [doctrine]
 builtIn: true
 ---
@@ -86,7 +86,7 @@ When the shell cannot reach the network, you can still read a page with your web
 
 ## A task of a work product
 
-Write the result of your stage into the deliverable with `write_deliverable`, as a new version. Send the whole text, and 1 line on what changed. Do not put the result in a task document. A task document holds working notes only.
+When your stage creates or changes the deliverable, write a new version with `write_deliverable`. Send the whole text and one line on what changed. When your stage reviews the work, record the verdict on the review and link the revision you evaluated.
 
 When a party outside the organization holds the work, give `waitingOn` on `update_task` with the name of the party. Do not block the task.
 

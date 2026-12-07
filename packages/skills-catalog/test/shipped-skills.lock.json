@@ -20,8 +20,8 @@
     "sha256": "22e9e2b5ba008cae7cacb79209b7d23e1aa6aa9170dd9bcbb0ae8cf2931c9501"
   },
   "changing-how-the-team-works": {
-    "version": "9",
-    "sha256": "a1489049c0b70ba120cf0b2f971f2acd1b93a96d9d98b422e3aca322ab3339b0"
+    "version": "10",
+    "sha256": "911c62f835b9b4fb21569a5919ee78956b972c53cc55c70857473e0ee76f9b86"
   },
   "changing-the-plan": {
     "version": "14",
@@ -104,8 +104,8 @@
     "sha256": "039aa6af68fc16bfdba05f8b50dff8a3cadd3152a195115d93a2a376fd2a9837"
   },
   "reviewing-a-completed-work-product": {
-    "version": "4",
-    "sha256": "7ba48dd284373e7845100f8459768738fef6ac561e5d7ac090e884b43adc2586"
+    "version": "5",
+    "sha256": "d2deb46bde59b960dce10cbfb1fedd97d74634ac9b568738179bad10074202c2"
   },
   "reviewing-a-search-page": {
     "version": "3",
@@ -128,8 +128,8 @@
     "sha256": "bc84e9a0e49ca077aa3af5f4fe9fc6837da61ddad875ef2f3ceff1f13e25f632"
   },
   "starting-and-ending-a-task": {
-    "version": "27",
-    "sha256": "8057f9d70118622751304c6655e12c34d3c6fed7be87a4cf7584662cd0c48b64"
+    "version": "28",
+    "sha256": "52088dd50a1d3e09209f36ec5c85b95ae9b4106b9a536bba2e60afd00d98073e"
   },
   "testing-two-values-of-a-choice": {
     "version": "9",

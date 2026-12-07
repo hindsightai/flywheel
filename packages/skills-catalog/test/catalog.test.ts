@@ -173,7 +173,7 @@ describe("the shipped skills", () => {
    */
   it("teach an agent to read the rules first and to post the steps of a task in its thread", () => {
     const skill = shippedSkills().find((candidate) => candidate.slug === "starting-and-ending-a-task")!;
-    expect(String(skill.frontmatter.version)).toBe("27");
+    expect(String(skill.frontmatter.version)).toBe("28");
     expect(String(skill.frontmatter.description)).toMatch(/^Open this when |^Open this before /);
     const body = skill.files[0]!.body;
     expect(body).toContain("The maker attached a document because the task needs it. Read it with `get_document` before the step that needs it.");
@@ -735,9 +735,9 @@ describe("the shipped skills", () => {
 
     /** Plan Part 4, Task 4.4: feedback on a piece of work changes the skill of the stage that made it, before the fix. */
     it("puts feedback about how a stage is done in the skill of that stage, before the fix, and closes the task the fix waits for", () => {
-      expect(String(skill().frontmatter.version)).toBe("9");
-      expect(text()).toContain("A note on a piece of work can say how that kind of work is done. That note changes the skill of the stage that made the work. Change the skill before the fix is made. The plan and the reference documents never take it.");
-      expect(text()).toContain("When the boss says a thing again, replace the earlier wording in the skill with the boss's words.");
+      expect(String(skill().frontmatter.version)).toBe("10");
+      expect(text()).toContain("A note on a piece of work can say how that kind of work is done. When the stage skill caused the problem, change that skill. Change the skill before the fix is made. The plan and the reference documents never take it.");
+      expect(text()).toContain("When earlier wording misled the agent, replace it at its source with the boss's words.");
       expect(text()).toContain("The fix starts when you close the task. It reads the skill as you left it. So close the task once the skill is changed.");
       expect(text()).toContain("- How 1 stage is done goes in the skill of that stage. It goes in the section for how this team does the stage.");
       expect(text()).not.toContain("the description or the skill");

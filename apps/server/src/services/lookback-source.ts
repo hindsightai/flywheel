@@ -7,6 +7,7 @@ import { and, eq } from "drizzle-orm";
 import type { AgentPrincipal } from "../auth/current-actor";
 import { ConflictError, NotFoundError } from "../errors";
 import { assignedLookback } from "./lookback-reports";
+import { readFailureSequence } from "./lookback-run-evidence";
 import { readLookbackThread } from "./lookback-thread";
 import { lookbackEvidence } from "./work-product-lookbacks";
 
@@ -40,8 +41,11 @@ export function readLookbackSource(db: Database, principal: AgentPrincipal & { r
           .where(and(eq(workProducts.companyId, companyId), eq(workProducts.id, id)));
         if (content) content = { ...content, outcome: receipt.terminalOutcome, stagesAtClosure: receipt.stages, sourceRefs };
         break;
+      case "failure":
+        content = await readFailureSequence(tx, companyId, id);
+        break;
       case "task":
-        [content] = await tx.select({ id: tasks.id, title: tasks.title, description: tasks.description, assigneeKind: tasks.assigneeKind,
+        [content] = await tx.select({ id: tasks.id, title: tasks.title, description: tasks.description, createdAt: tasks.createdAt, stageId: tasks.workProductStageId, assigneeKind: tasks.assigneeKind,
           assigneeId: tasks.assigneeId, status: tasks.status, resolution: tasks.resolution }).from(tasks)
           .where(and(eq(tasks.companyId, companyId), eq(tasks.id, id)));
         break;

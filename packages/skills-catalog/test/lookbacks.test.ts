@@ -8,6 +8,16 @@ const stages = channel.files.find(file => file.path.endsWith("stages-of-a-video.
 const lead = shippedSkills().find(skill => skill.slug === "reviewing-a-completed-work-product")!.files[0]!.body;
 
 describe("the lead's decisions at closure", () => {
+  it("traces a costly workaround to the assignment that repeated it and tests the fix", () => {
+    expect(lead).toContain("Find the first event that changed the outcome");
+    expect(lead).toContain("Check where later assignments copied the workaround");
+    expect(lead).toContain("which useful behavior it preserves");
+    expect(lead).toContain("Name a later observation");
+    const feedback = shippedSkills().find(skill => skill.slug === "changing-how-the-team-works")!.files[0]!.body;
+    expect(feedback).toContain("Make the requested one-off edit");
+    expect(feedback).toContain("Correct the source the next agent will follow");
+  });
+
   it("Toll Roads distinguishes the Producer's 247-word choice from the boss approving both versions", () => {
     expect(producer).toContain("Identify who selected the revision");
     expect(producer).toContain("whether the Reviewer separately required another render");

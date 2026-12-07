@@ -1,7 +1,7 @@
 ---
 name: changing-how-the-team-works
 description: "Open this when you lead a business function and there is a reason to change how the team works: the boss said so in a note, the boss made, changed or removed a rule, or a result of the team's own work shows it. Read here how to read the whole setup, how to find each place that the change affects, where each change goes, how to give 1 function its own version of a skill, and what to write when you close the task."
-version: 9
+version: 10
 tags: [doctrine, plan]
 requires: [starting-and-ending-a-task, asking-the-person-to-answer-or-approve]
 ---
@@ -28,7 +28,7 @@ For a note, the server gives the answer of a sorting model. That answer is a hin
 
 For a note that sent back the work of a stage, the task gives that stage and its skill. The task can also give a fix that waits for it.
 
-For a note or a rule, read the earlier notes of the boss with `list_notes_of_the_person`. When the boss says a thing again, the earlier wording failed. Find that wording in step 4.
+When the boss repeats a request, read the earlier notes with `list_notes_of_the_person`. Check whether the earlier wording reached the agent. Find that wording in step 4.
 
 For a result, read the result itself and where the team measured it. Judge first whether the finding is real, with the skill `learning-from-results`.
 
@@ -40,13 +40,18 @@ These things change nothing lasting:
 - A test, or a request about the content of 1 piece of work.
 - A finding that you judge to be noise.
 
-Then say so in the resolution, and stop.
+Make the requested one-off edit or answer the question. Say what you did in the resolution, and stop.
 
 When you cannot tell what the boss wants, ask the boss before you change anything. Follow the skill `asking-the-person-to-answer-or-approve`.
 
 ## 3. Read the whole setup
 
-Read all of the setup before you change any part of it.
+For direct feedback, start where the boss asked for the change. Read the related instructions and check who follows them.
+Before a lasting change after a failure, say what the boss intended and what actually happened.
+Find the first step that sent the work off course. Read the stage overview, skill or generated assignment that guided it.
+If an agent copied an earlier assignment or workaround, follow that link to the original.
+Correct the source the next agent will follow. Keep the steps that worked.
+Use the following tools for the parts that the change can affect.
 
 1. Read the plan of the function.
 2. Read each stage with `list_stages`. When the team has more than 1 function, read the stages of each function.
@@ -75,9 +80,9 @@ When earlier wording failed, replace it. For a note or a rule, use the boss's ow
 
 ### Feedback on a piece of work
 
-A note on a piece of work can say how that kind of work is done. That note changes the skill of the stage that made the work. Change the skill before the fix is made. The plan and the reference documents never take it.
+A note on a piece of work can say how that kind of work is done. When the stage skill caused the problem, change that skill. Change the skill before the fix is made. The plan and the reference documents never take it.
 
-When the boss says a thing again, replace the earlier wording in the skill with the boss's words.
+When earlier wording misled the agent, replace it at its source with the boss's words.
 
 The task can say that a fix waits for it. The fix starts when you close the task. It reads the skill as you left it. So close the task once the skill is changed. When you decide that the skill needs no change, write the reason in a comment with `add_comment`. Then close the task.
 
@@ -120,7 +125,7 @@ To take the earlier skill off an agent, write the earlier skill again with `agen
 
 An agent that works for both functions can hold both skills. The description of each skill tells that agent which function the skill is for.
 
-A built-in skill is different. Every agent reads it, and a stage cannot take it. `write_skill` with its slug makes a copy for your team. Each agent of your team then reads that copy. Each other team keeps the shared skill. The copy keeps its text when a new shipped version arrives. So a function cannot have its own version of a built-in skill. Put what differs for 1 function in the skill of its stages.
+A built-in skill is different. Every agent reads it, and a stage cannot take it. `write_skill` with its slug makes a copy for your team. Each agent of your team then reads that copy. Each other team keeps the shared skill. Review a shipped change that conflicts with the team's own wording. So a function cannot have its own version of a built-in skill. Put what differs for 1 function in the skill of its stages.
 
 ## 7. Write each change
 

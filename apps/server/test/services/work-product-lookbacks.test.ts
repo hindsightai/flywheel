@@ -2,6 +2,8 @@ import {
   agents,
   businessFunctions,
   newId,
+  runEvents,
+  deliverableTypes,
   tasks,
   workProductLookbacks,
   pipelineStages,
@@ -15,7 +17,7 @@ import {
 } from "@hindsight-os/db";
 import { eq } from "drizzle-orm";
 import { dispatchPendingLookbacks, lookbackEvidence } from "../../src/services/work-product-lookbacks";
-import { createCompany, createTeam, createBusinessFunction, hireAgent } from "../support/fixtures";
+import { createCompany, createTeam, createBusinessFunction, hireAgent, boundAgent, startRun } from "../support/fixtures";
 import { setUpArticleStages } from "../support/article-stages";
 
 const t = setUpArticleStages();
@@ -310,4 +312,97 @@ it("bounds the initial brief and omits recipient-private sources from the case i
   expect(brief).not.toContain("Private subject");
   expect(evidence.sourceRefs).not.toContain("task:" + privateTask!.id);
   expect(evidence.sourceRefs).toContain("comment:" + comments[69]!.id);
+});
+
+it("recovers the delegated review, its failed write, the workaround and the assignment that copied it", async () => {
+  await enable();
+  const stages = await t.articleStages();
+  const { openedTask, workProduct } = await t.anArticle("Honey");
+  const task = { companyId: t.companyId, businessFunctionId: t.functionId };
+  const [review, unrelated, privateTask] = await t.ctx.db.insert(tasks).values([
+    { ...task, id: newId(), identifier: "REV-1", title: "Independent review", parentTaskId: openedTask!.id,
+      description: "Check the script independently and return the verdict to the editor." },
+    { ...task, id: newId(), identifier: "REV-2", title: "Other assignment" },
+    { ...task, id: newId(), identifier: "REV-3", title: "Private correspondence", parentTaskId: openedTask!.id,
+      conversationAgentId: t.editor.id, conversationUserId: t.ctx.operator.id },
+  ]).returning();
+  async function writeAttempts(taskId: string) {
+    const run = await startRun(t.ctx, t.companyId, t.editor.id, taskId);
+    const event = { companyId: t.companyId, runId: run.id };
+    const failureId = newId();
+    await t.ctx.db.insert(runEvents).values([
+      { ...event, id: newId(), seq: 30, kind: "tool_use", data: { server: "hindsight_os", tool: "hos_write_deliverable", id: "draft" } },
+      { ...event, id: failureId, seq: 31, kind: "tool_result", data: { id: "draft", isError: true, content: "Sensitive raw output" } },
+      { ...event, id: newId(), seq: 32, kind: "tool_use", data: { tool: "mcp__hindsight_os__hos_upsert_document", id: "guide",
+        input: { ownerKind: "pipeline", body: "Sensitive arguments" } } },
+      { ...event, id: newId(), seq: 33, kind: "tool_result", data: { id: "guide", isError: false } },
+    ]);
+    return { id: run.id, failureId };
+  }
+  const reviewRun = await writeAttempts(review!.id);
+  const unrelatedRun = await writeAttempts(unrelated!.id);
+  const privateRun = await writeAttempts(privateTask!.id);
+  const genericFailure = newId();
+  const otherToolFailure = newId();
+  const event = { companyId: t.companyId, runId: reviewRun.id };
+  const outcomes = Array.from({ length: 22 }, (_, n) => {
+    const id = "read-" + n;
+    return [
+      { ...event, id: newId(), seq: 40 + n * 2, kind: "tool_use" as const, data: { server: "hindsight_os", tool: "hos_get_document", id } },
+      { ...event, id: newId(), seq: 41 + n * 2, kind: "tool_result" as const, data: { id, isError: false } },
+    ];
+  }).flat();
+  await t.ctx.db.insert(runEvents).values([
+    { ...event, id: newId(), seq: 34, kind: "tool_use", data: { server: "hindsight_os", tool: "hos_hand_over", id: "handoff" } },
+    { ...event, id: genericFailure, seq: 35, kind: "tool_result", data: { id: "handoff", isError: true } },
+    { ...event, id: newId(), seq: 36, kind: "tool_use", data: { server: "Sensitive external server", tool: "hos_hand_over", id: "external" } },
+    { ...event, id: otherToolFailure, seq: 37, kind: "tool_result", data: { id: "external", isError: true } },
+    ...outcomes,
+    { ...event, id: newId(), seq: 90, kind: "tool_use", data: { server: "hindsight_os", tool: "hos_hand_over", id: "retry" } },
+    { ...event, id: newId(), seq: 91, kind: "tool_result", data: { id: "retry", isError: false } },
+  ]);
+  const [type] = await t.ctx.db.select().from(deliverableTypes).where(eq(deliverableTypes.id, t.articleTypeId));
+  const saved = await t.ctx.db.transaction(tx => t.ctx.services.documents.upsertWithin(tx, t.companyId, {
+    ownerKind: "pipeline", ownerId: type!.pipelineId!, key: "review-notes", title: "Review notes", body: "Draft 4 needs a source for line 7.",
+  }, { kind: "agent", id: t.editor.id }, { taskId: review!.id, runId: reviewRun.id }));
+  const later = await t.aWrittenTask(workProduct.id, stages.get("review")!, t.writer.id);
+  await t.ctx.db.update(tasks).set({ description: "Copy the prior review: append the next verdict to Review notes." }).where(eq(tasks.id, later.id));
+  await stop(workProduct.id);
+  await dispatchPendingLookbacks(t.ctx.db, t.ctx.services.tasks, t.ctx.services.skills);
+  const [receipt] = await receipts();
+  const leadRun = await startRun(t.ctx, t.companyId, t.writer.id, receipt!.leadTaskId!);
+  const agent = t.writer as { id: string; apiKey: { token: string } };
+  const read = (ref: string) => t.ctx.request("GET", "/api/v1/agents/me/lookback/source?sourceRef=" + ref, undefined, boundAgent(agent.apiKey.token, leadRun.id));
+  const [assignment] = await t.ctx.db.select().from(tasks).where(eq(tasks.id, receipt!.leadTaskId!));
+  expect(assignment?.description).toContain("failure:" + reviewRun.failureId);
+  const index = (await (await read("work_product:" + workProduct.id)).json()).content.sourceRefs;
+  for (const ref of ["task:" + review!.id, "failure:" + reviewRun.failureId, "revision:" + saved.row.currentRevisionId, "task:" + later.id]) {
+    expect(index).toContain(ref);
+  }
+  async function failureHistory(id: string) {
+    const response = await read("failure:" + id);
+    const body = await response.json();
+    expect(response.status, JSON.stringify(body)).toBe(200);
+    return body.content;
+  }
+  const history = await failureHistory(reviewRun.failureId);
+  expect(history.attempts.slice(0, 2)).toMatchObject([
+    { taskId: review!.id, seq: 31, tool: "write_deliverable", failed: true },
+    { taskId: review!.id, seq: 33, tool: "upsert_document", failed: false, ownerKind: "pipeline" },
+  ]);
+  expect(JSON.stringify(history)).not.toContain("Sensitive");
+  const handoff = await failureHistory(genericFailure);
+  expect(handoff.truncated).toBe(true);
+  expect(handoff.attempts).toHaveLength(23);
+  expect(handoff.attempts[1]).toMatchObject({ seq: 35, tool: "hand_over", failed: true });
+  expect(handoff.attempts.at(-1)).toMatchObject({ seq: 91, tool: "hand_over", failed: false });
+  expect(index).not.toContain("failure:" + otherToolFailure);
+  expect((await read("failure:" + otherToolFailure)).status).toBe(404);
+  expect((await (await read("task:" + review!.id)).json()).content.description).toContain("independently");
+  expect((await (await read("revision:" + saved.row.currentRevisionId)).json()).content.body).toContain("Draft 4");
+  expect((await (await read("task:" + later.id)).json()).content.description).toContain("Copy the prior review");
+  for (const ref of ["task:" + unrelated!.id, "failure:" + unrelatedRun.failureId, "task:" + privateTask!.id, "failure:" + privateRun.failureId]) {
+    expect(index).not.toContain(ref);
+    expect((await read(ref)).status).toBe(404);
+  }
 });

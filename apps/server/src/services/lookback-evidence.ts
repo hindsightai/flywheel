@@ -26,6 +26,7 @@ import { and, desc, eq, inArray, isNull, ne, notInArray, or, sql } from "drizzle
 import { alias } from "drizzle-orm/pg-core";
 import { mailRecipient } from "../repos/mail-recipient";
 import { lookbackThreadScope } from "./lookback-thread-scope";
+import { lookbackToolFailures } from "./lookback-run-evidence";
 import type { Fact } from "./triggered-tasks";
 
 type Receipt = typeof workProductLookbacks.$inferSelect;
@@ -58,7 +59,14 @@ export async function lookbackEvidence(
     .from(tasks)
     .where(and(eq(tasks.companyId, companyId), eq(tasks.workProductId, workProductId), publicTask))
     .orderBy(tasks.createdAt);
-  const taskIds = productTasks.map((t) => t.id);
+  // A delegated review can belong to a product task without occupying a stage on the product.
+  const productIds = productTasks.map((t) => t.id);
+  const delegated = await tx.select(taskFields).from(tasks).where(and(
+    eq(tasks.companyId, companyId), eq(tasks.businessFunctionId, businessFunctionId), isNull(tasks.workProductId), publicTask,
+    inArray(tasks.parentTaskId, productIds),
+  )).orderBy(tasks.createdAt);
+  const taskIds = [...productIds, ...delegated.map((task) => task.id)];
+  const failures = await lookbackToolFailures(tx, companyId, taskIds);
   const activity = await tx
     .select({ from: workProductActivity.fromStageId, to: workProductActivity.toStageId })
     .from(workProductActivity)
@@ -320,6 +328,14 @@ export async function lookbackEvidence(
     productTasks.map(
       (t) => `${ref("task", t.id, `tasks/${t.id}`)} ${t.identifier} ${summary(t.title)} [${t.status}, stage ${t.stageId ?? "unknown"}]`,
     ),
+  );
+  list(
+    "Delegated assignments",
+    delegated.map((t) => `${ref("task", t.id, `tasks/${t.id}`)} ${t.identifier} ${summary(t.title)}`),
+  );
+  list(
+    "Failed tool calls",
+    failures.map((f) => `${ref("failure", f.id, `runs/${f.runId}/events?after=${f.seq - 1}&limit=1`)} run:${f.runId} task:${f.taskId} event ${f.seq}: ${f.tool} failed`),
   );
   list(
     "Review decisions",
