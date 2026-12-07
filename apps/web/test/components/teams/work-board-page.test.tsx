@@ -1,10 +1,11 @@
-import { screen, within } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { WorkProductListItem } from "@hindsight-os/shared";
+import { queryKeys } from "@/lib/api/keys";
 import { useRouter } from "@/i18n/navigation";
 import { pipeline, pipelineId, stage, stageIds } from "@/components/pipelines/test-fixtures";
 import { api, company, ids, me } from "@test/fixtures";
-import { mockFetch } from "@test/mock-fetch";
+import { mockFetch, type MockRoute } from "@test/mock-fetch";
 import { renderWithProviders } from "@test/render";
 import { businessFunction, deliverableType, teamIds, teamRoutes, typeIds, workProductType } from "@/components/teams/test-fixtures";
 import { inStage, workProductIds, workProductItem } from "@/components/work-products/test-fixtures";
@@ -14,8 +15,9 @@ const staged = () => businessFunction({ deliverableTypes: [deliverableType({ pip
 const owned = pipeline({ stages: [stage("triage", { ownerAgentId: ids.cmo, ownerAgentName: "Maya Chen" }), stage("working"), stage("done")] });
 
 /** The open work products answer the `open=true` list. The finished ones answer `open=false`. */
-const render = (items: WorkProductListItem[]) => {
+const render = (items: WorkProductListItem[], overrides: MockRoute[] = []) => {
   const calls = mockFetch([
+    ...overrides,
     { path: api("/me"), body: me() },
     {
       path: new RegExp(`^${api(`/companies/${ids.company}/work-products`)}\\?`),
@@ -163,6 +165,59 @@ describe("WorkBoardPage", () => {
     rerender(<WorkBoardPage teamSlug="video-production" />);
     expect(await screen.findByText(`History for ${typeIds.factSheet} (stopped)`)).toBeVisible();
     expect(screen.getByRole("button", { name: "Stopped" })).toHaveAttribute("aria-pressed", "true");
+  });
+
+  it("keeps both loaded history pages through a failed team metadata refresh and retry", async () => {
+    globalThis.__hosTestSearch = `view=history&type=${typeIds.factSheet}&outcome=stopped`;
+    const functions = { path: api(`/companies/${ids.company}/business-functions`), body: { items: [staged()] }, status: 200 };
+    const first = { id: workProductIds.first, title: "First stopped item", stageName: null, finishedAt: "2026-10-29T09:00:00.000Z", outcome: "stopped", stopReason: "Cancelled" };
+    const older = { ...first, id: workProductIds.second, title: "Older stopped item", finishedAt: "2026-10-28T09:00:00.000Z" };
+    const history = {
+      path: /\/work-products\/history\?/,
+      body: (_: unknown, url: string) => url.includes("cursor=older") ? { items: [older], nextCursor: null } : { items: [first], nextCursor: "older" },
+    };
+    const { client, calls, rerender } = render([], [functions, history]);
+    await userEvent.click(await screen.findByRole("button", { name: "Load older" }));
+    expect(await screen.findByText(older.title)).toBeVisible();
+    functions.status = 503;
+    await act(() => client.invalidateQueries({ queryKey: queryKeys.businessFunctions(ids.company) }));
+    const alert = await screen.findByRole("alert");
+    expect(screen.getByText(first.title)).toBeVisible();
+    expect(screen.getByText(older.title)).toBeVisible();
+    functions.status = 200;
+    await userEvent.click(within(alert).getByRole("button"));
+    await waitFor(() => expect(alert).not.toBeInTheDocument());
+    expect(screen.getByText(older.title)).toBeVisible();
+
+    rerender(<WorkBoardPage teamSlug="another-team" />);
+    expect(screen.queryByText(older.title)).toBeNull();
+    expect(calls.filter(({ url }) => url.includes("/work-products/history"))).toHaveLength(2);
+  });
+
+  it("waits for the selected team’s type metadata after an initial failure", async () => {
+    globalThis.__hosTestSearch = `view=history&type=${typeIds.factSheet}`;
+    const functions = { path: api(`/companies/${ids.company}/business-functions`), body: { items: [staged()] }, status: 503 };
+    const { calls } = render([], [functions]);
+    const alert = await screen.findByRole("alert");
+    expect(calls.some(({ url }) => url.includes("/work-products/history"))).toBe(false);
+    functions.status = 200;
+    await userEvent.click(within(alert).getByRole("button"));
+    expect(await screen.findByText(`History for ${typeIds.factSheet} (all)`)).toBeVisible();
+    expect(calls.filter(({ url }) => url.includes("/work-products/history"))).toHaveLength(1);
+  });
+
+  it.each(["open", "pipelines"])("keeps active cards when a cached %s query fails during refresh", async (source) => {
+    const card = workProductItem();
+    const route = source === "open"
+      ? { path: /\/work-products\?/, body: { items: [card] }, status: 200 }
+      : { path: api(`/companies/${ids.company}/pipelines`), body: { items: [owned] }, status: 200 };
+    const { client } = render([card], [route]);
+    expect(await screen.findByText(card.title)).toBeVisible();
+    route.status = 503;
+    const queryKey = source === "open" ? queryKeys.workProductsRoot(ids.company) : queryKeys.pipelines(ids.company);
+    await act(() => client.invalidateQueries({ queryKey }));
+    expect(await screen.findByRole("alert")).toBeVisible();
+    expect(screen.getByText(card.title)).toBeVisible();
   });
 
   it("falls back to a local type and All for a stale history link", async () => {
