@@ -180,6 +180,7 @@ export const AgentStageUpdate = z
     stageKey: z.string().trim().min(1).max(120),
     typeKey: z.string().trim().min(1).max(64).optional(),
     description: PipelineStagePatch.shape.description,
+    expectedDescription: PipelineStagePatch.shape.description,
     ownerAgentId: PipelineStagePatch.shape.ownerAgentId,
     skillSlug: Slug.nullable().optional(),
   })

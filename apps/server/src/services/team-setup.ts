@@ -124,7 +124,7 @@ export function createTeamSetupService(deps: TeamSetupDeps) {
         ...(input.ownerAgentId !== undefined ? { ownerAgentId: input.ownerAgentId } : {}),
         ...(input.skillSlug !== undefined ? { skillId: input.skillSlug === null ? null : await skillOfSlug(p.companyId, fn.teamId, input.skillSlug) } : {}),
       };
-      await deps.pipelines.patchStage(p.companyId, stage.pipelineId, stage.stageId, patch, { actor: { kind: "agent", id: p.agentId }, taskId: p.taskId });
+      await deps.pipelines.patchStage(p.companyId, stage.pipelineId, stage.stageId, patch, { expectedDescription: input.expectedDescription, actor: { kind: "agent", id: p.agentId }, taskId: p.taskId });
       return (await stagesOf(p.companyId, fn)).find((after) => after.stageId === stage.stageId)!.definition;
     },
 

@@ -1108,6 +1108,7 @@ export const CATALOG: readonly ToolDescriptor[] = Object.freeze([
       stageKey: z.string().min(1).max(120),
       typeKey: z.string().min(1).max(64).nullish().describe("The work product type of the stage. Give typeKey when 2 types have a stage with this key."),
       description: z.string().max(2000).nullish(),
+      expectedDescription: z.string().max(2000).nullish().describe("The current overview you read. A change since that read stops the update."),
       ownerAgentId: Id.nullish(),
       skillSlug: z.string().min(1).max(100).nullish().describe("The slug of a skill of your team or of the organization. The server refuses a built-in skill."),
     },

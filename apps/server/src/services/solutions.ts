@@ -1,3 +1,4 @@
+import { upgradeStageOverviews } from "./catalog-stage-overviews";
 import { installEvidencePolicy } from "./work-evidence";
 import { measuresOf, reportKpis, upgradeCatalogMetrics, METRIC_SOLUTIONS } from "./catalog-metrics";
 import {createHash} from "node:crypto";
@@ -425,16 +426,20 @@ export function createSolutionService(deps: SolutionServiceDeps) {
       if (!skillId) throw new Error(`The step ${step.key} gives the skill ${step.skill}, and the install did not write it`);
       return skillId;
     };
-    return solution.steps.map((step, index) => ({
-      key: step.key,
-      name: fillVariables(step.name, values),
-      description: fillVariables(step.description, values),
-      position: index,
-      ownerAgentId: agentOfRole.get(step.ownerRole) ?? null,
-      isTerminal: step.next.length === 0,
-      slaMinutes: null,
-      skillId: skillOf(step),
-    }));
+    return solution.steps.map((step, index) => {
+      const description = fillVariables(step.description, values);
+      return {
+        key: step.key,
+        name: fillVariables(step.name, values),
+        description,
+        catalogOverview: { solutionKey: solution.key, stepKey: step.key, variables: values, body: description },
+        position: index,
+        ownerAgentId: agentOfRole.get(step.ownerRole) ?? null,
+        isTerminal: step.next.length === 0,
+        slaMinutes: null,
+        skillId: skillOf(step),
+      };
+    });
   }
 
   /** The edges the solution drew. A step with no `next` is where the work finishes. */
@@ -1021,6 +1026,7 @@ export function createSolutionService(deps: SolutionServiceDeps) {
   return {
     upgradeMetrics: (companyId: string, functionId: string, options?: { dryRun?: boolean }) =>
       upgradeCatalogMetrics(deps, companyId, functionId, options?.dryRun),
+    upgradeStageOverviews: () => upgradeStageOverviews(db, deps.tasks),
     async upgradeInstalledMetrics() {
       const functions = await db.select({ id: functionRows.id, companyId: functionRows.companyId }).from(functionRows).where(inArray(functionRows.solutionKey, METRIC_SOLUTIONS));
       for (const fn of functions) await upgradeCatalogMetrics(deps, fn.companyId, fn.id);

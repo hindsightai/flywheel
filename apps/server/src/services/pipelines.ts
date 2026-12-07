@@ -1,3 +1,4 @@
+import { acceptedStageOverview } from "./catalog-stage-overviews";
 import { and, asc, eq, inArray, isNotNull, isNull, or, sql } from "drizzle-orm";
 import { agents, newId, pipelineStages, pipelineTransitions, pipelines, skills, stageChanges, tasks, workProducts, type Database, type Executor, type StageChangeField } from "@hindsight-os/db";
 import type {
@@ -44,10 +45,11 @@ const stillOpen = () => and(isNull(workProducts.sentOutAt), isNull(workProducts.
 export interface StageChangeBy {
   actor: Actor;
   taskId?: string | null;
+  expectedDescription?: string | undefined;
 }
 
 /** A stage as server code creates it. Only server code gives `skillId`: the route of a person sets a stage's skill with a patch, which checks it. */
-export type StageToCreate = PipelineStageCreate & { skillId?: string | null };
+export type StageToCreate = PipelineStageCreate & { skillId?: string | null; catalogOverview?: typeof pipelineStages.$inferSelect.catalogOverview };
 
 export function createPipelineService(deps: PipelineServiceDeps) {
   const { db, skillCatalog } = deps;
@@ -124,10 +126,10 @@ export function createPipelineService(deps: PipelineServiceDeps) {
    * solution sets, and the function's `pipelineId`, which a function made by hand sets. With no function, only an
    * organization skill fits.
    */
-  async function requireStageSkill(companyId: string, pipelineId: string, skillId: string): Promise<void> {
-    const fn = await functionOfPipeline(db, companyId, pipelineId);
+  async function requireStageSkill(tx: Executor, companyId: string, pipelineId: string, skillId: string): Promise<void> {
+    const fn = await functionOfPipeline(tx, companyId, pipelineId);
     const teamId = fn?.teamId ?? null;
-    const [skill] = await db
+    const [skill] = await tx
       .select({ id: skills.id, slug: skills.slug, enabled: skills.enabled })
       .from(skills)
       .where(and(eq(skills.companyId, companyId), eq(skills.id, skillId), teamId === null ? isNull(skills.teamId) : or(isNull(skills.teamId), eq(skills.teamId, teamId))))
@@ -202,6 +204,7 @@ export function createPipelineService(deps: PipelineServiceDeps) {
           key: stage.key,
           name: stage.name.trim(),
           description: stage.description,
+          catalogOverview: stage.catalogOverview,
           position: stage.position || index,
           ownerAgentId: stage.ownerAgentId,
           isTerminal: stage.isTerminal,
@@ -308,34 +311,42 @@ export function createPipelineService(deps: PipelineServiceDeps) {
      * with who made it. A person and the team lead both change a stage here, so both get the same checks.
      */
     async patchStage(companyId: string, pipelineId: string, stageId: string, input: PipelineStagePatch, by: StageChangeBy): Promise<Pipeline> {
-      const [stage] = await db
-        .select()
-        .from(pipelineStages)
-        .where(and(eq(pipelineStages.companyId, companyId), eq(pipelineStages.pipelineId, pipelineId), eq(pipelineStages.id, stageId)))
-        .limit(1);
-      if (!stage) throw new NotFoundError("Stage not found", { stageId });
-      const changes: Record<string, unknown> = { updatedAt: now() };
-      const history: Array<{ field: StageChangeField; earlierValue: string | null; newValue: string | null }> = [];
-      if (input.name !== undefined) changes.name = input.name.trim();
-      if (input.description !== undefined) {
-        changes.description = input.description;
-        if (input.description !== stage.description) history.push({ field: "description", earlierValue: stage.description, newValue: input.description });
-      }
-      if (input.position !== undefined) changes.position = input.position;
-      if (input.ownerAgentId !== undefined) {
-        if (input.ownerAgentId !== null && !(await findAgent(db, companyId, input.ownerAgentId))) throw new NotFoundError("Agent not found. Give the id of an agent of this organization as the owner.", { field: "ownerAgentId", agentId: input.ownerAgentId });
-        changes.ownerAgentId = input.ownerAgentId;
-        if (input.ownerAgentId !== stage.ownerAgentId) history.push({ field: "owner", earlierValue: stage.ownerAgentId, newValue: input.ownerAgentId });
-      }
-      if (input.isTerminal !== undefined) changes.isTerminal = input.isTerminal;
-      if (input.slaMinutes !== undefined) changes.slaMinutes = input.slaMinutes;
-      if (input.skillId !== undefined) {
-        if (input.skillId !== null) await requireStageSkill(companyId, pipelineId, input.skillId);
-        changes.skillId = input.skillId;
-        if (input.skillId !== stage.skillId) history.push({ field: "skill", earlierValue: stage.skillId, newValue: input.skillId });
-      }
-      const [task] = by.taskId && history.length > 0 ? await db.select({ id: tasks.id, noteSourceId: tasks.noteSourceId }).from(tasks).where(and(eq(tasks.companyId, companyId), eq(tasks.id, by.taskId))).limit(1) : [];
       await db.transaction(async (tx) => {
+        const [stage] = await tx
+          .select()
+          .from(pipelineStages)
+          .where(and(eq(pipelineStages.companyId, companyId), eq(pipelineStages.pipelineId, pipelineId), eq(pipelineStages.id, stageId)))
+          .for("update");
+        if (!stage) throw new NotFoundError("Stage not found", { stageId });
+        const changes: Record<string, unknown> = { updatedAt: now() };
+        const history: Array<{ field: StageChangeField; earlierValue: string | null; newValue: string | null }> = [];
+        if (input.name !== undefined) changes.name = input.name.trim();
+        if (input.description !== undefined) {
+          const base = stage.catalogOverview;
+          const review = base?.review;
+          const resolvesReview = review && review.taskId === by.taskId;
+          const expected = by.expectedDescription ?? (resolvesReview ? review.local : undefined);
+          if (expected !== undefined && expected !== stage.description) {
+            throw new ConflictError("The stage overview changed. Read it with list_stages. Give its current text in expectedDescription.", { stageId });
+          }
+          if (resolvesReview) changes.catalogOverview = acceptedStageOverview(base, review.incoming);
+          changes.description = input.description;
+          if (resolvesReview || input.description !== stage.description) history.push({ field: "description", earlierValue: stage.description, newValue: input.description });
+        }
+        if (input.position !== undefined) changes.position = input.position;
+        if (input.ownerAgentId !== undefined) {
+          if (input.ownerAgentId !== null && !(await findAgent(tx, companyId, input.ownerAgentId))) throw new NotFoundError("Agent not found. Give the id of an agent of this organization as the owner.", { field: "ownerAgentId", agentId: input.ownerAgentId });
+          changes.ownerAgentId = input.ownerAgentId;
+          if (input.ownerAgentId !== stage.ownerAgentId) history.push({ field: "owner", earlierValue: stage.ownerAgentId, newValue: input.ownerAgentId });
+        }
+        if (input.isTerminal !== undefined) changes.isTerminal = input.isTerminal;
+        if (input.slaMinutes !== undefined) changes.slaMinutes = input.slaMinutes;
+        if (input.skillId !== undefined) {
+          if (input.skillId !== null) await requireStageSkill(tx, companyId, pipelineId, input.skillId);
+          changes.skillId = input.skillId;
+          if (input.skillId !== stage.skillId) history.push({ field: "skill", earlierValue: stage.skillId, newValue: input.skillId });
+        }
+        const [task] = by.taskId && history.length > 0 ? await tx.select({ id: tasks.id, noteSourceId: tasks.noteSourceId }).from(tasks).where(and(eq(tasks.companyId, companyId), eq(tasks.id, by.taskId))).limit(1) : [];
         await tx.update(pipelineStages).set(changes).where(eq(pipelineStages.id, stageId));
         if (history.length === 0) return;
         await tx.insert(stageChanges).values(history.map((change) => ({ id: newId(), companyId, stageId, ...change, actorKind: by.actor.kind, actorId: by.actor.id, taskId: task?.id ?? null, noteSourceId: task?.noteSourceId ?? null })));

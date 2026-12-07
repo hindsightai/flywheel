@@ -1,5 +1,5 @@
 import { and, eq, inArray } from "drizzle-orm";
-import { agentSkills, businessFunctions, newId, pipelineStages, skills } from "@hindsight-os/db";
+import { agentSkills, businessFunctions, newId, pipelineStages, skills, stageChanges, tasks } from "@hindsight-os/db";
 import { findSolution } from "@hindsight-os/shared";
 import { createBusinessFunction, createCompany, createTeam, hireAgent, stagesForType } from "../support/fixtures";
 import { createTestContext, type TestContext } from "../support/harness";
@@ -94,5 +94,79 @@ describe("the start of the server, for the stages of an installed function", () 
 
     const stages = await ctx.db.select().from(pipelineStages).where(inArray(pipelineStages.id, [...stageIds.values()]));
     expect(stages.map((stage) => stage.skillId)).toEqual([null, null]);
+  });
+});
+
+describe("catalog stage overview upgrades", () => {
+  const step = ENTRY.steps[0]!;
+  const original = step.description;
+  afterEach(() => { step.description = original; });
+
+  it("uses the installed stage as the base and preserves independent local instructions", async () => {
+    step.description = "Check the topic.\n\nSend the brief.";
+    const made = await install();
+    const stage = await stageOf(made, step.key);
+    await ctx.services.pipelines.patchStage(companyId, made.pipelineId, stage.id, { description: "Check the topic.\n\nRequire independent review." }, { actor: person() });
+    step.description = "Check the topic and its sources.\n\nSend the brief.";
+    await ctx.services.solutions.upgradeStageOverviews();
+    expect((await stageOf(made, step.key)).description).toBe("Check the topic and its sources.\n\nRequire independent review.");
+    await ctx.services.solutions.upgradeStageOverviews();
+    expect((await stageOf(made, step.key)).description).toBe("Check the topic and its sources.\n\nRequire independent review.");
+  });
+
+  it("updates an untouched catalog stage and leaves a replacement with the same key alone", async () => {
+    const made = await install();
+    step.description = "Give the next owner a source list.";
+    await ctx.services.solutions.upgradeStageOverviews();
+    const updated = await stageOf(made, step.key);
+    expect(updated.description).toBe(step.description);
+    await ctx.db.delete(pipelineStages).where(eq(pipelineStages.id, updated.id));
+    await ctx.services.pipelines.addStage(companyId, made.pipelineId, { key: step.key, name: "Our own stage", description: "Keep this overview.", position: 0, ownerAgentId: null, isTerminal: false, slaMinutes: null });
+    step.description = "A newer default.";
+    await ctx.services.solutions.upgradeStageOverviews();
+    expect((await stageOf(made, step.key)).description).toBe("Keep this overview.");
+  });
+
+  it("lets the lead retain local wording in the review task and uses the accepted upstream base on restart", async () => {
+    const made = await install();
+    const stage = await stageOf(made, step.key);
+    const local = "Require independent review.";
+    await ctx.services.pipelines.patchStage(companyId, made.pipelineId, stage.id, { description: local }, { actor: person() });
+    step.description = "Require a source list.";
+    await Promise.all([ctx.services.solutions.upgradeStageOverviews(), ctx.services.solutions.upgradeStageOverviews()]);
+    const reviews = () => ctx.db.select().from(tasks).where(and(eq(tasks.businessFunctionId, made.businessFunctionId), eq(tasks.title, "Review the catalog overview for " + stage.name)));
+    const pending = await reviews();
+    expect(pending).toHaveLength(1);
+    expect(pending[0]!.description).toContain(original);
+    expect(pending[0]!.description).toContain(local);
+    expect(pending[0]!.description).toContain(step.description);
+    expect((await stageOf(made, step.key)).description).toBe(local);
+    const review = pending[0]!;
+    const [fn] = await ctx.db.select().from(businessFunctions).where(eq(businessFunctions.id, made.businessFunctionId));
+    expect(review.assigneeId).toBe(fn!.leadAgentId);
+    const principal = { kind: "agent" as const, agentId: review.assigneeId!, companyId, runId: newId(), taskId: review.id, claims: [], keyId: newId() };
+    const newer = local + " Name the reviewer.";
+    await ctx.services.pipelines.patchStage(companyId, made.pipelineId, stage.id, { description: newer }, { actor: person() });
+    const resolve = (expectedDescription: string) => ctx.services.teamSetup.updateStage(principal, { stageKey: step.key, description: newer, expectedDescription });
+    await expect(resolve(local)).rejects.toThrow("overview changed");
+    expect((await resolve(newer)).description).toBe(newer);
+    expect(await ctx.db.select().from(stageChanges).where(eq(stageChanges.taskId, review.id))).toMatchObject([{ earlierValue: newer, newValue: newer, actorId: principal.agentId }]);
+    await ctx.services.solutions.upgradeStageOverviews();
+    expect(await reviews()).toHaveLength(1);
+    expect((await stageOf(made, step.key)).catalogOverview?.body).toBe(step.description);
+  });
+
+  it("sends unfinished reconciliation back to the lead when its task closed without a decision", async () => {
+    const made = await install();
+    const stage = await stageOf(made, step.key);
+    await ctx.services.pipelines.patchStage(companyId, made.pipelineId, stage.id, { description: "A local rule." }, { actor: person() });
+    step.description = "A different rule.";
+    await ctx.services.solutions.upgradeStageOverviews();
+    const first = (await stageOf(made, step.key)).catalogOverview!.review!;
+    await ctx.db.update(tasks).set({ status: "cancelled" }).where(eq(tasks.id, first.taskId));
+    await ctx.services.solutions.upgradeStageOverviews();
+    const reopened = await stageOf(made, step.key);
+    expect(reopened.description).toBe("A local rule.");
+    expect(reopened.catalogOverview!.review!.taskId).not.toBe(first.taskId);
   });
 });

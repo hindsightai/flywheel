@@ -122,6 +122,7 @@ export async function main() {
     await bootstrap("could not update the shipped skills", () => services.skills.bringUpToShippedAll());
     await bootstrap("could not give the leads their skills", () => services.skills.giveLeadSkillsAll());
     await bootstrap("could not give the stages their skills", () => services.skills.giveStageSkillsAll());
+    await bootstrap("could not update the catalog stage overviews", () => services.solutions.upgradeStageOverviews());
     await ensureDefaultRulesOfEveryOrganization(database, services.rules, log);
   }
   if (role === "migrate") {
