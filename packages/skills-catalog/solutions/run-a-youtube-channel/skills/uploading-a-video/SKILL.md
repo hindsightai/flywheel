@@ -1,7 +1,7 @@
 ---
 name: uploading-a-video
 description: "Open this when your task is the Upload stage of a video. Read here how to upload the approved file as Private, what to set while it waits, when it goes Public, and what to do after it is public."
-version: 9
+version: 10
 tags: [solution, youtube, stage]
 requires: []
 ---
