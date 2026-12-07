@@ -104,7 +104,8 @@ function TypeSettings({ companyId, functionId, type }: { companyId: string; func
                         onChange={(e) => setMapping(stage.id, { ...mapping, evidence: e.target.value as Mapping["evidence"] })}
                       >
                         <option value="approved_summary">{t("summary")}</option>
-                        <option value="public_youtube">{t("youtube")}</option>
+                        <option value="accepted_observation">{t("acceptedObservation")}</option>
+                        {mapping.evidence === "public_youtube" && <option value="public_youtube">{t("youtube")}</option>}
                         <option value="bank_confirmation">{t("bank")}</option>
                       </select>
                     </label>

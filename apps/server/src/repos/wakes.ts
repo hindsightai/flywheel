@@ -43,6 +43,15 @@ export async function refuseWake(db: Executor, id: string, code: string, now: Da
     .where(eq(agentWakeupRequests.id, id));
 }
 
+/** The stage is finished. A worker that already claimed a reminder checks task status during admission. */
+export async function retireStageReminders(db: Executor, companyId: string, taskId: string, at: Date): Promise<void> {
+  const reminders = await db.select({ id: agentWakeupRequests.id }).from(agentWakeupRequests).where(and(
+    eq(agentWakeupRequests.companyId, companyId), eq(agentWakeupRequests.taskId, taskId),
+    eq(agentWakeupRequests.reason, "scheduled"), inArray(agentWakeupRequests.status, ["pending", "deferred"]),
+  )).for("update", { skipLocked: true });
+  for (const reminder of reminders) await refuseWake(db, reminder.id, "task_closed", at);
+}
+
 /** ON CONFLICT (company_id, idempotency_key) DO NOTHING: a double-delivered trigger is one wake. Returns null on conflict. */
 export async function insertWake(db: Executor, row: NewWakeRow): Promise<WakeRow | null> {
   const [inserted] = await db.insert(agentWakeupRequests).values(row).onConflictDoNothing({ target: [agentWakeupRequests.companyId, agentWakeupRequests.idempotencyKey] }).returning();
@@ -215,13 +224,4 @@ export async function hasBudgetParkedWakes(db: Executor, companyId: string): Pro
     )
     .limit(1);
   return rows.length > 0;
-}
-
-/** Only a known check can be folded by an earlier publication check. Preserve publishing actions and other reminders. */
-export function isPublicationCheck(wake: Pick<WakeRow, "payload">): boolean {
-  if (wake.payload.publicationVerification) return true;
-  const note = wake.payload.note;
-  return typeof note === "string" && /\b(?:verify|check|confirm)\b[^.!?\n]{0,120}\b(?:public|visibility|plays)\b/i.test(note)
-    && !/\b(?:publish|reschedule)\b/i.test(note)
-    && !/\b(?:make|set|switch|turn)\b[^.!?\n]{0,60}\bpublic\b/i.test(note);
 }

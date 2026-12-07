@@ -2074,13 +2074,45 @@ it("upgrades populated unclassified metrics without reinterpreting readings or a
   }
 }, 120_000);
 
-it("seeds the work type from an installed definition and preserves the approved release without replaying it",async()=>{
-  const dir=await migrationsThrough(173);
-  const old=await createTestDatabase({fresh:true,suffix:"work_model_legacy",dir});
+it("refuses to retire unconverted or divergent publications, then preserves their complete source and approved release", async () => {
+  const dir = await migrationsThrough(173);
+  const releaseA = await migrationsThrough(177);
+  const old = await createTestDatabase({ fresh: true, suffix: "work_model_legacy", dir });
   try {
-    const org=newId(),fn=newId(),team=newId(),type=newId(),wp=newId(),doc=newId(),revision=newId();
-    const sent="2026-12-01T13:00:00.000Z";
-    await old.sql.begin(async tx=>{
+    const org = newId(),
+      fn = newId(),
+      team = newId(),
+      type = newId(),
+      wp = newId(),
+      doc = newId(),
+      revision = newId();
+    const agent = newId(),
+      task = newId(),
+      run = newId(),
+      evidenceType = newId(),
+      evidenceVersion = newId(),
+      policy = newId(),
+      observation = newId();
+    const sent = "2026-12-01T13:00:00.000Z";
+    const stock = {
+      reporter: "stage_owner",
+      requireApproval: true,
+      browserOrigin: "https://studio.youtube.com",
+      fields: [
+        { name: "channelId", kind: "text", required: true },
+        { name: "videoId", kind: "text", required: true },
+        { name: "visibility", kind: "text", required: true, choices: ["private", "unlisted", "scheduled", "public"] },
+        { name: "scheduledFor", kind: "datetime" },
+      ],
+      identityFields: ["channelId", "videoId"],
+      acceptedValues: { visibility: "public" },
+      requiredBindings: ["channelId"],
+      boundValues: { channelId: "team-channel" },
+      nextCheckField: "scheduledFor",
+      requiredWhen: [{ field: "visibility", value: "scheduled", valueField: "scheduledFor" }],
+    };
+    const custom = { ...stock, acceptedValues: { visibility: "unlisted" } };
+    await old.sql.begin(async (tx) => {
       await tx`insert into hindsight_os.companies(id,name,slug,settings,task_key) values (${org},'Example','example','{}','EX')`;
       await tx`insert into hindsight_os.teams(id,company_id,name,slug) values (${team},${org},'Team','team')`;
       await tx`insert into hindsight_os.business_functions(id,company_id,team_id,name,slug) values (${fn},${org},${team},'Channel','channel')`;
@@ -2089,19 +2121,162 @@ it("seeds the work type from an installed definition and preserves the approved 
       await tx`insert into hindsight_os.documents(id,company_id,owner_kind,owner_id,key,title) values (${doc},${org},'work_product',${wp},'deliverable','Clip')`;
       await tx`insert into hindsight_os.document_revisions(id,company_id,document_id,revision_number,body) values (${revision},${org},${doc},7,'Approved bytes')`;
       await tx`update hindsight_os.work_products set approved_revision_id=${revision} where id=${wp}`;
-      await tx`insert into hindsight_os.youtube_publications(company_id,work_product_id,revision_id,channel_id,video_id,visibility,observed_at,evidence,source_task_id,source_run_id)
-        values (${org},${wp},${revision},'channel','clip','public',${sent},'Observed',${newId()},${newId()})`;
+      await tx`insert into hindsight_os.agents(id,company_id,slug,name,title,avatar_seed) values (${agent},${org},'publisher','Publisher','Publisher','p')`;
+      await tx`insert into hindsight_os.tasks(id,company_id,identifier,title,business_function_id) values (${task},${org},'EX-7','Deliver',${fn})`;
+      await tx`insert into hindsight_os.runs(id,company_id,agent_id,task_id,scope,invocation_source,harness) values (${run},${org},${agent},${task},'task','assigned','local')`;
+      await tx`insert into hindsight_os.youtube_publications(company_id,work_product_id,revision_id,channel_id,video_id,visibility,observed_at,evidence,source_task_id,source_run_id,release_at)
+        values (${org},${wp},${revision},'channel','clip','public',${sent},'Observed',${task},${run},'2026-12-01T12:20:00.123456Z')`;
     });
-    await migrate(old.db);
-    await migrate(old.db);
-    expect(await old.sql`select type_id,version,fields from hindsight_os.work_type_versions`).toEqual([{type_id:type,version:1,fields:[{name:"local-title",kind:"text"}]}]);
-    expect(await old.sql`select id,approved_revision_id,definition_version,extract(epoch from sent_out_at)::float as sent_out_at from hindsight_os.work_products`).toEqual([{id:wp,approved_revision_id:revision,definition_version:1,sent_out_at:Date.parse(sent)/1000}]);
-    expect(await old.sql`select revision_id from hindsight_os.youtube_publications`).toEqual([{revision_id:revision}]);
+    const [original] = await old.sql`select to_jsonb(p) as source from hindsight_os.youtube_publications p`;
+    const refuse = async () => {
+      await expect(migrate(old.db)).rejects.toMatchObject({
+        cause: {
+          message: expect.stringContaining(wp),
+          hint: expect.stringContaining("work-model dry-run"),
+        },
+      });
+      expect(await old.sql`select to_jsonb(p) as source from hindsight_os.youtube_publications p`).toEqual([original]);
+    };
+    await refuse();
+    await migrate(old.db, { dir: releaseA });
+    expect(await old.sql`select type_id,version,fields from hindsight_os.work_type_versions`).toEqual([
+      { type_id: type, version: 1, fields: [{ name: "local-title", kind: "text" }] },
+    ]);
+    expect(
+      await old.sql`select id,approved_revision_id,definition_version,extract(epoch from sent_out_at)::float as sent_out_at from hindsight_os.work_products`,
+    ).toEqual([{ id: wp, approved_revision_id: revision, definition_version: 1, sent_out_at: Date.parse(sent) / 1000 }]);
+    expect(await old.sql`select revision_id from hindsight_os.youtube_publications`).toEqual([{ revision_id: revision }]);
     expect(await old.sql`select id from hindsight_os.work_product_activity`).toHaveLength(0);
     expect(await old.sql`select id from hindsight_os.work_product_evidence`).toHaveLength(0);
+    await old.sql.begin(async (tx) => {
+      await tx`update hindsight_os.business_functions set solution_key='run-a-youtube-channel' where id=${fn}`;
+      await tx`insert into hindsight_os.evidence_types (id,company_id,business_function_id,key) values (${evidenceType},${org},${fn},'upload-check')`;
+      await tx`insert into hindsight_os.evidence_type_versions (id,company_id,evidence_type_id,version,definition,reason)
+        values (${evidenceVersion},${org},${evidenceType},1,${JSON.stringify(stock)}::jsonb,'Original policy'),
+          (${newId()},${org},${evidenceType},2,${JSON.stringify(custom)}::jsonb,'Edited policy')`;
+      await tx`insert into hindsight_os.final_stage_policies (id,company_id,type_id,stage_id,evidence_version_id,version)
+        values (${policy},${org},${type},${newId()},${evidenceVersion},1)`;
+      await tx`insert into hindsight_os.work_product_evidence
+        (id,company_id,business_function_id,work_product_id,policy_id,revision_id,target,reporter,actor_id,run_id,task_id,observed_at,values,note,idempotency_key)
+        values (${observation},${org},${fn},${wp},${policy},${revision},'{"channelId":"channel","videoId":"clip"}','legacy_agent_observation',
+          ${agent},${run},${task},${sent},'{"channelId":"channel","videoId":"clip","visibility":"public"}','Observed',${"legacy:youtube_publications:" + wp})`;
+    });
+    await old.sql`update hindsight_os.youtube_publications set evidence='Newer evidence' where work_product_id=${wp}`;
+    await expect(migrate(old.db)).rejects.toMatchObject({ cause: { message: expect.stringContaining(wp) } });
+    expect(await old.sql`select evidence from hindsight_os.youtube_publications`).toEqual([{ evidence: "Newer evidence" }]);
+    const otherRun = newId();
+    await old.sql`update hindsight_os.youtube_publications set evidence='Observed',source_run_id=${otherRun} where work_product_id=${wp}`;
+    await expect(migrate(old.db)).rejects.toMatchObject({ cause: { message: expect.stringContaining(wp) } });
+    expect(await old.sql`select source_run_id from hindsight_os.youtube_publications`).toEqual([{ source_run_id: otherRun }]);
+    await old.sql`update hindsight_os.youtube_publications set source_run_id=${run} where work_product_id=${wp}`;
+    // A had no generic claim index. Detect historical conflicts before activating the new runtime.
+    const conflicting = newId();
+    await old.sql`insert into hindsight_os.work_products(id,company_id,business_function_id,type_id,title,source)
+      values (${conflicting},${org},${fn},${type},'Other cut','person')`;
+    const previousTarget = async (workId: string, videoId: string) => old.sql`
+      insert into hindsight_os.work_product_evidence
+        (id,company_id,business_function_id,work_product_id,policy_id,target,reporter,actor_id,observed_at,values,idempotency_key)
+      values (${newId()},${org},${fn},${workId},${policy},jsonb_build_object('channelId','channel','videoId',${videoId}::text),'agent',
+        ${agent},${sent},'{}','previous')`;
+    await previousTarget(conflicting, "clip");
+    await previousTarget(wp, "superseded");
+    await expect(migrate(old.db)).rejects.toMatchObject({ cause: { hint: expect.stringContaining("conflicting external identities") } });
+    expect(await old.sql`select work_product_id from hindsight_os.youtube_publications`).toEqual([{ work_product_id: wp }]);
+    await old.sql`delete from hindsight_os.work_products where id=${conflicting}`;
+
+    await migrate(old.db);
+    await migrate(old.db);
+    expect(await old.sql`select to_regclass('hindsight_os.youtube_publications') is null as retired`).toEqual([{ retired: true }]);
+    expect(
+      await old.sql`select id,source_record as source from hindsight_os.work_product_evidence where source_record is not null`,
+    ).toEqual([{ id: observation, ...original }]);
+    expect(await old.sql`select id,approved_revision_id from hindsight_os.work_products`).toEqual([
+      { id: wp, approved_revision_id: revision },
+    ]);
+    await expect(old.sql`update hindsight_os.work_product_evidence set source_record='{}'`).rejects.toThrow(/immutable/);
+    expect(await old.sql`select work_product_id,identity,namespace from hindsight_os.work_evidence_claims order by identity`).toEqual([
+      { work_product_id: wp, identity: { videoId: "clip" }, namespace: "youtube-video" },
+      { work_product_id: wp, identity: { videoId: "superseded" }, namespace: "youtube-video" },
+    ]);
+    expect(await old.sql`select definition from hindsight_os.evidence_type_versions order by version`).toEqual([
+      {
+        definition: {
+          ...stock,
+          exclusiveIdentity: { namespace: "youtube-video", fields: ["videoId"] },
+          publicLink: { origin: "https://www.youtube.com", path: "/watch", queryParameter: "v", identityField: "videoId" },
+        },
+      },
+      { definition: custom },
+    ]);
+    await expect(old.sql`update hindsight_os.evidence_type_versions set definition='{}'`).rejects.toThrow(/immutable/);
     await expect(old.sql`update hindsight_os.work_type_versions set fields='[]'`).rejects.toThrow(/immutable/);
   } finally {
     await old.close();
-    await rm(dir,{recursive:true,force:true});
+    await rm(dir, { recursive: true, force: true });
+    await rm(releaseA, { recursive: true, force: true });
   }
-},120000);
+}, 120000);
+
+it("keeps the old gate for a channel with no publications until each terminal stage has an evidence policy", async () => {
+  const before = await migrationsThrough(173);
+  const releaseA = await migrationsThrough(177);
+  const old = await createTestDatabase({ fresh: true, suffix: "unconverted_channel", dir: before });
+  try {
+    const org = newId();
+    const team = newId();
+    const fn = newId();
+    const type = newId();
+    const pipeline = newId();
+    const first = newId();
+    const publish = newId();
+    const archive = newId();
+    const evidence = newId();
+    const version = newId();
+    const refuse = async (stage: string) => {
+      await expect(migrate(old.db)).rejects.toMatchObject({
+        cause: {
+          message: expect.stringContaining(stage),
+          hint: expect.stringContaining("bind an evidence policy for each final stage"),
+        },
+      });
+      expect(await old.sql`select count(*)::int as count from hindsight_os.youtube_publications`).toEqual([{ count: 0 }]);
+    };
+    await old.sql.begin(async (tx) => {
+      await tx`insert into hindsight_os.companies(id,name,slug,task_key,settings) values (${org},'Example','example','EX','{}')`;
+      await tx`insert into hindsight_os.teams(id,company_id,name,slug) values (${team},${org},'Team','team')`;
+      await tx`insert into hindsight_os.business_functions(id,company_id,team_id,name,slug,solution_key)
+        values (${fn},${org},${team},'Channel','channel','run-a-youtube-channel')`;
+      await tx`insert into hindsight_os.deliverable_types(id,company_id,business_function_id,key,label)
+        values (${type},${org},${fn},'short-video','Clip'),(${newId()},${org},${fn},'notes','Notes')`;
+    });
+    await refuse("(not defined)");
+    await migrate(old.db, { dir: releaseA });
+    await old.sql.begin(async (tx) => {
+      await tx`insert into hindsight_os.pipelines(id,company_id,key,name) values (${pipeline},${org},'channel','Channel')`;
+      await tx`update hindsight_os.deliverable_types set pipeline_id=${pipeline} where id=${type}`;
+      await tx`insert into hindsight_os.pipeline_stages (id,company_id,pipeline_id,key,name,position,is_terminal) values
+        (${first},${org},${pipeline},'prepare','Prepare',0,true),(${publish},${org},${pipeline},'renamed','Publish',1,false),
+        (${archive},${org},${pipeline},'withdraw','Withdraw',2,false)`;
+      await tx`insert into hindsight_os.pipeline_transitions(company_id,pipeline_id,from_stage_id,to_stage_id)
+        values (${org},${pipeline},${first},${publish}),(${org},${pipeline},${first},${archive})`;
+      await tx`insert into hindsight_os.evidence_types(id,company_id,business_function_id,key) values (${evidence},${org},${fn},'observed')`;
+      await tx`insert into hindsight_os.evidence_type_versions(id,company_id,evidence_type_id,version,definition,reason)
+        values (${version},${org},${evidence},1,'{}','Fixture')`;
+    });
+    const bind = (
+      stage: string,
+    ) => old.sql`insert into hindsight_os.final_stage_policies(id,company_id,type_id,stage_id,evidence_version_id,version)
+      values (${newId()},${org},${type},${stage},${version},1)`;
+    await bind(first);
+    await refuse("renamed");
+    await bind(publish);
+    await refuse("withdraw");
+    await bind(archive);
+    await migrate(old.db);
+    expect(await old.sql`select to_regclass('hindsight_os.youtube_publications') is null as retired`).toEqual([{ retired: true }]);
+  } finally {
+    await old.close();
+    await rm(before, { recursive: true, force: true });
+    await rm(releaseA, { recursive: true, force: true });
+  }
+}, 120_000);

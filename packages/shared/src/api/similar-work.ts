@@ -5,7 +5,7 @@ const terminal = z
   .object({
     stageId: Id,
     outcome: Slug,
-    evidence: z.enum(["public_youtube", "approved_summary", "bank_confirmation"]),
+    evidence: z.enum(["accepted_observation", "public_youtube", "approved_summary", "bank_confirmation"]),
   })
   .strict();
 
@@ -23,6 +23,17 @@ export const WorkMemoryPolicy = z
     "Paid requires bank confirmation",
   );
 export type WorkMemoryPolicy = z.infer<typeof WorkMemoryPolicy>;
+
+/** Old installed mappings imposed these constraints before final-stage evidence became configurable. */
+export function memoryObservationRequirements(evidence: WorkMemoryPolicy["terminals"][number]["evidence"] | undefined):
+  { browserOrigin?: string; acceptedValues?: Record<string, string>; approvedRevision?: boolean; receiptKind?: "bank_settlement" } | undefined {
+  if (evidence === "public_youtube") return {
+    browserOrigin: "https://studio.youtube.com", acceptedValues: { visibility: "public" }, approvedRevision: true,
+  };
+  if (evidence === "bank_confirmation") return { receiptKind: "bank_settlement" };
+  if (evidence === "accepted_observation") return {};
+  return undefined;
+}
 
 const excerpt = z.string().trim().min(1).max(800);
 export const SubmitWorkMemory = z

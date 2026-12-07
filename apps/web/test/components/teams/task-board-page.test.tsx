@@ -52,12 +52,13 @@ const column = (name: string) => screen.getByRole("region", { name });
 
 describe("TaskBoardPage", () => {
   it("shows the scheduled release separately from uploads that need verification", async () => {
+    const wait = { policyId: ids.writer, evidenceType: "dispatch", revisionId: ids.cmo, observationId: null, ownerId: ids.writer, waitsOnBoss: false };
     render({ tasks: [
-      item({ status: "todo", publicationWait: { releaseAt: "2099-12-04T17:00:00Z" } }),
-      item({ ...second, status: "in_progress", publicationWait: { releaseAt: "2020-12-03T17:00:00Z" } }),
+      item({ status: "todo", finalStageWait: { ...wait, nextCheckAt: "2099-12-04T17:00:00Z" } }),
+      item({ ...second, status: "in_progress", finalStageWait: { ...wait, nextCheckAt: null } }),
     ] });
-    expect(await within(await screen.findByRole("region", { name: "Scheduled" })).findByText(/Scheduled for Dec 4, 2099/)).toBeVisible();
-    expect(within(column("In progress")).getByText("Publication needs verification")).toBeVisible();
+    expect(await within(await screen.findByRole("region", { name: "Scheduled" })).findByText(/Next verification · Dec 4, 2099/)).toBeVisible();
+    expect(within(column("In progress")).getByText("Waiting for delivery verification")).toBeVisible();
   });
 
   /** Spec 2026-11-03, section 4: six status columns, the same in every team. */

@@ -34,7 +34,6 @@ export const AGENT_ACTION_SENTENCES = Object.freeze({
   "POST /agents/me/similar-work": "findSimilarWork",
   "POST /agents/me/lookback/complete": "completeLookback",
   "POST /agents/me/lookback/reflect": "reflectOnLookbacks",
-  "POST /agents/me/work-products/{id}/youtube-publication": "recordYoutubePublication",
   "POST /agents/me/work-products/{id}/review": "recordReview",
   "POST /agents/me/work-products/{id}/stop": "stopWorkProduct",
   "PATCH /agents/me/work-products/{id}": "updateWorkProduct",

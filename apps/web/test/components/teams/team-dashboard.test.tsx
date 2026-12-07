@@ -442,47 +442,42 @@ describe("TeamDashboard", () => {
       expect(within(why).getByRole("link", { name: "Open Wren Ito" })).toHaveAttribute("href", `/c/acme/agents/${ids.writer}`);
     });
 
+    const verification = (nextCheckAt: string | null): NonNullable<TaskListItem["finalStageWait"]> => ({
+      policyId: ids.writer, evidenceType: "delivery", revisionId: ids.cmo, observationId: ids.writer, ownerId: ids.writer, waitsOnBoss: false, nextCheckAt,
+    });
     const futureRelease = "2099-12-04T17:00:00Z";
-    const upload = { ...workProduct({ status: "in_progress" }), publicationWait: { releaseAt: futureRelease } };
+    const upload = { ...workProduct({ status: "in_progress" }), finalStageWait: verification(futureRelease) };
     const dependent = (id: string, identifier: string, blocker: string) =>
       workProduct({ id, identifier, status: "blocked", blockedReason: blocked("dependency", { blocker }) });
     const first = dependent(ids.writer, "MEDA-389", upload.identifier);
     const second = dependent(ids.cmo, "MEDA-390", first.identifier);
     const capTask = workProduct({ id: ids.writer, identifier: "MEDA-389", status: "todo", blockedReason: blocked("wip_cap", { capacityFunctionId: functionIds.shorts, waiting: 3, cap: 2 }) });
-    const quietDashboard = (tasks: (Task & Pick<TaskListItem, "publicationWait">)[]) => {
+    const quietDashboard = (tasks: (Task & Pick<TaskListItem, "finalStageWait">)[]) => {
       mockFetch([...routes({ groups: [], tasks, functions: [businessFunction(), sreFunction()] }), { path: api(`/companies/${ids.company}/runs/live`), body: { items: [] } }]);
       renderWithProviders(<TeamDashboard teamSlug="video-production" />, { company: company() });
     };
 
-    it("summarizes six idle uploads with private releases, replacement records and a YouTube retry", async () => {
-      const waits: NonNullable<TaskListItem["publicationWait"]>[] = [
-        ...Array.from({ length: 3 }, () => ({ detail: "private_release" as const, releaseAt: futureRelease })),
-        { detail: "older_revision", releaseAt: null }, { detail: "older_revision", releaseAt: null },
-        { detail: "upload_limit", releaseAt: null, nextCheckAt: futureRelease },
-      ];
-      quietDashboard(waits.map((publicationWait, index) => ({
-        ...workProduct({ status: "in_progress", id: crypto.randomUUID(), identifier: `MEDA-${500 + index}` }), publicationWait,
+    it("distinguishes booked checks from missing evidence and preserves the stalled count", async () => {
+      quietDashboard(Array.from({ length: 6 }, (_, index) => ({
+        ...workProduct({ status: "in_progress", id: crypto.randomUUID(), identifier: `MEDA-${500 + index}` }),
+        finalStageWait: verification(index < 4 ? futureRelease : null),
       })));
-      const summary = await screen.findByTestId("capacity-wait");
-      expect(summary).toHaveTextContent("3 private videos are waiting for their release dates");
-      expect(summary).toHaveTextContent("One upload is waiting for YouTube’s daily limit to reset. A retry is booked");
-      expect(summary).toHaveTextContent("2 publication records still point to older videos");
-      expect(summary).not.toHaveTextContent("on track");
-      expect(screen.queryByTestId("why-nothing-runs")).toBeNull();
+      expect(await screen.findByTestId("capacity-wait")).toHaveTextContent("The team will check delivery");
+      expect(screen.getByTestId("why-nothing-runs")).toHaveTextContent("2 tasks are open.");
     });
 
     it("follows every dependency to a scheduled release without guessing a cap", async () => {
       quietDashboard([{ ...second, status: "todo" }, first, upload]);
       const wait = await screen.findByTestId("capacity-wait");
-      expect(wait).toHaveTextContent("There are enough videos scheduled. The team will start the next one when a spot opens up. Next scheduled release is Dec 4, 2099, 5:00 PM.");
+      expect(wait).toHaveTextContent("2 tasks waiting for work to go out. The team will check delivery at Dec 4, 2099, 5:00 PM.");
       expect(wait).not.toHaveTextContent("limit");
       expect(screen.queryByTestId("why-nothing-runs")).toBeNull();
     });
 
     it("shows the recorded count and limit with only the function's own release time", async () => {
-      const other = { ...upload, businessFunctionId: functionIds.sre, id: ids.cmo, identifier: "MEDA-390", publicationWait: { releaseAt: "2099-12-03T10:00:00Z" } };
+      const other = { ...upload, businessFunctionId: functionIds.sre, id: ids.cmo, identifier: "MEDA-390", finalStageWait: verification("2099-12-03T10:00:00Z") };
       quietDashboard([other, capTask, upload]);
-      expect(await screen.findByTestId("capacity-wait")).toHaveTextContent("3 finished work products are waiting to go out (limit 2). Next scheduled release is Dec 4, 2099, 5:00 PM.");
+      expect(await screen.findByTestId("capacity-wait")).toHaveTextContent("3 finished work products are waiting to go out (limit 2). The team will check delivery at Dec 4, 2099, 5:00 PM.");
     });
 
     it("keeps runnable work visible alongside the capacity wait", async () => {
@@ -495,7 +490,7 @@ describe("TeamDashboard", () => {
       quietDashboard([{ ...capTask, status: "scheduled", startsAt: "2020-01-01T00:00:00Z" }]);
       const wait = await screen.findByTestId("capacity-wait");
       expect(wait).toHaveTextContent("limit 2");
-      expect(wait).not.toHaveTextContent("Next scheduled release");
+      expect(wait).not.toHaveTextContent("check delivery at");
       expect(screen.queryByTestId("next-work-starts")).toBeNull();
     });
 
@@ -505,13 +500,13 @@ describe("TeamDashboard", () => {
     });
 
     it("shows the team is on track after release while a publication check is booked", async () => {
-      quietDashboard([second, first, { ...upload, publicationWait: { releaseAt: "2020-12-04T17:00:00Z", nextCheckAt: futureRelease } }]);
+      quietDashboard([second, first, { ...upload, finalStageWait: verification(futureRelease) }]);
       expect(await screen.findByTestId("capacity-wait")).toHaveTextContent("The team is on track");
       expect(screen.queryByTestId("why-nothing-runs")).toBeNull();
     });
 
     it("keeps an overdue release and its dependency chain in the stalled count", async () => {
-      quietDashboard([second, first, { ...upload, publicationWait: { releaseAt: "2020-12-04T17:00:00Z" } }]);
+      quietDashboard([second, first, { ...upload, finalStageWait: verification("2020-12-04T17:00:00Z") }]);
       expect(await screen.findByTestId("why-nothing-runs")).toHaveTextContent("3 tasks are open.");
     });
 
@@ -526,7 +521,7 @@ describe("TeamDashboard", () => {
     });
 
     it("counts only work that can move now when the team is also awaiting a release", async () => {
-      const upload = { ...workProduct({ status: "in_progress" }), publicationWait: { releaseAt: "2099-12-04T17:00:00Z" } };
+      const upload = { ...workProduct({ status: "in_progress" }), finalStageWait: verification(futureRelease) };
       mockFetch([
         ...routes({ groups: [], tasks: [upload, workProduct({ id: ids.writer, title: "Verify the previous release" })] }),
         { path: api(`/companies/${ids.company}/runs/live`), body: { items: [] } },

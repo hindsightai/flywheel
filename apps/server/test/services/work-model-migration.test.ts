@@ -7,7 +7,10 @@ it("rehearses conversion without changing a custom team's history and rejects a 
   const { workProduct } = await t.anArticle();
   const inspect = () => workModelMigration(t.ctx.db, "rehearsal", t.companyId, "inventory");
   const before = await inspect();
-  expect(before.products.map((p) => p.id)).toContain(workProduct.id);
+  expect(before.products).toEqual(expect.arrayContaining([expect.objectContaining({
+    id: workProduct.id, decision: "no current evidence", observationId: null,
+  })]));
+  expect(before.manifest).not.toHaveProperty("youtube_publications");
   expect((await workModelMigration(t.ctx.db, "rehearsal", t.companyId, "dry-run")).digest).toBe(before.digest);
   await t.anArticle("Another proposal");
   await expect(workModelMigration(t.ctx.db, "rehearsal", t.companyId, "apply", before.digest)).rejects.toThrow(/changed/i);

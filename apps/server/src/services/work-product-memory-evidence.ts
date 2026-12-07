@@ -10,11 +10,9 @@ import {
   workProducts,
   workProductActivity,
   workProductEvidence,
-  workEvidenceTargets,
   finalStagePolicies,
   evidenceTypeVersions,
   workProductCommissions,
-  youtubePublications,
   runs,
   requestThreads,
   requestThreadSources,
@@ -23,8 +21,9 @@ import {
   type Executor,
   type workProductMemoryCases,
 } from "@hindsight-os/db";
-import { ApprovePayload, WORK_PRODUCT_DELIVERABLE_KEY, type WorkMemoryPolicy } from "@hindsight-os/shared";
+import { ApprovePayload, EvidencePublicLink, memoryObservationRequirements, WORK_PRODUCT_DELIVERABLE_KEY, type EvidenceDefinition, type WorkMemoryPolicy } from "@hindsight-os/shared";
 import { and, desc, eq, inArray, isNull, or, sql } from "drizzle-orm";
+import { currentCompletionEvidence } from "../repos/completion-evidence";
 import { isTerminal } from "../repos/work-products";
 import { functionIdOfTask } from "../repos/function-of-task";
 import { mailRecipient } from "../repos/mail-recipient";
@@ -192,6 +191,16 @@ async function confirmedPayment(tx: Executor, ctx: Context) {
   }
 }
 
+function observationUrl(link: EvidenceDefinition["publicLink"], target: Record<string, unknown>) {
+  if (!EvidencePublicLink.safeParse(link).success || !link) return null;
+  const identity = target[link.identityField];
+  if (typeof identity !== "string" && typeof identity !== "number") return null;
+  const url = new URL(link.origin);
+  url.pathname = link.path;
+  url.searchParams.set(link.queryParameter, String(identity));
+  return url.href;
+}
+
 export async function disposition(tx: Executor, ctx: Context) {
   const { work, type } = ctx;
   const policy = type.workMemoryPolicy ?? disabledPolicy;
@@ -202,13 +211,16 @@ export async function disposition(tx: Executor, ctx: Context) {
       : null;
   if (work.sentOutAt || work.closedAt) {
     const terminal = policy.terminals.find((t) => t.stageId === work.stageId);
+    const requirements = memoryObservationRequirements(terminal?.evidence);
     // New transitions capture the exact observation that authorized delivery. Read that immutable
     // decision even if a lead later changes the stage, source configuration or current target.
     if (work.finalPolicyId) {
       const [decision] = await tx
-        .select({ observation: workProductEvidence })
+        .select({ observation: workProductEvidence, definition: evidenceTypeVersions.definition })
         .from(workProductActivity)
         .innerJoin(workProductEvidence, eq(workProductEvidence.id, workProductActivity.observationId))
+        .innerJoin(finalStagePolicies, eq(finalStagePolicies.id, workProductEvidence.policyId))
+        .innerJoin(evidenceTypeVersions, eq(evidenceTypeVersions.id, finalStagePolicies.evidenceVersionId))
         .where(
           and(
             eq(workProductActivity.workProductId, work.id),
@@ -222,35 +234,23 @@ export async function disposition(tx: Executor, ctx: Context) {
         .limit(1);
       const refs = [receiptRef("closure", work.id, (work.sentOutAt ?? work.closedAt)!)];
       // Imported observations attest the historical outcome without changing its original terminal event.
-      const [imported] = !decision
-        ? await tx
-            .select({ observation: workProductEvidence, definition: evidenceTypeVersions.definition })
-            .from(workEvidenceTargets)
-            .innerJoin(workProductEvidence, eq(workProductEvidence.id, workEvidenceTargets.observationId))
-            .innerJoin(finalStagePolicies, eq(finalStagePolicies.id, workEvidenceTargets.policyId))
-            .innerJoin(evidenceTypeVersions, eq(evidenceTypeVersions.id, finalStagePolicies.evidenceVersionId))
-            .where(
-              and(
-                eq(workEvidenceTargets.companyId, work.companyId),
-                eq(workEvidenceTargets.workProductId, work.id),
-                eq(workEvidenceTargets.policyId, work.finalPolicyId),
-                eq(workProductEvidence.reporter, "legacy_agent_observation"),
-              ),
-            )
-        : [];
-      const proof =
-        decision ??
-        (imported &&
-        Object.entries(imported.definition.acceptedValues).every(([k, v]) => imported.observation.values[k] === v) &&
-        (!imported.definition.requireApproval || (!!work.approvedRevisionId && imported.observation.revisionId === work.approvedRevisionId))
-          ? imported
-          : null);
-      if (proof) {
+      const imported = decision ? null : await currentCompletionEvidence(tx, work.companyId, work);
+      const proof = decision ?? (imported?.accepted && imported.observation?.reporter === "legacy_agent_observation"
+        ? { definition: imported.definition, observation: imported.observation } : null);
+      const verified = !!proof &&
+        (!requirements?.receiptKind || (proof.definition.receipt?.kind === requirements.receiptKind &&
+          proof.definition.reporter === "person" && proof.observation.reporter === "person" && !!proof.observation.sourceDocumentRevisionId)) &&
+        (!requirements?.browserOrigin || proof.definition.browserOrigin === requirements.browserOrigin) &&
+        (!requirements?.approvedRevision || (!!work.sentOutAt && !!work.approvedRevisionId && proof.observation.revisionId === work.approvedRevisionId)) &&
+        Object.entries(requirements?.acceptedValues ?? {}).every(([k,v]) => proof.observation.values[k] === v);
+      let url: string | null = null;
+      if (verified && proof) {
+        url = observationUrl(proof.definition.publicLink, proof.observation.target);
         refs.push(receiptRef("observation", proof.observation.id, proof.observation.observedAt));
         if (proof.observation.sourceDocumentRevisionId)
           refs.push(receiptRef("document_revision", proof.observation.sourceDocumentRevisionId, proof.observation.observedAt));
       }
-      return { outcome: terminal?.outcome ?? (work.sentOutAt ? "sent" : "closed"), verified: !!proof, url: null, receiptRefs: refs };
+      return { outcome: terminal?.outcome ?? (work.sentOutAt ? "sent" : "closed"), verified, url, receiptRefs: refs };
     }
     if (!terminal) return null;
     const graph = await graphOf(tx, type);
@@ -258,23 +258,13 @@ export async function disposition(tx: Executor, ctx: Context) {
     if (!graph || !stage || !isTerminal(graph, stage)) return null;
     const receiptRefs: ReceiptRef[] = [receiptRef("closure", work.id, (work.sentOutAt ?? work.closedAt)!)];
     let verified = terminal.evidence === "approved_summary" && !type.isDeliverable;
-    let url: string | null = null;
-    if (terminal.evidence === "public_youtube") {
-      const [release] = await tx.select().from(youtubePublications).where(eq(youtubePublications.workProductId, work.id));
-      verified =
-        !!work.sentOutAt &&
-        !!release &&
-        release.visibility === "public" &&
-        release.revisionId === work.approvedRevisionId &&
-        (await currentDocument(tx, ctx, WORK_PRODUCT_DELIVERABLE_KEY))?.rev.id === release.revisionId;
-      if (verified && release) {
-        receiptRefs.push(receiptRef("release", work.id, release.observedAt));
-        url = "https://www.youtube.com/watch?v=" + encodeURIComponent(release.videoId);
-      }
-    } else if (terminal.evidence === "bank_confirmation") {
+    if (terminal.evidence === "bank_confirmation") {
       const proof = await confirmedPayment(tx, ctx);
       verified = !!work.closedAt && !!proof;
       if (proof) receiptRefs.push(proof);
+    } else if (requirements) {
+      // No final-stage decision is pinned. A sent timestamp alone cannot establish publication.
+      return { outcome: terminal.outcome, verified: false, url: null, receiptRefs };
     } else if (type.isDeliverable && work.sentOutAt && terminal.outcome === "completed") {
       const artifact = await currentDocument(tx, ctx, WORK_PRODUCT_DELIVERABLE_KEY);
       verified = !!artifact && artifact.rev.id === work.approvedRevisionId;
@@ -298,7 +288,7 @@ export async function disposition(tx: Executor, ctx: Context) {
         }
       }
     }
-    return { outcome: terminal.outcome, verified, url, receiptRefs };
+    return { outcome: terminal.outcome, verified, url: null, receiptRefs };
   }
   if (!policy.commitmentDecisionKey) return null;
   const request = await commissioning(tx, ctx, policy.commitmentDecisionKey);

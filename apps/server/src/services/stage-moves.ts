@@ -1,5 +1,6 @@
 import { refreshWorkMemoryWithin } from "./work-product-memory";
 import { captureLookbackWithin } from "./work-product-lookbacks";
+import { retireStageReminders } from "../repos/wakes";
 import { withdrawReviewsForWorkProduct } from "../repos/request-reviews";
 import { tasks as taskTable, workProducts as workProductsTable, type Executor } from "@hindsight-os/db";
 import { pilotStoppedWithin, type GettingStartedService } from "./getting-started";
@@ -161,7 +162,7 @@ export function createStageMoves(deps: StageMoveDeps) {
 
   /** The work product is out. A PRODUCES type is sent out and reaches `first_published`. A TRACKS type is closed. */
   async function goOut(tx: Executor, workProduct: repo.WorkProductRow, type: DeliverableTypeRow, stage: repo.StageRow, by: RequestActor | null, taskId: string | null): Promise<WorkProductOutcome> {
-    const refusal = await finalDeliveryRefusal(tx, workProduct, type.key);
+    const refusal = await finalDeliveryRefusal(tx, workProduct);
     if (refusal) throw new ConflictError(refusal);
     const evidence = await currentCompletionEvidence(tx, workProduct.companyId, workProduct);
     const at = now();
@@ -398,6 +399,7 @@ export function createStageMoves(deps: StageMoveDeps) {
     // The last task of a last stage with an owner is done: the work product goes out.
     if (last && last.forward.length === 0 && last.stage.ownerAgentId && isTerminal(last.graph, last.stage)) {
       const outcome = await goOut(tx, last.workProduct, last.type, last.stage, by, task.id);
+      await retireStageReminders(tx, task.companyId, task.id, now());
       await recountFunctionWithin(tx, log, task.companyId, last.workProduct.businessFunctionId);
       return outcome;
     }

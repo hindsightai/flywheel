@@ -59,7 +59,10 @@ const definition: SolutionInput = {
         { name: "visibility", kind: "text", required: true, choices: ["private", "unlisted", "scheduled", "public"] },
         { name: "scheduledFor", kind: "datetime" },
       ],
-      identityFields: ["channelId", "videoId"], acceptedValues: { visibility: "public" },
+      identityFields: ["channelId", "videoId"],
+      exclusiveIdentity: { namespace: "youtube-video", fields: ["videoId"] },
+      publicLink: { origin: "https://www.youtube.com", path: "/watch", queryParameter: "v", identityField: "videoId" },
+      acceptedValues: { visibility: "public" },
       requiredBindings: ["channelId"], nextCheckField: "scheduledFor",
       requiredWhen: [{ field: "visibility", value: "scheduled", valueField: "scheduledFor" }],
     },
@@ -67,7 +70,7 @@ const definition: SolutionInput = {
   similarWork: {
     typeKey: "short-video", mode: "all", captureStopped: true,
     commitmentDecisionKey: "concept",
-    terminals: [{ stageKey: "upload", outcome: "published", evidence: "public_youtube" }],
+    terminals: [{ stageKey: "upload", outcome: "published", evidence: "accepted_observation" }],
   },
   identity: {
     name: "Run a YouTube channel",

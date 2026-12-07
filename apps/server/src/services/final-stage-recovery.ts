@@ -43,7 +43,6 @@ export async function recoverFinalStageChecks(
             )
             .returning({ id: wakes.id });
           if (
-            !row.checkAt ||
             row.accepted ||
             row.definition.reporter !== "stage_owner" ||
             row.agentStatus !== "active" ||
@@ -75,7 +74,10 @@ export async function recoverFinalStageChecks(
           // A claimed row remains claimed after its run ends. Active runs were checked above.
           if (history.some((wake) => wake.status === "pending" || wake.status === "deferred")) return 0;
           const last = history[0];
-          const attempts = history.filter((wake) => wake.runId || wake.status === "refused").length;
+          // A maintenance conversion can book an exact-revision check before it knows the external target.
+          const checkAt = row.checkAt ?? last?.notBefore;
+          if (!checkAt) return retired.length;
+          const attempts = history.filter((wake) => wake.runId || wake.status === "refused" || wake.status === "done").length;
           const lastTime = last?.resolvedAt ?? last?.createdAt;
           if (lastTime && +now - +lastTime < 3_600_000) return 0;
           if (attempts >= 2) {
@@ -98,7 +100,7 @@ export async function recoverFinalStageChecks(
             requestedBy: null,
             reason: "scheduled",
             detail: `evidence:${row.policyId}:${row.subject.observationId}:${last?.id ?? "first"}`,
-            notBefore: row.checkAt,
+            notBefore: checkAt,
             payload: { evidenceVerification: row.subject },
           });
           return result.kind === "enqueued" ? 1 : 0;

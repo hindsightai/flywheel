@@ -22,7 +22,12 @@ afterAll(() => ctx.close());
 it("replays an observation's original response across replacement and final delivery", async () => {
   const { id: companyId } = await createCompany(ctx);
   const owner = await hireAgent(ctx, companyId, { role: "engineer", name: "On call" });
-  const team = await createTeam(ctx, companyId, { name: "Operations", slug: "operations", leadAgentId: owner.id, agentIds: [owner.id] });
+  const team = await createTeam(ctx, companyId, {
+    name: "Operations",
+    slug: "operations",
+    leadAgentId: owner.id,
+    agentIds: [owner.id],
+  });
   const fn = await createBusinessFunction(ctx, companyId, {
     teamId: team.id,
     name: "Response",
@@ -166,7 +171,9 @@ it("remaps the work type and version history into the destination and requires i
       name: "Imported",
       description: "",
       intakeForm: [],
-      stages: [{ key: "verify", name: "Verify", description: "", position: 0, ownerAgentId: null, isTerminal: true, slaMinutes: null }],
+      stages: [
+        { key: "verify", name: "Verify", description: "", position: 0, ownerAgentId: null, isTerminal: true, slaMinutes: null },
+      ],
     },
     { kind: "user", id: ctx.operator.id },
   );
@@ -195,4 +202,71 @@ it("remaps the work type and version history into the destination and requires i
     },
   ]);
   expect(JSON.stringify(rerender)).not.toContain(typeId);
+});
+
+it("exclusively assigns an external identifier during a race and keeps its original owner after a replacement", async () => {
+  const { id: companyId } = await createCompany(ctx, { name: "Archive", slug: "archive", taskKey: "ARC" });
+  const owner = await hireAgent(ctx, companyId, { name: "Curator", role: "engineer" });
+  const team = await createTeam(ctx, companyId, { name: "Archives", slug: "archives", agentIds: [owner.id] });
+  const fn = await createBusinessFunction(ctx, companyId, {
+    teamId: team.id,
+    name: "Loans",
+    slug: "loans",
+    deliverableTypes: [{ key: "loan", label: "Loan", fields: [], isDeliverable: false }],
+  });
+  const typeId = fn.deliverableTypes[0]!.id;
+  const stages = await stagesForType(ctx, companyId, typeId, [{ key: "confirm", ownerAgentId: owner.id }]);
+  const exclusive = { namespace: "registry-item", fields: ["externalId"] };
+  const definition: EvidenceDefinition = {
+    fields: [
+      { name: "externalId", kind: "text" },
+      { name: "branch", kind: "text" },
+      { name: "returned", kind: "boolean" },
+    ],
+    identityFields: ["externalId", "branch"],
+    exclusiveIdentity: exclusive,
+    acceptedValues: { returned: true },
+    reporter: "stage_owner",
+    requireApproval: false,
+  };
+  await ctx.db.transaction((tx) =>
+    installEvidencePolicy(tx, {
+      companyId,
+      businessFunctionId: fn.id,
+      typeId,
+      stageId: stages.get("confirm")!,
+      key: "tracking",
+      expectedVersion: 0,
+      reason: "The registry assigns one item per loan",
+      definition,
+    }),
+  );
+  const items: Array<{ id: string; auth: Record<string, string> }> = [];
+  for (const title of ["Loan A", "Loan B"]) {
+    const work = await aWorkProduct(ctx, companyId, { functionId: fn.id, typeId, title });
+    const run = await startRun(ctx, companyId, owner.id, work.task!.id);
+    items.push({ id: work.workProduct.id, auth: boundAgent(owner.apiKey.token, run.id) });
+  }
+  const post = (index: number, externalId: string, replacesObservationId?: string) => {
+    const item = items[index]!;
+    return ctx.request(
+      "POST",
+      `/api/v1/agents/me/work-products/${item.id}/evidence`,
+      {
+        evidenceType: "tracking",
+        idempotencyKey: externalId,
+        observedAt: new Date().toISOString(),
+        values: { externalId, branch: String(index), returned: false },
+        ...(replacesObservationId && { replacesObservationId }),
+      },
+      item.auth,
+    );
+  };
+  const attempts = await Promise.all([post(0, "item-42"), post(1, "item-42")]);
+  expect(attempts.map((r) => r.status).sort()).toEqual([200, 409]);
+  const winner = attempts.findIndex((r) => r.status === 200);
+  const first = await attempts[winner]!.json();
+  expect((await post(winner, "item-43", first.observationId)).status).toBe(200);
+  expect((await post(1 - winner, "item-42")).status).toBe(409);
+  expect((await post(1 - winner, "item-44")).status).toBe(200);
 });

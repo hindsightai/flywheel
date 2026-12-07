@@ -11,6 +11,7 @@ import { createTestContext, type TestContext } from "../support/harness";
 import { DISTRIBUTE_CONTENT_ON_SOCIAL, LOOK_FOR_INVESTMENT_OPPORTUNITIES, PUBLISH_LONG_FORM_CONTENT, RUN_A_YOUTUBE_CHANNEL, type Solution } from "@hindsight-os/shared";
 import { setWorkMemoryPolicyWithin, submitWorkMemoryWithin } from "../../src/services/work-product-memory";
 import { lifecycleTypeKeyOf, typesOf } from "../../src/services/solutions";
+import { installEvidencePolicy } from "../../src/services/work-evidence";
 import { createPublishFileGuard } from "../../src/services/publish-file";
 import { agentWorkDir } from "../../src/runtime/workdir";
 
@@ -28,6 +29,7 @@ beforeAll(async () => {
   ctx = await createTestContext({ instanceDir }, { runtime: "manual" });
 });
 afterAll(async () => {
+  await ctx.close();
   await rm(instanceDir, { recursive: true, force: true });
 });
 beforeEach(async () => {
@@ -58,6 +60,10 @@ async function aShort(options: { finalFile?: "file" | "audio"; stages?: boolean;
   if (options.youtube) {
     const [type] = await ctx.db.select().from(deliverableTypes).where(eq(deliverableTypes.id, typeId));
     await ctx.db.update(businessFunctions).set({ solutionKey: "run-a-youtube-channel", pipelineId: type!.pipelineId }).where(eq(businessFunctions.id, fn.id));
+    const [stage] = await ctx.db.select().from(pipelineStages).where(and(eq(pipelineStages.pipelineId, type!.pipelineId!), eq(pipelineStages.key, "upload")));
+    const configured = RUN_A_YOUTUBE_CHANNEL.finalEvidence![0]!;
+    await ctx.db.transaction(tx => installEvidencePolicy(tx, {companyId, businessFunctionId:fn.id, typeId, stageId:stage!.id, key:configured.key, expectedVersion:0,
+      reason:"Publisher verified the channel in Studio", definition:{...configured.definition, boundValues:{channelId:"UC"+"a".repeat(22)}}}));
   }
   if (options.rule === true) await ctx.services.rules.create(companyId, { businessFunctionId: fn.id, text: "Hold every video for my approval before it goes out.", act: "send_out_deliverable" }, { kind: "user", id: ctx.operator.id });
   if (options.rule === "sample") await ctx.services.rules.create(companyId, { businessFunctionId: fn.id, text: "Hold one video in five for my approval before it goes out.", act: "send_out_deliverable", setting: { sampleOneIn: 5 } }, { kind: "user", id: ctx.operator.id });
@@ -121,7 +127,7 @@ describe("Studio publication evidence", () => {
     const [stage] = await ctx.db.select().from(pipelineStages).where(and(eq(pipelineStages.companyId,companyId),eq(pipelineStages.key,"upload")));
     const [videoType] = await ctx.db.select().from(deliverableTypes).where(eq(deliverableTypes.businessFunctionId,short.functionId));
     await ctx.db.transaction(async tx => {
-      await setWorkMemoryPolicyWithin(tx,companyId,videoType!.id,{mode:"all",terminals:[{stageId:stage!.id,outcome:"published",evidence:"public_youtube"}]});
+      await setWorkMemoryPolicyWithin(tx,companyId,videoType!.id,{mode:"all",terminals:[{stageId:stage!.id,outcome:"published",evidence:"accepted_observation"}]});
       await submitWorkMemoryWithin(tx,{companyId,workProductId:short.workProduct.id,actorId:short.editorId,isLead:true},
         {expectedRevision:0,sourceRevisionId:revisionId,problem:"Final",details:"Final",observedOutcome:"Final"});
     });
@@ -129,23 +135,29 @@ describe("Studio publication evidence", () => {
     const routine = await createTask(ctx, companyId, { title: "Read channel metrics", businessFunctionId: short.functionId, assignee: { kind: "agent", id: short.editorId } });
     await finishRun(ctx, short.runId);
     const reading = boundAgent(short.token, (await startRun(ctx, companyId, short.editorId, routine.id)).id);
-    const path = `/api/v1/agents/me/work-products/${short.workProduct.id}/youtube-publication`;
-    const observed = { revisionId, channelId: "UC" + "a".repeat(22), videoId: "0123456789A", visibility: "scheduled", releaseAt: new Date().toISOString(), observedAt: new Date(Date.now() - 60_000).toISOString(), evidence: "Studio shows this video scheduled on the team's channel." };
+    const path = `/api/v1/agents/me/work-products/${short.workProduct.id}/evidence`;
+    const videoId = "0123456789A", channelId = "UC" + "a".repeat(22);
+    const observed = { evidenceType:"upload-check", revisionId, observedUrl:`https://studio.youtube.com/video/${videoId}/edit`,
+      observedAt:new Date(Date.now()-60000).toISOString(), values:{channelId,videoId,visibility:"scheduled",scheduledFor:new Date().toISOString()}, idempotencyKey:"scheduled" };
     const post = (body: Record<string, unknown>, key = reading) => ctx.request("POST", path, body, key);
-    expect((await post(observed)).status).toBe(409);
-    await ctx.db.insert(taskComments).values({ id: newId(), companyId, taskId: upload.id, authorKind: "agent", authorId: short.editorId, body: `Uploaded on channel ${observed.channelId}: https://youtu.be/${observed.videoId}` });
-    expect((await post({ ...observed, revisionId: newId() })).status).toBe(409);
-    expect((await post({ ...observed, releaseAt: null })).status).toBe(400);
-    const scheduled = await post(observed);
+    expect((await post(observed)).status).toBe(403);
+    await ctx.db.insert(taskComments).values({ id: newId(), companyId, taskId: upload.id, authorKind: "agent", authorId: short.editorId, body: `Uploaded on channel ${channelId}: https://youtu.be/${videoId}` });
+    expect((await post(observed)).status).toBe(403);
+    const uploadRun = await startRun(ctx,companyId,short.editorId,upload.id);
+    const publisher = boundAgent(short.token,uploadRun.id);
+    expect((await post({ ...observed, revisionId: newId() },publisher)).status).toBe(409);
+    expect((await post({ ...observed, values:{channelId,videoId,visibility:"scheduled"} },publisher)).status).toBe(400);
+    const scheduled = await post(observed,publisher);
     expect(scheduled.status, await scheduled.clone().text()).toBe(200);
     expect(await scheduled.json()).toMatchObject({ completed: false, taskId: upload.id });
+    await finishRun(ctx,uploadRun.id);
     expect(await memory()).toMatchObject({status:"pending_evidence",desiredOperation:"remove",canonicalUrl:null});
     const markDone = await ctx.request("PATCH", `${base()}/tasks/${upload.id}`, { status: "done", resolution: "Scheduled." }, reading);
     expect(markDone.status).toBe(409);
     expect(await ctx.db.select().from(workProductLookbacks)).toEqual([]);
-    expect((await detailOf(short.workProduct.id))).toMatchObject({ sentOutAt: null, youtubePublication: { visibility: "scheduled" } });
-    expect((await post({ ...observed, videoId: "0123456789B" })).status).toBe(409);
-    expect((await post({ ...observed, channelId: "UC" + "b".repeat(22) })).status).toBe(409);
+    expect(await detailOf(short.workProduct.id)).toMatchObject({ sentOutAt: null, completionEvidence: {accepted:false}, evidenceHistory:[{values:observed.values}] });
+    expect((await post({ ...observed,idempotencyKey:"other-video", values:{...observed.values,videoId:"0123456789B"} })).status).toBe(403);
+    expect((await post({ ...observed,idempotencyKey:"other-channel", values:{...observed.values,channelId:"UC"+"b".repeat(22)} })).status).toBe(409);
     const outside = await hireAgent(ctx, companyId, { role: "researcher", name: "Another team" });
     const otherTask = await createTask(ctx, companyId, { title: "Read elsewhere", assignee: { kind: "agent", id: outside.id } });
     const outsider = boundAgent(outside.apiKey.token, (await startRun(ctx, companyId, outside.id, otherTask.id)).id);
@@ -160,13 +172,15 @@ describe("Studio publication evidence", () => {
     const premature = await ctx.request("PATCH", `${base()}/tasks/${upload.id}`, { status: "done", resolution: "Upload scheduled" });
     expect(premature.status).toBe(409);
     expect(await ctx.db.select().from(workProductLookbacks)).toEqual([]);
-    const published = { ...observed, visibility: "public", observedAt: new Date().toISOString(), evidence: "Public in Studio and plays on the watch page." };
+    const published = { ...observed, values:{channelId,videoId,visibility:"public"}, observedAt:new Date().toISOString(), idempotencyKey:"public" };
     const responses = await Promise.all([post(published), post(published)]);
     for (const res of responses) expect(res.status, await res.clone().text()).toBe(200);
-    expect(await memory()).toMatchObject({desiredOperation:"retain",outcome:"published",canonicalUrl:"https://www.youtube.com/watch?v=" + observed.videoId,
-      receiptRefs:expect.arrayContaining([{kind:"release",id:short.workProduct.id,at:published.observedAt}])});
-    expect(await detailOf(short.workProduct.id)).toMatchObject({ sentOutAt: expect.any(String), youtubePublication: { visibility: "public", sourceTaskId: routine.id } });
-    expect(await ctx.services.tasks.getPlain(companyId, upload.id)).toMatchObject({ status: "done", resolution: expect.stringContaining(observed.videoId) });
+    const {observationId} = await responses[0]!.json();
+    expect(await memory()).toMatchObject({desiredOperation:"retain",outcome:"published",canonicalUrl:"https://www.youtube.com/watch?v="+videoId,
+      receiptRefs:expect.arrayContaining([{kind:"observation",id:observationId,at:published.observedAt}])});
+    expect(await detailOf(short.workProduct.id)).toMatchObject({ sentOutAt: expect.any(String), completionEvidence:{accepted:true,observationId},
+      evidenceHistory:[{taskId:routine.id,values:published.values},{taskId:upload.id,values:observed.values}] });
+    expect(await ctx.services.tasks.getPlain(companyId, upload.id)).toMatchObject({ status: "done", resolution: expect.stringContaining(observationId) });
     expect((await ctx.services.tasks.getPlain(companyId, routine.id)).status).not.toBe("done");
     const reminders = await ctx.db.select().from(agentWakeupRequests).where(and(eq(agentWakeupRequests.taskId, upload.id), eq(agentWakeupRequests.reason, "scheduled")));
     expect(reminders).toEqual([expect.objectContaining({ status: "refused", refusedCode: "task_closed" })]);

@@ -5,7 +5,7 @@ import { findAgent, type AgentRow } from "../repos/agents";
 import { insertActivity } from "../repos/task-activity";
 import { findRunningRunForTask } from "../repos/runs";
 import { findTask, isAgentCapacityWait, lockTask } from "../repos/tasks";
-import { isPublicationCheck, bumpCoalesced, findPendingWakeForTask, insertWake, listWakesForAgent, lockBookedWakesForTask, refusedKey, toWakeupRequest, updateWake, type WakeRow } from "../repos/wakes";
+import { bumpCoalesced, findPendingWakeForTask, insertWake, listWakesForAgent, lockBookedWakesForTask, refusedKey, toWakeupRequest, updateWake, type WakeRow } from "../repos/wakes";
 import type { BlockerService } from "./blockers";
 import { OPERATOR_OWED_CODES } from "./governance-blockers";
 
@@ -125,7 +125,6 @@ export function createWakeService(deps: WakeServiceDeps) {
         if (input.reason !== "continuation") booked = await lockBookedWakesForTask(tx, input.companyId, input.agentId, input.taskId, now);
         // A verification check carries no authority to move a separate publishing action to an earlier time.
         if (!input.payload?.evidenceVerification) booked = booked.filter(w => !w.payload.evidenceVerification);
-        if (input.payload?.publicationVerification) booked = booked.filter(isPublicationCheck);
         // A carry-on is the runtime's own nudge. Any other wake replaces it, so a person's answer or comment keeps its reason.
         const carryOn = pending?.reason === "continuation" && pending.payload.carryOn === true && input.reason !== "continuation";
         if (pending && !carryOn) {

@@ -110,19 +110,12 @@ function CapacityWaits({ waits, onTrack = false, updateHref }: { waits: Function
   const t = useTranslations("teams");
   return (
     <div data-testid="capacity-wait" className="space-y-2 rounded-xl border border-border bg-card px-5 py-4">
-      {onTrack && !waits.some(w => w.olderRevisions || w.limitRetries || w.retries) && <p className="text-sm font-semibold">{t("whyNothingRuns.onTrack")}</p>}
-      {waits.map(({ functionId, name, queued, capacity, releaseAt, evidenceCheckAt, awaitingCheck, privateReleases, olderRevisions, retries, limitRetries }) => (
+      {onTrack && <p className="text-sm font-semibold">{t("whyNothingRuns.onTrack")}</p>}
+      {waits.map(({ functionId, name, queued, capacity, evidenceCheckAt }) => (
         <p key={functionId} className="text-[13px] text-foreground">
-          {privateReleases > 0 && <>{t("whyNothingRuns.privateReleases", { count: privateReleases })} </>}
-          {limitRetries > 0 && <>{t("whyNothingRuns.limitRetries", { count: limitRetries })} </>}
-          {retries > 0 && <>{t("whyNothingRuns.uploadRetries", { count: retries })} </>}
-          {olderRevisions > 0 && <>{t("whyNothingRuns.olderRevisions", { count: olderRevisions })} </>}
-          {!capacity && (releaseAt || awaitingCheck) && queued > 0
-            ? t("whyNothingRuns.scheduledVideos")
-            : queued > 0 && t("whyNothingRuns.queued", { fn: name, count: queued })}
+          {queued > 0 && t("whyNothingRuns.queued", { fn: name, count: queued })}
           {capacity && <> {t("whyNothingRuns.capacity", capacity)}</>}
           {evidenceCheckAt && <> {t("whyNothingRuns.evidenceCheck", { time: formatDateTime(evidenceCheckAt) })}</>}
-          {releaseAt && <> {t("whyNothingRuns.release", { time: formatDateTime(releaseAt) })}</>}
         </p>
       ))}
       {updateHref && <Button asChild size="sm" variant="outline"><Link href={updateHref}>{t("whyNothingRuns.ask")}</Link></Button>}

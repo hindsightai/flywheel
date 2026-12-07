@@ -72,6 +72,7 @@ export const TABLE_PORTABILITY: Readonly<Record<string, Portability>> = {
   evidence_type_versions: "exported",
   final_stage_policies: "exported",
   work_product_evidence: "runtime",
+  work_evidence_claims: "runtime",
   work_evidence_targets: "runtime",
   legacy_lookback_documents: "runtime",
   deliverable_types: "exported",
@@ -251,5 +252,4 @@ export const TABLE_PORTABILITY: Readonly<Record<string, Portability>> = {
   /** The things a function makes or tracks, with their stage. They travel with the tasks that work on them. */
   work_products: "exported",
   // The source run and the Studio observation belong to the instance that verified the upload.
-  youtube_publications: "runtime",
 };

@@ -1,7 +1,7 @@
 import { effectiveDefinition, validatePatchVersion } from "./work-definitions";
 import { refreshWorkMemoryWithin } from "./work-product-memory";
 import { currentCompletionEvidence, pinCurrentEvidencePolicy } from "./work-evidence";
-import { deliverableTypes, workProductEvidence, workProductCommissions, taskInteractions, youtubePublications, newId, workProducts as workProductsTable, type Database, type Executor } from "@hindsight-os/db";
+import { deliverableTypes, workProductEvidence, workProductCommissions, taskInteractions, newId, workProducts as workProductsTable, type Database, type Executor } from "@hindsight-os/db";
 import { and, desc, eq, isNull, sql } from "drizzle-orm";
 import { WORK_PRODUCT_DELIVERABLE_KEY, type Actor, type DeliverableField, type DeliverableMedia, type WorkProductCreate, type WorkProductDetail, type WorkProductFact, type WorkProductListItem, type WorkProductListQuery, type WorkProductMove, type WorkProductPatch, type WorkProductStop } from "@hindsight-os/shared";
 import type { RequestActor } from "../auth/current-actor";
@@ -161,14 +161,13 @@ export function createWorkProductService(deps: WorkProductServiceDeps) {
       ...activityRows.flatMap((entry) => (entry.actorKind && entry.actorId ? [{ kind: entry.actorKind, id: entry.actorId }] : [])),
       ...deliverableRevisions.flatMap((revision) => (revision.authorKind && revision.authorId ? [{ kind: revision.authorKind, id: revision.authorId }] : [])),
     ];
-    const [stages, transitions, names, people, artifactRows, approved, [publication]] = await Promise.all([
+    const [stages, transitions, names, people, artifactRows, approved] = await Promise.all([
       row.type.pipelineId ? reads.stagesWithOwners(tx, row.type.pipelineId) : Promise.resolve([]),
       row.type.pipelineId ? repo.transitionsOfPipeline(tx, row.type.pipelineId) : Promise.resolve([]),
       reads.stageNames(tx, stageIds),
       reads.actorNames(tx, companyId, actors),
       reads.artifactsOfWorkProduct(tx, companyId, id, taskRows.map((task) => task.id)),
       reads.approvedVersionOf(tx, companyId, id),
-      tx.select().from(youtubePublications).where(and(eq(youtubePublications.workProductId, id), eq(youtubePublications.companyId, companyId))),
     ]);
     const completion = await currentCompletionEvidence(tx, companyId, row.workProduct);
     const evidenceHistory = await tx.select().from(workProductEvidence)
@@ -237,7 +236,6 @@ export function createWorkProductService(deps: WorkProductServiceDeps) {
         definition: completion.definition, accepted: completion.accepted, observationId: completion.observation?.id ?? null },
       evidenceHistory: evidenceHistory.map(e => ({ id:e.id, policyId:e.policyId, revisionId:e.revisionId, taskId:e.taskId, reporter:e.reporter,
         actorId:e.actorId, note:e.note, values:e.values,target:e.target,observedAt:e.observedAt.toISOString(),recordedAt:e.recordedAt.toISOString() })),
-      ...(publication ? { youtubePublication: { ...publication, observedAt: publication.observedAt.toISOString(), releaseAt: iso(publication.releaseAt) } } : {}),
     };
   }
 

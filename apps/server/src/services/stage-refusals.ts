@@ -4,7 +4,6 @@ import { and, eq, inArray, or } from "drizzle-orm";
 import type { RequestActor } from "../auth/current-actor";
 import { ConflictError } from "../errors";
 import { findAgent } from "../repos/agents";
-import { legacyPublicationRefusal } from "../repos/legacy-publication-gate";
 import { writtenTaskRefusal } from "../repos/function-of-task";
 import type { TaskRow } from "../repos/tasks";
 import * as repo from "../repos/work-products";
@@ -46,10 +45,9 @@ export async function nextTaskRefusal(tx: Executor, task: Pick<TaskRow, "id" | "
 }
 
 /** All final-stage task completions pass the same installed condition as a direct move. */
-export async function finalDeliveryRefusal(tx: Executor, workProduct: repo.WorkProductRow, typeKey: string): Promise<string | null> {
+export async function finalDeliveryRefusal(tx: Executor, workProduct: repo.WorkProductRow): Promise<string | null> {
   const check = await currentCompletionEvidence(tx, workProduct.companyId, workProduct);
-  if (check) return check.accepted ? null : `Record ${check.evidenceType} for the current work product before completing this stage.`;
-  return legacyPublicationRefusal(tx, workProduct, typeKey);
+  return check && !check.accepted ? `Record ${check.evidenceType} for the current work product before completing this stage.` : null;
 }
 
 /**
@@ -66,7 +64,7 @@ export async function fileRefusal(tx: Executor, task: Pick<TaskRow, "id" | "comp
   const stage = graph?.stages.find((candidate) => candidate.id === workProduct.stageId);
   if (!graph || !stage || stage.ownerAgentId !== task.assigneeId) return null;
   if (isTerminal(graph, stage)) {
-    const refusal = await finalDeliveryRefusal(tx, workProduct, type.key);
+    const refusal = await finalDeliveryRefusal(tx, workProduct);
     if (refusal) throw new ConflictError(refusal, { taskId: task.id });
     return null;
   }

@@ -20,10 +20,10 @@ import {
   workEvidenceTargets,
   workProductEvidence,
   workProducts,
-  youtubePublications,
   type Database,
   type Executor,
 } from "@hindsight-os/db";
+import { youtubePublications } from "@hindsight-os/db/legacy-publications";
 import { findSolution, type EvidenceDefinition } from "@hindsight-os/shared";
 import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import { solutionSkills } from "@hindsight-os/skills-catalog";
@@ -123,7 +123,11 @@ export async function workModelMigration(db: Database, instance: string, company
         await tx.execute(sql`set local lock_timeout = '10s'`);
         await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${"work-model:" + companyId},0))`);
         // Hold the inputs steady until the observations, skills and scheduled checks commit together.
-        const tables = manifestTables.map((table) => sql`hindsight_os.${sql.identifier(table)}`);
+        const installed = await tx.execute<{ table_name: string }>(
+          sql`select table_name from information_schema.tables where table_schema='hindsight_os'`,
+        );
+        const present = new Set(installed.map((row) => row.table_name));
+        const tables = manifestTables.filter((table) => present.has(table)).map((table) => sql`hindsight_os.${sql.identifier(table)}`);
         await tx.execute(sql`lock table ${sql.join(tables, sql`, `)} in share row exclusive mode`);
       }
       const [company] = await tx.select({ id: companies.id }).from(companies).where(eq(companies.id, companyId));
@@ -161,6 +165,55 @@ export async function workModelMigration(db: Database, instance: string, company
             sql`${documents.key} in ('bank-confirmation','publication-receipt')`,
           ),
         );
+      if (!("youtube_publications" in manifest) && "work_product_evidence" in manifest) {
+        const rows = await tx
+          .select({ work: workProducts, observation: workProductEvidence })
+          .from(workProducts)
+          .leftJoin(
+            workEvidenceTargets,
+            and(
+              eq(workEvidenceTargets.workProductId, workProducts.id),
+              eq(workEvidenceTargets.companyId, companyId),
+              eq(workEvidenceTargets.policyId, workProducts.finalPolicyId),
+            ),
+          )
+          .leftJoin(
+            workProductEvidence,
+            and(eq(workProductEvidence.id, workEvidenceTargets.observationId), eq(workProductEvidence.workProductId, workProducts.id)),
+          )
+          .where(eq(workProducts.companyId, companyId))
+          .orderBy(workProducts.id);
+        const products = rows.map(({ work, observation }) => ({
+          id: work.id,
+          type: work.typeId,
+          revision: work.approvedRevisionId,
+          closedAt: (work.closedAt ?? work.sentOutAt)?.toISOString() ?? null,
+          observationId: observation?.id ?? null,
+          observedRevision: observation?.revisionId ?? null,
+          decision:
+            observation && work.approvedRevisionId && observation.revisionId && observation.revisionId !== work.approvedRevisionId
+              ? "historical observation; current approved revision awaiting verification"
+              : observation
+                ? "current evidence recorded"
+                : work.closedAt || work.sentOutAt
+                  ? "historically complete; no current evidence"
+                  : "no current evidence",
+        }));
+        return {
+          instance,
+          companyId,
+          mode,
+          capturedAt: new Date().toISOString(),
+          digest,
+          manifest,
+          legacyMemories,
+          signedReceipts,
+          products,
+          skillChanges: [],
+          verificationRepairs: [],
+          imported: 0,
+        };
+      }
       if (!("work_product_evidence" in manifest)) {
         if (mode !== "inventory" && mode !== "dry-run")
           throw new ConflictError("Install the additive schema before applying or verifying conversion.");
@@ -314,7 +367,13 @@ export async function workModelMigration(db: Database, instance: string, company
           ).policyId;
         const replay = "legacy:youtube_publications:" + work.id;
         const [prior] = await tx
-          .select()
+          .select({
+            id: workProductEvidence.id,
+            values: workProductEvidence.values,
+            revisionId: workProductEvidence.revisionId,
+            observedAt: workProductEvidence.observedAt,
+            runId: workProductEvidence.runId,
+          })
           .from(workProductEvidence)
           .where(and(eq(workProductEvidence.workProductId, work.id), eq(workProductEvidence.idempotencyKey, replay)));
         item.observationId = prior?.id ?? null;

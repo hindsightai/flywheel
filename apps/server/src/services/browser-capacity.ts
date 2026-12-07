@@ -10,7 +10,6 @@ import { effectiveProfilesFor } from "./tool-profiles";
 import { grantedClaims } from "./trust";
 import { offTools } from "./tool-permissions";
 import { finalStageWaits } from "../repos/final-stage-waits";
-import { publicationWaitsOf } from "../repos/publication-waits";
 import { mergeMarks } from "../repos/runs";
 import { findOpenBlocker, type BlockerRow } from "../repos/task-blockers";
 import { findPendingForTask as pendingToolApproval } from "../repos/tool-action-requests";
@@ -164,7 +163,7 @@ export async function wakeBrowserWaiters(db: Database, queue: Queue, companyId?:
         .where(and(eq(agentWakeupRequests.taskId, w.taskId), eq(agentWakeupRequests.status, "pending"), eq(agentWakeupRequests.reason, "scheduled"), isNotNull(agentWakeupRequests.notBefore))).limit(1);
       if (scheduled) {
         const [current] = await finalStageWaits(tx, { companyId:id, ids:[w.taskId] });
-        if (current?.checkAt || (await publicationWaitsOf(tx, id, [w.taskId])).has(w.taskId)) continue;
+        if (current?.checkAt || current?.bookedAt) continue;
       }
       const [origin] = await tx.select({ marks: runs.marks }).from(runs).where(eq(runs.id, w.runId));
       const verifyOnly = origin?.marks.runtimeFault?.kind === "browser_limit" && !origin.marks.browserCapacityWaitId;

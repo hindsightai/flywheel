@@ -124,8 +124,6 @@ const taskReadShape = {
     policyId: Id, evidenceType: z.string(), revisionId: Id.nullable(), observationId: Id.nullable(),
     ownerId: Id, waitsOnBoss: z.boolean(), nextCheckAt: z.iso.datetime().nullable(),
   }).optional(),
-  /** Release A compatibility for installed publication checks awaiting conversion. */
-  publicationWait: z.object({ detail: z.enum(["private_release", "older_revision", "upload_retry", "upload_limit"]).optional(), nextCheckAt: z.iso.datetime().optional(), releaseAt: z.iso.datetime().nullable() }).optional(),
   workProduct: TaskWorkProduct.nullable().default(null),
   waitsOnPerson: z.boolean().default(false),
   /** The goal the task serves. Null for a task that serves none. */

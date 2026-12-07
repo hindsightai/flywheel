@@ -89,7 +89,6 @@ import { factRoutes } from "./routes/facts";
 import { agentSkillRoutes } from "./routes/agent-skills";
 import { agentTeamSetupRoutes } from "./routes/agent-team-setup";
 import { agentWorkDefinitionRoutes } from "./routes/agent-work-definitions";
-import { agentYoutubePublicationRoutes } from "./routes/agent-youtube-publications";
 import { agentReviewRoutes } from "./routes/agent-reviews";
 import { taskSkillRoutes } from "./routes/task-skill";
 import { experimentRoutes } from "./routes/experiments";
@@ -1071,7 +1070,6 @@ export function createApp({ config, deps, services = createServices({ config, de
   app.route("/", businessFunctionRoutes({ businessFunctions, progress, decisions, functionRemoval, currentActor, principal }));
   app.route("/", factRoutes({ facts, currentActor, principal }));
   app.route("/", agentWorkDefinitionRoutes({ db: deps.db, principal, tasks, trust }));
-  app.route("/", agentYoutubePublicationRoutes({ db: deps.db, principal, tasks, trust }));
   app.route("/", similarWorkRoutes(deps.db, principal, trust, services.documents, services.similarWork, services.workMemorySettings, { tasks: services.tasks, stages: services.stageMoves }));
   app.route("/", feedbackDecisionRoutes(principal, trust, services.feedbackDecisions));
   app.route("/", agentLookbackRoutes({ principal, trust, lookbacks: services.lookbackReports, readSource: (p, ref) => readLookbackSource(deps.db, p, ref) }));

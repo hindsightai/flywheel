@@ -5,6 +5,7 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
+    "./legacy-publications": "./src/legacy-publications.ts",
     "./testing": "./src/testing.ts"
   },
   "scripts": {

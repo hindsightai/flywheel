@@ -79,10 +79,10 @@ export const AFTER_SHOWN = 3;
 /** The status a glyph draws. A task that waits for an earlier task is not blocked, so it draws as To do. */
 export const shownStatus = (item: Task): TaskStatus => (waitsForEarlier(item) ? "todo" : item.status);
 
-/** An observed future release is a scheduled wait, even while its upload task is open. */
-export function futurePublication(item: Pick<TaskListItem, "status" | "publicationWait" | "finalStageWait">, now: number): boolean {
-  const releaseAt = item.finalStageWait?.nextCheckAt ?? item.publicationWait?.releaseAt;
-  return (item.status === "todo" || item.status === "in_progress") && !!releaseAt && Date.parse(releaseAt) > now;
+/** A task with a booked future verification is scheduled while it waits. */
+export function futureDeliveryCheck(item: Pick<TaskListItem, "status" | "finalStageWait">, now: number): boolean {
+  const nextCheckAt = item.finalStageWait?.nextCheckAt;
+  return (item.status === "todo" || item.status === "in_progress") && !!nextCheckAt && Date.parse(nextCheckAt) > now;
 }
 
 /** Midnight in the reader's own clock, so "today" means their today. */
@@ -96,7 +96,7 @@ export const startOfToday = (now: number): number => new Date(new Date(now).setH
  */
 export function columnOf(item: TaskListItem, today: number, now = Date.now()): TaskColumn | null {
   if (item.finalStageWait?.waitsOnBoss && (item.status === "todo" || item.status === "in_progress")) return "waiting";
-  if (futurePublication(item, now)) return "scheduled";
+  if (futureDeliveryCheck(item, now)) return "scheduled";
   switch (item.status) {
     case "scheduled":
       return "scheduled";

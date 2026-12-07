@@ -455,7 +455,7 @@ function TaskCard({
       </Link>
       <Origin card={card} slug={company.slug} />
       {item.status === "scheduled" ? <Planned item={item} /> : null}
-      <PublicationStatus card={card} />
+      <DeliveryStatus card={card} />
       <StateTags verb={card.verb} blocked={card.blocked} after={card.after} cancelled={item.status === "cancelled"} />
       {/* The stall is a full sentence. It does not fit a tag in a narrow column, so it has its own line. */}
       {card.stall ? <span className="line-clamp-2 text-[11.5px] leading-[1.4] text-danger-text">{card.stall}</span> : null}
@@ -467,18 +467,12 @@ function TaskCard({
   );
 }
 
-function PublicationStatus({ card }: { card: BoardCard }) {
+function DeliveryStatus({ card }: { card: BoardCard }) {
   const t = useTranslations("taskBoard");
   const final = card.item.finalStageWait;
   if (final) return <span className="block text-[11.5px] text-muted-foreground">{final.nextCheckAt
     ? t("evidenceCheckAt", { date: formatDateTime(final.nextCheckAt) }) : t(final.waitsOnBoss ? "needsAttestation" : "needsEvidence")}</span>;
-  const wait = card.item.publicationWait;
-  if (!wait || (card.item.status !== "in_progress" && card.item.status !== "todo")) return null;
-  return <span className="block text-[11.5px] text-muted-foreground">
-    {card.column === "scheduled" && wait.releaseAt
-      ? t("publicationScheduled", { date: formatDateTime(wait.releaseAt) })
-      : t("publicationNeedsVerification")}
-  </span>;
+  return null;
 }
 
 /** PRD 4.4: a scheduled card says its day in the reader's clock, the goal it serves, and when the goal waits for a yes. */
@@ -526,7 +520,7 @@ function TaskList({ groups, company }: { groups: BoardColumn[]; company: { id: s
                     <span className="font-mono text-[12px] text-muted-foreground">{card.item.identifier}</span>
                     <Link href={taskHref(company.slug, card.item.identifier)} className="truncate text-foreground after:absolute after:inset-0 hover:underline">
                       {card.item.title}
-                      <PublicationStatus card={card} />
+                      <DeliveryStatus card={card} />
                     </Link>
                     <Origin card={card} slug={company.slug} />
                     <Holder card={card} companyId={company.id} />

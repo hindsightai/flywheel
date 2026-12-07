@@ -1,6 +1,8 @@
 import { deliverableTypes, workProductEvidence, workProductActivity, workProducts } from "@hindsight-os/db";
 import { ORDER_TO_CASH } from "@hindsight-os/shared";
 import { eq } from "drizzle-orm";
+import { setWorkMemoryPolicyWithin } from "../../src/services/work-product-memory";
+import { disposition, memoryContext } from "../../src/services/work-product-memory-evidence";
 import { installEvidencePolicy } from "../../src/services/work-evidence";
 import { setUpArticleStages } from "../support/article-stages";
 
@@ -36,6 +38,9 @@ it.each([true, false])(
         },
       }),
     );
+    await t.ctx.db.transaction(tx => setWorkMemoryPolicyWithin(tx, t.companyId, t.ticketTypeId, {
+      mode: "all", terminals: [{ stageId: stages.get("settled")!, outcome: "paid", evidence: "bank_confirmation" }],
+    }));
     const { workProduct } = await t.ctx.db.transaction((tx) =>
       t.ctx.services.workProducts.createWithin(tx, {
         companyId: t.companyId,
@@ -69,6 +74,10 @@ it.each([true, false])(
       .select()
       .from(workProductEvidence)
       .where(eq(workProductEvidence.workProductId, workProduct.id));
+    const context = await memoryContext(t.ctx.db, workProduct.id);
+    expect(await disposition(t.ctx.db, context!)).toMatchObject({ verified: true, outcome: "paid",
+      receiptRefs: expect.arrayContaining([expect.objectContaining({ kind: "observation", id: observation!.id })]),
+    });
     expect(observation).toMatchObject({
       reporter: "person",
       sourceDocumentRevisionId: (await posted.json()).revisionId,

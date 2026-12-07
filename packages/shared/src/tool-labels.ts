@@ -40,7 +40,6 @@ const COMPANY: Record<string, string> = {
   record_work_product_evidence: "Recorded final-stage evidence",
   configure_work_product_evidence: "Configured final-stage evidence",
   manage_work_definition: "Reviewed the work type definition",
-  record_youtube_publication: "Recorded a video’s visibility on YouTube",
   record_review: "Answered the checks of a review",
   stop_work_product: "Stopped a work product",
   list_work_products: "Listed the work products",

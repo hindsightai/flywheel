@@ -5066,28 +5066,6 @@ export const workProductLookbacks = hos.table(
   ],
 );
 
-/** Studio identity and most recent verified observation of a team's approved upload. */
-export const youtubePublications = hos.table(
-  "youtube_publications",
-  {
-    workProductId: uuid("work_product_id").primaryKey().references(() => workProducts.id, { onDelete: "cascade" }),
-    companyId: companyId(),
-    revisionId: uuid("revision_id").notNull().references(() => documentRevisions.id),
-    channelId: text("channel_id").notNull(),
-    videoId: text("video_id").notNull(),
-    visibility: text("visibility").$type<"private" | "unlisted" | "scheduled" | "public">().notNull(),
-    releaseAt: tz("release_at"),
-    observedAt: tz("observed_at").notNull(),
-    evidence: text("evidence").notNull(),
-    sourceTaskId: uuid("source_task_id").notNull(),
-    sourceRunId: uuid("source_run_id").notNull(),
-  },
-  (t) => [
-    uniqueIndex("youtube_publications_video_idx").on(t.companyId, t.videoId),
-    check("youtube_publications_visibility", sql`${t.visibility} in ('private', 'unlisted', 'scheduled', 'public')`),
-  ],
-);
-
 /**
  * What happened to a work product: created, moved, sent back, sent out, closed, fields changed.
  *
@@ -6042,6 +6020,8 @@ export const workProductEvidence = hos.table("work_product_evidence", {
   policyId: uuid("policy_id").notNull().references(() => finalStagePolicies.id, {onDelete:"cascade"}),
   revisionId: uuid("revision_id").references(() => documentRevisions.id),
   observedUrl: text("observed_url"), sourceDocumentRevisionId: uuid("source_document_revision_id").references(() => documentRevisions.id),
+  /** Frozen original record when an external or legacy observation is imported. */
+  sourceRecord: jsonb("source_record").$type<Record<string, unknown>>(),
   writeResult: jsonb("write_result").$type<{completed:boolean;taskId:string}>(),
   target: jsonb("target").$type<Record<string, string | number | boolean>>().notNull(),
   reporter: text("reporter").notNull(), actorId: uuid("actor_id").notNull(), runId: uuid("run_id"), taskId: uuid("task_id"),
@@ -6057,3 +6037,16 @@ export const workEvidenceTargets = hos.table("work_evidence_targets", {
   policyId: uuid("policy_id").notNull().references(() => finalStagePolicies.id,{onDelete:"cascade"}),
   observationId: uuid("observation_id").notNull().references(() => workProductEvidence.id,{onDelete:"cascade"}),
 },t => [primaryKey({columns:[t.workProductId,t.policyId]})]);
+
+/** Each external identity claimed under an installed policy belongs to one work product, even after replacement. */
+export const workEvidenceClaims = hos.table("work_evidence_claims", {
+  companyId: companyId(),
+  namespace: text("namespace").notNull(),
+  identityHash: text("identity_hash").notNull(),
+  identity: jsonb("identity").$type<Record<string, string | number | boolean>>().notNull(),
+  workProductId: uuid("work_product_id").notNull().references(() => workProducts.id, { onDelete: "cascade" }),
+}, t => [
+  primaryKey({ columns: [t.companyId, t.namespace, t.identityHash] }),
+  index("work_evidence_claims_product_idx").on(t.workProductId),
+  check("work_evidence_claim_hash", sql`${t.identityHash} = encode(sha256(convert_to(${t.identity}::text,'UTF8')),'hex')`),
+]);

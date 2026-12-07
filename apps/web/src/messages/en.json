@@ -2874,10 +2874,6 @@
         "done": "{agent} searched earlier lookbacks",
         "tried": "{agent} tried to search earlier lookbacks"
       },
-      "recordYoutubePublication": {
-        "done": "{agent} recorded a video’s visibility on YouTube",
-        "tried": "{agent} tried to record a video’s visibility on YouTube"
-      },
       "recordReview": {
         "done": "{agent} answered the checks of a review",
         "tried": "{agent} tried to answer the checks of a review"
@@ -4236,16 +4232,10 @@
     "claudeRetry": "Next automatic retry: {time}.",
     "whyNothingRuns": {
       "onTrack": "The team is on track",
-      "privateReleases": "{count, plural, one {One private video is waiting for its release date.} other {# private videos are waiting for their release dates.}}",
-      "limitRetries": "{count, plural, one {One upload is waiting for YouTube’s daily limit to reset. A retry is booked.} other {# uploads are waiting for YouTube’s daily limit to reset. Retries are booked.}}",
-      "uploadRetries": "{count, plural, one {One upload has a retry booked.} other {# uploads have retries booked.}}",
-      "olderRevisions": "{count, plural, one {One publication record still points to an older video.} other {# publication records still point to older videos.}}",
       "evidenceCheck": "The team will check delivery at {time}.",
-      "scheduledVideos": "There are enough videos scheduled. The team will start the next one when a spot opens up.",
       "ask": "Ask for an update",
       "queued": "{fn} has {count, plural, one {1 task} other {# tasks}} waiting for work to go out.",
       "capacity": "{waiting, plural, one {1 finished work product is waiting} other {# finished work products are waiting}} to go out (limit {cap}).",
-      "release": "Next scheduled release is {time}.",
       "stopped": "{agent} is stopped. {sentence}",
       "settingUp": "{fn} is still setting up. {count, plural, =0 {Nothing waits} one {1 thing waits} other {# things wait}} on you before it starts.",
       "settingUpMany": "{functions} functions are still setting up. {count, plural, =0 {Nothing waits} one {1 thing waits} other {# things wait}} on you before they start.",
@@ -4370,6 +4360,7 @@
     "outcome": "Outcome key",
     "evidence": "Required evidence",
     "summary": "Shareable source revision",
+    "acceptedObservation": "Accepted final-stage observation",
     "youtube": "Public YouTube release",
     "bank": "Bank confirmation",
     "save": "Save settings",
@@ -5393,8 +5384,6 @@
     "evidenceCheckAt": "Next verification · {date}",
     "needsAttestation": "Waiting for your confirmation",
     "needsEvidence": "Waiting for delivery verification",
-    "publicationScheduled": "Scheduled for {date}",
-    "publicationNeedsVerification": "Publication needs verification",
     "startsOn": "Starts {day}",
     "goalLine": "Goal: {measure} to {target} by {day}",
     "waitsForGoal": "Waits for the goal's approval.",

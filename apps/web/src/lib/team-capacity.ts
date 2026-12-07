@@ -1,19 +1,13 @@
 import type { TaskListItem } from "@hindsight-os/shared";
-import { afterOf, futurePublication } from "@/components/teams/board-lanes";
+import { afterOf, futureDeliveryCheck } from "@/components/teams/board-lanes";
 import { boardTasks, isOpenTask, type TeamWork } from "@/lib/team-work";
 
 export interface FunctionWait {
   functionId: string;
   name: string;
   queued: number;
-  privateReleases: number;
-  olderRevisions: number;
-  retries: number;
-  limitRetries: number;
-  awaitingCheck: boolean;
   evidenceCheckAt?: string;
   capacity: { waiting: number; cap: number } | null;
-  releaseAt: string | null;
 }
 
 /** A dependency is an intentional wait only when every named blocker leads to a known wait in the same function. */
@@ -25,7 +19,7 @@ export function teamCapacity(work: TeamWork, now: number) {
   const waitGroup = (functionId: string) => {
     let group = groups.get(functionId);
     if (!group) {
-      group = { functionId, name: functions.get(functionId)!.name, queued: 0, privateReleases: 0, olderRevisions: 0, retries: 0, limitRetries: 0, awaitingCheck: false, capacity: null, releaseAt: null };
+      group = { functionId, name: functions.get(functionId)!.name, queued: 0, capacity: null };
       groups.set(functionId, group);
     }
     return group;
@@ -44,31 +38,12 @@ export function teamCapacity(work: TeamWork, now: number) {
       explained.add(task.id);
       continue;
     }
-    const { nextCheckAt, releaseAt, detail } = task.publicationWait ?? {};
-    if (detail === "older_revision") {
-      waitGroup(fn).olderRevisions++;
-      explained.add(task.id);
-      continue;
-    }
-    if ((detail === "upload_retry" || detail === "upload_limit") && nextCheckAt && Date.parse(nextCheckAt) > now) {
+    if (futureDeliveryCheck(task, now)) {
       const group = waitGroup(fn);
-      if (detail === "upload_limit") group.limitRetries++;
-      else group.retries++;
-      explained.add(task.id);
-      continue;
-    }
-    const pendingCheck = !reason && (task.status === "todo" || task.status === "in_progress")
-      && releaseAt && nextCheckAt && Date.parse(nextCheckAt) > now;
-    if (futurePublication(task, now) || pendingCheck) {
-      const group = waitGroup(fn);
-      if (detail === "private_release") group.privateReleases++;
-      if (pendingCheck) group.awaitingCheck = true;
-      const at = task.finalStageWait?.nextCheckAt ?? task.publicationWait!.releaseAt!;
-      if (task.finalStageWait) {
-        if (!group.evidenceCheckAt || Date.parse(at) < Date.parse(group.evidenceCheckAt)) group.evidenceCheckAt = at;
-      } else if (Date.parse(at) > now && (!group.releaseAt || Date.parse(at) < Date.parse(group.releaseAt))) group.releaseAt = at;
+      const at = task.finalStageWait!.nextCheckAt!;
+      if (!group.evidenceCheckAt || Date.parse(at) < Date.parse(group.evidenceCheckAt)) group.evidenceCheckAt = at;
       waiting.set(task.id, fn);
-    } else if (reason?.code === "wip_cap" && !task.publicationWait) {
+    } else if (reason?.code === "wip_cap") {
       waiting.set(task.id, fn);
       const group = waitGroup(fn);
       const { waiting: count, cap } = reason.params;
@@ -78,7 +53,7 @@ export function teamCapacity(work: TeamWork, now: number) {
           && typeof cap === "number" && Number.isInteger(cap) && cap > 0 && count >= cap;
         group.capacity = valid ? { waiting: count, cap } : null;
       }
-    } else if (reason?.code === "dependency" && !task.publicationWait) {
+    } else if (reason?.code === "dependency") {
       const blockers = new Set(afterOf(task));
       remaining.set(task.id, blockers.size);
       for (const identifier of blockers) {
@@ -101,8 +76,8 @@ export function teamCapacity(work: TeamWork, now: number) {
   }
   for (const task of board) {
     const fn = waiting.get(task.id);
-    if (fn && !task.publicationWait && !task.finalStageWait) waitGroup(fn).queued++;
+    if (fn && !task.finalStageWait) waitGroup(fn).queued++;
   }
   const stalled = board.filter(task => isOpenTask(task, now) && !waiting.has(task.id) && !explained.has(task.id) && task.blockedReason?.code !== "browser_capacity");
-  return { stalled, waits: [...groups.values()].filter(group => group.queued > 0 || group.evidenceCheckAt || group.awaitingCheck || group.privateReleases || group.olderRevisions || group.retries || group.limitRetries) };
+  return { stalled, waits: [...groups.values()].filter(group => group.queued > 0 || group.evidenceCheckAt) };
 }

@@ -704,7 +704,7 @@ export const Solution = z
       mode: z.enum(["all", "exceptions"]),
       captureStopped: z.boolean(),
       commitmentDecisionKey: Slug.optional(),
-      terminals: z.array(z.object({ stageKey: Slug, outcome: Slug, evidence: z.enum(["public_youtube", "approved_summary", "bank_confirmation"]) })),
+      terminals: z.array(z.object({ stageKey: Slug, outcome: Slug, evidence: z.enum(["accepted_observation", "public_youtube", "approved_summary", "bank_confirmation"]) })),
     }).optional(),
     /**
      * The thing the function follows from start to finish.

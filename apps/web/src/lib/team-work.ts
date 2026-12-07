@@ -4,7 +4,7 @@ import { useMemo } from "react";
 import type { Artifact, BusinessFunction, DeliverableType, Solution, SolutionConnection, Task, TaskListItem, Team, WaitingGroup, WaitingQueue, WorkProductListItem } from "@hindsight-os/shared";
 import { isSkippedResolution, kindToolName } from "@hindsight-os/shared";
 import { useNow } from "next-intl";
-import { futurePublication, type AskVerb } from "@/components/teams/board-lanes";
+import { futureDeliveryCheck, type AskVerb } from "@/components/teams/board-lanes";
 import {useMailbox} from "@/lib/api/mailbox";
 import { useImprovements } from "@/lib/api/improvements";
 import { useSolution, useSolutionsByKey } from "@/lib/api/solutions";
@@ -133,8 +133,8 @@ export function boardTasks<T extends Task>(items: readonly T[], functions: reado
 }
 
 /** A task that is not done, not cancelled and not scheduled. A scheduled task waits for its day, so the stall check leaves it out. */
-export const isOpenTask = (item: Pick<TaskListItem, "status" | "publicationWait" | "finalStageWait">, now = Date.now()): boolean =>
-  item.status !== "done" && item.status !== "cancelled" && item.status !== "scheduled" && !futurePublication(item, now);
+export const isOpenTask = (item: Pick<TaskListItem, "status" | "finalStageWait">, now = Date.now()): boolean =>
+  item.status !== "done" && item.status !== "cancelled" && item.status !== "scheduled" && !futureDeliveryCheck(item, now);
 
 /**
  * PRD 4.4: when the next planned work starts, for tasks with work on the schedule and none in progress. Null when

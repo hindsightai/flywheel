@@ -1247,6 +1247,27 @@
       "when": 1796601437521,
       "tag": "0177_evidence_idempotent_result",
       "breakpoints": true
+    },
+    {
+      "idx": 178,
+      "version": "7",
+      "when": 1796602718794,
+      "tag": "0178_retire_publication_storage",
+      "breakpoints": true
+    },
+    {
+      "idx": 179,
+      "version": "7",
+      "when": 1796602888452,
+      "tag": "0179_archive_publication_link_display",
+      "breakpoints": true
+    },
+    {
+      "idx": 180,
+      "version": "7",
+      "when": 1796603202039,
+      "tag": "0180_exclusive_evidence_identity_claims",
+      "breakpoints": true
     }
   ]
 }

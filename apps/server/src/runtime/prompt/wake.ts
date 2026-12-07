@@ -86,11 +86,8 @@ export function wakeSection(input: PromptInput): string[] {
   const blockedForTheLead = input.wakeReason === "supervision" && input.wake?.by ? BLOCKED_FOR_THE_LEAD_FACT : null;
   const answeredAfterDone = input.wakeReason === "question_answered" && payload.answeredAfterDone === true ? ANSWERED_AFTER_DONE_FACT : null;
   const accountAnswered = input.wakeReason === "question_answered" && typeof payload.accessRequestId === "string" ? ACCOUNT_ANSWERED_FACT : null;
-  const publication = payload.publicationVerification;
-  const checkPublication = publication && typeof publication === "object" && !Array.isArray(publication)
-    ? "The server is checking the publication status of an existing upload." : null;
   const capacityAvailable = typeof payload.capacityFunctionId === "string";
-  lines.push("", "## Why you run", (input.wakeReason === "continuation" && capacityAvailable ? "The function has finished-work capacity again." : null) ?? (input.wakeReason === "scheduled" && !input.wake?.by ? checkPublication : null) ?? filedWords ?? carryOn ?? blockedForTheLead ?? answeredAfterDone ?? accountAnswered ?? WAKE_FACTS[input.wakeReason]);
+  lines.push("", "## Why you run", (input.wakeReason === "continuation" && capacityAvailable ? "The function has finished-work capacity again." : null) ?? filedWords ?? carryOn ?? blockedForTheLead ?? answeredAfterDone ?? accountAnswered ?? WAKE_FACTS[input.wakeReason]);
   if (input.wake) lines.push(`- Asked by ${input.wake.by ? JSON.stringify(input.wake.by) : "the server"} at ${input.wake.at}.`);
   lines.push(...decisionLines(input.wakeReason, payload));
   if (capacityAvailable) {
@@ -103,11 +100,6 @@ export function wakeSection(input: PromptInput): string[] {
     lines.push("", "## Delivery verification",
       "This is a read-only delivery check for the work product and revision below. An earlier revision’s external item does not establish delivery of this revision.",
       fence(JSON.stringify(payload.evidenceVerification)));
-  }
-  if (checkPublication) {
-    lines.push("", "## Publication verification",
-      "The Publisher owns this existing upload. The release time is the recorded slot. A null value means the server has no confirmed time. The requested check is on the existing video in Studio.",
-      fence(JSON.stringify(publication)));
   }
   const requestThread = payload.requestThread && typeof payload.requestThread === "object" ? payload.requestThread as Record<string, unknown> : null;
   if (requestThread) {

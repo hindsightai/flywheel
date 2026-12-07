@@ -9,6 +9,7 @@ import {
   newId,
   pipelineStages,
   workEvidenceTargets,
+  workEvidenceClaims,
   workProductEvidence,
   workProducts,
   type Database,
@@ -16,7 +17,7 @@ import {
   type Tx,
 } from "@hindsight-os/db";
 import { EvidenceDefinition, validEvidenceValue, type RecordWorkEvidence } from "@hindsight-os/shared";
-import { and, desc, eq } from "drizzle-orm";
+import { and, desc, eq, sql } from "drizzle-orm";
 import { isDeepStrictEqual } from "node:util";
 import type { AgentPrincipal } from "../auth/current-actor";
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from "../errors";
@@ -153,6 +154,29 @@ export function validateEvidenceValues(definition: EvidenceDefinition, input: Re
   return Object.fromEntries(definition.identityFields.map((k) => [k, values[k]!]));
 }
 
+async function claimExternalIdentity(
+  tx: Tx,
+  product: WorkProductRow,
+  definition: EvidenceDefinition,
+  target: RecordWorkEvidence["values"],
+) {
+  const exclusive = definition.exclusiveIdentity;
+  if (!exclusive) return;
+  const identity = Object.fromEntries(exclusive.fields.map(name => [name, target[name]!]));
+  const identityHash = sql<string>`encode(sha256(convert_to((${JSON.stringify(identity)}::jsonb)::text,'UTF8')),'hex')`;
+  const added = await tx.insert(workEvidenceClaims)
+    .values({ companyId: product.companyId, workProductId: product.id, namespace: exclusive.namespace, identity, identityHash })
+    .onConflictDoNothing()
+    .returning({ workProductId: workEvidenceClaims.workProductId });
+  if (added.length) return;
+  // The primary key serializes concurrent claimants. Re-observing the same identity remains valid for its original work.
+  const [prior] = await tx.select({ workProductId: workEvidenceClaims.workProductId, identity: workEvidenceClaims.identity })
+    .from(workEvidenceClaims).where(and(eq(workEvidenceClaims.companyId, product.companyId),
+      eq(workEvidenceClaims.namespace, exclusive.namespace), eq(workEvidenceClaims.identityHash, identityHash)));
+  if (!prior || prior.workProductId !== product.id || !isDeepStrictEqual(prior.identity, identity))
+    throw new ConflictError("That external identifier is already claimed in this namespace.");
+}
+
 export async function recordWorkProductEvidence(
   deps: { db: Database; tasks: Pick<TaskService, "patch">; trust: Pick<TrustService, "assertInsideBoundary"> },
   principal: AgentPrincipal & { runId: string },
@@ -231,6 +255,7 @@ export async function recordWorkProductEvidence(
         (Date.parse(input.observedAt) === old.observedAt.getTime() && !isDeepStrictEqual(old.values, input.values)))
     )
       throw new ConflictError("A newer or conflicting observation already exists.");
+    await claimExternalIdentity(tx, wp, policy.definition, target);
     const id = newId();
     await pinCurrentEvidencePolicy(tx, companyId, wp);
     await tx.insert(workProductEvidence).values({
@@ -336,6 +361,7 @@ export async function recordPersonEvidenceWithin(
       old.observedAt.getTime() > Date.parse(input.observedAt))
   )
     throw new ConflictError("Verify the current target before replacing an existing receipt.");
+  await claimExternalIdentity(tx, wp, policy.definition, target);
   await pinCurrentEvidencePolicy(tx, companyId, wp);
   const id = newId();
   await tx.insert(workProductEvidence).values({

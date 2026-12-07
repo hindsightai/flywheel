@@ -4,6 +4,16 @@ import { Id, Slug } from "../domain/slug";
 const fieldName = z.string().regex(/^[a-zA-Z][a-zA-Z0-9_-]{0,79}$/);
 const scalar = z.union([z.string().max(8192), z.number().finite(), z.boolean()]);
 const fields = z.record(fieldName, scalar);
+// The recorded identity is encoded only as a query value. The destination comes from the pinned definition.
+export const EvidencePublicLink = z.strictObject({
+  origin: z.url({ protocol: /^https$/ }).regex(
+    /^https:\/\/(?!.*\.(?:internal|local|localhost)(?::|$))(?:[a-z0-9-]+\.)+[a-z][a-z0-9-]+(?::[1-9][0-9]{0,4})?$/,
+    "Use a bare HTTPS origin with a public hostname.",
+  ),
+  path: z.string().max(500).regex(/^\/(?:[a-zA-Z0-9_-]+(?:\/[a-zA-Z0-9_-]+)*)?$/),
+  queryParameter: fieldName,
+  identityField: fieldName,
+});
 export const EvidenceDefinition = z
   .strictObject({
     fields: z
@@ -18,6 +28,8 @@ export const EvidenceDefinition = z
       .min(1)
       .max(64),
     identityFields: z.array(fieldName).min(1).max(8),
+    /** An external ID assigned to one work product across the organization's history in this namespace. */
+    exclusiveIdentity: z.strictObject({ namespace: Slug, fields: z.array(fieldName).min(1).max(8) }).optional(),
     acceptedValues: fields,
     boundValues: fields.optional(),
     reporter: z.enum(["stage_owner", "person", "connector"]),
@@ -27,6 +39,7 @@ export const EvidenceDefinition = z
       .optional(),
     requiredBindings: z.array(fieldName).max(16).optional(),
     nextCheckField: fieldName.optional(),
+    publicLink: EvidencePublicLink.optional(),
     browserOrigin: z.url({ protocol: /^https$/ }).optional(),
     requireApproval: z.boolean(),
     receipt: z
@@ -41,6 +54,11 @@ export const EvidenceDefinition = z
     const fail = (message: string) => ctx.addIssue({ code: "custom", message });
     if (names.size !== definition.fields.length || new Set(definition.identityFields).size !== definition.identityFields.length)
       fail("Declare each field once.");
+    const exclusive = definition.exclusiveIdentity?.fields;
+    if (exclusive && (new Set(exclusive).size !== exclusive.length || exclusive.some((field) => !definition.identityFields.includes(field))))
+      fail("Exclusive identifiers must use distinct identity fields.");
+    if (definition.publicLink && !definition.identityFields.includes(definition.publicLink.identityField))
+      fail("The public link must use a declared identity field.");
     if (!Object.keys(definition.acceptedValues).length) fail("Declare the values that complete this stage.");
     for (const name of [
       ...definition.identityFields,

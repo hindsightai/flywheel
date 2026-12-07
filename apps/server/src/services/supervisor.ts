@@ -21,7 +21,7 @@ import type { AgentApiService } from "./agent-api";
 import type { BlockerService } from "./blockers";
 import type { TaskService } from "./tasks";
 import { repairStrandedBrowser } from "./browser-capacity";
-import { recoverPublications } from "./publication-recovery";
+import { recoverFinalStageChecks } from "./final-stage-recovery";
 import type { WakeService } from "./wakes";
 
 /** The bounds of the job. After each one, a longer wait tells the person nothing new. */
@@ -285,7 +285,7 @@ export function createSupervisorService(deps: SupervisorServiceDeps) {
       if (reservationsReleased > 0) deps.log.info("supervisor released budget held by terminal runs", { reservationsReleased });
       acted += await deps.tasks.repairReciprocalRevisions();
       acted += await recoverStalledReviews(now);
-      acted += await recoverPublications(db, deps.wakes, deps.blockers, now);
+      acted += await recoverFinalStageChecks(db, deps.wakes, deps.blockers, now);
       await this.pageLeads(now);
       return { acted, reservationsReleased };
     },
