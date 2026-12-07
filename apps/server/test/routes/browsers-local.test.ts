@@ -347,7 +347,7 @@ describe("the agent drives it", () => {
    * 2026-11-22, Short 6, MYORGA-818: the review page played a 10 s working clip for approval. The publish step now
    * puts into the page only the file of the version the person approved. The server reads the bytes, not the name.
    */
-  it("uploads from a work product's task only the bytes of the approved version, and a picture", async () => {
+  it("uploads by asset ID only the version the boss approved for the work product", async () => {
     const short = await aShort();
     await ctx.db.update(tasks).set({ workProductId: short.workProduct.id }).where(eq(tasks.id, task.id));
     await short.name(short.final.artifactId);
@@ -360,6 +360,21 @@ describe("the agent drives it", () => {
       const other = await call("browser_upload", { sessionId, ref: "e1", assetId: short.clip.assetId });
       expect(other.status).not.toBe("ok");
       expect(other.message).toContain("That asset is not the file the boss approved. The boss approved version 1. Read approved.assetId with get_work_product");
+      const approved = await call("browser_upload", { sessionId, ref: "e1", assetId: short.final.assetId });
+      expect(approved.status, approved.message).toBe("ok");
+      const put = (sent("DOM.setFileInputFiles").at(-1)!.params as { files: string[] }).files;
+      expect(put).toHaveLength(1);
+      expect(put[0]!.endsWith("short-6-v4-final.mp4")).toBe(true);
+      expect((await readFile(put[0]!)).toString()).toBe("short-6-v4-final.mp4");
+    });
+  });
+
+  it("checks upload paths by their bytes and allows the approved file or a thumbnail", async () => {
+    const short = await aShort();
+    await ctx.db.update(tasks).set({ workProductId: short.workProduct.id }).where(eq(tasks.id, task.id));
+    await short.name(short.final.artifactId);
+    await short.approve();
+    await withBrowser(async (sessionId) => {
       // The clip's bytes under a picture's name: the server reads the bytes.
       const disguised = await call("browser_upload", { sessionId, ref: "e1", paths: [await onDisk("thumbnail.png", "loop-seam-sample-d14.mp4")] });
       expect(disguised.status).not.toBe("ok");
@@ -369,13 +384,6 @@ describe("the agent drives it", () => {
       expect(sameBytes.status, sameBytes.message).toBe("ok");
       const thumbnail = await call("browser_upload", { sessionId, ref: "e1", paths: [await onDisk("thumbnail.png", PNG)] });
       expect(thumbnail.status, thumbnail.message).toBe("ok");
-
-      const approved = await call("browser_upload", { sessionId, ref: "e1", assetId: short.final.assetId });
-      expect(approved.status, approved.message).toBe("ok");
-      const put = (sent("DOM.setFileInputFiles").at(-1)!.params as { files: string[] }).files;
-      expect(put).toHaveLength(1);
-      expect(put[0]!.endsWith("short-6-v4-final.mp4")).toBe(true);
-      expect((await readFile(put[0]!)).toString()).toBe("short-6-v4-final.mp4");
     });
   });
 
