@@ -2866,6 +2866,18 @@
         "done": "{agent} searched past feedback decisions",
         "tried": "{agent} tried to search past feedback decisions"
       },
+      "recordWorkEvidence": {
+        "done": "{agent} recorded an observation about the work product",
+        "tried": "{agent} tried to record an observation about the work product"
+      },
+      "manageWorkDefinition": {
+        "done": "{agent} worked with the work type definition",
+        "tried": "{agent} tried to access the work type definition"
+      },
+      "configureWorkEvidence": {
+        "done": "{agent} configured the evidence required to finish work",
+        "tried": "{agent} tried to configure the evidence required to finish work"
+      },
       "completeLookback": {
         "done": "{agent} completed a work product lookback",
         "tried": "{agent} tried to complete a work product lookback"
