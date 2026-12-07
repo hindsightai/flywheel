@@ -1275,6 +1275,13 @@
       "when": 1796609650003,
       "tag": "0181_observed_schedule_fields",
       "breakpoints": true
+    },
+    {
+      "idx": 182,
+      "version": "7",
+      "when": 1796616479789,
+      "tag": "0182_catalog_stage_overviews",
+      "breakpoints": true
     }
   ]
 }

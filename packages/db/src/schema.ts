@@ -3840,6 +3840,14 @@ export const pipelineStages = hos.table(
     key: text("key").notNull(),
     name: text("name").notNull(),
     description: text("description").notNull().default(""),
+    /** The installed catalog step and its last accepted overview. A stage created by the lead has no base. */
+    catalogOverview: jsonb("catalog_overview").$type<{
+      solutionKey: string;
+      stepKey: string;
+      variables: Record<string, string>;
+      body: string;
+      review?: { taskId: string; incoming: string; local: string };
+    }>(),
     position: integer("position").notNull().default(0),
     ownerAgentId: uuid("owner_agent_id").references(() => agents.id, { onDelete: "set null" }),
     isTerminal: boolean("is_terminal").notNull().default(false),
