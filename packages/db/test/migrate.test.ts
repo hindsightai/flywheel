@@ -2127,7 +2127,12 @@ it("refuses to retire unconverted or divergent publications, then preserves thei
       await tx`insert into hindsight_os.youtube_publications(company_id,work_product_id,revision_id,channel_id,video_id,visibility,observed_at,evidence,source_task_id,source_run_id,release_at)
         values (${org},${wp},${revision},'channel','clip','public',${sent},'Observed',${task},${run},'2026-12-01T12:20:00.123456Z')`;
     });
-    const [original] = await old.sql`select to_jsonb(p) as source from hindsight_os.youtube_publications p`;
+    // The migration serializes timestamptz in UTC, including its original fractional precision.
+    const originalRows = () => old.sql.begin(async tx => {
+      await tx`set local time zone 'UTC'`;
+      return tx`select to_jsonb(p) as source from hindsight_os.youtube_publications p`;
+    });
+    const [original] = await originalRows();
     const refuse = async () => {
       await expect(migrate(old.db)).rejects.toMatchObject({
         cause: {
@@ -2135,7 +2140,7 @@ it("refuses to retire unconverted or divergent publications, then preserves thei
           hint: expect.stringContaining("work-model dry-run"),
         },
       });
-      expect(await old.sql`select to_jsonb(p) as source from hindsight_os.youtube_publications p`).toEqual([original]);
+      expect(await originalRows()).toEqual([original]);
     };
     await refuse();
     await migrate(old.db, { dir: releaseA });
