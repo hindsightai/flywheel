@@ -219,7 +219,7 @@ export const RequestEffect = z
      * Part C2: a rule with the act `change_skill` held this write. The yes writes the files as a new version of the
      * team's skill, or as a new skill. `agentIds` is the set of agents that get it. Null keeps the set the skill has.
      */
-    z.object({ kind: z.literal("write_skill"), teamId: Id, slug: z.string().min(1).max(200), files: z.array(SkillFile).min(1).max(100), agentIds: z.array(Id).max(500).nullable(), reason: z.string().min(1).max(500), agentId: Id, taskId: Id.optional(), ...ReasonLinkFields }),
+    z.object({ kind: z.literal("write_skill"), reviewVersion: z.number().int().positive().optional(), teamId: Id, slug: z.string().min(1).max(200), files: z.array(SkillFile).min(1).max(100), agentIds: z.array(Id).max(500).nullable(), reason: z.string().min(1).max(500), agentId: Id, taskId: Id.optional(), ...ReasonLinkFields }),
     /** Part C5: a rule with the act `cancel_task` held this cancel. `agentId` is the lead that asked. The yes cancels the task with the reason. */
     z.object({ kind: z.literal("cancel_task"), taskId: Id, agentId: Id, reason: z.string().min(1).max(2000) }),
     /** Part C5: a rule with the act `change_testing` held this change. The yes turns testing of the function on or off. */

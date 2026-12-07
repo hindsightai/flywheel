@@ -27,7 +27,7 @@ export type TeamSkillRead = z.infer<typeof TeamSkillRead>;
 export const TeamSkillFileRead = z.object({ slug: Slug, versionNumber: z.number().int().positive(), file: SkillFile }).meta({ id: "TeamSkillFileRead" });
 export type TeamSkillFileRead = z.infer<typeof TeamSkillFileRead>;
 
-export const TeamSkillReadQuery = z.object({ version: z.coerce.number().int().positive().optional(), path: z.string().min(1).max(200).optional() });
+export const TeamSkillReadQuery = z.object({ catalogReview: z.enum(["base", "incoming"]).optional(), version: z.coerce.number().int().positive().optional(), path: z.string().min(1).max(200).optional() });
 
 /**
  * Part C1: an agent writes a new skill of its team, or a new version of one.
@@ -42,6 +42,7 @@ export const AgentSkillWrite = z
     files: z.array(SkillFile).min(1).max(100),
     agentIds: z.array(Id).max(500).optional(),
     reason: z.string().trim().min(1).max(500),
+    reviewVersion: z.number().int().positive().optional(),
     /** PRD 4.11: the hypothesis, goal or test the change names as its reason. */
     ...ReasonLinkFields,
   })
@@ -60,6 +61,7 @@ export const AgentSkillEdit = z
     find: z.string().min(1).max(200_000).optional(),
     text: z.string().max(200_000),
     reason: z.string().trim().min(1).max(500),
+    reviewVersion: z.number().int().positive().optional(),
     ...ReasonLinkFields,
   })
   .meta({ id: "AgentSkillEdit" });

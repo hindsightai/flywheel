@@ -790,11 +790,12 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
    */
   const skillGit = deps.skillGit ?? createSkillGit({ git: createGitRunner(), rootDir: join(config.instanceDir ?? join(tmpdir(), "hindsight-os"), "skill-sources") });
   const skillsService = createSkillService({
+    tenancy: slots.TENANCY,
     db: deps.db,
     log: deps.log,
     git: skillGit,
     secrets,
-    tasks: { createWithin: tasks.createWithin, remove: (companyId, taskId, actor) => tasks.remove(companyId, taskId, actor) },
+    tasks: { doneWithin: tasks.doneWithin, createWithin: tasks.createWithin, remove: (companyId, taskId, actor) => tasks.remove(companyId, taskId, actor) },
     requests: interactions,
     catalog: skillCatalog,
     solutionCatalog: deps.skillSolutionCatalog ?? allSolutionSkills,

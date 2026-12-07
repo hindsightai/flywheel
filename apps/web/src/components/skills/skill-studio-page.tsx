@@ -53,6 +53,7 @@ export function SkillStudioPage({ skillId }: { skillId: string }) {
           </Button>
         }
       />
+      {skill.data.catalogReview && <CatalogReview skill={skill.data} review={skill.data.catalogReview} />}
       <Files skill={skill.data}>
         <Agents skill={skill.data} />
         <TryIt skill={skill.data} />
@@ -60,6 +61,31 @@ export function SkillStudioPage({ skillId }: { skillId: string }) {
         <Comments skillId={skillId} />
       </Files>
     </PageContainer>
+  );
+}
+
+function CatalogReview({ skill, review }: { skill: SkillDetail; review: NonNullable<SkillDetail["catalogReview"]> }) {
+  const t = useTranslations("skills.studioPage");
+  const write = useWriteSkill(useCompany().id);
+  const accept = (files: SkillFile[]) => write.mutate({
+    skillId: skill.id,
+    input: { files, resolveCatalogReview: { taskId: review.taskId, currentVersion: skill.currentVersion } },
+  }, { onSuccess: () => toast.success(t("saved")), onError: error => toast.error(error.message) });
+  return (
+    <Card><CardContent className="space-y-3 pt-4">
+      <h2 className="font-semibold">{t("catalogReview")}</h2>
+      <p>{t("catalogReviewInstructions")}</p>
+      {(["base", "incoming"] as const).map(source => (
+        <details key={source}>
+          <summary>{source === "base" ? t("catalogBase") : t("catalogIncoming")} {review[source]?.version}</summary>
+          {review[source]?.files.map(file => <details key={file.path} className="ml-4"><summary>{file.path}</summary><pre className="overflow-auto whitespace-pre-wrap">{file.body}</pre></details>) ?? <p>{t("catalogMissingBase")}</p>}
+        </details>
+      ))}
+      <div className="flex flex-wrap gap-2">
+        <Button disabled={write.isPending} onClick={() => accept(skill.files)}>{t("catalogAccept")}</Button>
+        <Button variant="outline" disabled={write.isPending} onClick={() => accept(review.incoming.files)}>{t("catalogUseIncoming")}</Button>
+      </div>
+    </CardContent></Card>
   );
 }
 
@@ -448,6 +474,7 @@ function Versions({ skill }: { skill: SkillDetail }) {
             <li key={version.versionNumber} className="flex flex-wrap items-center gap-3 text-[12px]">
               <span className="text-foreground">{t("version", { n: version.versionNumber })}</span>
               {version.declaredVersion ? <Badge variant="neutral">{version.declaredVersion}</Badge> : null}
+              {version.acceptedCatalog && <span title={version.acceptedCatalog.digest} className="text-muted-foreground">{t("acceptedCatalog", { version: version.acceptedCatalog.version ?? version.acceptedCatalog.digest.slice(0, 12) })}</span>}
               <span className="text-muted-foreground">{version.summary ?? ""}</span>
               <span className="text-muted-foreground">{formatDateTime(version.createdAt)}</span>
               <div className="flex-1" />

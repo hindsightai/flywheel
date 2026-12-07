@@ -1039,12 +1039,13 @@ export const CATALOG: readonly ToolDescriptor[] = Object.freeze([
     name: "get_skill",
     title: "Read a skill",
     description:
-      "Read 1 skill of your team, 1 file for each call. Give slug. With no path, the answer gives the text of SKILL.md, and the path and the size in characters of each other file. Give path to read 1 of those files, when your work needs it. Give version to read an earlier version. Leave version out to read the current version.",
-    input: { slug: z.string().min(1).max(100), path: z.string().min(1).max(200).optional(), version: z.number().int().positive().optional() },
+      "Read 1 skill of your team, 1 file for each call. Give slug. With no path, the answer gives the text of SKILL.md, and the path and the size in characters of each other file. Give path to read 1 of those files, when your work needs it. Give version to read an earlier version. Leave version out to read the current version. On a catalog review assigned to you, give catalogReview (base or incoming) to inspect that file set.",
+    input: { slug: z.string().min(1).max(100), catalogReview: z.enum(["base", "incoming"]).optional(), path: z.string().min(1).max(200).optional(), version: z.number().int().positive().optional() },
     claims: [],
     sideEffect: "read",
     call: (a, api) => {
       const query = new URLSearchParams();
+      if (a.catalogReview !== undefined) query.set("catalogReview", a.catalogReview);
       if (a.path !== undefined) query.set("path", a.path);
       if (a.version !== undefined) query.set("version", String(a.version));
       return api("GET", `/api/v1/agents/me/skills/${encodeURIComponent(a.slug)}${query.size > 0 ? `?${query}` : ""}`);
@@ -1060,6 +1061,7 @@ export const CATALOG: readonly ToolDescriptor[] = Object.freeze([
       files: z.array(z.object({ path: z.string().min(1).max(200), body: z.string().max(200_000) })).min(1).max(100),
       agentIds: z.array(Id).max(500).optional(),
       reason: z.string().min(1).max(500),
+      reviewVersion: z.number().int().positive().optional().describe("On a catalog review task, give the active versionNumber you read."),
       ...ReasonLinkInput,
     },
     claims: [],
@@ -1078,6 +1080,7 @@ export const CATALOG: readonly ToolDescriptor[] = Object.freeze([
       find: z.string().min(1).max(200_000).optional(),
       text: z.string().max(200_000),
       reason: z.string().min(1).max(500),
+      reviewVersion: z.number().int().positive().optional().describe("On a catalog review task, give the active versionNumber you read."),
       ...ReasonLinkInput,
     },
     claims: [],

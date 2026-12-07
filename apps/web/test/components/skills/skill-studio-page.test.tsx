@@ -38,6 +38,15 @@ describe("SkillStudioPage", () => {
     expect(screen.getByRole("button", { name: "Edit" })).toBeInTheDocument();
   });
 
+  it("accepts the reviewed current files without requiring an edit or a special summary", async () => {
+    const review = { taskId: ids.task1, base: null, incoming: { version: "3", digest: "incoming", files: [{ path: "SKILL.md", body: "Incoming wording" }] } };
+    const skill = detail({ catalogReview: review });
+    const calls = mockFetch(routes(skill));
+    renderWithProviders(<SkillStudioPage skillId={skillId} />, { company: company() });
+    await userEvent.click(await screen.findByRole("button", { name: "Accept current files" }));
+    await waitFor(() => expect(calls.find(call => call.method === "PUT")?.body).toEqual({ files: skill.files, resolveCatalogReview: { taskId: ids.task1, currentVersion: skill.currentVersion } }));
+  });
+
   it("shows the front matter of SKILL.md as labelled fields", async () => {
     const body = "---\nname: asking-for-and-doing-a-review\ndescription: >\n  How a review\n  is done here.\nversion: 2\ntags: [doctrine, review]\n---\n\n# Review protocol\n";
     mockFetch(routes(detail({ files: [{ path: "SKILL.md", body }] })));

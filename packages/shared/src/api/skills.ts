@@ -15,7 +15,7 @@ export const SkillFile = z.object({ path: z.string().min(1).max(200), body: z.st
 export type SkillFile = z.infer<typeof SkillFile>;
 
 export const SkillVersionSummary = z
-  .object({ versionNumber: z.number().int().positive(), declaredVersion: z.string().nullable(), summary: z.string().nullable(), author: Actor.nullable(), createdAt: z.iso.datetime() })
+  .object({ versionNumber: z.number().int().positive(), declaredVersion: z.string().nullable(), acceptedCatalog: z.object({ version: z.string().nullable(), digest: z.string() }).optional(), summary: z.string().nullable(), author: Actor.nullable(), createdAt: z.iso.datetime() })
   .meta({ id: "SkillVersionSummary" });
 export type SkillVersionSummary = z.infer<typeof SkillVersionSummary>;
 
@@ -78,7 +78,10 @@ export const SkillUpdateUnedited = z
 export type SkillUpdateUnedited = z.infer<typeof SkillUpdateUnedited>;
 
 /** The skill with its current files, which is what the studio edits. */
-export const SkillDetail = Skill.extend({ files: z.array(SkillFile), agentIds: z.array(Id), versions: z.array(SkillVersionSummary) }).meta({ id: "SkillDetail" });
+const CatalogSnapshot = z.object({ version: z.string().nullable(), digest: z.string(), files: z.array(SkillFile) });
+export const SkillCatalogReview = z.object({ taskId: Id, base: CatalogSnapshot.nullable(), incoming: CatalogSnapshot });
+export const CatalogReviewFile = z.object({ source: z.enum(["base", "incoming"]), digest: z.string(), file: SkillFile, paths: z.array(z.string()) });
+export const SkillDetail = Skill.extend({ files: z.array(SkillFile), agentIds: z.array(Id), versions: z.array(SkillVersionSummary), catalogReview: SkillCatalogReview.optional() }).meta({ id: "SkillDetail" });
 export type SkillDetail = z.infer<typeof SkillDetail>;
 
 /**
@@ -87,7 +90,7 @@ export type SkillDetail = z.infer<typeof SkillDetail>;
  * The name and description come from the frontmatter, not from fields beside it: a skill with two sources of
  * truth for its name is a skill whose card and whose prompt can disagree.
  */
-export const SkillWrite = z.object({ files: z.array(SkillFile).min(1).max(100), summary: z.string().max(500).optional() }).meta({ id: "SkillWrite" });
+export const SkillWrite = z.object({ files: z.array(SkillFile).min(1).max(100), summary: z.string().max(500).optional(), resolveCatalogReview: z.object({ taskId: Id, currentVersion: z.number().int().positive() }).optional() }).meta({ id: "SkillWrite" });
 export type SkillWrite = z.infer<typeof SkillWrite>;
 
 export const SkillPatch = z.object({ enabled: z.boolean().optional() }).meta({ id: "SkillPatch" });

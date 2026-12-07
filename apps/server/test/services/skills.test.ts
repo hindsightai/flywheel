@@ -1,5 +1,5 @@
 import { and, asc, eq } from "drizzle-orm";
-import { agentSkills, businessFunctions, newId, pipelineStages, skillVersions, skills } from "@hindsight-os/db";
+import { agentSkills, businessFunctions, newId, pipelineStages, skills } from "@hindsight-os/db";
 import { AgentSkillWrite, RoutineCreate } from "@hindsight-os/shared";
 import { builtInOf, shippedSkills } from "@hindsight-os/skills-catalog";
 import { createCompany, skillAsAnAgentReadsIt } from "../support/fixtures";
@@ -7,11 +7,13 @@ import { createTestContext, type TestContext } from "../support/harness";
 
 let ctx: TestContext;
 let companyId: string;
+let catalog = shippedSkills();
 
 beforeAll(async () => {
-  ctx = await createTestContext({}, { databaseSuffix: "skillsservice" });
+  ctx = await createTestContext({}, { databaseSuffix: "skillsservice", skillCatalog: () => catalog });
 }, 120_000);
 beforeEach(async () => {
+  catalog = shippedSkills();
   await ctx.reset();
   companyId = (await createCompany(ctx)).id;
 });
@@ -192,11 +194,14 @@ describe("a built-in skill of an organization", () => {
     expect((await ofOrganization()).filter((skill) => skill.slug === "memory-protocol").map((skill) => [skill.id, skill.origin])).toEqual([[own.id, "authored"]]);
   });
 
-  /** Makes the current version of a skill look older than the shipped file. */
-  const makeOld = async (skillId: string) => {
-    const [row] = await ctx.db.select({ versionId: skills.currentVersionId }).from(skills).where(eq(skills.id, skillId));
-    await ctx.db.update(skillVersions).set({ declaredVersion: "0" }).where(eq(skillVersions.id, row!.versionId!));
-  };
+  function shipNext(slug: string) {
+    catalog = catalog.map(entry => {
+      if (entry.slug !== slug) return entry;
+      const version = String(Number(entry.frontmatter.version) + 1);
+      return { ...entry, frontmatter: { ...entry.frontmatter, version }, files: entry.files.map(file =>
+        file.path === "SKILL.md" ? { ...file, body: file.body.replace(/^version: .*$/m, `version: ${version}`).trimEnd() + "\n\nThe new catalog procedure.\n" } : file) };
+    });
+  }
   const changeText = async (skillId: string) => {
     const detail = await ctx.services.skills.get(companyId, skillId, null);
     const files = detail.files.map((file) => (file.path === "SKILL.md" ? { ...file, body: `${file.body.trimEnd()}\n\nRead the brief first.\n` } : file));
@@ -207,8 +212,8 @@ describe("a built-in skill of an organization", () => {
     const unchanged = await one("memory-protocol");
     const changed = await one("starting-and-ending-a-task");
     await changeText(changed.id);
-    await makeOld(unchanged.id);
-    await makeOld(changed.id);
+    shipNext(unchanged.slug);
+    shipNext(changed.slug);
     await ctx.services.skills.bringUpToShippedAll();
     expect(await one("memory-protocol")).toMatchObject({ currentVersion: unchanged.currentVersion + 1, updateAvailable: false, edited: false });
     // The write of the person made version 2. The start made no version.
@@ -218,7 +223,7 @@ describe("a built-in skill of an organization", () => {
   it("takes the shipped version of a team's unchanged copy of any shipped skill", async () => {
     const made = await ctx.services.solutions.instantiate(companyId, "start-from-nothing", { name: "", variables: {}, want: "Sort the mail each morning.", team: { kind: "new", name: "A team" } }, actor());
     const [copy] = await ctx.db.select().from(skills).where(and(eq(skills.companyId, companyId), eq(skills.teamId, made.teamId), eq(skills.slug, "changing-the-plan")));
-    await makeOld(copy!.id);
+    shipNext(copy!.slug);
     await ctx.services.skills.bringUpToShippedAll();
     expect(await ctx.services.skills.get(companyId, copy!.id, null)).toMatchObject({ currentVersion: 2, updateAvailable: false, edited: false });
   });

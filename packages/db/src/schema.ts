@@ -3585,6 +3585,12 @@ export const skills = hos.table(
  * revisions: an agent that was given the skill last week should be able to show what it read, and a change
  * that broke something should be one click from undone.
  */
+export interface SkillCatalogBase {
+  version: string | null;
+  digest: string;
+  files: { path: string; body: string }[];
+}
+
 export const skillVersions = hos.table(
   "skill_versions",
   {
@@ -3596,6 +3602,7 @@ export const skillVersions = hos.table(
     versionNumber: integer("version_number").notNull(),
     /** The frontmatter's `version` field, when the author set one. The number above is ours and always moves. */
     declaredVersion: text("declared_version"),
+    catalogBase: jsonb("catalog_base").$type<SkillCatalogBase>(),
     summary: text("summary"),
     authorKind: actorKind("author_kind"),
     authorId: uuid("author_id"),
@@ -3609,6 +3616,13 @@ export const skillVersions = hos.table(
   },
   (t) => [unique("skill_versions_skill_number_unique").on(t.skillId, t.versionNumber), check("skill_versions_number_positive", sql`${t.versionNumber} >= 1`), actorPair("skill_versions_author_pair", t.authorKind, t.authorId)],
 );
+
+/** Only one release at a time waits for a scoped copy. Its incoming files survive later deployments. */
+export const skillCatalogReviews = hos.table("skill_catalog_reviews", {
+  skillId: uuid("skill_id").primaryKey().references(() => skills.id, { onDelete: "cascade" }),
+  taskId: uuid("task_id").notNull().references(() => tasks.id, { onDelete: "cascade" }),
+  incoming: jsonb("incoming").$type<SkillCatalogBase>().notNull(),
+});
 
 /**
  * A file in a version. `path` is relative to the skill root and `SKILL.md` must be one of them.

@@ -1,12 +1,12 @@
 import { createRoute, OpenAPIHono, z } from "@hono/zod-openapi";
-import { AgentSkillEdit, AgentSkillWrite, AgentSkillWriteResult, Slug, TeamSkillFileRead, TeamSkillList, TeamSkillRead, TeamSkillReadQuery } from "@hindsight-os/shared";
+import { CatalogReviewFile, AgentSkillEdit, AgentSkillWrite, AgentSkillWriteResult, Slug, TeamSkillFileRead, TeamSkillList, TeamSkillRead, TeamSkillReadQuery } from "@hindsight-os/shared";
 import { requireAgentPrincipal, type PrincipalResolver } from "../auth/current-actor";
 import type { AppEnv } from "../env";
 import type { SkillService } from "../services/skills";
 import { errorResponse } from "./responses";
 
 export interface AgentSkillRouteDeps {
-  skills: Pick<SkillService, "listForTeamOfAgent" | "readForAgent" | "readFileForAgent" | "writeByAgent" | "editByAgent">;
+  skills: Pick<SkillService, "catalogFileForAgent" | "listForTeamOfAgent" | "readForAgent" | "readFileForAgent" | "writeByAgent" | "editByAgent">;
   principal: PrincipalResolver;
 }
 
@@ -32,7 +32,7 @@ const r = {
     tags,
     summary: "get_skill: one skill of the agent's team, at the current version or at the version named. With no path, SKILL.md and the path and size of each other file. With a path, that one file",
     request: { params: z.object({ slug: Slug }), query: TeamSkillReadQuery },
-    responses: { 200: json("The skill, or one file of it", z.union([TeamSkillRead, TeamSkillFileRead])), 401: errorResponse("No agent key"), 404: errorResponse("The agent reads no such skill, the skill has no such version, or the version has no such file") },
+    responses: { 200: json("The skill, or one file of it", z.union([TeamSkillRead, TeamSkillFileRead, CatalogReviewFile])), 401: errorResponse("No agent key"), 404: errorResponse("The agent reads no such skill, the skill has no such version, or the version has no such file") },
   }),
   write: createRoute({
     method: "post",
@@ -75,7 +75,8 @@ export function agentSkillRoutes(deps: AgentSkillRouteDeps) {
   app.openapi(r.get, async (c) => {
     const p = await requireAgentPrincipal(deps.principal, c);
     const { slug } = c.req.valid("param");
-    const { path, version } = c.req.valid("query");
+    const { path, version, catalogReview } = c.req.valid("query");
+    if (catalogReview) return c.json(await deps.skills.catalogFileForAgent(p.companyId, p.agentId, slug, catalogReview, path ?? "SKILL.md"), 200);
     if (path !== undefined) return c.json(await deps.skills.readFileForAgent(p.companyId, p.agentId, slug, path, version), 200);
     return c.json(await deps.skills.readForAgent(p.companyId, p.agentId, slug, version), 200);
   });

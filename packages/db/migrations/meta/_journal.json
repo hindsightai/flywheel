@@ -1282,6 +1282,13 @@
       "when": 1796616479789,
       "tag": "0182_catalog_stage_overviews",
       "breakpoints": true
+    },
+    {
+      "idx": 183,
+      "version": "7",
+      "when": 1796616507195,
+      "tag": "0183_skill_catalog_upgrades",
+      "breakpoints": true
     }
   ]
 }

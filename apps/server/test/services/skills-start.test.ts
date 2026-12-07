@@ -2,6 +2,7 @@ import { and, eq } from "drizzle-orm";
 import { agentSkills, companies, newId, pipelineStages, routineSkills, skillFiles, skillVersions, skills, tasks } from "@hindsight-os/db";
 import { AgentSkillWrite, RoutineCreate, type CompanyBundle, type Skill, type SkillDetail } from "@hindsight-os/shared";
 import { builtInOf, parseSkillMarkdown, shippedSkills, type CatalogSkill } from "@hindsight-os/skills-catalog";
+import { defaultTenancy } from "../../src/slots/defaults";
 import { createSkillService } from "../../src/services/skills";
 import { createCompany, hireAgent, skillAsAnAgentReadsIt } from "../support/fixtures";
 import { createTestContext, silentLog, type TestContext } from "../support/harness";
@@ -95,6 +96,152 @@ describe("the start keeps each change of a skill", () => {
     expect(await versionsOf(copy!.id)).toBe(before);
     // The organization's copy has no change, so the other team reads the new shipped text.
     expect(await reads(other.agent)).toContain(NEXT_LINE);
+  });
+
+  it("merges a skipped release with an inherited local reference, then applies the next release exactly once", async () => {
+    const { agent } = await aTeam("Inherited reference");
+    const own = await ofOrganization();
+    const detail = await ctx.services.skills.get(companyId, own.id, null);
+    await ctx.services.skills.write(companyId, own.id, { files: [...detail.files, { path: "sourcing.md", body: "Cite primary sources." }] }, person());
+    shipNext();
+    const oldReplica = shipped;
+    shipNext(SLUG, (body) => withLine(body, "A second upstream requirement."));
+    await Promise.all([start(), start()]);
+    expect(await reads(agent)).toContain(NEXT_LINE);
+    expect(await reads(agent)).toContain("A second upstream requirement.");
+    expect((await skillAsAnAgentReadsIt(ctx, companyId, agent, SLUG)).files).toContainEqual({ path: "sourcing.md", body: "Cite primary sources." });
+    shipNext(SLUG, (body) => body.replace(NEXT_LINE, "A revised upstream requirement."));
+    await start();
+    await start();
+    expect(await reads(agent)).toContain("A revised upstream requirement.");
+    shipped = oldReplica;
+    expect((await ofOrganization()).updateAvailable).toBe(false);
+    await start();
+    expect(await reads(agent)).toContain("A revised upstream requirement.");
+    expect(await versionsOf(own.id)).toBe(4);
+  });
+
+  it("sends competing organization edits to the operator once and accepts an intentional retention", async () => {
+    const { agent } = await aTeam("Organization review");
+    const own = await ofOrganization();
+    const detail = await ctx.services.skills.get(companyId, own.id, null);
+    await ctx.services.skills.write(companyId, own.id, { files: detail.files.map(file => ({ ...file, body: file.body.replace(SHIPPED_LINE, "Our local wording.") })) }, person());
+    shipNext(SLUG, body => body.replace(SHIPPED_LINE, "Incoming wording."));
+    await Promise.all([start(), start()]);
+    const reviews = await ctx.db.select().from(tasks).where(and(eq(tasks.companyId, companyId), eq(tasks.title, `Review catalog update to ${SLUG}`)));
+    expect(reviews).toHaveLength(1);
+    const review = reviews[0]!;
+    expect(review).toMatchObject({ assigneeKind: "user", assigneeId: ctx.operator.id });
+    const inspected = await ctx.services.skills.get(companyId, own.id, ctx.operator.id);
+    expect(inspected.catalogReview?.base?.files[0]?.body).toContain(SHIPPED_LINE);
+    expect(inspected.catalogReview?.incoming.files[0]?.body).toContain("Incoming wording.");
+    expect(review.description).toContain("local revision 2");
+    expect(await reads(agent)).toContain("Our local wording.");
+    const local = await ctx.services.skills.get(companyId, own.id, null);
+    await ctx.services.skills.write(companyId, own.id, { files: local.files, resolveCatalogReview: { taskId: review.id, currentVersion: local.currentVersion } }, person());
+    await start();
+    expect(await reads(agent)).toContain("Our local wording.");
+    expect((await ofOrganization()).updateAvailable).toBe(false);
+    expect((await ctx.services.skills.discover(companyId)).find(skill => skill.slug === SLUG)?.updateAvailable).toBe(false);
+    expect(await ctx.db.select({ status: tasks.status }).from(tasks).where(eq(tasks.id, review.id))).toEqual([{ status: "done" }]);
+    expect(await versionsOf(own.id)).toBe(3);
+    const accepted = (await ctx.services.skills.get(companyId, own.id, null)).versions[0]!.acceptedCatalog;
+    expect(accepted).toEqual({ version: inspected.catalogReview!.incoming.version, digest: inspected.catalogReview!.incoming.digest });
+  });
+
+  it("replaces an abandoned review once and catches up to a later release when the reviewer accepts", async () => {
+    const { agent } = await aTeam("Review lifecycle");
+    const own = await ofOrganization();
+    const local = await ctx.services.skills.get(companyId, own.id, null);
+    await ctx.services.skills.write(companyId, own.id, { files: local.files.map(file => ({ ...file, body: file.body.replace(SHIPPED_LINE, "Retain local wording.") })) }, person());
+    shipNext(SLUG, body => body.replace(SHIPPED_LINE, "Proposed catalog wording."));
+    await start();
+    const first = (await ctx.services.skills.get(companyId, own.id, ctx.operator.id)).catalogReview!;
+    await ctx.db.transaction(tx => ctx.services.tasks.cancelWithin(tx, companyId, first.taskId, person(), "Review was interrupted."));
+    await Promise.all([start(), start()]);
+    const inspected = await ctx.services.skills.get(companyId, own.id, ctx.operator.id);
+    const next = inspected.catalogReview!;
+    expect(next.taskId).not.toBe(first.taskId);
+    shipNext(SLUG, body => withLine(body, "Subsequent independent improvement."));
+    await start();
+    expect((await ctx.services.skills.get(companyId, own.id, ctx.operator.id)).catalogReview?.taskId).toBe(next.taskId);
+    const resolved = next.incoming.files.map(file => ({ ...file, body: file.body.replace("Proposed catalog wording.", "Retain local wording.") }));
+    await ctx.services.skills.write(companyId, own.id, { files: resolved, resolveCatalogReview: { taskId: next.taskId, currentVersion: inspected.currentVersion } }, person());
+    expect(await reads(agent)).toContain("Retain local wording.");
+    expect(await reads(agent)).toContain("Subsequent independent improvement.");
+    await start();
+    const tasksForSkill = await ctx.db.select({ status: tasks.status }).from(tasks).where(and(eq(tasks.companyId, companyId), eq(tasks.title, `Review catalog update to ${SLUG}`)));
+    expect(tasksForSkill.map(task => task.status).sort()).toEqual(["cancelled", "done"]);
+  });
+
+  it("recovers an old team's copied organization revision by its files, including the locally edited supporting file", async () => {
+    const { agent, teamId } = await aTeam("Previous installation");
+    const own = await ofOrganization();
+    const detail = await ctx.services.skills.get(companyId, own.id, null);
+    await ctx.services.skills.write(companyId, own.id, { files: [...detail.files, { path: "sources.md", body: "The organization's sourcing standard." }] }, person());
+    const read = await skillAsAnAgentReadsIt(ctx, companyId, agent, SLUG);
+    const files = read.files.map(file => file.path === "sources.md" ? { ...file, body: "The team's sourcing standard." } : file);
+    await ctx.services.skills.writeByAgent(companyId, { agentId: agent, taskId: null, runId: null }, AgentSkillWrite.parse({ slug: SLUG, files, reason: "Adapt the shared sources." }));
+    const [team] = await ctx.db.select().from(skills).where(and(eq(skills.teamId, teamId), eq(skills.slug, SLUG)));
+    await ctx.db.update(skillVersions).set({ catalogBase: null }).where(eq(skillVersions.companyId, companyId));
+    shipNext();
+    await Promise.all([start(), ctx.services.skills.editByAgent(companyId, { agentId: agent, taskId: null, runId: null }, SLUG, { file: "sources.md", mode: "append", text: "Verify references independently.", reason: "A source changed." })]);
+    expect(await reads(agent)).toContain(NEXT_LINE);
+    const sources = await ctx.services.skills.readFileForAgent(companyId, agent, SLUG, "sources.md");
+    expect(sources.file.body).toContain("The team's sourcing standard.");
+    expect(sources.file.body).toContain("Verify references independently.");
+    expect(await versionsOf(team!.id)).toBe(4);
+  });
+
+  it("authenticates an older person-backed catalog install against the shipped file digest", async () => {
+    const { agent, teamId } = await aTeam("Person-backed installation");
+    const entry = shipped.find(skill => skill.slug === OTHER)!;
+    const id = await ctx.db.transaction(tx => ctx.services.skills.installForAgentsWithin(tx, companyId, teamId, entry, [agent], person()));
+    await ctx.db.update(skillVersions).set({ catalogBase: null, authorKind: "user", authorId: ctx.operator.id }).where(eq(skillVersions.skillId, id));
+    shipNext(OTHER);
+    await start();
+    expect(await reads(agent, OTHER)).toContain(NEXT_LINE);
+    expect(await versionsOf(id)).toBe(2);
+  });
+
+  it("routes unknown history to the team lead and reconciles only after the normal write approval", async () => {
+    const { agent, teamId, functionId } = await aTeam("Unproven history");
+    const other = await aTeam("Unrelated");
+    const entry = shipped.find(skill => skill.slug === OTHER)!;
+    const copy = await ctx.db.transaction(tx => ctx.services.skills.installForAgentsWithin(tx, companyId, teamId, entry, [agent], null));
+    const custom = entry.files.map(file => ({ ...file, body: withLine(file.body, "Keep the team's standard.") }));
+    await ctx.services.skills.write(companyId, copy, { files: custom }, person());
+    // Simulate a migrated copy with no surviving snapshot matching the release lock.
+    const [first] = await ctx.db.select().from(skillVersions).where(and(eq(skillVersions.skillId, copy), eq(skillVersions.versionNumber, 1)));
+    await ctx.db.update(skillFiles).set({ body: custom[0]!.body }).where(and(eq(skillFiles.versionId, first!.id), eq(skillFiles.path, "SKILL.md")));
+    // A historical user-supplied summary and version number alone cannot authenticate these files.
+    await ctx.db.update(skillVersions).set({ catalogBase: null, authorKind: "user", authorId: ctx.operator.id, summary: "Updated from catalog" }).where(eq(skillVersions.skillId, copy));
+    await ctx.services.rules.create(companyId, { businessFunctionId: functionId, text: "Ask before changing skills.", act: "change_skill" }, person());
+    shipNext(OTHER);
+    await start();
+    const [review] = await ctx.db.select().from(tasks).where(and(eq(tasks.companyId, companyId), eq(tasks.title, `Review catalog update to ${OTHER}`), eq(tasks.assigneeId, agent)));
+    expect(review?.description).toContain("unknown");
+    await expect(ctx.services.skills.catalogFileForAgent(companyId, other.agent, OTHER, "incoming", "SKILL.md")).rejects.toThrow();
+    const proposed = await ctx.services.skills.catalogFileForAgent(companyId, agent, OTHER, "incoming", "SKILL.md");
+    const submit = (reviewVersion: number, extra: string) => ctx.services.skills.writeByAgent(companyId,
+      { agentId: agent, taskId: review!.id, runId: null }, AgentSkillWrite.parse({ slug: OTHER, reviewVersion,
+        files: [{ ...proposed.file, body: withLine(proposed.file.body, extra) }], reason: "Adopt the catalog change and retain our standard." }));
+    const outcome = await submit(2, "Keep the team's standard.");
+    expect(outcome.held).toBe(true);
+    expect(await reads(agent, OTHER)).not.toContain(NEXT_LINE);
+    await ctx.services.skills.write(companyId, copy, { files: [{ ...custom[0]!, body: withLine(custom[0]!.body, "A concurrent Boss edit.") }] }, person());
+    const approve = (id: string) => ctx.request("POST", `/api/v1/companies/${companyId}/interactions/${id}/accept`, {});
+    expect(await (await approve(outcome.result.request!.id)).json()).toMatchObject({ result: { effectState: "failed", effectError: expect.stringContaining("reviewVersion") } });
+    expect(await reads(agent, OTHER)).toContain("A concurrent Boss edit.");
+    await expect(submit(2, "Stale")).rejects.toThrow(/reviewVersion/);
+    const retried = await submit(3, "Keep the team's standard. A concurrent Boss edit.");
+    expect(retried.held).toBe(true);
+    const approved = await approve(retried.result.request!.id);
+    expect(approved.status, await approved.clone().text()).toBe(200);
+    await start();
+    expect(await reads(agent, OTHER)).toContain(NEXT_LINE);
+    expect(await reads(agent, OTHER)).toContain("Keep the team's standard.");
+    expect(await versionsOf(copy)).toBe(4);
   });
 
   it("a person puts an old version back, the server starts, and the old version is still what the agent reads", async () => {
@@ -217,7 +364,7 @@ async function logOfStart(): Promise<{ level: "info" | "warn"; msg: string; meta
 
 describe("at the start, a team's unchanged copy of a built-in skill goes", () => {
   const DELETED = "the start deleted a team's unchanged copy of a built-in skill, so the team reads the organization's skill";
-  const CHANGED = "a changed copy of a built-in skill keeps its text";
+  const CHANGED = "a built-in skill has local changes";
   const USED = "a team's unchanged copy of a built-in skill stays, because a stage uses it";
   /** A team's copy as an install wrote it before the built-in skills: a catalog copy at version 1, held by the agents. */
   async function anOldCopy(teamId: string, agentIds: string[]): Promise<string> {
@@ -365,7 +512,7 @@ describe("an agent never runs with no method", () => {
   });
 
   it("the start throws a sentence for the log when the shipped skills cannot be read", () => {
-    const unreadable = createSkillService({ db: ctx.db, log: silentLog, git: {} as never, secrets: { readValue: async () => null }, tasks: { createWithin: ctx.services.tasks.createWithin }, solutionCatalog: () => [], catalog: () => {
+    const unreadable = createSkillService({ db: ctx.db, log: silentLog, git: {} as never, secrets: { readValue: async () => null }, tenancy: defaultTenancy, tasks: { doneWithin: ctx.services.tasks.doneWithin, createWithin: ctx.services.tasks.createWithin }, solutionCatalog: () => [], catalog: () => {
       throw new Error("ENOENT: no such file or directory, scandir 'skills'");
     } });
     expect(() => unreadable.readCatalogAtStart()).toThrow("The server cannot read the shipped skills, so no agent would have a method: ENOENT: no such file or directory, scandir 'skills'");

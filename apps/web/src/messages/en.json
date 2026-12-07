@@ -3692,6 +3692,14 @@
       "error": "Last refresh failed: {error}"
     },
     "studioPage": {
+      "catalogReview": "Catalog update review",
+      "acceptedCatalog": "Catalog {version}",
+      "catalogReviewInstructions": "Compare the catalog files with the current files below. Save any edits before accepting the current files.",
+      "catalogBase": "Previously installed catalog",
+      "catalogIncoming": "Incoming catalog",
+      "catalogMissingBase": "The installed catalog files could not be verified.",
+      "catalogAccept": "Accept current files",
+      "catalogUseIncoming": "Replace with incoming files",
       "title": "Skill studio",
       "files": "Files",
       "addFile": "Add a file",
