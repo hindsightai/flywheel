@@ -4,6 +4,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import { useQueries, useQuery } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
 import { betterOf, type BusinessFunction, type MeasureBetter, type OverviewMeasure, type ProgressMeasure, type WorkProductListItem } from "@hindsight-os/shared";
+import { isTesting } from "./hypotheses-list";
 import { ChannelPerformance } from "./channel-performance";
 import { SectionLabel, Skeleton, Tabs, TabsList, TabsTrigger, cn } from "@hindsight-os/ui";
 import { progressQuery } from "@/lib/api/business-functions";
@@ -145,7 +146,7 @@ export const verdictOf = (item: MeasureItem): boolean | null => (item.latest && 
  * Better or Worse, and the change since the first reading of the period. The panel under the tabs draws the chart
  * of the pressed measure. The panel opens on the main measure, which the organization overview shows.
  */
-export function TeamProgress({ functions, main = null, goalLines = false, workProducts = [] }: { workProducts?: readonly WorkProductListItem[]; functions: readonly BusinessFunction[]; main?: OverviewMeasure | null; goalLines?: boolean }) {
+export function TeamProgress({ functions, main = null, homeSummary = false, goalLines = false, workProducts = [] }: { workProducts?: readonly WorkProductListItem[]; functions: readonly BusinessFunction[]; main?: OverviewMeasure | null; goalLines?: boolean; homeSummary?: boolean }) {
   const company = useCompany();
   const t = useTranslations("progress");
   const errorMessage = useApiErrorMessage();
@@ -165,6 +166,10 @@ export function TeamProgress({ functions, main = null, goalLines = false, workPr
 
   const channelLayout = shownFn?.solutionKey === "run-a-youtube-channel" &&
     progress[shownIndex]?.data?.measures.some(m => m.key === "channel-daily-views");
+  const report = progress[shownIndex]?.data;
+  const activeGoal = report?.goals.find(goal => goal.status === "active" && report.northStar?.measureKeys.includes(goal.measureKey))
+    ?? report?.goals.find(goal => goal.status === "active");
+  const activeTest = homeSummary && report ? report.hypotheses.find(row => isTesting(row, report)) : null;
   let body: React.ReactNode;
   if (progress.some((query) => query.isPending && query.fetchStatus !== "idle")) {
     body = <Skeleton aria-busy="true" className="h-72 w-full rounded-lg" />;
@@ -176,7 +181,7 @@ export function TeamProgress({ functions, main = null, goalLines = false, workPr
       (fn, key) => betterOf(solutionOf.get(fn.solutionKey), key),
     );
     // The active goal of each measure, as a line across its chart, in place of the goal's own tile.
-    if (goalLines) {
+    if (goalLines || homeSummary) {
       for (const item of items) {
         const goal = progress[functions.indexOf(item.fn)]?.data?.goals.find((row) => row.status === "active" && (item.measure.metric ? row.metricKpiId === item.measure.metric.kpiId : row.measureKey === item.measure.key));
         item.goal = goal ? { target: goal.target, endOn: goal.endOn } : null;
@@ -204,6 +209,30 @@ export function TeamProgress({ functions, main = null, goalLines = false, workPr
         items[0]!;
       const daily = channelLayout && items.find(item => item.measure.key === "channel-daily-views");
       body = daily ? <ChannelPerformance key={daily.fn.id} daily={daily} items={items} workProducts={workProducts} /> : <MeasurePanel items={items} shown={shown} several={false} onPick={setPicked} workProducts={workProducts} />;
+      if (homeSummary && report && !daily) {
+        const goalItem = activeGoal && items.find(item => activeGoal.metricKpiId
+          ? item.measure.metric?.kpiId === activeGoal.metricKpiId
+          : item.measure.key === activeGoal.measureKey);
+        const primary = goalItem ?? items.find(item => item.measure.key === report.northStar?.measureKeys[0]) ?? items[0]!;
+        const format = (value: number) => formatMeasureValue(value, primary.measure.unit, primary.measure.metric?.currency);
+        const goal = goalItem ? activeGoal : null;
+        const chartReady = primary.measure.points.filter(point => point.value !== null).length >= 2;
+        if (!chartReady) body = (
+          <div className="space-y-3">
+            <div className="space-y-1">
+              <h3 className="text-xl font-semibold tracking-tight">{primary.measure.name}</h3>
+              {goal && <p className="text-sm">{t("goalLine", { target: format(goal.target), date: formatCalendarDay(goal.endOn) })}</p>}
+              <p className="text-sm text-muted-foreground">{primary.latest
+                ? t("observedValue", { value: format(primary.latest.value), date: primary.latest.readOn })
+                : [goal && t("startingValue", { value: format(goal.startValue) }), primary.measure.metric?.reason || t("awaitingReading")].filter(Boolean).join(" · ")}</p>
+            </div>
+            <details>
+              <summary className="cursor-pointer text-sm text-info-text">{t("allMetrics")}</summary>
+              <div className="mt-3">{body}</div>
+            </details>
+          </div>
+        );
+      }
     }
   }
 
@@ -211,7 +240,7 @@ export function TeamProgress({ functions, main = null, goalLines = false, workPr
     <section id="progress" aria-labelledby="team-progress-title" className="flex scroll-mt-4 flex-col gap-3" data-testid="team-progress">
       <div className="flex flex-wrap items-center justify-between gap-2">
         {channelLayout ? <h2 id="team-progress-title" className="text-2xl font-semibold tracking-tight">{t("channelTitle")}</h2>
-          : <SectionLabel id="team-progress-title">{t("title")}</SectionLabel>}
+          : <SectionLabel id="team-progress-title">{t(homeSummary ? "outcomeTitle" : "title")}</SectionLabel>}
         {several && shownFn ? (
           <Tabs
             value={shownFn.id}
@@ -230,7 +259,14 @@ export function TeamProgress({ functions, main = null, goalLines = false, workPr
           </Tabs>
         ) : null}
       </div>
+      {homeSummary && report?.northStar?.statement && <p className="max-w-prose text-base leading-relaxed">{report.northStar.statement}</p>}
       {body}
+      {activeTest && (
+        <p className="max-w-prose text-sm text-muted-foreground">
+          <span className="font-medium text-foreground">{t("currentlyTesting")}</span>{" "}
+          {activeTest.title}
+        </p>
+      )}
     </section>
   );
 }

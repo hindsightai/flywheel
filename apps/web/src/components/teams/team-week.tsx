@@ -31,14 +31,13 @@ export function weeklyPromise(fn: BusinessFunction): number | null {
   return promise.count;
 }
 
-/** One card of the week: a published work product, one in progress, or a slot nothing fills yet. */
-export type WeekCard = { kind: "published"; item: WorkProductListItem } | { kind: "progress"; item: WorkProductListItem } | { kind: "empty"; key: string };
+/** One card of the week: a published work product, one in progress,. */
+export type WeekCard = { kind: "published"; item: WorkProductListItem } | { kind: "progress"; item: WorkProductListItem };
 
 /**
  * The cards of one function for this week, in order: published first, newest first, then the work in progress.
  *
- * A weekly promise of N draws N slots. A slot nothing fills says Not started. Without a weekly promise, the
- * newest published work and the work in progress fill up to three cards, and nothing shows as Not started.
+ * The weekly promise caps the number of cards. Without a weekly promise the view shows up to three.
  * `rest` counts what did not fit in a card.
  */
 export function weekCards(
@@ -53,9 +52,7 @@ export function weekCards(
   const filled: WeekCard[] = [...published.map((item) => ({ kind: "published" as const, item })), ...inProgress.map((item) => ({ kind: "progress" as const, item }))];
   // Published work always shows. The work in progress takes the slots that are left.
   const shown = filled.slice(0, Math.max(cap, Math.min(published.length, MAX_SLOTS)));
-  const empty = slots === null ? 0 : Math.max(0, slots - shown.length);
-  const cards = [...shown, ...Array.from({ length: empty }, (_, index) => ({ kind: "empty" as const, key: `empty-${index}` }))];
-  return { cards, restInProgress: inProgress.length - shown.filter((card) => card.kind === "progress").length };
+  return { cards: shown, restInProgress: inProgress.length - shown.filter((card) => card.kind === "progress").length };
 }
 
 /** The plural of a type's label, lower case, for the sentence: "Article" gives "articles". */
@@ -149,9 +146,7 @@ export function WeekOfFunction({
       ) : cards.length > 0 ? (
         <ul data-testid="week-cards" className={cn("grid grid-cols-1 gap-3", columns)}>
           {cards.map((card) =>
-            card.kind === "empty" ? (
-              <EmptySlot key={card.key} />
-            ) : card.kind === "published" ? (
+            card.kind === "published" ? (
               <PublishedCard key={card.item.id} slug={slug} item={card.item} />
             ) : (
               <ProgressCard key={card.item.id} slug={slug} item={card.item} stages={stagesOf.get(card.item.type.id) ?? []} />
@@ -256,10 +251,7 @@ function ProgressCard({ slug, item, stages }: { slug: string; item: WorkProductL
   const index = item.stage ? stages.findIndex((stage) => stage.id === item.stage!.id) : -1;
   const owner = index >= 0 ? stages[index]!.ownerAgentName : null;
   return (
-    <li data-testid="in-progress-row" data-kind="progress" className={cn(CARD, "border border-dashed border-foreground/25 bg-card/60 transition-colors hover:border-foreground/40")}>
-      <div aria-hidden className={cn(PICTURE, "bg-muted/60")}>
-        <DrawnSheet draft />
-      </div>
+    <li data-testid="in-progress-row" data-kind="progress" className={cn(CARD, "border border-dashed border-border bg-card transition-colors hover:border-foreground/40")}>
       <div className={BODY}>
         <Link href={workProductPath(slug, item.id)} title={item.title} className={TITLE}>
           {item.title}
@@ -272,16 +264,6 @@ function ProgressCard({ slug, item, stages }: { slug: string; item: WorkProductL
           <Who item={item} owner={owner} />
         </span>
       </div>
-    </li>
-  );
-}
-
-/** A promised slot that nothing fills yet. */
-function EmptySlot() {
-  const t = useTranslations("teams");
-  return (
-    <li data-testid="empty-slot" data-kind="empty" className="flex min-h-20 items-center justify-center rounded-lg border border-dashed border-border px-3 text-[12px] text-muted-foreground">
-      {t("notStarted")}
     </li>
   );
 }

@@ -24,14 +24,15 @@ export function GoalTiles({ goals, measures }: { goals: readonly ProgressGoal[];
       {goals.map((goal) => {
         const measure = measures.get(goal.measureKey);
         const unit = measure?.unit ?? "count";
-        const current = goal.current ?? (goal.metricKpiId ? null : goal.startValue);
+        const current = goal.current;
         const latest = goal.latestReading;
         return (
           <div key={goal.id} data-testid="goal-tile" className="flex flex-col gap-1 bg-card p-3">
             <div className="truncate text-[11px] font-medium uppercase tracking-wider text-muted-foreground">{measure?.name ?? goal.measureKey}</div>
             <div className="text-[18px] font-semibold tabular-nums text-foreground">{t("progress", { current: current === null ? "—" : formatMeasureValue(current, unit, measure?.currency), target: formatMeasureValue(goal.target, unit, measure?.currency) })}</div>
             <div className="flex flex-wrap items-baseline gap-x-2 text-[12px]">
-              {goal.status === "proposed" ? (
+              {current === null && <span>{t("baseline", { value: formatMeasureValue(goal.startValue, unit, measure?.currency) })}</span>}
+            {goal.status === "proposed" ? (
                 goal.request ? (
                   <Link href={`/c/${company.slug}/tasks/${goal.request.taskIdentifier}`} className="font-medium text-warning-text hover:underline">
                     {t("waits")}

@@ -24,6 +24,7 @@ import { pipeline, stage } from "@/components/pipelines/test-fixtures";
 import { inStage, workProductIds, workProductItem } from "@/components/work-products/test-fixtures";
 import type { FunctionProgress, Task, TaskListItem } from "@hindsight-os/shared";
 import { claudePlanWait } from "@/components/teams/why-nothing-runs";
+import { aGoal } from "@/components/teams/outcome-fixtures";
 import { TeamDashboard } from "../../../src/components/teams/team-dashboard";
 
 /** The Ford video went out yesterday. The published cards show it. */
@@ -64,14 +65,14 @@ const ask = (n: number) =>
 
 describe("TeamDashboard", () => {
   /** The owner's layout of 2026-11-07: four blocks in one column, and no count tiles. */
-  it("draws Next for you, Is this team getting better, This week and All activity, in that order", async () => {
+  it("shows the outcome, the next action, current work and the activity link in order", async () => {
     render();
     const next = await screen.findByTestId("next-action");
     const progress = await screen.findByTestId("team-progress");
     const work = screen.getByTestId("team-work");
     const activity = screen.getByRole("link", { name: "All activity" });
     expect(activity).toHaveAttribute("href", "/c/acme/audit");
-    const order = [next, progress, work, activity];
+    const order = [progress, next, work, activity];
     for (const [index, element] of order.slice(1).entries()) expect(order[index]!.compareDocumentPosition(element) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(within(work).getByRole("heading", { name: "This week" })).toBeInTheDocument();
     // The count tiles and the function card are gone. Each number shows once.
@@ -126,17 +127,19 @@ describe("TeamDashboard", () => {
     render({ groups: [] });
     const empty = await screen.findByTestId("nothing-waits");
     expect(empty).toHaveTextContent("Nothing waits on you");
-    expect(empty).toHaveTextContent("The team works on. It asks you when it reaches something only you can answer.");
+    expect(empty).toHaveTextContent(/^Nothing waits on you$/);
     expect(screen.queryByTestId("next-action")).toBeNull();
     expect(screen.getAllByText("Nothing waits on you")).toHaveLength(1);
   });
 
   /** PRD 4.4: the person can tell a quiet team from a stalled one. */
-  it("shows the north star, the goals and the hypotheses of each function before Is this team getting better", async () => {
+  it("keeps detailed strategy behind a disclosure after current work", async () => {
     render();
     const outcome = await screen.findByTestId("team-outcome");
     const progress = await screen.findByTestId("team-progress");
-    expect(outcome.compareDocumentPosition(progress) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(screen.getByTestId("team-work").compareDocumentPosition(outcome) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(outcome.closest("details")).not.toHaveAttribute("open");
+    screen.getByText("Goals, experiments and decisions").click();
     // The function has no north star yet. The tile links to the function's settings.
     expect(await within(outcome).findByRole("link", { name: "Set it yourself" })).toHaveAttribute("href", "/c/acme/teams/video-production/settings/functions");
     expect(within(outcome).getByTestId("hypotheses")).toHaveTextContent("No hypothesis yet.");
@@ -567,8 +570,8 @@ describe("TeamDashboard", () => {
       const work = await screen.findByTestId("team-work");
       expect(within(work).getByRole("heading", { name: "This week" })).toBeInTheDocument();
       await waitFor(() => expect(within(work).getByTestId("week-sentence")).toHaveTextContent("1 short video published this week. 1 in progress. It waits on you."));
-      expect(await kinds()).toEqual(["published", "progress", "empty"]);
-      expect(within(work).getByTestId("empty-slot")).toHaveTextContent("Not started");
+      expect(await kinds()).toEqual(["published", "progress"]);
+      expect(within(work).queryByText("Not started")).toBeNull();
       // No separate sub-headings and no stage dots.
       expect(within(work).queryByText("In progress")).toBeNull();
       expect(within(work).queryByText("Published this week")).toBeNull();
@@ -849,6 +852,19 @@ describe("TeamDashboard main measure", () => {
     ]);
     return renderWithProviders(<TeamDashboard teamSlug="video-production" />, { company: company() });
   };
+
+  it("shows a new team's starting value separately from a reading and keeps the empty charts folded", async () => {
+    const goal = aGoal({ measureKey: "video-engagement", startValue: 378, target: 500, current: null, latestReading: null });
+    mockFetch([
+      { path: api(`/companies/${ids.company}/business-functions/${functionIds.shorts}/progress`), body: { ...progress, goals: [goal] } },
+      ...routes(),
+    ]);
+    renderWithProviders(<TeamDashboard teamSlug="video-production" />, { company: company() });
+    const section = await screen.findByTestId("team-progress");
+    expect(await within(section).findByText("Starting value 378 · Awaiting first reading")).toBeVisible();
+    expect(within(section).getByText("Explore metrics").closest("details")).not.toHaveAttribute("open");
+    expect(within(section).getByText(/Goal 500 by/)).toBeVisible();
+  });
 
   /** The owner's choice: lead with the main measure, the one the organization overview shows, over its chart. */
   it("leads the panel with the main measure, the latest reading, the change over the period and Better", async () => {

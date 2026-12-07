@@ -42,20 +42,6 @@ const COLUMN = cn(READING_COLUMN, "gap-8");
 /** A team that makes videos or pictures shows them in a grid, which needs the width. */
 const WIDE_COLUMN = "mx-auto flex w-full min-w-0 max-w-6xl flex-col gap-8";
 
-/**
- * One team, in four blocks, top to bottom.
- *
- * The owner approved this layout on 2026-11-07. Each number shows once.
- *
- * 1. Next for you: the request that waited longest, or the cause when something stops the team. What the team learned
- *    from the person is on Team settings, Rules. The owner does not want it here (2026-11-22).
- * 2. The north star, the goals and the hypotheses of each function (PRD 5.2). Then Is this team getting better: one tab per measure, the main measure pressed, and the chart of the pressed one.
- * 3. This week: per business function, a sentence on the weekly promise and one card per promised work product.
- * 4. All activity: one link to the audit log.
- *
- * The routines are on the function pages and the team's settings. The plan revisions are on the function page.
- * The rules are on the team's settings page (`TeamSettings`).
- */
 export function TeamDashboard({ teamSlug }: { teamSlug: string }) {
   const company = useCompany();
   const t = useTranslations("teams");
@@ -173,7 +159,12 @@ export function TeamDashboard({ teamSlug }: { teamSlug: string }) {
         <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
           {/* The band under this row says what waits on you, so the row says it only when the band does not show. */}
           {state === "waiting" && !why && requests[0] ? null : <TeamStateLine state={state} />}
-          <TeamAgents slug={company.slug} team={team} agents={agents.data ?? []} working={running} />
+          {team.team.agentIds.length > 0 && (
+            <details className="text-xs text-muted-foreground lg:hidden">
+              <summary className="cursor-pointer">{t("agentsLabel")}</summary>
+              <TeamAgents slug={company.slug} team={team} agents={agents.data ?? []} working={running} />
+            </details>
+          )}
           {nextStart ? (
             <p data-testid="next-work-starts" className="text-[12px] text-muted-foreground">
               {t("nextWorkStarts", { day: formatDay(nextStart) })}
@@ -205,6 +196,8 @@ export function TeamDashboard({ teamSlug }: { teamSlug: string }) {
             />
           ))}
 
+        {!showsMedia && <TeamProgress workProducts={allWork} functions={team.functions} main={mainMeasure} homeSummary />}
+
         {/* Block 1. One cause when something stops the team. Otherwise the one thing to do next, which is the request
             that waited longest. When nothing waits, one quiet line says so. */}
         {why && !(quota && (why.key === "capacity" || why.key === "stalled")) ? (
@@ -218,10 +211,7 @@ export function TeamDashboard({ teamSlug }: { teamSlug: string }) {
             more={team.waitingCount - 1}
           />
         ) : quota ? null : (
-          <div data-testid="nothing-waits" className="rounded-xl border border-border bg-card px-5 py-4">
-            <p className="text-[15px] font-medium text-foreground">{t("nothingWaiting")}</p>
-            <p className="mt-0.5 text-[12px] text-muted-foreground">{t("nothingWaitingDetail")}</p>
-          </div>
+          <p data-testid="nothing-waits" className="text-sm text-muted-foreground">{t("nothingWaiting")}</p>
         )}
 
         {showsMedia ? (
@@ -234,14 +224,6 @@ export function TeamDashboard({ teamSlug }: { teamSlug: string }) {
           </>
         ) : (
           <>
-          {/* PRD 5.2: what each function works toward, before the numbers that show whether it gets there. */}
-          <TeamOutcome functions={team.functions} settingsHref={teamHref(company.slug, team.team.slug, "settings/functions")} />
-
-          {/* Block 2. It opens on the main measure, the one the organization overview shows. */}
-          <TeamProgress workProducts={allWork} functions={team.functions} main={mainMeasure} />
-
-          {/* PRD 4.11: what the team decided from its results, and what the north star did after each decision. */}
-          <DecisionsFromResults functions={team.functions} />
 
           {/* Block 3. Is the team delivering what the plan promised this week? One sentence and a row of cards per function. */}
           <section data-testid="team-work" aria-labelledby="team-work-title" className="flex min-w-0 flex-col gap-3">
@@ -282,6 +264,15 @@ export function TeamDashboard({ teamSlug }: { teamSlug: string }) {
               </ul>
             ) : null}
           </section>
+          {team.functions.length > 0 && (
+            <details className="border-t border-border pt-3">
+              <summary className="cursor-pointer text-sm font-medium text-muted-foreground">{t("strategyDetails")}</summary>
+              <div className="mt-4 flex flex-col gap-5">
+                <TeamOutcome functions={team.functions} settingsHref={teamHref(company.slug, team.team.slug, "settings/functions")} />
+                <DecisionsFromResults functions={team.functions} />
+              </div>
+            </details>
+          )}
           </>
         )}
 
@@ -325,7 +316,7 @@ function TeamAgents({ slug, team, agents, working }: { slug: string; team: TeamW
   if (members.length === 0) return null;
   return (
     <div data-testid="team-agents" className="flex flex-wrap items-center gap-2">
-      <span className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">{t("agentsLabel")}</span>
+
       {members.map((agent) => {
         const runs = working?.has(agent.id) ?? false;
         const lead = agent.id === team.team.leadAgentId;

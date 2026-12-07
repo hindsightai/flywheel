@@ -40,6 +40,7 @@ describe("GoalTiles (PRD 5.2, Task L1)", () => {
     renderWithProviders(<GoalTiles goals={[aGoal({ id: outcomeIds.proposedGoal, status: "proposed", current: null, latestReading: null, request: { id: outcomeIds.request, taskIdentifier: "VIDEO-12" } })]} measures={units} />, { company: company() });
     const tile = screen.getByTestId("goal-tile");
     expect(within(tile).getByRole("link", { name: "Waits for your approval" })).toHaveAttribute("href", "/c/acme/tasks/VIDEO-12");
-    expect(tile).toHaveTextContent("5,000 of 20,000");
+    expect(tile).toHaveTextContent("— of 20,000");
+    expect(tile).toHaveTextContent("Starting value 5,000");
   });
 });

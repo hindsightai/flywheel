@@ -4199,6 +4199,7 @@
     }
   },
   "teams": {
+    "strategyDetails": "Goals, experiments and decisions",
     "title": "Team",
     "handedOver": "Handed over",
     "state": {
@@ -4896,6 +4897,7 @@
       "title": "Goals",
       "none": "No goal yet. The lead sets goals that move the north star.",
       "progress": "{current} of {target}",
+      "baseline": "Starting value {value}",
       "ends": "Ends {day}",
       "hypothesis": "Hypothesis: {title}",
       "waits": "Waits for your approval",
@@ -4952,6 +4954,12 @@
     }
   },
   "progress": {
+    "outcomeTitle": "Team outcome",
+    "currentlyTesting": "Testing",
+    "allMetrics": "Explore metrics",
+    "awaitingReading": "Awaiting first reading",
+    "startingValue": "Starting value {value}",
+    "observedValue": "{value} as of {date}",
     "channelTitle": "Channel performance",
     "dailyViews": "Daily views",
     "chartPeriod": "Chart period",

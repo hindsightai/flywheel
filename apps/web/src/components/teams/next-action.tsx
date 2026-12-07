@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowRight, Sparkles } from "lucide-react";
+import { ArrowRight } from "lucide-react";
 import { useTranslations } from "next-intl";
 import type { TaskWorkProduct, WaitingGroup, WaitingQuestion, WaitingRule, WaitingSignIn } from "@hindsight-os/shared";
 import { Button } from "@hindsight-os/ui";
@@ -92,19 +92,16 @@ export function NextAction({
   const href = row.kind === "request" ? waitingHref(slug, row.request) : row.kind === "rule" ? waitingRuleHref(slug, row.rule) : waitingSignInHref(slug, row.signIn);
   const action = row.kind === "rule" ? (row.rule.offers.length > 0 ? tw("seeRule") : t("nextDecide")) : row.kind === "signIn" ? tw("verbSignIn") : waitingAction(tw, row.request, workProduct);
   return (
-    <div data-testid="next-action" className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-primary/20 bg-primary/5 p-4">
+    <div data-testid="next-action" className="flex flex-col gap-3 rounded-lg border border-border bg-card px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
       <div className="flex min-w-0 items-center gap-4">
-        <span className="flex size-11 shrink-0 items-center justify-center rounded-lg bg-primary text-primary-foreground [&_svg]:size-[18px]">
-          <Sparkles aria-hidden />
-        </span>
         <div className="min-w-0">
           <div className="text-[11px] font-semibold uppercase tracking-[0.09em] text-info-text">{t("nextAction")}</div>
           <p title={title} className="mt-0.5 line-clamp-2 break-words text-[15px] font-medium text-foreground">{title}</p>
-          <p className="text-[12px] text-muted-foreground">{sub}</p>
+          <p className="text-[12px] text-muted-foreground">{row.kind === "signIn" ? row.signIn.purpose : sub}</p>
         </div>
       </div>
       {/* The link and the button wrap under each other on a phone, so neither runs past the band. */}
-      <div className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-2">
+      <div className="flex shrink-0 flex-wrap items-center gap-x-4 gap-y-2">
         {more > 0 ? (
           <Link href={moreHref} className="text-[12px] text-info-text hover:underline">
             {t("nextMore", { count: more })}
