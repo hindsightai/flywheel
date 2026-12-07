@@ -4,6 +4,7 @@ import { useLocale, useTranslations } from "next-intl";
 import { leadFirst, type BusinessFunction, type Rule } from "@hindsight-os/shared";
 import { AgentAvatar } from "@/components/agent-character/agent-avatar";
 import { useCompany } from "@/components/company-context";
+import { Markdown } from "@/components/markdown";
 import { ErrorState } from "@/components/error-state";
 import { WaysToDoBetter } from "@/components/improvements/ways-to-do-better";
 import { teamHref } from "@/components/nav-items";
@@ -50,7 +51,12 @@ function Workflow({ id, multiple }: { id: string; multiple: boolean }) {
               <h3 className="text-[17px] font-semibold tracking-tight">{stage.name}</h3>
               <span className="text-[13px] text-muted-foreground">{stage.ownerAgentName ?? tf("nobodyOwns")}</span>
             </div>
-            {stage.description && <p className="mt-1 max-w-[65ch] whitespace-pre-line text-sm leading-relaxed text-muted-foreground">{stage.description}</p>}
+            {stage.description.trim() && <details className="mt-1">
+              <summary className="w-fit cursor-pointer rounded-sm py-1 text-sm text-primary hover:underline">
+                {t("instructions")}<span className="sr-only"> · {stage.name}</span>
+              </summary>
+              <Markdown className="mt-2 max-w-prose text-sm" slug={company.slug} topHeading={4}>{stage.description}</Markdown>
+            </details>}
           </li>
         ))}
       </ol>

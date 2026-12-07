@@ -4396,6 +4396,8 @@
     "noReadings": "No readings yet.",
     "openAnalytics": "Open team analytics",
     "assessment": "What the lead is seeing",
+    "expandReview": "Read full report",
+    "reason": "Why this changed",
     "noReview": "No strategy review is available yet.",
     "reviewWithoutNote": "The latest strategy review has no recorded assessment.",
     "readReview": "Read the strategy review",
@@ -4409,6 +4411,7 @@
     }
   },
   "functionOperating": {
+    "instructions": "Stage instructions",
     "team": "Function team",
     "lead": "Team lead",
     "workflow": "Workflow",

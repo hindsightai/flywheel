@@ -50,12 +50,18 @@ function LeadAssessment({ review }: { review: FunctionProgress["latestStrategyRe
   const t = useTranslations("functionOverview");
   const company = useCompany();
   const note = review?.assessment;
-  return <section data-testid="lead-assessment" className="space-y-2">
+  return <section data-testid="lead-assessment" className="min-w-0 space-y-2">
     <div className="flex flex-wrap items-center justify-between gap-2">
       <h3 className="text-xl font-semibold tracking-tight">{t("assessment")}</h3>
       {note && <span className="flex items-center gap-2 text-xs text-muted-foreground"><AgentAvatar id={note.author.id} name={note.author.name} size={22} />{note.author.name} · {formatDateTime(note.at)}</span>}
     </div>
-    {note ? <Markdown className="max-w-prose text-sm" slug={company.slug} topHeading={4}>{note.excerpt}</Markdown> : <p className="text-sm text-muted-foreground">{review ? t("reviewWithoutNote") : t("noReview")}</p>}
+    {note ? <>
+      {note.excerpt && <Markdown className="max-w-prose text-sm has-[+details[open]]:hidden" slug={company.slug} topHeading={4}>{note.excerpt}</Markdown>}
+      {note.body && <details>
+        <summary className="w-fit cursor-pointer rounded-sm py-1 text-sm font-medium text-primary hover:underline">{t("expandReview")}</summary>
+        <Markdown className="mt-2 max-w-prose text-sm" slug={company.slug} topHeading={4}>{note.body}</Markdown>
+      </details>}
+    </> : <p className="text-sm text-muted-foreground">{review ? t("reviewWithoutNote") : t("noReview")}</p>}
     {review && <Link className="text-sm text-primary hover:underline" href={`/c/${company.slug}/tasks/${review.identifier}`}>{t("readReview")}</Link>}
   </section>;
 }
@@ -73,29 +79,30 @@ export function FunctionOverview({ fn, teamPath }: { fn: BusinessFunction; teamP
     {data ? <FunctionAnalytics fn={fn} progress={data} teamPath={teamPath} /> : progress.error ? <ErrorState error={progress.error} onRetry={() => void progress.refetch()} /> : <Skeleton className="h-32 rounded-xl" />}
     <PlanBlock fn={fn} />
     {data && <>
-      <LeadAssessment review={data.latestStrategyReview} />
-      <section className="space-y-3">
-        <h3 className="text-xl font-semibold tracking-tight">{t("theories")}</h3>
-        {active.length > 0 && <HypothesesList hypotheses={active} progress={data} experiments={tests.data?.items} compactIdeas />}
-        {active.length === 0 && data.runningHypothesisTests && !tests.isFetching && !tests.isError && !tests.data?.items.some(item => item.status === "running") &&
-          <p className="text-sm text-muted-foreground">{t("noTest")}</p>}
-        <ExperimentsList fn={fn} omitLinked />
-      </section>
-      <div className={other.length ? "grid min-w-0 items-start gap-6 lg:grid-cols-2" : ""}>
+      <div className="grid min-w-0 items-start gap-6 lg:grid-cols-[minmax(0,1.45fr)_minmax(0,1fr)]">
+        <LeadAssessment review={data.latestStrategyReview} />
+        <section className="space-y-3">
+          <h3 className="text-xl font-semibold tracking-tight">{t("theories")}</h3>
+          {active.length > 0 && <HypothesesList hypotheses={active} progress={data} experiments={tests.data?.items} compactIdeas />}
+          {active.length === 0 && data.runningHypothesisTests && (!fn.traits.hasArms || tests.data !== undefined) && !tests.data?.items.some(item => item.status === "running") &&
+            <p className="text-sm text-muted-foreground">{t("noTest")}</p>}
+          <ExperimentsList fn={fn} omitLinked />
+          {other.length > 0 && <HypothesesList hypotheses={other} progress={data} experiments={tests.data?.items} compactIdeas />}
+        </section>
+      </div>
       <section className="min-w-0 space-y-3 border-t border-border pt-4">
         <h3 className="text-xl font-semibold tracking-tight">{t("adjustments")}</h3>
         {changes.length > 0 && <ul className="divide-y divide-border border-y border-border">{changes.map((change, i) =>
           <li key={`${change.at}-${i}`} className="py-3 text-sm">
             <p className="text-xs text-muted-foreground">{formatDateTime(change.at)}</p>
             <p className="font-medium">{t(`change.${change.kind}`)}{change.title && ` · ${change.title}`}</p>
-            {change.reason && <p className="max-w-prose whitespace-pre-line break-words">{change.reason}</p>}
+            {change.reason && <details>
+              <summary className="w-fit cursor-pointer py-1 text-sm text-primary">{t("reason")}</summary>
+              <Markdown className="mt-1 max-w-prose" slug={company.slug} topHeading={4}>{change.reason}</Markdown>
+            </details>}
           </li>)}</ul>}
         <DecisionsFromResults functions={[fn]} />
       </section>
-      {other.length > 0 && <section className="min-w-0 border-t border-border pt-4">
-        <HypothesesList hypotheses={other} progress={data} experiments={tests.data?.items} compactIdeas />
-      </section>}
-      </div>
     </>}
   </>;
 }

@@ -149,6 +149,7 @@ export const FunctionProgress = z
       identifier: z.string(),
       assessment: z.object({
         excerpt: z.string(),
+        body: z.string().optional(),
         at: z.iso.datetime(),
         author: z.object({ id: Id, name: z.string() }),
       }).optional(),

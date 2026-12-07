@@ -428,10 +428,11 @@ describe("strategy and evidence in function progress", () => {
       identifier: "SITE-10", assessment: { author: { id: lead.id, name: "Editor" }, excerpt: body, at: "2026-10-02T00:00:00.000Z" },
     });
 
-    const report = "The gains held for a second week. Keep the guides on the schedule.";
+    const opening = "The gains held for a second week.";
+    const report = opening + "\n\n| Guide | Readers |\n| --- | --- |\n" + "| A | 10 |\n".repeat(80) + "\nKeep the guides on the schedule.";
     const run = await startRun(ctx, companyId, lead.id, reviewed);
     await ctx.db.update(runs).set({ harness: "codex_local", status: "completed", outcome: "completed", summary: report, finishedAt: new Date("2026-10-03") }).where(eq(runs.id, run.id));
-    expect((await progress()).latestStrategyReview?.assessment).toMatchObject({ excerpt: report, at: "2026-10-03T00:00:00.000Z" });
+    expect((await progress()).latestStrategyReview?.assessment).toMatchObject({ excerpt: opening, body: report, at: "2026-10-03T00:00:00.000Z" });
   });
 
   it("includes only running linked tests and active or proposed goals", async () => {

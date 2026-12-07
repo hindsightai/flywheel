@@ -44,9 +44,11 @@ async function strategyReviewOf(db: Executor, companyId: string, functionId: str
   const report = reports[0];
   const entry = report && (!comment || report.completedAt >= comment.completedAt) ? report : comment;
   if (!entry?.body || !entry.at) return latest;
-  const text = entry.body.trim().replace(/\s+/gu, " ");
-  const excerpt = text.length > 600 ? text.slice(0, 599).replace(/\s+\S*$/u, "") + "…" : text;
-  return { identifier: entry.identifier, assessment: { author, excerpt, at: entry.at.toISOString() } };
+  // Keep the opening paragraph for the dashboard and the original Markdown for reading in place.
+  const body = entry.body.trim();
+  const opening = body.split(/\r?\n[ \t]*\r?\n/u, 1)[0]!;
+  const excerpt = opening.length > 600 ? "" : opening;
+  return { identifier: entry.identifier, assessment: { author, excerpt, ...(body !== excerpt ? { body } : {}), at: entry.at.toISOString() } };
 }
 
 /**

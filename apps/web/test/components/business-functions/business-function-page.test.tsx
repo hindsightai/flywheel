@@ -1,7 +1,8 @@
-import { screen, waitFor, within } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useRouter } from "@/i18n/navigation";
 import { agent, api, company, ids, me } from "@test/fixtures";
+import { queryKeys } from "@/lib/api/keys";
 import { mockFetch } from "@test/mock-fetch";
 import { connectionWorkTitle, type FunctionProgress, type ProgressMeasure } from "@hindsight-os/shared";
 import { renderWithProviders } from "@test/render";
@@ -9,6 +10,9 @@ import { pipeline, pipelineId, stage } from "@/components/pipelines/test-fixture
 import { businessFunction, rule, commitmentSlot, commitmentSlotDay, deliverable, functionIds, improvement, solution, sreFunction, stagedFunction, team, teamRoutes, withTrait, workProduct } from "@/components/teams/test-fixtures";
 import { aHypothesis, aNorthStar } from "@/components/teams/outcome-fixtures";
 import { BusinessFunctionPage } from "../../../src/components/business-functions/business-function-page";
+
+jest.mock("react-markdown", () => jest.requireActual("react-markdown/actual"));
+jest.mock("remark-gfm", () => jest.requireActual("remark-gfm/actual"));
 
 /** The video entry's required slot, and a recommended slot for Search Console. */
 const youtubeSlot = solution().startingWork.connections[0]!;
@@ -147,7 +151,7 @@ describe("BusinessFunctionPage", () => {
       measures: [{ ...measure, measureId: ids.task2, key: "events", name: "Logged events" }, measure],
       northStar: aNorthStar({ businessFunctionId: fn.id, measureKeys: [measure.key] }),
       latestStrategyReview: { identifier: "SRE-18", assessment: {
-        excerpt: "The cache held up under load.", at: "2026-10-28T10:00:00Z", author: { id: ids.cmo, name: "Duty manager" },
+        excerpt: "The cache held up under load.", body: "The cache held up under load.\n\n| Region | Hits |\n| --- | --- |\n| West | 10 |", at: "2026-10-28T10:00:00Z", author: { id: ids.cmo, name: "Duty manager" },
       } },
       goals: [], hypotheses: [aHypothesis({ businessFunctionId: fn.id, title: "Regional cache" })], nextStartsAt: null,
     };
@@ -163,12 +167,36 @@ describe("BusinessFunctionPage", () => {
     expect(assessment).toHaveTextContent("The cache held up under load.");
     expect(assessment).toHaveTextContent("Duty manager");
     expect(within(assessment).getByRole("link")).toHaveAttribute("href", "/c/acme/tasks/SRE-18");
+    expect(within(assessment).getByRole("table", { hidden: true })).not.toBeVisible();
+    await userEvent.click(within(assessment).getByText("Read full report"));
+    expect(within(assessment).getByRole("cell", { name: "West" })).toBeVisible();
     const hypothesis = await screen.findByText("Regional cache");
     const decisions = await screen.findByTestId("decisions-from-results");
     expect(analytics.compareDocumentPosition(plan) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(plan.compareDocumentPosition(assessment) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(assessment.compareDocumentPosition(hypothesis) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(hypothesis.compareDocumentPosition(decisions) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it("keeps the last experiment status visible while refreshing it", async () => {
+    const fn = businessFunction();
+    fn.traits.hasArms = true;
+    const key = queryKeys.experiments(ids.company, fn.id);
+    let finish: ((value: { items: [] }) => void) | undefined;
+    let refreshing = false;
+    mockFetch([
+      { path: /\/experiments$/, body: () => refreshing ? new Promise(resolve => { finish = resolve; }) : { items: [] } },
+      { path: /\/progress$/, body: { businessFunctionId: fn.id, from: "2026-10-01", to: "2026-10-28", choice: null, changes: [], measures: [], northStar: null, goals: [], hypotheses: [], runningHypothesisTests: [], nextStartsAt: null } },
+      ...routes({ functions: [fn] }),
+    ]);
+    const { client } = renderWithProviders(<BusinessFunctionPage functionSlug={fn.slug} />, { company: company() });
+    const status = await screen.findByText("No test is currently recorded for this function.");
+    refreshing = true;
+    act(() => { void client.invalidateQueries({ queryKey: key }); });
+    await waitFor(() => expect(finish).toBeDefined());
+    expect(status).toBeVisible();
+    await act(async () => { finish!({ items: [] }); });
+    expect(status).toBeVisible();
   });
 
   it("explains when readings and a lead review are still missing", async () => {
@@ -191,7 +219,10 @@ describe("BusinessFunctionPage", () => {
     expect(stages).toHaveLength(3);
     expect(stages[0]).toHaveTextContent("Triage");
     expect(stages[0]).toHaveTextContent("Duty manager");
-    expect(stages[0]).toHaveTextContent("Classify the incident.");
+    const instructions = within(stages[0]!).getByText("Classify the incident.");
+    expect(instructions).not.toBeVisible();
+    await userEvent.click(within(stages[0]!).getByText("Stage instructions"));
+    expect(instructions).toBeVisible();
     expect(stages[1]).toHaveTextContent("Working");
     expect(stages[2]).toHaveTextContent("Done");
     for (const [name, href] of [
