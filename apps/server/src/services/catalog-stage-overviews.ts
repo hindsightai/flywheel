@@ -21,7 +21,7 @@ function incomingOverview(base: Base) {
   return { body: fillVariables(step.description, base.variables), revision };
 }
 
-export async function upgradeStageOverviews(db: Database, tasks: Pick<TaskService, "createWithin">) {
+export async function upgradeStageOverviews(db: Database, tasks: Pick<TaskService, "openTriggered">) {
   const stages = await db.select({ id: pipelineStages.id, base: pipelineStages.catalogOverview })
     .from(pipelineStages).where(isNotNull(pipelineStages.catalogOverview));
   for (const candidate of stages) {
@@ -54,19 +54,20 @@ export async function upgradeStageOverviews(db: Database, tasks: Pick<TaskServic
         .where(and(eq(businessFunctions.pipelineId, stage.pipelineId), eq(businessFunctions.companyId, stage.companyId)));
       if (!fn) return;
       const lead = await leadOfFunction(tx, stage.companyId, fn.id);
-      const task = await tasks.createWithin(tx, stage.companyId, {
+      if (!lead) return;
+      const task = await tasks.openTriggered(tx, {
+        companyId: stage.companyId, businessFunctionId: fn.id, agentId: lead,
         title: "Review the catalog overview for " + stage.name,
-        description: [
-          "Review the changes to stage " + stage.key + " in catalog entry " + activeBase.solutionKey + ".",
-          "Read the current overview with list_stages. In this task, call update_stage with the wording to keep.",
-          "Give the overview you read in expectedDescription. To keep it, also give that wording in description.",
-          "Previously accepted catalog overview\n" + activeBase.body,
-          "Current local overview\n" + stage.description,
-          "Incoming catalog overview\n" + incoming.body,
-        ].join("\n\n"),
-        status: "todo", assignee: lead ? { kind: "agent", id: lead } : null,
-        priority: 0, parentTaskId: null, projectId: null, dueDate: null, businessFunctionId: fn.id,
-      }, null, { createdBy: SYSTEM_ACTOR });
+        start: { wake: "assigned" },
+        facts: [
+          ["Stage", stage.key], ["Catalog entry", activeBase.solutionKey],
+          ["Previously accepted catalog overview", activeBase.body],
+          ["Current local overview", stage.description],
+          ["Incoming catalog overview", incoming.body],
+          ["Decision requested", "Read the current overview with list_stages and save the wording to keep with update_stage. Give the current text in expectedDescription."],
+        ],
+        skill: "changing-how-the-team-works",
+      });
       await tx.update(pipelineStages).set({ catalogOverview: { ...activeBase, review: { taskId: task.id, incoming: incoming.body, revision: incoming.revision, local: stage.description } } }).where(eq(pipelineStages.id, stage.id));
     });
   }

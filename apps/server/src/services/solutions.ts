@@ -88,7 +88,7 @@ export interface SolutionServiceDeps {
   interactions: Pick<InteractionService, "raiseSetupWithin">;
   agents: Pick<AgentService, "hireWithin">;
   /** The setup tasks. */
-  tasks: Pick<TaskService, "createWithin">;
+  tasks: Pick<TaskService, "createWithin" | "openTriggered">;
   routines: Pick<RoutineService, "createWithin">;
   documents: Pick<DocumentService, "createWithin">;
   /** P2.5: the sign-in beside a connect task, which is what opens the browser at the sign-in page. */
