@@ -224,6 +224,22 @@ describe("GET /work-products/history", () => {
     expect(await history(after)).toEqual({ items: [], nextCursor: null });
   });
 
+  it("rejects valid base64url carrying invalid JSON or an invalid cursor tuple", async () => {
+    const scope = { companyId, teamId, typeId: ticketTypeId, outcome: "all" };
+    const finishedAt = "2026-10-02T00:00:00.000701Z";
+    const payloads = [
+      "{",
+      JSON.stringify({ ...scope, finishedAt }),
+      JSON.stringify({ ...scope, finishedAt, id: "invalid" }),
+      JSON.stringify({ ...scope, finishedAt: "2026-02-30T00:00:00.000701Z", id: newId() }),
+    ];
+    for (const payload of payloads) {
+      const cursor = Buffer.from(payload, "utf8").toString("base64url");
+      const response = await ctx.request("GET", base() + path(`&cursor=${cursor}`));
+      expect(response.status, payload).toBe(400);
+    }
+  });
+
   it("filters older matches before limiting, defaults to thirty and requires a bounded scope", async () => {
     const old = row("Stopped long ago", { closedAt: new Date("2026-01-01T00:00:00Z"), stopReason: "Withdrawn" });
     await ctx.db.insert(workProducts).values([old, ...Array.from({ length: 65 }, (_, i) => row(`Recent ${i}`))]);
