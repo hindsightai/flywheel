@@ -278,7 +278,7 @@ function Board({
          */
         <div className="relative">
           <div className="max-h-[calc(100vh-12rem)] overflow-auto px-px pb-2" data-testid="task-board">
-            <div className="flex min-w-max items-start gap-3">
+            <div className="flex min-w-max items-stretch gap-3">
               {view === "board"
                 ? columnsOf(shown).map((column) => (
                     <Column
