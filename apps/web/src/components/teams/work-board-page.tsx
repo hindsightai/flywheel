@@ -3,9 +3,10 @@
 import { useMemo, useState } from "react";
 import { LayoutGrid } from "lucide-react";
 import { useTranslations } from "next-intl";
-import type { WorkProductListItem } from "@hindsight-os/shared";
-import { cn, RelativeTime } from "@hindsight-os/ui";
-import { Link } from "@/i18n/navigation";
+import { useSearchParams } from "next/navigation";
+import type { WorkProductHistoryOutcome, WorkProductListItem } from "@hindsight-os/shared";
+import { cn, RelativeTime, Tabs, TabsList, TabsTrigger, TabsContent } from "@hindsight-os/ui";
+import { Link, useRouter } from "@/i18n/navigation";
 import { usePipelines } from "@/lib/api/pipelines";
 import { renderBlockedSentence } from "@/lib/blocked-reason";
 import { formatMeasureValue } from "@/lib/format";
@@ -17,15 +18,22 @@ import { useCompany } from "@/components/company-context";
 import { EmptyState } from "@/components/empty-state";
 import { ErrorState } from "@/components/error-state";
 import { CardSkeleton } from "@/components/page-skeleton";
-import { teamHref } from "@/components/nav-items";
+import { teamHref, workProductHref } from "@/components/nav-items";
 import { cardLine, fieldRows, newestFacts, passesWork, WORK_FILTERS, workLanes, workTabs, type WorkFilter, type WorkLane, type WorkTab } from "./work-board";
+import { WorkHistory } from "./work-history";
 import { AgentAvatar } from "@/components/agent-character/agent-avatar";
 
 const ACTIVE_LIMIT = 500;
 const EMPTY_ITEMS: WorkProductListItem[] = [];
 
-/** The path of one work product's page. */
-export const workProductHref = (slug: string, workProductId: string): string => `/c/${slug}/work/${workProductId}`;
+function boardHref(path: string, history: boolean, typeId?: string, outcome: WorkProductHistoryOutcome = "all") {
+  const params = new URLSearchParams();
+  if (history) params.set("view", "history");
+  if (typeId) params.set("type", typeId);
+  if (history && outcome !== "all") params.set("outcome", outcome);
+  const query = params.toString();
+  return query ? `${path}?${query}` : path;
+}
 
 /**
  * The Work page. Spec 2026-11-03, section 4.
@@ -41,16 +49,20 @@ export function WorkBoardPage({ teamSlug }: { teamSlug: string }) {
   const { work, isPending, error, refetch } = useTeamWork(company.id);
   const team = work.find((candidate) => candidate.team.slug === teamSlug);
   const teamId = team?.team.id;
-  const pipelines = usePipelines(company.id);
-  const open = useWorkProducts(company.id, { teamId, open: true, limit: ACTIVE_LIMIT }, teamId !== undefined);
-  const [typeId, setTypeId] = useState<string | null>(null);
+  const params = useSearchParams();
+  const router = useRouter();
+  const history = params.get("view") === "history";
+  const typeId = params.get("type");
+  const selectedOutcome = params.get("outcome");
+  const outcome = selectedOutcome === "stopped" || selectedOutcome === "completed" ? selectedOutcome : "all";
+  const pipelines = usePipelines(company.id, !history);
+  const open = useWorkProducts(company.id, { teamId, open: true, limit: ACTIVE_LIMIT }, !history && teamId !== undefined);
   const [filter, setFilter] = useState<WorkFilter>("all");
-
   const items = open.data?.items ?? EMPTY_ITEMS;
-  const tabs = useMemo(() => (team ? workTabs(team.functions, pipelines.data?.items ?? [], items) : []), [team, pipelines.data, items]);
+  const tabs = useMemo(() => (team ? workTabs(team.functions, pipelines.data?.items ?? [], history ? undefined : items) : []), [team, pipelines.data, history, items]);
 
   const header = <PageHeader title={t("title")} crumbs={team ? [{ label: team.team.name }] : undefined} />;
-  if (isPending || (team && (open.isPending || pipelines.isPending))) {
+  if (isPending || (team && !history && (open.isPending || pipelines.isPending))) {
     return (
       <PageContainer>
         {header}
@@ -58,7 +70,7 @@ export function WorkBoardPage({ teamSlug }: { teamSlug: string }) {
       </PageContainer>
     );
   }
-  const failed = error ?? open.error ?? pipelines.error;
+  const failed = error ?? (history ? null : open.error ?? pipelines.error);
   if (failed) {
     return (
       <PageContainer>
@@ -78,49 +90,51 @@ export function WorkBoardPage({ teamSlug }: { teamSlug: string }) {
 
   const chosen = tabs.find((tab) => tab.type.id === typeId) ?? tabs[0] ?? null;
 
+  const path = teamHref(company.slug, team.team.slug, "work");
+  const firstDeclared = team.functions.find((fn) => fn.deliverableTypes.length)?.deliverableTypes[0];
+  const navLink = "rounded px-3 py-1 text-[12.5px] font-medium transition-colors hover:bg-muted aria-[current=page]:bg-foreground aria-[current=page]:text-background";
+
   return (
     <PageContainer>
       {header}
       <header className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h2 className="text-[20px] font-semibold text-foreground">{t(items.length >= ACTIVE_LIMIT ? "displayedHeading" : "heading", { count: items.length })}</h2>
-          <p className="mt-1 text-[13px] text-muted-foreground">{t(items.length >= ACTIVE_LIMIT ? "displayedCounts" : "opensWorkProduct")}</p>
+          <h2 className="text-[20px] font-semibold text-foreground">
+            {history ? t("history") : t(items.length >= ACTIVE_LIMIT ? "displayedHeading" : "heading", { count: items.length })}
+          </h2>
+          {!history && <p className="mt-1 text-[13px] text-muted-foreground">{t(items.length >= ACTIVE_LIMIT ? "displayedCounts" : "opensWorkProduct")}</p>}
         </div>
-        <div className="flex rounded-md border border-border p-0.5" role="group" aria-label={t("views")}>
-          <span aria-current="page" className="rounded bg-foreground px-3 py-1 text-[12.5px] font-medium text-background">
-            {t("byStage")}
-          </span>
-          <Link href={teamHref(company.slug, team.team.slug, "board")} className="rounded px-3 py-1 text-[12.5px] font-medium text-foreground transition-colors hover:bg-muted">
-            {t("taskBoard")}
-          </Link>
-        </div>
+        <nav className="flex flex-wrap rounded-md border border-border p-0.5" aria-label={t("views")}>
+          <Link href={path} aria-current={!history ? "page" : undefined} className={navLink}>{t("inProgress")}</Link>
+          <Link href={boardHref(path, true, chosen?.type.id ?? firstDeclared?.id, history ? outcome : "all")} aria-current={history ? "page" : undefined} className={navLink}>{t("history")}</Link>
+          <Link href={teamHref(company.slug, team.team.slug, "board")} className={navLink}>{t("taskBoard")}</Link>
+        </nav>
       </header>
 
       {chosen === null ? (
-        <EmptyState icon={LayoutGrid} title={t("noTypes")} description={t("noTypesDetail")} />
+        <EmptyState icon={LayoutGrid} title={t(firstDeclared ? "noActiveWork" : "noTypes")} description={t(firstDeclared ? "noActiveDetail" : "noTypesDetail")} />
       ) : (
-        <>
-          {tabs.length > 0 ? (
-            <div className="flex flex-wrap gap-1 border-b border-border" role="tablist" aria-label={t("types")}>
-              {tabs.map((tab) => {
-                const on = tab.type.id === chosen.type.id;
-                return (
-                  <button
-                    key={tab.type.id}
-                    type="button"
-                    role="tab"
-                    aria-selected={on}
-                    onClick={() => setTypeId(tab.type.id)}
-                    className={cn("-mb-px border-b-2 px-3 py-2 text-[13px] font-medium transition-colors", on ? "border-foreground text-foreground" : "border-transparent text-muted-foreground hover:text-foreground")}
-                  >
-                    {tab.type.label} <span className="tabular-nums opacity-70">{items.filter((item) => item.type.id === tab.type.id).length}</span>
-                  </button>
-                );
-              })}
-            </div>
-          ) : null}
-          <TypeBoard key={chosen.type.id} tab={chosen} items={items.filter((item) => item.type.id === chosen.type.id)} filter={filter} onFilter={setFilter} slug={company.slug} galleryHref={chosen.type.isDeliverable && team.showsGallery ? teamHref(company.slug, team.team.slug, "published") : null} />
-        </>
+        <Tabs value={chosen.type.id} onValueChange={(id) => router.push(boardHref(path, history, id, outcome), { scroll: false })}>
+          <TabsList className="flex h-auto flex-wrap justify-start gap-1 rounded-none border-b border-border bg-transparent p-0" aria-label={t("types")}>
+            {tabs.map((tab) => (
+              <TabsTrigger
+                key={tab.type.id}
+                value={tab.type.id}
+                className="-mb-px gap-1 rounded-none border-b-2 border-transparent px-3 py-2 text-[13px] data-[state=active]:border-foreground data-[state=active]:shadow-none"
+              >
+                {tab.type.label}
+                {!history && <span className="tabular-nums opacity-70">{items.filter((item) => item.type.id === tab.type.id).length}</span>}
+              </TabsTrigger>
+            ))}
+          </TabsList>
+          <TabsContent value={chosen.type.id} className="mt-4">
+            {history ? (
+              <WorkHistory companyId={company.id} teamId={team.team.id} typeId={chosen.type.id} slug={company.slug} outcome={outcome} onOutcomeChange={(next) => router.push(boardHref(path, true, chosen.type.id, next), { scroll: false })} />
+            ) : (
+              <TypeBoard key={chosen.type.id} tab={chosen} items={items.filter((item) => item.type.id === chosen.type.id)} filter={filter} onFilter={setFilter} slug={company.slug} galleryHref={chosen.type.isDeliverable && team.showsGallery ? teamHref(company.slug, team.team.slug, "published") : null} />
+            )}
+          </TabsContent>
+        </Tabs>
       )}
     </PageContainer>
   );

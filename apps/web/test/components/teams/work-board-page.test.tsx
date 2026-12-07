@@ -1,15 +1,16 @@
 import { screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { WorkProductListItem } from "@hindsight-os/shared";
+import { useRouter } from "@/i18n/navigation";
 import { pipeline, pipelineId, stage, stageIds } from "@/components/pipelines/test-fixtures";
 import { api, company, ids, me } from "@test/fixtures";
 import { mockFetch } from "@test/mock-fetch";
 import { renderWithProviders } from "@test/render";
-import { businessFunction, deliverableType, teamRoutes } from "@/components/teams/test-fixtures";
+import { businessFunction, deliverableType, teamIds, teamRoutes, typeIds, workProductType } from "@/components/teams/test-fixtures";
 import { inStage, workProductIds, workProductItem } from "@/components/work-products/test-fixtures";
 import { WorkBoardPage } from "../../../src/components/teams/work-board-page";
 
-const staged = () => businessFunction({ deliverableTypes: [deliverableType({ pipelineId, fields: [{ name: "car", kind: "text", required: false, identity: false, choice: false }] })] });
+const staged = () => businessFunction({ deliverableTypes: [deliverableType({ pipelineId, fields: [{ name: "car", kind: "text", required: false, identity: false, choice: false }] }), workProductType()] });
 const owned = pipeline({ stages: [stage("triage", { ownerAgentId: ids.cmo, ownerAgentName: "Maya Chen" }), stage("working"), stage("done")] });
 
 /** The open work products answer the `open=true` list. The finished ones answer `open=false`. */
@@ -19,6 +20,13 @@ const render = (items: WorkProductListItem[]) => {
     {
       path: new RegExp(`^${api(`/companies/${ids.company}/work-products`)}\\?`),
       body: (_: unknown, url: string) => ({ items: items.filter((item) => (url.includes("open=true") ? item.sentOutAt === null && item.closedAt === null : item.sentOutAt !== null || item.closedAt !== null)) }),
+    },
+    {
+      path: new RegExp(`^${api(`/companies/${ids.company}/work-products/history`)}\\?`),
+      body: (_: unknown, url: string) => {
+        const query = new URL(url, "http://localhost").searchParams;
+        return { items: [{ id: workProductIds.first, title: `History for ${query.get("typeId")} (${query.get("outcome")})`, stageName: null, finishedAt: "2026-10-29T09:00:00.000Z", outcome: "closed", stopReason: null }], nextCursor: null };
+      },
     },
     ...teamRoutes({ functions: [staged()], pipelines: [owned] }),
   ]);
@@ -30,7 +38,7 @@ describe("WorkBoardPage", () => {
     const finishedAt = "2026-10-29T09:00:00.000Z";
     const { calls } = render([
       workProductItem({ title: "Awaiting release", stage: inStage("done"), flags: { waitingOnYou: true, blocked: false, blockedReason: null } }),
-      workProductItem({ id: workProductIds.second, title: "Stopped in Script", stage: inStage("triage"), closedAt: finishedAt }),
+      workProductItem({ id: workProductIds.second, title: "Stopped in Script", stage: inStage("triage"), closedAt: finishedAt, stopReason: "Budget cut" }),
       workProductItem({ id: workProductIds.third, title: "Already delivered", stage: inStage("done"), sentOutAt: finishedAt }),
     ]);
     expect(await screen.findByText("Awaiting release")).toBeInTheDocument();
@@ -41,6 +49,20 @@ describe("WorkBoardPage", () => {
     expect(screen.getByRole("button", { name: "Waiting on you 1" })).toBeInTheDocument();
     expect(within(screen.getByRole("region", { name: "Triage" })).getByText("0")).toBeInTheDocument();
     expect(calls.filter(({ url }) => url.includes("open=false") || url.includes("/work-products/history"))).toEqual([]);
+  });
+
+  it("keeps team counts across types and filter counts within the type selected in the URL", async () => {
+    globalThis.__hosTestSearch = `type=${typeIds.factSheet}`;
+    render([
+      workProductItem(),
+      workProductItem({ id: workProductIds.second, type: workProductType(), stage: null, title: "Review figures", flags: { waitingOnYou: false, blocked: true, blockedReason: null } }),
+    ]);
+    expect(await screen.findByRole("heading", { name: "2 work products are in flight" })).toBeVisible();
+    expect(screen.getByRole("tab", { name: "Fact sheet 1" })).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByRole("tab", { name: "Short video 1" })).toHaveAttribute("aria-selected", "false");
+    expect(screen.getByRole("button", { name: "All 1" })).toBeVisible();
+    expect(within(screen.getByRole("region", { name: "No stage" })).getByText("Review figures")).toBeVisible();
+    expect(screen.getByRole("link", { name: "History" })).toHaveAttribute("href", `/c/acme/teams/video-production/work?view=history&type=${typeIds.factSheet}`);
   });
 
   it("labels counts at the active fetch ceiling as displayed work", async () => {
@@ -109,6 +131,54 @@ describe("WorkBoardPage", () => {
     expect(within(card).getByText("Recall over time")).toBeInTheDocument();
     expect(within(card).queryByText("agent memory")).toBeNull();
     expect(within(card).getByTestId("card-blocked-reason")).toHaveTextContent("Blocked by WORKPR-9 until it is done.");
+  });
+
+  it("opens history for a declared type with no current work or stages and follows URL navigation", async () => {
+    const boardPath = "/c/acme/teams/video-production/work";
+    const search = `view=history&type=${typeIds.factSheet}&outcome=stopped`;
+    globalThis.__hosTestSearch = search;
+    const { calls, rerender } = render([]);
+    expect(await screen.findByText(`History for ${typeIds.factSheet} (stopped)`)).toBeVisible();
+    expect(screen.getByRole("button", { name: "Stopped" })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByRole("link", { name: "In progress" })).toHaveAttribute("href", boardPath);
+    expect(screen.getByRole("tab", { name: "Fact sheet" })).toHaveAttribute("aria-selected", "true");
+    expect(screen.queryByTestId("work-board")).toBeNull();
+    expect(calls.some(({ url }) => url.includes("open=true"))).toBe(false);
+
+    const router = useRouter();
+    await userEvent.click(screen.getByRole("button", { name: "Completed" }));
+    expect(router.push).toHaveBeenCalledWith(`${boardPath}?view=history&type=${typeIds.factSheet}&outcome=completed`, { scroll: false });
+    globalThis.__hosTestSearch = search.replace("stopped", "completed");
+    rerender(<WorkBoardPage teamSlug="video-production" />);
+    expect(await screen.findByText(`History for ${typeIds.factSheet} (completed)`)).toBeVisible();
+    expect(screen.queryByText(`History for ${typeIds.factSheet} (stopped)`)).toBeNull();
+
+    await userEvent.click(screen.getByRole("button", { name: "All" }));
+    expect(router.push).toHaveBeenCalledWith(`${boardPath}?view=history&type=${typeIds.factSheet}`, { scroll: false });
+    await userEvent.click(screen.getByRole("tab", { name: "Short video" }));
+    expect(router.push).toHaveBeenCalledWith(`${boardPath}?view=history&type=${typeIds.shortVideo}&outcome=completed`, { scroll: false });
+
+    // The router supplies the prior search again on Back.
+    globalThis.__hosTestSearch = search;
+    rerender(<WorkBoardPage teamSlug="video-production" />);
+    expect(await screen.findByText(`History for ${typeIds.factSheet} (stopped)`)).toBeVisible();
+    expect(screen.getByRole("button", { name: "Stopped" })).toHaveAttribute("aria-pressed", "true");
+  });
+
+  it("falls back to a local type and All for a stale history link", async () => {
+    globalThis.__hosTestSearch = "view=history&type=foreign&outcome=invalid";
+    const { calls } = render([]);
+    expect(await screen.findByText(`History for ${typeIds.shortVideo} (all)`)).toBeVisible();
+    const reads = calls.filter(({ url }) => url.includes("/work-products/history"));
+    expect(reads).toHaveLength(1);
+    const params = new URL(reads[0]!.url, "http://localhost").searchParams;
+    expect(params.get("teamId")).toBe(teamIds.video);
+    expect(params.get("typeId")).toBe(typeIds.shortVideo);
+  });
+
+  it("links to history for the selected active type", async () => {
+    render([]);
+    expect(await screen.findByRole("link", { name: "History" })).toHaveAttribute("href", `/c/acme/teams/video-production/work?view=history&type=${typeIds.shortVideo}`);
   });
 
   it("links to the tasks of the team", async () => {

@@ -30,17 +30,17 @@ export interface WorkLane {
 /**
  * The tabs of a team: every type of its functions, in the order the functions and their types list them.
  *
- * A type with no stages and no work product has nothing to show, so it gets no tab.
+ * Pass the displayed items to omit empty, unstaged types on boards. History offers every declared type.
  */
-export function workTabs(functions: readonly BusinessFunction[], pipelines: readonly Pipeline[], items: readonly WorkProductListItem[]): WorkTab[] {
+export function workTabs(functions: readonly BusinessFunction[], pipelines: readonly Pipeline[], items?: readonly WorkProductListItem[]): WorkTab[] {
   const byPipeline = new Map(pipelines.map((pipeline) => [pipeline.id, pipeline]));
-  const typesWithWork = new Set(items.map((item) => item.type.id));
+  const typesWithWork = items && new Set(items.map((item) => item.type.id));
   const tabs: WorkTab[] = [];
   for (const fn of functions) {
     for (const type of fn.deliverableTypes) {
       const pipeline = type.pipelineId ? byPipeline.get(type.pipelineId) : undefined;
       const stages = [...(pipeline?.stages ?? [])].sort((a, b) => a.position - b.position);
-      if (stages.length === 0 && !typesWithWork.has(type.id)) continue;
+      if (stages.length === 0 && typesWithWork && !typesWithWork.has(type.id)) continue;
       tabs.push({ type, fn, stages });
     }
   }
