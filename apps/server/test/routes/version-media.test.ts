@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { workProductMemoryCases, pipelineStages, workProductLookbacks, businessFunctions, deliverableTypes, taskComments, workProductActivity, agentWakeupRequests, newId, requestReviewObligations, requestThreadAttempts, taskInteractions } from "@hindsight-os/db";
+import { MIGRATIONS_DIR, evidenceTypes, evidenceTypeVersions, finalStagePolicies, workProductMemoryCases, pipelineStages, workProductLookbacks, businessFunctions, deliverableTypes, taskComments, workProductActivity, agentWakeupRequests, newId, requestReviewObligations, requestThreadAttempts, taskInteractions } from "@hindsight-os/db";
 import { readFileSync } from "node:fs";
 import { mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -118,6 +118,32 @@ const shown = async (id: string) => {
 };
 
 describe("Studio publication evidence", () => {
+  it("publishes the new stock rule for installed channels without rewriting their previous policy", async () => {
+    const short = await aShort({ youtube: true });
+    const [type] = await ctx.db.select().from(deliverableTypes).where(eq(deliverableTypes.businessFunctionId, short.functionId));
+    const [stage] = await ctx.db.select().from(pipelineStages).where(and(eq(pipelineStages.pipelineId, type!.pipelineId!), eq(pipelineStages.key, "upload")));
+    const { key, definition } = RUN_A_YOUTUBE_CHANNEL.finalEvidence![0]!;
+    const boundValues = { channelId: "team-channel" };
+    const previous = { ...definition, boundValues, fields: definition.fields.map(f =>
+      f.name === "scheduledFor" ? { name: f.name, kind: f.kind } : f) };
+    await ctx.db.transaction(tx => installEvidencePolicy(tx, {
+      companyId, businessFunctionId: short.functionId, typeId: type!.id, stageId: stage!.id, key,
+      expectedVersion: 1, definition: previous, reason: "Existing channel binding",
+    }));
+    const migration = sql.raw(readFileSync(join(MIGRATIONS_DIR, "0181_observed_schedule_fields.sql"), "utf8"));
+    await ctx.db.execute(migration);
+    await ctx.db.execute(migration);
+    const versions = await ctx.db.select({
+      policy: finalStagePolicies.version, rule: evidenceTypeVersions.definition, active: evidenceTypes.activeVersion,
+    }).from(finalStagePolicies)
+      .innerJoin(evidenceTypeVersions, eq(finalStagePolicies.evidenceVersionId, evidenceTypeVersions.id))
+      .innerJoin(evidenceTypes, eq(evidenceTypeVersions.evidenceTypeId, evidenceTypes.id))
+      .where(eq(finalStagePolicies.typeId, type!.id)).orderBy(finalStagePolicies.version);
+    expect(versions.slice(1)).toEqual([
+      { policy: 2, rule: previous, active: 3 },
+      { policy: 3, rule: { ...definition, boundValues }, active: 3 },
+    ]);
+  });
   it("keeps a scheduled upload open, then closes it once from the team's unrelated reading task", async () => {
     const short = await aShort({ youtube: true });
     await short.final("approved.mp4", "Final");
@@ -147,6 +173,14 @@ describe("Studio publication evidence", () => {
     const publisher = boundAgent(short.token,uploadRun.id);
     expect((await post({ ...observed, revisionId: newId() },publisher)).status).toBe(409);
     expect((await post({ ...observed, values:{channelId,videoId,visibility:"scheduled"} },publisher)).status).toBe(400);
+    expect(await detailOf(short.workProduct.id)).toMatchObject({
+      completionEvidence: { definition: { fields: expect.arrayContaining([
+        expect.objectContaining({ name: "scheduledFor", description: expect.stringContaining("YouTube Studio") }),
+      ]) } },
+    });
+    const internalSlot = await post({ ...observed, values: { ...observed.values, visibility: "private" } }, publisher);
+    expect(internalSlot.status).toBe(400);
+    expect(await internalSlot.text()).toContain("scheduledFor");
     const scheduled = await post(observed,publisher);
     expect(scheduled.status, await scheduled.clone().text()).toBe(200);
     expect(await scheduled.json()).toMatchObject({ completed: false, taskId: upload.id });

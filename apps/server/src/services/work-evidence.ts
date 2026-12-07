@@ -134,6 +134,9 @@ export function validateEvidenceValues(definition: EvidenceDefinition, input: Re
   for (const key of Object.keys(values)) if (!declared.has(key)) throw new ValidationError(`Unknown evidence field: ${key}`);
   for (const f of definition.fields) {
     const value = values[f.name];
+    if (value !== undefined && f.allowedWhen && values[f.allowedWhen.field] !== f.allowedWhen.value) {
+      throw new ValidationError(`Omit ${f.name} unless ${f.allowedWhen.field} is ${JSON.stringify(f.allowedWhen.value)}.`);
+    }
     if (value === undefined) {
       if (f.required || definition.identityFields.includes(f.name)) throw new ValidationError(`Missing evidence field: ${f.name}`);
     } else if (!validEvidenceValue(f.kind, value) || (f.choices && !f.choices.includes(value)))

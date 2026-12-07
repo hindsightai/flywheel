@@ -21,6 +21,8 @@ export const EvidenceDefinition = z
         z.strictObject({
           name: fieldName,
           kind: z.enum(["text", "number", "boolean", "datetime"]),
+          description: z.string().trim().min(1).max(1000).optional(),
+          allowedWhen: z.strictObject({ field: fieldName, value: scalar }).optional(),
           required: z.boolean().optional(),
           choices: z.array(scalar).min(1).max(128).optional(),
         }),
@@ -70,6 +72,15 @@ export const EvidenceDefinition = z
     ])
       if (!names.has(name)) fail(`Undeclared evidence field: ${name}`);
     for (const f of definition.fields) {
+      if (f.allowedWhen) {
+        const condition = f.allowedWhen;
+        const source = definition.fields.find((field) => field.name === condition.field);
+        if (!source || source.name === f.name || !validEvidenceValue(source.kind, condition.value) ||
+          (source.choices && !source.choices.includes(condition.value)))
+          fail(`Invalid allowedWhen condition for ${f.name}.`);
+        if (f.required || definition.identityFields.includes(f.name))
+          fail(`A field required on every observation cannot be conditional: ${f.name}.`);
+      }
       const accepted = definition.acceptedValues[f.name];
       const bound = definition.boundValues?.[f.name];
       if (accepted !== undefined && bound !== undefined && accepted !== bound) fail(`Conflicting constraint for ${f.name}`);
