@@ -51,3 +51,34 @@ describe("orphan reconciliation on boot", () => {
     }
   });
 });
+
+it.each(["on", "off"] as const)("keeps bootstrap wakes pending until startup with runtime %s", async (runtime) => {
+  const ctx = await createTestContext({ runtime }, { runtime: "startup" });
+  try {
+    const companyId = (await createCompany(ctx)).id;
+    const agent = await hireAgent(ctx, companyId, { name: "Lead", title: "Lead", harness: { kind: "fake", config: {} } });
+    // A kick schedules its follow-up timers synchronously. This also detects premature work
+    // when a slower database has not yet admitted the first wake.
+    const timers = vi.spyOn(globalThis, "setTimeout");
+    try {
+      ctx.runtime.kick();
+      expect(timers).not.toHaveBeenCalled();
+    } finally {
+      timers.mockRestore();
+    }
+    const task = await createTask(ctx, companyId, { title: "Review catalog change", assignee: { kind: "agent", id: agent.id }, status: "todo" });
+    expect(await ctx.runtime.recovery.reconcileOrphans()).toMatchObject({ orphaned: 0 });
+    const wakes = () => ctx.db.select().from(agentWakeupRequests).where(eq(agentWakeupRequests.taskId, task.id));
+    expect(await wakes()).toMatchObject([{ status: "pending" }]);
+    ctx.runtime.start();
+    if (runtime === "on") {
+      await vi.waitFor(() => expect(ctx.fakeAdapter.calls).toHaveLength(1));
+      await ctx.runtime.drain();
+    } else {
+      expect(await wakes()).toMatchObject([{ status: "pending" }]);
+      expect(ctx.fakeAdapter.calls).toHaveLength(0);
+    }
+  } finally {
+    await ctx.close();
+  }
+});

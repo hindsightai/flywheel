@@ -1,4 +1,5 @@
 import { serve } from "@hono/node-server";
+import { once } from "node:events";
 import { pathToFileURL } from "node:url";
 import { describeError } from "@hindsight-os/shared";
 import { startWorker, startDistributedScheduler, assertDistributedUpgradeDrained } from "./runtime/distributed";
@@ -149,17 +150,20 @@ export async function main() {
     socket.write("HTTP/1.1 404 Not Found\r\nConnection: close\r\n\r\n");
     socket.destroy();
   });
+  let closing = false;
   let stopRole: (() => void | Promise<void>) | undefined;
   if (config.runtime === "on" && role === "worker") {
     stopRole = startWorker(database, app.runtime, log, config.workerLeaseMs ?? 30_000, () => process.kill(process.pid, "SIGTERM"));
   } else if (config.runtime === "on" && role === "scheduler") {
     stopRole = startDistributedScheduler(db.sql, database, app.runtime, log, config.runtimeTickMs);
   } else if (config.runtime === "on" && role === "all") {
+    await once(server, "listening");
     // Runs this process left running when it last died are failed as `orphaned` (retried once) before anything new is claimed.
     void app.runtime.recovery
       .reconcileOrphans()
       .catch((err) => log.error("orphan reconciliation failed", { error: describeError(err) }))
       .then(() => {
+        if (closing) return;
         app.runtime.start();
         log.info("runtime scheduler started", { tickMs: config.runtimeTickMs });
       });
@@ -167,7 +171,6 @@ export async function main() {
     log.warn("HOS_RUNTIME=off: the scheduler is not running; assigned agents will not wake");
   }
 
-  let closing = false;
   const shutdown = async () => {
     if (closing) return;
     closing = true;

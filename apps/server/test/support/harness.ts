@@ -148,9 +148,9 @@ export interface TestContextOptions {
   hindsight?: HindsightBanks;
   /**
    * `manual` (the default): an enqueued wake stays pending until the suite calls `ctx.runtime.tick()`, so no run ever starts on
-   * its own. `auto` is the product behaviour: an enqueue and a finished run kick the scheduler.
+   * its own. `auto` enables kicks immediately. `startup` uses the production lifecycle.
    */
-  runtime?: "manual" | "auto";
+  runtime?: "manual" | "auto" | "startup";
   /** The scheduler's claim lock_timeout; the admission_lock test passes 200 so three refusals take well under a second. */
   claimLockTimeoutMs?: number;
   /** P5b close: the SDK's `auth()` for direct OAuth sign-ins; a suite hands in one that never dials out. */
@@ -321,7 +321,7 @@ export async function createTestContext(configOverrides: Partial<Config> = {}, o
     browserRelayFetch: options.browserRelayFetch,
     runtime: {
       // Manual: nothing ticks unless the suite calls ctx.runtime.tick(). Auto: the product behaviour.
-      autoKick: options.runtime === "auto",
+      autoKick: options.runtime === "startup" ? undefined : options.runtime === "auto",
       // With the fake adapter on (the default), hires land on it, so a suite that drives the runtime never spawns a real CLI;
       // `fakeAdapter: false` leaves the hire default to the registry (`process` here, since nothing is detected).
       defaultHarness: config.fakeAdapter ? () => ({ kind: "fake", config: {} }) : undefined,
