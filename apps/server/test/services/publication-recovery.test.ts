@@ -1,4 +1,7 @@
-import { agentWakeupRequests, businessFunctions, deliverableTypes, documentRevisions, documents, newId, taskInteractions, tasks, workProducts, youtubePublications } from "@hindsight-os/db";
+import { reconcileLegacyVerification } from "../../src/services/legacy-verification-migration";
+import { installEvidencePolicy } from "../../src/services/work-evidence";
+import { finalStageWaits } from "../../src/repos/final-stage-waits";
+import { workEvidenceTargets, workProductEvidence, agentWakeupRequests, businessFunctions, deliverableTypes, documentRevisions, documents, newId, pipelineStages, pipelineTransitions, taskInteractions, tasks, workProducts, youtubePublications } from "@hindsight-os/db";
 import { eq } from "drizzle-orm";
 import { publicationWaitsOf } from "../../src/repos/publication-waits";
 import { finishRun, startRun } from "../support/fixtures";
@@ -152,4 +155,91 @@ it("asks the Producer to review two unsuccessful attempts instead of checking th
   await t.ctx.runtime.supervisor.sweep(new Date(+later + 3_601_000));
   expect(await pending()).toHaveLength(0);
   expect((await t.ctx.db.select().from(tasks).where(eq(tasks.id, taskId)))[0]).toMatchObject({ blockedReasonCode: "supervisor_retried_failed" });
+});
+
+it("checks only the active target of a custom final stage and never infers delivery from its reminder", async () => {
+  const { taskId, workProduct, revisionId } = await upload();
+  await t.ctx.db.update(businessFunctions).set({ solutionKey: "build-your-own" }).where(eq(businessFunctions.id, t.functionId));
+  const stageId = workProduct.stageId!;
+  await t.ctx.db.update(pipelineStages).set({ isTerminal: true }).where(eq(pipelineStages.id, stageId));
+  const { policyId } = await installEvidencePolicy(t.ctx.db, { companyId: t.companyId, businessFunctionId: t.functionId,
+    typeId: t.articleTypeId, stageId, key: "dispatch", expectedVersion: 0, reason: "Track delivery",
+    definition: { fields: [{name:"tracking",kind:"text"}, {name:"state",kind:"text"}, {name:"checkOn",kind:"datetime"}],
+      identityFields:["tracking"], acceptedValues:{state:"delivered"}, reporter:"stage_owner", requireApproval:true, nextCheckField:"checkOn" } });
+  await t.ctx.db.update(workProducts).set({ finalPolicyId: policyId }).where(eq(workProducts.id, workProduct.id));
+  const at = new Date(Date.now()+86_400_000);
+  async function observed(tracking: string) {
+    const id = newId();
+    await t.ctx.db.insert(workProductEvidence).values({ id, companyId:t.companyId,businessFunctionId:t.functionId,
+      workProductId:workProduct.id,policyId,revisionId,actorId:t.writer.id,reporter:"stage_owner", observedAt:new Date(),
+      values:{tracking,state:"in transit",checkOn:at.toISOString()},target:{tracking},idempotencyKey:id });
+    await t.ctx.db.insert(workEvidenceTargets).values({companyId:t.companyId,workProductId:workProduct.id,policyId,observationId:id})
+      .onConflictDoUpdate({target:[workEvidenceTargets.workProductId,workEvidenceTargets.policyId],set:{observationId:id}});
+    return id;
+  }
+  const a = await observed("parcel-a");
+  await t.ctx.runtime.supervisor.sweep();
+  const b = await observed("parcel-b");
+  await t.ctx.runtime.wakes.enqueue(null, {companyId:t.companyId,taskId,agentId:t.writer.id,reason:"scheduled",requestedBy:null,
+    detail:"unrelated",notBefore:at,payload:{note:"Review the separate shipping contract"}});
+  await t.ctx.runtime.supervisor.sweep();
+  const pending = (await t.wakesOf(taskId)).filter(w => w.status === "pending");
+  expect(pending).toHaveLength(2);
+  expect(pending.some(w => w.payload.note === "Review the separate shipping contract")).toBe(true);
+  expect(pending.some(w => (w.payload.evidenceVerification as {observationId?:string})?.observationId === b)).toBe(true);
+  const [wait] = await finalStageWaits(t.ctx.db,{companyId:t.companyId,ids:[taskId]});
+  expect(wait?.subject.observationId).not.toBe(a);
+  expect(wait?.accepted).toBe(false);
+  expect(await t.ctx.db.select().from(workProductEvidence).where(eq(workProductEvidence.workProductId,workProduct.id))).toHaveLength(2);
+  const [prior] = await t.ctx.db.select().from(pipelineStages).where(eq(pipelineStages.id, stageId));
+  await t.ctx.db.update(deliverableTypes).set({ pipelineId: null }).where(eq(deliverableTypes.id, t.articleTypeId));
+  expect(await finalStageWaits(t.ctx.db, { companyId: t.companyId, ids: [taskId] })).toEqual([]);
+  await t.ctx.db.update(deliverableTypes).set({ pipelineId: prior!.pipelineId }).where(eq(deliverableTypes.id, t.articleTypeId));
+  const successor = newId();
+  await t.ctx.db.insert(pipelineStages).values({ id: successor, companyId: t.companyId, pipelineId: prior!.pipelineId,
+    key: "confirmed", name: "Confirm receipt", position: prior!.position + 1 });
+  await t.ctx.db.insert(pipelineTransitions).values({ companyId: t.companyId, pipelineId: prior!.pipelineId, fromStageId: stageId, toStageId: successor });
+  expect(await finalStageWaits(t.ctx.db, { companyId: t.companyId, ids: [taskId] })).toEqual([]);
+});
+
+it.each([true, false])("rehearses and replays a legacy check (stale revision %s) while preserving business reminders", async stale => {
+  const {taskId,workProduct,revisionId:current} = await upload();
+  const stageId = workProduct.stageId!;
+  await t.ctx.db.update(pipelineStages).set({isTerminal:true}).where(eq(pipelineStages.id,stageId));
+  const {policyId} = await installEvidencePolicy(t.ctx.db,{companyId:t.companyId,businessFunctionId:t.functionId,typeId:t.articleTypeId,
+    stageId,key:"upload-check",expectedVersion:0,reason:"Migrate",definition:{
+      fields:[{name:"videoId",kind:"text"},{name:"visibility",kind:"text"}],identityFields:["videoId"],
+      acceptedValues:{visibility:"public"},reporter:"stage_owner",requireApproval:true}});
+  const [doc] = await t.ctx.db.select().from(documents).where(eq(documents.currentRevisionId,current));
+  const old = stale ? newId() : current;
+  if (stale) await t.ctx.db.insert(documentRevisions).values({id:old,documentId:doc!.id,companyId:t.companyId,revisionNumber:6,body:"Earlier upload"});
+  const obs = newId();
+  await t.ctx.db.insert(workProductEvidence).values({id:obs,companyId:t.companyId,businessFunctionId:t.functionId,
+    workProductId:workProduct.id,policyId,revisionId:old,actorId:t.writer.id,reporter:"legacy_agent_observation",observedAt:new Date(),
+    target:{videoId:"first"},values:{videoId:"first",visibility:"scheduled"},idempotencyKey:"legacy:youtube_publications:"+workProduct.id});
+  await t.ctx.db.insert(workEvidenceTargets).values({companyId:t.companyId,workProductId:workProduct.id,policyId,observationId:obs});
+  await t.ctx.db.update(workProducts).set({finalPolicyId:policyId}).where(eq(workProducts.id,workProduct.id));
+  const at = new Date(Date.now()+7200000);
+  await t.ctx.runtime.wakes.enqueue(null,{companyId:t.companyId,agentId:t.writer.id,taskId,reason:"scheduled",detail:"verify",
+    requestedBy:null,notBefore:at,payload:{publicationVerification:{workProductId:workProduct.id,revisionId:old,videoId:"first",channelId:"studio"}}});
+  await t.ctx.runtime.wakes.enqueue(null,{companyId:t.companyId,agentId:t.writer.id,taskId,reason:"scheduled",detail:"publish",
+    requestedBy:t.by(),notBefore:at,payload:{note:"Publish at the authorized slot"}});
+  if (stale) await t.ctx.services.blockers.block(null,{companyId:t.companyId,taskId,cause:"supervisor_retried_failed",params:{
+    agent:"Publisher",detail:"Two publication checks ended without confirming the video or a new release slot. The Producer needs to review the Upload task.",
+  }});
+  const run = (apply:boolean) => t.ctx.db.transaction(tx => reconcileLegacyVerification(tx,{companyId:t.companyId,workProductId:workProduct.id,
+    stageId,policyId,observationId:obs,observedRevisionId:old,approvedRevisionId:current,releaseAt:at,visibility:"scheduled",channelId:"studio",videoId:"first",apply}));
+  expect((await run(false)).map(x=>x.action)).toContain("schedule read-only verification");
+  await run(true);
+  expect(await run(true)).toEqual([]);
+  const remaining = (await t.wakesOf(taskId)).filter(w=>w.status==="pending");
+  expect(remaining).toHaveLength(2);
+  const check = remaining.find(w=>w.payload.evidenceVerification)!;
+  expect(check.payload).toEqual({evidenceVerification:{workProductId:workProduct.id,revisionId:current,policyId,observationId:stale ? null : obs}});
+  if (!stale) expect(check.notBefore).toEqual(at);
+  const [wait] = await finalStageWaits(t.ctx.db,{companyId:t.companyId,ids:[taskId]});
+  expect(new Date(wait!.bookedAt!).getTime()).toBe(check.notBefore!.getTime());
+  expect(remaining.some(w=>w.payload.note === "Publish at the authorized slot")).toBe(true);
+  expect((await t.tasksOf(workProduct.id))[0]).toMatchObject({status:"in_progress",blockedReasonCode:null});
+  expect(await t.ctx.db.select().from(workProductEvidence).where(eq(workProductEvidence.workProductId,workProduct.id))).toHaveLength(1);
 });

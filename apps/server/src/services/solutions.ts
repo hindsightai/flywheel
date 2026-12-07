@@ -1,3 +1,4 @@
+import { installEvidencePolicy } from "./work-evidence";
 import { measuresOf, reportKpis, upgradeCatalogMetrics, METRIC_SOLUTIONS } from "./catalog-metrics";
 import {createHash} from "node:crypto";
 import { insertComment } from "../repos/task-comments";
@@ -705,6 +706,18 @@ export function createSolutionService(deps: SolutionServiceDeps) {
     // The lifecycle type moves through the steps. A type declared later gets its own stages, Open and Done.
     const lifecycleKey = lifecycleTypeKeyOf(solution);
     if (lifecycleKey) await tx.update(typeRows).set({ pipelineId: pipeline.id }).where(and(eq(typeRows.companyId, companyId), eq(typeRows.businessFunctionId, businessFunctionId), eq(typeRows.key, lifecycleKey)));
+
+    for (const setting of solution.finalEvidence ?? []) {
+      const [installedType] = await tx.select({ id: typeRows.id }).from(typeRows).where(and(
+        eq(typeRows.companyId, companyId), eq(typeRows.businessFunctionId, businessFunctionId), eq(typeRows.key, setting.typeKey),
+      ));
+      const stageId = pipeline.stageIds.get(setting.stageKey);
+      if (!installedType || !stageId) throw new Error("Installed completion rule is missing its type or stage");
+      await installEvidencePolicy(tx, {
+        companyId, businessFunctionId, typeId: installedType.id, stageId, key: setting.key, expectedVersion: 0,
+        definition: setting.definition, reason: "Initial catalog definition", actorId: actor.id,
+      });
+    }
 
     // The rules the team starts with. The function wrote the standard guardrails and the organization guardrails. The
     // entry's own rules come next. `ruleIds` leaves out the organization guardrails, because they are not rules of this function.

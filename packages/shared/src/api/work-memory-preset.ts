@@ -1,11 +1,12 @@
 import { z } from "zod";
 import { Slug } from "../domain/slug";
+import { DeliverableMedia } from "./business-functions";
 import { WorkMemoryPolicy } from "./similar-work";
 
 type InstalledType = {
   key: string;
   isDeliverable: boolean;
-  deliverableMedia: "video" | "image" | null;
+  deliverableMedia: DeliverableMedia | null;
   fields: readonly { name: string; kind: string }[];
 };
 type Stage = { id: string; key: string };
@@ -15,7 +16,7 @@ const preset = z.strictObject({
   schema: z.literal("work-memory-policy/1"),
   typeKey: Slug,
   isDeliverable: z.boolean(),
-  deliverableMedia: z.enum(["video", "image"]).nullable(),
+  deliverableMedia: DeliverableMedia.nullable(),
   mode: WorkMemoryPolicy.shape.mode,
   commitmentDecisionKey: Slug.optional(),
   captureStopped: z.boolean().optional(),

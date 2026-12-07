@@ -52,19 +52,10 @@ const definition: SolutionInput = {
   ],
   /** Five days from a flag to a published page, and no more than five rewrites waiting. */
   promises: { kind: "response_window", withinMinutes: 7200, wipCap: 5 },
-  /**
-   * Three numbers, and they come from two places.
-   *
-   * `connector` is honest for the first: GitHub is one of the 44 entries in `connectors/catalogue.json` with a
-   * non-empty `methods` array, counted 28 October 2026, so something can really call it.
-   *
-   * The other two are counted from our own rows. A published page is a resolved work item of this function, and
-   * `COUNTS` in `apps/server/src/services/facts.ts` holds both counts.
-   */
   reports: [
     { name: "Open documentation issues", does: "Agents will answer each one with a fixed page.", source: "connector", from: "GitHub", unit: "count", better: "lower" },
-    { name: "Pages published", does: "Agents will read every merged change and rewrite the page it touched.", source: "count", from: "page rows", unit: "count" },
-    { name: "Days from flag to published page", does: "Agents will fix a flagged page the week it is flagged.", source: "count", from: "page rows", unit: "count", better: "lower" },
+    { name: "Pages published", does: "Agents will read every merged change and rewrite the page it touched.", sourceBinding: { capability: "deliverables_sent" }, source: "count", from: "page rows", unit: "count" },
+    { name: "Days from flag to published page", does: "Agents will fix a flagged page the week it is flagged.", sourceBinding: { capability: "median_days_to_delivery" }, source: "count", from: "page rows", unit: "count", better: "lower" },
   ],
   /**
    * The rules this entry starts with. Every team also gets the standard rules.

@@ -266,6 +266,14 @@ describe("TeamProgress", () => {
     expect(screen.getByTestId("no-chart")).toHaveTextContent("One reading so far.");
   });
 
+  it("explains where the previous readings live after the definition changes", async () => {
+    renderProgress(progress({ measures: [series({
+      measureId: measureIds.views, key: "accepted-opportunities", name: "Accepted opportunities",
+      seriesChange: { version: 2, previousName: "Marketing qualified leads", effectiveFrom: "2026-10-19T14:00:00.000Z" },
+    }, [null, null, 12, 16])] }));
+    expect(await screen.findByText("Definition changed on Oct 19, 2026. Earlier readings are available under Marketing qualified leads.")).toBeInTheDocument();
+  });
+
   it("says No measure yet when no function reports a number", async () => {
     renderProgress(progress({ measures: [] }));
     expect(await screen.findByText("No measure yet")).toBeInTheDocument();
@@ -274,7 +282,7 @@ describe("TeamProgress", () => {
 
   /** The work block shows the published work. A count of published work that nothing read would only repeat it. */
   it("leaves out a count of published work that nothing has read", async () => {
-    renderProgress(progress({ measures: [series({ measureId: measureIds.views, key: "articles-published", name: "Articles published" }, [null, null, null, null]), series({ measureId: measureIds.engaged, key: "video-engagement", name: "Video engagement" }, [12, null, 30, 41])] }));
+    renderProgress(progress({ measures: [series({ measureId: measureIds.views, key: "articles-published", countsAllPublished: true, name: "Articles published" }, [null, null, null, null]), series({ measureId: measureIds.engaged, key: "video-engagement", name: "Video engagement" }, [12, null, 30, 41])] }));
     expect(await screen.findByTestId("progress-chart")).toHaveAttribute("data-measure", "video-engagement");
     expect(screen.queryByRole("tab", { name: /Articles published/ })).toBeNull();
   });

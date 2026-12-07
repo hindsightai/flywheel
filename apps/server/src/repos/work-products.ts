@@ -12,6 +12,7 @@ export type WorkProductActivityKind = "created" | "moved" | "sent_back" | "sent_
 
 /** Built with conditional assignment so no key is ever explicitly undefined. */
 export interface WorkProductChanges {
+  finalPolicyId?: string | null;
   title?: string;
   fields?: Record<string, unknown>;
   stageId?: string | null;
@@ -48,7 +49,7 @@ export async function updateWorkProduct(db: Executor, companyId: string, id: str
 
 export async function insertWorkProductActivity(
   db: Executor,
-  row: { companyId: string; workProductId: string; kind: WorkProductActivityKind; fromStageId?: string | null; toStageId?: string | null; actor: Actor | null; taskId?: string | null; note?: string | null },
+  row: { companyId: string; workProductId: string; kind: WorkProductActivityKind; fromStageId?: string | null; toStageId?: string | null; actor: Actor | null; taskId?: string | null; observationId?: string | null; note?: string | null },
 ): Promise<WorkProductActivityRow> {
   const [inserted] = await db
     .insert(workProductActivity)
@@ -62,6 +63,7 @@ export async function insertWorkProductActivity(
       actorKind: row.actor?.kind ?? null,
       actorId: row.actor?.id ?? null,
       taskId: row.taskId ?? null,
+      observationId: row.observationId ?? null,
       note: row.note ?? null,
     })
     .returning();
@@ -114,6 +116,18 @@ export function forwardOf(graph: StageGraph, stageId: string): StageRow[] {
 export function isTerminal(graph: StageGraph, stage: StageRow): boolean {
   if (graph.edges.length === 0) return stage.isTerminal;
   return forwardOf(graph, stage.id).length === 0;
+}
+
+/** The database equivalent of isTerminal for queries over pipelineStages, including pipelines with no edges. */
+export function terminalStagePredicate() {
+  return sql<boolean>`case when exists (
+    select 1 from ${pipelineTransitions} edge where edge.pipeline_id = ${pipelineStages.pipelineId}
+  ) then not exists (
+    select 1 from ${pipelineTransitions} edge
+    join ${pipelineStages} later on later.id = edge.to_stage_id and later.pipeline_id = edge.pipeline_id
+    where edge.pipeline_id = ${pipelineStages.pipelineId} and edge.from_stage_id = ${pipelineStages.id}
+      and (later.position, later.key) > (${pipelineStages.position}, ${pipelineStages.key})
+  ) else ${pipelineStages.isTerminal} end`;
 }
 
 /** One stage, by its id. */

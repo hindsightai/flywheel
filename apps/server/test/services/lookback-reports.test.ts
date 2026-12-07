@@ -50,8 +50,10 @@ it("records a clean review locally and closes the review task", async () => {
   expect(await reports.complete(agent, { disposition: "no_finding" })).toEqual({ disposition: "no_finding", revisionId: null });
   const [task] = await t.ctx.db.select().from(tasks).where(eq(tasks.id, agent.taskId));
   expect(task?.status).toBe("done");
-  expect(await reports.deliverPending()).toBe(0);
-  expect(t.ctx.hindsight.documents.size).toBe(0);
+  expect(await t.ctx.services.workMemoryDelivery.deliverPending()).toBe(1);
+  const documents = [...t.ctx.hindsight.documents.values()].flatMap(bank => [...bank.values()]);
+  expect(documents).toHaveLength(1);
+  expect(documents[0]?.tags).not.toContain("kind:lookback");
 });
 
 it("accepts only the bound lead, captured stages and evidence for this case, and delivers one revision on retry", async () => {
@@ -77,15 +79,15 @@ it("accepts only the bound lead, captured stages and evidence for this case, and
   expect(first?.revisionId).toBeTruthy();
   expect(second).toEqual(first);
   t.ctx.hindsight.setUnreachable("offline");
-  expect(await reports.deliverPending()).toBe(0);
+  expect(await t.ctx.services.workMemoryDelivery.deliverPending()).toBe(0);
   t.ctx.hindsight.setUnreachable(null);
-  expect(await reports.deliverPending(new Date(Date.now() + 3600000))).toBe(1);
-  expect(await reports.deliverPending()).toBe(0);
+  expect(await t.ctx.services.workMemoryDelivery.deliverPending(new Date(Date.now() + 3600000))).toBe(1);
+  expect(await t.ctx.services.workMemoryDelivery.deliverPending()).toBe(0);
   const docs = [...t.ctx.hindsight.documents.values()].flatMap((bank) => [...bank.values()]);
   expect(docs).toHaveLength(1);
   expect(docs[0]).toMatchObject({
-    documentId: `lookback:${receipt.workProductId}`,
-    tags: ["kind:lookback", `team:${receipt.teamId}`, `business_function:${receipt.businessFunctionId}`, `stage:${stage}`],
+    documentId: `work_product:${receipt.workProductId}`,
+    tags: expect.arrayContaining(["kind:work_product", "kind:lookback", `team:${receipt.teamId}`, `business_function:${receipt.businessFunctionId}`, `stage:${stage}`]),
     metadata: { local_report_revision: first!.revisionId },
   });
 });
@@ -102,13 +104,13 @@ it("links a precedent to the exact HOS report revision when the next lead asks a
       },
     ],
   });
-  await reports.deliverPending();
+  await t.ctx.services.workMemoryDelivery.deliverPending();
   const next = await closeArticle();
   const answer = await reports.reflect(next.agent, { question: "Have we changed how we select a topic?", stageIds: [] });
   const [record] = [...t.ctx.hindsight.documents.values()].flatMap((bank) => [...bank.values()]);
   expect(answer.references).toHaveLength(1);
   expect(answer.references[0]).toMatchObject({
-    documentId: `lookback:${receipt.workProductId}`,
+    documentId: `work_product:${receipt.workProductId}`,
     reportUrl: record!.metadata.report_url,
     localDocumentId: expect.any(String),
   });
@@ -123,4 +125,38 @@ it("leaves review tasks with the original product in portable organization bundl
   const bundle = await (await t.ctx.request("GET", `${base}/${(await exported.json()).id}/content`)).json();
   expect(bundle.tasks.length).toBeGreaterThan(0);
   expect(bundle.tasks.map((row: { identifier: string }) => row.identifier)).not.toContain(task!.identifier);
+});
+
+it("updates the already delivered work account on the same identity when the lead finishes a lookback", async () => {
+  const { agent, receipt, stage, reports } = await review();
+  const delivery = t.ctx.services.workMemoryDelivery;
+  expect(await delivery.deliverPending()).toBe(1);
+  const all = () => [...t.ctx.hindsight.documents.values()].flatMap(bank => [...bank.values()]);
+  const original = all()[0]!;
+  await reports.complete(agent, { disposition: "finding", findings: [{
+    report: "Inspect the premise before commissioning the next draft.",
+    stageIds: [stage], sourceRefs: [`work_product:${receipt.workProductId}`],
+  }] });
+  expect(await delivery.deliverPending()).toBe(1);
+  const combined = all()[0]!;
+  expect(all()).toHaveLength(1);
+  expect(combined.documentId).toBe(original.documentId);
+  expect(combined.content).toContain(original.content);
+  expect(combined.content).toContain("## Lookback");
+  // Simulate the provider finishing an old request after acknowledging the replacement.
+  await t.ctx.hindsight.retainDocument(original);
+  expect(await delivery.deliverPending(new Date(Date.now() + 20 * 60_000))).toBe(1);
+  expect(all()).toEqual([combined]);
+});
+
+it("withholds a synthesized answer when a cited document belongs outside this review", async () => {
+  const {agent, reports} = await review();
+  const reflect = vi.spyOn(t.ctx.hindsight, "reflect").mockResolvedValue({
+    text:"Restricted details", sources:[{documentId:`work_product:${newId()}`,text:"Restricted details"}],
+  });
+  try {
+    const answer = await reports.reflect(agent,{question:"What have we tried?",stageIds:[]});
+    expect(answer.references).toEqual([]);
+    expect(answer.answer).not.toContain("Restricted details");
+  } finally { reflect.mockRestore(); }
 });

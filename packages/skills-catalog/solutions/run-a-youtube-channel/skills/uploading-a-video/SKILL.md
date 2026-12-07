@@ -44,7 +44,7 @@ Do these in the same run as the upload:
 - Set the altered or synthetic content setting as the platform's rule requires (`working-on-the-youtube-channel`, Disclosure on the platforms). When a required question blocks the upload, answer it truthfully, and say so in your comment.
 - Set the related video. A Short can carry one clickable link, the related video, set in YouTube Studio on the desktop, to a video of the same channel. Set it to the long video the Short was cut from. Otherwise set it to a published video of the channel on the closest subject. Otherwise leave it empty.
 - Set `slot` on the work product with `update_work_product`.
-- After Studio saves the upload, call `record_youtube_publication` from the Upload task. Give the work product ID, approved revision ID, Studio channel ID, video ID, visibility, release slot with timezone, time checked and what you saw. Give a null slot when none is known. Use Scheduled only when Studio shows it and its release time. This saves the identity for the team.
+- After Studio saves the upload, call `record_work_product_evidence` for this work product with evidenceType `upload-check`, the approved revision ID, observed Studio URL, time checked, and a stable idempotency key for this observation. Give the observed `channelId`, `videoId` and `visibility` in values. Include `scheduledFor` with a timezone when Studio shows a scheduled release. Use a fresh key for a later check. For a replacement of the approved cut, identify the previous observation with `replacesObservationId`.
 - Write the title, work product UUID, channel ID, video ID and expected slot on one line in `release-record`.
 
 While the video waits, keep the task open. The server wakes the Upload task to verify the recorded release. At that wake, check the existing video in Studio and record its current visibility and release time.
@@ -67,7 +67,7 @@ When the video is public and plays on the channel:
 2. Delete your upload copies, and say what and how much in your done comment.
 3. Create a backup task for the Editor who built it (`working-on-the-youtube-channel`, `references/backing-up-a-published-video.md`).
 4. Post a pinned comment only when the packaging names one.
-5. Call `record_youtube_publication` with the verified Public visibility. It closes the Upload task and starts the usual result checks.
+5. Call `record_work_product_evidence` for `upload-check` with the verified `public` visibility. It closes the Upload task and starts the usual result checks.
 
 ## Creating the channel
 

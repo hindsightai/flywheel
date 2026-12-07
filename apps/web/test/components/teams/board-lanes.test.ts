@@ -29,6 +29,13 @@ describe("the column of a task", () => {
     expect(columnOf(item(overrides), today)).toBe(expected);
   });
 
+  it("shows the actual next action for a final-stage check on a custom work type", () => {
+    const wait = { policyId: otherId, evidenceType: "settlement", ownerId: otherId, revisionId: null, observationId: null, waitsOnBoss: false, nextCheckAt: "2026-11-10T09:00:00.000Z" };
+    expect(columnOf(item({ status: "in_progress", finalStageWait: wait }), today, now)).toBe("scheduled");
+    expect(columnOf(item({ status: "in_progress", finalStageWait: { ...wait, nextCheckAt: null, waitsOnBoss: true } }), today, now)).toBe("waiting");
+    expect(columnOf(item({ status: "in_progress", finalStageWait: { ...wait, nextCheckAt: null } }), today, now)).toBe("in_progress");
+  });
+
   /** Only a request puts a task in Waiting on you, so that column takes no drop. */
   it("sets a status for a drop on every column but Scheduled and Waiting on you", () => {
     expect(DROP_STATUS).toEqual({ scheduled: null, todo: "todo", in_progress: "in_progress", in_review: "in_review", waiting: null, blocked: "blocked", done_today: "done" });

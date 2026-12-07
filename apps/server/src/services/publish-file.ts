@@ -4,7 +4,7 @@ import { basename, join } from "node:path";
 import type { Executor } from "@hindsight-os/db";
 import { ValidationError } from "../errors";
 import { findTask } from "../repos/tasks";
-import { approvedVersionOf, deliverableMediaOf, workProductOfMedia } from "../repos/work-product-reads";
+import { approvedVersionOf, currentDeliverableRevisionId, deliverableMediaOf, workProductOfMedia } from "../repos/work-product-reads";
 import { agentWorkDir } from "../runtime/workdir";
 import type { AttachmentService } from "./attachments";
 import type { SlotCaller } from "./tool-runtime";
@@ -51,7 +51,9 @@ export interface UploadRequest {
 export function createPublishFileGuard(deps: PublishFileDeps) {
   /** The approved file of a work product, and what the agent reads when another file is refused. */
   async function approvalOf(companyId: string, workProductId: string) {
-    const approved = await approvedVersionOf(deps.db, companyId, workProductId);
+    const version = await approvedVersionOf(deps.db, companyId, workProductId);
+    const current = await currentDeliverableRevisionId(deps.db, companyId, workProductId);
+    const approved = version?.revisionId === current ? version : null;
     const named = approved?.assetId
       ? `The boss approved version ${approved.number}. Read approved.assetId with get_work_product, and give it as assetId.`
       : "The boss has not approved a version of this work product with a file. Do not upload it. Say so in a comment, and block the task for the agent that asked you.";
@@ -77,7 +79,7 @@ export function createPublishFileGuard(deps: PublishFileDeps) {
     const { approved, named } = await approvalOf(companyId, workProductId);
     for (const file of files) {
       // A missing file is said by the browser step, with its path.
-      if (!file.bytes || isPicture(file.bytes)) continue;
+      if (!file.bytes || (media === "video" && isPicture(file.bytes))) continue;
       if (!approved?.sha256 || hashOf(file.bytes) !== approved.sha256) throw new ValidationError(`That file is not the file the boss approved. ${named}`, { field: "paths" });
     }
     if (!input.assetId) return [...input.paths];
@@ -85,13 +87,13 @@ export function createPublishFileGuard(deps: PublishFileDeps) {
     if (stage) {
       if (!approved.sha256) throw new ValidationError("The approved version has no stored checksum.", { field: "assetId" });
       const file = await deps.attachments.openContent(approved.assetId);
-      const filename = basename(file.filename ?? `${approved.assetId}.mp4`);
+      const filename = basename(file.filename ?? approved.assetId);
       return [await stage({ filename, byteSize: file.totalBytes, stream: file.stream, sha256: approved.sha256 }), ...input.paths];
     }
     const file = await deps.attachments.content(approved.assetId);
     const sha256 = hashOf(file.bytes);
     if (sha256 !== approved.sha256) throw new ValidationError("The stored file no longer matches the approved version.", { field: "assetId" });
-    const filename = basename(file.filename ?? `${approved.assetId}.mp4`);
+    const filename = basename(file.filename ?? approved.assetId);
     const dir = join(agentWorkDir({ instanceDir: deps.instanceDir, companyId, taskId: caller.taskId }), "approved");
     await mkdir(dir, { recursive: true });
     // Kept as a label only: the name is reduced to its last segment, so it never decides a directory.

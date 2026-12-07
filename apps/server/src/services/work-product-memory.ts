@@ -1,3 +1,4 @@
+import { canAttachLookback } from "./legacy-lookback-identity";
 import { isDeepStrictEqual } from "node:util";
 import {
   deliverableTypes,
@@ -7,11 +8,15 @@ import {
   tasks,
   workProductMemoryCases as cases,
   workProducts,
+  workProductLookbacks,
   type Executor,
 } from "@hindsight-os/db";
 import { ApprovePayload, SubmitWorkMemory, WorkMemoryPolicy, WORK_PRODUCT_DELIVERABLE_KEY } from "@hindsight-os/shared";
 import { and, eq, inArray, or, sql } from "drizzle-orm";
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from "../errors";
+import { lookbackEvidence } from "./lookback-evidence";
+import { feedbackCitation } from "./feedback-decisions";
+import { createPersonNotes } from "./person-notes";
 import { isTerminal } from "../repos/work-products";
 import { graphOf, typeOf } from "./stage-graph";
 import {
@@ -20,6 +25,7 @@ import {
   disabledPolicy,
   disposition,
   memoryContext,
+  publicAuthoringTask,
   premiseFingerprint,
   type MemoryRow,
 } from "./work-product-memory-evidence";
@@ -98,6 +104,45 @@ async function validAccount(tx: Executor, ctx: Context, account: Account, outcom
   return true;
 }
 
+// Only the terminal transition itself is needed to report this minimum account.
+async function terminalAccount(tx: Executor, ctx: Context) {
+  const date = ctx.work.closedAt ?? ctx.work.sentOutAt;
+  if (!date) return null;
+  const proof = ctx.work.finalPolicyId && !ctx.work.stopReason ? await disposition(tx, ctx) : null;
+  const outcome = ctx.work.stopReason ? "stopped" : proof?.verified ? proof.outcome : ctx.work.sentOutAt ? "sent" : "closed";
+  const title = (await publicAuthoringTask(tx, ctx, ctx.work.createdByTaskId, null)) ? ctx.work.title : ctx.type.label;
+  return {
+    ...empty,
+    sourceDate: date,
+    outcome,
+    summary: { problem: title, details: ctx.type.label, observedOutcome: outcome },
+    receiptRefs: proof?.verified ? proof.receiptRefs : [{ kind: "closure" as const, id: ctx.work.id, at: date.toISOString() }],
+  };
+}
+
+async function findingRevision(tx: Executor, ctx: Context) {
+  const [receipt] = await tx
+    .select()
+    .from(workProductLookbacks)
+    .where(
+      and(
+        eq(workProductLookbacks.companyId, ctx.work.companyId),
+        eq(workProductLookbacks.workProductId, ctx.work.id),
+        eq(workProductLookbacks.businessFunctionId, ctx.work.businessFunctionId),
+        eq(workProductLookbacks.teamId, ctx.team.id),
+        eq(workProductLookbacks.disposition, "finding"),
+      ),
+    );
+  if (!receipt?.reportRevisionId || receipt.retiredReason) return null;
+  if (!(await canAttachLookback(tx, { ...receipt, reportRevisionId: receipt.reportRevisionId }, ctx.team.hindsightBankId))) return null;
+  const evidence = await lookbackEvidence(tx, receipt);
+  const allowed = new Set(evidence.sourceRefs);
+  for (const ref of new Set(receipt.findings.flatMap((f) => f.sourceRefs))) {
+    if (!allowed.has(ref) && !(await feedbackCitation(tx, createPersonNotes({ db: tx }), receipt, ref))) return null;
+  }
+  return receipt.reportRevisionId;
+}
+
 export async function isWorkMemoryCurrent(tx: Executor, row: MemoryRow): Promise<boolean> {
   if (row.desiredOperation !== "retain" || !row.outcome) return false;
   const ctx = await memoryContext(tx, row.workProductId);
@@ -110,6 +155,17 @@ export async function isWorkMemoryCurrent(tx: Executor, row: MemoryRow): Promise
     ctx.type.key !== row.typeKey
   )
     return false;
+  if (row.lookbackRevisionId !== (await findingRevision(tx, ctx))) return false;
+  if (!row.sourceRevisionId) {
+    const minimal = await terminalAccount(tx, ctx);
+    return (
+      !!minimal &&
+      row.outcome === minimal.outcome &&
+      row.canonicalUrl === null &&
+      isDeepStrictEqual(row.summary, minimal.summary) &&
+      isDeepStrictEqual(row.receiptRefs, minimal.receiptRefs)
+    );
+  }
   const policy = ctx.type.workMemoryPolicy;
   if (!policy || (policy.mode === "exceptions" && !row.nominationReason)) return false;
   const state = await disposition(tx, ctx);
@@ -129,6 +185,8 @@ async function withdraw(tx: Executor, row: MemoryRow) {
     .update(cases)
     .set({
       ...empty,
+      candidateAccount: null,
+      lookbackRevisionId: null,
       title: "",
       outcome: null,
       canonicalUrl: null,
@@ -157,11 +215,7 @@ async function briefAccount(tx: Executor, ctx: Context, approvalId: string): Pro
     .from(documents)
     .innerJoin(documentRevisions, eq(documentRevisions.id, documents.currentRevisionId))
     .where(
-      and(
-        eq(documents.ownerKind, "work_product"),
-        eq(documents.ownerId, ctx.work.id),
-        eq(documents.key, WORK_PRODUCT_DELIVERABLE_KEY),
-      ),
+      and(eq(documents.ownerKind, "work_product"), eq(documents.ownerId, ctx.work.id), eq(documents.key, WORK_PRODUCT_DELIVERABLE_KEY)),
     );
   if (!brief || !(await accountSource(tx, ctx, brief.rev.id))) return;
   const request = await commissioning(tx, ctx, ctx.type.workMemoryPolicy!.commitmentDecisionKey!);
@@ -207,21 +261,20 @@ async function reconcile(tx: Executor, workId: string, submission?: { binding: B
   await tx.select({ id: workProducts.id }).from(workProducts).where(eq(workProducts.id, workId)).for("update");
   const ctx = await memoryContext(tx, workId);
   const rows = await tx.select().from(cases).where(eq(cases.workProductId, workId)).for("update");
-  const target = ctx?.team.hindsightBankId;
-  const policy = ctx?.type.workMemoryPolicy;
+  // An empty destination is a local outbox entry until the team bank can be provisioned.
+  const target = ctx?.team.hindsightBankId ?? "";
+  const policy = ctx?.type.workMemoryPolicy ?? disabledPolicy;
+  const terminal = ctx && (await terminalAccount(tx, ctx));
   for (const row of rows) {
-    if (!ctx || !policy || policy.mode === "disabled" || row.bankId !== target || row.teamId !== ctx.team.id)
-      await withdraw(tx, row);
+    if (!ctx || (!terminal && policy.mode === "disabled") || row.bankId !== target || row.teamId !== ctx.team.id) await withdraw(tx, row);
   }
-  if (!ctx || !policy || policy.mode === "disabled" || !target) {
+  if (!ctx || (!terminal && policy.mode === "disabled") || (!target && !terminal)) {
     if (submission) throw new ConflictError("Configure this work type and its team bank before submitting a case.");
     return;
   }
   const current = rows.find((r) => r.bankId === target);
   const sameAudience =
-    current?.teamId === ctx.team.id &&
-    current.businessFunctionId === ctx.work.businessFunctionId &&
-    current.typeId === ctx.type.id;
+    current?.teamId === ctx.team.id && current.businessFunctionId === ctx.work.businessFunctionId && current.typeId === ctx.type.id;
   const state = await disposition(tx, ctx);
   const prospective = policy.terminals.find((t) => t.stageId === ctx.work.stageId)?.outcome;
   const intended =
@@ -240,12 +293,12 @@ async function reconcile(tx: Executor, workId: string, submission?: { binding: B
           nominationReason: current.nominationReason,
         }
       : empty;
+  if (sameAudience && current?.candidateAccount) {
+    const pending = current.candidateAccount;
+    account = { ...pending, sourceDate: pending.sourceDate ? new Date(pending.sourceDate) : null };
+  }
   // A summary supplied while the final stage is being worked can turn live once, at its actual close.
-  if (
-    state?.verified &&
-    (ctx.work.closedAt || ctx.work.sentOutAt) &&
-    account.sourceFingerprint === keyFor(ctx, state.outcome, null)
-  )
+  if (state?.verified && (ctx.work.closedAt || ctx.work.sentOutAt) && account.sourceFingerprint === keyFor(ctx, state.outcome, null))
     account = { ...account, sourceFingerprint: keyFor(ctx, state.outcome) };
   if (state?.approvalId && account.sourceFingerprint === keyFor(ctx, state.outcome) && !account.approvalId)
     account = { ...account, approvalId: state.approvalId };
@@ -286,35 +339,45 @@ async function reconcile(tx: Executor, workId: string, submission?: { binding: B
     state?.outcome === "committed" &&
     state.approvalId &&
     policy.mode === "all" &&
-    !rows.some(
-      (row) => row.teamId !== ctx.team.id || row.bankId !== target || row.businessFunctionId !== ctx.work.businessFunctionId,
-    ) &&
+    !rows.some((row) => row.teamId !== ctx.team.id || row.bankId !== target || row.businessFunctionId !== ctx.work.businessFunctionId) &&
     (!account.summary || !(await validAccount(tx, ctx, account, "committed")))
   ) {
     const brief = await briefAccount(tx, ctx, state.approvalId);
     // A material change to the premise needs a new account. The unchanged old brief cannot describe the new premise.
     if (brief && brief.sourceRevisionId !== account.sourceRevisionId) account = brief;
   }
-  if (policy.mode === "exceptions" && !account.nominationReason) {
+  if (!terminal && policy.mode === "exceptions" && !account.nominationReason) {
     if (current) await withdraw(tx, current);
     return;
   }
-  if (!submission && !state && !current) return;
-  if (!state && !submission && current && !current.sourceRevisionId && current.status !== "pending_evidence") return;
-  const live =
+  if (!terminal && !submission && !state && !current) return;
+  if (!terminal && !state && !submission && current && !current.sourceRevisionId && current.status !== "pending_evidence") return;
+  const enriched =
+    policy.mode !== "disabled" &&
+    (policy.mode !== "exceptions" || !!account.nominationReason) &&
     !!state?.verified &&
     (!state.approvalId || account.approvalId === state.approvalId) &&
     (await validAccount(tx, ctx, account, state.outcome));
+  const minimal = enriched ? null : terminal;
+  const live = enriched || !!minimal;
   const changes = {
-    ...account,
+    ...(minimal ?? account),
+    candidateAccount:
+      minimal &&
+      account.sourceRevisionId &&
+      (await accountSource(tx, ctx, account.sourceRevisionId)) &&
+      account.sourceFingerprint === keyFor(ctx, intended)
+        ? { ...account, sourceDate: account.sourceDate?.toISOString() ?? null }
+        : null,
+    lookbackRevisionId: terminal ? await findingRevision(tx, ctx) : null,
     teamId: ctx.team.id,
     typeKey: ctx.type.key,
     businessFunctionId: ctx.work.businessFunctionId,
     typeId: ctx.type.id,
-    title: live ? account.summary!.problem.slice(0, 200) : "",
-    outcome: state?.outcome ?? null,
-    receiptRefs: live && state ? state.receiptRefs : [],
-    canonicalUrl: live ? (state?.url ?? null) : null,
+    title: minimal ? minimal.summary.problem : enriched ? account.summary!.problem.slice(0, 200) : "",
+    outcome: minimal?.outcome ?? state?.outcome ?? null,
+    receiptRefs: minimal?.receiptRefs ?? (enriched && state ? state.receiptRefs : []),
+    canonicalUrl: enriched ? (state?.url ?? null) : null,
     desiredOperation: live ? ("retain" as const) : ("remove" as const),
   };
   const status = live ? ("queued" as const) : ("pending_evidence" as const);

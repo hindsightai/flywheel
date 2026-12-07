@@ -1,4 +1,5 @@
 import { and, asc, desc, eq, gt, inArray, isNotNull, isNull, or, sql, type SQL } from "drizzle-orm";
+import { finalStageWaits } from "./final-stage-waits";
 import { publicationWaitsOf } from "./publication-waits";
 import { holdsTaskSql } from "./interactions";
 import { graphOfPipeline, isTerminal, type StageGraph } from "./work-products";
@@ -170,7 +171,7 @@ export async function artifactsOfWorkProduct(db: Executor, companyId: string, wo
     .orderBy(desc(artifacts.createdAt), desc(artifacts.id));
 }
 
-/** The one file a work product's type declares it delivers: "video", "image", or null for a type that delivers text. */
+/** The required final file category. Null when the type has no final-file requirement. */
 export async function deliverableMediaOf(db: Executor, companyId: string, workProductId: string): Promise<DeliverableMedia | null> {
   const [row] = await db
     .select({ media: deliverableTypes.deliverableMedia })
@@ -182,7 +183,7 @@ export async function deliverableMediaOf(db: Executor, companyId: string, workPr
 }
 
 /** The word for the declared media in a sentence an agent reads. */
-export const mediaWord = (media: DeliverableMedia): string => (media === "video" ? "video" : "picture");
+export const mediaWord = (media: DeliverableMedia): string => (media === "image" ? "picture" : media);
 
 /** The declared media and the newest version of the deliverable, with the file it names. */
 async function signOffFacts(db: Executor, companyId: string, workProductId: string) {
@@ -219,7 +220,8 @@ export async function versionMediaRefusal(db: Executor, companyId: string, workP
   const [file] = await db
     .select({ id: artifacts.id })
     .from(artifacts)
-    .where(and(eq(artifacts.companyId, companyId), or(eq(artifacts.workProductId, workProductId), inArray(artifacts.taskId, ofWork)), eq(artifacts.kind, media)))
+    .innerJoin(assets, eq(assets.id, artifacts.assetId))
+    .where(and(eq(artifacts.companyId, companyId), or(eq(artifacts.workProductId, workProductId), inArray(artifacts.taskId, ofWork)), media === "file" ? undefined : sql`${assets.contentType} like ${media + "/%"}`))
     .limit(1);
   return file ? namesNoFile(media) : null;
 }
@@ -452,10 +454,10 @@ export async function taskReadsOf(
   db: Executor,
   companyId: string,
   rows: ReadonlyArray<{ id: string; status: TaskStatus; assigneeKind: ActorKind | null; workProductId: string | null; goalId?: string | null }>,
-): Promise<Map<string, { publicationWait?: NonNullable<TaskListItem["publicationWait"]>; workProduct: TaskWorkProduct | null; waitsOnPerson: boolean; goal: TaskGoal | null }>> {
+): Promise<Map<string, { finalStageWait?: NonNullable<TaskListItem["finalStageWait"]>; publicationWait?: NonNullable<TaskListItem["publicationWait"]>; workProduct: TaskWorkProduct | null; waitsOnPerson: boolean; goal: TaskGoal | null }>> {
   const workProductIds = [...new Set(rows.flatMap((row) => (row.workProductId ? [row.workProductId] : [])))];
   const goalIds = [...new Set(rows.flatMap((row) => (row.goalId ? [row.goalId] : [])))];
-  const [waiting, named, goalRows, publicationWaits] = await Promise.all([
+  const [waiting, named, goalRows, publicationWaits, finalWaits] = await Promise.all([
     tasksWaitingOnPerson(db, companyId, rows),
     workProductIds.length > 0
       ? db
@@ -469,14 +471,21 @@ export async function taskReadsOf(
       ? db.select({ id: goals.id, measureKey: goals.measureKey, target: goals.target, endOn: goals.endOn, status: goals.status }).from(goals).where(and(eq(goals.companyId, companyId), inArray(goals.id, goalIds)))
       : Promise.resolve([]),
     publicationWaitsOf(db, companyId, rows.filter(row => row.workProductId && (row.status === "todo" || row.status === "in_progress")).map(row => row.id)),
+    finalStageWaits(db, { companyId, ids: rows.filter(row => row.workProductId).map(row => row.id) }),
   ]);
+  const checks = new Map(finalWaits.filter(row => !row.accepted).map(row => [row.taskId, {
+    policyId: row.policyId, evidenceType: row.evidenceType, revisionId: row.revisionId,
+    observationId: row.current?.id ?? null, ownerId: row.agentId, waitsOnBoss: row.definition.reporter === "person",
+    nextCheckAt: row.bookedAt && row.agentStatus === "active" && row.functionStatus !== "paused" ? new Date(row.bookedAt).toISOString() : null,
+  }]));
   const byId = new Map(named.map((row) => [row.id, row]));
   const goalById = new Map(goalRows.map((row) => [row.id, { id: row.id, measureKey: row.measureKey, target: row.target, endOn: row.endOn, proposed: row.status === "proposed" }]));
   return new Map(
     rows.map((row) => {
       const workProduct = row.workProductId ? byId.get(row.workProductId) : undefined;
       const wait = publicationWaits.get(row.id);
-      return [row.id, { ...(wait ? { publicationWait: wait } : {}), workProduct: workProduct ? { id: workProduct.id, title: workProduct.title, typeLabel: workProduct.typeLabel, stageId: workProduct.stageId, stageName: workProduct.stageName } : null, waitsOnPerson: waiting.has(row.id), goal: row.goalId ? (goalById.get(row.goalId) ?? null) : null }];
+      const finalStageWait = checks.get(row.id);
+      return [row.id, { ...(finalStageWait ? { finalStageWait } : {}), ...(wait ? { publicationWait: wait } : {}), workProduct: workProduct ? { id: workProduct.id, title: workProduct.title, typeLabel: workProduct.typeLabel, stageId: workProduct.stageId, stageName: workProduct.stageName } : null, waitsOnPerson: waiting.has(row.id) || finalStageWait?.waitsOnBoss === true, goal: row.goalId ? (goalById.get(row.goalId) ?? null) : null }];
     }),
   );
 }

@@ -99,6 +99,11 @@ export function wakeSection(input: PromptInput): string[] {
   }
   if (payload.browserVerificationOnly === true) lines.push("A browser is available again. Verify the current state of the existing work by reading it and report what you observe. Any publication, schedule change, or other external write requires a separate decision.");
   else if (typeof payload.browserCapacityWaitId === "string") lines.push("A browser is available again. Retry the browser start for this task.");
+  if (payload.evidenceVerification) {
+    lines.push("", "## Delivery verification",
+      "This is a read-only delivery check for the work product and revision below. An earlier revision’s external item does not establish delivery of this revision.",
+      fence(JSON.stringify(payload.evidenceVerification)));
+  }
   if (checkPublication) {
     lines.push("", "## Publication verification",
       "The Publisher owns this existing upload. The release time is the recorded slot. A null value means the server has no confirmed time. The requested check is on the existing video in Studio.",

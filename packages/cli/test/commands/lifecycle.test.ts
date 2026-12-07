@@ -536,6 +536,15 @@ test("update sets up the browser and the media tools after the download and befo
   assert.ok(h.events.includes("start (shim 0.3.0)"));
 });
 
+test("update can defer optional media provisioning while completing the upgrade", async () => {
+  const h = upgradeHarness("defer-media");
+  const result = await runUpdate({ check: false, yes: true, media: false }, {
+    ...h.deps, ensureMedia: async () => assert.fail("unexpected host media installation"),
+  });
+  assert.equal(result.installed, "0.3.0");
+  assert.ok(h.events.includes("start (shim 0.3.0)"));
+});
+
 test("update refuses when more than one instance in the home has a service, and names them", async () => {
   const h = upgradeHarness("one");
   writeConfig(instancePaths(h.paths.home, "two"), defaultConfig("two"));

@@ -249,7 +249,7 @@ it("merges strict outcome searches, skips duplicate, stale and foreign IDs, and 
     recall.mockRejectedValue(new Error("Offline"));
     expect((await search().find(p, { description: "a common symptom" })).state).toBe("provider_unavailable");
     await t.ctx.db.update(deliverableTypes).set({ workMemoryPolicy: null }).where(eq(deliverableTypes.id, t.ticketTypeId));
-    expect((await search().find(p, { description: "a common symptom" })).state).toBe("disabled");
+    expect((await search().find(p, { description: "a common symptom" })).state).toBe("provider_unavailable");
   } finally {
     recall.mockRestore();
   }

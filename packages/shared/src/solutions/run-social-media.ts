@@ -67,9 +67,9 @@ const definition: SolutionInput = {
    * number once it has named its network.
    */
   reports: [
-    { name: "Posts published", does: "Agents will write each post and publish it at its slot.", source: "count", from: "post rows", unit: "count" },
-    { name: "Posts approved with no change", does: "Agents will write posts that you approve with no change asked.", source: "count", from: "post rows", unit: "percent" },
-    { name: "Days from idea to published post", does: "Agents will publish each idea as a post the same week.", source: "count", from: "post rows", unit: "count", better: "lower" },
+    { name: "Posts published", does: "Agents will write each post and publish it at its slot.", sourceBinding: { capability: "deliverables_sent" }, source: "count", from: "post rows", unit: "count" },
+    { name: "Posts approved with no change", does: "Agents will write posts that you approve with no change asked.", sourceBinding: { capability: "approved_without_change" }, source: "count", from: "post rows", unit: "percent" },
+    { name: "Days from idea to published post", does: "Agents will publish each idea as a post the same week.", sourceBinding: { capability: "median_days_to_delivery" }, source: "count", from: "post rows", unit: "count", better: "lower" },
   ],
   /**
    * The rules this entry starts with. Every team also gets the standard rules.

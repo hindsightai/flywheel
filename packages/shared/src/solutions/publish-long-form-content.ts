@@ -61,18 +61,8 @@ const definition: SolutionInput = {
   ],
   /** No promise. The Content lead proposes the pace in the plan. After the boss accepts the plan, the Content lead sets the promise with set_cadence from it. */
   promises: null,
-  /**
-   * Two numbers, and they come from two places.
-   *
-   * The first is counted from our own rows. A published piece is a resolved work item of this function, and
-   * `PUBLISHED_COUNT_KEYS` in `packages/shared/src/api/kpis.ts` holds the key.
-   *
-   * The second is read on a page. The Google Analytics entry in `connectors/catalogue.json` carries
-   * `methods: []`, so no connector can serve it. The lead opens Google Analytics in the browser this product
-   * runs. The server records `browser` only while the agent's browser is on that origin.
-   */
   reports: [
-    { name: "Long-form pieces published", does: "Agents will pick a topic, make the piece and publish it.", source: "count", from: "long-form piece rows", unit: "count" },
+    { name: "Long-form pieces published", does: "Agents will pick a topic, make the piece and publish it.", sourceBinding: { capability: "deliverables_sent" }, source: "count", from: "long-form piece rows", unit: "count" },
     { name: "Visits to long-form pages", does: "Agents will update the pieces that lose visits and write more on the topics that gain them.", source: "browser", from: "Google Analytics", origin: "https://analytics.google.com", readAt: "07:00", unit: "count" },
   ],
   /**

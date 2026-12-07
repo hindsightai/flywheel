@@ -1,3 +1,4 @@
+import { exportWorkDefinitions, importWorkDefinitions } from "./portable-work-definitions";
 import { and, count, desc, eq } from "drizzle-orm";
 import {
   agentApiKeys,
@@ -334,6 +335,7 @@ export function createPortabilityService(deps: PortabilityDeps) {
       tasks,
       routines,
       pipelines,
+      ...(include.pipelines ? {workFunctions:await exportWorkDefinitions(db,companyId)} : {}),
       documents,
       envInputs: [...envInputs.values()],
     };
@@ -698,6 +700,8 @@ export function createPortabilityService(deps: PortabilityDeps) {
             result.pipelines.push({ ref: pipeline.key, id: made.id, action: "created", plannedRef: made.key, reason: p.reason });
           }
         }
+
+        if (include.pipelines && bundle.workFunctions?.length) warnings.push(...await importWorkDefinitions(db,tid,bundle.workFunctions,pipelineIdByKey,agentRef,actor.id,new Set(result.agents.flatMap(a=>a.action==="created" && a.id ? [a.id] : []))));
 
         // Documents, on whichever owner arrived.
         if (include.documents) {

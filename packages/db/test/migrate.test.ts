@@ -2073,3 +2073,35 @@ it("upgrades populated unclassified metrics without reinterpreting readings or a
     await rm(dir, { recursive: true, force: true });
   }
 }, 120_000);
+
+it("seeds the work type from an installed definition and preserves the approved release without replaying it",async()=>{
+  const dir=await migrationsThrough(173);
+  const old=await createTestDatabase({fresh:true,suffix:"work_model_legacy",dir});
+  try {
+    const org=newId(),fn=newId(),team=newId(),type=newId(),wp=newId(),doc=newId(),revision=newId();
+    const sent="2026-12-01T13:00:00.000Z";
+    await old.sql.begin(async tx=>{
+      await tx`insert into hindsight_os.companies(id,name,slug,settings,task_key) values (${org},'Example','example','{}','EX')`;
+      await tx`insert into hindsight_os.teams(id,company_id,name,slug) values (${team},${org},'Team','team')`;
+      await tx`insert into hindsight_os.business_functions(id,company_id,team_id,name,slug) values (${fn},${org},${team},'Channel','channel')`;
+      await tx`insert into hindsight_os.deliverable_types(id,company_id,business_function_id,key,label,fields) values (${type},${org},${fn},'clip','Clip','[{"name":"local-title","kind":"text"}]')`;
+      await tx`insert into hindsight_os.work_products(id,company_id,business_function_id,type_id,title,source,sent_out_at) values (${wp},${org},${fn},${type},'Approved clip','person',${sent})`;
+      await tx`insert into hindsight_os.documents(id,company_id,owner_kind,owner_id,key,title) values (${doc},${org},'work_product',${wp},'deliverable','Clip')`;
+      await tx`insert into hindsight_os.document_revisions(id,company_id,document_id,revision_number,body) values (${revision},${org},${doc},7,'Approved bytes')`;
+      await tx`update hindsight_os.work_products set approved_revision_id=${revision} where id=${wp}`;
+      await tx`insert into hindsight_os.youtube_publications(company_id,work_product_id,revision_id,channel_id,video_id,visibility,observed_at,evidence,source_task_id,source_run_id)
+        values (${org},${wp},${revision},'channel','clip','public',${sent},'Observed',${newId()},${newId()})`;
+    });
+    await migrate(old.db);
+    await migrate(old.db);
+    expect(await old.sql`select type_id,version,fields from hindsight_os.work_type_versions`).toEqual([{type_id:type,version:1,fields:[{name:"local-title",kind:"text"}]}]);
+    expect(await old.sql`select id,approved_revision_id,definition_version,extract(epoch from sent_out_at)::float as sent_out_at from hindsight_os.work_products`).toEqual([{id:wp,approved_revision_id:revision,definition_version:1,sent_out_at:Date.parse(sent)/1000}]);
+    expect(await old.sql`select revision_id from hindsight_os.youtube_publications`).toEqual([{revision_id:revision}]);
+    expect(await old.sql`select id from hindsight_os.work_product_activity`).toHaveLength(0);
+    expect(await old.sql`select id from hindsight_os.work_product_evidence`).toHaveLength(0);
+    await expect(old.sql`update hindsight_os.work_type_versions set fields='[]'`).rejects.toThrow(/immutable/);
+  } finally {
+    await old.close();
+    await rm(dir,{recursive:true,force:true});
+  }
+},120000);

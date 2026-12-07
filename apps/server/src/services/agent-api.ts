@@ -402,16 +402,20 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
     const extension = filename.includes(".") ? (filename.split(".").pop() ?? "").toLowerCase() : "";
     const contentType = CONTENT_TYPE_BY_EXTENSION[extension] ?? "application/octet-stream";
     const kind = artifactKindFor(contentType);
-    if (kind === "file") throw new ValidationError("The file of a deliverable is a video or a picture. Hand over any other file without deliverable: true.", { fields: [{ path: "path", message: "not a video or a picture" }] });
-    const asset = await deps.attachments.upload(p.companyId, { filename, contentType, bytes, by: { kind: "agent", id: p.agentId }, as: "deliverable" });
+    const type = await findDeliverableType(db, p.companyId, workProduct.typeId);
+    const required = type?.deliverableMedia;
+    if (required && required !== "file" && !contentType.startsWith(`${required}/`)) {
+      throw new ValidationError(`This work product requires a ${required} file.`, { field: "path", contentType });
+    }
+    const asset = await deps.attachments.upload(p.companyId, { filename, contentType, bytes, by: { kind: "agent", id: p.agentId }, as: "deliverable", deliverableTypeId: workProduct.typeId });
     // The hash the server computed from the bytes while it stored them.
     const [stored] = await db.select({ sha256: assets.sha256 }).from(assets).where(eq(assets.id, asset.id)).limit(1);
-    const type = await findDeliverableType(db, p.companyId, workProduct.typeId);
     const namesHash = ((type?.fields ?? []) as Array<{ name?: string }>).some((field) => field.name === "sha256");
     const id = newId();
     await db.transaction(async (tx) => {
       // The work product row is locked first. The artifact's foreign key takes a weaker lock on it, and an approval can wait between the two.
-      await findWorkProduct(tx, p.companyId, workProductId, { lock: true });
+      const locked = await findWorkProduct(tx, p.companyId, workProductId, { lock: true });
+      if (!locked) throw new NotFoundError("Work product not found");
       await tx.insert(artifacts).values({ id, companyId: p.companyId, kind, title: input.title.trim(), assetId: asset.id, documentId: null, body: null, taskId, workProductId, producedByRunId: p.runId, producedByAgentId: p.agentId });
       const [current] = await tx
         .select({ body: documentRevisions.body })
@@ -421,7 +425,7 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
         .limit(1);
       const body = input.text ?? current?.body ?? "";
       await writeDeliverableWithin(tx, p, workProduct, { body, note: input.note?.trim() || `Handed over the file ${filename}` }, id);
-      if (namesHash) await tx.update(workProducts).set({ fields: { ...workProduct.fields, sha256: stored?.sha256 ?? null } }).where(and(eq(workProducts.companyId, p.companyId), eq(workProducts.id, workProductId)));
+      if (namesHash) await tx.update(workProducts).set({ fields: { ...locked.fields, sha256: stored?.sha256 ?? null } }).where(and(eq(workProducts.companyId, p.companyId), eq(workProducts.id, workProductId)));
     });
     return deps.artifacts.get(p.companyId, id);
   }
@@ -867,7 +871,7 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
      * A new title or new field values. The values merge over the values the work product holds, so an agent sends
      * only what it changes. The identity value names the work product, so it does not change.
      */
-    async updateWorkProduct(p: BoundAgent, id: string, input: { title?: string | undefined; fields?: Record<string, unknown> | undefined }): Promise<WorkProductDetail> {
+    async updateWorkProduct(p: BoundAgent, id: string, input: { title?: string | undefined; fields?: Record<string, unknown> | undefined; expectedVersion?: number | undefined }): Promise<WorkProductDetail> {
       const workProduct = await findWorkProduct(db, p.companyId, id);
       if (!workProduct) throw new NotFoundError("Work product not found", { workProductId: id });
       await assertItsTeam(p, workProduct.businessFunctionId);
@@ -879,10 +883,10 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
         if (identity && identity in input.fields && input.fields[identity] !== workProduct.fields[identity]) throw new ValidationError("The identity field of a work product does not change.", { field: `fields.${identity}` });
         // The server computes the hash of the deliverable's file from its bytes (MYORGA-818).
         if ("sha256" in input.fields && input.fields.sha256 !== workProduct.fields.sha256) throw new ValidationError("The server sets sha256 from the file you hand over with hand_over and deliverable: true. Do not set it.", { field: "fields.sha256" });
-        fields = { ...workProduct.fields, ...input.fields };
+        fields = input.fields;
       }
       const actor: RequestActor = { kind: "agent", id: p.agentId, runId: p.runId };
-      return deps.workProducts.patch(p.companyId, id, { ...(input.title !== undefined ? { title: input.title } : {}), ...(fields ? { fields } : {}) }, actor);
+      return deps.workProducts.patch(p.companyId, id, { ...(input.title !== undefined ? { title: input.title } : {}), ...(fields ? { fields } : {}), ...(input.expectedVersion ? {expectedVersion:input.expectedVersion} : {}) }, actor);
     },
 
     /** `read_deliverable`: the work product's deliverable document and its versions, newest first. */

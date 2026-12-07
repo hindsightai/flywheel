@@ -65,22 +65,11 @@ const definition: SolutionInput = {
   ],
   /** Four hours to a first reply. No cap: hundreds of tickets run at once. */
   promises: { kind: "response_window", withinMinutes: 240, wipCap: null },
-  /**
-   * Four numbers, and they come from two places.
-   *
-   * `connector` is honest for the first: Intercom is one of the 44 entries in `connectors/catalogue.json` with
-   * a non-empty `methods` array, counted 28 October 2026, so something can really call it. An organization on another
-   * help desk connects that one instead, and the number then reads as the agent's word until a connector
-   * serves it.
-   *
-   * The other three are counted from our own rows. A resolved ticket is a resolved work item of this function,
-   * and `COUNTS` in `apps/server/src/services/facts.ts` holds all three.
-   */
   reports: [
     { name: "Tickets opened", does: "Agents will read every new ticket the hour it opens.", source: "connector", from: "Intercom", unit: "count" },
-    { name: "Tickets resolved", does: "Agents will work each ticket until the person has the answer, then close it.", source: "count", from: "ticket rows", unit: "count" },
-    { name: "Tickets approved with no change", does: "Agents will draft answers that you approve with no change asked.", source: "count", from: "ticket rows", unit: "percent" },
-    { name: "Days to resolve a ticket", does: "Agents will answer a ticket the hour it opens and close it the same day.", source: "count", from: "ticket rows", unit: "count", better: "lower" },
+    { name: "Tickets resolved", does: "Agents will work each ticket until the person has the answer, then close it.", sourceBinding: { capability: "deliverables_sent" }, source: "count", from: "ticket rows", unit: "count" },
+    { name: "Tickets approved with no change", does: "Agents will draft answers that you approve with no change asked.", sourceBinding: { capability: "approved_without_change" }, source: "count", from: "ticket rows", unit: "percent" },
+    { name: "Days to resolve a ticket", does: "Agents will answer a ticket the hour it opens and close it the same day.", sourceBinding: { capability: "median_days_to_delivery" }, source: "count", from: "ticket rows", unit: "count", better: "lower" },
   ],
   /**
    * The rules this entry starts with. Every team also gets the standard rules.

@@ -147,7 +147,7 @@ describe("recording a fact", () => {
     const measure = await ctx.services.facts.define(
       companyId,
       shorts.functionId,
-      MeasureDefine.parse({ key: "work-items-resolved", name: "Work items resolved", unit: "count", source: "count", from: "our own work items", origin: null, readAtClock: null }),
+      MeasureDefine.parse({ sourceBinding: { capability: "deliverables_sent" }, key: "work-items-resolved", name: "Work items resolved", unit: "count", source: "count", from: "our own work items", origin: null, readAtClock: null }),
     );
     const first = await aCard(shorts.functionId, shorts.typeId, "The Tuesday short");
     await aCard(shorts.functionId, shorts.typeId, "The Wednesday short");
@@ -174,7 +174,7 @@ describe("recording a fact", () => {
     const measure = await ctx.services.facts.define(
       companyId,
       watching.id,
-      MeasureDefine.parse({ key: "battlecards-published", name: "Battlecards published", unit: "count", source: "count", from: "our own work items", origin: null, readAtClock: null }),
+      MeasureDefine.parse({ sourceBinding: { capability: "deliverables_sent" }, key: "battlecards-published", name: "Battlecards published", unit: "count", source: "count", from: "our own work items", origin: null, readAtClock: null }),
     );
     for (const title of ["Which competitors?", "Where do the cards go?"]) {
       const question = await ctx.services.tasks.create(companyId, taskIn(title, { businessFunctionId: watching.id }), operator);
@@ -203,7 +203,7 @@ describe("recording a fact", () => {
     });
     const battlecard = watching.deliverableTypes[0]!.id;
     const share = (key: string, name: string) =>
-      ctx.services.facts.define(companyId, watching.id, MeasureDefine.parse({ key, name, unit: "percent", source: "count", from: "battlecard rows", origin: null, readAtClock: null }));
+      ctx.services.facts.define(companyId, watching.id, MeasureDefine.parse({ sourceBinding: { capability: "approved_without_change" }, key, name, unit: "percent", source: "count", from: "battlecard rows", origin: null, readAtClock: null }));
     const renamed = await share("battlecards-approved-with-no-change", "Battlecards approved with no change");
     const old = await share("battlecards-published-with-no-human-touch", "Battlecards published with no human touch");
     const clean = await aCard(watching.id, battlecard, "Initech");
@@ -228,7 +228,7 @@ describe("recording a fact", () => {
     const measure = await ctx.services.facts.define(
       companyId,
       invoices.functionId,
-      MeasureDefine.parse({ key: "days-from-close-to-cash", name: "Days from close to cash", unit: "count", source: "count", from: "deal rows", origin: null, readAtClock: null }),
+      MeasureDefine.parse({ sourceBinding: { capability: "median_days_to_delivery" }, key: "days-from-close-to-cash", name: "Days from close to cash", unit: "count", source: "count", from: "deal rows", origin: null, readAtClock: null }),
     );
     for (const [index, days] of [2, 10, 30].entries()) await sendOut((await aCard(invoices.functionId, invoices.typeId, `Invoice 204${index}`)).id, days);
     // A work product still open has no send-out, so it is not in the median.
@@ -270,11 +270,11 @@ describe("the recount at boot", () => {
     const team = await createTeam(ctx, companyId, { name: "Sales", slug: "sales" });
     const watching = await createBusinessFunction(ctx, companyId, { teamId: team.id, name: "Watch competitors", slug: "watch-competitors", deliverableTypes: [{ key: "battlecard", label: "Battlecard" }] });
     const battlecard = watching.deliverableTypes[0]!.id;
-    const count = (key: string, name: string, unit: "count" | "percent") =>
-      ctx.services.facts.define(companyId, watching.id, MeasureDefine.parse({ key, name, unit, source: "count", from: "our own work items", origin: null, readAtClock: null }));
-    const published = await count("battlecards-published", "Battlecards published", "count");
-    const clean = await count("battlecards-approved-with-no-change", "Battlecards approved with no change", "percent");
-    const days = await count("days-from-a-change-to-a-published-card", "Days from a change to a published card", "count");
+    const count = (key: string, name: string, unit: "count" | "percent", capability?: string) =>
+      ctx.services.facts.define(companyId, watching.id, MeasureDefine.parse({ key, name, unit, ...(capability && { sourceBinding: { capability } }), source: "count", from: "our own work items", origin: null, readAtClock: null }));
+    const published = await count("battlecards-published", "Battlecards published", "count", "deliverables_sent");
+    const clean = await count("battlecards-approved-with-no-change", "Battlecards approved with no change", "percent", "approved_without_change");
+    const days = await count("days-from-a-change-to-a-published-card", "Days from a change to a published card", "count", "median_days_to_delivery");
     const uncounted = await count("amount-committed", "Amount committed", "count");
     const views = await define();
     const changed = await aCard(watching.id, battlecard, "Acme");

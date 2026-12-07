@@ -20,7 +20,7 @@ import {
   type SimilarWorkSource,
   type WorkMemoryCoverage,
 } from "@hindsight-os/shared";
-import { and, eq, inArray, isNotNull, or, sql } from "drizzle-orm";
+import { and, eq, inArray, or, sql } from "drizzle-orm";
 import type { AgentPrincipal } from "../auth/current-actor";
 import { ForbiddenError, NotFoundError } from "../errors";
 import { findCompanyById } from "../repos/companies";
@@ -144,7 +144,6 @@ export function createWorkProductMemorySearch(db: Database, banks: Pick<TeamBank
           eq(cases.companyId, companyId),
           eq(cases.businessFunctionId, functionId),
           typeId ? eq(cases.typeId, typeId) : undefined,
-          sql`${deliverableTypes.workMemoryPolicy}->>'mode' <> 'disabled'`,
           or(eq(cases.desiredOperation, "retain"), eq(cases.status, "pending_evidence")),
         ),
       );
@@ -198,8 +197,6 @@ export function createWorkProductMemorySearch(db: Database, banks: Pick<TeamBank
           eq(deliverableTypes.companyId, scope.companyId),
           eq(deliverableTypes.businessFunctionId, scope.functionId),
           input.workType ? eq(deliverableTypes.key, input.workType) : undefined,
-          isNotNull(deliverableTypes.workMemoryPolicy),
-          sql`${deliverableTypes.workMemoryPolicy}->>'mode' <> 'disabled'`,
         ),
       );
     if (!types.length) return { state: "disabled", matches: [], coverage: empty };
@@ -302,7 +299,15 @@ export function createWorkProductMemorySearch(db: Database, banks: Pick<TeamBank
         if (scope.functionId !== initial.functionId || scope.teamId !== initial.teamId) throw missing();
         const row = (await readable(tx, scope, bank.bankId, [id])).get(id);
         const match = row && matchOf(row);
-        if (!row || !match || !row.summary || !row.sourceRevisionId || !(await isWorkMemoryCurrent(tx, row))) throw missing();
+        if (!row || !match || !row.summary || !(await isWorkMemoryCurrent(tx, row))) throw missing();
+        if (!row.sourceRevisionId) {
+          return {
+            ...match, content: [row.summary.problem, row.summary.details, row.summary.observedOutcome].join("\n\n"),
+            sourceRevisionId: null, dispositionSources: row.receiptRefs,
+            original: { documentId: null, revisionNumber: null, revisionUrl: `/api/v1/companies/${scope.companyId}/work-products/${id}` },
+            canonicalUrl: null,
+          };
+        }
         // The original is the exact authorized evidence revision. A separate shareable account points only to its own document.
         const [source] = await tx
           .select({ documentId: documentRevisions.documentId, revisionNumber: documentRevisions.revisionNumber })

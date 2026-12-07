@@ -73,3 +73,43 @@ describe("the record of a clock slot", () => {
     await expect(record({ taskId: await fileTask(other.id) })).rejects.toThrow(/Task not found/);
   });
 });
+
+it("keeps a newly added field when an older writer patches only its notes", async () => {
+  const { DeliverableFields } = await import("@hindsight-os/shared");
+  const { deliverableTypes, workProducts, newId } = await import("@hindsight-os/db");
+  const { changeWorkDefinition } = await import("../../src/services/work-definitions");
+  const typeId = newId(), id = newId();
+  const fields = DeliverableFields.parse([{ name:"notes" }]);
+  await ctx.db.insert(deliverableTypes).values({id:typeId,companyId,businessFunctionId:functionId,key:"incident",label:"Incident",fields});
+  await ctx.db.insert(workProducts).values({id,companyId,businessFunctionId:functionId,typeId,title:"Queue outage",source:"agent",fields:{notes:"old"}});
+  const actor = {kind:"user" as const,id:ctx.operator.id};
+  await ctx.db.transaction(tx => changeWorkDefinition(tx,companyId,functionId,actor,{
+    action:"apply",typeId,expectedVersion:1,reason:"Record the on-call group",fields:DeliverableFields.parse([...fields,{name:"on-call-group"}]),
+  }));
+  await ctx.services.workProducts.patch(companyId,id,{fields:{"on-call-group":"platform"},expectedVersion:2},actor);
+  const work = await ctx.services.workProducts.patch(companyId,id,{fields:{notes:"cleared"},expectedVersion:1},actor);
+  expect(work.fields).toEqual({notes:"cleared","on-call-group":"platform"});
+  expect(work.definition?.version).toBe(2);
+});
+
+it("keeps incompatible items on their historical version until explicitly migrated, and rejects old writers after migration",async()=>{
+  const { DeliverableFields }=await import("@hindsight-os/shared");
+  const { deliverableTypes,workProducts,newId }=await import("@hindsight-os/db");
+  const { changeWorkDefinition }=await import("../../src/services/work-definitions");
+  const typeId=newId(),id=newId(),closed=newId(),actor={kind:"user" as const,id:ctx.operator.id};
+  const before=DeliverableFields.parse([{name:"priority",kind:"text",meaning:"A label"}]);
+  await ctx.db.insert(deliverableTypes).values({id:typeId,companyId,businessFunctionId:functionId,key:"repair",label:"Repair",fields:before});
+  for(const item of [id,closed])await ctx.db.insert(workProducts).values({id:item,typeId,companyId,businessFunctionId:functionId,title:"Service recovery",fields:{priority:"high"},closedAt:item===closed?new Date():null,source:"person"});
+  const change={typeId,expectedVersion:1,fields:DeliverableFields.parse([{name:"priority",kind:"number",meaning:"Response minutes"}]),reason:"Use the agreed response window"};
+  const edit=(action:"preview"|"apply")=>ctx.db.transaction(tx=>changeWorkDefinition(tx,companyId,functionId,actor,{...change,action}));
+  expect(await edit("preview")).toMatchObject({openItems:1,incompatible:["priority"]});
+  const replies=await Promise.allSettled([edit("apply"),edit("apply")]);
+  expect(replies.filter(r=>r.status==="fulfilled")).toHaveLength(1);
+  expect((await ctx.services.workProducts.patch(companyId,id,{expectedVersion:1,fields:{priority:"urgent"}},actor)).definition?.version).toBe(1);
+  const migrate=(item:string)=>ctx.db.transaction(tx=>changeWorkDefinition(tx,companyId,functionId,actor,{typeId,action:"migrate",expectedVersion:2,reason:"Approved numeric mapping",items:[{id:item,fromVersion:1,values:{priority:5}}]}));
+  await expect(migrate(closed)).rejects.toThrow(/open item/);
+  await migrate(id);
+  await expect(ctx.services.workProducts.patch(companyId,id,{expectedVersion:1,fields:{priority:4}},actor)).rejects.toMatchObject({status:409,details:{currentVersion:2,incompatible:["priority"]}});
+  await expect(ctx.services.workProducts.patch(companyId,id,{fields:{priority:4}},actor)).rejects.toMatchObject({status:409});
+  expect((await ctx.services.workProducts.patch(companyId,id,{expectedVersion:2,fields:{priority:4}},actor)).fields).toEqual({priority:4});
+});

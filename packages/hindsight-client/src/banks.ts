@@ -29,6 +29,11 @@ export interface RemoveDocumentInput {
   documentId: string;
 }
 
+export interface HindsightDocumentProof {
+  content: string | null;
+  tags: string[];
+  metadata: Record<string, unknown>;
+}
 export interface ReflectInput {
   bankId: string;
   question: string;
@@ -49,7 +54,7 @@ export interface ReflectResult {
 export interface HindsightBanks {
   retainDocument(input: RetainDocumentInput, signal?: AbortSignal): Promise<void>;
   recallDocuments(input: RecallDocumentsInput, signal?: AbortSignal): Promise<{ documentId: string; text: string }[]>;
-  getDocumentRevision(input: RemoveDocumentInput, signal?: AbortSignal): Promise<{ revision: string | null } | null>;
+  getDocumentRevision(input: RemoveDocumentInput & { includeProof?: boolean }, signal?: AbortSignal): Promise<{ revision: string | null; proof?: HindsightDocumentProof } | null>;
   removeDocument(input: RemoveDocumentInput, signal?: AbortSignal): Promise<void>;
   reflect(input: ReflectInput): Promise<ReflectResult>;
   /** createBank (PUT, create-or-update) then updateBankConfig; idempotent, so no existence probe. */

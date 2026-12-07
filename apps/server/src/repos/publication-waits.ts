@@ -51,7 +51,7 @@ export async function publicationWaits(db: Executor, filter: { companyId?: strin
     .innerJoin(documents, and(eq(documents.companyId, tasks.companyId), eq(documents.ownerKind, "work_product"), eq(documents.ownerId, workProducts.id),
       eq(documents.key, WORK_PRODUCT_DELIVERABLE_KEY), eq(documents.currentRevisionId, workProducts.approvedRevisionId)))
     .leftJoin(publications, and(eq(publications.companyId, tasks.companyId), eq(publications.workProductId, workProducts.id), eq(publications.revisionId, workProducts.approvedRevisionId)))
-    .where(and(eq(tasks.assigneeKind, "agent"), inArray(tasks.status, ["todo", "in_progress"]), eq(tasks.waitsForStage, false),
+    .where(and(isNull(workProducts.finalPolicyId), eq(tasks.assigneeKind, "agent"), inArray(tasks.status, ["todo", "in_progress"]), eq(tasks.waitsForStage, false),
       isNull(workProducts.sentOutAt), isNull(workProducts.closedAt),
       or(isNotNull(publications.workProductId), and(eq(tasks.status, "in_progress"), exists(previousRun), sql`nullif(trim(${workProducts.fields}->>'slot'), '') is not null`), exists(reminder)),
       filter.companyId ? eq(tasks.companyId, filter.companyId) : undefined, filter.ids ? inArray(tasks.id, [...filter.ids]) : undefined,

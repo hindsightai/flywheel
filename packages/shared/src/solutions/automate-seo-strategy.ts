@@ -63,21 +63,11 @@ const definition: SolutionInput = {
   ],
   /** No promise. The Editor proposes the pace in the plan. After the boss accepts the plan, the Editor sets the promise with set_cadence from it. */
   promises: null,
-  /**
-   * Four numbers, and they come from two places.
-   *
-   * The first three come from Search Console. Each line names its page. The server records `connector` when a
-   * tool call of the agent through Search Console returned the number, and `browser` while the agent's
-   * browser is on that page. Any other reading records `agent`.
-   *
-   * The third is counted from our own rows. A published article is a resolved work item of this function, and
-   * `COUNTS` in `apps/server/src/services/facts.ts` holds the count.
-   */
   reports: [
     { name: "Clicks from search", does: "Agents will write the pages people search for and fix the ones whose clicks fall.", source: "browser", from: "Search Console", origin: "https://search.google.com", readAt: "07:00", unit: "count" },
     { name: "Non-brand clicks from search", does: "Agents will read the clicks from searches that do not name the brand.", source: "browser", from: "Search Console", origin: "https://search.google.com", readAt: "07:00", unit: "count" },
     { name: "Average position in search", does: "Agents will read the position of each page in the calendar.", source: "browser", from: "Search Console", origin: "https://search.google.com", readAt: "07:00", unit: "count", better: "lower" },
-    { name: "Articles published", does: "Agents will pick a term, write the page and publish it.", source: "count", from: "article rows", unit: "count" },
+    { name: "Articles published", does: "Agents will pick a term, write the page and publish it.", sourceBinding: { capability: "deliverables_sent" }, source: "count", from: "article rows", unit: "count" },
   ],
   /**
    * The rules this entry starts with. Every team also gets the standard rules.

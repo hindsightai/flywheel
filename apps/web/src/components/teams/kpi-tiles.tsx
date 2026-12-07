@@ -2,7 +2,7 @@
 
 import { CircleAlert } from "lucide-react";
 import { useTranslations } from "next-intl";
-import { PUBLISHED_COUNT_KEYS, type KpiReading, type Measure, type MeasureUnit, type ReportSource } from "@hindsight-os/shared";
+import { type KpiReading, type Measure, type MeasureUnit, type ReportSource } from "@hindsight-os/shared";
 import { cn } from "@hindsight-os/ui";
 import { useKpiReadings, useMeasures } from "@/lib/api/kpis";
 import { formatCalendarDay, formatDateTime, formatMeasureValue } from "@/lib/format";
@@ -32,6 +32,7 @@ export interface Tile {
   from: string;
   /** The key of the measure it reads. */
   measureKey: string;
+  countsAllPublished?: boolean;
   verified: boolean;
   /** True when the number is the published count this screen holds, and no reading is behind it. */
   fromPublished: boolean;
@@ -60,7 +61,11 @@ export function buildTiles(readings: readonly KpiReading[], measures: readonly M
  */
 function withPublished(tiles: Tile[], published: number | undefined): Tile[] {
   if (published === undefined) return tiles;
-  return tiles.map((tile) => (!tile.metric && tile.value === null && tile.declared === "count" && PUBLISHED_COUNT_KEYS.includes(tile.measureKey) ? { ...tile, value: published, verified: true, fromPublished: true } : tile));
+  return tiles.map((tile) => (!tile.metric && tile.value === null && tile.declared === "count" && tile.countsAllPublished ? { ...tile, value: published, verified: true, fromPublished: true } : tile));
+}
+
+function countsAllPublished(measure: Measure | undefined) {
+  return measure?.sourceBinding?.capability === "deliverables_sent" && !measure.sourceBinding.typeKey;
 }
 
 function tilesOf(readings: readonly KpiReading[], measures: readonly Measure[]): Tile[] {
@@ -80,6 +85,7 @@ function tilesOf(readings: readonly KpiReading[], measures: readonly Measure[]):
       from: item.from,
       verified: item.reading.verified,
       measureKey: item.measureKey,
+      countsAllPublished: countsAllPublished(byId.get(item.kpi.measureId)),
       fromPublished: false,
     }));
   }
@@ -96,6 +102,7 @@ function tilesOf(readings: readonly KpiReading[], measures: readonly Measure[]):
     from: measure.from,
     verified: false,
     measureKey: measure.key,
+    countsAllPublished: countsAllPublished(measure),
     fromPublished: false,
   }));
 }

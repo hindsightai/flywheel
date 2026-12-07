@@ -295,8 +295,10 @@ async function main() {
   if (version.stdout.trim() !== expected) throw new Error(`the installed command reports version "${version.stdout.trim()}", not ${expected}`);
   say(`installed hindsight-os ${expected}`);
 
+  // Local rehearsals can leave host media packages alone. Release CI exercises provisioning by default.
+  const mediaOptions = env.HOS_VERIFY_SKIP_MEDIA === "1" ? ["--no-media"] : [];
   say(`onboard --yes into ${args.home}`);
-  run(process.execPath, [cli, "onboard", "--yes", "--no-service", "--no-browser", "--no-start"], { env });
+  run(process.execPath, [cli, "onboard", "--yes", "--no-service", "--no-browser", ...mediaOptions, "--no-start"], { env });
   const config = JSON.parse(readFileSync(join(args.home, "default", "config.json"), "utf8"));
   if (fake && config.hindsight.mode !== "fake") throw new Error(`onboard wrote hindsight.mode "${config.hindsight.mode}" with HOS_HINDSIGHT_MODE=fake`);
   const port = config.server.port;
@@ -384,10 +386,18 @@ async function main() {
     const catalogOrganization = await api(port, "POST", "/api/v1/companies", { name: "Verify Catalog", slug: "verify-catalog" });
     await api(port, "POST", `/api/v1/companies/${catalogOrganization.id}/solutions/automate-seo-strategy/instantiate`, { name: "Verify catalog entry", variables: {} });
     say("ok: a catalog entry installed");
+    // Exercise the offline migration CLI from the installed copy, where catalog assets and migrations are bundled.
+    const inventory = spawnSync(command, [...(args.managed ? [] : [cli]), "--instance", "default", "work-model", "inventory",
+      "--organization", catalogOrganization.id], { env, encoding: "utf8", maxBuffer: 8 * 1024 * 1024 });
+    if (inventory.error || inventory.status !== 0) throw new Error(`The installed work-model command failed: ${inventory.error?.message ?? inventory.stderr}`);
+    const report = JSON.parse(inventory.stdout);
+    if (report.companyId !== catalogOrganization.id || report.mode !== "inventory" || !Array.isArray(report.manifest?.deliverable_types) || !report.digest)
+      throw new Error("The packaged work-model command returned an incomplete inventory.");
+    say("ok: work-model inventoried the installed function");
 
     if (args.upgrade) {
       const runId = runs.find((r) => r.status === "completed").id;
-      await verifyUpgrade({ env, workDir, tarball, shim: command, restart, port, dbPort: config.database.port, version: expected, kept: { companyId: company.id, taskId: task.id, runId } });
+      await verifyUpgrade({ env, mediaOptions, workDir, tarball, shim: command, restart, port, dbPort: config.database.port, version: expected, kept: { companyId: company.id, taskId: task.id, runId } });
     }
   } finally {
     if (child) {
@@ -462,7 +472,7 @@ async function verifyUpgrade(o) {
   const cli = (...args) => spawnSync(o.shim, [...args, "--yes", "--restart-command", o.restart], { stdio: "inherit", env: o.env }).status;
 
   say(`update from ${o.version} to ${good}`);
-  const updated = cli("update", "--from-tarball", goodTarball);
+  const updated = cli("update", ...o.mediaOptions, "--from-tarball", goodTarball);
   if (updated !== 0) throw new Error(`The update to ${good} exited ${updated}`);
   const info = await assertRunning(o, good);
   if (info.updated?.version !== good) throw new Error(`GET /api/v1/instance returns updated ${JSON.stringify(info.updated)}. It should name ${good}`);
@@ -473,7 +483,7 @@ async function verifyUpgrade(o) {
   say(`ok: ${good} runs, its migration applied, the organization, the task and the run remain, and the server says it was updated`);
 
   say(`update from ${good} to ${bad}, whose server exits at start`);
-  const failed = cli("update", "--from-tarball", badTarball);
+  const failed = cli("update", ...o.mediaOptions, "--from-tarball", badTarball);
   if (failed === 0) throw new Error(`The update to ${bad} exited 0, but its server cannot start`);
   await assertRunning(o, good);
   if (!(await upgradeTableExists(o.dbPort))) throw new Error(`The data of ${good} did not come back after the failed update`);

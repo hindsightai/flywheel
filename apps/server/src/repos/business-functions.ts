@@ -53,6 +53,7 @@ export function toDeliverableType(row: DeliverableTypeRow): DeliverableType {
     businessFunctionId: row.businessFunctionId,
     key: row.key,
     label: row.label,
+    activeVersion: row.activeVersion,
     fields: (row.fields as DeliverableField[] | null) ?? [],
     completedBy: row.completedBy,
     deliverableMedia: (row.deliverableMedia as DeliverableType["deliverableMedia"]) ?? null,

@@ -89,19 +89,9 @@ const definition: SolutionInput = {
   ],
   /** No promise. The Principal proposes the pace in the plan. After the boss accepts the plan, the Principal sets the promise with set_cadence from it. */
   promises: null,
-  /**
-   * Three numbers, and one of them cannot be counted yet.
-   *
-   * Two are counted from our own rows: a screened opportunity is a resolved work item of this function, and
-   * `COUNTS` in `apps/server/src/services/facts.ts` holds both.
-   *
-   * The amount committed is the third, and this follows the `amount-outstanding` pattern P4.3 set. The sum
-   * reads a figure a person decides outside this product, and nothing writes it here. So the measure is
-   * declared, no count is added, and a recount of it is refused with a sentence.
-   */
   reports: [
-    { name: "Opportunities screened", does: "Agents will read the sources weekly and write a memo on each business worth one.", source: "count", from: "opportunity rows", unit: "count" },
-    { name: "Days from found to decided", does: "Agents will bring you each memo with a recommendation the day they write it.", source: "count", from: "opportunity rows", unit: "count", better: "lower" },
+    { name: "Opportunities screened", does: "Agents will read the sources weekly and write a memo on each business worth one.", sourceBinding: { capability: "deliverables_sent" }, source: "count", from: "opportunity rows", unit: "count" },
+    { name: "Days from found to decided", does: "Agents will bring you each memo with a recommendation the day they write it.", sourceBinding: { capability: "median_days_to_delivery" }, source: "count", from: "opportunity rows", unit: "count", better: "lower" },
     { name: "Amount committed", does: "Agents will find the deals worth the money and bring each one to you.", source: "count", from: "opportunity rows", unit: "money_cents" },
   ],
   /**

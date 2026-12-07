@@ -1,22 +1,29 @@
 import { createRoute, type OpenAPIHono, z } from "@hono/zod-openapi";
-import { type Database } from "@hindsight-os/db";
+import { and, eq } from "drizzle-orm";
+import { taskInteractions, type Database } from "@hindsight-os/db";
 import { WorkMemoryReceipt, WORK_PRODUCT_DELIVERABLE_KEY } from "@hindsight-os/shared";
 import { requireUser, type PrincipalResolver } from "../auth/current-actor";
 import type { AppEnv } from "../env";
 import { ConflictError, NotFoundError } from "../errors";
 import { lockCompany } from "../repos/companies";
 import { findDocumentByOwnerKey, findRevisionById } from "../repos/documents";
-import { findWorkProduct } from "../repos/work-products";
+import { currentCompletionEvidence, recordPersonEvidenceWithin } from "../services/work-evidence";
+import type { TaskService } from "../services/tasks";
+import type { StageMoves } from "../services/stage-moves";
+import { openTasksOf, findWorkProduct, updateWorkProduct, insertWorkProductActivity } from "../repos/work-products";
 import type { DocumentService } from "../services/documents";
 import { getWorkMemoryPolicy } from "../services/work-product-memory";
 import { CompanyScopedIdParam } from "./params";
 import { errorResponse } from "./responses";
+
+export type WorkReceiptCompletion = { tasks: Pick<TaskService, "patch">; stages: Pick<StageMoves, "finishOwnerlessWithin"> };
 
 export function registerWorkMemoryReceiptRoute(
   app: OpenAPIHono<AppEnv>,
   db: Database,
   principal: PrincipalResolver,
   service: DocumentService,
+  completion: WorkReceiptCompletion,
 ) {
   app.openapi(
     createRoute({
@@ -49,21 +56,26 @@ export function registerWorkMemoryReceiptRoute(
         if (!work) throw new NotFoundError("Work product unavailable.");
         const { policy, missingStageIds } = await getWorkMemoryPolicy(tx, companyId, work.typeId);
         const mapping = policy.terminals.find((t) => t.stageId === work.stageId);
-        if (policy.mode === "disabled" || !mapping || missingStageIds.includes(mapping.stageId))
+        const gate = await currentCompletionEvidence(tx, companyId, work);
+        const configured = gate?.definition.receipt;
+        if (gate && (!configured || configured.kind !== input.kind || work.stopReason))
+          throw new ConflictError("This final stage does not accept that receipt.");
+        if (!gate && (policy.mode === "disabled" || !mapping || missingStageIds.includes(mapping.stageId)))
           throw new ConflictError("Choose a mapped terminal stage of an enabled work type.");
         const bank = input.kind === "bank_settlement";
+        const paymentDateField = configured?.kind === "bank_settlement" ? configured.settledOnField : null;
         if (bank) {
+          const recorded = work.fields[paymentDateField ?? "paid-on"];
           if (
-            mapping.evidence !== "bank_confirmation" ||
-            work.fields["paid-on"] !== input.settledOn ||
+            (!configured && mapping?.evidence !== "bank_confirmation") ||
+            (recorded !== input.settledOn && (!paymentDateField || recorded != null)) ||
             input.settledOn > new Date().toISOString().slice(0, 10)
           )
             throw new ConflictError("The date on the bank statement must match the work product's payment date.");
         } else {
           const current = await findDocumentByOwnerKey(tx, companyId, "work_product", id, WORK_PRODUCT_DELIVERABLE_KEY);
           if (
-            mapping.outcome !== "published" ||
-            mapping.evidence !== "approved_summary" ||
+            (!configured && (mapping?.outcome !== "published" || mapping?.evidence !== "approved_summary")) ||
             !work.approvedRevisionId ||
             work.approvedRevisionId !== input.revisionId ||
             current?.currentRevisionId !== input.revisionId ||
@@ -88,6 +100,69 @@ export function registerWorkMemoryReceiptRoute(
         const revisionId = saved.row.currentRevisionId;
         if (!revisionId || saved.row.sourceTrust || (await findRevisionById(tx, companyId, revisionId))?.authorKind !== "user")
           throw new ConflictError("The receipt needs an unrestricted, person-authored revision.");
+        if (gate && configured) {
+          const observedAt = bank ? new Date(input.settledOn + "T00:00:00Z").toISOString() : input.publishedAt;
+          const values = bank
+            ? {
+                ledger: String(gate.definition.boundValues?.ledger ?? ""),
+                bankTransactionId: input.bankTransactionId,
+                status: "settled",
+                settledOn: input.settledOn,
+              }
+            : { status: "published", revisionId: input.revisionId };
+          const observation = await recordPersonEvidenceWithin(tx, {
+            companyId,
+            actorId: by.id,
+            sourceDocumentRevisionId: revisionId,
+            workProductId: id,
+            input: {
+              evidenceType: gate.evidenceType,
+              observedAt,
+              values,
+              idempotencyKey: "receipt:" + revisionId,
+              ...(!bank && { revisionId: input.revisionId }),
+            },
+          });
+          if (bank && paymentDateField && work.fields[paymentDateField] == null) {
+            await updateWorkProduct(tx, companyId, id, { fields: { ...work.fields, [paymentDateField]: input.settledOn } });
+            await insertWorkProductActivity(tx, {
+              companyId,
+              workProductId: id,
+              kind: "fields_changed",
+              actor: { kind: "user", id: by.id },
+              observationId: observation.observationId,
+              note: `Recorded ${paymentDateField} from the verified settlement.`,
+            });
+          }
+          if (!work.sentOutAt && !work.closedAt) {
+            const current = (await openTasksOf(tx, companyId, id)).filter(
+              (t) => t.workProductStageId === work.stageId && !t.waitsForStage,
+            );
+            const actor = { kind: "user", id: by.id } as const;
+            if (current.length === 1) {
+              const [hold] = await tx
+                .select({ id: taskInteractions.id })
+                .from(taskInteractions)
+                .where(
+                  and(
+                    eq(taskInteractions.companyId, companyId),
+                    eq(taskInteractions.taskId, current[0]!.id),
+                    eq(taskInteractions.status, "pending"),
+                    eq(taskInteractions.kind, "approve"),
+                  ),
+                )
+                .limit(1);
+              if (!hold)
+                await completion.tasks.patch(
+                  companyId,
+                  current[0]!.id,
+                  { status: "done", resolution: "Delivery verified by the boss." },
+                  actor,
+                  { transaction: tx },
+                );
+            } else if (!current.length) await completion.stages.finishOwnerlessWithin(tx, companyId, id, actor);
+          }
+        }
         return { revisionId };
       });
       return c.json(receipt, 200);

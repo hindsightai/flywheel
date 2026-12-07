@@ -11,6 +11,7 @@ import { createTestContext, type TestContext } from "../support/harness";
 import { DISTRIBUTE_CONTENT_ON_SOCIAL, LOOK_FOR_INVESTMENT_OPPORTUNITIES, PUBLISH_LONG_FORM_CONTENT, RUN_A_YOUTUBE_CHANNEL, type Solution } from "@hindsight-os/shared";
 import { setWorkMemoryPolicyWithin, submitWorkMemoryWithin } from "../../src/services/work-product-memory";
 import { lifecycleTypeKeyOf, typesOf } from "../../src/services/solutions";
+import { createPublishFileGuard } from "../../src/services/publish-file";
 import { agentWorkDir } from "../../src/runtime/workdir";
 
 /**
@@ -42,14 +43,14 @@ type Agent = { id: string; apiKey: { token: string } };
  * A Short whose type has a file and a sha256 field, with the Editor on its task. `stages` gives it a build stage
  * the Editor owns and a last stage. `rule` also holds the send-out for the person.
  */
-async function aShort(options: { stages?: boolean; youtube?: boolean; rule?: boolean | "sample"; signOff?: boolean } = {}) {
+async function aShort(options: { finalFile?: "file" | "audio"; stages?: boolean; youtube?: boolean; rule?: boolean | "sample"; signOff?: boolean } = {}) {
   const editor = (await hireAgent(ctx, companyId, { role: "designer", name: "Editor", claims: { extra: ["governance:approvals:request"] } })) as Agent;
   const team = await createTeam(ctx, companyId, { name: "Video", slug: "video", leadAgentId: editor.id, agentIds: [editor.id] });
   const fn = await createBusinessFunction(ctx, companyId, {
     teamId: team.id,
     name: "Video",
     slug: "video",
-    deliverableTypes: [{ key: options.youtube ? "short-video" : "short", label: "Short", isDeliverable: true, deliverableMedia: "video", fields: [{ name: "file", kind: "file" }, { name: "sha256", kind: "text" }] }],
+    deliverableTypes: [{ key: options.youtube ? "short-video" : "short", label: "Short", isDeliverable: true, deliverableMedia: options.finalFile ?? "video", fields: [{ name: "file", kind: "file" }, { name: "sha256", kind: "text" }] }],
   });
   const typeId = fn.deliverableTypes[0]!.id;
   const staged = options.stages || options.rule || options.youtube;
@@ -298,6 +299,22 @@ describe("the boss's approval of a version", () => {
     return items.find((item) => item.status === "pending")!;
   };
   const accept = (id: string, body: Record<string, unknown> = {}) => ctx.request("POST", `${base()}/interactions/${id}/accept`, body);
+
+  it.each([["file", "brief.pdf"], ["audio", "brief.mp3"]] as const)("approves the exact %s asset the boss reviewed", async (finalFile, filename) => {
+    const work = await aShort({ finalFile });
+    const first = await work.final(filename);
+    expect((await work.review()).status).toBe(200);
+    const request = await pendingOf(work.task.id);
+    const newest = (await detailOf(work.workProduct.id)).deliverable!.revisions[0]!;
+    expect((await accept(request.id, { shownRevision: newest.id })).status).toBe(200);
+    expect((await detailOf(work.workProduct.id)).approved).toMatchObject({ revisionId: newest.id, mediaArtifactId: first.id });
+    const guard = createPublishFileGuard({ db: ctx.db, attachments: ctx.services.attachments, instanceDir });
+    const caller = { agentId: work.editorId, taskId: work.task.id, runId: work.runId };
+    const file = join(agentWorkDir({ instanceDir, companyId, taskId: work.task.id }), filename);
+    expect(await guard(companyId, caller, { paths: [file] })).toEqual([file]);
+    await work.final("revised-" + filename);
+    await expect(guard(companyId, caller, { paths: [file] })).rejects.toThrow("not the file the boss approved");
+  });
 
   it("names the version it shows, and records that version on approve", async () => {
     const short = await aShort();

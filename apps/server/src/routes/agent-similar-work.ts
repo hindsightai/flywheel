@@ -1,3 +1,4 @@
+import type { WorkReceiptCompletion } from "./work-memory-receipts";
 import { registerWorkMemoryReceiptRoute } from "./work-memory-receipts";
 import type { Context } from "hono";
 import { OpenAPIHono, createRoute } from "@hono/zod-openapi";
@@ -42,9 +43,10 @@ export function similarWorkRoutes(
   documentService: DocumentService,
   search: ReturnType<typeof createWorkProductMemorySearch>,
   settings: ReturnType<typeof createWorkMemorySettings>,
+  completion: WorkReceiptCompletion,
 ) {
   const app = new OpenAPIHono<AppEnv>();
-  registerWorkMemoryReceiptRoute(app, db, principal, documentService);
+  registerWorkMemoryReceiptRoute(app, db, principal, documentService, completion);
   const base = "/api/v1/agents/me/similar-work";
   async function agent(c: Context<AppEnv>) {
     const p = requireRun(await requireAgentPrincipal(principal, c));

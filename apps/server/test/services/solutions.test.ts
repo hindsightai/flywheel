@@ -1,5 +1,5 @@
 import { and, eq, inArray, isNull, sql } from "drizzle-orm";
-import { accessRequests, agentSkills, agentWakeupRequests, agents, businessFunctions, deliverableTypes, documents, facts, pipelineStages, pipelineTransitions, pipelines, routineTriggers, routines, skills, taskInteractions, tasks, teams, users, workProducts } from "@hindsight-os/db";
+import { finalStagePolicies, evidenceTypes, evidenceTypeVersions, accessRequests, agentSkills, agentWakeupRequests, agents, businessFunctions, deliverableTypes, documents, facts, pipelineStages, pipelineTransitions, pipelines, routineTriggers, routines, skills, taskInteractions, tasks, teams, users, workProducts } from "@hindsight-os/db";
 import { ORDER_TO_CASH, ORGANIZATION_DEFAULT_RULES, ORGANIZATION_GUARDRAILS, RUN_A_YOUTUBE_CHANNEL, SOLUTIONS, STANDARD_GUARDRAILS, Solution, WATCH_COMPETITORS, findSolution, pacingOf, teamSizeOf, type SolutionInstantiate, type SolutionInstantiated } from "@hindsight-os/shared";
 import {createMailThreads} from "../../src/services/mail-threads";
 import {createMailFeedback} from "../../src/services/mail-feedback";
@@ -33,6 +33,21 @@ afterAll(() => ctx.close());
 
 const pick = (name = "Example channel", team: SolutionInstantiate["team"] = null) =>
   ctx.services.solutions.instantiate(companyId, "run-a-youtube-channel", { name, variables: { team_name: "Media Network" }, team }, { kind: "user", id: operatorId });
+
+it("installs the final-stage evidence definition with the channel unbound until verified", async () => {
+  const {businessFunctionId} = await pick();
+  const installed = await ctx.db.select({ stage:pipelineStages.key, type:deliverableTypes.key, evidence:evidenceTypes.key,
+    definition:evidenceTypeVersions.definition,version:finalStagePolicies.version }).from(finalStagePolicies)
+    .innerJoin(evidenceTypeVersions,eq(evidenceTypeVersions.id,finalStagePolicies.evidenceVersionId))
+    .innerJoin(evidenceTypes,eq(evidenceTypes.id,evidenceTypeVersions.evidenceTypeId))
+    .innerJoin(pipelineStages,eq(pipelineStages.id,finalStagePolicies.stageId))
+    .innerJoin(deliverableTypes,eq(deliverableTypes.id,finalStagePolicies.typeId))
+    .where(eq(deliverableTypes.businessFunctionId,businessFunctionId));
+  expect(installed).toEqual([{stage:"upload",type:"short-video",evidence:"upload-check",version:1,
+    definition:RUN_A_YOUTUBE_CHANNEL.finalEvidence![0]!.definition}]);
+  expect(installed[0]!.definition.requiredBindings).toEqual(["channelId"]);
+  expect(installed[0]!.definition.boundValues).toBeUndefined();
+});
 
 /** The timezone of a routine's one cron trigger. Null for a trigger with no cron. */
 const zoneOf = (routine: { triggers: Array<{ schedule: { kind: string; timeZone?: string } | null }> }) => {
@@ -1098,8 +1113,7 @@ describe("picking each of the twelve", () => {
   /**
    * Rule: a `count` number has a count behind it, or the recount refuses with a sentence.
    *
-   * `COUNTS` in `facts.ts` is keyed by the measure key, and the key is the slug of the number's name. So this
-   * is the check that a solution's REPORTS line and the server's own counts agree. A number read through a
+   * This checks that a solution's REPORTS declaration and its bound count operation agree. A number read through a
    * connector or on a page is refused too, with a different sentence, because this server does not count it.
    */
   it("counts every count number it declares, and refuses the four it cannot count yet", async () => {

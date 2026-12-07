@@ -124,6 +124,7 @@ export function createWakeService(deps: WakeServiceDeps) {
         // The server's own nudge brings nothing new, so it leaves a booked wake as it is.
         if (input.reason !== "continuation") booked = await lockBookedWakesForTask(tx, input.companyId, input.agentId, input.taskId, now);
         // A verification check carries no authority to move a separate publishing action to an earlier time.
+        if (!input.payload?.evidenceVerification) booked = booked.filter(w => !w.payload.evidenceVerification);
         if (input.payload?.publicationVerification) booked = booked.filter(isPublicationCheck);
         // A carry-on is the runtime's own nudge. Any other wake replaces it, so a person's answer or comment keeps its reason.
         const carryOn = pending?.reason === "continuation" && pending.payload.carryOn === true && input.reason !== "continuation";

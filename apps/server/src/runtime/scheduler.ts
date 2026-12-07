@@ -9,6 +9,7 @@ import { findLiveCheckout } from "../repos/checkouts";
 import { countActiveForAgent, countRunsStartedInWindow, findRunningRunForTask, listDueRetries, listRecentRunsForTask } from "../repos/runs";
 import { listOpenBlockersForTask } from "../repos/task-relations";
 import { countActionableTasksForAgent, countOpenChildren, isAgentCapacityWait, lockTask } from "../repos/tasks";
+import { finalStageWaits } from "../repos/final-stage-waits";
 import { claimDueWakes, claimDueWakesById, findWake, refuseWake, updateWake, type WakeRow } from "../repos/wakes";
 import type { BlockerService } from "../services/blockers";
 import type { BudgetService } from "../services/budgets";
@@ -232,6 +233,20 @@ export function createScheduler(deps: SchedulerDeps) {
         await refuseWake(tx, wake.id, decision.code, now);
       }
       return { counter: "refused", runId: null };
+    }
+    if (wake.payload.evidenceVerification && wake.taskId) {
+      const [current] = await finalStageWaits(tx, { companyId: wake.companyId, ids: [wake.taskId] });
+      const subject = wake.payload.evidenceVerification as Record<string, unknown>;
+      if (!current || current.accepted || Object.entries(current.subject).some(([key, value]) => value !== subject[key])) {
+        if (wake.coalescedCount === 0 && wake.reason === "scheduled" && !wake.requestedByKind) {
+          await refuseWake(tx, wake.id, "evidence_superseded", now);
+          return { counter: "dropped", runId: null };
+        }
+        // Other events may share this wake. Preserve their payload and remove only the stale verification.
+        const { evidenceVerification: _obsolete, ...remaining } = wake.payload;
+        wake.payload = remaining;
+        await updateWake(tx, wake.id, { payload: remaining });
+      }
     }
     const payload = wake.payload as { retryOfRunId?: string; attempt?: number; forceFreshSession?: boolean };
     const run = await deps.runs.create(tx, {

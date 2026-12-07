@@ -86,7 +86,7 @@ const definition: SolutionInput = {
   reports: [
     { name: "Visitor conversion rate", does: "Agents will run one test at a time on the page visitors land on and keep what wins.", source: "connector", from: "PostHog", unit: "percent" },
     { name: "Conversions", does: "Agents will keep the changes that help more visitors complete the chosen action.", source: "connector", from: "PostHog", unit: "count" },
-    { name: "Tests decided", does: "Agents will run each test to a decision and start the next one.", source: "count", from: "test rows", unit: "count" },
+    { name: "Tests decided", does: "Agents will run each test to a decision and start the next one.", sourceBinding: { capability: "deliverables_sent" }, source: "count", from: "test rows", unit: "count" },
   ],
   /**
    * The rules this entry starts with. Every team also gets the standard rules.

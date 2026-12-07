@@ -546,18 +546,18 @@ describe("a stop closes a work product before its last stage", () => {
  * is read on a page gets no reading from a move.
  */
 describe("a move recounts the count measures of its function", () => {
-  const declare = (key: string, name: string, unit: "count" | "percent", source: "count" | "browser") =>
+  const declare = (key: string, name: string, unit: "count" | "percent", source: "count" | "browser", capability?: "deliverables_sent" | "approved_without_change") =>
     ctx.services.facts.define(
       companyId,
       functionId,
-      MeasureDefine.parse({ key, name, unit, source, from: source === "count" ? "our own work items" : "Search Console", origin: source === "count" ? null : "https://search.google.com", readAtClock: null }),
+      MeasureDefine.parse({ key, name, unit, source, ...(capability && { sourceBinding: { capability } }), from: source === "count" ? "our own work items" : "Search Console", origin: source === "count" ? null : "https://search.google.com", readAtClock: null }),
     );
   const newest = async (measureId: string) => (await ctx.db.select().from(facts).where(eq(facts.measureId, measureId)).orderBy(desc(facts.readAt), desc(facts.id)))[0] ?? null;
 
   it("writes a new count reading when a work product goes out, with the right value", async () => {
     await articleStages();
-    const published = await declare("articles-published", "Articles published", "count", "count");
-    const clean = await declare("posts-approved-with-no-change", "Posts approved with no change", "percent", "count");
+    const published = await declare("articles-published", "Articles published", "count", "count", "deliverables_sent");
+    const clean = await declare("posts-approved-with-no-change", "Posts approved with no change", "percent", "count", "approved_without_change");
     const clicks = await declare("clicks-from-search", "Clicks from search", "count", "browser");
 
     // The first article goes out with no change asked.

@@ -18,7 +18,8 @@ import type { RunService } from "../runtime/runs";
 import { reach } from "./milestones";
 import { putResultCheckWithin } from "./schedule";
 import { afterDone, changeGoesBackTo, graphOf, isOut, nextAfterDone, typeOf, waitsForStage, type Graph } from "./stage-graph";
-import { noOpenTask, noTaskYet, youtubeReleaseRefusal } from "./stage-refusals";
+import { pinCurrentEvidencePolicy, currentCompletionEvidence } from "./work-evidence";
+import { noOpenTask, noTaskYet, finalDeliveryRefusal } from "./stage-refusals";
 import type { TaskService } from "./tasks";
 import { assertSignOffMedia } from "./version-media";
 import type { WakeService } from "./wakes";
@@ -141,7 +142,14 @@ export function createStageMoves(deps: StageMoveDeps) {
       await assertSignOffMedia(tx, workProduct.companyId, workProduct.id, taskId ?? undefined);
       const revisionId = await reads.currentDeliverableRevisionId(tx, workProduct.companyId, workProduct.id);
       if (revisionId) await tx.update(workProductsTable).set({ approvedRevisionId: revisionId }).where(and(eq(workProductsTable.companyId, workProduct.companyId), eq(workProductsTable.id, workProduct.id)));
-      if (!stage.ownerAgentId) return goOut(tx, workProduct, type, stage, by, taskId);
+      await pinCurrentEvidencePolicy(tx, workProduct.companyId, workProduct);
+      const entered = await repo.findWorkProduct(tx, workProduct.companyId, workProduct.id);
+      if (!entered) throw new NotFoundError("Work product not found");
+      if (!stage.ownerAgentId) {
+        const gate = await currentCompletionEvidence(tx, entered.companyId, entered);
+        if (gate && !gate.accepted) return { workProduct: entered, openedTask: null };
+        return goOut(tx, entered, type, stage, by, taskId);
+      }
     }
     const written = (await repo.openTasksOf(tx, workProduct.companyId, workProduct.id)).find((task) => task.workProductStageId === stage.id && waitsForStage(task));
     if (written) return { workProduct, openedTask: await startWritten(tx, workProduct, stage, written.id, by) };
@@ -153,12 +161,13 @@ export function createStageMoves(deps: StageMoveDeps) {
 
   /** The work product is out. A PRODUCES type is sent out and reaches `first_published`. A TRACKS type is closed. */
   async function goOut(tx: Executor, workProduct: repo.WorkProductRow, type: DeliverableTypeRow, stage: repo.StageRow, by: RequestActor | null, taskId: string | null): Promise<WorkProductOutcome> {
-    const refusal = await youtubeReleaseRefusal(tx, workProduct, type.key);
+    const refusal = await finalDeliveryRefusal(tx, workProduct, type.key);
     if (refusal) throw new ConflictError(refusal);
+    const evidence = await currentCompletionEvidence(tx, workProduct.companyId, workProduct);
     const at = now();
     const changes: repo.WorkProductChanges = type.isDeliverable ? { sentOutAt: at } : { closedAt: at };
     const updated = (await repo.updateWorkProduct(tx, workProduct.companyId, workProduct.id, changes)) ?? workProduct;
-    await repo.insertWorkProductActivity(tx, { companyId: workProduct.companyId, workProductId: workProduct.id, kind: type.isDeliverable ? "sent_out" : "closed", toStageId: stage.id, actor: actorOf(by), taskId });
+    await repo.insertWorkProductActivity(tx, { companyId: workProduct.companyId, workProductId: workProduct.id, kind: type.isDeliverable ? "sent_out" : "closed", toStageId: stage.id, actor: actorOf(by), taskId, observationId: evidence?.observation?.id ?? null });
     await captureLookbackWithin(tx, updated);
     await refreshWorkMemoryWithin(tx, updated.id);
     if (type.isDeliverable) {
@@ -266,7 +275,7 @@ export function createStageMoves(deps: StageMoveDeps) {
    * commit with the move. A count that fails does not fail the move.
    */
   async function moveTo(tx: Executor, workProduct: repo.WorkProductRow, type: DeliverableTypeRow, graph: Graph, to: repo.StageRow, backward: boolean, by: RequestActor | null, note: string | null, taskId: string | null, given: WrittenStageTask | null): Promise<WorkProductOutcome> {
-    const moved = await repo.updateWorkProduct(tx, workProduct.companyId, workProduct.id, { stageId: to.id, enteredStageAt: now() });
+    const moved = await repo.updateWorkProduct(tx, workProduct.companyId, workProduct.id, { stageId: to.id, enteredStageAt: now(), finalPolicyId: null });
     if (!moved) throw new NotFoundError("Work product not found", { workProductId: workProduct.id });
     await repo.insertWorkProductActivity(tx, { companyId: workProduct.companyId, workProductId: workProduct.id, kind: backward ? "sent_back" : "moved", fromStageId: workProduct.stageId, toStageId: to.id, actor: actorOf(by), taskId, note });
     await refreshWorkMemoryWithin(tx, moved.id);
@@ -426,7 +435,16 @@ export function createStageMoves(deps: StageMoveDeps) {
     return askForNextTaskWithin(tx, step.workProduct, step.stage, next, step.forward.length, by);
   }
 
-  return { openGivenTask, enter, moveWithin, sendBackWithin, afterTaskDoneWithin, stopWithin, afterStop, askForNextTaskOfTaskWithin };
+  async function finishOwnerlessWithin(tx: Executor, companyId: string, id: string, actor: RequestActor) {
+    const work = await repo.findWorkProduct(tx, companyId, id, { lock: true });
+    if (!work || isOut(work)) return;
+    const type = await typeOf(tx, companyId, work.typeId);
+    const graph = await graphOf(tx, type);
+    const stage = graph?.stages.find(s => s.id === work.stageId);
+    if (graph && stage && !stage.ownerAgentId && isTerminal(graph, stage)) await goOut(tx, work, type, stage, actor, null);
+  }
+
+  return { finishOwnerlessWithin, openGivenTask, enter, moveWithin, sendBackWithin, afterTaskDoneWithin, stopWithin, afterStop, askForNextTaskOfTaskWithin };
 }
 
 export type StageMoves = ReturnType<typeof createStageMoves>;

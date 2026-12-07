@@ -56,13 +56,8 @@ const definition: SolutionInput = {
   ],
   /** No promise. The Analyst proposes the pace in the plan. After the boss accepts the plan, the Analyst sets the promise with set_cadence from it. */
   promises: null,
-  /**
-   * One number, counted from our own rows: the cards it published. The work has no business outcome the
-   * product can read, so the count of published cards is the number. `COUNTS` in `apps/server/src/repos/facts.ts`
-   * holds the count.
-   */
   reports: [
-    { name: "Battlecards published", does: "Agents will keep one current card per competitor and publish each change.", source: "count", from: "battlecard rows", unit: "count" },
+    { name: "Battlecards published", does: "Agents will keep one current card per competitor and publish each change.", sourceBinding: { capability: "deliverables_sent" }, source: "count", from: "battlecard rows", unit: "count" },
   ],
   /**
    * The rules this entry starts with. Every team also gets the standard rules.

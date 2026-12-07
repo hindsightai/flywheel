@@ -111,6 +111,7 @@ export function WorkProductPage({ workProductId, initialRevisionId }: { workProd
           <NowBox item={item} slug={company.slug} />
           <Tasks item={item} slug={company.slug} />
           <WhatHappened item={item} slug={company.slug} />
+          <EvidenceHistory item={item} />
         </div>
         <Properties item={item} slug={company.slug} declared={declared} />
       </div>
@@ -325,6 +326,21 @@ function Tasks({ item, slug }: { item: WorkProductDetail; slug: string }) {
   );
 }
 
+function EvidenceHistory({ item }: { item: WorkProductDetail }) {
+  const t = useTranslations("workProduct");
+  if (!item.evidenceHistory?.length) return null;
+  return <section className="space-y-2 rounded-lg border border-border bg-card p-4">
+    <h3 className="text-sm font-semibold">{t("deliveryEvidence")}</h3>
+    {item.evidenceHistory.map(row => <details className="text-sm" id={`evidence-${row.id}`} key={row.id}>
+      <summary>{formatDateTime(row.observedAt)} · {Object.values(row.target).map(String).join(" / ")}</summary>
+      <dl className="my-2 grid grid-cols-[auto_1fr] gap-x-3">
+        {Object.entries(row.values).map(([name, value]) => <div key={name} className="contents"><dt>{name}</dt><dd>{String(value)}</dd></div>)}
+      </dl>
+      {row.note && <p>{row.note}</p>}
+    </details>)}
+  </section>;
+}
+
 /** What happened, newest first: each move, send-back, send-out and close, and where the work product came from. */
 function WhatHappened({ item, slug }: { item: WorkProductDetail; slug: string }) {
   const t = useTranslations("workProduct");
@@ -353,6 +369,7 @@ function WhatHappened({ item, slug }: { item: WorkProductDetail; slug: string })
                     </>
                   ) : null}
                 </p>
+                {event.observationId && <a className="text-primary underline" href={`#evidence-${event.observationId}`}>{t("deliveryEvidence")}</a>}
                 {event.note ? <p className="mt-0.5 whitespace-pre-wrap text-[12.5px] text-muted-foreground">{event.note}</p> : null}
               </div>
             </li>

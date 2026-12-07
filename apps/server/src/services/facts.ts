@@ -1,8 +1,8 @@
 import { ingestSourceReportWithin, type MetricSourceFor } from "./catalog-source-reader";
 import { and, eq } from "drizzle-orm";
 import { isDeepStrictEqual } from "node:util";
-import { facts, kpis, measures, resultCheckMeasures, newId, type Database, type Executor } from "@hindsight-os/db";
-import { connectorIdentity, FactDimensions, READING_MAX_AGE_DAYS, READING_MAX_AHEAD_MS, type Fact, type FactRecord, type Measure, type MeasureDefine, type ReadingRecord, type ResultCheckReport, type ReportSource } from "@hindsight-os/shared";
+import { deliverableTypes, facts, kpis, measures, resultCheckMeasures, newId, type Database, type Executor } from "@hindsight-os/db";
+import { isConnectorMetricSource, type ConnectorMetricDeclaration, connectorIdentity, FactDimensions, READING_MAX_AGE_DAYS, READING_MAX_AHEAD_MS, type Fact, type FactRecord, type Measure, type MeasureDefine, type ReadingRecord, type ResultCheckReport, type ReportSource } from "@hindsight-os/shared";
 import { isUniqueViolation } from "../db/errors";
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from "../errors";
 import type { Logger } from "../log";
@@ -44,9 +44,6 @@ export interface FactServiceDeps {
 /** How long after a tool call its numbers prove a reading. A reading is recorded in the run that read it. */
 const CONNECTOR_READ_WINDOW_MS = 60 * 60 * 1000;
 
-/** The counts this server can take from its own rows, by measure key. `repos/facts.ts` holds the lists. */
-const COUNTS = repo.COUNTS;
-
 /** A count reading: no task, no work product, no dimensions and nobody behind it. */
 function countRow(measure: repo.MeasureRow, value: number, readAt: Date): repo.NewFactRow {
   return {
@@ -75,7 +72,7 @@ function countRow(measure: repo.MeasureRow, value: number, readAt: Date): repo.N
  * only after that commit, so the page reads the new readings when it refreshes.
  *
  * The counts run in a savepoint. A count that fails rolls back only the readings. The server logs it, and the
- * move goes on. A measure with no count in `COUNTS` gets no reading, because a count nobody wrote is not a zero.
+ * move goes on. A measure without a count binding gets no reading, because a count nobody wrote is not a zero.
  */
 export async function recountFunctionWithin(executor: Executor, log: Logger, companyId: string, functionId: string): Promise<number> {
   try {
@@ -83,7 +80,7 @@ export async function recountFunctionWithin(executor: Executor, log: Logger, com
       let n = 0;
       const readAt = new Date();
       for (const measure of await repo.listMeasures(inner, companyId, functionId)) {
-        const counter = measure.source === "count" ? COUNTS[measure.key] : undefined;
+        const counter = measure.source === "count" ? repo.counterFor(measure.sourceBinding) : undefined;
         if (!counter) continue;
         const value = await counter(inner, companyId, functionId);
         if (value === null) continue;
@@ -147,6 +144,26 @@ export function createFactService(deps: FactServiceDeps) {
     if (input.source === "browser" && !input.origin) {
       throw new ValidationError("A number read in the browser names the page it is read on", { field: "origin" });
     }
+    const binding = input.sourceBinding;
+    if (binding && isConnectorMetricSource(binding)) {
+      if (input.source !== "connector" || input.unit !== "money_cents" || input.meaning?.subject !== "function"
+        || input.meaning.reading !== (binding.capability === "reconciled_balance" ? "dated_balance" : "event")) {
+        throw new ValidationError("This connector source requires a monetary measure with a matching reporting grain.", { field: "sourceBinding" });
+      }
+    } else if (binding) {
+      const requiredUnit = binding.capability === "approved_without_change" ? "percent" : "count";
+      if (input.source !== "count" || input.unit !== requiredUnit) {
+        throw new ValidationError(`This operation requires an internal count with the unit ${requiredUnit}.`, { field: "sourceBinding" });
+      }
+      if (binding.typeKey) {
+        const [selected] = await tx.select({ id: deliverableTypes.id }).from(deliverableTypes).where(and(
+          eq(deliverableTypes.companyId, companyId), eq(deliverableTypes.businessFunctionId, functionId), eq(deliverableTypes.key, binding.typeKey),
+        )).limit(1);
+        if (!selected) throw new ValidationError("Choose a work type declared by this function.", { field: "typeKey" });
+      }
+    }
+    const prior = input.predecessorMeasureId ? await repo.findMeasure(tx, companyId, input.predecessorMeasureId) : null;
+    if (input.predecessorMeasureId && prior?.businessFunctionId !== functionId) throw new ValidationError("The previous series must belong to this function.");
     try {
       const row = await repo.insertMeasure(tx, {
         id: newId(),
@@ -157,7 +174,12 @@ export function createFactService(deps: FactServiceDeps) {
         unit: input.unit,
         source: input.source,
         fromName: input.from,
-        meaning: input.meaning ?? null,
+        meaning: binding && input.source === "connector" && input.meaning
+          ? { ...input.meaning, sourceStatus: "unconfigured" }
+          : input.meaning ?? null,
+        sourceBinding: binding ?? null,
+        predecessorMeasureId: prior?.id ?? null,
+        definitionVersion: prior ? prior.definitionVersion + 1 : 1,
         origin: input.origin,
         readAtClock: input.readAtClock,
         timezone: input.timezone,
@@ -303,6 +325,9 @@ export function createFactService(deps: FactServiceDeps) {
   async function recordWithin(tx: Executor, companyId: string, input: FactRecord, actor: RequestActor | null, source: ReportSource): Promise<Fact> {
     const measure = await repo.findMeasure(tx, companyId, input.measureId);
     if (!measure) throw new NotFoundError("Measure not found in this organization", { field: "measureId", measureId: input.measureId });
+    if (measure.unit === "money_cents" && measure.sourceBinding && (actor || source !== "connector")) {
+      throw new ValidationError("Collect this measure from its authenticated account.", { field: "measureId" });
+    }
     if (measure.unit === "yes_no" && input.value !== 0 && input.value !== 1) throw new ValidationError(`${measure.name} is a yes/no number. Give the value 1 for yes or 0 for no.`, { field: "value", measureKey: measure.key });
     if (input.workProductId) {
       const product = await findWorkProduct(tx, companyId, input.workProductId);
@@ -399,19 +424,31 @@ export function createFactService(deps: FactServiceDeps) {
       const meaning = measure.meaning;
       if (!meaning || measure.source !== "connector" || measure.unit !== "money_cents") throw new ValidationError("This measure has no monetary source reader.");
       const scope = and(eq(measures.companyId, companyId), eq(measures.businessFunctionId, measure.businessFunctionId), eq(measures.id, measure.id));
-      const binding = await deps.metricSourceFor?.(companyId, measure.businessFunctionId, measure.key);
-      const requiresLedger = ["amount-outstanding", "reconciled-amount-outstanding"].includes(measure.key);
-      if (!binding?.accountId.trim()
-        || (measure.key === "qualified-pipeline" && !binding.qualificationCriterion?.trim())
-        || (requiresLedger && !Object.values(binding.balanceLedgerForCurrency ?? {}).some(id => id.trim()))) {
+      const source = measure.sourceBinding;
+      if (!source || !isConnectorMetricSource(source)) {
+        throw new ValidationError("No source capability is configured for this measure.");
+      }
+      const binding = await deps.metricSourceFor?.(companyId, measure.businessFunctionId, measure.id, source);
+      if (!binding?.accountId.trim() || (source.accountId && source.accountId !== binding.accountId)
+        || (source.capability === "qualified_opportunity" && !(source.qualificationCriterion ?? binding.qualificationCriterion)?.trim())
+        || (source.capability === "reconciled_balance" && !Object.keys(source.balanceLedgerForCurrency ?? binding.balanceLedgerForCurrency ?? {}).length)) {
         if (!meaning.sourceStatus) await db.update(measures).set({ meaning: { ...meaning, sourceStatus: "unconfigured" } }).where(scope);
-        throw new ValidationError(meaning.missingReason ?? "No authoritative source reader is configured.");
+        throw new ValidationError(meaning.missingReason ?? "No authoritative reader is configured for this source and account.");
       }
       const reports = await binding.read();
       return db.transaction(async tx => {
+        const [locked] = await tx.select().from(measures).where(scope).for("update");
+        const effective: ConnectorMetricDeclaration = {
+          ...source, accountId: binding.accountId,
+          ...(source.capability === "qualified_opportunity" && { qualificationCriterion: source.qualificationCriterion ?? binding.qualificationCriterion! }),
+          ...(source.capability === "reconciled_balance" && { balanceLedgerForCurrency: source.balanceLedgerForCurrency ?? binding.balanceLedgerForCurrency! }),
+        };
+        if (!locked || (!isDeepStrictEqual(locked.sourceBinding, source) && !isDeepStrictEqual(locked.sourceBinding, effective))) {
+          throw new ConflictError("The measure source changed. Read it again.");
+        }
         const items: Fact[] = [];
-        for (const report of reports) items.push(await ingestSourceReportWithin(tx, companyId, measure.businessFunctionId, measure.id, binding, report, recordWithin));
-        if (meaning.sourceStatus) await tx.update(measures).set({ meaning: { ...meaning, sourceStatus: undefined } }).where(scope);
+        for (const report of reports) items.push(await ingestSourceReportWithin(tx, companyId, measure.id, effective, binding, report, recordWithin));
+        await tx.update(measures).set({ sourceBinding: effective, meaning: { ...meaning, sourceStatus: undefined } }).where(scope);
         return { items };
       });
     },
@@ -520,8 +557,7 @@ export function createFactService(deps: FactServiceDeps) {
     /**
      * One reading counted from our own rows.
      *
-     * A count measure needs no reader: the number is in this database already. `COUNTS` holds the count,
-     * keyed by the measure's key, so adding one is a line there. A measure this server cannot count is
+     * An internal count uses the operation and work type declared by this measure. A measure this server cannot count is
      * refused with a sentence. A zero would read as "nothing happened" when nobody counted.
      *
      * A move recounts through `recountFunctionWithin`, and the boot through `recountOnBoot`. This counts one
@@ -534,7 +570,7 @@ export function createFactService(deps: FactServiceDeps) {
       if (measure.source !== "count") {
         throw new ValidationError(`${measure.name} is read from ${measure.fromName}, so this server does not count it`, { field: "measureId" });
       }
-      const counter = COUNTS[measure.key];
+      const counter = repo.counterFor(measure.sourceBinding);
       if (!counter) {
         throw new ValidationError(`This server has no count for ${measure.key}, so there is no number to write`, { field: "measureId" });
       }
@@ -550,13 +586,13 @@ export function createFactService(deps: FactServiceDeps) {
      * Every count measure, counted at boot, for the data that moved before the move recounted.
      *
      * A measure gets a reading when it has none today, or when its newest reading holds another value. So a
-     * restart on the same day with no change writes nothing. A measure with no count in `COUNTS` is skipped.
+     * restart on the same day with no change writes nothing. A measure without a count binding is skipped.
      * One measure that fails is logged, and the others go on.
      */
     async recountOnBoot(): Promise<number> {
       let written = 0;
       for (const measure of await repo.listCountMeasures(db)) {
-        const counter = COUNTS[measure.key];
+        const counter = repo.counterFor(measure.sourceBinding);
         if (!counter) continue;
         try {
           const value = await counter(db, measure.companyId, measure.businessFunctionId);
@@ -592,7 +628,38 @@ export function createFactService(deps: FactServiceDeps) {
       return measure;
     },
 
-    async listMeasures(companyId: string, functionId: string): Promise<Measure[]> {
+    async configureSource(companyId: string, functionId: string, input: { measureId: string; sourceBinding: ConnectorMetricDeclaration; reason: string }, actor: RequestActor) {
+      await requireLeadWhenAgent(db, companyId, functionId, actor, input.reason);
+      return db.transaction(async tx => {
+        const scope = and(eq(measures.companyId, companyId), eq(measures.businessFunctionId, functionId), eq(measures.id, input.measureId));
+        const [row] = await tx.select().from(measures).where(scope).for("update");
+        if (!row) throw new NotFoundError("Measure not found in this function.");
+        if (!row.meaning || row.unit !== "money_cents" || row.source !== "connector" ||
+            row.meaning.subject !== "function" || row.meaning.reading !== (input.sourceBinding.capability === "reconciled_balance" ? "dated_balance" : "event")) {
+          throw new ValidationError("This source does not match the measure's unit and reporting grain.");
+        }
+        if (isDeepStrictEqual(row.sourceBinding, input.sourceBinding)) return repo.toMeasure(row);
+        if (await repo.newestFact(tx, row.id)) throw new ConflictError("This series already has readings. Declare its successor with predecessorMeasureId so the previous readings retain their meaning.");
+        const [updated] = await tx.update(measures).set({ sourceBinding: input.sourceBinding, reason: input.reason, updatedAt: now(), meaning: { ...row.meaning, sourceStatus: "unconfigured" } }).where(scope).returning();
+        return repo.toMeasure(updated!);
+      });
+    },
+
+    async rename(companyId: string, functionId: string, input: { measureId: string; name: string; reason: string }, actor: RequestActor) {
+      await requireLeadWhenAgent(db, companyId, functionId, actor, input.reason);
+      return db.transaction(async tx => {
+        const [row] = await tx.update(measures).set({ name: input.name, updatedAt: now(), reason: input.reason })
+          .where(and(eq(measures.companyId, companyId), eq(measures.businessFunctionId, functionId), eq(measures.id, input.measureId))).returning();
+        if (!row) throw new NotFoundError("Measure not found in this function.");
+        await tx.update(kpis).set({ name: input.name }).where(and(eq(kpis.measureId, row.id), eq(kpis.key, row.key)));
+        return repo.toMeasure(row);
+      });
+    },
+
+    async listMeasures(companyId: string, functionId: string, actor?: RequestActor): Promise<Measure[]> {
+      if (actor?.kind === "agent" && !(await scopeOfCall(db, companyId, { agentId: actor.id, taskId: null })).functionIds.includes(functionId)) {
+        throw new ForbiddenError("That function belongs to another team.");
+      }
       await requireCompany(companyId);
       return (await repo.listMeasures(db, companyId, functionId)).map(repo.toMeasure);
     },

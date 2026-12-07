@@ -1,6 +1,8 @@
+import { effectiveDefinition, validatePatchVersion } from "./work-definitions";
 import { refreshWorkMemoryWithin } from "./work-product-memory";
-import { workProductCommissions, taskInteractions, youtubePublications, newId, workProducts as workProductsTable, type Database, type Executor } from "@hindsight-os/db";
-import { and, eq, isNull, sql } from "drizzle-orm";
+import { currentCompletionEvidence, pinCurrentEvidencePolicy } from "./work-evidence";
+import { deliverableTypes, workProductEvidence, workProductCommissions, taskInteractions, youtubePublications, newId, workProducts as workProductsTable, type Database, type Executor } from "@hindsight-os/db";
+import { and, desc, eq, isNull, sql } from "drizzle-orm";
 import { WORK_PRODUCT_DELIVERABLE_KEY, type Actor, type DeliverableField, type DeliverableMedia, type WorkProductCreate, type WorkProductDetail, type WorkProductFact, type WorkProductListItem, type WorkProductListQuery, type WorkProductMove, type WorkProductPatch, type WorkProductStop } from "@hindsight-os/shared";
 import type { RequestActor } from "../auth/current-actor";
 import { toBlockedReason } from "../db/blocked";
@@ -168,11 +170,16 @@ export function createWorkProductService(deps: WorkProductServiceDeps) {
       reads.approvedVersionOf(tx, companyId, id),
       tx.select().from(youtubePublications).where(and(eq(youtubePublications.workProductId, id), eq(youtubePublications.companyId, companyId))),
     ]);
+    const completion = await currentCompletionEvidence(tx, companyId, row.workProduct);
+    const evidenceHistory = await tx.select().from(workProductEvidence)
+      .where(and(eq(workProductEvidence.companyId, companyId), eq(workProductEvidence.workProductId, id)))
+      .orderBy(desc(workProductEvidence.observedAt), desc(workProductEvidence.recordedAt), desc(workProductEvidence.id));
     const taskById = new Map(taskRows.map((task) => [task.id, task]));
     const named = (kind: Actor["kind"] | null, actorId: string | null) => (kind && actorId ? { kind, id: actorId, name: people.get(`${kind}:${actorId}`) ?? null } : null);
     const stageRef = (stageId: string | null) => (stageId ? { id: stageId, name: names.get(stageId) ?? "" } : null);
     return {
       ...item,
+      definition: await effectiveDefinition(tx,companyId,row.workProduct.typeId,row.workProduct.definitionVersion),
       stages,
       transitions,
       tasks: {
@@ -200,6 +207,7 @@ export function createWorkProductService(deps: WorkProductServiceDeps) {
           actor: named(entry.actorKind, entry.actorId),
           task: task ? { id: task.id, identifier: task.identifier } : null,
           note: entry.note,
+          observationId: entry.observationId,
           createdAt: entry.createdAt.toISOString(),
         };
       }),
@@ -225,6 +233,10 @@ export function createWorkProductService(deps: WorkProductServiceDeps) {
             }
           : null,
       approved,
+      completionEvidence: completion && { policyId: completion.policyId, evidenceType: completion.evidenceType,
+        definition: completion.definition, accepted: completion.accepted, observationId: completion.observation?.id ?? null },
+      evidenceHistory: evidenceHistory.map(e => ({ id:e.id, policyId:e.policyId, revisionId:e.revisionId, taskId:e.taskId, reporter:e.reporter,
+        actorId:e.actorId, note:e.note, values:e.values,target:e.target,observedAt:e.observedAt.toISOString(),recordedAt:e.recordedAt.toISOString() })),
       ...(publication ? { youtubePublication: { ...publication, observedAt: publication.observedAt.toISOString(), releaseAt: iso(publication.releaseAt) } } : {}),
     };
   }
@@ -275,9 +287,10 @@ export function createWorkProductService(deps: WorkProductServiceDeps) {
           if (title !== workProduct.title) changes.title = title;
         }
         if (input.fields !== undefined) {
-          const type = await typeOf(tx, companyId, workProduct.typeId);
-          validateTaskFields((type.fields as DeliverableField[] | null) ?? [], input.fields, true);
-          if (JSON.stringify(input.fields) !== JSON.stringify(workProduct.fields)) changes.fields = input.fields;
+          if (workProduct.sentOutAt || workProduct.closedAt) throw new ConflictError("This work product is finished.");
+          const merged = {...workProduct.fields,...input.fields};
+          await validatePatchVersion(tx,companyId,workProduct.typeId,workProduct.definitionVersion,input.expectedVersion,merged);
+          if (JSON.stringify(merged) !== JSON.stringify(workProduct.fields)) changes.fields = merged;
         }
         if (Object.keys(changes).length > 0) {
           await repo.updateWorkProduct(tx, companyId, id, changes);
@@ -338,7 +351,8 @@ export function createWorkProductService(deps: WorkProductServiceDeps) {
      * type. The owner of that stage gets the task that the creator wrote.
      */
     async createWithin(tx: Executor, input: WorkProductCreateInput): Promise<WorkProductOutcome> {
-      const type = await typeOf(tx, input.companyId, input.typeId);
+      const [type] = await tx.select().from(deliverableTypes).where(and(eq(deliverableTypes.id,input.typeId),eq(deliverableTypes.companyId,input.companyId))).for("share");
+      if (!type) throw new NotFoundError("Work product type not found.");
       if (type.businessFunctionId !== input.functionId) throw new ValidationError("That work product type belongs to another business function", { field: "typeId" });
       const fields = input.fields ?? {};
       service.checkNew(type, fields);
@@ -373,6 +387,7 @@ export function createWorkProductService(deps: WorkProductServiceDeps) {
         companyId: input.companyId,
         businessFunctionId: input.functionId,
         typeId: type.id,
+        definitionVersion: type.activeVersion,
         title,
         fields,
         stageId: first?.id ?? null,
@@ -383,6 +398,7 @@ export function createWorkProductService(deps: WorkProductServiceDeps) {
         createdById: by?.id ?? null,
         createdByTaskId: input.createdByTaskId ?? null,
       });
+      workProduct.finalPolicyId = await pinCurrentEvidencePolicy(tx,input.companyId,workProduct);
       if (input.commitmentApprovalId) await tx.insert(workProductCommissions)
         .values({companyId:input.companyId,workProductId:workProduct.id,approvalId:input.commitmentApprovalId});
       if (pilotRow) await recordPilotWithin(tx, pilotRow, workProduct.id);

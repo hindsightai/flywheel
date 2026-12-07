@@ -253,6 +253,13 @@ export function createProgressService(deps: ProgressServiceDeps) {
       const days = daysBetween(from, to);
 
       const [measureRows, kpiRows] = await Promise.all([listMeasures(db, companyId, functionId), listKpis(db, companyId, functionId)]);
+      function sourceDetails(measure: typeof measureRows[number]) {
+        const previous = measure.predecessorMeasureId && measureRows.find(row => row.id === measure.predecessorMeasureId);
+        return {
+          countsAllPublished: measure.sourceBinding?.capability === "deliverables_sent" && !measure.sourceBinding.typeKey,
+          ...(previous && { seriesChange: { version: measure.definitionVersion, previousName: previous.name, effectiveFrom: measure.createdAt.toISOString() } }),
+        };
+      }
       const legacyRows = measureRows.filter(measure => !kpiRows.some(kpi => kpi.measureId === measure.id && classified(measure, kpi)));
       // An early reading counts for no value of a measure, so it counts for no number here.
       const factRows = legacyRows.length === 0 ? [] : (
@@ -282,7 +289,7 @@ export function createProgressService(deps: ProgressServiceDeps) {
         });
         const last = readings.reduce<Date | null>((newest, reading) => (newest && newest >= reading.readAt ? newest : reading.readAt), null);
         return {
-          measureId: measure.id,
+          ...sourceDetails(measure), measureId: measure.id,
           key: measure.key,
           name: measure.name,
           unit: measure.unit,
@@ -302,7 +309,7 @@ export function createProgressService(deps: ProgressServiceDeps) {
         if (!measure || !classified(measure, kpi) || (query.metricKey && query.metricKey !== kpi.key)) continue;
         const series = await metricSeries(db, measure, kpi, { ...query, asOf: now(), companyId, functionId });
         measures.push({
-          measureId: measure.id, key: kpi.key, name: kpi.name, unit: kpi.calculation!.unit, from: measure.fromName,
+          ...sourceDetails(measure), measureId: measure.id, key: kpi.key, name: kpi.name, unit: kpi.calculation!.unit, from: measure.fromName,
           points: series.points, metric: series.metric, lastReadAt: series.lastReadAt, choices: series.choices,
           target: kpi.target === null ? null : Number(kpi.target), baseline: kpi.baseline === null ? null : Number(kpi.baseline), baselineAt: kpi.baselineAt, targetBy: kpi.targetBy
         });

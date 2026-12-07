@@ -39,7 +39,7 @@ const twelve = () => TWELVE.map(([key]) => findSolution(key)!);
 /** The charter an agent of this role reads first. */
 const charterOfRole = (solution: Solution, key: string): string => solution.roles.find((candidate) => candidate.key === key)!.charter;
 
-/** The measure keys the catalog declares that this server has no count for. See the comment on `COUNTS`. */
+/** The measure keys the catalog declares that this server has no count for. */
 const UNCOUNTABLE = ["amount-outstanding", "amount-approved-this-month", "amount-committed", "open-rate"];
 
 /**
@@ -280,7 +280,7 @@ describe("the twelve solutions", () => {
    * Rule: only the four numbers named here have no count behind them.
    *
    * They follow the `amount-outstanding` pattern P4.3 set. The measure is declared, no count is added, and a
-   * recount is refused with a sentence. Every other `count` number has a key in `COUNTS`, which the server
+   * recount is refused with a sentence. Every other `count` number declares a count operation that the server
    * test checks against this list.
    */
   it("leave exactly four count numbers with no count, and they are the four money and open rate figures", () => {

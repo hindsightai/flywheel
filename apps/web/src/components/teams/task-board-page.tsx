@@ -469,6 +469,9 @@ function TaskCard({
 
 function PublicationStatus({ card }: { card: BoardCard }) {
   const t = useTranslations("taskBoard");
+  const final = card.item.finalStageWait;
+  if (final) return <span className="block text-[11.5px] text-muted-foreground">{final.nextCheckAt
+    ? t("evidenceCheckAt", { date: formatDateTime(final.nextCheckAt) }) : t(final.waitsOnBoss ? "needsAttestation" : "needsEvidence")}</span>;
   const wait = card.item.publicationWait;
   if (!wait || (card.item.status !== "in_progress" && card.item.status !== "todo")) return null;
   return <span className="block text-[11.5px] text-muted-foreground">

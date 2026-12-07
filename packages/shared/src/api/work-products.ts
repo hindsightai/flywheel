@@ -3,7 +3,8 @@ import { Id } from "../domain/slug";
 import { ActorKind } from "./actors";
 import { ArtifactKind } from "./artifacts";
 import { BlockedReason } from "./blockers";
-import { DeliverableMedia } from "./business-functions";
+import { EvidenceDefinition } from "./work-evidence";
+import { DeliverableFields, DeliverableMedia } from "./business-functions";
 import { DocumentFormat } from "./documents";
 import { MeasureUnit } from "./solutions";
 import { TaskIdentifier, TaskStatus } from "./tasks";
@@ -69,7 +70,7 @@ export const WorkProductListItem = z
     title: z.string(),
     fields: WorkProductFields,
     function: z.object({ id: Id, name: z.string(), slug: z.string() }),
-    /** `deliverableMedia`: the one file the type delivers, a video or a picture. Null for a type that delivers text. */
+    /** `deliverableMedia`: the category of the required final file. Null when a final file is optional. */
     type: z.object({ id: Id, key: z.string(), label: z.string(), isDeliverable: z.boolean(), deliverableMedia: DeliverableMedia.nullable() }),
     /** Null for a work product of a type with no stages. */
     stage: WorkProductStageRef.nullable(),
@@ -143,6 +144,7 @@ export const WorkProductActivity = z
   .object({
     id: Id,
     kind: WorkProductActivityKind,
+    observationId: Id.nullable().optional(),
     fromStage: Named.nullable(),
     toStage: Named.nullable(),
     actor: NamedActor.nullable(),
@@ -197,6 +199,16 @@ export const YoutubePublication = YoutubePublicationObservation.extend({ sourceT
 export type YoutubePublication = z.infer<typeof YoutubePublication>;
 
 export const WorkProductDetail = WorkProductListItem.extend({
+  definition:z.object({version:z.number().int().positive(),fields:DeliverableFields,reason:z.string()}).optional(),
+  completionEvidence: z.object({
+    policyId: Id, evidenceType: z.string(), definition: EvidenceDefinition,
+    observationId: Id.nullable(), accepted: z.boolean(),
+  }).nullable().optional(),
+  evidenceHistory: z.array(z.object({
+    id: Id, policyId: Id, revisionId: Id.nullable(), taskId: Id.nullable(), reporter: z.string(), actorId: Id,
+    observedAt: z.iso.datetime(), recordedAt: z.iso.datetime(), target: z.record(z.string(), z.unknown()),
+    values: z.record(z.string(), z.unknown()), note: z.string().nullable(),
+  })).optional(),
   youtubePublication: YoutubePublication.nullable().optional(),
   /** The type's stages, first stage first. Empty for a type with no stages. */
   stages: z.array(WorkProductStage),
@@ -225,9 +237,9 @@ export const WorkProductCreate = z
   .meta({ id: "WorkProductCreate" });
 export type WorkProductCreate = z.infer<typeof WorkProductCreate>;
 
-/** A new title, new field values, or both. `fields` replaces the whole set and is checked against the type. */
+/** A new title, new field values, or both. `fields` updates only the supplied keys and is checked against the type. */
 export const WorkProductPatch = z
-  .object({ title: WorkProductTitle.optional(), fields: WorkProductFields.optional() })
+  .object({ title: WorkProductTitle.optional(), fields: WorkProductFields.optional(), expectedVersion:z.number().int().positive().optional() })
   .refine((patch) => patch.title !== undefined || patch.fields !== undefined, { message: "Send a title or fields" })
   .meta({ id: "WorkProductPatch" });
 export type WorkProductPatch = z.infer<typeof WorkProductPatch>;

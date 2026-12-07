@@ -68,21 +68,12 @@ const definition: SolutionInput = {
   ],
   /** One business day to answer a reply. No cap: hundreds of leads run at once. */
   promises: { kind: "response_window", withinMinutes: 1440, wipCap: null },
-  /**
-   * Three numbers, and they come from two places.
-   *
-   * `connector` is honest for the first: Calendly is one of the 44 entries in `connectors/catalogue.json`
-   * with a non-empty `methods` array, counted 28 October 2026, so something can really call it.
-   *
-   * The other two are counted from our own rows. A booked meeting is a resolved work item of this function,
-   * and `COUNTS` in `apps/server/src/services/facts.ts` holds both counts.
-   */
   reports: [
     { name: "Meetings booked", meaning: { question: "How many meetings were booked during this reporting day?", subject: "function", reading: "period_total" }, calculation: { kind: "latest", overview: true }, does: "Agents will find the people worth talking to and write to them until they book a meeting.", source: "connector", from: "Calendly", unit: "count" },
-    { name: "Leads approved with no change", does: "Agents will write to each lead in words you approve with no change asked.", source: "count", from: "lead rows", unit: "percent" },
-    { name: "Days from first contact to a meeting", does: "Agents will follow up every lead until it books a meeting.", source: "count", from: "lead rows", unit: "count", better: "lower" },
+    { name: "Leads approved with no change", does: "Agents will write to each lead in words you approve with no change asked.", sourceBinding: { capability: "approved_without_change" }, source: "count", from: "lead rows", unit: "percent" },
+    { name: "Days from first contact to a meeting", does: "Agents will follow up every lead until it books a meeting.", sourceBinding: { capability: "median_days_to_delivery" }, source: "count", from: "lead rows", unit: "count", better: "lower" },
     {
-      name: "Qualified pipeline", does: "Agents will attribute qualified opportunities to the campaign credited by the CRM.", source: "connector", from: "Qualified CRM opportunities", unit: "money_cents",
+      name: "Qualified pipeline", does: "Agents will attribute qualified opportunities to the campaign credited by the CRM.", sourceBinding: { capability: "qualified_opportunity" }, source: "connector", from: "Qualified CRM opportunities", unit: "money_cents",
       meaning: { question: "What opportunity value qualified during this period with one credited campaign, by currency?", subject: "function", reading: "event", sourceStatus: "unconfigured", missingReason: "Connect CRM opportunity IDs, qualification criterion and date, amount, currency and credited campaigns." },
       calculation: { kind: "period_sum", attributionDimension: "campaign" },
     },

@@ -73,11 +73,14 @@ export function createFakeHindsight(): FakeHindsight {
           return words.length ? [{ documentId: doc.documentId, text: words.join(" ") }] : [];
         });
     },
-    async getDocumentRevision({ bankId, documentId }, signal) {
+    async getDocumentRevision({ bankId, documentId, includeProof }, signal) {
       signal?.throwIfAborted();
       touch("getDocumentRevision", bankId);
       const document = documents.get(bankId)?.get(documentId);
-      return document ? { revision: document.metadata.summary_revision ?? null } : null;
+      return document ? {
+        revision: document.metadata.summary_revision ?? null,
+        ...(includeProof && { proof: { content: document.content, tags: [...document.tags], metadata: { ...document.metadata } } }),
+      } : null;
     },
     async removeDocument({ bankId, documentId }, signal) {
       signal?.throwIfAborted();

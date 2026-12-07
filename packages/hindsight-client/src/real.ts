@@ -94,7 +94,7 @@ export function createRealHindsight(options: RealHindsightOptions): HindsightBan
         document_id && typeof text === "string" ? [{ documentId: document_id, text }] : []);
     },
 
-    async getDocumentRevision({ bankId, documentId }, shutdown) {
+    async getDocumentRevision({ bankId, documentId, includeProof }, shutdown) {
       const result = await call("getDocumentRevision", bankId, (signal) => sdk.getDocument({
         client, path: { bank_id: bankId, document_id: documentId }, signal: shutdown ? AbortSignal.any([signal, shutdown]) : signal,
       }), { okOn404: true });
@@ -103,7 +103,10 @@ export function createRealHindsight(options: RealHindsightOptions): HindsightBan
         throw new HindsightError({ operation: "getDocumentRevision", bankId, message: "Hindsight returned a mismatched document" });
       }
       const revision = result.data.document_metadata?.summary_revision;
-      return { revision: typeof revision === "string" ? revision : null };
+      return {
+        revision: typeof revision === "string" ? revision : null,
+        ...(includeProof && { proof: { content: result.data.original_text, tags: result.data.tags ?? [], metadata: result.data.document_metadata ?? {} } }),
+      };
     },
 
     async removeDocument({ bankId, documentId }, shutdown) {

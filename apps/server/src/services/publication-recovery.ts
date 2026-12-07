@@ -1,3 +1,4 @@
+import { recoverFinalStageChecks } from "./final-stage-recovery";
 import { agentWakeupRequests as wakes, taskInteractions, type Database } from "@hindsight-os/db";
 import { NEEDS_YOU_CODES } from "@hindsight-os/shared";
 import { and, desc, eq, inArray, sql } from "drizzle-orm";
@@ -12,7 +13,7 @@ import type { WakeService } from "./wakes";
 /** Reconcile the durable observation with the queue after a restart, an interrupted verification, or a changed release time. */
 export async function recoverPublications(db: Database, queue: Pick<WakeService, "enqueue">, blockers: Pick<BlockerService, "block">, now: Date): Promise<number> {
   let after: string | undefined;
-  let acted = 0;
+  let acted = await recoverFinalStageChecks(db, queue, blockers, now);
   for (;;) {
     const batch = await publicationWaits(db, after ? { after } : {});
     for (const candidate of batch) {

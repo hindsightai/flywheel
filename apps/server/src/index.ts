@@ -175,7 +175,7 @@ export async function main() {
     try {
       await stopRole?.();
       app.runtime.stop();
-      await Promise.all([services.workMemoryDelivery.stopDelivery(), services.lookbackReports.stopDelivery(), services.feedbackDecisions.stopDelivery()]);
+      await Promise.all([services.workMemoryDelivery.stopDelivery(), services.feedbackDecisions.stopDelivery()]);
       // Each agent runs in its own process group and outlives the server unless the server ends it. The runs go
       // first, because an agent uses the tool servers and the browsers that close below.
       const stopped = await app.runtime.executor.stopForShutdown({ termMs: 2500, killMs: 1000 });

@@ -20,6 +20,8 @@ export type TaskDone =
 
 /** The work product a task is one step of, as the prompt names it. */
 export interface TaskWorkProduct {
+  definitionVersion?:number;
+  definitionReason?:string;
   id: string;
   title: string;
   typeId: string;

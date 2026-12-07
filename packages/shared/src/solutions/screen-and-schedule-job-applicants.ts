@@ -57,21 +57,10 @@ const definition: SolutionInput = {
   ],
   /** Two days from an application to an answer. No cap: hundreds of applications run at once. */
   promises: { kind: "response_window", withinMinutes: 2880, wipCap: null },
-  /**
-   * Three numbers, and they come from two places.
-   *
-   * `connector` is honest for the first: Google Calendar is one of the 44 entries in
-   * `connectors/catalogue.json` with a non-empty `methods` array, counted 28 October 2026, so something can
-   * really call it.
-   *
-   * The other two are counted from our own rows, and `COUNTS` in `apps/server/src/services/facts.ts` holds
-   * both. No number here reads an applicant tracking system: of the four in that file, none carries a
-   * method, so a connector line for one would be a tile that never reads.
-   */
   reports: [
     { name: "Interviews on the calendar", does: "Agents will book the interview the week the application arrives.", source: "connector", from: "Google Calendar", unit: "count" },
-    { name: "Applicants screened", does: "Agents will read each application the day it arrives.", source: "count", from: "applicant rows", unit: "count" },
-    { name: "Days from application to a scheduled interview", does: "Agents will book each interview within a week of the application.", source: "count", from: "applicant rows", unit: "count", better: "lower" },
+    { name: "Applicants screened", does: "Agents will read each application the day it arrives.", sourceBinding: { capability: "deliverables_sent" }, source: "count", from: "applicant rows", unit: "count" },
+    { name: "Days from application to a scheduled interview", does: "Agents will book each interview within a week of the application.", sourceBinding: { capability: "median_days_to_delivery" }, source: "count", from: "applicant rows", unit: "count", better: "lower" },
   ],
   /**
    * The rules this entry starts with. Every team also gets the standard rules.

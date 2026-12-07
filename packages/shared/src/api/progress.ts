@@ -56,6 +56,8 @@ export type ProgressChoiceMedian = z.infer<typeof ProgressChoiceMedian>;
 export const ProgressMeasure = z
   .object({
     measureId: Id,
+    countsAllPublished: z.boolean().optional(),
+    seriesChange: z.object({ version: z.number().int().positive(), previousName: z.string(), effectiveFrom: z.iso.datetime() }).optional(),
     metric: MetricResult.optional(),
     key: Slug,
     name: z.string(),

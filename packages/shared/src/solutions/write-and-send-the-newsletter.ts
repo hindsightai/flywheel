@@ -58,21 +58,10 @@ const definition: SolutionInput = {
   ],
   /** No promise. The Editor proposes the pace in the plan. After the boss accepts the plan, the Editor sets the promise with set_cadence from it. */
   promises: null,
-  /**
-   * Four numbers, and one of them cannot be counted yet.
-   *
-   * Three are counted from our own rows: a sent issue is a resolved work item of this function, and `COUNTS`
-   * in `apps/server/src/services/facts.ts` holds all three.
-   *
-   * The open rate is the fourth, and this follows the `amount-outstanding` pattern P4.3 set. The number belongs
-   * on the issue row, and nothing writes it: no sending tool in `connectors/catalogue.json` carries a non-empty
-   * `methods` array, and the solution names no one page to read it on. So the measure is declared, no count is
-   * added, and a recount of it is refused with a sentence. That is the honest answer.
-   */
   reports: [
-    { name: "Issues sent", does: "Agents will write each issue and send it on send day.", source: "count", from: "issue rows", unit: "count" },
-    { name: "Issues approved with no change", does: "Agents will write issues that you approve with no change asked.", source: "count", from: "issue rows", unit: "percent" },
-    { name: "Days from plan to sent", does: "Agents will plan, write and send each issue in the same week.", source: "count", from: "issue rows", unit: "count", better: "lower" },
+    { name: "Issues sent", does: "Agents will write each issue and send it on send day.", sourceBinding: { capability: "deliverables_sent" }, source: "count", from: "issue rows", unit: "count" },
+    { name: "Issues approved with no change", does: "Agents will write issues that you approve with no change asked.", sourceBinding: { capability: "approved_without_change" }, source: "count", from: "issue rows", unit: "percent" },
+    { name: "Days from plan to sent", does: "Agents will plan, write and send each issue in the same week.", sourceBinding: { capability: "median_days_to_delivery" }, source: "count", from: "issue rows", unit: "count", better: "lower" },
     { name: "Open rate", does: "Agents will write subject lines readers open and test each one.", source: "count", from: "issue rows", unit: "percent" },
   ],
   /**

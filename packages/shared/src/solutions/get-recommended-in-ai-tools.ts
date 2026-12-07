@@ -52,19 +52,9 @@ const definition: SolutionInput = {
   ],
   /** No promise. The AI optimization lead proposes the pace in the plan. After the boss accepts the plan, the AI optimization lead sets the promise with set_cadence from it. */
   promises: null,
-  /**
-   * Two numbers, and they come from two places.
-   *
-   * The first is read on a page. No connector can serve it: an AI tool does not report who it cites. So the
-   * lead asks each tracked question in ChatGPT, in the browser this product runs, and counts the answers that
-   * cite us. The server records `browser` only while the agent's browser is on that origin.
-   *
-   * The second is counted from our own rows. A published source page is a resolved work item of this
-   * function, and `PUBLISHED_COUNT_KEYS` in `packages/shared/src/api/kpis.ts` holds the key.
-   */
   reports: [
     { name: "Questions that cite us", does: "Agents will write a source page for each tracked question where no AI tool cites us.", source: "browser", from: "ChatGPT", origin: "https://chatgpt.com", readAt: "07:00", unit: "count" },
-    { name: "Source pages published", does: "Agents will pick a question, write the page and publish it.", source: "count", from: "source page rows", unit: "count" },
+    { name: "Source pages published", does: "Agents will pick a question, write the page and publish it.", sourceBinding: { capability: "deliverables_sent" }, source: "count", from: "source page rows", unit: "count" },
   ],
   /**
    * The rules this entry starts with. Every team also gets the standard rules.

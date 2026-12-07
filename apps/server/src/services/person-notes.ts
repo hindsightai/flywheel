@@ -1,4 +1,4 @@
-import { businessFunctions, documentAnnotations, requestThreadMessages, requestThreads, taskActivity, taskComments, type Database, type Executor } from "@hindsight-os/db";
+import { businessFunctions, documentAnnotations, requestThreadMessages, requestThreads, taskActivity, taskComments, type Executor } from "@hindsight-os/db";
 import { WORK_PRODUCT_DELIVERABLE_KEY, type ApprovalSubject } from "@hindsight-os/shared";
 import { and, asc, desc, eq, isNull } from "drizzle-orm";
 import { findAgent } from "../repos/agents";
@@ -68,7 +68,7 @@ function answerHasWords(result: Record<string, unknown>): boolean {
  * The notes of the person. `readNote` reads one note by its source. `readNoteWithin` reads it on the caller's
  * transaction, so it reads a decision that is not committed yet.
  */
-export function createPersonNotes(deps: { db: Database }) {
+export function createPersonNotes(deps: { db: Executor }) {
   return {
     readNote: (source: NoteSource) => notesOn(deps.db).readNote(source),
     readNoteWithin: (tx: Executor, source: NoteSource) => notesOn(tx).readNote(source),

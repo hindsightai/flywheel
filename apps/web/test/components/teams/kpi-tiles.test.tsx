@@ -73,7 +73,7 @@ describe("KpiTiles", () => {
    * A tile that said "Never counted" beside "3 published" contradicted the card it sat on.
    */
   it("shows the published count on a count tile that has no reading", async () => {
-    const published = measure({ key: "battlecards-published", name: "Battlecards published", source: "count", from: "battlecard rows", origin: null, readAtClock: null });
+    const published = measure({ key: "battlecards-published", name: "Battlecards published", sourceBinding: { capability: "deliverables_sent" }, source: "count", from: "battlecard rows", origin: null, readAtClock: null });
     render([kpiReading({ kpi: kpi({ key: "battlecards-published", name: "Battlecards published" }), measureKey: "battlecards-published", from: "battlecard rows" })], [published], 3);
     const tile = await screen.findByTestId("kpi-tile");
     expect(within(tile).getByText("3")).toBeInTheDocument();

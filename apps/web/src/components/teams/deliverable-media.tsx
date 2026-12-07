@@ -63,6 +63,12 @@ export function DeliverableMedia({ artifact, text = "", className, autoPlayable 
     /* A plain img: the bytes come from our own asset route, which Next cannot optimise. */
     return <img data-testid="deliverable-image" className={box} alt={artifact.title} src={artifact.asset.url} />;
   }
+  if (artifact.asset && type.startsWith("audio/")) {
+    return <audio aria-label={artifact.title} controls preload="metadata" src={artifact.asset.url} className="w-full" />;
+  }
+  if (artifact.asset) {
+    return <a className="break-words text-primary underline" href={artifact.asset.url} download>{artifact.title}</a>;
+  }
   const opening = artifact.body ?? artifact.preview ?? "";
   if (opening.trim()) return <TextExcerpt box={box} text={opening} />;
   return (

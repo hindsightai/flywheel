@@ -8,6 +8,11 @@ import {
   tasks,
   teams,
   workProducts,
+  workProductActivity,
+  workProductEvidence,
+  workEvidenceTargets,
+  finalStagePolicies,
+  evidenceTypeVersions,
   workProductCommissions,
   youtubePublications,
   runs,
@@ -51,7 +56,7 @@ export function premiseFingerprint(ctx: Context) {
     .digest("hex");
 }
 
-async function publicAuthoringTask(tx: Executor, ctx: Context, taskId: string | null, runId: string | null) {
+export async function publicAuthoringTask(tx: Executor, ctx: Context, taskId: string | null, runId: string | null) {
   const companyId = ctx.work.companyId;
   const taskIds = new Set(taskId ? [taskId] : []);
   if (runId) {
@@ -197,6 +202,56 @@ export async function disposition(tx: Executor, ctx: Context) {
       : null;
   if (work.sentOutAt || work.closedAt) {
     const terminal = policy.terminals.find((t) => t.stageId === work.stageId);
+    // New transitions capture the exact observation that authorized delivery. Read that immutable
+    // decision even if a lead later changes the stage, source configuration or current target.
+    if (work.finalPolicyId) {
+      const [decision] = await tx
+        .select({ observation: workProductEvidence })
+        .from(workProductActivity)
+        .innerJoin(workProductEvidence, eq(workProductEvidence.id, workProductActivity.observationId))
+        .where(
+          and(
+            eq(workProductActivity.workProductId, work.id),
+            eq(workProductActivity.companyId, work.companyId),
+            eq(workProductActivity.kind, work.sentOutAt ? "sent_out" : "closed"),
+            eq(workProductEvidence.workProductId, work.id),
+            eq(workProductEvidence.policyId, work.finalPolicyId),
+          ),
+        )
+        .orderBy(desc(workProductActivity.createdAt))
+        .limit(1);
+      const refs = [receiptRef("closure", work.id, (work.sentOutAt ?? work.closedAt)!)];
+      // Imported observations attest the historical outcome without changing its original terminal event.
+      const [imported] = !decision
+        ? await tx
+            .select({ observation: workProductEvidence, definition: evidenceTypeVersions.definition })
+            .from(workEvidenceTargets)
+            .innerJoin(workProductEvidence, eq(workProductEvidence.id, workEvidenceTargets.observationId))
+            .innerJoin(finalStagePolicies, eq(finalStagePolicies.id, workEvidenceTargets.policyId))
+            .innerJoin(evidenceTypeVersions, eq(evidenceTypeVersions.id, finalStagePolicies.evidenceVersionId))
+            .where(
+              and(
+                eq(workEvidenceTargets.companyId, work.companyId),
+                eq(workEvidenceTargets.workProductId, work.id),
+                eq(workEvidenceTargets.policyId, work.finalPolicyId),
+                eq(workProductEvidence.reporter, "legacy_agent_observation"),
+              ),
+            )
+        : [];
+      const proof =
+        decision ??
+        (imported &&
+        Object.entries(imported.definition.acceptedValues).every(([k, v]) => imported.observation.values[k] === v) &&
+        (!imported.definition.requireApproval || (!!work.approvedRevisionId && imported.observation.revisionId === work.approvedRevisionId))
+          ? imported
+          : null);
+      if (proof) {
+        refs.push(receiptRef("observation", proof.observation.id, proof.observation.observedAt));
+        if (proof.observation.sourceDocumentRevisionId)
+          refs.push(receiptRef("document_revision", proof.observation.sourceDocumentRevisionId, proof.observation.observedAt));
+      }
+      return { outcome: terminal?.outcome ?? (work.sentOutAt ? "sent" : "closed"), verified: !!proof, url: null, receiptRefs: refs };
+    }
     if (!terminal) return null;
     const graph = await graphOf(tx, type);
     const stage = graph?.stages.find((s) => s.id === terminal.stageId);

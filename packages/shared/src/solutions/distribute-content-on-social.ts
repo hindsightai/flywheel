@@ -66,18 +66,8 @@ const definition: SolutionInput = {
   ],
   /** No promise. The Distribution lead proposes the pace in the plan. After the boss accepts the plan, the Distribution lead sets the promise with set_cadence from it. */
   promises: null,
-  /**
-   * One number, counted from our own rows.
-   *
-   * A posted version is a resolved work item of this function, and `PUBLISHED_COUNT_KEYS` in
-   * `packages/shared/src/api/kpis.ts` holds the key. The key is the slug of the name. "Posts published"
-   * gives `posts-published`, the key of "Run social media". So the name is "Social posts published".
-   *
-   * No reach number is declared. As in "Run social media", no social network in `connectors/catalogue.json`
-   * carries a method, and a `browser` number must name one page. This entry does not know the channels.
-   */
   reports: [
-    { name: "Social posts published", does: "Agents will make a channel version of each published piece and post it.", source: "count", from: "social post rows", unit: "count" },
+    { name: "Social posts published", does: "Agents will make a channel version of each published piece and post it.", sourceBinding: { capability: "deliverables_sent" }, source: "count", from: "social post rows", unit: "count" },
   ],
   /**
    * The rules this entry starts with. Every team also gets the standard rules.

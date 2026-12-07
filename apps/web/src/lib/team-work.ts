@@ -133,7 +133,7 @@ export function boardTasks<T extends Task>(items: readonly T[], functions: reado
 }
 
 /** A task that is not done, not cancelled and not scheduled. A scheduled task waits for its day, so the stall check leaves it out. */
-export const isOpenTask = (item: Pick<TaskListItem, "status" | "publicationWait">, now = Date.now()): boolean =>
+export const isOpenTask = (item: Pick<TaskListItem, "status" | "publicationWait" | "finalStageWait">, now = Date.now()): boolean =>
   item.status !== "done" && item.status !== "cancelled" && item.status !== "scheduled" && !futurePublication(item, now);
 
 /**

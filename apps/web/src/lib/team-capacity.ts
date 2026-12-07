@@ -11,6 +11,7 @@ export interface FunctionWait {
   retries: number;
   limitRetries: number;
   awaitingCheck: boolean;
+  evidenceCheckAt?: string;
   capacity: { waiting: number; cap: number } | null;
   releaseAt: string | null;
 }
@@ -39,6 +40,10 @@ export function teamCapacity(work: TeamWork, now: number) {
     const reason = task.blockedReason;
     const fn = reason?.code === "wip_cap" ? reason.params.capacityFunctionId ?? task.businessFunctionId : task.businessFunctionId;
     if (typeof fn !== "string" || !functions.has(fn)) continue;
+    if (task.finalStageWait?.waitsOnBoss) {
+      explained.add(task.id);
+      continue;
+    }
     const { nextCheckAt, releaseAt, detail } = task.publicationWait ?? {};
     if (detail === "older_revision") {
       waitGroup(fn).olderRevisions++;
@@ -58,8 +63,10 @@ export function teamCapacity(work: TeamWork, now: number) {
       const group = waitGroup(fn);
       if (detail === "private_release") group.privateReleases++;
       if (pendingCheck) group.awaitingCheck = true;
-      const at = task.publicationWait!.releaseAt!;
-      if (Date.parse(at) > now && (!group.releaseAt || Date.parse(at) < Date.parse(group.releaseAt))) group.releaseAt = at;
+      const at = task.finalStageWait?.nextCheckAt ?? task.publicationWait!.releaseAt!;
+      if (task.finalStageWait) {
+        if (!group.evidenceCheckAt || Date.parse(at) < Date.parse(group.evidenceCheckAt)) group.evidenceCheckAt = at;
+      } else if (Date.parse(at) > now && (!group.releaseAt || Date.parse(at) < Date.parse(group.releaseAt))) group.releaseAt = at;
       waiting.set(task.id, fn);
     } else if (reason?.code === "wip_cap" && !task.publicationWait) {
       waiting.set(task.id, fn);
@@ -94,8 +101,8 @@ export function teamCapacity(work: TeamWork, now: number) {
   }
   for (const task of board) {
     const fn = waiting.get(task.id);
-    if (fn && !task.publicationWait) waitGroup(fn).queued++;
+    if (fn && !task.publicationWait && !task.finalStageWait) waitGroup(fn).queued++;
   }
   const stalled = board.filter(task => isOpenTask(task, now) && !waiting.has(task.id) && !explained.has(task.id) && task.blockedReason?.code !== "browser_capacity");
-  return { stalled, waits: [...groups.values()].filter(group => group.queued > 0 || group.awaitingCheck || group.privateReleases || group.olderRevisions || group.retries || group.limitRetries) };
+  return { stalled, waits: [...groups.values()].filter(group => group.queued > 0 || group.evidenceCheckAt || group.awaitingCheck || group.privateReleases || group.olderRevisions || group.retries || group.limitRetries) };
 }

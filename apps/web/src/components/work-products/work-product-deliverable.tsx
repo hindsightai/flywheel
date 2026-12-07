@@ -301,17 +301,17 @@ function DeliverableDocument({ item, deliverable, companyId, slug, onShown, init
         <Skeleton className="h-64 w-full" />
       ) : (
         <>
-          {mediaId !== null && media.data && isMedia(media.data) ? (
+          {mediaId !== null && media.data?.asset ? (
             <DeliverableMedia artifact={media.data} className={media.data.asset?.contentType.startsWith("video/") ? "aspect-[9/16] max-h-[70vh]" : "h-auto"} />
           ) : mediaId === null && mediaKind !== null ? (
             <p data-testid="deliverable-no-media" className="flex items-center gap-3 rounded-lg border border-dashed border-border bg-card p-4 text-[13px] text-muted-foreground">
-              {mediaKind === "video" ? <Film className="size-4 shrink-0" aria-hidden /> : <ImageIcon className="size-4 shrink-0" aria-hidden />}
-              {mediaKind === "video" ? t("noVideo") : t("noPicture")}
+              {mediaKind === "video" ? <Film className="size-4 shrink-0" aria-hidden /> : mediaKind === "image" ? <ImageIcon className="size-4 shrink-0" aria-hidden /> : <FileText className="size-4 shrink-0" aria-hidden />}
+              {mediaKind === "video" ? t("noVideo") : mediaKind === "image" ? t("noPicture") : t("noFile")}
             </p>
           ) : null}
           {shown?.sameFileAs && mediaKind ? (
             <p data-testid="deliverable-same-file" className="text-[12.5px] text-muted-foreground">
-              {mediaKind === "video" ? t("sameVideo", { number: shown.sameFileAs }) : t("samePicture", { number: shown.sameFileAs })}
+              {mediaKind === "video" ? t("sameVideo", { number: shown.sameFileAs }) : t(mediaKind === "image" ? "samePicture" : "sameFile", { number: shown.sameFileAs })}
             </p>
           ) : null}
           {text.trim() ? <DeliverableText text={text} slug={slug} /> : null}

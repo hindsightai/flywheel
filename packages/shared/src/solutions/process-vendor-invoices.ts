@@ -69,22 +69,10 @@ const definition: SolutionInput = {
   ],
   /** Three days from receiving an invoice to approving it. No cap: hundreds of invoices run at once. */
   promises: { kind: "response_window", withinMinutes: 4320, wipCap: null },
-  /**
-   * Four numbers, and one of them cannot be counted yet.
-   *
-   * `connector` is honest for the first: Xero is one of the 44 entries in `connectors/catalogue.json` with a
-   * non-empty `methods` array, counted 28 October 2026, so something can really call it.
-   *
-   * Two are counted from our own rows, and `COUNTS` in `apps/server/src/services/facts.ts` holds both.
-   *
-   * The amount approved is the fourth, and this follows the `amount-outstanding` pattern P4.3 set. The sum
-   * reads the `amount` an agent copied off an invoice, and nothing checks that figure against a bank yet. So
-   * the measure is declared, no count is added, and a recount of it is refused with a sentence.
-   */
   reports: [
     { name: "Bills awaiting payment", does: "Agents will file each invoice the day it arrives and get it approved before it is due.", source: "connector", from: "Xero", unit: "count", better: "lower" },
-    { name: "Invoices approved with no change", does: "Agents will match each invoice to its order so that you approve it with no change asked.", source: "count", from: "invoice rows", unit: "percent" },
-    { name: "Days from receipt to approval", does: "Agents will get each invoice approved the week it arrives.", source: "count", from: "invoice rows", unit: "count", better: "lower" },
+    { name: "Invoices approved with no change", does: "Agents will match each invoice to its order so that you approve it with no change asked.", sourceBinding: { capability: "approved_without_change" }, source: "count", from: "invoice rows", unit: "percent" },
+    { name: "Days from receipt to approval", does: "Agents will get each invoice approved the week it arrives.", sourceBinding: { capability: "median_days_to_delivery" }, source: "count", from: "invoice rows", unit: "count", better: "lower" },
     { name: "Amount approved this month", does: "Agents will approve what matches an order and flag what does not.", source: "count", from: "invoice rows", unit: "money_cents" },
   ],
   /**

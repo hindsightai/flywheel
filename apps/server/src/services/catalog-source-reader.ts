@@ -1,7 +1,6 @@
 import { z } from "zod";
-import { and, eq, inArray } from "drizzle-orm";
-import { businessFunctions, measures, type Executor } from "@hindsight-os/db";
-import { type Fact, type FactRecord } from "@hindsight-os/shared";
+import type { Executor } from "@hindsight-os/db";
+import type { ConnectorMetricDeclaration, Fact, FactRecord } from "@hindsight-os/shared";
 import { ValidationError } from "../errors";
 
 const id = z.string().trim().min(1).max(120);
@@ -16,7 +15,8 @@ export interface MetricSourceBinding {
   balanceLedgerForCurrency?: Readonly<Record<string, string>>;
   read(): Promise<unknown[]>;
 }
-export type MetricSourceFor = (companyId: string, functionId: string, measureKey: string) => Promise<MetricSourceBinding | null>;
+/** The resolver must authenticate the account and authorize its use in this company and function. */
+export type MetricSourceFor = (companyId: string, functionId: string, measureId: string, source: ConnectorMetricDeclaration) => Promise<MetricSourceBinding | null>;
 
 const report = z.discriminatedUnion("kind", [
   z.object({ ...money, kind: z.literal("reconciled_balance"), reconciled: z.literal(true), ledgerId: id, date: z.iso.date() }),
@@ -29,22 +29,22 @@ const report = z.discriminatedUnion("kind", [
  * Agent tool output and numeric evidence alone cannot enter here.
  */
 export async function ingestSourceReportWithin(
-  tx: Executor, companyId: string, functionId: string, expectedMeasureId: string, binding: MetricSourceBinding, input: unknown,
+  tx: Executor, companyId: string, measureId: string, declaration: ConnectorMetricDeclaration, binding: MetricSourceBinding, input: unknown,
   write: (tx: Executor, companyId: string, input: FactRecord, actor: null, source: "connector") => Promise<Fact>,
 ) {
-  const row = report.parse(input);
+  if (declaration.accountId !== binding.accountId) throw new ValidationError("The source returned another account.");
+  const fields = z.record(z.string(), z.unknown()).parse(input);
+  const mapped = { ...fields };
+  for (const [target, source] of Object.entries(declaration.fieldMap ?? {})) mapped[target] = fields[source];
+  const row = report.parse(mapped);
+  if (declaration.capability !== row.kind) throw new ValidationError("The observation does not match this measure's source.");
   const account = encodeURIComponent(id.max(50).parse(binding.accountId));
   const opportunity = row.kind === "qualified_opportunity";
-  const solution = opportunity ? "book-qualified-meetings" : "order-to-cash";
-  const key = opportunity ? "qualified-pipeline" : row.kind === "payment" ? "cash-received" : "amount-outstanding";
-  const [measure] = await tx.select({ id: measures.id, meaning: measures.meaning }).from(measures)
-    .innerJoin(businessFunctions, and(eq(businessFunctions.id, measures.businessFunctionId), eq(businessFunctions.companyId, measures.companyId)))
-    .where(and(eq(measures.id, expectedMeasureId), eq(measures.companyId, companyId), eq(measures.businessFunctionId, functionId), inArray(measures.key, key === "amount-outstanding" ? [key, "reconciled-amount-outstanding"] : [key]),
-      eq(measures.source, "connector"), eq(measures.unit, "money_cents"), eq(businessFunctions.solutionKey, solution)));
-  if (!measure?.meaning) throw new ValidationError("No matching source measure in this function.", { field: "businessFunctionId" });
-  if (opportunity && row.criterion !== binding.qualificationCriterion) throw new ValidationError("The opportunity does not meet the configured qualification criterion.", { field: "criterion" });
+  if (opportunity && (row.criterion !== declaration.qualificationCriterion ||
+      (binding.qualificationCriterion && row.criterion !== binding.qualificationCriterion))) throw new ValidationError("The opportunity does not meet the configured qualification criterion.", { field: "criterion" });
   const balance = row.kind === "reconciled_balance";
-  if (balance && binding.balanceLedgerForCurrency?.[row.currency] !== row.ledgerId) {
+  if (balance && (declaration.balanceLedgerForCurrency?.[row.currency] !== row.ledgerId ||
+      (binding.balanceLedgerForCurrency && binding.balanceLedgerForCurrency[row.currency] !== row.ledgerId))) {
     throw new ValidationError("The balance must come from the configured consolidated ledger for this currency.", { field: "ledgerId" });
   }
   const sourceSubjectId = account + "/" + encodeURIComponent(balance ? row.ledgerId : row.id);
@@ -56,7 +56,7 @@ export async function ingestSourceReportWithin(
     if (campaigns.length === 1) dimensions.campaign = campaigns[0]!;
   }
   return write(tx, companyId, {
-    measureId: measure.id, taskId: null, sampleSize: null, dimensions, sourceSubjectId, effectiveDate,
+    measureId, taskId: null, sampleSize: null, dimensions, sourceSubjectId, effectiveDate,
     observationKey: balance ? [sourceSubjectId, row.currency, effectiveDate].join("/") : sourceSubjectId,
     revision: row.revision, currency: row.currency, readAt: row.readAt,
     value: row.kind === "payment" && row.state === "void" ? 0 : row.amountCents,

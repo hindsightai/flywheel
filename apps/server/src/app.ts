@@ -88,6 +88,7 @@ import { environmentRoutes } from "./routes/environments";
 import { factRoutes } from "./routes/facts";
 import { agentSkillRoutes } from "./routes/agent-skills";
 import { agentTeamSetupRoutes } from "./routes/agent-team-setup";
+import { agentWorkDefinitionRoutes } from "./routes/agent-work-definitions";
 import { agentYoutubePublicationRoutes } from "./routes/agent-youtube-publications";
 import { agentReviewRoutes } from "./routes/agent-reviews";
 import { taskSkillRoutes } from "./routes/task-skill";
@@ -507,7 +508,7 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   // Task 3.16: a held tool call is decided by the tool layer, which is built further down.
   const heldCallsRef: HeldCallSeam = { decide: notBuiltYet };
   const documents = createDocumentService({ db: deps.db, log: deps.log, banks });
-  const lookbackReports = createLookbackReports({ db: deps.db, documents, teamBanks, tasks, log: deps.log });
+  const lookbackReports = createLookbackReports({ db: deps.db, documents, teamBanks, tasks });
   // Every answer of the boss goes into "What the boss told the team": a setup answer, a connection, and the answer to a question of an agent.
   const recordAnswerWithin = createAnswerRecorder({ log: deps.log, documents });
   const interactions = createInteractionService({ db: deps.db, log: deps.log, plan, wakes, tasks, governance, setup: setupSeam, effects: requestEffectsRef, toolCalls: heldCallsRef, notes: noteRouterRef, recordAnswerWithin });
@@ -918,7 +919,6 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   runtime.registerPhase("lookback-dispatch", { everyMs: 30_000, run: () => dispatchPendingLookbacks(deps.db, tasks, skillsService).then(() => undefined) });
   runtime.registerPhase("work-product-memory", { everyMs: 30_000, run: async now => workMemoryDelivery.startDelivery(now) });
   runtime.registerPhase("feedback-decision-retention", { everyMs: 30_000, run: async now => feedbackDecisions.startDelivery(now) });
-  runtime.registerPhase("lookback-retention", { everyMs: 30_000, run: async (now) => lookbackReports.startDelivery(now) });
   runtime.registerPhase("supervisor", { everyMs: 60_000, run: (now) => supervisor.sweep(now).then(() => undefined) });
   // Part F: a running test whose review day has come gets one task for the lead. Once an hour is enough for a day.
   runtime.registerPhase("experiments", { everyMs: 3_600_000, run: (now) => experiments.openDueReviews(now).then(() => teamTests.openDueReviews(now)).then(() => undefined) });
@@ -1070,8 +1070,9 @@ export function createApp({ config, deps, services = createServices({ config, de
   app.route("/", teamRoutes({ teams, functionRemoval, currentActor }));
   app.route("/", businessFunctionRoutes({ businessFunctions, progress, decisions, functionRemoval, currentActor, principal }));
   app.route("/", factRoutes({ facts, currentActor, principal }));
+  app.route("/", agentWorkDefinitionRoutes({ db: deps.db, principal, tasks, trust }));
   app.route("/", agentYoutubePublicationRoutes({ db: deps.db, principal, tasks, trust }));
-  app.route("/", similarWorkRoutes(deps.db, principal, trust, services.documents, services.similarWork, services.workMemorySettings));
+  app.route("/", similarWorkRoutes(deps.db, principal, trust, services.documents, services.similarWork, services.workMemorySettings, { tasks: services.tasks, stages: services.stageMoves }));
   app.route("/", feedbackDecisionRoutes(principal, trust, services.feedbackDecisions));
   app.route("/", agentLookbackRoutes({ principal, trust, lookbacks: services.lookbackReports, readSource: (p, ref) => readLookbackSource(deps.db, p, ref) }));
   app.route("/", agentReviewRoutes({ principal, trust, reviews: services.reviews }));

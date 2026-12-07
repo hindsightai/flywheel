@@ -1,5 +1,7 @@
 import { z } from "zod";
 import { Id, Slug } from "../domain/slug";
+import { DeliverableFields, DeliverableMedia, FunctionTraits } from "./business-functions";
+import { EvidenceDefinition } from "./work-evidence";
 import { ProjectScheduleKind } from "./projects";
 import { RoutineOnMissed, RoutineOnOverlap } from "./routines";
 
@@ -106,6 +108,14 @@ export const BundleDocument = z
 /** A value the company needed that the bundle does not carry: a vault key, by name, and where it was used. */
 export const BundleEnvInput = z.object({ key: z.string(), kind: z.literal("secret"), requirement: z.enum(["required", "optional"]), usedBy: z.array(z.string()) }).meta({ id: "BundleEnvInput" });
 
+export const BundleWorkFunction = z.object({
+  team:z.object({slug:Slug,name:Name,members:z.array(Slug).optional()}),slug:Slug,name:Name,traits:FunctionTraits,pipelineKey:Slug.nullable(),leadSlug:Slug.nullable(),
+  types:z.array(z.object({key:Slug,label:Name,isDeliverable:z.boolean(),pipelineKey:Slug.nullable(),completedBy:z.string().nullable(),
+    media:DeliverableMedia.nullable(), maxBytes:z.number().positive().nullable(),resultAfterHours:z.number().nonnegative().nullable(),
+    resultReadsAtHours:z.array(z.number().nonnegative()).nullable(),versions:z.array(z.object({version:z.number().int().positive(),fields:DeliverableFields,reason:Text})).min(1),
+    policies:z.array(z.object({stageKey:Slug,key:Slug,version:z.number().int().positive(),definition:EvidenceDefinition,reason:Text}))})),
+});
+export type BundleWorkFunction = z.infer<typeof BundleWorkFunction>;
 export const CompanyBundle = z
   .object({
     schema: z.literal(BUNDLE_SCHEMA),
@@ -120,6 +130,7 @@ export const CompanyBundle = z
     tasks: z.array(BundleTask),
     routines: z.array(BundleRoutine),
     pipelines: z.array(BundlePipeline),
+    workFunctions:z.array(BundleWorkFunction).optional(),
     documents: z.array(BundleDocument),
     envInputs: z.array(BundleEnvInput),
   })

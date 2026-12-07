@@ -3166,6 +3166,10 @@
         "done": "{agent} deleted a routine",
         "tried": "{agent} tried to delete a routine"
       },
+      "updateMeasure": {
+        "done": "{agent} updated a measure",
+        "tried": "{agent} tried to update a measure"
+      },
       "declareMeasure": {
         "done": "{agent} declared a measure",
         "tried": "{agent} tried to declare a measure"
@@ -4236,6 +4240,7 @@
       "limitRetries": "{count, plural, one {One upload is waiting for YouTube’s daily limit to reset. A retry is booked.} other {# uploads are waiting for YouTube’s daily limit to reset. Retries are booked.}}",
       "uploadRetries": "{count, plural, one {One upload has a retry booked.} other {# uploads have retries booked.}}",
       "olderRevisions": "{count, plural, one {One publication record still points to an older video.} other {# publication records still point to older videos.}}",
+      "evidenceCheck": "The team will check delivery at {time}.",
       "scheduledVideos": "There are enough videos scheduled. The team will start the next one when a spot opens up.",
       "ask": "Ask for an update",
       "queued": "{fn} has {count, plural, one {1 task} other {# tasks}} waiting for work to go out.",
@@ -4949,6 +4954,7 @@
     "workProduct": "Work product",
     "campaign": "Campaign",
     "allCampaigns": "All campaigns",
+    "seriesChange": "Definition changed on {date}. Earlier readings are available under {previous}.",
     "metricPeriod": "{from} – {to} · {timezone}",
     "rollingWindow": "Each point covers the preceding {days, plural, one {day} other {# days}}, including the reporting day.",
     "readingHistory": "Reading history",
@@ -5205,6 +5211,7 @@
       "payment": "Confirm bank settlement",
       "publication": "Confirm publication",
       "publishedVersion": "Use the public release record for approved version {number}. Enter when that version was published.",
+      "bankReferenceAt": "Transaction reference on {ledger}",
       "bankHelp": "Use the transaction reference and settlement date from the bank record for this work.",
       "bankReference": "Bank transaction reference",
       "settlementDate": "Bank settlement date",
@@ -5268,6 +5275,8 @@
       "notYet": "{name} has not handed over a version yet.",
       "notYetNobody": "No one has handed over a version yet.",
       "noVideo": "This version has no video yet.",
+      "noFile": "This version has no file yet.",
+      "sameFile": "Same file as version {number}, which you sent back.",
       "noPicture": "This version has no picture yet.",
       "sameVideo": "Same video file as version {number}, which you sent back.",
       "samePicture": "Same picture file as version {number}, which you sent back."
@@ -5276,6 +5285,7 @@
     "tasksDone": "{done} of {total} done",
     "noTasks": "No task is open for it yet.",
     "noStage": "No stage",
+    "deliveryEvidence": "Delivery evidence",
     "whatHappened": "What happened",
     "events": "{count, plural, one {1 event} other {# events}}",
     "nothingHappened": "Nothing happened yet.",
@@ -5380,6 +5390,9 @@
       "done_today": "Done today"
     },
     "scheduledLine": "Planned work. The team starts each item on its day.",
+    "evidenceCheckAt": "Next verification · {date}",
+    "needsAttestation": "Waiting for your confirmation",
+    "needsEvidence": "Waiting for delivery verification",
     "publicationScheduled": "Scheduled for {date}",
     "publicationNeedsVerification": "Publication needs verification",
     "startsOn": "Starts {day}",

@@ -28,7 +28,7 @@ it.skipIf(process.env.HOS_RUN_RECALL_CONTRACT !== "1")("replaces scoped facts an
     await retain(documentId, "The Vela project commissioned a turbine demonstration.", [...scope, "outcome:committed"]);
     expect(await hs.getDocumentRevision({ bankId, documentId })).toEqual({ revision: "1" });
     await until("committed", async () => (await recall([...scope, "outcome:committed"])).some((r) => r.documentId === documentId && /turbine/i.test(r.text)));
-    await retain(documentId, "The Vela project published a gearbox demonstration.", [...scope, "outcome:published"], "2");
+    await retain(documentId, "The Vela project published a gearbox demonstration. Lookback: the lead added a vibration inspection before assembly.", [...scope, "outcome:published", "kind:lookback", "stage:assembly"], "2");
     expect(await hs.getDocumentRevision({ bankId, documentId })).toEqual({ revision: "2" });
     await until("replaced", async () => {
       const current = await recall(scope);
@@ -36,6 +36,9 @@ it.skipIf(process.env.HOS_RUN_RECALL_CONTRACT !== "1")("replaces scoped facts an
         && (await recall([...scope, "outcome:published"])).some((r) => r.documentId === documentId)
         && !(await recall([...scope, "outcome:committed"])).length;
     });
+    const reflection = await hs.reflect({ bankId, question: "What did the Vela lead add before assembly?", tags: [...scope, "kind:lookback", "stage:assembly"] });
+    expect(reflection.text).toMatch(/vibration/i);
+    expect(reflection.sources.map(source => source.documentId)).toContain(documentId);
     await hs.removeDocument({ bankId, documentId });
     expect(await hs.getDocumentRevision({ bankId, documentId })).toBeNull();
     await until("removed", async () => !(await recall(scope)).length);

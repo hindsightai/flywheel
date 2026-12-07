@@ -107,3 +107,4 @@ export * from "./api/feedback-decisions";
 export * from "./api/similar-work";
 export * from "./api/similar-work-search";
 export * from "./api/work-memory-settings";
+export * from "./api/work-evidence";

@@ -1,7 +1,8 @@
-import { MeasureMeaning, MetricCalculation, MetricTimezone } from "./metric-definitions";
+import { MetricSourceDeclaration, MeasureMeaning, MetricCalculation, MetricTimezone } from "./metric-definitions";
 import { z } from "zod";
 import { AgentRole } from "../domain/roles";
 import { Slug, slugify } from "../domain/slug";
+import { EvidenceDefinition } from "./work-evidence";
 import { ClockTime, CommitmentUpsert, DeliverableFields, DeliverableMedia, type FunctionTraits, NO_TRAITS, type TraitName } from "./business-functions";
 import { ActKind, RuleSetting } from "../domain/guardrails";
 import { DetectedHarnessKind } from "./instance";
@@ -221,6 +222,7 @@ export const SolutionReport = z
     name: z.string().min(1).max(120),
     key: Slug.optional(),
     meaning: MeasureMeaning.optional(),
+    sourceBinding: MetricSourceDeclaration.optional(),
     timezone: MetricTimezone.optional(),
     calculation: ReportCalculation.optional(),
     windowDays: z.number().int().positive().max(3650).optional(),
@@ -694,6 +696,9 @@ export const Solution = z
     key: Slug,
     identity: SolutionIdentity,
     /** Suggested capture settings. Installation alone never enables export to a memory bank. */
+    finalEvidence: z.array(z.object({
+      typeKey: Slug, stageKey: Slug, key: Slug, definition: EvidenceDefinition,
+    })).optional(),
     similarWork: z.object({
       typeKey: Slug,
       mode: z.enum(["all", "exceptions"]),
@@ -754,6 +759,10 @@ export const Solution = z
   })
   .superRefine((solution, ctx) => {
     const at = (path: (string | number)[], message: string) => ctx.addIssue({ code: "custom", message, path });
+    for (const rule of solution.finalEvidence ?? []) {
+      if (![solution.tracks, ...solution.produces].some(type => type?.key === rule.typeKey)) at(["finalEvidence", "typeKey"], "Choose a declared work type");
+      if (!solution.steps.some(step => step.key === rule.stageKey && step.next.length === 0)) at(["finalEvidence", "stageKey"], "Choose a final stage");
+    }
     if (solution.similarWork) {
       const preset = solution.similarWork;
       if (![solution.tracks, ...solution.produces].some(type => type?.key === preset.typeKey)) at(["similarWork", "typeKey"], "Choose a declared work type");

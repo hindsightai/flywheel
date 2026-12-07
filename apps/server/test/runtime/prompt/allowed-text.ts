@@ -20,7 +20,7 @@ export const fixed = (text: string) => line(escaped(text));
 /** Each heading that a section prints. A body of a person or an agent can hold a heading: the code prints it 2 levels down. */
 export const HEADINGS: RegExp[] = [
   line(`# ${V}, ${V}(?: of ${V})?`),
-  /^## (Rules|Why you run|What looks stuck|Your team's open work|Runtime faults on your team|The boss asked for a change|The boss sent a deliverable back|A work product waits for you to choose its next stage|What the boss answered|What the boss has not answered yet|Your business function|Your task|Parent|Subtasks|What the finished subtasks produced|What the tasks this task depends on produced|The work product|Your stage|Plan|The north star and the goals|Skills|Tools you can reach|This run|The API of this run|Thread|Documents)$/,
+  /^## (Rules|Why you run|Delivery verification|What looks stuck|Your team's open work|Runtime faults on your team|The boss asked for a change|The boss sent a deliverable back|A work product waits for you to choose its next stage|What the boss answered|What the boss has not answered yet|Your business function|Your task|Parent|Subtasks|What the finished subtasks produced|What the tasks this task depends on produced|The work product|Your stage|Plan|The north star and the goals|Skills|Tools you can reach|This run|The API of this run|Thread|Documents)$/,
   line(`#{1,6} ${M}`),
 ];
 
@@ -97,6 +97,7 @@ export const FACTS: RegExp[] = [
   // rules.ts
   line(`- ${M}(?: \\(The server holds the act ${ACT}\\.\\)| \\(act ${ACT}\\))?(?: Check: ${M}(?: \\(Rule key for record_review: ${V}\\.\\))?)?`),
   // wake.ts
+  fixed("This is a read-only delivery check for the work product and revision below. An earlier revision’s external item does not establish delivery of this revision."),
   fixed("Your last run moved this task forward, then stopped with nothing scheduled."),
   fixed("An agent of your team blocked its task. You are the lead of the team."),
   line(`A task you filed (?:is done|was cancelled): ${V} ${V}\\.`),
@@ -164,6 +165,7 @@ export const FACTS: RegExp[] = [
   line(`  Documents: ${V} \\(key: ${V}, id: ${V}\\)(?:; ${V} \\(key: ${V}, id: ${V}\\))*(?:; and \\d+ more)?`),
   line("\\d+ more (?:finished subtasks|finished tasks this task depends on) are not shown\\."),
   // work-product.ts
+  line(`- Work type definition v\\d+: ${V}\\.`),
   line(`- Work product: ${V}, a ${V}, workProductId ${V}, typeId ${V}\\. This task is one step of it\\.`),
   line(`- Fields: [\\w-]+ ${VALUE}(?:; [\\w-]+ ${VALUE})*`),
   line(`- Resolution: ${V}`),

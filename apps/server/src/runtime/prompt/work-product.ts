@@ -43,6 +43,7 @@ export function workProductSection(input: PromptInput): string[] {
   const wp = input.task?.workProduct;
   if (!wp) return [];
   const lines = ["", "## The work product", `- Work product: ${JSON.stringify(wp.title)}, a ${oneLine(wp.label)}, workProductId ${wp.id}, typeId ${wp.typeId}. This task is one step of it.`];
+  if (wp.definitionVersion) lines.push(`- Work type definition v${wp.definitionVersion}: ${JSON.stringify(oneLine(wp.definitionReason ?? ""))}.`);
   const values = Object.entries(wp.fields).filter(([, value]) => value !== undefined && value !== null && value !== "");
   if (values.length > 0) lines.push(`- Fields: ${values.map(([name, value]) => `${name} ${JSON.stringify(value)}`).join("; ")}`);
   if (wp.resolution) lines.push(`- Resolution: ${JSON.stringify(wp.resolution)}`);

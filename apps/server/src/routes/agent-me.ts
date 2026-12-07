@@ -120,7 +120,7 @@ const MoveWorkProductBody = z
   .refine((move) => (move.stageId === undefined) !== (move.stageKey === undefined), { message: "Send one of stageId and stageKey" });
 const StopWorkProductBody = z.object({ reason: z.string().trim().min(1).max(5000) });
 const UpdateWorkProductBody = z
-  .object({ title: unset(z.string().trim().min(1).max(200)), fields: unset(z.record(z.string(), z.unknown())) })
+  .object({ expectedVersion:unset(z.number().int().positive()), title: unset(z.string().trim().min(1).max(200)), fields: unset(z.record(z.string(), z.unknown())) })
   .refine((patch) => patch.title !== undefined || patch.fields !== undefined, { message: "Send a title or fields" });
 const QueryFlag = z.enum(["true", "false"]).transform((value) => value === "true");
 const ListWorkProductsQuery = z.object({ functionId: Id.optional(), typeId: Id.optional(), typeKey: z.string().trim().min(1).max(64).optional(), open: QueryFlag.optional(), limit: z.coerce.number().int().min(1).max(200).default(50) });

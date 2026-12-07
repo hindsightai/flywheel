@@ -119,7 +119,12 @@ export type TaskGoal = z.infer<typeof TaskGoal>;
  * assignee. The board puts it under "Waiting on you". The defaults let a client parse an older answer.
  */
 const taskReadShape = {
-  /** An uploaded video awaiting publication verification. Older servers omit this field. */
+  /** Verification at a work product’s configured final stage. */
+  finalStageWait: z.object({
+    policyId: Id, evidenceType: z.string(), revisionId: Id.nullable(), observationId: Id.nullable(),
+    ownerId: Id, waitsOnBoss: z.boolean(), nextCheckAt: z.iso.datetime().nullable(),
+  }).optional(),
+  /** Release A compatibility for installed publication checks awaiting conversion. */
   publicationWait: z.object({ detail: z.enum(["private_release", "older_revision", "upload_retry", "upload_limit"]).optional(), nextCheckAt: z.iso.datetime().optional(), releaseAt: z.iso.datetime().nullable() }).optional(),
   workProduct: TaskWorkProduct.nullable().default(null),
   waitsOnPerson: z.boolean().default(false),

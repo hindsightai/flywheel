@@ -9,6 +9,7 @@ import { listEnabledPolicyInputs } from "../repos/tool-policies";
 import { effectiveProfilesFor } from "./tool-profiles";
 import { grantedClaims } from "./trust";
 import { offTools } from "./tool-permissions";
+import { finalStageWaits } from "../repos/final-stage-waits";
 import { publicationWaitsOf } from "../repos/publication-waits";
 import { mergeMarks } from "../repos/runs";
 import { findOpenBlocker, type BlockerRow } from "../repos/task-blockers";
@@ -161,7 +162,10 @@ export async function wakeBrowserWaiters(db: Database, queue: Queue, companyId?:
       // A previously booked action keeps both its time and its instructions.
       const [scheduled] = await tx.select({ id: agentWakeupRequests.id }).from(agentWakeupRequests)
         .where(and(eq(agentWakeupRequests.taskId, w.taskId), eq(agentWakeupRequests.status, "pending"), eq(agentWakeupRequests.reason, "scheduled"), isNotNull(agentWakeupRequests.notBefore))).limit(1);
-      if (scheduled && (await publicationWaitsOf(tx, id, [w.taskId])).has(w.taskId)) continue;
+      if (scheduled) {
+        const [current] = await finalStageWaits(tx, { companyId:id, ids:[w.taskId] });
+        if (current?.checkAt || (await publicationWaitsOf(tx, id, [w.taskId])).has(w.taskId)) continue;
+      }
       const [origin] = await tx.select({ marks: runs.marks }).from(runs).where(eq(runs.id, w.runId));
       const verifyOnly = origin?.marks.runtimeFault?.kind === "browser_limit" && !origin.marks.browserCapacityWaitId;
       const result = await queue.enqueue(tx, { companyId: id, taskId: w.taskId, agentId: w.agentId, reason: "continuation", detail: `browser-capacity:${w.id}`, requestedBy: null,

@@ -21,7 +21,7 @@ async function pendingReport() {
   const { revisionId } = await reports.complete(agent, { disposition: "finding", findings: [{
     report: "This draft reused an already rejected premise.", sourceRefs: [`work_product:${workProduct.id}`], stageIds: [],
   }] });
-  return { reports, read, revisionId, bank: t.ctx.hindsight };
+  return { reports: t.ctx.services.workMemoryDelivery, read, revisionId, bank: t.ctx.hindsight };
 }
 
 it("retries an accepted write after timeout with the same document and committed revision", async () => {
@@ -35,7 +35,7 @@ it("retries an accepted write after timeout with the same document and committed
     expect(await reports.deliverPending()).toBe(0);
     const pending = await read();
     expect(pending.retentionStatus).toBe("pending");
-    expect(await reports.deliverPending(pending.nextDeliveryAt)).toBe(1);
+    expect(await reports.deliverPending(new Date(Date.now() + 3600000))).toBe(1);
     expect(writes.mock.calls[1]?.[0]).toEqual(writes.mock.calls[0]?.[0]);
     expect([...bank.documents.values()].flatMap(group => [...group.keys()])).toHaveLength(1);
     expect(await read()).toMatchObject({ retentionStatus: "delivered", retainedRevisionId: revisionId, lastDeliveryError: null });
@@ -44,27 +44,27 @@ it("retries an accepted write after timeout with the same document and committed
   }
 });
 
-it.each(["success", "failure"])("allows a successor to claim an expired lease and fences a late %s", async (late) => {
+it.each(["success", "failure"])("serializes a retried finding while the first write is still running (%s)", async late => {
   const { reports, read, revisionId, bank } = await pendingReport();
-  let began!: () => void;
+  let began!: () => void, finish!: () => void;
   const started = new Promise<void>(resolve => { began = resolve; });
-  let finish!: () => void;
   const delayed = new Promise<void>(resolve => { finish = resolve; });
-  const writes = vi.spyOn(bank, "retainDocument").mockImplementationOnce(async () => {
+  const retain = bank.retainDocument.bind(bank);
+  const writes = vi.spyOn(bank, "retainDocument").mockImplementationOnce(async input => {
     began();
     await delayed;
+    await retain(input);
     if (late === "failure") throw new Error("Previous worker lost the response");
   });
   const first = reports.deliverPending();
   try {
     await started;
-    const leased = await read();
-    expect(leased.nextDeliveryAt.getTime()).toBeGreaterThan(Date.now());
-    expect(await reports.deliverPending()).toBe(0);
-    expect(await reports.deliverPending(leased.nextDeliveryAt)).toBe(1);
+    expect(await reports.deliverPending(new Date(Date.now() + 3600000))).toBe(0);
     finish();
-    expect(await first).toBe(0);
+    expect(await first).toBe(late === "success" ? 1 : 0);
+    if (late === "failure") expect(await reports.deliverPending(new Date(Date.now() + 3600000))).toBe(1);
     expect(await read()).toMatchObject({ retentionStatus: "delivered", retainedRevisionId: revisionId, lastDeliveryError: null });
+    expect([...bank.documents.values()].flatMap(group => [...group.keys()])).toHaveLength(1);
   } finally {
     finish();
     await first;

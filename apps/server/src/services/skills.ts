@@ -223,6 +223,31 @@ export async function skillChangeRule(exec: Executor, companyId: string, teamId:
   return rule ? { rule, functionIds: fns.map((fn) => fn.id) } : null;
 }
 
+/** A version and its files, in one transaction, and the skill's row pointed at it. It answers the version's id and number. */
+export async function writeSkillVersionWithin(tx: Executor, companyId: string, skillId: string, files: SkillFile[], meta: ReturnType<typeof checkFiles>, summary: string | null, actor: RequestActor | null, reason: ReasonColumns = NO_REASON_LINK, taskId: string | null = null, updatedAt = new Date()): Promise<{ versionId: string; versionNumber: number }> {
+  const [last] = await tx.select({ versionNumber: skillVersions.versionNumber }).from(skillVersions).where(eq(skillVersions.skillId, skillId)).orderBy(desc(skillVersions.versionNumber)).limit(1);
+  const versionId = newId();
+  const versionNumber = (last?.versionNumber ?? 0) + 1;
+  await tx.insert(skillVersions).values({
+    id: versionId,
+    companyId,
+    skillId,
+    versionNumber,
+    declaredVersion: meta.declaredVersion,
+    summary,
+    authorKind: actor?.kind ?? null,
+    authorId: actor?.id ?? null,
+    ...reason,
+    taskId,
+  });
+  await tx.insert(skillFiles).values(files.map((file) => ({ id: newId(), companyId, versionId, path: file.path, body: file.body })));
+  await tx
+    .update(skills)
+    .set({ currentVersionId: versionId, name: meta.name, description: meta.description, tags: meta.tags, license: meta.license, updatedAt })
+    .where(eq(skills.id, skillId));
+  return { versionId, versionNumber };
+}
+
 export function createSkillService(deps: SkillServiceDeps) {
   const { db, log } = deps;
   const now = deps.now ?? (() => new Date());
@@ -325,30 +350,9 @@ export function createSkillService(deps: SkillServiceDeps) {
     return found;
   }
 
-  /** A version and its files, in one transaction, and the skill's row pointed at it. It answers the version's id and number. */
-  async function writeVersion(tx: Executor, companyId: string, skillId: string, files: SkillFile[], meta: ReturnType<typeof checkFiles>, summary: string | null, actor: RequestActor | null, reason: ReasonColumns = NO_REASON_LINK, taskId: string | null = null): Promise<{ versionId: string; versionNumber: number }> {
-    const [last] = await tx.select({ versionNumber: skillVersions.versionNumber }).from(skillVersions).where(eq(skillVersions.skillId, skillId)).orderBy(desc(skillVersions.versionNumber)).limit(1);
-    const versionId = newId();
-    const versionNumber = (last?.versionNumber ?? 0) + 1;
-    await tx.insert(skillVersions).values({
-      id: versionId,
-      companyId,
-      skillId,
-      versionNumber,
-      declaredVersion: meta.declaredVersion,
-      summary,
-      authorKind: actor?.kind ?? null,
-      authorId: actor?.id ?? null,
-      ...reason,
-      taskId,
-    });
-    await tx.insert(skillFiles).values(files.map((file) => ({ id: newId(), companyId, versionId, path: file.path, body: file.body })));
-    await tx
-      .update(skills)
-      .set({ currentVersionId: versionId, name: meta.name, description: meta.description, tags: meta.tags, license: meta.license, updatedAt: now() })
-      .where(eq(skills.id, skillId));
-    return { versionId, versionNumber };
-  }
+  const writeVersion = (tx: Executor, companyId: string, skillId: string, files: SkillFile[], meta: ReturnType<typeof checkFiles>, summary: string | null, actor: RequestActor | null, reason: ReasonColumns = NO_REASON_LINK, taskId: string | null = null) =>
+    writeSkillVersionWithin(tx, companyId, skillId, files, meta, summary, actor, reason, taskId, now());
+
 
   async function filesOf(versionId: string | null): Promise<SkillFile[]> {
     if (!versionId) return [];

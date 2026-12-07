@@ -69,11 +69,20 @@ describe("the solution schema", () => {
     delete solution.tracks;
     delete solution.produces;
     delete solution.similarWork;
+    delete solution.finalEvidence;
     solution.steps = [];
     const parsed = Solution.safeParse(solution);
     expect(parsed.success).toBe(true);
     expect(parsed.data?.tracks).toBeNull();
     expect(declaredTypesOf(parsed.data!)).toEqual([]);
+  });
+
+  it("refuses a completion policy on an undeclared type or an intermediate stage", () => {
+    for (const setting of [{typeKey:"missing"}, {stageKey:"build"}]) {
+      const solution = base();
+      solution.finalEvidence = [{...RUN_A_YOUTUBE_CHANNEL.finalEvidence![0],...setting}];
+      expect(Solution.safeParse(solution).success).toBe(false);
+    }
   });
 
   it("lists the tracked type, then what the entry produces", () => {

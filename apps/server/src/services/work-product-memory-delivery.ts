@@ -1,4 +1,5 @@
-import { workProductMemoryCases as cases, type Database } from "@hindsight-os/db";
+import { reconcileLegacyLookbacks } from "./legacy-lookback-reconciliation";
+import { workProductMemoryCases as cases, workProductLookbacks, documentRevisions, type Executor, type Database } from "@hindsight-os/db";
 import type { RetainDocumentInput } from "@hindsight-os/hindsight-client";
 import { and, eq, gt, lte, sql } from "drizzle-orm";
 import type { Logger } from "../log";
@@ -11,22 +12,47 @@ type Case = typeof cases.$inferSelect;
 const RETRY_MS = 60_000;
 const AUDIT_MS = 10 * 60_000;
 
-function documentOf(row: Case): RetainDocumentInput {
+async function documentOf(tx: Executor, row: Case): Promise<RetainDocumentInput> {
   if (!row.summary || !row.sourceDate || !row.outcome) throw new Error("Work memory is missing its shareable account");
   const timestamp = row.sourceDate.toISOString();
+  const [finding] = row.lookbackRevisionId
+    ? await tx
+        .select({ revision: documentRevisions, findings: workProductLookbacks.findings })
+        .from(workProductLookbacks)
+        .innerJoin(documentRevisions, eq(documentRevisions.id, workProductLookbacks.reportRevisionId))
+        .where(
+          and(
+            eq(workProductLookbacks.workProductId, row.workProductId),
+            eq(workProductLookbacks.teamId, row.teamId),
+            eq(workProductLookbacks.businessFunctionId, row.businessFunctionId),
+            eq(documentRevisions.companyId, row.companyId),
+            eq(documentRevisions.id, row.lookbackRevisionId),
+          ),
+        )
+    : [];
+  if (row.lookbackRevisionId && !finding) throw new Error("Lookback revision is unavailable");
+  const sections = [...new Set([row.summary.problem, row.summary.details, row.summary.observedOutcome])];
+  if (finding) sections.push("## Lookback", finding.revision.body);
   return {
     bankId: row.bankId,
     documentId: `work_product:${row.workProductId}`,
     timestamp,
-    content: [...new Set([row.summary.problem, row.summary.details, row.summary.observedOutcome])].join("\n\n"),
+    content: sections.join("\n\n"),
     tags: [
       "kind:work_product",
       `team:${row.teamId}`,
       `business_function:${row.businessFunctionId}`,
       `work_product_type:${row.typeKey}`,
       `outcome:${row.outcome}`,
+      ...(finding ? ["kind:lookback", ...[...new Set(finding.findings.flatMap((f) => f.stageIds))].sort().map((id) => `stage:${id}`)] : []),
     ],
     metadata: {
+      ...(finding
+        ? {
+            local_report_revision: finding.revision.id,
+            report_url: `/api/v1/companies/${row.companyId}/documents/${finding.revision.documentId}/revisions/${finding.revision.revisionNumber}`,
+          }
+        : {}),
       work_product_id: row.workProductId,
       work_product_type_id: row.typeId,
       summary_revision: String(row.desiredRevision),
@@ -39,7 +65,11 @@ function documentOf(row: Case): RetainDocumentInput {
   };
 }
 
-export function createWorkProductMemoryDelivery(db: Database, banks: Pick<TeamBanks, "existing" | "destination">, log: Logger) {
+export function createWorkProductMemoryDelivery(
+  db: Database,
+  banks: Pick<TeamBanks, "existing" | "destination" | "ofTeamId">,
+  log: Logger,
+) {
   const shutdown = new AbortController();
   let background: Promise<void> | undefined;
   const outstanding = gt(cases.desiredRevision, cases.acknowledgedRevision);
@@ -61,6 +91,17 @@ export function createWorkProductMemoryDelivery(db: Database, banks: Pick<TeamBa
       try {
         const company = await findCompanyById(db, companyId);
         if (!company) throw new Error("Work memory organization unavailable");
+        if (!bankId) {
+          const [pendingCase] = await db.select().from(cases).where(key);
+          if (!pendingCase) continue;
+          if (pendingCase.desiredOperation === "retain" && !(await banks.ofTeamId(company, teamId)))
+            throw new Error("Team bank unavailable");
+          await db.transaction(async (tx) => {
+            const [claimed] = await tx.delete(cases).where(key).returning({ workId: cases.workProductId });
+            if (claimed) await refreshWorkMemoryWithin(tx, claimed.workId);
+          });
+          continue;
+        }
         const target = await banks.destination(company, teamId, bankId);
         if (target.bankId !== bankId) throw new Error("Work memory bank unavailable");
         await requireWorkMemoryBank(db, companyId, target);
@@ -100,7 +141,7 @@ export function createWorkProductMemoryDelivery(db: Database, banks: Pick<TeamBa
               return 0;
             }
           }
-          if (retaining) await target.hindsight.retainDocument(documentOf(row), shutdown.signal);
+          if (retaining) await target.hindsight.retainDocument(await documentOf(tx, row), shutdown.signal);
           else await target.hindsight.removeDocument({ bankId: row.bankId, documentId }, shutdown.signal);
           // Authorization can change during the call, including through a source update outside the workflow.
           if (row.desiredOperation === "retain" && !(await isWorkMemoryCurrent(tx, row)))
@@ -116,6 +157,17 @@ export function createWorkProductMemoryDelivery(db: Database, banks: Pick<TeamBa
               lastDeliveryError: null,
             })
             .where(eq(cases.id, id));
+          if (retaining && row.lookbackRevisionId) {
+            await tx
+              .update(workProductLookbacks)
+              .set({ retentionStatus: "delivered", retainedRevisionId: row.lookbackRevisionId, lastDeliveryError: null })
+              .where(
+                and(
+                  eq(workProductLookbacks.workProductId, row.workProductId),
+                  eq(workProductLookbacks.reportRevisionId, row.lookbackRevisionId),
+                ),
+              );
+          }
           return 1;
         });
       } catch (error) {
@@ -129,6 +181,7 @@ export function createWorkProductMemoryDelivery(db: Database, banks: Pick<TeamBa
           .where(and(key, lte(cases.nextDeliveryAt, now)));
       }
     }
+    await reconcileLegacyLookbacks(db, banks, now, shutdown.signal);
     return count;
   }
   async function startDelivery(now: Date) {
@@ -144,5 +197,12 @@ export function createWorkProductMemoryDelivery(db: Database, banks: Pick<TeamBa
     shutdown.abort();
     await background;
   }
-  return { deliverPending, startDelivery, stopDelivery };
+  return {
+    deliverPending,
+    startDelivery,
+    stopDelivery,
+    idleDelivery: async () => {
+      await background;
+    },
+  };
 }

@@ -80,8 +80,8 @@ export const AFTER_SHOWN = 3;
 export const shownStatus = (item: Task): TaskStatus => (waitsForEarlier(item) ? "todo" : item.status);
 
 /** An observed future release is a scheduled wait, even while its upload task is open. */
-export function futurePublication(item: Pick<TaskListItem, "status" | "publicationWait">, now: number): boolean {
-  const releaseAt = item.publicationWait?.releaseAt;
+export function futurePublication(item: Pick<TaskListItem, "status" | "publicationWait" | "finalStageWait">, now: number): boolean {
+  const releaseAt = item.finalStageWait?.nextCheckAt ?? item.publicationWait?.releaseAt;
   return (item.status === "todo" || item.status === "in_progress") && !!releaseAt && Date.parse(releaseAt) > now;
 }
 
@@ -95,6 +95,7 @@ export const startOfToday = (now: number): number => new Date(new Date(now).setH
  * `waitsOnPerson` comes from the server, so the board never works it out.
  */
 export function columnOf(item: TaskListItem, today: number, now = Date.now()): TaskColumn | null {
+  if (item.finalStageWait?.waitsOnBoss && (item.status === "todo" || item.status === "in_progress")) return "waiting";
   if (futurePublication(item, now)) return "scheduled";
   switch (item.status) {
     case "scheduled":

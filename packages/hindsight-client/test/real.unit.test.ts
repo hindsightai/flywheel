@@ -193,3 +193,12 @@ it("reads only a confirmed document's revision and distinguishes unversioned fro
   await expect(hs.getDocumentRevision(doc)).rejects.toThrow();
   expect(calls[0]?.method).toBe("GET");
 });
+
+it("can verify the actual stored content, audience tags and local report identity before reconciling an older document", async () => {
+  const metadata = { local_report_revision: "report-r1", summary_revision: "3" };
+  const { fetch } = scriptedFetch([{ status: 200, body: { bank_id: "team", id: "work_product:1",
+    original_text: "The report", tags: ["team:7", "kind:lookback"], document_metadata: metadata } }]);
+  const client = createRealHindsight({ baseUrl: "http://hs.test", fetch });
+  expect(await client.getDocumentRevision({ bankId: "team", documentId: "work_product:1", includeProof: true }))
+    .toEqual({ revision: "3", proof: { content: "The report", tags: ["team:7", "kind:lookback"], metadata } });
+});

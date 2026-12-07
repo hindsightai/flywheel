@@ -47,10 +47,11 @@ export async function metricSeries(db: Executor, measure: MeasureRow, kpi: KpiRo
   const end = new Date(endOfDay(to, calc.timezone));
   const readEnd = calc.kind === "checkpoint_median" ? new Date(end.getTime() + calc.toleranceHours! * HOUR) : end;
   const money = calc.unit === "money_cents";
+  const needsAuthenticatedReceipt = money && measure.source === "connector";
   // Generic tool evidence carries the reporting actor. Only the bound source adapter writes an unattributed receipt.
-  const authoritativeRevision = money ? sql`and newer.source = 'connector' and newer.recorded_by_kind is null` : sql``;
+  const authoritativeRevision = needsAuthenticatedReceipt ? sql`and newer.source = 'connector' and newer.recorded_by_kind is null` : sql``;
   const scope = and(
-    money ? and(eq(facts.source, "connector"), isNull(facts.recordedByKind)) : undefined,
+    needsAuthenticatedReceipt ? and(eq(facts.source, "connector"), isNull(facts.recordedByKind)) : undefined,
     eq(facts.companyId, companyId),
     eq(facts.businessFunctionId, functionId),
     eq(facts.measureId, measure.id),
@@ -101,7 +102,7 @@ export async function metricSeries(db: Executor, measure: MeasureRow, kpi: KpiRo
     if (row.dimensions.checkpointHours !== undefined && calc.kind !== "checkpoint_median") return false;
     if (meaning.subject === "function" && row.workProductId) return false;
     if ((meaning.reading === "period_total" || meaning.reading === "event") && !row.effectiveDate) return false;
-    if (money && (!row.effectiveDate || !row.currency || row.source !== "connector" || (calc.currency && row.currency !== calc.currency))) return false;
+    if (money && (!row.effectiveDate || !row.currency || (calc.currency && row.currency !== calc.currency))) return false;
     if (meaning.reading === "event" && !row.observationKey) return false;
     if (calc.attributionDimension) {
       const campaign = row.dimensions[calc.attributionDimension];
@@ -205,7 +206,7 @@ export async function metricSeries(db: Executor, measure: MeasureRow, kpi: KpiRo
     const eligible = and(
       scope,
       meaning.subject === "function" ? isNull(facts.workProductId) : undefined,
-      money ? and(eq(facts.source, "connector"), eq(facts.currency, requestedCurrency!), isNotNull(facts.effectiveDate)) : undefined,
+      money ? and(eq(facts.currency, requestedCurrency!), isNotNull(facts.effectiveDate)) : undefined,
       sql`not (${facts.dimensions} ? 'checkpointHours')`,
     );
     const [dated, observed] = await Promise.all([
@@ -330,7 +331,7 @@ export async function metricSeries(db: Executor, measure: MeasureRow, kpi: KpiRo
     choices,
     lastReadAt: last?.readAt.toISOString() ?? null,
     source: last?.source ?? null,
-    verified: evidence.length > 0 && evidence.every((row) => row.source === "count" || (money && row.source === "connector")),
+    verified: evidence.length > 0 && evidence.every((row) => row.source === "count" || (needsAuthenticatedReceipt && row.source === "connector")),
     factCount: evidence.length,
   };
 }

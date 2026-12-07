@@ -1,3 +1,5 @@
+import { createHash } from "node:crypto";
+import { currentCompletionEvidence, recordWorkProductEvidence } from "./work-evidence";
 import { agentWakeupRequests as wakes, agents, businessFunctions, taskComments, tasks, youtubePublications, type Database, type Tx } from "@hindsight-os/db";
 import type { YoutubePublicationObservation } from "@hindsight-os/shared";
 import { and, eq, inArray } from "drizzle-orm";
@@ -54,6 +56,18 @@ async function legacyMatch(tx: Tx, companyId: string, pipelineId: string, workPr
 }
 
 export async function recordYoutubePublication(deps: Deps, p: Caller, workProductId: string, input: YoutubePublicationObservation) {
+  const existingWork = await findWorkProduct(deps.db, p.companyId, workProductId);
+  if (!existingWork) throw new NotFoundError("Work product not found");
+  if (await currentCompletionEvidence(deps.db, p.companyId, existingWork)) {
+    return recordWorkProductEvidence(deps, p, workProductId, {
+      evidenceType: "upload-check", revisionId: input.revisionId, observedAt: input.observedAt,
+      // The retired tool accepted only YouTube Studio observations; its channel/video are typed source identifiers.
+      observedUrl: `https://studio.youtube.com/video/${input.videoId}/edit`, note: input.evidence,
+      values: { channelId: input.channelId, videoId: input.videoId, visibility: input.visibility,
+        ...(input.visibility === "scheduled" && input.releaseAt ? { scheduledFor: input.releaseAt } : {}) },
+      idempotencyKey: "legacy-publication:" + createHash("sha256").update(JSON.stringify([input.revisionId, input.channelId, input.videoId, input.observedAt])).digest("hex"),
+    });
+  }
   const sourceTaskId = p.taskId;
   if (!sourceTaskId) throw new ForbiddenError("Verify the video from a task of its team.");
   await deps.trust.assertInsideBoundary(p, { taskId: sourceTaskId });

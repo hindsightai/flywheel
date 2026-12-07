@@ -67,6 +67,13 @@ export const TABLE_PORTABILITY: Readonly<Record<string, Portability>> = {
   /** Each call to the decision model. A record of what happened here, as the review checks are. */
   decisions: "runtime",
   /** What the function tracks and produces, with its field list. A declaration, like a pipeline's intake form. */
+  work_type_versions: "exported",
+  evidence_types: "exported",
+  evidence_type_versions: "exported",
+  final_stage_policies: "exported",
+  work_product_evidence: "runtime",
+  work_evidence_targets: "runtime",
+  legacy_lookback_documents: "runtime",
   deliverable_types: "exported",
   document_annotation_comments: "runtime",
   document_annotations: "runtime",

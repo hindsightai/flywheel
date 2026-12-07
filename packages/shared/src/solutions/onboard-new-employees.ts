@@ -59,17 +59,10 @@ const definition: SolutionInput = {
   ],
   /** Seven days from the accepted offer to everything being ready. No cap: several hires run at once. */
   promises: { kind: "response_window", withinMinutes: 10_080, wipCap: null },
-  /**
-   * Three numbers, every one counted from our own rows.
-   *
-   * No connector is declared. The people systems in `connectors/catalogue.json` carry `methods: []`, so a
-   * connector line for one would ship a tile that never reads. A ready hire is a resolved work item of this
-   * function, and `COUNTS` in `apps/server/src/services/facts.ts` holds all three counts.
-   */
   reports: [
-    { name: "New hires ready on day one", does: "Agents will have the accounts, the meetings and the reading ready before the first day.", source: "count", from: "new hire rows", unit: "count" },
-    { name: "Days from accepted offer to ready", does: "Agents will start the setup the day the offer is accepted.", source: "count", from: "new hire rows", unit: "count", better: "lower" },
-    { name: "Steps approved with no change", does: "Agents will do each step so that you approve it with no change asked.", source: "count", from: "new hire rows", unit: "percent" },
+    { name: "New hires ready on day one", does: "Agents will have the accounts, the meetings and the reading ready before the first day.", sourceBinding: { capability: "deliverables_sent" }, source: "count", from: "new hire rows", unit: "count" },
+    { name: "Days from accepted offer to ready", does: "Agents will start the setup the day the offer is accepted.", sourceBinding: { capability: "median_days_to_delivery" }, source: "count", from: "new hire rows", unit: "count", better: "lower" },
+    { name: "Steps approved with no change", does: "Agents will do each step so that you approve it with no change asked.", sourceBinding: { capability: "approved_without_change" }, source: "count", from: "new hire rows", unit: "percent" },
   ],
   /**
    * The rules this entry starts with. Every team also gets the standard rules.

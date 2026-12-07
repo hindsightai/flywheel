@@ -148,27 +148,3 @@ export type KpiReading = z.infer<typeof KpiReading>;
 
 export const KpiReadingList = z.object({ items: z.array(KpiReading) }).meta({ id: "KpiReadingList" });
 export type KpiReadingList = z.infer<typeof KpiReadingList>;
-
-/**
- * Task 6.3: the measure keys that count one function's published deliverables.
- *
- * A solution names this number in its own words, and the key is the slug of that name. The server counts
- * every key here from the same rows. A screen that holds the published work items shows the same number on a
- * tile nothing has counted yet, so the tile and the card beside it agree.
- */
-export const PUBLISHED_COUNT_KEYS: readonly string[] = [
-  "work-items-resolved",
-  "articles-published",
-  "tests-decided",
-  "posts-published",
-  "issues-sent",
-  "tickets-resolved",
-  "pages-published",
-  "applicants-screened",
-  "new-hires-ready-on-day-one",
-  "battlecards-published",
-  "opportunities-screened",
-  "source-pages-published",
-  "long-form-pieces-published",
-  "social-posts-published",
-];

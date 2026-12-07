@@ -1,4 +1,4 @@
-import type { MeasureMeaning, MetricCalculation, WorkMemoryPolicy, SubmitWorkMemory, FeedbackDecisionReport, RequestReviewEvidence } from "@hindsight-os/shared";
+import type { EvidenceDefinition, MetricSourceDeclaration, MeasureMeaning, MetricCalculation, WorkMemoryPolicy, SubmitWorkMemory, FeedbackDecisionReport, RequestReviewEvidence } from "@hindsight-os/shared";
 import type {SolutionInstantiated} from "@hindsight-os/shared";
 import { sql } from "drizzle-orm";
 import {
@@ -4874,6 +4874,7 @@ export const deliverableTypes = hos.table(
       .notNull()
       .references(() => businessFunctions.id, { onDelete: "cascade" }),
     key: text("key").notNull(),
+    activeVersion: integer("active_version").notNull().default(1),
     workMemoryPolicy: jsonb("work_memory_policy").$type<WorkMemoryPolicy>(),
     label: text("label").notNull(),
     /** `[{ name, kind: "text" | "number" | "date" | "money" | "file" | "boolean", required }]`. Validated on write. */
@@ -4931,6 +4932,8 @@ export const workProducts = hos.table(
     typeId: uuid("type_id")
       .notNull()
       .references(() => deliverableTypes.id, { onDelete: "cascade" }),
+    definitionVersion: integer("definition_version").notNull().default(1),
+    finalPolicyId: uuid("final_policy_id").references((): AnyPgColumn => finalStagePolicies.id, {onDelete:"set null"}),
     title: text("title").notNull(),
     /** The values of the type's fields. Checked against the type's field list on every write. */
     fields: jsonb("fields").$type<Record<string, unknown>>().notNull().default({}),
@@ -4976,6 +4979,21 @@ export const workProductMemoryBanks = hos.table("work_product_memory_banks", {
   providerFingerprint: text("provider_fingerprint").notNull(),
 }, t => [primaryKey({ columns: [t.companyId, t.bankId] })]);
 
+/** Upgrade receipts preserve the legacy address and report link even if the source work is later deleted. */
+export const legacyLookbackDocuments = hos.table("legacy_lookback_documents", {
+  companyId: companyId(), workProductId: uuid("work_product_id").notNull(),
+  teamId: uuid("team_id").notNull(), businessFunctionId: uuid("business_function_id").notNull(),
+  reportRevisionId: uuid("report_revision_id").notNull(), localReportUrl: text("local_report_url").notNull(),
+  sourceBankId: text("source_bank_id"), sourceProviderFingerprint: text("source_provider_fingerprint"),
+  status: text("status").$type<"verify_original" | "verified" | "retiring" | "retired" | "review">().notNull().default("verify_original"),
+  replacementRevision: integer("replacement_revision"),
+  detail: text("detail"), nextAttemptAt: tz("next_attempt_at").defaultNow().notNull(),
+}, t => [
+  primaryKey({columns: [t.companyId, t.workProductId]}),
+  index("legacy_lookback_due_idx").on(t.nextAttemptAt).where(sql`${t.status} not in ('retired', 'review')`),
+  check("legacy_lookback_doc_status", sql`${t.status} in ('verify_original','verified','retiring','retired','review')`),
+]);
+
 /** Delivery receipts survive deletion of the work, its function and its team. */
 export const workProductMemoryCases = hos.table("work_product_memory_cases", {
   id: uuid("id").primaryKey(),
@@ -4991,11 +5009,13 @@ export const workProductMemoryCases = hos.table("work_product_memory_cases", {
   summary: jsonb("summary").$type<Pick<SubmitWorkMemory, "problem" | "details" | "observedOutcome">>(),
   authorId: uuid("author_id"),
   nominationReason: text("nomination_reason"),
+  lookbackRevisionId: uuid("lookback_revision_id"),
+  candidateAccount: jsonb("candidate_account").$type<{summary:Pick<SubmitWorkMemory,"problem"|"details"|"observedOutcome">|null;sourceRevisionId:string|null;sourceDate:string|null;sourceFingerprint:string|null;nominationReason:string|null;approvalId:string|null;authorId:string|null}>(),
   approvalId: uuid("approval_id"),
   sourceRevisionId: uuid("source_revision_id"),
   sourceDate: tz("source_date"),
   sourceFingerprint: text("source_fingerprint"),
-  receiptRefs: jsonb("receipt_refs").$type<{ kind: "document_revision" | "approval" | "release" | "closure"; id: string; at: string }[]>().notNull().default([]),
+  receiptRefs: jsonb("receipt_refs").$type<{ kind: "document_revision" | "approval" | "release" | "closure" | "observation"; id: string; at: string }[]>().notNull().default([]),
   canonicalUrl: text("canonical_url"),
   desiredOperation: text("desired_operation").$type<"retain" | "remove">().notNull(),
   desiredRevision: integer("desired_revision").notNull(),
@@ -5081,6 +5101,7 @@ export const workProductActivity = hos.table(
     workProductId: uuid("work_product_id")
       .notNull()
       .references(() => workProducts.id, { onDelete: "cascade" }),
+    observationId: uuid("observation_id").references((): AnyPgColumn => workProductEvidence.id, {onDelete:"set null"}),
     kind: text("kind").notNull(),
     /** No foreign key: the history keeps the stage id after the stage is deleted. */
     fromStageId: uuid("from_stage_id"),
@@ -5186,6 +5207,9 @@ export const measures = hos.table(
     key: text("key").notNull(),
     name: text("name").notNull(),
     meaning: jsonb("meaning").$type<MeasureMeaning>(),
+    sourceBinding: jsonb("source_binding").$type<MetricSourceDeclaration>(),
+    predecessorMeasureId: uuid("predecessor_measure_id").references((): AnyPgColumn => measures.id),
+    definitionVersion: integer("definition_version").notNull().default(1),
     unit: measureUnit("unit").notNull().default("count"),
     source: reportSource("source").notNull(),
     fromName: text("from_name").notNull().default(""),
@@ -5979,3 +6003,57 @@ export const feedbackDecisionRevisions = hos.table("feedback_decision_revisions"
   content: jsonb("content").$type<FeedbackDecisionReport>().notNull(),
   createdAt: createdAt(),
 }, t => [primaryKey({columns:[t.decisionId,t.number]})]);
+
+/** Snapshots are immutable. The number on a work product selects its historical field definitions. */
+export const workTypeVersions = hos.table("work_type_versions", {
+  companyId: companyId(),
+  typeId: uuid("type_id").notNull().references(() => deliverableTypes.id, { onDelete: "cascade" }),
+  version: integer("version").notNull(), fields: jsonb("fields").$type<DeliverableField[]>().notNull(),
+  reason: text("reason").notNull(), actorId: uuid("actor_id"), createdAt: createdAt(),
+}, t => [primaryKey({columns:[t.typeId, t.version]})]);
+
+export const evidenceTypes = hos.table("evidence_types", {
+  id: uuid("id").primaryKey(), companyId: companyId(),
+  businessFunctionId: uuid("business_function_id").notNull().references(() => businessFunctions.id, {onDelete:"cascade"}),
+  key: text("key").notNull(), activeVersion: integer("active_version").notNull().default(1),
+}, t => [uniqueIndex("evidence_type_key_uq").on(t.businessFunctionId,t.key)]);
+
+export const evidenceTypeVersions = hos.table("evidence_type_versions", {
+  id: uuid("id").primaryKey(), companyId: companyId(),
+  evidenceTypeId: uuid("evidence_type_id").notNull().references(() => evidenceTypes.id, {onDelete:"cascade"}),
+  version: integer("version").notNull(),
+  definition: jsonb("definition").$type<EvidenceDefinition>().notNull(),
+  reason: text("reason").notNull(), actorId: uuid("actor_id"), createdAt: createdAt(),
+}, t => [uniqueIndex("evidence_type_version_uq").on(t.evidenceTypeId,t.version)]);
+
+export const finalStagePolicies = hos.table("final_stage_policies", {
+  id: uuid("id").primaryKey(), companyId: companyId(),
+  typeId: uuid("type_id").notNull().references(() => deliverableTypes.id, {onDelete:"cascade"}),
+  // Retiring a stage preserves the historical policy and its observations.
+  stageId: uuid("stage_id").notNull(),
+  evidenceVersionId: uuid("evidence_version_id").notNull().references(() => evidenceTypeVersions.id, {onDelete:"cascade"}),
+  version: integer("version").notNull(), createdAt: createdAt(),
+}, t => [uniqueIndex("final_stage_policy_version_uq").on(t.typeId,t.stageId,t.version)]);
+
+export const workProductEvidence = hos.table("work_product_evidence", {
+  id: uuid("id").primaryKey(), companyId: companyId(),
+  businessFunctionId: uuid("business_function_id").notNull().references(() => businessFunctions.id, {onDelete:"cascade"}),
+  workProductId: uuid("work_product_id").notNull().references(() => workProducts.id, {onDelete:"cascade"}),
+  policyId: uuid("policy_id").notNull().references(() => finalStagePolicies.id, {onDelete:"cascade"}),
+  revisionId: uuid("revision_id").references(() => documentRevisions.id),
+  observedUrl: text("observed_url"), sourceDocumentRevisionId: uuid("source_document_revision_id").references(() => documentRevisions.id),
+  writeResult: jsonb("write_result").$type<{completed:boolean;taskId:string}>(),
+  target: jsonb("target").$type<Record<string, string | number | boolean>>().notNull(),
+  reporter: text("reporter").notNull(), actorId: uuid("actor_id").notNull(), runId: uuid("run_id"), taskId: uuid("task_id"),
+  observedAt: tz("observed_at").notNull(), recordedAt: tz("recorded_at").notNull().defaultNow(),
+  values: jsonb("values").$type<Record<string,string|number|boolean>>().notNull(), note: text("note"),
+  replacesObservationId: uuid("replaces_observation_id").references((): AnyPgColumn => workProductEvidence.id),
+  idempotencyKey: text("idempotency_key").notNull(),
+}, t => [uniqueIndex("work_evidence_replay_uq").on(t.workProductId,t.idempotencyKey),
+  index("work_evidence_history_idx").on(t.workProductId,t.observedAt,t.recordedAt,t.id)]);
+
+export const workEvidenceTargets = hos.table("work_evidence_targets", {
+  companyId: companyId(), workProductId: uuid("work_product_id").notNull().references(() => workProducts.id,{onDelete:"cascade"}),
+  policyId: uuid("policy_id").notNull().references(() => finalStagePolicies.id,{onDelete:"cascade"}),
+  observationId: uuid("observation_id").notNull().references(() => workProductEvidence.id,{onDelete:"cascade"}),
+},t => [primaryKey({columns:[t.workProductId,t.policyId]})]);

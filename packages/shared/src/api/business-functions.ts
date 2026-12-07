@@ -53,6 +53,8 @@ export type FieldKind = z.infer<typeof FieldKind>;
 export const DeliverableField = z
   .object({
     name: Slug,
+    label: z.string().trim().min(1).max(120).optional(),
+    meaning: z.string().trim().min(1).max(500).optional(),
     kind: FieldKind.default("text"),
     required: z.boolean().default(false),
     /**
@@ -82,7 +84,7 @@ export const DeliverableFields = z
  * file, a sign-off needs it, and the publish step uploads only the approved file. Null for a type that delivers text.
  * A type declares it. Nothing infers it from a field (MYORGA-818).
  */
-export const DeliverableMedia = z.enum(["video", "image"]);
+export const DeliverableMedia = z.enum(["video", "image", "audio", "file"]);
 export type DeliverableMedia = z.infer<typeof DeliverableMedia>;
 
 export const DeliverableType = z
@@ -92,6 +94,7 @@ export const DeliverableType = z
     key: Slug,
     label: z.string(),
     fields: z.array(DeliverableField),
+    activeVersion: z.number().int().positive().optional(),
     /** The act that finishes one, such as `publish`. Null for a type nothing completes. */
     completedBy: z.string().nullable(),
     /** The one file the type delivers. Null for a type that delivers text. */
@@ -372,3 +375,19 @@ export const BusinessFunctionPatch = z
   .refine((patch) => Object.keys(patch).length > 0, "Provide at least one field")
   .meta({ id: "BusinessFunctionPatch" });
 export type BusinessFunctionPatch = z.infer<typeof BusinessFunctionPatch>;
+
+const definitionEdit = z.object({
+  typeId:Id, expectedVersion:z.number().int().positive(), reason:z.string().trim().min(1).max(1000),
+  requiredSkills:z.array(z.object({skillId:Id,versionId:Id})).max(32).optional(),
+  fields:DeliverableFields.refine(fields => new Set(fields.map(f => f.name)).size === fields.length,"Each field needs a distinct key"),
+});
+export const ChangeWorkDefinition = z.discriminatedUnion("action",[
+  definitionEdit.extend({action:z.literal("preview")}).strict(),
+  definitionEdit.extend({action:z.literal("apply")}).strict(),
+  z.strictObject({action:z.literal("read"),typeId:Id,version:z.number().int().positive().optional()}),
+  z.strictObject({action:z.literal("adopt_policy"),typeId:Id,expectedVersion:z.number().int().positive(),policyId:Id,stageId:Id,
+    items:z.array(z.strictObject({id:Id,previousPolicyId:Id.nullable()})).min(1).max(100),reason:z.string().trim().min(1).max(1000)}),
+  z.strictObject({action:z.literal("migrate"),typeId:Id,expectedVersion:z.number().int().positive(),reason:z.string().trim().min(1).max(1000),
+    items:z.array(z.strictObject({id:Id,fromVersion:z.number().int().positive(),values:z.record(z.string(),z.unknown())})).min(1).max(100)}),
+]);
+export type ChangeWorkDefinition = z.infer<typeof ChangeWorkDefinition>;

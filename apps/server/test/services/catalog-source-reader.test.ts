@@ -31,7 +31,7 @@ afterAll(async () => {
   await ctx.close();
 });
 async function install(key: string) {
-  const made = await ctx.services.solutions.instantiate(org, key, { name: "Test function", variables: {} }, { kind: "user", id: ctx.operator.id });
+  const made = await ctx.services.solutions.instantiate(org, key, { name: "Test function", variables: {}, want: "Generate qualified pipeline." }, { kind: "user", id: ctx.operator.id });
   headers = asAgent((await ctx.services.keys.issueForAgent(org, made.agentIds[0]!, "test", "standing")).token);
   return made.businessFunctionId;
 }
@@ -175,4 +175,75 @@ it("keeps pipeline unconfigured until the source binding supplies the team's qua
   const response = await ctx.request("POST", "/api/v1/agents/me/collect-metric", { measureId: measure.id }, headers);
   expect(response.status).toBe(400);
   expect((await series(fn, "qualified-pipeline")).status).toBe("source_not_configured");
+});
+
+it("collects a custom function's renamed measure through its bound account and field mapping", async () => {
+  const fn = await install("start-from-nothing");
+  const res = await ctx.request("POST", `/api/v1/companies/${org}/business-functions/${fn}/measures`, {
+    key: "accepted-deals", name: "Accepted deals", unit: "money_cents", source: "connector", from: "CRM",
+    meaning: { question: "What value did Sales accept?", subject: "function", reading: "event" },
+    sourceBinding: { capability: "qualified_opportunity", accountId: "masked", fieldMap: { qualifiedOn: "acceptedDate" }, qualificationCriterion: "Sales accepted" },
+    reason: "Track our accepted pipeline.",
+  }, headers);
+  expect(res.status).toBe(201);
+  const { id } = await res.json() as { id: string };
+  currentRow = { kind: "qualified_opportunity", id: "op-1", criterion: "Sales accepted", currency: "USD", amountCents: 1250000,
+    acceptedDate: "2026-12-03", readAt: "2026-12-04T18:00:00Z", revision: 1, creditedCampaigns: [] };
+  const collected = await ctx.request("POST", "/api/v1/agents/me/collect-metric", { measureId: id }, headers);
+  expect(collected.status, await collected.clone().text()).toBe(200);
+  expect(await collected.json()).toMatchObject({ items: [{ value: 1250000, effectiveDate: "2026-12-03", source: "connector" }] });
+});
+
+it("reads a renamed settlement date in EUR only from the function's permitted account, and preserves a series across a label edit", async () => {
+  const fn = await install("start-from-nothing");
+  const url = `/api/v1/companies/${org}/business-functions/${fn}/measures`;
+  const input = {
+    key: "settlements", name: "Settlements", unit: "money_cents", source: "connector", from: "Bank",
+    meaning: { question: "What settled today?", subject: "function", reading: "event" },
+    sourceBinding: { capability: "payment", accountId: "wrong-account", fieldMap: { date: "settledDate" } },
+    reason: "Count bank postings.",
+  };
+  const created = await ctx.request("POST", url, input, headers);
+  expect(created.status).toBe(201);
+  const { id } = await created.json() as { id: string };
+  const collect = () => ctx.request("POST", "/api/v1/agents/me/collect-metric", { measureId: id }, headers);
+  const binding = { ...input.sourceBinding, accountId: "masked" };
+  currentRow = { kind: "payment", id: "p-3", state: "confirmed", currency: "EUR", amountCents: 2400,
+    settledDate: "2026-12-03", readAt: "2026-12-04T18:00:00Z", revision: 1 };
+  expect((await collect()).status).toBe(400);
+  expect(await ctx.services.facts.listFacts(org, id)).toHaveLength(0);
+  const configure = (accountId: string) => ctx.request("PATCH", url, { measureId: id, sourceBinding: { ...binding, accountId }, reason: "Use the settlement account." }, headers);
+  expect((await configure("masked")).status).toBe(200);
+  expect(await (await collect()).json()).toMatchObject({ items: [{ measureId: id, value: 2400, currency: "EUR", effectiveDate: "2026-12-03" }] });
+  expect((await configure("other")).status).toBe(409);
+  expect(await (await ctx.request("PATCH", url, { measureId: id, name: "Posted cash", reason: "Clarify the label." }, headers)).json()).toMatchObject({ id, name: "Posted cash" });
+  const next = await ctx.request("POST", url, { ...input, predecessorMeasureId: id, key: "settlements-v2", name: "All receipts", sourceBinding: binding }, headers);
+  expect(await next.json()).toMatchObject({ predecessorMeasureId: id, definitionVersion: 2 });
+  expect(await ctx.services.facts.listFacts(org, id)).toHaveLength(1);
+  const override = await ctx.request("POST", "/api/v1/agents/me/facts", {
+    measureKey: input.key, value: 4200, readAt: "2026-12-04T18:00:00Z", observationKey: "masked/p-4", effectiveDate: "2026-12-03", currency: "EUR",
+  }, headers);
+  expect(override.status).toBe(400);
+  const progressResult = await ctx.request("GET", `/api/v1/companies/${org}/business-functions/${fn}/progress?metricKey=settlements-v2`, undefined, headers);
+  expect(await progressResult.json()).toMatchObject({ measures: [expect.objectContaining({ seriesChange: { version: 2, previousName: "Posted cash", effectiveFrom: expect.any(String) } })] });
+  const ownHeaders = headers;
+  await install("run-a-youtube-channel");
+  expect((await collect()).status).toBe(403);
+  expect((await ctx.request("GET", url, undefined, headers)).status).toBe(403);
+  expect((await configure("other")).status).toBe(403);
+  headers = ownHeaders;
+});
+
+it("keeps a browser-reported amount attributable to the browser and its reader", async () => {
+  const fn = await install("start-from-nothing");
+  const url = `/api/v1/companies/${org}/business-functions/${fn}/measures`;
+  const created = await ctx.request("POST", url, { key: "reported-balance", name: "Reported balance", unit: "money_cents",
+    source: "browser", origin: "https://example.com", from: "Account portal",
+    meaning: { question: "What did the portal display?", subject: "function", reading: "dated_balance" }, reason: "Report the portal balance." }, headers);
+  expect(created.status).toBe(201);
+  const measure = (await listMeasures(ctx.db, org, fn)).find(m => m.key === "reported-balance")!;
+  const reading = await ctx.services.facts.record(org, { measureId: measure.id, taskId: null, observationKey: "balance-1", effectiveDate: "2026-12-04",
+    currency: "USD", readAt: "2026-12-04T18:00:00Z", value: 4300, sampleSize: null, dimensions: {} }, { kind: "user", id: ctx.operator.id }, "browser");
+  expect(reading).toMatchObject({ source: "browser", recordedBy: { kind: "user", id: ctx.operator.id } });
+  expect((await series(fn, measure.key, { currency: "USD" })).headline?.value).toBe(4300);
 });

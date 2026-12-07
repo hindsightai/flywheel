@@ -37,11 +37,11 @@ export const FindSimilarWorkResult = z.object({
 export type FindSimilarWorkResult = z.infer<typeof FindSimilarWorkResult>;
 
 export const SimilarWorkSource = match.extend({
-  sourceRevisionId: Id,
+  sourceRevisionId: Id.nullable(),
   dispositionSources: z.array(
-    z.object({ kind: z.enum(["document_revision", "approval", "release", "closure"]), id: Id, at: z.iso.datetime() }),
+    z.object({ kind: z.enum(["document_revision", "approval", "release", "closure", "observation"]), id: Id, at: z.iso.datetime() }),
   ),
-  original: z.object({ documentId: Id, revisionNumber: z.number().int().positive(), revisionUrl: z.string() }),
+  original: z.object({ documentId: Id.nullable(), revisionNumber: z.number().int().positive().nullable(), revisionUrl: z.string() }),
   canonicalUrl: z.string().nullable(),
   content: z.string(),
 });

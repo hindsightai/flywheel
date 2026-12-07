@@ -11,6 +11,7 @@ import { marked } from "./marked";
  */
 export const runs: Array<[string, PromptInput]> = [
   ...Object.entries(kinds),
+  ["read-only delivery verification", { ...kinds["stage-task-middle"]!, wakeReason: "scheduled", wakePayload: { evidenceVerification: { workProductId: "wp", revisionId: "v7", observationId: null } } }],
   ...WakeReason.options.map((reason): [string, PromptInput] => [`the wake reason ${reason}`, { ...kinds["stage-task-middle"]!, wakeReason: reason }]),
 ];
 

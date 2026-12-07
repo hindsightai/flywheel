@@ -1,6 +1,6 @@
 import { and, asc, count, desc, eq, gte, inArray, isNotNull, isNull, sql } from "drizzle-orm";
 import { deliverableTypes, facts, kpis, measures, workProductActivity, workProducts, type Executor } from "@hindsight-os/db";
-import { PUBLISHED_COUNT_KEYS, type Actor, type Fact, type Kpi, type Measure } from "@hindsight-os/shared";
+import { isConnectorMetricSource, type MetricSourceDeclaration, type Actor, type Fact, type Kpi, type Measure } from "@hindsight-os/shared";
 
 export type MeasureRow = typeof measures.$inferSelect;
 export type NewMeasureRow = typeof measures.$inferInsert;
@@ -22,6 +22,9 @@ export function toMeasure(row: MeasureRow): Measure {
     unit: row.unit,
     source: row.source,
     meaning: row.meaning,
+    sourceBinding: row.sourceBinding,
+    predecessorMeasureId: row.predecessorMeasureId,
+    definitionVersion: row.definitionVersion,
     from: row.fromName,
     origin: row.origin,
     readAtClock: row.readAtClock,
@@ -171,21 +174,21 @@ export async function listFactsOfMeasure(db: Executor, companyId: string, measur
  * Spec 2026-11-03: "Published" is a work product with `sent_out_at`. Setup questions and other tasks of the
  * function are not work products, so they do not count. A function with no PRODUCES type counts nothing.
  */
-function sentOutOf(companyId: string, functionId: string) {
+function sentOutOf(companyId: string, functionId: string, typeKey?: string) {
   return and(
     eq(workProducts.companyId, companyId),
     eq(workProducts.businessFunctionId, functionId),
     isNotNull(workProducts.sentOutAt),
     sql`${workProducts.typeId} in (
       select ${deliverableTypes.id} from ${deliverableTypes}
-      where ${deliverableTypes.businessFunctionId} = ${functionId} and ${deliverableTypes.isDeliverable}
+      where ${deliverableTypes.businessFunctionId} = ${functionId} and ${deliverableTypes.isDeliverable} ${typeKey ? sql`and ${deliverableTypes.key} = ${typeKey}` : sql``}
     )`,
   );
 }
 
 /** The work products of one function that went out. */
-export async function countDoneDeliverables(db: Executor, companyId: string, functionId: string): Promise<number> {
-  const [row] = await db.select({ n: count() }).from(workProducts).where(sentOutOf(companyId, functionId));
+export async function countDoneDeliverables(db: Executor, companyId: string, functionId: string, typeKey?: string): Promise<number> {
+  const [row] = await db.select({ n: count() }).from(workProducts).where(sentOutOf(companyId, functionId, typeKey));
   return row?.n ?? 0;
 }
 
@@ -195,8 +198,8 @@ export async function countDoneDeliverables(db: Executor, companyId: string, fun
  * A work product with a `sent_back` activity had a change asked, by a person or by a reviewer. A function that
  * sent nothing out reads zero.
  */
-export async function percentApprovedWithNoChange(db: Executor, companyId: string, functionId: string): Promise<number> {
-  const out = (await db.select({ id: workProducts.id }).from(workProducts).where(sentOutOf(companyId, functionId))).map((row) => row.id);
+export async function percentApprovedWithNoChange(db: Executor, companyId: string, functionId: string, typeKey?: string): Promise<number> {
+  const out = (await db.select({ id: workProducts.id }).from(workProducts).where(sentOutOf(companyId, functionId, typeKey))).map((row) => row.id);
   if (out.length === 0) return 0;
   const [changed] = await db
     .select({ n: sql<number>`count(distinct ${workProductActivity.workProductId})::int` })
@@ -213,100 +216,36 @@ export async function percentApprovedWithNoChange(db: Executor, companyId: strin
  * out. The median, because one deal that took 180 days moves a mean too far for a reader to use. Zero when the
  * function has sent nothing out.
  */
-export async function medianDaysToDone(db: Executor, companyId: string, functionId: string): Promise<number> {
+export async function medianDaysToDone(db: Executor, companyId: string, functionId: string, typeKey?: string): Promise<number> {
   const [row] = await db
     .select({ days: sql<string | number | null>`percentile_cont(0.5) within group (order by extract(epoch from (${workProducts.sentOutAt} - ${workProducts.createdAt})) / 86400)` })
     .from(workProducts)
-    .where(sentOutOf(companyId, functionId));
+    .where(sentOutOf(companyId, functionId, typeKey));
   const days = row?.days;
   return days === null || days === undefined ? 0 : Math.round(Number(days));
 }
 
-/**
- * Three counts over our own rows, and the measure keys each one serves.
- *
- * A solution names a number in its own words, and the measure key is the slug of that name. So one count
- * serves many keys: "Tickets resolved" and "Articles published" are both the sent-out work products of one
- * function. The key lists are here rather than in the solutions, because the count is what this server can
- * really do and the name is what a reader of that function calls it.
- *
- * Adding a solution that counts one of these three is one line in one list.
- */
-/** P6.1: what one function finished, in that function's own words. The web reads the same list. */
-const RESOLVED_WORK_ITEMS = PUBLISHED_COUNT_KEYS;
-
-const APPROVED_WITH_NO_CHANGE = [
-  // Task 6.2: the share a person approved with no change asked, under the name each solution gives it.
-  "leads-approved-with-no-change",
-  "posts-approved-with-no-change",
-  "issues-approved-with-no-change",
-  "tickets-approved-with-no-change",
-  "invoices-approved-with-no-change",
-  "steps-approved-with-no-change",
-  "battlecards-approved-with-no-change",
-  // The old "no human touch" names. A function picked before the rename holds a measure under one of these
-  // keys, so each key stays here and reads the new count. Remove them only when no measure carries them.
-  "invoices-paid-with-no-human-touch",
-  "leads-worked-with-no-human-touch",
-  "posts-published-with-no-human-touch",
-  "issues-sent-with-no-human-touch",
-  "tickets-resolved-with-no-human-touch",
-  "invoices-approved-with-no-human-touch",
-  "steps-done-with-no-human-touch",
-  "battlecards-published-with-no-human-touch",
-];
-
-const DAYS_TO_FINISH = [
-  // P4.3 named the first. Each is the median days from creating one work product to sending it out.
-  "days-from-close-to-cash",
-  "days-from-first-contact-to-a-meeting",
-  "days-from-idea-to-published-post",
-  "days-from-plan-to-sent",
-  "days-to-resolve-a-ticket",
-  "days-from-flag-to-published-page",
-  "days-from-receipt-to-approval",
-  "days-from-application-to-a-scheduled-interview",
-  "days-from-accepted-offer-to-ready",
-  "days-from-a-change-to-a-published-card",
-  "days-from-found-to-decided",
-];
-
-export type Counter = (db: Executor, companyId: string, functionId: string) => Promise<number | null>;
-
 /** A case reaches its terminal stage at closedAt. Deliverable send-out is a separate event. */
-async function medianDaysToCaseClosure(db: Executor, companyId: string, functionId: string) {
+async function medianDaysToCaseClosure(db: Executor, companyId: string, functionId: string, typeKey?: string) {
   const [row] = await db.select({ days: sql<number | null>`percentile_cont(0.5) within group (order by extract(epoch from (${workProducts.closedAt} - ${workProducts.createdAt})) / 86400)` })
     .from(workProducts).innerJoin(deliverableTypes, eq(deliverableTypes.id, workProducts.typeId))
     .where(and(eq(workProducts.companyId, companyId), eq(workProducts.businessFunctionId, functionId),
-      eq(deliverableTypes.businessFunctionId, functionId), eq(deliverableTypes.key, "deal"), isNotNull(workProducts.closedAt)));
+      eq(deliverableTypes.businessFunctionId, functionId), typeKey ? eq(deliverableTypes.key, typeKey) : undefined, isNotNull(workProducts.closedAt)));
   return row?.days == null ? null : Number(row.days);
 }
 
-/** Every key of one list, pointing at the one count that serves it. */
-function countFor(keys: readonly string[], counter: Counter): Record<string, Counter> {
-  return Object.fromEntries(keys.map((key) => [key, counter]));
+/** Operations consume only the work rows visible to this function. The measure's key is a user label. */
+export function counterFor(source: MetricSourceDeclaration | null) {
+  if (!source || isConnectorMetricSource(source)) return undefined;
+  const operations = {
+    deliverables_sent: countDoneDeliverables,
+    approved_without_change: percentApprovedWithNoChange,
+    median_days_to_delivery: medianDaysToDone,
+    median_days_to_closure: medianDaysToCaseClosure,
+  };
+  const count = operations[source.capability];
+  return (db: Executor, companyId: string, functionId: string) => count(db, companyId, functionId, source.typeKey);
 }
-
-/**
- * The counts this server can take from its own rows, by measure key.
- *
- * `recount` writes a fact from one of these. A measure whose key is not here is refused with a sentence,
- * because a count nobody wrote is not a zero. The YouTube solution calls none of them: its three numbers are
- * read on a page.
- *
- * Four of the numbers the catalog declares have no count, and that is deliberate. `amount-outstanding`,
- * `amount-approved-this-month` and `amount-committed` are sums over a money field an agent copied, and nothing
- * checks that figure against a bank. `open-rate` is a figure a sending tool has to report, and no sending tool
- * in `connectors/catalogue.json` carries a method. Question 6 of the storage spec's section 11 asks how a
- * REPORTS line names the facts it depends on, and it is open. So a recount of those four is refused with a
- * sentence, which is the honest answer.
- */
-export const COUNTS: Record<string, Counter> = {
-  "days-from-deal-creation-to-closure": medianDaysToCaseClosure,
-  ...countFor(RESOLVED_WORK_ITEMS, (db, companyId, functionId) => countDoneDeliverables(db, companyId, functionId)),
-  ...countFor(APPROVED_WITH_NO_CHANGE, (db, companyId, functionId) => percentApprovedWithNoChange(db, companyId, functionId)),
-  ...countFor(DAYS_TO_FINISH, (db, companyId, functionId) => medianDaysToDone(db, companyId, functionId)),
-};
 
 export async function insertKpi(db: Executor, row: NewKpiRow): Promise<KpiRow> {
   const [inserted] = await db.insert(kpis).values(row).returning();

@@ -1,4 +1,5 @@
-import { FactDimensions, MeasureMeaning, MetricCalculation, MetricTimezone, ObservationFields, ResultCheckReport, FindSimilarWorkInput, SubmitWorkMemory, RecordFeedbackDecision, CompleteLookbackInput, LookbackSourceRef, LookbackFinding, ReflectOnLookbacksInput, YoutubePublicationObservation, RequestThreadFollowUp, RequestMessageDraft, FeedbackContext,ACT_KINDS, AGENT_ROLES, ASK_AT_MOST_TWO, ASK_PROMPT_MAX, ASK_SHORT_PROMPT, ASK_WITH_OPTIONS, CLAIMS, ClockTime, COMMITMENT_KINDS, CONNECTOR_KIND_KEYS, EVIDENCE_KINDS, FIELD_KINDS, GOAL_SHAPES, GOAL_STATUSES, HYPOTHESIS_SCOPES, HYPOTHESIS_STATUSES, MEASURE_UNITS, NORTH_STAR_BODY_MAX, NORTH_STAR_MEASURES_MAX, PacingChange, REQUEST_ATTACHMENTS_MAX, RULE_EFFECTS, RuleTool, DAYS_MAX, Days, RESULT_AFTER_HOURS_MAX, SCHEDULE_ITEMS_MAX, Slug, type Claim } from "@hindsight-os/shared";
+import { ChangeWorkDefinition, ConfigureEvidence, RecordWorkEvidence } from "@hindsight-os/shared";
+import { ConnectorMetricSource, MetricSourceDeclaration, FactDimensions, MeasureMeaning, MetricCalculation, MetricTimezone, ObservationFields, ResultCheckReport, FindSimilarWorkInput, SubmitWorkMemory, RecordFeedbackDecision, CompleteLookbackInput, LookbackSourceRef, LookbackFinding, ReflectOnLookbacksInput, YoutubePublicationObservation, RequestThreadFollowUp, RequestMessageDraft, FeedbackContext,ACT_KINDS, AGENT_ROLES, ASK_AT_MOST_TWO, ASK_PROMPT_MAX, ASK_SHORT_PROMPT, ASK_WITH_OPTIONS, CLAIMS, ClockTime, COMMITMENT_KINDS, CONNECTOR_KIND_KEYS, EVIDENCE_KINDS, FIELD_KINDS, GOAL_SHAPES, GOAL_STATUSES, HYPOTHESIS_SCOPES, HYPOTHESIS_STATUSES, MEASURE_UNITS, NORTH_STAR_BODY_MAX, NORTH_STAR_MEASURES_MAX, PacingChange, REQUEST_ATTACHMENTS_MAX, RULE_EFFECTS, RuleTool, DAYS_MAX, Days, RESULT_AFTER_HOURS_MAX, SCHEDULE_ITEMS_MAX, Slug, type Claim } from "@hindsight-os/shared";
 import { z } from "zod";
 import { ApiCallError, type ApiCall } from "./client";
 import type { AgentMcpEnv } from "./env";
@@ -253,12 +254,21 @@ export const CATALOG: readonly ToolDescriptor[] = Object.freeze([
     claims: [], sideEffect: "write",
     call: (a, api) => api("POST", "/api/v1/agents/me/lookback/complete", CompleteLookbackInput.parse(setOnly(a))),
   }),
+  define({name:"record_work_product_evidence",title:"Record work product evidence",description:"Report the structured observation required by this work product's final stage. Read the current definition and revision with get_work_product. Verify the existing external item for that revision. Use a stable idempotency key. When the target changes, verify the replacement independently and supply replacesObservationId. If the identity is uncertain, ask the lead.",input:{workProductId:Id,...RecordWorkEvidence.shape},claims:[],sideEffect:"write",call:(a,api)=>{
+    const {workProductId,...input}=a;
+    return api("POST",`/api/v1/agents/me/work-products/${workProductId}/evidence`,input);
+  }}),
+  define({name:"manage_work_definition",title:"Read or evolve a work type",description:"Read a historical definition and examples, preview a change, apply it or explicitly migrate selected open items. The team lead owns changes.",input:{businessFunctionId:Id,change:ChangeWorkDefinition},claims:[],sideEffect:"write",call:(a,api,env)=>api("POST",company(env,`/business-functions/${a.businessFunctionId}/work-definitions`),a.change)}),
+  define({name:"configure_work_product_evidence",title:"Configure final-stage evidence",description:"As function lead, define the evidence that completes this work type's final stage. Use expectedVersion zero for its first definition.",input:{businessFunctionId:Id,...ConfigureEvidence.shape},claims:[],sideEffect:"write",call:(a,api,env)=>{
+    const {businessFunctionId,...input}=a;
+    return api("POST",company(env,`/business-functions/${businessFunctionId}/evidence-policies`),input);
+  }}),
   define({ name: "record_youtube_publication", title: "Record YouTube publication", description: "Record the visibility you verified in YouTube Studio for an approved video of your team. Give workProductId, revisionId from the approved version, channelId and videoId from Studio, releaseAt with its timezone or null if unknown, observedAt and evidence of the visibility you saw. A public observation completes the upload task. A private, unlisted or scheduled video keeps waiting.", input: { workProductId: Id, ...YoutubePublicationObservation.shape }, claims: [], sideEffect: "write", call: (a, api) => {
     const { workProductId, ...observation } = a;
     return api("POST", `/api/v1/agents/me/work-products/${workProductId}/youtube-publication`, observation);
   } }),
-  define({ name: "get_work_product", title: "Get work product", description: "One work product: its type's stages with their owners, its stage now, every task with the stage it served, what happened, its artifacts and its readings. Each reading gives hoursAfterSentOut: the whole hours from the time the work product went out to the reading. A reading with early true precedes the result wait of its type. A goal uses its approved comparison and collection window.", input: { workProductId: Id }, claims: [], sideEffect: "read", call: (a, api) => api("GET", `/api/v1/agents/me/work-products/${a.workProductId}`) }),
-  define({ name: "update_work_product", title: "Update a work product", description: "Change the title or the field values of a work product of your team, such as when its task reaches your stage or the boss asks for a change. Send only the fields you change. The other values stay. The identity field does not change. A work product that is out does not change.", input: { workProductId: Id, title: z.string().min(1).max(200).nullish(), fields: z.record(z.string(), z.unknown()).nullish() }, claims: [], sideEffect: "write", call: (a, api) => {
+  define({ name: "get_work_product", title: "Get work product", description: "One work product: its effective field definition and version, its type's stages with their owners, its stage now, every task with the stage it served, what happened, its artifacts and its readings. Each reading gives hoursAfterSentOut: the whole hours from the time the work product went out to the reading. A reading with early true precedes the result wait of its type. A goal uses its approved comparison and collection window.", input: { workProductId: Id }, claims: [], sideEffect: "read", call: (a, api) => api("GET", `/api/v1/agents/me/work-products/${a.workProductId}`) }),
+  define({ name: "update_work_product", title: "Update a work product", description: "Change the title or the field values of a work product of your team. Get its current field definition using get_work_product and pass its version as expectedVersion when updating fields. Send only the fields you change. The other values stay. The identity field does not change. A work product that is out does not change.", input: { workProductId: Id, expectedVersion:z.number().int().positive().nullish(), title: z.string().min(1).max(200).nullish(), fields: z.record(z.string(), z.unknown()).nullish() }, claims: [], sideEffect: "write", call: (a, api) => {
     const { workProductId, ...patch } = setOnly(a);
     return api("PATCH", `/api/v1/agents/me/work-products/${workProductId}`, patch);
   } }),
@@ -872,7 +882,7 @@ export const CATALOG: readonly ToolDescriptor[] = Object.freeze([
     name: "declare_measure",
     title: "Declare a number",
     description:
-      "Declare a number your team reports from now on. Only the team lead may do this. Give businessFunctionId for your team's function. Give key and name. Give meaning for the question, subject and kind of reading. Give calculation for the aggregation, reporting timezone and unit, and windowDays for the comparison period. Give the unit yes_no for a fact that is true or not. Give source: agent for a number an agent reads, or browser for a number read on one page in the browser. Give origin, the page's address, for browser. Give settleDays when a reading on no work product changes for some days after it is read: the days before it is final. Give the reason: what the boss asked or what the work needs. The tool record_reading takes the key as measureKey, and create_task takes it as moves.",
+      "Declare a number your team reports from now on. Only the team lead may do this. Give businessFunctionId for your team's function. Give key and name. Give meaning for the question, subject and kind of reading. Give calculation for the aggregation, reporting timezone and unit, and windowDays for the comparison period. Give the unit yes_no for a fact that is true or not. Use sourceBinding with count or connector to choose an operation, permitted account and field mapping. Supply predecessorMeasureId and a new key when changing the definition of an existing series. Give source: agent for a number an agent reads, or browser for a number read on one page in the browser. Give origin, the page's address, for browser. Give settleDays when a reading on no work product changes for some days after it is read: the days before it is final. Give the reason: what the boss asked or what the work needs. The tool record_reading takes the key as measureKey, and create_task takes it as moves.",
     input: {
       businessFunctionId: Id,
       meaning: MeasureMeaning.optional(),
@@ -882,7 +892,9 @@ export const CATALOG: readonly ToolDescriptor[] = Object.freeze([
       key: z.string().min(1).max(64),
       name: z.string().min(1).max(120),
       unit: z.enum(MEASURE_UNITS).default("count"),
-      source: z.enum(["agent", "browser"]),
+      source: z.enum(["agent", "browser", "connector", "count"]),
+      sourceBinding: MetricSourceDeclaration.optional(),
+      predecessorMeasureId: Id.optional(),
       origin: z.string().url().max(2048).optional(),
       from: z.string().min(1).max(120).optional(),
       settleDays: z.number().int().min(0).max(DAYS_MAX).optional(),
@@ -896,6 +908,8 @@ export const CATALOG: readonly ToolDescriptor[] = Object.freeze([
         ...(a.calculation && { calculation: a.calculation }),
         ...(a.timezone && { timezone: a.timezone }),
         ...(a.windowDays && { windowDays: a.windowDays }),
+        ...(a.sourceBinding && { sourceBinding: a.sourceBinding }),
+        ...(a.predecessorMeasureId && { predecessorMeasureId: a.predecessorMeasureId }),
         key: a.key,
         name: a.name,
         unit: a.unit,
@@ -905,6 +919,29 @@ export const CATALOG: readonly ToolDescriptor[] = Object.freeze([
         ...(a.settleDays !== undefined ? { settleDays: a.settleDays } : {}),
         reason: a.reason,
       }),
+  }),
+  define({
+    name: "inspect_measures",
+    title: "Inspect measurement sources",
+    description: "See the team's measure IDs, current source settings and previous series before changing how a number is measured.",
+    input: { businessFunctionId: Id }, claims: [], sideEffect: "read",
+    call: (a, api, env) => api("GET", company(env, `/business-functions/${a.businessFunctionId}/measures`)),
+  }),
+  define({
+    name: "configure_metric_source",
+    title: "Configure measurement source",
+    description: "Set the account and field mapping before readings start. Collection can use only the account the team is authorized to read. For a series with readings, declare a successor with predecessorMeasureId.",
+    input: { businessFunctionId: Id, measureId: Id, sourceBinding: ConnectorMetricSource, reason: z.string().trim().min(1).max(1000) },
+    claims: [], sideEffect: "write",
+    call: (a, api, env) => api("PATCH", company(env, `/business-functions/${a.businessFunctionId}/measures`), { measureId: a.measureId, sourceBinding: a.sourceBinding, reason: a.reason }),
+  }),
+  define({
+    name: "rename_measure",
+    title: "Rename a measure",
+    description: "Change the display label of an existing series; all readings, goals and checks retain their identity.",
+    input: { businessFunctionId: Id, measureId: Id, name: z.string().trim().min(1).max(120), reason: z.string().trim().min(1).max(1000) },
+    claims: [], sideEffect: "write",
+    call: (a, api, env) => api("PATCH", company(env, `/business-functions/${a.businessFunctionId}/measures`), { measureId: a.measureId, name: a.name, reason: a.reason }),
   }),
   define({
     name: "set_target",

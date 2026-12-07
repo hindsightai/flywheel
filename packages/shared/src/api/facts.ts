@@ -1,4 +1,4 @@
-import { MeasureMeaning, MetricCalculation, ObservationFields, MetricTimezone } from "./metric-definitions";
+import { MetricSourceDeclaration, MeasureMeaning, MetricCalculation, ObservationFields, MetricTimezone } from "./metric-definitions";
 import { z } from "zod";
 import { Id, Slug } from "../domain/slug";
 import { Actor } from "./actors";
@@ -29,6 +29,9 @@ export const Measure = z
     /** What reads it: a connector, a count over our own rows, an agent's word, or a page in the browser. */
     source: ReportSource,
     meaning: MeasureMeaning.nullable().optional(),
+    sourceBinding: MetricSourceDeclaration.nullable().optional(),
+    predecessorMeasureId: Id.nullable().optional(),
+    definitionVersion: z.number().int().positive().optional(),
     /** What supplies it, named: `YouTube Studio`, or `deal rows`. */
     from: z.string(),
     /** The page it is read on. Null for every source but `browser`. */
@@ -55,6 +58,8 @@ export const MeasureDefine = z
     unit: MeasureUnit.default("count"),
     source: ReportSource,
     meaning: MeasureMeaning.nullable().optional(),
+    sourceBinding: MetricSourceDeclaration.optional(),
+    predecessorMeasureId: Id.optional(),
     from: z.string().trim().min(1).max(120),
     /**
      * The page the number is read on. Required by `browser` and null for the other three sources.

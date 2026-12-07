@@ -94,6 +94,7 @@ export interface UpdateOptions {
   instance?: string | undefined;
   check: boolean;
   channel?: Channel | undefined;
+  media?: boolean | undefined;
   /** Do not ask before the update. */
   yes?: boolean | undefined;
   /** False: stop without waiting for running work. */
@@ -349,7 +350,9 @@ export async function runUpdate(options: UpdateOptions, given: UpdateDeps = {}):
   }
   // Before the restart, so the new server finds the browser when it starts. A browser that fails stops nothing.
   await (deps.ensureBrowser ?? ensureBrowser)(paths, { exec, say, interactive: !options.yes && Boolean(process.stdin.isTTY && process.stdout.isTTY), env: process.env });
-  await (deps.ensureMedia ?? ensureMedia)(paths, { exec, say, interactive: !options.yes && Boolean(process.stdin.isTTY && process.stdout.isTTY), env: process.env });
+  if (options.media !== false) {
+    await (deps.ensureMedia ?? ensureMedia)(paths, { exec, say, interactive: !options.yes && Boolean(process.stdin.isTTY && process.stdout.isTTY), env: process.env });
+  }
   // The new value goes into config.json with the shim swap. The backup is taken before it, so a restore brings the
   // old value back.
   const memory = moveMemoryService(config, MEMORY, nextMemory);
@@ -618,13 +621,14 @@ export function registerUpdateCommand(program: Command): void {
     .option("--check", "only say whether there is a new version", false)
     .addOption(new Option("--channel <channel>", "follow this channel from now on").choices(["latest", "next"]))
     .option("-y, --yes", "do not ask before the update", false)
+    .option("--no-media", "defer the optional media toolkit and model downloads")
     .option("--no-wait", "stop without waiting for running work")
     .option("--wait-minutes <minutes>", "how long to wait for running work", positiveMinutes, 30)
     .option("--skip-backup", "take no backup (an external database needs this)", false)
     .addOption(new Option("--from-tarball <path>", "install this package tarball, and ask no registry").hideHelp())
     .addOption(restartCommandOption())
-    .action(async (opts: { check: boolean; channel?: Channel; yes: boolean; wait: boolean; waitMinutes: number; skipBackup: boolean; fromTarball?: string; restartCommand?: string }) => {
-      const result = await runUpdate({ instance: program.opts<{ instance?: string }>().instance, check: opts.check, channel: opts.channel, yes: opts.yes, wait: opts.wait, waitMinutes: opts.waitMinutes, skipBackup: opts.skipBackup, fromTarball: opts.fromTarball, restartCommand: opts.restartCommand });
+    .action(async (opts: { check: boolean; media: boolean; channel?: Channel; yes: boolean; wait: boolean; waitMinutes: number; skipBackup: boolean; fromTarball?: string; restartCommand?: string }) => {
+      const result = await runUpdate({ instance: program.opts<{ instance?: string }>().instance, check: opts.check, media: opts.media, channel: opts.channel, yes: opts.yes, wait: opts.wait, waitMinutes: opts.waitMinutes, skipBackup: opts.skipBackup, fromTarball: opts.fromTarball, restartCommand: opts.restartCommand });
       if (result.exitCode) process.exitCode = result.exitCode;
     });
 }

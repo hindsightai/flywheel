@@ -9,10 +9,10 @@ import { boundAgent, createTask, startRun } from "../support/fixtures";
 
 const t = setUpArticleStages();
 
-async function review(title: string, observation?: string) {
+async function review(title: string, observation?: string, existingStages?: Awaited<ReturnType<typeof t.articleStages>>) {
   const [fn] = await t.ctx.db.update(businessFunctions).set({ leadAgentId: t.writer.id, lookbacksEnabled: true })
     .where(eq(businessFunctions.id, t.functionId)).returning();
-  const stages = await t.articleStages();
+  const stages = existingStages ?? await t.articleStages();
   const { workProduct, openedTask } = await t.anArticle(title);
   if (observation) await t.ctx.services.tasks.addComment(t.companyId, openedTask!.id, { body: observation }, t.by());
   await t.ctx.db.transaction(tx => t.ctx.services.stageMoves.stopWithin(tx, {
@@ -43,24 +43,46 @@ it("requires all selected stages and keeps the function and team scope when the 
     expect(leadSkills.map(skill => skill.slug)).toEqual(expect.arrayContaining(["reviewing-a-completed-work-product", "changing-how-the-team-works"]));
     const script = stages.get("draft")!, build = stages.get("review")!;
     const scope = ["kind:lookback", `team:${team.id}`, `business_function:${t.functionId}`];
-    const documents = [
-      { documentId: "both", tags: [...scope, `stage:${script}`, `stage:${build}`] },
-      { documentId: "script", tags: [...scope, `stage:${script}`] },
-      { documentId: "whole", tags: scope },
-      { documentId: "other-function", tags: ["kind:lookback", scope[1]!, `business_function:${newId()}`] },
-      { documentId: "other-team", tags: ["kind:lookback", `team:${newId()}`, scope[2]!] },
-      { documentId: "other-kind", tags: ["kind:archive", ...scope.slice(1)] },
-    ];
-    for (const document of documents) await t.ctx.hindsight.retainDocument({
-      ...document, bankId: team.hindsightBankId!, timestamp: new Date().toISOString(), metadata: {}, content: document.documentId,
-    });
+    async function deliverFinding(report: string, stageIds: string[]) {
+      const prior = await review(report, report, stages);
+      try {
+        const complete = await prior.client.callTool({ name: "hos_complete_lookback", arguments: {
+          disposition: "finding", findings: [{ report, sourceRefs: [`task:${prior.openedTask!.id}`], stageIds }],
+        } });
+        expect(complete.isError).toBeFalsy();
+        await t.ctx.services.workMemoryDelivery.deliverPending();
+        return `work_product:${prior.workProduct.id}`;
+      } finally {
+        await prior.client.close();
+      }
+    }
+    const both = await deliverFinding("Trace the approved revision across the writing and review handoff.", [script, build]);
+    const scriptOnly = await deliverFinding("Check that the cited source supports the claim during drafting.", [script]);
+    const whole = await deliverFinding("Give the team a single place to find the current approval.", []);
+    async function seedUnlinked(tags: string[]) {
+      await t.ctx.hindsight.retainDocument({
+        documentId: `work_product:${newId()}`, tags, bankId: team.hindsightBankId!,
+        timestamp: new Date().toISOString(), metadata: {}, content: "Unverified report",
+      });
+    }
+    await seedUnlinked(["kind:lookback", scope[1]!, `business_function:${newId()}`]);
+    await seedUnlinked(["kind:lookback", `team:${newId()}`, scope[2]!]);
+    await seedUnlinked(["kind:archive", ...scope.slice(1)]);
     async function reflect(stageIds: string[]) {
       const answer = await client.callTool({ name: "hos_reflect_on_lookbacks", arguments: { question: "Which revision did the Producer choose?", stageIds } });
       const blocks = answer.content as Array<{ text: string }>;
       return { isError: !!answer.isError, body: JSON.parse(blocks[0]!.text) };
     }
-    expect((await reflect([script, build])).body.references).toEqual([{ documentId: "both", text: "both" }]);
-    expect((await reflect([])).body.references.map((ref: { documentId: string }) => ref.documentId).sort()).toEqual(["both", "script", "whole"]);
+    const narrowed = await reflect([script, build]);
+    expect(narrowed.isError).toBe(false);
+    expect(narrowed.body.references).toEqual([expect.objectContaining({
+      documentId: both, localDocumentId: expect.any(String), reportUrl: expect.stringContaining("/revisions/"),
+    })]);
+    expect((await reflect([])).body.references.map((ref: { documentId: string }) => ref.documentId).sort()).toEqual([both, scriptOnly, whole].sort());
+    await seedUnlinked([...scope, `stage:${script}`, `stage:${build}`]);
+    const unverified = await reflect([script, build]);
+    expect(unverified.body.references).toEqual([]);
+    expect(unverified.body.answer).toContain("No verified earlier lookbacks");
     const before = t.ctx.hindsight.calls.length;
     expect((await reflect([newId()])).isError).toBe(true);
     expect(t.ctx.hindsight.calls).toHaveLength(before);

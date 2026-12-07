@@ -1,8 +1,9 @@
+import { workTypeVersions } from "@hindsight-os/db";
 import { and, asc, desc, eq, inArray, ne, or, sql } from "drizzle-orm";
 import { agents, businessFunctions, deliverableTypes, documentRevisions, documents, kpis, measures, pipelineStages, pipelineTransitions, pipelines, routineRuns, routines, skills, taskInteractions, tasks, teams, users, workProductActivity, workProducts, type Executor } from "@hindsight-os/db";
 import { declaredTypesOf, findSolution, WORK_PRODUCT_DELIVERABLE_KEY, type DeliverableField, type MeasureUnit, type Solution } from "@hindsight-os/shared";
 import { wipCapOfFunction } from "./business-functions";
-import { COUNTS } from "./facts";
+import { counterFor } from "./facts";
 import { listActiveRules } from "./rules";
 import { stagesInFullOf, type StageInFull } from "./stage-definitions";
 import { waitingToGoOut } from "./work-product-reads";
@@ -222,6 +223,8 @@ export async function skillOfTask(db: Executor, companyId: string, taskId: strin
 }
 
 export interface WorkProductOfTask {
+  definitionVersion:number;
+  definitionReason:string;
   id: string;
   title: string;
   typeId: string;
@@ -264,10 +267,11 @@ const dayOf = (at: Date) => at.toISOString().slice(0, 10);
  */
 export async function workProductOfTask(db: Executor, companyId: string, taskId: string): Promise<WorkProductOfTask | null> {
   const [row] = await db
-    .select({ id: workProducts.id, title: workProducts.title, typeId: deliverableTypes.id, label: deliverableTypes.label, isDeliverable: deliverableTypes.isDeliverable, pipelineId: deliverableTypes.pipelineId, functionId: deliverableTypes.businessFunctionId, fields: workProducts.fields, stageId: workProducts.stageId, servedStageId: tasks.workProductStageId, out: sql<boolean>`${workProducts.sentOutAt} is not null or ${workProducts.closedAt} is not null`, resolution: tasks.resolution })
+    .select({ definitionVersion:workProducts.definitionVersion, definitionReason:workTypeVersions.reason, id: workProducts.id, title: workProducts.title, typeId: deliverableTypes.id, label: deliverableTypes.label, isDeliverable: deliverableTypes.isDeliverable, pipelineId: deliverableTypes.pipelineId, functionId: deliverableTypes.businessFunctionId, fields: workProducts.fields, stageId: workProducts.stageId, servedStageId: tasks.workProductStageId, out: sql<boolean>`${workProducts.sentOutAt} is not null or ${workProducts.closedAt} is not null`, resolution: tasks.resolution })
     .from(tasks)
     .innerJoin(workProducts, eq(workProducts.id, tasks.workProductId))
     .innerJoin(deliverableTypes, eq(deliverableTypes.id, workProducts.typeId))
+    .innerJoin(workTypeVersions,and(eq(workTypeVersions.typeId,workProducts.typeId),eq(workTypeVersions.version,workProducts.definitionVersion)))
     .where(and(eq(tasks.id, taskId), eq(tasks.companyId, companyId)))
     .limit(1);
   if (!row) return null;
@@ -354,6 +358,7 @@ export async function workProductOfTask(db: Executor, companyId: string, taskId:
     title: row.title,
     typeId: row.typeId,
     label: row.label,
+    definitionVersion:row.definitionVersion,definitionReason:row.definitionReason,
     sendsOut: row.isDeliverable,
     fields: row.fields as Record<string, unknown>,
     stage: nameOf(row.stageId),
@@ -377,7 +382,7 @@ export async function workProductOfTask(db: Executor, companyId: string, taskId:
  */
 async function countsOf(db: Executor, companyId: string, functionId: string): Promise<FunctionCount[]> {
   const rows = await db
-    .select({ key: measures.key, name: measures.name, unit: measures.unit })
+    .select({ key: measures.key, name: measures.name, unit: measures.unit, sourceBinding: measures.sourceBinding })
     .from(measures)
     // In the order the function's tiles show them. A measure with no KPI row comes last.
     .leftJoin(kpis, eq(kpis.measureId, measures.id))
@@ -386,7 +391,7 @@ async function countsOf(db: Executor, companyId: string, functionId: string): Pr
   const counts: FunctionCount[] = [];
   const seen = new Set<string>();
   for (const row of rows) {
-    const counter = COUNTS[row.key];
+    const counter = counterFor(row.sourceBinding);
     // A measure two KPIs read comes back twice from the join. It is one count.
     if (seen.has(row.key)) continue;
     seen.add(row.key);

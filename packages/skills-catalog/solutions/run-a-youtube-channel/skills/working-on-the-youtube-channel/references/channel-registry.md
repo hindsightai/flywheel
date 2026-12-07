@@ -40,3 +40,5 @@ A change the work needs is asked for, with the reason and what the change would 
 One line per change, with the date and who asked for it. An entry that was rewritten without a record leaves the team arguing about what the cadence used to be.
 
 Read the registry before you plan a day. A cap or a status that changed yesterday changes what today's plan may start.
+
+When setting up the channel, the Producer verifies the channel ID in Studio against the boss's chosen channel. Read the installed upload-check definition and use `configure_work_product_evidence` to bind `channelId` in its boundValues before the first upload. Keep the rest of the definition and name the verified channel in the change reason.

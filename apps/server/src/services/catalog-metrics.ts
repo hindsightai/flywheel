@@ -1,7 +1,7 @@
 import { upgradePendingChecksWithin } from "./schedule";
 import { writeRoutineRevision } from "./routines";
 import { and, eq, isNull } from "drizzle-orm";
-import { businessFunctions, facts, kpis, measures, routines } from "@hindsight-os/db";
+import { businessFunctions, deliverableTypes, facts, kpis, measures, routines } from "@hindsight-os/db";
 import { findSolution, measureKeyOf, type MeasureDefine, type KpiDefine, type Measure, type Solution, type SolutionReport } from "@hindsight-os/shared";
 import { listMeasures, listKpis } from "../repos/facts";
 import { kpiOf } from "./kpis";
@@ -26,6 +26,7 @@ export function measuresOf(solution: Solution, fallbackZone = "UTC"): MeasureDef
     origin: report.origin,
     readAtClock: report.readAt,
     timezone: report.timezone ?? timezone,
+    ...(report.sourceBinding && { sourceBinding: report.sourceBinding }),
     ...(report.meaning ? { meaning: report.meaning } : {}),
     settleDays: 0,
   }));
@@ -69,6 +70,13 @@ export async function upgradeCatalogMetrics(deps: Pick<SolutionServiceDeps, "db"
     for (const [index, template] of measuresOf(solution, zone).entries()) {
       let input = template;
       if (!input.meaning) continue;
+      const binding = input.sourceBinding;
+      if (binding && "typeKey" in binding && binding.typeKey) {
+        const type = await tx.select({ id: deliverableTypes.id }).from(deliverableTypes).where(and(
+          eq(deliverableTypes.businessFunctionId, functionId), eq(deliverableTypes.companyId, companyId), eq(deliverableTypes.key, binding.typeKey),
+        )).limit(1);
+        if (!type.length) continue;
+      }
       const report = solution.reports[index]!;
       let stored = existing.find((m) => m.key === input.key);
       let primary = metrics.find((k) => k.key === input.key);
@@ -96,7 +104,7 @@ export async function upgradeCatalogMetrics(deps: Pick<SolutionServiceDeps, "db"
       let id = stored?.id ?? "";
       if (!dryRun) {
         if (stored) {
-          await tx.update(measures).set({ meaning: input.meaning, name: input.name, source: input.source, fromName: input.from }).where(and(eq(measures.companyId, companyId), eq(measures.businessFunctionId, functionId), eq(measures.id, stored.id)));
+          await tx.update(measures).set({ meaning: input.meaning, ...(input.sourceBinding && { sourceBinding: input.sourceBinding }), name: input.name, source: input.source, fromName: input.from }).where(and(eq(measures.companyId, companyId), eq(measures.businessFunctionId, functionId), eq(measures.id, stored.id)));
         } else id = (await deps.facts.defineWithin(tx, companyId, functionId, input)).id;
       }
       for (const metric of reportKpis({ ...input, id, timezone: stored?.timezone ?? input.timezone }, report, index, solution.reports.length)) {

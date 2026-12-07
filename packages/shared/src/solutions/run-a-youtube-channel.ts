@@ -49,6 +49,21 @@ const video = { subject: "work_product", workProductTypeKey: "short-video", read
 
 const definition: SolutionInput = {
   key: "run-a-youtube-channel",
+  finalEvidence: [{
+    typeKey: "short-video", stageKey: "upload", key: "upload-check",
+    definition: {
+      reporter: "stage_owner", requireApproval: true, browserOrigin: studio.origin,
+      fields: [
+        { name: "channelId", kind: "text", required: true },
+        { name: "videoId", kind: "text", required: true },
+        { name: "visibility", kind: "text", required: true, choices: ["private", "unlisted", "scheduled", "public"] },
+        { name: "scheduledFor", kind: "datetime" },
+      ],
+      identityFields: ["channelId", "videoId"], acceptedValues: { visibility: "public" },
+      requiredBindings: ["channelId"], nextCheckField: "scheduledFor",
+      requiredWhen: [{ field: "visibility", value: "scheduled", valueField: "scheduledFor" }],
+    },
+  }],
   similarWork: {
     typeKey: "short-video", mode: "all", captureStopped: true,
     commitmentDecisionKey: "concept",

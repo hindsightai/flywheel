@@ -30,6 +30,20 @@ const DENIED_TO_WATCHER = [...DENIED_TO_ALL, "Agent"];
 
 const definition: SolutionInput = {
   key: "order-to-cash",
+  finalEvidence: [{
+    typeKey: "deal", stageKey: "paid", key: "settlement-check",
+    definition: {
+      reporter: "person", requireApproval: false,
+      receipt: { kind: "bank_settlement", settledOnField: "paid-on" },
+      fields: [
+        { name: "ledger", kind: "text", required: true },
+        { name: "bankTransactionId", kind: "text", required: true },
+        { name: "settledOn", kind: "text", required: true },
+        { name: "status", kind: "text", required: true, choices: ["partial", "settled"] },
+      ],
+      identityFields: ["ledger", "bankTransactionId"], requiredBindings: ["ledger"], acceptedValues: { status: "settled" },
+    },
+  }],
   similarWork: {
     typeKey: "deal", mode: "exceptions", captureStopped: false,
     terminals: [{ stageKey: "paid", outcome: "paid", evidence: "bank_confirmation" }],
@@ -81,23 +95,16 @@ const definition: SolutionInput = {
   ],
   /** Two business days from a closed deal to the first email. No cap: hundreds of deals run at once. */
   promises: { kind: "response_window", withinMinutes: 2880, wipCap: null },
-  /**
-   * The three numbers, every one counted from our own deal rows.
-   *
-   * `count` and not `connector`: nothing outside this organization holds these figures. The server counts them,
-   * which is what `COUNTS` in `apps/server/src/services/facts.ts` serves. The server records an agent's
-   * posting as the agent's word, and no count may rest on that.
-   */
   reports: [
-    { name: "Invoices approved with no change", does: "Agents will write each invoice so that you approve it with no change asked.", source: "count", from: "deal rows", unit: "percent" },
-    { key: "days-from-deal-creation-to-closure", name: "Median days from deal creation to closure", meaning: { question: "How many days elapsed from deal creation to closure for the median closed deal?", subject: "function", reading: "cumulative_snapshot" }, calculation: { kind: "latest" }, does: "Agents will send the invoice the day the deal closes and chase it until it is paid.", source: "count", from: "deal rows", unit: "count", better: "lower" },
+    { name: "Invoices approved with no change", does: "Agents will write each invoice so that you approve it with no change asked.", sourceBinding: { capability: "approved_without_change" }, source: "count", from: "deal rows", unit: "percent" },
+    { key: "days-from-deal-creation-to-closure", name: "Median days from deal creation to closure", meaning: { question: "How many days elapsed from deal creation to closure for the median closed deal?", subject: "function", reading: "cumulative_snapshot" }, calculation: { kind: "latest" }, does: "Agents will send the invoice the day the deal closes and chase it until it is paid.", sourceBinding: { capability: "median_days_to_closure", typeKey: "deal" }, source: "count", from: "deal rows", unit: "count", better: "lower" },
     {
-      name: "Amount outstanding", does: "Agents will track the reconciled balance for each currency.", source: "connector", from: "Reconciled invoice ledger", unit: "money_cents", better: "lower",
+      name: "Amount outstanding", does: "Agents will track the reconciled balance for each currency.", sourceBinding: { capability: "reconciled_balance" }, source: "connector", from: "Reconciled invoice ledger", unit: "money_cents", better: "lower",
       meaning: { question: "How much was outstanding in this currency on the ledger date?", subject: "function", reading: "dated_balance", sourceStatus: "unconfigured", missingReason: "Connect a reconciled as-of invoice balance with a ledger date and currency." },
       calculation: { kind: "latest", overview: true },
     },
     {
-      name: "Cash received", windowDays: 7, does: "Agents will total confirmed payments for the seven reporting days ending on each date, by currency.", source: "connector", from: "Confirmed payment ledger", unit: "money_cents",
+      name: "Cash received", windowDays: 7, does: "Agents will total confirmed payments for the seven reporting days ending on each date, by currency.", sourceBinding: { capability: "payment" }, source: "connector", from: "Confirmed payment ledger", unit: "money_cents",
       meaning: { question: "How much cash was received in this currency over the seven reporting days ending on this date?", subject: "function", reading: "event", sourceStatus: "unconfigured", missingReason: "Connect confirmed payments with a stable payment ID, currency, amount and payment date." },
       calculation: { kind: "period_sum" },
     },
@@ -142,6 +149,9 @@ const definition: SolutionInput = {
         "",
         "Never write a payment date yourself. `paid-on` comes from the bank. Two of the three numbers this function",
         "reports are worthless if you guess it.",
+        "During setup, confirm the settlement ledger with the boss. Read the deal's installed definition with",
+        "manage_work_definition. Use configure_work_product_evidence to bind that ledger on the settlement-check.",
+        "When a person verifies a full settlement, use the receipt on the work product. Partial payments keep it open.",
       ].join("\n"),
       toolsDenied: DENIED_TO_ALL,
     },

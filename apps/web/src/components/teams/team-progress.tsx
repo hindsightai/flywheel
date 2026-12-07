@@ -3,7 +3,7 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { useQueries, useQuery } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
-import { betterOf, PUBLISHED_COUNT_KEYS, type BusinessFunction, type MeasureBetter, type OverviewMeasure, type ProgressMeasure, type WorkProductListItem } from "@hindsight-os/shared";
+import { betterOf, type BusinessFunction, type MeasureBetter, type OverviewMeasure, type ProgressMeasure, type WorkProductListItem } from "@hindsight-os/shared";
 import { ChannelPerformance } from "./channel-performance";
 import { SectionLabel, Skeleton, Tabs, TabsList, TabsTrigger, cn } from "@hindsight-os/ui";
 import { progressQuery } from "@/lib/api/business-functions";
@@ -127,7 +127,7 @@ export function measureItems(
       return { fn, measure, latest: null, first: null, previous: null, better };
     }),
   );
-  const unreadCount = (item: MeasureItem) => !item.measure.metric && item.latest === null && PUBLISHED_COUNT_KEYS.includes(item.measure.key);
+  const unreadCount = (item: MeasureItem) => !item.measure.metric && item.latest === null && item.measure.countsAllPublished;
   const kept = items.filter((item) => !unreadCount(item));
   const listed = kept.length > 0 ? kept : items;
   // The main measure leads the tabs. The others keep their order, so a tab never moves when the person presses one.
@@ -309,6 +309,7 @@ function MetricPanelBody({ item, workProducts }: { item: MeasureItem; workProduc
   const result = detail.measure.metric;
   return (
     <>
+      {item.measure.seriesChange ? <p className="text-[12px] text-muted-foreground">{t("seriesChange", { previous: item.measure.seriesChange.previousName, date: formatDate(item.measure.seriesChange.effectiveFrom.slice(0, 10)) })}</p> : null}
       {meta ? <p className="text-[13px] text-foreground">{meta.question}</p> : null}
       {picksSubject && options.length > 0 ? (
         <label className="flex max-w-md flex-col gap-1 text-[12px] text-muted-foreground">
