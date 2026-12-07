@@ -3,8 +3,10 @@
 import { ArrowRight, Workflow } from "lucide-react";
 import { useTranslations } from "next-intl";
 import type { Agent, Artifact, BusinessFunction } from "@hindsight-os/shared";
-import { cn, RelativeTime, SectionLabel, Skeleton } from "@hindsight-os/ui";
+import { Button, cn, RelativeTime, SectionLabel, Skeleton } from "@hindsight-os/ui";
 import { Link } from "@/i18n/navigation";
+import { toast } from "sonner";
+import { useRetryTeamPlanLimit } from "@/lib/api/teams";
 import { useAgents } from "@/lib/api/agents";
 import { usePipelines } from "@/lib/api/pipelines";
 import { useLiveRuns } from "@/lib/api/runs";
@@ -58,6 +60,7 @@ export function TeamDashboard({ teamSlug }: { teamSlug: string }) {
   const company = useCompany();
   const t = useTranslations("teams");
   const { work, isPending, error, refetch } = useTeamWork(company.id);
+  const retryPlan = useRetryTeamPlanLimit(company.id);
   const agents = useAgents(company.id);
   const live = useLiveRuns(company.id);
   const handed = useArtifacts(company.id, {});
@@ -184,6 +187,10 @@ export function TeamDashboard({ teamSlug }: { teamSlug: string }) {
             {quota.reset && t("claudeReset", { time: quotaTime(quota.reset) })}{" "}
             {quota.retry && (quota.retry === quota.reset ? t("claudeRetryThen") : t("claudeRetry", { time: quotaTime(quota.retry) }))}
           </p>
+          <Button className="mt-3" size="sm" variant="outline" disabled={retryPlan.isPending}
+            onClick={() => retryPlan.mutate(team.team.id, { onSuccess: () => toast.success(t("planRetryRequested")) })}>
+            {t("planRetryNow")}
+          </Button>
         </div>}
 
         {/* Setup, one panel per function that has not started. The counts are that function's own tasks. */}

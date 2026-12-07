@@ -6,6 +6,16 @@ import { apiFetch } from "./client";
 import { useErrorToast } from "./errors";
 import { queryKeys } from "./keys";
 
+export function useRetryTeamPlanLimit(companyId: string) {
+  const client = useQueryClient();
+  const onError = useErrorToast();
+  return useMutation({
+    mutationFn: (teamId: string) => apiFetch(`/companies/${companyId}/teams/${teamId}/retry-plan-limit`, { method: "POST" }),
+    onSuccess: () => void client.invalidateQueries({ queryKey: queryKeys.company(companyId) }),
+    onError,
+  });
+}
+
 /** The company's teams, with who leads each and who is in it. */
 export function useTeams(companyId: string, options: { enabled?: boolean } = {}) {
   return useQuery({ queryKey: queryKeys.teams(companyId), queryFn: ({ signal }) => apiFetch(`/companies/${companyId}/teams`, { schema: TeamList, signal }), enabled: (options.enabled ?? true) && companyId !== "" });

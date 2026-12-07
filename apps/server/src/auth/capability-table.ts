@@ -307,6 +307,7 @@ export const ROUTE_CAPABILITIES: readonly (readonly [method: string, path: strin
   ["DELETE", "relations/{id}", "tasks:write"],
   ["POST", "runs/{id}/cancel", "runs:control"],
   ["POST", "runs/{id}/retry-now", "runs:control"],
+  ["POST", "teams/{id}/retry-plan-limit", "runs:control"],
   ["POST", "runs/{id}/watchdog-decisions", "runs:control"],
   ["POST", "secret-bindings", "secrets:write"],
   ["DELETE", "secret-bindings/{id}", "secrets:write"],

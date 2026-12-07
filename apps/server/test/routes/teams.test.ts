@@ -1,4 +1,4 @@
-import { asAgent, createBusinessFunction, createCompany, createTeam, hireAgent, UNKNOWN_ID } from "../support/fixtures";
+import { asAgent, createBusinessFunction, createCompany, createTask, createTeam, hireAgent, UNKNOWN_ID } from "../support/fixtures";
 import { createTestContext, type TestContext } from "../support/harness";
 
 let ctx: TestContext;
@@ -179,4 +179,36 @@ describe("the delete of a team", () => {
     expect((await ctx.request("GET", `${base()}/${UNKNOWN_ID}/removal`)).status).toBe(404);
     expect((await ctx.request("DELETE", `${base()}/${UNKNOWN_ID}`)).status).toBe(404);
   });
+});
+
+it("retries only this team's quota-blocked work after a manual plan reset", async () => {
+  const editor = await hireAgent(ctx, companyId, { name: "Editor", title: "Editor" });
+  const team = await createTeam(ctx, companyId, { name: "Video", slug: "video", agentIds: [editor.id] });
+  const other = await hireAgent(ctx, companyId, { name: "Writer", title: "Writer" });
+  const later = new Date(Date.now() + 86400_000);
+  async function blocked(agentId: string, exhausted: boolean) {
+    const task = await createTask(ctx, companyId, { title: "Draft", assignee: { kind: "agent", id: agentId }, status: "todo" });
+    const run = await ctx.runtime.runs.create(null, { companyId, taskId: task.id, agentId, wakeId: null, invocationSource: "assigned", harness: "claude_local", attempt: exhausted ? 3 : 1 });
+    await ctx.runtime.runs.start(run.id);
+    await ctx.runtime.runs.finish(run.id, { status: exhausted ? "failed" : "scheduled_retry", retryAt: exhausted ? null : later,
+      exitCode: 1, signal: null, usage: null, costCents: null, summary: null, outcome: "failed", effects: null,
+      failureCode: "provider_quota", failureMessage: "weekly limit", result: {} });
+    await ctx.runtime.blockers.block(null, { companyId, taskId: task.id, runId: run.id,
+      cause: exhausted ? "retry_exhausted" : "provider_quota", params: { providerPlan: "claude", resetAt: later.toISOString() } });
+    return run;
+  }
+  const scheduled = await blocked(editor.id, false);
+  const exhausted = await blocked(editor.id, true);
+  const outside = await blocked(other.id, false);
+  const url = `${base()}/${team.id}/retry-plan-limit`;
+  expect((await ctx.request("POST", url, undefined, asAgent(editor.apiKey.token))).status).toBe(403);
+  expect((await ctx.request("POST", url)).status).toBe(204);
+  expect((await ctx.request("POST", url)).status).toBe(204);
+  ctx.fakeAdapter.behave({ sleepMs: 60_000 });
+  await ctx.runtime.tick();
+  const list = await (await ctx.request("GET", `/api/v1/companies/${companyId}/runs`)).json();
+  for (const run of [scheduled, exhausted]) {
+    expect(list.items.filter((r: { retryOfRunId: string }) => r.retryOfRunId === run.id)).toHaveLength(1);
+  }
+  expect(list.items.find((r: { id: string }) => r.id === outside.id)).toMatchObject({ status: "scheduled_retry", retryAt: later.toISOString() });
 });

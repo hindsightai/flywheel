@@ -152,6 +152,13 @@ export type BlockedReasonCode = z.infer<typeof BlockedReasonCode>;
 export const BlockedReasonParams = z.record(z.string(), z.union([z.string(), z.number()]));
 export type BlockedReasonParams = z.infer<typeof BlockedReasonParams>;
 
+/** Older Claude subscription failures only identified the plan in their harness message. */
+export function isClaudePlanWait(code: string, params: BlockedReasonParams, harness: string | undefined) {
+  if (code !== "provider_quota" && code !== "retry_exhausted") return false;
+  return params.providerPlan === "claude" || (code === "provider_quota" && harness === "claude_local"
+    && typeof params.detail === "string" && /hit your (weekly|session|usage) limit/i.test(params.detail));
+}
+
 export const BlockedReason = z
   .object({ code: BlockedReasonCode, params: BlockedReasonParams.default({}), since: z.iso.datetime() })
   .meta({ id: "BlockedReason" });

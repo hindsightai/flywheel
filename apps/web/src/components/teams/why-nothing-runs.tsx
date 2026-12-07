@@ -2,7 +2,7 @@
 
 import { CircleAlert } from "lucide-react";
 import { useTranslations } from "next-intl";
-import { isNeedsYou, type Agent, type TaskListItem } from "@hindsight-os/shared";
+import { isClaudePlanWait, isNeedsYou, type Agent, type TaskListItem } from "@hindsight-os/shared";
 import { Button } from "@hindsight-os/ui";
 import { Link } from "@/i18n/navigation";
 import type { TeamWork } from "@/lib/team-work";
@@ -23,13 +23,10 @@ export type WhyNothingRuns =
 /** Older servers stored Claude's plan message and the actual retry booking on the task. */
 export function claudePlanWait(task: Pick<TaskListItem, "blockedReason" | "status" | "assignee">, agents: readonly Agent[], now: number) {
   const reason = task.blockedReason;
-  if (!reason || task.status === "done" || task.status === "cancelled" ||
-      (reason.code !== "provider_quota" && reason.code !== "retry_exhausted")) return null;
-  const { providerPlan, detail, resetAt, retryAt } = reason.params;
+  if (!reason || task.status === "done" || task.status === "cancelled") return null;
+  const { detail, resetAt, retryAt } = reason.params;
   const assignee = agents.find(agent => agent.id === task.assignee?.id);
-  const legacy = reason.code === "provider_quota" && assignee?.harness?.kind === "claude_local"
-    && typeof detail === "string" && /hit your (weekly|session|usage) limit/i.test(detail);
-  if (providerPlan !== "claude" && !legacy) return null;
+  if (!isClaudePlanWait(reason.code, reason.params, assignee?.harness?.kind)) return null;
   const future = (value: unknown) => typeof value === "string" && Date.parse(value) > now ? Date.parse(value) : null;
   const reset = future(resetAt);
   const retry = reason.code === "provider_quota" ? future(retryAt) : null;

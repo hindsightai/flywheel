@@ -4237,6 +4237,8 @@
     "stateAgent": "{count} an agent is doing now",
     "stateBlocked": "{count} blocked",
     "startsWhen": "The team starts producing on its own as soon as everything that waits on you is settled.",
+    "planRetryNow": "Retry now",
+    "planRetryRequested": "Retry requested for this team’s work.",
     "claudeWeeklyLimit": "Claude’s weekly plan limit has been reached",
     "claudePlanLimit": "Claude’s plan usage limit has been reached",
     "claudeReset": "Expected reset: {time}.",

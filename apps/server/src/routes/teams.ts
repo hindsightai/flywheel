@@ -1,6 +1,7 @@
 import { createRoute, OpenAPIHono } from "@hono/zod-openapi";
 import { RemovalPreview, Team, TeamCreate, TeamList, TeamPatch } from "@hindsight-os/shared";
 import type { CurrentActorResolver } from "../auth/current-actor";
+import type { Actor } from "@hindsight-os/shared";
 import type { AppEnv } from "../env";
 import { ForbiddenError } from "../errors";
 import type { TeamService } from "../services/company-teams";
@@ -9,6 +10,7 @@ import { CompanyIdParam, CompanyScopedIdParam } from "./params";
 import { errorResponse } from "./responses";
 
 export interface TeamRouteDeps {
+  retryPlanLimit(companyId: string, teamId: string, actor: Actor): Promise<void>;
   teams: TeamService;
   functionRemoval: FunctionRemovalService;
   currentActor: CurrentActorResolver;
@@ -64,6 +66,15 @@ const patchRoute = createRoute({
   },
 });
 
+const retryPlanLimitRoute = createRoute({
+  method: "post",
+  path: "/api/v1/companies/{companyId}/teams/{id}/retry-plan-limit",
+  tags,
+  summary: "Retry team work held by the Claude plan limit",
+  request: { params: CompanyScopedIdParam },
+  responses: { 204: { description: "Retry requested" }, 403: errorResponse("Only the boss can retry"), 404: errorResponse("Team not found") },
+});
+
 const removalRoute = createRoute({
   method: "get",
   path: "/api/v1/companies/{companyId}/teams/{id}/removal",
@@ -106,6 +117,14 @@ export function teamRoutes(deps: TeamRouteDeps) {
     const patch = c.req.valid("json");
     if (patch.slug !== undefined && (await deps.currentActor(c)).kind !== "user") throw new ForbiddenError("Only the boss can change the slug");
     return c.json(await deps.teams.patch(companyId, id, patch), 200);
+  });
+  app.openapi(retryPlanLimitRoute, async c => {
+    const { companyId, id } = c.req.valid("param");
+    const actor = await deps.currentActor(c);
+    if (actor.kind !== "user") throw new ForbiddenError("Only the boss can retry team work");
+    await deps.teams.get(companyId, id);
+    await deps.retryPlanLimit(companyId, id, actor);
+    return c.body(null, 204);
   });
   app.openapi(removalRoute, async (c) => {
     const { companyId, id } = c.req.valid("param");

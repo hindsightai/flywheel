@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { agent, api, blocked, cmo, company, ids, liveRunItem, me, overview, overviewTeam, retiredAgent, writer } from "@test/fixtures";
 import { mockFetch } from "@test/mock-fetch";
 import { renderWithProviders } from "@test/render";
@@ -390,11 +390,16 @@ describe("TeamDashboard", () => {
       const task = workProduct({ status: "in_progress", assignee: { kind: "agent", id: lead.id },
         blockedReason: blocked("provider_quota", { detail: "You've hit your weekly limit · resets 3pm (UTC)", retryAt,
           ...(!legacy && { providerPlan: "claude", resetAt: retryAt }) }) });
-      mockFetch([...routes({ tasks: [task], groups: [], agents: [lead] }), { path: api(`/companies/${ids.company}/runs/live`), body: { items: [] } }]);
+      const retryUrl = api(`/companies/${ids.company}/teams/${team().id}/retry-plan-limit`);
+      const calls = mockFetch([...routes({ tasks: [task], groups: [], agents: [lead] }),
+        { path: api(`/companies/${ids.company}/runs/live`), body: { items: [] } },
+        { method: "POST", path: retryUrl, status: 204 }]);
       renderWithProviders(<TeamDashboard teamSlug="video-production" />, { company: company() });
       const notice = (await screen.findByText("Claude’s weekly plan limit has been reached")).closest('[role="status"]')!;
       expect(notice).toHaveTextContent(/Monday, Dec 7.*3:00 PM UTC/);
       expect(notice).toHaveTextContent(/automatic retry/i);
+      fireEvent.click(screen.getByRole("button", { name: "Retry now" }));
+      await waitFor(() => expect(calls.some(call => call.method === "POST" && call.url === retryUrl)).toBe(true));
       if (legacy) expect(notice).not.toHaveTextContent("Expected reset");
       else expect(notice).toHaveTextContent("Expected reset");
       expect(screen.queryByTestId("why-nothing-runs")).toBeNull();
