@@ -11,3 +11,9 @@ Each prompt included the full starting-and-ending-a-task skill and either review
 | One-off wording, synthetic. The Boss asked to change one label from carriage to coach in this video. | Both recognized a local content edit. | Both kept it on that deliverable. | Neither proposed a standing rule. | Both recorded the edit on the work. |
 
 In Honey, the supplied history established document growth and a copied workaround. It did not establish why readers disagreed or whether the proposed fix subsequently worked. The scope of historical evidence available from actual lead tools is tested separately in the server suite.
+
+## Upgrade rehearsal
+
+We started the preceding server (42395d1b) against disposable PostgreSQL and created two SEO functions through the installation API. In one organization we added a local sourcing standard. In the other we changed the same document-placement instruction that the incoming release changed. We also edited a stage overview in each installation. Then we restarted the server on the new code against copies of that database.
+
+The sourcing standard survived alongside the new document guidance. The overlapping edit stayed active and produced one assigned review. Keeping the local files through the Skills API closed that task. A further restart produced zero pending catalog reviews and exactly one completed review. Both custom stage overviews survived. These checks used real migrations, catalog files and HTTP routes, with the memory service and harness in test mode.
