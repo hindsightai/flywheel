@@ -91,6 +91,22 @@ describe("the queries each event refreshes", () => {
     has(keys, queryKeys.task(c, ids.task1));
   });
 
+  it.each(["closed", "sent_out"] as const)("a %s event refreshes history, the board and rail counts even without a task", (change) => {
+    const moved = events.stageChanged({ taskId: null });
+    if (moved.type !== "work_product.stage_changed") throw new Error("Expected a work-product event");
+    const keys = queryKeysForEvent({ ...moved, change, stage: null });
+    const reads = [
+      queryKeys.workProductHistory(c, ids.project, ids.document2, "all"),
+      queryKeys.workProducts(c, { teamId: ids.project, open: true, limit: 500 }),
+      queryKeys.workProducts(c, { open: true, limit: 500 }),
+      queryKeys.workProducts(c, { sentOut: true, limit: 500 }),
+      queryKeys.workProduct(c, moved.workProduct.id),
+    ];
+    for (const read of reads) {
+      expect(keys.some(prefix => prefix.every((part, index) => part === read[index]))).toBe(true);
+    }
+  });
+
   /**
    * A move writes the count readings of its function in the same commit. So the stage change refreshes the
    * numbers too: the progress, the measures and the KPI tiles sit under the function's key.
