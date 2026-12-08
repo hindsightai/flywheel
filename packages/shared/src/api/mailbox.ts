@@ -106,6 +106,7 @@ export const RequestReviewEvidence = z.object({
   mediaArtifactId: z.uuid().nullable(),
   assetId: z.uuid().nullable(),
   effectKind: z.enum(["complete_task", "send_out"]),
+  title: z.string().optional(),
   authorizationLabel: z.string().optional(),
   material: z.enum(["preview", "revision"]).optional(),
   previewUrl: ReviewPreviewUrl.nullable(),

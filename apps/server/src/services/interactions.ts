@@ -360,6 +360,10 @@ export function createInteractionService(deps: InteractionServiceDeps) {
       }
     }
     const approval = status === "accepted";
+    const note = str(result.note) || str(result.reason);
+    if (row.kind === "confirmation" && row.payload.inWords && note) {
+      selections.push({ prompt: str(row.payload.prompt), answer: note });
+    }
     let body: string;
     if (selections.length) {
       body = selections.map(({ prompt, answer }) => selections.length === 1 ? answer : `${prompt}\n${answer}`).join("\n\n");
@@ -369,11 +373,14 @@ export function createInteractionService(deps: InteractionServiceDeps) {
       const effect = attempt.review?.authorizationLabel;
       body = `${approval ? "Approved" : "Declined"} ${subject}${revision}.`;
       if (effect && approval && !/^Approve revision \d+$/.test(effect)) body += `\n${effect}`;
-    } else if (row.kind === "confirmation" || row.kind === "checkbox_confirmation" || row.kind === "item_verdicts" || row.kind === "suggested_tasks") {
+    } else if (row.kind === "confirmation" || row.kind === "checkbox_confirmation") {
+      const choice = approval ? str(row.payload.acceptLabel) || "Confirmed" : str(row.payload.rejectLabel) || "Declined";
+      selections.push({ prompt: str(row.payload.prompt), answer: choice });
+      body = choice;
+    } else if (row.kind === "item_verdicts" || row.kind === "suggested_tasks") {
       body = answerInWords(row, status, result).split("\n").slice(1).join("\n");
     } else return;
-    const note = str(result.note) || str(result.reason);
-    if (row.kind === "approve" && note) body += `\n\n${note}`;
+    if (["approve", "confirmation", "checkbox_confirmation"].includes(row.kind) && note && body !== note) body += `\n\n${note}`;
     await appendRequestMessage(tx, row.companyId, thread.id, {
       deliveryKey: newId(), body, sender: { kind: "user", id: by.id, role: "Boss", team: null },
       receipt: { attemptId: attempt.id, kind: selections.length || status === "answered" ? "selection" : approval ? "approval" : "refusal",
@@ -820,14 +827,14 @@ export function createInteractionService(deps: InteractionServiceDeps) {
       throw new ConflictError("The deliverable changed before the review was sent");
     }
     if (draft.revisionId && draft.revisionId !== revision?.revisionId) throw new ConflictError("The review material belongs to another revision.");
-    const [stage] = revision ? await tx.select({ review: pipelineStages.review }).from(workProducts)
-      .innerJoin(pipelineStages, eq(pipelineStages.id, workProducts.stageId))
+    const [stage] = revision ? await tx.select({ title: workProducts.title, review: pipelineStages.review }).from(workProducts)
+      .leftJoin(pipelineStages, eq(pipelineStages.id, workProducts.stageId))
       .where(and(eq(workProducts.companyId, companyId), eq(workProducts.id, revision.workProductId))) : [];
     if (stage?.review?.material === "preview" && (!draft.previewUrl || draft.revisionId !== revision?.revisionId)) {
       throw new ConflictError("This stage needs the preview of the current revision. Open it and supply its exact URL and revisionId in the review request.", { code: "review_material_required", revisionId: revision?.revisionId });
     }
     const review = evidence && (effectKind === "complete_task" || effectKind === "send_out")
-      ? { ...evidence, effectKind, ...(stage?.review ? { material: stage.review.material } : {}), authorizationLabel: stage?.review?.authorizationLabel ?? `Approve revision ${evidence.revisionNumber}`, previewUrl: draft.previewUrl ?? null } : undefined;
+      ? { ...evidence, effectKind, ...(stage?.title ? { title: stage.title } : {}), ...(stage?.review ? { material: stage.review.material } : {}), authorizationLabel: stage?.review?.authorizationLabel ?? `Approve revision ${evidence.revisionNumber}`, previewUrl: draft.previewUrl ?? null } : undefined;
     const ids = fileIdsOfRequest(made.payload);
     const attachments = ids.length ? await tx.select({ id: artifacts.assetId }).from(artifacts)
       .where(and(eq(artifacts.companyId, companyId), inArray(artifacts.id, ids))) : [];

@@ -83,7 +83,7 @@ export function createPipelineService(deps: PipelineServiceDeps) {
         ownerAgentId: row.ownerAgentId,
         ownerAgentName: row.ownerAgentId ? (ownerName.get(row.ownerAgentId) ?? null) : null,
         isTerminal: row.isTerminal,
-        review: row.review ?? null,
+        ...(row.review ? { review: row.review } : {}),
         slaMinutes: row.slaMinutes,
         skillId: row.skillId,
         openCount: openIn.get(row.id) ?? 0,
