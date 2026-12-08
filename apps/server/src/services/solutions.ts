@@ -171,7 +171,7 @@ const WANT_HEADING = "What the boss wants";
  * An entry that asks what the team should do is refused without the words. An answer to a question the entry does
  * not ask, or to one the form did not show, is refused, so a stale form cannot write it.
  */
-export function startSectionsOf(solution: Pick<Solution, "identity" | "startingWork">, input: Pick<PickInput, "want" | "answers">): string[] {
+export function startSectionsOf(solution: Pick<Solution, "identity" | "startingWork">, input: Pick<PickInput, "want" | "answers" | "additionalInstructions">): string[] {
   const { asks, asksWhatToDo } = solution.startingWork;
   const answers = input.answers ?? {};
   for (const key of Object.keys(answers)) {
@@ -184,6 +184,8 @@ export function startSectionsOf(solution: Pick<Solution, "identity" | "startingW
   // The description of the entry is the text of the catalog. The section says so, so no lead quotes it as a wish of the boss.
   const sections = [`## ${CHOSEN_HEADING}\nThe boss picked the entry "${solution.identity.name}" from the catalog.\n\nThe catalog describes the entry like this: "${solution.identity.oneLine}" These are the words of the catalog. The boss did not write them.`];
   if (want !== "") sections.push(`## ${WANT_HEADING}\n${want}`);
+  const instructions = input.additionalInstructions?.trim();
+  if (instructions) sections.push(`## Additional instructions from the boss\n${instructions}`);
   for (const ask of asks) {
     if (askIsShown(ask, answers)) sections.push(`## ${ask.title}\n${answerLine(ask, answers[ask.key])}\n\nWhat the lead does with the answer: ${ask.leadDoes}`);
   }

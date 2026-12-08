@@ -971,6 +971,7 @@ export const SolutionInstantiate = z
     team: SolutionTeamChoice.nullable().default(null),
     /** What the boss wants from the team, in the boss's own words. An entry with `startingWork.asksWhatToDo` does not install without it. */
     want: z.string().trim().max(2000).default(""),
+    additionalInstructions: z.string().trim().max(2000).optional(),
     /** The start questions the boss answered, by ask key: the link, the links, the key of the option, or the line. A question the boss skipped is left out. */
     answers: z.record(Slug, z.string().trim().min(1).max(1000)).default({}),
     /** The browser's timezone, such as Europe/London. Null takes the timezone of the person who installs. */

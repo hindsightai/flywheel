@@ -260,13 +260,14 @@ describe("SolutionDetail", () => {
   it("holds the button until the boss says what the team should do, on an entry that asks it", async () => {
     const { calls } = render("publish-a-daily-video", { solutions: [videoSolution({ startingWork: { asksWhatToDo: true, jobs: [], asks: [], connections: [] } })] }, startRoutes);
     expect(await screen.findByRole("button", { name: "Build this team" })).toBeDisabled();
+    await userEvent.type(screen.getByRole("textbox", { name: /Instructions for the team lead/ }), "Group updates by customer.");
     expect(screen.getByText("Say what you want the team to do, and it can start.")).toBeInTheDocument();
     await userEvent.type(screen.getByRole("textbox", { name: "What do you want this team to do?" }), "Sort the mail each morning.");
     expect(screen.queryByText("Say what you want the team to do, and it can start.")).toBeNull();
     await userEvent.click(screen.getByRole("button", { name: "Build this team" }));
     await waitFor(() => expect(useRouter().push).toHaveBeenCalled());
     const pick = calls.find((call) => call.method === "POST" && call.url.endsWith("/instantiate"));
-    expect(pick?.body).toMatchObject({ want: "Sort the mail each morning.", answers: {} });
+    expect(pick?.body).toMatchObject({ want: "Sort the mail each morning.", additionalInstructions: "Group updates by customer.", answers: {} });
   });
 
   it("hides the topic once a channel is given, takes one pick with one click, and sends each answer", async () => {

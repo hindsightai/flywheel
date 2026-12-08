@@ -10,11 +10,12 @@ import { Input, Label, RadioGroup, RadioGroupItem, Textarea } from "@hindsight-o
 export interface StartChoice {
   /** What the team should do, as typed. Only an entry that asks for it shows the box. */
   want: string;
+  additionalInstructions: string;
   /** The start questions the boss answered, by ask key. */
   answers: Record<string, string>;
 }
 
-export const NO_CHOICE: StartChoice = { want: "", answers: {} };
+export const NO_CHOICE: StartChoice = { want: "", additionalInstructions: "", answers: {} };
 
 /** The browser's timezone, such as Europe/London. Null when the browser does not say. */
 export function browserTimezone(): string | null {
@@ -26,31 +27,31 @@ export function browserTimezone(): string | null {
 }
 
 /** What the pick sends from the form: the boss's words, and only the questions the form shows and the boss answered. */
-export function startInputOf(entry: Solution, choice: StartChoice): Pick<SolutionInstantiate, "want" | "answers" | "timezone"> {
+export function startInputOf(entry: Solution, choice: StartChoice): Pick<SolutionInstantiate, "want" | "additionalInstructions" | "answers" | "timezone"> {
   const answers: Record<string, string> = {};
   for (const ask of entry.startingWork.asks) {
     const value = (choice.answers[ask.key] ?? "").trim();
     if (value !== "" && askIsShown(ask, answers)) answers[ask.key] = value;
   }
-  return { want: entry.startingWork.asksWhatToDo ? choice.want.trim() : "", answers, timezone: browserTimezone() };
+  const additionalInstructions = choice.additionalInstructions.trim();
+  return {
+    want: entry.startingWork.asksWhatToDo ? choice.want.trim() : "",
+    ...(additionalInstructions ? { additionalInstructions } : {}),
+    answers,
+    timezone: browserTimezone(),
+  };
 }
 
 /** True when the form can start: an entry that asks what the team should do has the boss's words. */
 export const startReady = (entry: Solution, choice: StartChoice): boolean => !entry.startingWork.asksWhatToDo || choice.want.trim() !== "";
 
-/**
- * The Start form: the entry's start questions, each one optional.
- *
- * The entry's name says what the boss wants, so the form does not ask it. Only an entry that names no work shows the
- * box for the boss's own words, and that box is required. The lead reads all of it in its first task.
- */
+/** Every entry accepts optional instructions. A custom team also needs a goal before it can start. */
 export function StartForm({ entry, value, onChange }: { entry: Solution; value: StartChoice; onChange: (next: StartChoice) => void }) {
   const t = useTranslations("catalog.start");
   const catalog = useTranslations("catalog");
   const id = useId();
   const { asks, asksWhatToDo } = entry.startingWork;
   const shown = asks.filter((ask) => askIsShown(ask, value.answers));
-  if (!asksWhatToDo && asks.length === 0) return null;
 
   const fields = shown.map((ask) => (
     <AskField key={ask.key} ask={ask} answer={value.answers[ask.key] ?? ""} onAnswer={(answer) => onChange({ ...value, answers: { ...value.answers, [ask.key]: answer } })} optionalLabel={asks.length === 1 ? catalog("levelRecommended") : ""} />
@@ -74,6 +75,14 @@ export function StartForm({ entry, value, onChange }: { entry: Solution; value: 
           <div className="grid gap-4 pb-3">{fields}</div>
         </details>
       ) : fields}
+      <div className="flex flex-col gap-1.5">
+        <Label htmlFor={`${id}-instructions`} className="text-sm font-medium text-foreground">
+          {t("additionalInstructions")} <span className="font-normal text-muted-foreground">{catalog("levelRecommended")}</span>
+        </Label>
+        <Textarea id={`${id}-instructions`} rows={3} maxLength={2000} value={value.additionalInstructions}
+          placeholder={t("instructionsPlaceholder")} onChange={(event) => onChange({ ...value, additionalInstructions: event.target.value })}
+          className="max-w-[560px] text-sm" />
+      </div>
 
     </div>
   );

@@ -144,11 +144,12 @@ describe("what the boss chose and the answers of the Start form", () => {
   const CHANNEL_NOTE = "What the lead does with the answer: With a channel, the lead studies the boss's own videos and numbers first. With none, the lead starts from other channels, and the team makes a new channel.";
 
   it("writes the entry the boss chose, each answer and what the lead does with it, and sets no north star", async () => {
-    const made = await start({ answers: { "your-channel": "@woodshop", "what-you-want-from-it": "earn-money", "channels-you-like": "@rexkrueger @paulsellers" } });
+    const made = await start({ additionalInstructions: "  Ask before changing the schedule.\nUse Friday for reviews.  ", answers: { "your-channel": "@woodshop", "what-you-want-from-it": "earn-money", "channels-you-like": "@rexkrueger @paulsellers" } });
     const body = await answersBody(made);
     // The description of the entry is the text of the catalog. The section says so, so no lead reads it as a wish of the boss.
     expect(body).toContain(`## What the boss chose\nThe boss picked the entry "Run a YouTube channel" from the catalog.\n\nThe catalog describes the entry like this: "${RUN_A_YOUTUBE_CHANNEL.identity.oneLine}" These are the words of the catalog. The boss did not write them.`);
     expect(body).not.toContain("The entry says:");
+    expect(body).toContain("## Additional instructions from the boss\nAsk before changing the schedule.\nUse Friday for reviews.");
     expect(body).toContain(`## Your channel, if you have one\n@woodshop\n\n${CHANNEL_NOTE}`);
     expect(body).toContain("## What do you want from it?\nEarn money from the channel\n\nWhat the lead does with the answer: The pick decides which channels count as worth copying and which numbers go in the north star.");
     expect(body).toContain("## Channels you'd like yours to be like\n@rexkrueger @paulsellers\n\nWhat the lead does with the answer: The lead studies these channels first, before it looks for others.");

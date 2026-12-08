@@ -5202,6 +5202,8 @@
     "leadCanHire": "Roles the lead can hire",
     "setupAsk": "Do: {title}",
     "start": {
+      "additionalInstructions": "Instructions for the team lead",
+      "instructionsPlaceholder": "Share priorities, constraints, or how you’d like the team to work.",
       "wantHeading": "What do you want this team to do?",
       "wantDetail": "One sentence in your own words is enough. The lead researches the rest and asks you when it needs an answer.",
       "wantMissing": "Say what you want the team to do, and it can start.",
