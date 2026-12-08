@@ -21,6 +21,7 @@
     "approveDocumentType": "Approve {type}",
     "readDocument": "Read full document",
     "approveDocument": "Approve document",
+    "otherReply": "Other",
     "cancelReply": "Cancel",
     "documentChanges": "Changes from the previous version",
     "evidenceUnavailable": "The review evidence is unavailable.",

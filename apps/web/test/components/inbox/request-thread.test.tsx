@@ -422,7 +422,7 @@ it("returns focus to the selected row when using Back on a phone", async () => {
   }
 });
 
-it("plays each option's scoped example and sends the selected structured answer", async () => {
+it.each(["Answer", "Other"])("plays scoped examples and submits the question using %s", async (mode) => {
   const thread = {
     ...review(),
     messages: [{
@@ -436,6 +436,7 @@ it("plays each option's scoped example and sends the selected structured answer"
         { artifactId: uid(13), attachmentId: uid(11), label: "Sam" },
       ],
     }],
+    source: { kind: "interaction", id: uid(14) },
     interaction: {
       id: uid(14), companyId: ids.company, taskId: ids.task1, title: "Which voice?",
       kind: "questions", status: "pending", delivery: "not_applicable", deliveredAt: null,
@@ -449,9 +450,14 @@ it("plays each option's scoped example and sends the selected structured answer"
         }],
       },
     },
-    actions: [{ key: "respond", label: "Answer", capability: "decisions:answer" }],
+    actions: [{ key: "respond", label: "Answer", optional: true, capability: "decisions:answer" }],
   } satisfies RequestThreadDetail;
   const calls = mockFetch(routes(() => thread, [{
+    path: root + "/feedback", body: { items: [{ id: uid(14), taskId: ids.task1, identifier: "ACME-1", connection: false, teamSlug: "video",
+      sender: "Publisher", subject: "Which voice?", course: "", question: "Which voice?", outcome: null, agentId: sender.id, at: createdAt }] },
+  }, {
+    path: path(uid(1)) + "/reply", method: "POST", body: { messageId: uid(44), attemptId: uid(32), status: "answered" },
+  }, {
     path: path(uid(1)) + "/act", method: "POST", body: { messageId: null, attemptId: uid(32), status: "answered" },
   }]));
   globalThis.__hosTestSearch = `item=${thread.id}`;
@@ -461,7 +467,22 @@ it("plays each option's scoped example and sends the selected structured answer"
   expect(await screen.findByLabelText("Adam", { selector: "audio" })).toHaveAttribute("src", `${path(uid(1))}/attachments/${uid(10)}/content`);
   expect(screen.getByLabelText("Sam", { selector: "audio" })).toHaveAttribute("src", `${path(uid(1))}/attachments/${uid(11)}/content`);
   expect(screen.queryByRole("button", { name: "Approve for publishing" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Dismiss" })).toBeNull();
+  expect(screen.queryByRole("textbox")).toBeNull();
   await user.click(screen.getByRole("radio", { name: "Sam" }));
+  await user.click(screen.getByRole("button", { name: "Other" }));
+  expect(screen.queryByRole("button", { name: "Answer" })).toBeNull();
+  await user.type(screen.getByRole("textbox"), "Could we try another voice?");
+  if (mode === "Other") {
+    await user.click(screen.getByRole("button", { name: "Send reply" }));
+    expect(calls.find(call => call.url.endsWith("/reply"))?.body).toMatchObject({ body: "Could we try another voice?", expectedAttemptId: thread.currentAttemptId });
+    expect(calls.some(call => call.url.endsWith("/act"))).toBe(false);
+    return;
+  }
+  await user.click(screen.getByRole("button", { name: "Cancel" }));
+  expect(screen.queryByRole("textbox")).toBeNull();
+  expect(screen.getByRole("radio", { name: "Sam" })).toBeChecked();
+  expect(calls.some(call => call.method === "POST")).toBe(false);
   await user.click(screen.getByRole("button", { name: "Answer" }));
   expect(calls.find((call) => call.url.endsWith("/act"))?.body).toMatchObject({
     action: "respond", input: { answers: [{ questionId: "voice", optionIds: ["sam"] }] },

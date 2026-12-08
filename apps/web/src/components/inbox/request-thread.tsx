@@ -189,6 +189,8 @@ function RequestReadingPane({ thread, rows, returnTo, access, feedback, embedded
   const hasDocument = !!activeMessage && activeMessage.review?.material !== "preview" && !!(activeMessage.review?.markdown?.trim() || activeMessage.document?.body.trim() || embedded?.body.trim());
   const readerChanged = reader !== null && !thread.messages.some((message) => readerKey(message) === reader);
   const replyLabel = recipient ? t("replyToRole", { role: recipient }) : t("reply");
+  const choiceQuestion = !!options?.length && !sourceAction && live.some(action => action.key === "respond");
+  const writing = !!thread.ownerAgentId && canReply && (composing || !!body);
   const composer = thread.ownerAgentId && canReply ? (
     <form className="mt-1 grid gap-2 rounded-lg border border-border bg-background px-3 py-3 focus-within:border-ring" onSubmit={(event) => {
       event.preventDefault();
@@ -210,17 +212,32 @@ function RequestReadingPane({ thread, rows, returnTo, access, feedback, embedded
           }}>{t("keepReply")}</Button>
         </div>
       )}
-      {hasDocument && composing && !body && <Button type="button" variant="ghost" size="sm" className="justify-self-start" onClick={() => setComposing(false)}>{t("cancelReply")}</Button>}
-      <Button size="sm" className="justify-self-end" disabled={!boss || busy || stale || !body.trim()}>{t(reply.isPending ? "sending" : "sendReply")}</Button>
+      <div className="flex items-center justify-end gap-2">
+        {(hasDocument || choiceQuestion) && <Button type="button" variant="ghost" size="sm" disabled={busy} onClick={() => {
+          setComposing(false);
+          setBody("");
+          setDeliveryKey(crypto.randomUUID());
+          if (draftKey) sessionStorage.removeItem(draftKey);
+          reply.reset();
+        }}>{t("cancelReply")}</Button>}
+        <Button size="sm" disabled={!boss || busy || stale || !body.trim()}>{t(reply.isPending ? "sending" : "sendReply")}</Button>
+      </div>
     </form>
   ) : !nested && !viewer.isPending && <p className="text-sm text-muted-foreground">{t(thread.ownerAgentId ? "replyPermissionRequired" : "replyUnavailable")}</p>;
   const replyControl = hasDocument && thread.ownerAgentId && canReply && !composing && !body
     ? <Button type="button" variant="ghost" className="justify-self-start" onClick={() => setComposing(true)}><CornerUpLeft aria-hidden className="size-4" />{replyLabel}</Button>
     : composer;
   const optionalDocumentQuestion = hasDocument && thread.interaction?.kind === "questions" && live.some((action) => action.key === "respond" && action.optional);
-  const decisionControls = !optionalDocumentQuestion && !sourceAction && live.length > 0 && <RequestChoices key={thread.currentAttemptId} thread={thread} actions={live} busy={busy || (hasDocument && readerChanged)} act={act} fileFor={fileFor} hideAccept={setup && (!task.data || !!slot)} documentReview={hasDocument} />;
+  const other = choiceQuestion && thread.ownerAgentId && canReply
+    ? <Button type="button" variant="outline" disabled={busy} onClick={() => setComposing(true)}>{t("otherReply")}</Button>
+    : null;
+  const decisionControls = (!optionalDocumentQuestion || choiceQuestion) && !sourceAction && live.length > 0 && <RequestChoices key={thread.currentAttemptId} thread={thread} actions={live} busy={busy || (hasDocument && readerChanged)} act={act} fileFor={fileFor} hideAccept={setup && (!task.data || !!slot)} documentReview={hasDocument} other={other} />;
   const decisionError = (decision.error || dismiss.error) && <p role="alert">{(decision.error ?? dismiss.error)?.message}</p>;
-  const documentFooter = <div className="flex flex-wrap items-center gap-2 [&_form]:w-full">{!composing && !body && decisionControls}{decisionError}{replyControl}</div>;
+  const questionControls = <><div hidden={writing} className={writing ? undefined : "grid gap-3"}>{decisionControls}</div>{writing && composer}</>;
+  const documentFooter = <div className="grid gap-2">
+    {choiceQuestion ? questionControls : <div className="flex items-center gap-2 [&_form]:w-full">{!writing && decisionControls}{replyControl}</div>}
+    {decisionError}
+  </div>;
   return (
     <>
       {task.data && (!messageId || thread.messages[0]?.id === messageId) && (
@@ -281,25 +298,25 @@ function RequestReadingPane({ thread, rows, returnTo, access, feedback, embedded
           {approval && !activeMessage?.review && !(hasDocument && !payload?.effect) && <InteractionCard interaction={approval} companyId={company.id} hideDocumentSubject={hasDocument && !sourceAction} threadMode={sourceAction ? "native" : "details"} />}
           {slot && task.data && canAnswer && !ask && <MailConnection taskId={task.data.id} hideSkip={canSkipConnection} />}
           {sourceAction && !ask && !thread.interaction && row && <MailDecision row={row} inThread />}
-          {!hasDocument && decisionControls}
+          {!hasDocument && (choiceQuestion ? questionControls : decisionControls)}
         </div>
       )}
-      {feedback?.personalOutcome ? <ThreadMessage kind="user" sender={t("you")} at={feedback.at}><p className="whitespace-pre-wrap">{feedback.answer ?? (feedback.personalOutcome === "dismissed" ? t("dismissedFeedback") : feedback.outcome)}</p></ThreadMessage> : feedback?.outcome ? <p className="text-sm text-muted-foreground">{feedback.outcome}</p> : feedback && !canSkipConnection && (
+      {feedback?.personalOutcome ? <ThreadMessage kind="user" sender={t("you")} at={feedback.at}><p className="whitespace-pre-wrap">{feedback.answer ?? (feedback.personalOutcome === "dismissed" ? t("dismissedFeedback") : feedback.outcome)}</p></ThreadMessage> : feedback?.outcome ? <p className="text-sm text-muted-foreground">{feedback.outcome}</p> : feedback && !choiceQuestion && !canSkipConnection && (
         <Button variant="outline" className="justify-self-start" disabled={busy || !canAnswer} onClick={() => dismiss.mutate()}>{t("dismiss")}</Button>
       )}
       {!hasDocument && decisionError}
       {access?.verifying && <p className="text-sm text-muted-foreground">{t("verifyingAccess")}</p>}
       {readerChanged && <p role="status" className="text-sm text-muted-foreground">{t("documentChanged")}</p>}
-      {(!reader || readerChanged) && (hasDocument ? documentFooter : replyControl)}
+      {(!reader || readerChanged) && (hasDocument ? documentFooter : !choiceQuestion && replyControl)}
       </>}
     </>
   );
 }
 
-function RequestChoices({ thread, actions, busy, act, fileFor, hideAccept, documentReview }: {
+function RequestChoices({ thread, actions, busy, act, fileFor, hideAccept, documentReview, other }: {
   thread: RequestThreadDetail; actions: RequestThreadAction[]; busy: boolean; act: Act;
   fileFor: (artifactId: string) => RequestThreadAttachment | undefined;
-  hideAccept: boolean; documentReview: boolean;
+  hideAccept: boolean; documentReview: boolean; other: React.ReactNode;
 }) {
   const t = useTranslations("mailbox");
   const { id: companyId } = useCompany();
@@ -375,7 +392,7 @@ function RequestChoices({ thread, actions, busy, act, fileFor, hideAccept, docum
         </fieldset>
       ))}
       {reason !== null && <Textarea aria-label={t("decisionReason")} value={reason} maxLength={4000} onChange={(event) => setReason(event.target.value)} />}
-      <div className="flex flex-wrap gap-2">
+      <div className="flex items-center gap-2">
         {actions.map(({ key, label }) => {
           if ((key === "refuse" && (review || documentReview)) || (key === "accept" && (confirmation?.inWords || hideAccept)) ||
             (key === "approve" && approval?.effect?.kind === "turn_on_shell_network" && !canConfigure)) return null;
@@ -402,6 +419,7 @@ function RequestChoices({ thread, actions, busy, act, fileFor, hideAccept, docum
           }}>{key === "reject" ? (payload?.setup === true && payload.optional === true ? t("skipConnection") : confirmation?.rejectLabel ?? checklist?.rejectLabel ?? label) :
             key === "approve" && approval?.effect?.kind === "accept_plan" ? t("acceptPlan") : key === "approve" && documentReview && !approval?.effect && !review && label === "Approve" ? (current?.document?.documentType ? t("approveDocumentType", { type: current.document.documentType }) : t("approveDocument")) : label}</Button>;
         })}
+        {other}
       </div>
     </>
   );
