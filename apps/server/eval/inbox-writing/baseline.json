@@ -88,5 +88,23 @@
     "model": [
       "claude-sonnet-5"
     ]
+  },
+  {
+    "case": "weaving",
+    "sample": 1,
+    "inputSha256": "c38af9f00cc7eb9475d9681d210d164c55f049a6063085170be5ca3a09d9882a",
+    "text": "The narrow loom can't take the wall hanging as drawn — the design is 65 cm wide and the narrow loom only weaves up to 50 cm. We'd need to use the wide loom (handles 65 cm, available Friday) to keep the design unchanged, or narrow the design to 50 cm if we want to use the narrow loom.",
+    "model": [
+      "claude-sonnet-5"
+    ]
+  },
+  {
+    "case": "lighting",
+    "sample": 1,
+    "inputSha256": "57638bbec9e282e25e064bd2493a21f41f62cedbede887a3218c46fce59c8e13",
+    "text": "**To: reader@example.invalid**\n**Re: DEMO-1 – Display case lighting test**\n\nLighting test is ready for your review: \"Visible review surface\" (two images of the linen panel — warm vs. neutral light, with Select buttons).\n\nWhat I found: stitching is more legible under the neutral lamp; the warm lamp better matches the room's tone. Both lamps meet conservation limits and cost the same.\n\nMy recommendation: neutral lamp, for stitching legibility.\n\nWhich lamp should the technician install?\n- Select warm lamp\n- Select neutral lamp",
+    "model": [
+      "claude-sonnet-5"
+    ]
   }
 ]

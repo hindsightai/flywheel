@@ -176,7 +176,7 @@
     "id": "audio",
     "role": "Coordinator",
     "team": "Custom oral history",
-    "heldOutAt": "final pass",
+    "heldOutAt": "second pass",
     "path": "reply",
     "subject": "Community voices",
     "turns": [
@@ -201,7 +201,7 @@
     "id": "ceramics",
     "role": "Studio lead",
     "team": "Custom ceramics studio",
-    "heldOutAt": "final pass",
+    "heldOutAt": "second pass",
     "path": "initiation",
     "subject": "Glaze trial",
     "turns": [
@@ -213,6 +213,52 @@
     "facts": "The fired sample has a darker rim than the approved color chip. Repeating the original recipe on all twenty cups will keep the darker rim. Mixing a lighter batch adds one day. The studio lead recommends the lighter batch to match the chip. The run is paused for the choice.",
     "surface": "A photo shows the test cup beside the color chip. Choices: Use the current glaze; Mix a lighter batch.",
     "need": "Understand the proposed fix, the one-day cost and the choice before the studio fires the run.",
+    "history": {
+      "kind": "synthetic custom scenario",
+      "text": null
+    }
+  },
+  {
+    "id": "weaving",
+    "role": "Workshop lead",
+    "team": "Custom textile workshop",
+    "heldOutAt": "third pass",
+    "path": "reply",
+    "subject": "Loom setup",
+    "turns": [
+      [
+        "Workshop lead",
+        "The rail sample and the wall hanging use the same yarn."
+      ],
+      [
+        "Boss",
+        "Can the narrow loom take the wall hanging as drawn, or do we have to change something?"
+      ]
+    ],
+    "facts": "The hanging design is 65 cm wide. The narrow loom can weave at most 50 cm. The wider loom can handle 65 cm and is available Friday. The boss can keep the design unchanged by using the wider loom on Friday.",
+    "surface": "Drawing caption: 65 cm wall hanging. Equipment sheet: narrow loom 50 cm, wide loom 90 cm.",
+    "need": "Decide whether and how the original design can be preserved, including the timing.",
+    "history": {
+      "kind": "synthetic custom scenario",
+      "text": null
+    }
+  },
+  {
+    "id": "lighting",
+    "role": "Exhibition lead",
+    "team": "Custom museum exhibits",
+    "heldOutAt": "third pass",
+    "path": "initiation",
+    "subject": "Display case lighting",
+    "turns": [
+      [
+        "Boss",
+        "Please bring me the lighting test before we choose the bulbs."
+      ]
+    ],
+    "facts": "The linen sample is easier to see under the neutral lamp. The warmer lamp matches the rest of the room. Both lamps meet conservation limits and cost the same. The lead recommends neutral so the stitching is legible. The choice authorizes the technician to install that lamp in the display case.",
+    "surface": "Two images of the same linen panel: warm light and neutral light. Buttons: Select warm lamp; Select neutral lamp.",
+    "need": "Compare visibility and room appearance, tell what the lead recommends, and understand what selecting a lamp authorizes.",
     "history": {
       "kind": "synthetic custom scenario",
       "text": null
