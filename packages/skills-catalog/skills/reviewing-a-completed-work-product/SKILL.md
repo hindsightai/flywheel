@@ -1,7 +1,7 @@
 ---
 name: reviewing-a-completed-work-product
 description: "Open this when you lead a function and receive a lookback task for a delivered, closed or stopped work product."
-version: 5
+version: 6
 tags: [doctrine, review]
 requires: [changing-how-the-team-works]
 ---
@@ -15,6 +15,12 @@ Check the saved revisions and the owner of any open follow-up. Trace the handoff
 Attribute each decision to the boss or agent who made it. Separate their words from conclusions someone else drew.
 Compare what the boss wanted with what happened. Investigate significant failures, repeated handoffs and successes that took an expensive workaround. Find the first event that changed the outcome. Follow what the agents did afterward. Open the task assignment and the recorded tool outcomes when a call failed. Check where later assignments copied the workaround. Inspect the relevant stage overview and skill. If the evidence cannot establish the cause, say which source is missing.
 Use measured costs when available. Record uncertainty in the review task.
+
+## Describe the finished work
+
+Open the work-product source for the latest account revision, readings, and shareableSources. Use only these sources for the account. Write a short status report that someone outside the team can understand. Explain why the team undertook the work, what changed its approach, what it produced, and which result the evidence establishes. Distinguish handoff, external confirmation, and later measurements. Include dates when they matter. Omit unsupported claims and private details. Cite the specific evidence for each passage.
+
+Give the passages, their sourceRefs and the current expectedRevision in the account argument of complete_lookback. Keep an adequate account as it is. A no_finding review can still supply a useful account. Keep lessons separate from the account. When the type restricts sharing, omit the account.
 
 ## Ask about earlier cases when they could change your decision
 

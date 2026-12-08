@@ -1,5 +1,5 @@
 import { ChangeWorkDefinition, ConfigureEvidence, RecordWorkEvidence } from "@hindsight-os/shared";
-import { ConnectorMetricSource, MetricSourceDeclaration, FactDimensions, MeasureMeaning, MetricCalculation, MetricTimezone, ObservationFields, ResultCheckReport, FindSimilarWorkInput, SubmitWorkMemory, RecordFeedbackDecision, CompleteLookbackInput, LookbackSourceRef, LookbackFinding, ReflectOnLookbacksInput, RequestThreadFollowUp, RequestMessageDraft, FeedbackContext,ACT_KINDS, AGENT_ROLES, ASK_AT_MOST_TWO, ASK_PROMPT_MAX, ASK_SHORT_PROMPT, ASK_WITH_OPTIONS, CLAIMS, ClockTime, COMMITMENT_KINDS, CONNECTOR_KIND_KEYS, EVIDENCE_KINDS, FIELD_KINDS, GOAL_SHAPES, GOAL_STATUSES, HYPOTHESIS_SCOPES, HYPOTHESIS_STATUSES, MEASURE_UNITS, NORTH_STAR_BODY_MAX, NORTH_STAR_MEASURES_MAX, PacingChange, REQUEST_ATTACHMENTS_MAX, RULE_EFFECTS, RuleTool, DAYS_MAX, Days, RESULT_AFTER_HOURS_MAX, SCHEDULE_ITEMS_MAX, Slug, type Claim } from "@hindsight-os/shared";
+import { ConnectorMetricSource, MetricSourceDeclaration, FactDimensions, MeasureMeaning, MetricCalculation, MetricTimezone, ObservationFields, ResultCheckReport, FindSimilarWorkInput, SubmitWorkMemory, RecordFeedbackDecision, CompleteLookbackInput, TerminalWorkAccount, LookbackSourceRef, LookbackFinding, ReflectOnLookbacksInput, RequestThreadFollowUp, RequestMessageDraft, FeedbackContext,ACT_KINDS, AGENT_ROLES, ASK_AT_MOST_TWO, ASK_PROMPT_MAX, ASK_SHORT_PROMPT, ASK_WITH_OPTIONS, CLAIMS, ClockTime, COMMITMENT_KINDS, CONNECTOR_KIND_KEYS, EVIDENCE_KINDS, FIELD_KINDS, GOAL_SHAPES, GOAL_STATUSES, HYPOTHESIS_SCOPES, HYPOTHESIS_STATUSES, MEASURE_UNITS, NORTH_STAR_BODY_MAX, NORTH_STAR_MEASURES_MAX, PacingChange, REQUEST_ATTACHMENTS_MAX, RULE_EFFECTS, RuleTool, DAYS_MAX, Days, RESULT_AFTER_HOURS_MAX, SCHEDULE_ITEMS_MAX, Slug, type Claim } from "@hindsight-os/shared";
 import { z } from "zod";
 import { ApiCallError, type ApiCall } from "./client";
 import type { AgentMcpEnv } from "./env";
@@ -249,8 +249,8 @@ export const CATALOG: readonly ToolDescriptor[] = Object.freeze([
   }),
   define({
     name: "complete_lookback", title: "Complete the work product lookback",
-    description: "Save your assigned review. The no_finding disposition records a review with no change worth keeping. For finding, give each finding's report, source references from the brief and implicated stage IDs.",
-    input: { disposition: z.enum(["finding", "no_finding"]), findings: z.array(LookbackFinding).min(1).max(50).nullish() },
+    description: "Save the finished-work account with dated, cited facts and your assigned review. The no_finding disposition records a review with no change worth keeping. For finding, give each finding's report, source references from the brief and implicated stage IDs.",
+    input: { account: TerminalWorkAccount.nullish(), disposition: z.enum(["finding", "no_finding"]), findings: z.array(LookbackFinding).min(1).max(50).nullish() },
     claims: [], sideEffect: "write",
     call: (a, api) => api("POST", "/api/v1/agents/me/lookback/complete", CompleteLookbackInput.parse(setOnly(a))),
   }),

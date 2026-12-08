@@ -1,7 +1,8 @@
 import { createRoute, type OpenAPIHono, z } from "@hono/zod-openapi";
 import { and, eq } from "drizzle-orm";
 import { taskInteractions, type Database } from "@hindsight-os/db";
-import { WorkMemoryReceipt, WORK_PRODUCT_DELIVERABLE_KEY } from "@hindsight-os/shared";
+import { workMemoryInventory } from "../services/work-memory-inventory";
+import { WorkMemoryAccountStatus, WorkMemoryReceipt, WORK_PRODUCT_DELIVERABLE_KEY } from "@hindsight-os/shared";
 import { requireUser, type PrincipalResolver } from "../auth/current-actor";
 import type { AppEnv } from "../env";
 import { ConflictError, NotFoundError } from "../errors";
@@ -25,6 +26,19 @@ export function registerWorkMemoryReceiptRoute(
   service: DocumentService,
   completion: WorkReceiptCompletion,
 ) {
+  app.openapi(createRoute({
+    method: "get", path: "/api/v1/companies/{companyId}/work-products/{id}/work-memory-receipt",
+    tags: ["Work products"], summary: "Inspect the finished work's local account and delivery acknowledgement",
+    request: { params: CompanyScopedIdParam },
+    responses: { 200: { description: "Current account", content: { "application/json": { schema: WorkMemoryAccountStatus } } },
+      404: errorResponse("Finished work unavailable") },
+  }), async c => {
+    await requireUser(principal, c);
+    const { companyId, id } = c.req.valid("param");
+    const [account] = await workMemoryInventory(db, { companyId, workId: id, limit: 1 });
+    if (!account) throw new NotFoundError("Finished work unavailable.");
+    return c.json(WorkMemoryAccountStatus.parse(account), 200);
+  });
   app.openapi(
     createRoute({
       method: "post",

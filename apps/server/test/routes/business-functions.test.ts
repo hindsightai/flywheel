@@ -67,12 +67,12 @@ describe("POST .../business-functions", () => {
     expect(body.commitment).toMatchObject({ kind: "clock_slot", times: ["09:00", "12:00", "15:00", "20:00"], timezone: "America/Chicago", wipCap: 8, count: null, periodMinutes: null, withinMinutes: null });
   });
 
-  it("lets a custom function opt into lookbacks and restores the catalog default on reset", async () => {
-    const { body } = await post({ teamId, name: "Collection", slug: "collection", lookbacksEnabled: true });
-    expect(body.lookbacksEnabled).toBe(true);
+  it("lets a custom function opt out of lookbacks and restores the shared default on reset", async () => {
+    const { body } = await post({ teamId, name: "Collection", slug: "collection", lookbacksEnabled: false });
+    expect(body.lookbacksEnabled).toBe(false);
     const reset = await ctx.request("PATCH", `${base()}/${body.id}`, { lookbacksEnabled: null });
     expect(reset.status).toBe(200);
-    expect(await reset.json()).toMatchObject({ lookbacksEnabled: false });
+    expect(await reset.json()).toMatchObject({ lookbacksEnabled: true });
   });
 
   it("writes the standard guardrails and the organization guardrails for a function a person makes by hand", async () => {

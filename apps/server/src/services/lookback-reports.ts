@@ -1,3 +1,5 @@
+import { memoryContext } from "./work-product-memory-evidence";
+import { currentAccount, safeAccountText, accountCitations } from "./terminal-work-account";
 import { isVerifiedLegacyLookback } from "./legacy-lookback-identity";
 import { requireWorkMemoryBank } from "./work-product-memory-bank";
 import { isWorkMemoryCurrent, refreshWorkMemoryWithin } from "./work-product-memory";
@@ -8,6 +10,8 @@ import {
   businessFunctions,
   documentRevisions,
   tasks,
+  workProducts,
+  deliverableTypes,
   workProductLookbacks,
   workProductMemoryCases as cases,
   type Database,
@@ -77,9 +81,29 @@ export function createLookbackReports(deps: {
     if (initial.disposition) return { disposition: initial.disposition, revisionId: initial.reportRevisionId };
     const evidence = input.disposition === "finding" ? await lookbackEvidence(deps.db, initial) : null;
     return deps.db.transaction(async (tx) => {
+      await tx.select({ id: workProducts.id }).from(workProducts).where(eq(workProducts.id, initial.workProductId)).for("update");
       await lockCompany(tx, principal.companyId);
       const receipt = await assignedLookback(tx, principal);
       if (receipt.disposition) return { disposition: receipt.disposition, revisionId: receipt.reportRevisionId };
+      let accountRevisionId = receipt.accountRevisionId;
+      if (input.account) {
+        const current = await currentAccount(tx, receipt.companyId, receipt.workProductId, receipt.teamId);
+        if (current.revision !== input.account.expectedRevision) throw new ConflictError("The account changed. Read its current revision.");
+        const [type] = await tx.select({ policy: deliverableTypes.workMemoryPolicy }).from(workProducts)
+          .innerJoin(deliverableTypes, eq(deliverableTypes.id, workProducts.typeId)).where(eq(workProducts.id, receipt.workProductId));
+        if (type?.policy && type.policy.mode !== "all") throw new ForbiddenError("This work type restricts descriptive memory.");
+        const proof = await lookbackEvidence(tx, receipt);
+        const ctx = await memoryContext(tx, receipt.workProductId);
+        if (!ctx) throw new ConflictError("The work product changed.");
+        const links = await accountCitations(tx, ctx, input.account.passages.flatMap(p => p.sourceRefs), proof.sourceLinks);
+        if (!input.account.passages.every(p => safeAccountText(p.text) && p.sourceRefs.every(ref => Object.hasOwn(links, ref))))
+          throw new ValidationError("Use shareable text and cite evidence from this work product.");
+        const doc = await deps.documents.upsertWithin(tx, receipt.companyId, {
+          ownerKind: "work_product", ownerId: receipt.workProductId, key: "terminal-work-account",
+          title: "Finished work account", body: JSON.stringify(input.account)
+        }, { kind: "agent", id: principal.agentId, runId: principal.runId }, { taskId: principal.taskId! });
+        accountRevisionId = doc.row.currentRevisionId;
+      }
       const findings: Receipt["findings"] = [];
       let revisionId: string | null = null;
       if (input.disposition === "finding" && evidence) {
@@ -132,6 +156,7 @@ export function createLookbackReports(deps: {
       await tx
         .update(receipts)
         .set({
+          accountRevisionId,
           disposition: input.disposition,
           reportRevisionId: revisionId,
           findings,

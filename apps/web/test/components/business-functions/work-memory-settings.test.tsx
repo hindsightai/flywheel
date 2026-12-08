@@ -12,9 +12,9 @@ const fn = caseFunction({ deliverableTypes: [type] });
 const stage = { id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e9f22", key: "closed", name: "Closed" };
 const path = api(`/companies/${ids.company}/business-functions/${fn.id}/work-memory/${type.id}`);
 
-async function openSettings() {
+async function openSettings(recentAccounts: WorkMemorySettings["recentAccounts"] = []) {
   const settings: WorkMemorySettings = {
-    policy: { mode: "disabled", terminals: [] }, terminalStages: [stage], suggested: null,
+    recentAccounts, policy: { mode: "disabled", terminals: [] }, terminalStages: [stage], suggested: null,
     coverage: { eligible: 0, pending: 0, lastUpdatedAt: null }, missingStageIds: [],
   };
   const calls = mockFetch([
@@ -22,7 +22,7 @@ async function openSettings() {
     { method: "PUT", path, body: (policy: WorkMemorySettings["policy"]) => ({ ...settings, policy }) },
   ]);
   const user = userEvent.setup();
-  renderWithProviders(<WorkMemorySection companyId={ids.company} fn={fn} />);
+  renderWithProviders(<WorkMemorySection slug="my-org" companyId={ids.company} fn={fn} />);
   await user.click(screen.getByText("Past work memory"));
   const mode = await screen.findByLabelText("Save to team memory");
   const save = screen.getByRole("button", { name: "Save settings" });
@@ -112,4 +112,14 @@ it("downloads only portable type settings and stage keys from the unsaved draft"
     URL.createObjectURL = originalCreate;
     URL.revokeObjectURL = originalRevoke;
   }
+});
+
+it("shows what was retained independently of delivery and links back to the work", async () => {
+  const { user } = await openSettings([{ workProductId: ids.company, title: "First guide", quality: "receipt",
+    review: "no_finding", delivery: "delivered", reason: "No eligible source revision attached",
+    desiredRevision: 1, acknowledgedRevision: 1, sourcePath: null }]);
+  await user.click(await screen.findByText("Inspect finished-work accounts"));
+  expect(screen.getByRole("link", { name: "First guide" })).toHaveAttribute("href", `/c/my-org/work/${ids.company}`);
+  expect(screen.getByText("Account: receipt. Review: no finding. Delivery: delivered.")).toBeVisible();
+  expect(screen.getByText("No eligible source revision attached")).toBeVisible();
 });

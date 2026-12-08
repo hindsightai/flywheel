@@ -13,7 +13,7 @@ const control = "rounded-md border border-input bg-background px-2 py-1.5 text-s
 type WorkType = BusinessFunction["deliverableTypes"][number];
 type Mapping = WorkMemoryPolicy["terminals"][number];
 
-function TypeSettings({ companyId, functionId, type }: { companyId: string; functionId: string; type: WorkType }) {
+function TypeSettings({ companyId, slug, functionId, type }: { companyId: string; slug: string; functionId: string; type: WorkType }) {
   const t = useTranslations("workMemory");
   const cache = useQueryClient();
   const path = `/companies/${companyId}/business-functions/${functionId}/work-memory/${type.id}`;
@@ -41,6 +41,16 @@ function TypeSettings({ companyId, functionId, type }: { companyId: string; func
         {t("coverage", { eligible: coverage.eligible, pending: coverage.pending })}
         {coverage.lastUpdatedAt && <> · {t("updated", { date: new Date(coverage.lastUpdatedAt).toLocaleString() })}</>}
       </p>
+      {!!query.data.recentAccounts?.length && <details>
+        <summary>{t("inspect")}</summary>
+        <ul>{query.data.recentAccounts.map(account => <li key={account.workProductId} className="my-2">
+          <a className="underline" href={`/c/${slug}/work/${account.workProductId}`}>{account.title || t("openWork")}</a>
+          <p>{t("accountState", { quality: account.quality, review: account.review.replaceAll("_", " "), delivery: account.delivery })}</p>
+          {account.desiredRevision !== null && <p>{t("accountRevisions", { remote: account.acknowledgedRevision ?? 0, local: account.desiredRevision })}</p>}
+          {account.reason && <p>{account.reason}</p>}
+          {account.sourcePath && <a href={account.sourcePath}>{t("accountSource")}</a>}
+        </li>)}</ul>
+      </details>}
       {missingStageIds.length > 0 && <p role="alert">{t("missing")}</p>}
       <label className="flex flex-wrap items-center gap-2">
         {t("mode")}
@@ -138,7 +148,7 @@ function TypeSettings({ companyId, functionId, type }: { companyId: string; func
   );
 }
 
-export function WorkMemorySection({ companyId, fn }: { companyId: string; fn: BusinessFunction }) {
+export function WorkMemorySection({ companyId, slug, fn }: { companyId: string; slug: string; fn: BusinessFunction }) {
   const [open, setOpen] = useState(false);
   const t = useTranslations("workMemory");
   return (
@@ -148,7 +158,7 @@ export function WorkMemorySection({ companyId, fn }: { companyId: string; fn: Bu
         <div className="mt-3 space-y-3">
           <p className="text-sm text-muted-foreground">{fn.deliverableTypes.length ? t("help") : t("noTypes")}</p>
           {fn.deliverableTypes.map((type) => (
-            <TypeSettings key={type.id} companyId={companyId} functionId={fn.id} type={type} />
+            <TypeSettings key={type.id} slug={slug} companyId={companyId} functionId={fn.id} type={type} />
           ))}
         </div>
       )}

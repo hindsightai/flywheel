@@ -1,0 +1,1 @@
+ALTER TABLE "hindsight_os"."work_product_lookbacks" ADD COLUMN "account_revision_id" uuid CONSTRAINT "work_product_lookbacks_account_revision_id_document_revisions_id_fk" REFERENCES "hindsight_os"."document_revisions"("id") ON DELETE no action ON UPDATE no action;

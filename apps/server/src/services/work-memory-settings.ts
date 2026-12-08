@@ -1,3 +1,4 @@
+import { workMemoryInventory } from "./work-memory-inventory";
 import { and, eq } from "drizzle-orm";
 import { businessFunctions, type Database, type Executor } from "@hindsight-os/db";
 import { findSolution, type WorkMemoryPolicy, type WorkMemorySettings } from "@hindsight-os/shared";
@@ -48,6 +49,7 @@ export function createWorkMemorySettings(
     }
     return {
       ...(await getWorkMemoryPolicy(db, companyId, typeId)),
+      recentAccounts: await workMemoryInventory(db, { companyId, functionId, typeId, latest: true, limit: 25 }),
       terminalStages,
       suggested,
       coverage: await search.coverage(companyId, functionId, typeId),

@@ -3,11 +3,36 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
-import { WorkMemorySettings, type WorkMemoryReceipt as Receipt, type WorkProductDetail } from "@hindsight-os/shared";
+import { WorkMemoryAccountStatus, WorkMemorySettings, type WorkMemoryReceipt as Receipt, type WorkProductDetail } from "@hindsight-os/shared";
 import { Button, Input } from "@hindsight-os/ui";
 import { apiFetch } from "@/lib/api/client";
 
-export function WorkMemoryReceipt({ item, onScreen }: { item: WorkProductDetail; onScreen: string | null }) {
+export function WorkMemoryReceipt(props: { item: WorkProductDetail; onScreen: string | null }) {
+  const { item } = props;
+  return <><ReceiptControls {...props} />{(item.closedAt || item.sentOutAt) && <AccountStatus item={item} />}</>;
+}
+
+function AccountStatus({ item }: { item: WorkProductDetail }) {
+  const [open, setOpen] = useState(false);
+  const t = useTranslations("workMemory");
+  const query = useQuery({
+    queryKey: ["company", item.companyId, "work-memory-receipt", item.id],
+    queryFn: ({ signal }) => apiFetch(`/companies/${item.companyId}/work-products/${item.id}/work-memory-receipt`, { schema: WorkMemoryAccountStatus, signal }),
+    enabled: open,
+  });
+  const account = query.data;
+  return <details className="text-sm" onToggle={event => setOpen(event.currentTarget.open)}>
+    <summary>{t("inspectAccount")}</summary>
+    {query.isError ? <p role="alert">{query.error.message}</p> : account ? <>
+      <p>{t("accountState", { quality: account.quality, review: account.review.replaceAll("_", " "), delivery: account.delivery })}</p>
+      <p>{t("accountRevisions", { remote: account.acknowledgedRevision ?? 0, local: account.desiredRevision ?? 0 })}</p>
+      {account.reason && <p>{account.reason}</p>}
+      {account.sourcePath && <a className="underline" href={account.sourcePath}>{t("accountSource")}</a>}
+    </> : open && <p>{t("loading")}</p>}
+  </details>;
+}
+
+function ReceiptControls({ item, onScreen }: { item: WorkProductDetail; onScreen: string | null }) {
   const { companyId, stage, approved } = item;
   const gate = item.completionEvidence;
   const source = gate?.definition.receipt;

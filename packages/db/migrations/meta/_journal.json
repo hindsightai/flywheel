@@ -1289,6 +1289,13 @@
       "when": 1796616507195,
       "tag": "0183_skill_catalog_upgrades",
       "breakpoints": true
+    },
+    {
+      "idx": 184,
+      "version": "7",
+      "when": 1796750973833,
+      "tag": "0184_terminal_work_account",
+      "breakpoints": true
     }
   ]
 }

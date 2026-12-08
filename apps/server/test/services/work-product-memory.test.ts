@@ -351,7 +351,7 @@ it("records a named approved release through the user receipt route with a dated
   const source = await caseDoc(workProduct.id, "deliverable", body);
   await t.moveTo(workProduct.id, "published");
   await submit(workProduct.id, source.revisionId);
-  expect(await caseRow(workProduct.id)).toMatchObject({ outcome: "sent", sourceRevisionId: null });
+  expect(await caseRow(workProduct.id)).toMatchObject({ outcome: "sent", sourceRevisionId: source.revisionId, canonicalUrl: null, receiptRefs: [expect.objectContaining({ kind: "closure" })] });
   const path = `/api/v1/companies/${t.companyId}/work-products/${workProduct.id}/work-memory-receipt`;
   const input = { kind: "publication", publishedAt: new Date().toISOString(), revisionId: source.revisionId };
   expect((await t.ctx.request("POST", path, { ...input, revisionId: newId() })).status).toBe(409);
@@ -363,4 +363,109 @@ it("records a named approved release through the user receipt route with a dated
     outcome: "published",
     receiptRefs: expect.arrayContaining([expect.objectContaining({ kind: "document_revision", id: revisionId })]),
   });
+});
+
+it("delivers a sourced account and updates the same document when the first result arrives", async () => {
+  const sample = (await import("../../eval/similar-work/finished-article.json")).default;
+  const { MeasureDefine } = await import("@hindsight-os/shared");
+  const stages = await t.stagesFor(t.articleTypeId, "guides", [{ key: "draft" }, { key: "handover", isTerminal: true }], [["draft", "handover"]]);
+  await t.ctx.db.transaction(tx => setWorkMemoryPolicyWithin(tx, t.companyId, t.articleTypeId, {
+    mode: "all", terminals: [{ stageId: stages.get("handover")!, outcome: "published", evidence: "approved_summary" }],
+  }));
+  const {workProduct} = await t.anArticle(sample.title, null);
+  const source = await caseDoc(workProduct.id, "deliverable", sample.brief + "\n\n" + sample.output, false, sample.review);
+  await t.moveTo(workProduct.id, "handover");
+  const bankDocs = () => [...t.ctx.hindsight.documents.values()].flatMap(bank => [...bank.values()]);
+  await t.ctx.services.workMemoryDelivery.deliverPending();
+  expect(bankDocs()).toHaveLength(1);
+  expect(bankDocs()[0]).toMatchObject({ documentId: `work_product:${workProduct.id}`, metadata: {source_revision_id: source.revisionId} });
+  const receipt = await t.ctx.request("GET", `/api/v1/companies/${t.companyId}/work-products/${workProduct.id}/work-memory-receipt`);
+  expect(receipt.status).toBe(200);
+  expect(await receipt.json()).toMatchObject({ quality: "descriptive", delivery: "delivered",
+    sourcePath: `/api/v1/companies/${t.companyId}/documents/${source.docId}/revisions/1` });
+  expect(bankDocs()[0]!.content).toContain(sample.brief);
+  expect(bankDocs()[0]!.content).toContain(sample.output);
+  expect(bankDocs()[0]!.content).not.toMatch(/published|Search clicks/);
+  expect(bankDocs()[0]!.content).toContain(sample.review);
+  const release = await t.ctx.request("POST", `/api/v1/companies/${t.companyId}/work-products/${workProduct.id}/work-memory-receipt`,
+    { kind: "publication", publishedAt: new Date().toISOString(), revisionId: source.revisionId });
+  expect(release.status).toBe(200);
+  await t.ctx.services.workMemoryDelivery.deliverPending();
+  expect(bankDocs()).toHaveLength(1);
+  expect(bankDocs()[0]?.tags).toContain("outcome:published");
+  expect(bankDocs()[0]?.content).not.toContain("Search clicks");
+  const measure = await t.ctx.services.facts.define(t.companyId, t.functionId, MeasureDefine.parse({
+    key: "search-clicks", name: "Search clicks", unit: "count", source: "browser", from: "Search console",
+    origin: "https://search.example", readAtClock: "07:00", timezone: "UTC",
+  }));
+  const fact = await t.ctx.services.facts.record(t.companyId, { measureId: measure.id, taskId: null, workProductId: workProduct.id,
+    value: 1, dimensions: {}, sampleSize: null, readAt: "2026-12-08T12:00:00Z" }, t.by(), "browser");
+  await t.ctx.services.workMemoryDelivery.deliverPending();
+  expect(bankDocs()).toHaveLength(1);
+  expect(bankDocs()[0]!.content).toContain("Search clicks: 1");
+  expect((await caseRow(workProduct.id)).receiptRefs).toContainEqual(expect.objectContaining({kind:"fact", id:fact.id}));
+});
+
+it("a scoped historical repair fills a missing review once; inventory has no side effects", async () => {
+  const { workProductLookbacks } = await import("@hindsight-os/db");
+  const { repairWorkMemory, workMemoryInventory } = await import("../../src/services/work-memory-inventory");
+  await t.articleStages();
+  const { workProduct } = await t.anArticle();
+  const [sourceTask] = await t.ctx.db.select({ id: tasks.id }).from(tasks).where(eq(tasks.workProductId, workProduct.id));
+  await t.ctx.db.transaction(tx => t.ctx.services.stageMoves.stopWithin(tx, {companyId:t.companyId, workProductId:workProduct.id,
+    reason:"An existing guide already answers the question.",by:t.by(),taskId:sourceTask!.id}));
+  await t.ctx.services.workMemoryDelivery.deliverPending();
+  await t.ctx.db.delete(workProductLookbacks).where(eq(workProductLookbacks.workProductId, workProduct.id));
+  const scope = {companyId:t.companyId,workId:workProduct.id,limit:1};
+  expect(await workMemoryInventory(t.ctx.db,scope)).toMatchObject([{review:"missing",delivery:"delivered"}]);
+  const initial = await repairWorkMemory(t.ctx.db,scope,true);
+  expect(initial).toMatchObject([{review:"pending"}]);
+  expect(await repairWorkMemory(t.ctx.db,scope,true)).toEqual(initial);
+  expect((await caseRow(workProduct.id)).summary?.observedOutcome).toContain("An existing guide already answers");
+});
+
+it.skipIf(process.env.HOS_RUN_RECALL_CONTRACT !== "1")("finds the generated finished-work account in an isolated Hindsight bank", async () => {
+  const { createRealHindsight } = await import("@hindsight-os/hindsight-client");
+  const sample = (await import("../../eval/similar-work/finished-article.json")).default;
+  const hs = createRealHindsight({ baseUrl: process.env.HOS_HINDSIGHT_URL!, apiKey: process.env.HOS_HINDSIGHT_API_KEY });
+  const bankId = "hos-contract-finished-work-" + newId();
+  await t.stagesFor(t.articleTypeId, "reports", [{ key: "draft" }, { key: "handed-over", isTerminal: true }], [["draft", "handed-over"]]);
+  const { workProduct } = await t.anArticle(sample.title, null);
+  await caseDoc(workProduct.id, "deliverable", sample.brief + "\n\n" + sample.output);
+  await t.moveTo(workProduct.id, "handed-over");
+  await t.ctx.services.workMemoryDelivery.deliverPending();
+  const [account] = [...t.ctx.hindsight.documents.values()].flatMap(bank => [...bank.values()]);
+  if (!account) throw new Error("No finished-work document was generated.");
+  try {
+    await hs.ensureBank({ bankId, reflectMission: "Find completed work by what the team did.", disposition: { skepticism: 3, literalism: 3, empathy: 3 } });
+    await hs.retainDocument({ ...account, bankId });
+    const proof = await hs.getDocumentRevision({ bankId, documentId: account.documentId, includeProof: true });
+    expect(proof?.revision).toBe(account.metadata.summary_revision);
+    expect(proof?.proof?.content).toContain(sample.brief);
+    await expect.poll(async () => (await hs.recallDocuments({ bankId, query: sample.query, tags: account.tags, maxTokens: 512 }))
+      .map(result => result.documentId), { timeout: 90_000, interval: 1_000 }).toContain(account.documentId);
+  } finally {
+    await hs.deleteBank(bankId);
+  }
+}, 150_000);
+
+it("retains the outcome of a custom fileless case and withdraws its prose when its source becomes restricted", async () => {
+  await t.stagesFor(t.ticketTypeId, "incident-response",
+    [{ key: "investigating" }, { key: "restored", isTerminal: true }], [["investigating", "restored"]]);
+  const incident = await t.ctx.services.workProducts.create(t.companyId,
+    { typeId: t.ticketTypeId, functionId: t.functionId, title: "Restore the index worker", fields: {} }, t.by());
+  const explanation = "A queue stopped draining after its worker lost its lease. The team renewed the lease and observed the backlog drain.";
+  const source = await caseDoc(incident.id, "team-case-summary", explanation);
+  await t.moveTo(incident.id, "restored");
+  const delivered = () => [...t.ctx.hindsight.documents.values()].flatMap(bank => [...bank.values()]);
+  await t.ctx.services.workMemoryDelivery.deliverPending();
+  expect(delivered()).toHaveLength(1);
+  expect(delivered()[0]?.content).toContain(explanation);
+  await t.ctx.db.transaction(tx => setDocumentSourceTrust(tx, t.companyId, source.docId, {
+    state: "quarantined", sourceAgentId: t.writer.id, sourceRunId: null, promotedBy: null, promotedAt: null,
+  }));
+  await t.ctx.services.workMemoryDelivery.deliverPending();
+  expect(delivered()).toHaveLength(1);
+  expect(delivered()[0]).toMatchObject({ documentId: `work_product:${incident.id}`, metadata: { account_quality: "receipt" } });
+  expect(delivered()[0]?.content).not.toContain(explanation);
 });

@@ -1,3 +1,4 @@
+import { refreshWorkMemoryWithin } from "./work-product-memory";
 import { ingestSourceReportWithin, type MetricSourceFor } from "./catalog-source-reader";
 import { and, eq } from "drizzle-orm";
 import { isDeepStrictEqual } from "node:util";
@@ -329,8 +330,10 @@ export function createFactService(deps: FactServiceDeps) {
       throw new ValidationError("Collect this measure from its authenticated account.", { field: "measureId" });
     }
     if (measure.unit === "yes_no" && input.value !== 0 && input.value !== 1) throw new ValidationError(`${measure.name} is a yes/no number. Give the value 1 for yes or 0 for no.`, { field: "value", measureKey: measure.key });
+    let terminalWork = false;
     if (input.workProductId) {
-      const product = await findWorkProduct(tx, companyId, input.workProductId);
+      const product = await findWorkProduct(tx, companyId, input.workProductId, { lock: true });
+      terminalWork = !!(product?.sentOutAt || product?.closedAt);
       if (product?.businessFunctionId !== measure.businessFunctionId) throw new ValidationError("That work product belongs to another business function.", { field: "workProductId" });
     }
     if (input.taskId) {
@@ -396,6 +399,7 @@ export function createFactService(deps: FactServiceDeps) {
       recordedByKind: actor?.kind ?? null,
       recordedById: actor?.id ?? null,
     });
+    if (terminalWork && input.workProductId) await refreshWorkMemoryWithin(tx, input.workProductId);
     log.info("fact recorded", { companyId, measureId: measure.id, measureKey: measure.key, source, readAt: row.readAt.toISOString() });
     await measureGoalStarts(tx, companyId, measure);
     return repo.toFact(row);

@@ -8,9 +8,17 @@ export const LookbackFinding = z.strictObject({
   stageIds: z.array(Id).max(100),
 });
 
+export const TerminalWorkAccount = z.strictObject({
+  expectedRevision: z.number().int().nonnegative(),
+  passages: z.array(z.strictObject({
+    text: z.string().trim().min(1).max(1200),
+    sourceRefs: z.array(z.string().max(100)).min(1).max(12),
+  })).min(1).max(6),
+});
+
 export const CompleteLookbackInput = z.discriminatedUnion("disposition", [
-  z.strictObject({ disposition: z.literal("no_finding") }),
-  z.strictObject({ disposition: z.literal("finding"), findings: z.array(LookbackFinding).min(1).max(50) }),
+  z.strictObject({ disposition: z.literal("no_finding"), account: TerminalWorkAccount.optional() }),
+  z.strictObject({ disposition: z.literal("finding"), account: TerminalWorkAccount.optional(), findings: z.array(LookbackFinding).min(1).max(50) }),
 ]);
 export type CompleteLookbackInput = z.infer<typeof CompleteLookbackInput>;
 

@@ -1,3 +1,5 @@
+import { memoryContext } from "./work-product-memory-evidence";
+import { accountCitations, terminalReadings, currentAccount } from "./terminal-work-account";
 import {
   documentRevisions, requestThreadMessages, skillFiles, skillVersions, taskActivity, taskComments, taskInteractions, tasks,
   workProducts, type Database,
@@ -17,7 +19,7 @@ export function readLookbackSource(db: Database, principal: AgentPrincipal & { r
     const receipt = await assignedLookback(tx, principal);
     if (receipt.disposition || receipt.retiredReason) throw new ConflictError("This review is already closed.");
     const missing = () => new NotFoundError("Source not found in this review.");
-    const { sourceRefs } = await lookbackEvidence(tx, receipt);
+    const { sourceRefs, sourceLinks } = await lookbackEvidence(tx, receipt);
     if (!sourceRefs.includes(sourceRef)) throw missing();
     const [kind, id] = sourceRef.split(":") as [string, string];
     const { companyId } = receipt;
@@ -39,7 +41,14 @@ export function readLookbackSource(db: Database, principal: AgentPrincipal & { r
         [content] = await tx.select({ id: workProducts.id, title: workProducts.title, fields: workProducts.fields,
           stopReason: workProducts.stopReason, closedAt: workProducts.closedAt, sentOutAt: workProducts.sentOutAt }).from(workProducts)
           .where(and(eq(workProducts.companyId, companyId), eq(workProducts.id, id)));
-        if (content) content = { ...content, outcome: receipt.terminalOutcome, stagesAtClosure: receipt.stages, sourceRefs };
+        if (content) {
+          const ctx = await memoryContext(tx, receipt.workProductId);
+          const shareableSources = ctx ? Object.keys(await accountCitations(tx, ctx, sourceRefs, sourceLinks)) : [];
+          content = { ...content, account: await currentAccount(tx, companyId, receipt.workProductId, receipt.teamId),
+            acceptsAccount: !ctx?.type.workMemoryPolicy || ctx.type.workMemoryPolicy.mode === "all",
+            readings: ctx ? await terminalReadings(tx, ctx) : [], shareableSources,
+            outcome: receipt.terminalOutcome, stagesAtClosure: receipt.stages, sourceRefs };
+        }
         break;
       case "failure":
         content = await readFailureSequence(tx, companyId, id);

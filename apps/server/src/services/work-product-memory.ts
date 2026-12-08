@@ -1,3 +1,4 @@
+import { terminalDescription, terminalReadings, shareableStopReason } from "./terminal-work-account";
 import { canAttachLookback } from "./legacy-lookback-identity";
 import { isDeepStrictEqual } from "node:util";
 import {
@@ -104,19 +105,34 @@ async function validAccount(tx: Executor, ctx: Context, account: Account, outcom
   return true;
 }
 
-// Only the terminal transition itself is needed to report this minimum account.
+// Every terminal transition can support a receipt. Additional claims require their own evidence.
 async function terminalAccount(tx: Executor, ctx: Context) {
   const date = ctx.work.closedAt ?? ctx.work.sentOutAt;
   if (!date) return null;
-  const proof = ctx.work.finalPolicyId && !ctx.work.stopReason ? await disposition(tx, ctx) : null;
+  const candidate = !ctx.work.stopReason ? await disposition(tx, ctx) : null;
+  const proof = candidate?.verified && candidate.receiptRefs.some(ref => ref.kind !== "closure") ? candidate : null;
   const outcome = ctx.work.stopReason ? "stopped" : proof?.verified ? proof.outcome : ctx.work.sentOutAt ? "sent" : "closed";
   const title = (await publicAuthoringTask(tx, ctx, ctx.work.createdByTaskId, null)) ? ctx.work.title : ctx.type.label;
+  const description = await terminalDescription(tx, ctx);
+  const readings = await terminalReadings(tx, ctx);
+  const reason = (!ctx.type.workMemoryPolicy || ctx.type.workMemoryPolicy.mode === "all") ? await shareableStopReason(tx, ctx) : null;
+  const evidence = proof && "description" in proof ? proof.description : "";
+  const datedStatus = ctx.work.stopReason ? "The team stopped this work"
+    : outcome === "sent" ? "The team handed over the finished work"
+    : outcome === "closed" ? "The team closed the work"
+    : "The team recorded the outcome as " + outcome;
+  const status = datedStatus + " on " + date.toISOString().slice(0, 10) + ".";
+  const observed = [status, reason, evidence, ...readings.map(r => r.text)].filter(Boolean).join("\n");
   return {
     ...empty,
+    sourceRevisionId: description?.revision.id ?? null,
+    sourceFingerprint: description ? (description.authored ? "terminal-narrative" : "terminal-account") : evidence || reason ? "terminal-evidence" : null,
+    authorId: description?.revision.authorId ?? null,
+    canonicalUrl: proof?.verified ? proof.url : null,
     sourceDate: date,
     outcome,
-    summary: { problem: title, details: ctx.type.label, observedOutcome: outcome },
-    receiptRefs: proof?.verified ? proof.receiptRefs : [{ kind: "closure" as const, id: ctx.work.id, at: date.toISOString() }],
+    summary: { problem: title, details: description?.details ?? ctx.type.label, observedOutcome: observed },
+    receiptRefs: [...(proof?.verified ? proof.receiptRefs : [{ kind: "closure" as const, id: ctx.work.id, at: date.toISOString() }]), ...readings.map(({ id, at }) => ({ kind: "fact" as const, id, at }))],
   };
 }
 
@@ -156,12 +172,13 @@ export async function isWorkMemoryCurrent(tx: Executor, row: MemoryRow): Promise
   )
     return false;
   if (row.lookbackRevisionId !== (await findingRevision(tx, ctx))) return false;
-  if (!row.sourceRevisionId) {
+  if (!row.sourceRevisionId || ["terminal-account", "terminal-narrative"].includes(row.sourceFingerprint ?? "")) {
     const minimal = await terminalAccount(tx, ctx);
     return (
       !!minimal &&
+      row.sourceRevisionId === minimal.sourceRevisionId &&
       row.outcome === minimal.outcome &&
-      row.canonicalUrl === null &&
+      row.canonicalUrl === minimal.canonicalUrl &&
       isDeepStrictEqual(row.summary, minimal.summary) &&
       isDeepStrictEqual(row.receiptRefs, minimal.receiptRefs)
     );
@@ -173,7 +190,7 @@ export async function isWorkMemoryCurrent(tx: Executor, row: MemoryRow): Promise
     !!state?.verified &&
     state.outcome === row.outcome &&
     state.url === row.canonicalUrl &&
-    isDeepStrictEqual(state.receiptRefs, row.receiptRefs) &&
+    isDeepStrictEqual([...state.receiptRefs, ...(await terminalReadings(tx, ctx)).map(({ id, at }) => ({kind: "fact", id, at}))], row.receiptRefs) &&
     (!state.approvalId || state.approvalId === row.approvalId) &&
     (await validAccount(tx, ctx, row, state.outcome))
   );
@@ -358,7 +375,7 @@ async function reconcile(tx: Executor, workId: string, submission?: { binding: B
     !!state?.verified &&
     (!state.approvalId || account.approvalId === state.approvalId) &&
     (await validAccount(tx, ctx, account, state.outcome));
-  const minimal = enriched ? null : terminal;
+  const minimal = enriched && terminal?.sourceFingerprint !== "terminal-narrative" ? null : terminal;
   const live = enriched || !!minimal;
   const changes = {
     ...(minimal ?? account),
@@ -376,8 +393,8 @@ async function reconcile(tx: Executor, workId: string, submission?: { binding: B
     typeId: ctx.type.id,
     title: minimal ? minimal.summary.problem : enriched ? account.summary!.problem.slice(0, 200) : "",
     outcome: minimal?.outcome ?? state?.outcome ?? null,
-    receiptRefs: minimal?.receiptRefs ?? (enriched && state ? state.receiptRefs : []),
-    canonicalUrl: enriched ? (state?.url ?? null) : null,
+    receiptRefs: minimal?.receiptRefs ?? (enriched && state ? [...state.receiptRefs, ...(terminal?.receiptRefs.filter(r => r.kind === "fact") ?? [])] : []),
+    canonicalUrl: minimal?.canonicalUrl ?? (enriched ? (state?.url ?? null) : null),
     desiredOperation: live ? ("retain" as const) : ("remove" as const),
   };
   const status = live ? ("queued" as const) : ("pending_evidence" as const);

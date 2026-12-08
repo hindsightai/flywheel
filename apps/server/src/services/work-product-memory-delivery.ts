@@ -1,3 +1,5 @@
+import { terminalReadings } from "./terminal-work-account";
+import { memoryContext } from "./work-product-memory-evidence";
 import { reconcileLegacyLookbacks } from "./legacy-lookback-reconciliation";
 import { workProductMemoryCases as cases, workProductLookbacks, documentRevisions, type Executor, type Database } from "@hindsight-os/db";
 import type { RetainDocumentInput } from "@hindsight-os/hindsight-client";
@@ -32,6 +34,16 @@ async function documentOf(tx: Executor, row: Case): Promise<RetainDocumentInput>
     : [];
   if (row.lookbackRevisionId && !finding) throw new Error("Lookback revision is unavailable");
   const sections = [...new Set([row.summary.problem, row.summary.details, row.summary.observedOutcome])];
+  if (row.receiptRefs.some(r => r.kind === "fact") && row.sourceRevisionId && !row.sourceFingerprint?.startsWith("terminal-")) {
+    const ctx = await memoryContext(tx, row.workProductId);
+    if (ctx) sections.push(...(await terminalReadings(tx, ctx)).map(r => r.text));
+  }
+  const [source] = row.sourceRevisionId ? await tx.select({
+    documentId: documentRevisions.documentId, number: documentRevisions.revisionNumber,
+  }).from(documentRevisions).where(and(eq(documentRevisions.id, row.sourceRevisionId), eq(documentRevisions.companyId, row.companyId))) : [];
+  const sourcePath = source ? `/api/v1/companies/${row.companyId}/documents/${source.documentId}/revisions/${source.number}` : null;
+  if (sourcePath) sections.push(`[Source revision ${source!.number}](${sourcePath})`);
+  if (row.canonicalUrl) sections.push(row.canonicalUrl);
   if (finding) sections.push("## Lookback", finding.revision.body);
   return {
     bankId: row.bankId,
@@ -53,10 +65,13 @@ async function documentOf(tx: Executor, row: Case): Promise<RetainDocumentInput>
             report_url: `/api/v1/companies/${row.companyId}/documents/${finding.revision.documentId}/revisions/${finding.revision.revisionNumber}`,
           }
         : {}),
+      account_quality: row.sourceRevisionId || row.sourceFingerprint === "terminal-evidence" ? "descriptive" : "receipt",
+      ...(!row.sourceRevisionId && !row.sourceFingerprint ? { missing_evidence_reason: "no_shareable_source" } : {}),
       work_product_id: row.workProductId,
       work_product_type_id: row.typeId,
       summary_revision: String(row.desiredRevision),
       source_date: timestamp,
+      ...(sourcePath ? { source_url: sourcePath } : {}),
       ...(row.receiptRefs.length ? { disposition_sources: JSON.stringify(row.receiptRefs) } : {}),
       ...(row.sourceRevisionId ? { source_revision_id: row.sourceRevisionId } : {}),
       ...(row.approvalId ? { approval_id: row.approvalId } : {}),

@@ -1,3 +1,4 @@
+import { currentAccount } from "./terminal-work-account";
 import {
   agents,
   businessFunctions,
@@ -186,6 +187,8 @@ export async function dispatchPendingLookbacks(db: Database, service: DispatchTa
             await service.reassignWithin(savepoint, receipt.companyId, taskId, { kind: "agent", id: context.lead }, "lookback_lead_changed");
           } else {
             const { facts } = await lookbackEvidence(savepoint, receipt);
+            const account = await currentAccount(savepoint, receipt.companyId, receipt.workProductId, receipt.teamId);
+            facts.push(["Current finished-work account", JSON.stringify(account)]);
             const task = await service.openTriggered(savepoint, {
               companyId: receipt.companyId,
               businessFunctionId: receipt.businessFunctionId,

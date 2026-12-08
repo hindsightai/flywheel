@@ -160,3 +160,21 @@ it("withholds a synthesized answer when a cited document belongs outside this re
     expect(answer.answer).not.toContain("Restricted details");
   } finally { reflect.mockRestore(); }
 });
+
+it("delivers the lead's cited account even when the review finds nothing to change", async () => {
+  const { agent, receipt, reports } = await review();
+  const account = {
+    expectedRevision: 1,
+    passages: [{ text: "The team stopped this draft after finding an earlier piece covering its premise.", sourceRefs: [`work_product:${receipt.workProductId}`] }],
+  };
+  await expect(reports.complete(agent, { disposition: "no_finding", account: { ...account, expectedRevision: 999 } })).rejects.toThrow(/changed/);
+  await expect(reports.complete(agent, { disposition: "no_finding", account: {
+    ...account, passages: [{ text: "Unrelated work", sourceRefs: [`work_product:${newId()}`] }],
+  } })).rejects.toThrow(/shareable/);
+  await reports.complete(agent, { disposition: "no_finding", account });
+  await t.ctx.services.workMemoryDelivery.deliverPending();
+  const docs = [...t.ctx.hindsight.documents.values()].flatMap(bank => [...bank.values()]);
+  expect(docs).toHaveLength(1);
+  expect(docs[0]?.content).toContain(account.passages[0]!.text);
+  expect(docs[0]?.tags).not.toContain("kind:lookback");
+});

@@ -88,7 +88,7 @@ export async function publicAuthoringTask(tx: Executor, ctx: Context, taskId: st
   return true;
 }
 
-async function currentDocument(tx: Executor, ctx: Context, key: string) {
+export async function currentDocument(tx: Executor, ctx: Context, key: string) {
   const [row] = await tx
     .select({ doc: documents, rev: documentRevisions })
     .from(documents)
@@ -204,7 +204,7 @@ function observationUrl(link: EvidenceDefinition["publicLink"], target: Record<s
 export async function disposition(tx: Executor, ctx: Context) {
   const { work, type } = ctx;
   const policy = type.workMemoryPolicy ?? disabledPolicy;
-  if (policy.mode === "disabled") return null;
+  if (policy.mode === "disabled" && (type.workMemoryPolicy || !work.finalPolicyId || !(work.sentOutAt || work.closedAt))) return null;
   if (work.stopReason && work.closedAt)
     return policy.captureStopped
       ? { outcome: "stopped", verified: true, url: null, receiptRefs: [receiptRef("closure", work.id, work.closedAt)] }
@@ -250,7 +250,13 @@ export async function disposition(tx: Executor, ctx: Context) {
         if (proof.observation.sourceDocumentRevisionId)
           refs.push(receiptRef("document_revision", proof.observation.sourceDocumentRevisionId, proof.observation.observedAt));
       }
-      return { outcome: terminal?.outcome ?? (work.sentOutAt ? "sent" : "closed"), verified, url, receiptRefs: refs };
+      // Only declared acceptance criteria describe the result. Identity and account fields can contain private values.
+      const description = verified && proof && await publicAuthoringTask(tx, ctx, proof.observation.taskId, proof.observation.runId)
+        ? Object.entries(proof.definition.acceptedValues).filter(([key, value]) =>
+            !proof.definition.identityFields.includes(key) && !Object.hasOwn(proof.definition.boundValues ?? {}, key) &&
+            (typeof value !== "string" || /^[a-z0-9 _-]{1,60}$/i.test(value)))
+          .map(([key,value]) => key + " = " + String(value)).join(", ") : "";
+      return { description, outcome: terminal?.outcome ?? (work.sentOutAt ? "sent" : "closed"), verified, url, receiptRefs: refs };
     }
     if (!terminal) return null;
     const graph = await graphOf(tx, type);

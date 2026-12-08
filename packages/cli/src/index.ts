@@ -1,3 +1,4 @@
+import { registerWorkMemoryCommand } from "./commands/work-memory";
 import { registerWorkModelCommand } from "./commands/work-model";
 import { Command } from "commander";
 import { registerBrowserCommand } from "./browser-container";
@@ -31,6 +32,7 @@ export function buildProgram(): Command {
   registerMediaCommand(program);
   registerDoctorCommand(program);
   registerWorkModelCommand(program);
+  registerWorkMemoryCommand(program);
   registerAccessTokenCommand(program);
   registerTestDriveCommand(program);
   registerUpdateCommand(program);
