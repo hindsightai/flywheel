@@ -422,7 +422,7 @@ it("returns focus to the selected row when using Back on a phone", async () => {
   }
 });
 
-it.each(["Answer", "Other"])("plays scoped examples and submits the question using %s", async (mode) => {
+it.each(["Answer", "Write a reply"])("plays scoped examples and submits the question using %s", async (mode) => {
   const thread = {
     ...review(),
     messages: [{
@@ -470,10 +470,10 @@ it.each(["Answer", "Other"])("plays scoped examples and submits the question usi
   expect(screen.queryByRole("button", { name: "Dismiss" })).toBeNull();
   expect(screen.queryByRole("textbox")).toBeNull();
   await user.click(screen.getByRole("radio", { name: "Sam" }));
-  await user.click(screen.getByRole("button", { name: "Other" }));
+  await user.click(screen.getByRole("button", { name: "Write a reply" }));
   expect(screen.queryByRole("button", { name: "Answer" })).toBeNull();
   await user.type(screen.getByRole("textbox"), "Could we try another voice?");
-  if (mode === "Other") {
+  if (mode === "Write a reply") {
     await user.click(screen.getByRole("button", { name: "Send reply" }));
     expect(calls.find(call => call.url.endsWith("/reply"))?.body).toMatchObject({ body: "Could we try another voice?", expectedAttemptId: thread.currentAttemptId });
     expect(calls.some(call => call.url.endsWith("/act"))).toBe(false);
