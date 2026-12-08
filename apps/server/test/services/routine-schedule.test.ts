@@ -1,8 +1,15 @@
 import { describe, expect, it } from "vitest";
-import { ScheduleError, describeSchedule, instantOf, localParts, nextCronTime, nextDueAt, nextFires, oneDayBefore, parseCron, validateSchedule } from "../../src/services/routine-schedule";
+import { ScheduleError, canonicalSchedule, describeSchedule, instantOf, localParts, nextCronTime, nextDueAt, nextFires, oneDayBefore, parseCron, validateSchedule } from "../../src/services/routine-schedule";
 
 const at = (iso: string) => new Date(iso);
 const next = (expression: string, from: string, timeZone = "UTC") => nextCronTime(parseCron(expression), at(from), timeZone)?.toISOString() ?? null;
+
+it("keeps only the schedule fields in a canonical clock receipt", () => {
+  const cron = { kind: "cron" as const, expression: " 0  8,12 * * * ", timeZone: "America/Denver", other: "private" };
+  expect(canonicalSchedule(cron)).toEqual({ kind: "cron", expression: "0 8,12 * * *", timeZone: "America/Denver" });
+  const interval = { kind: "interval" as const, everyMinutes: 45, other: true };
+  expect(canonicalSchedule(interval)).toEqual({ kind: "interval", everyMinutes: 45 });
+});
 
 describe("parsing a cron expression", () => {
   it("takes a star, a number, a list, a range, and a step", () => {

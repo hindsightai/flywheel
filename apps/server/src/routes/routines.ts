@@ -7,7 +7,6 @@ import {
   RoutineNextFires,
   RoutinePatch,
   RoutineRevisionList,
-  RoutineRun,
   RoutineRunList,
   RoutineTrigger,
   RoutineTriggerCreate,
@@ -115,7 +114,7 @@ export function routineRoutes(deps: RoutineRouteDeps) {
   });
   app.openapi(routes.patchTrigger, async (c) => {
     const { companyId, id, triggerId } = c.req.valid("param");
-    return c.json(await routines.patchTrigger(companyId, id, triggerId, c.req.valid("json")), 200);
+    return c.json(await routines.patchTrigger(companyId, id, triggerId, c.req.valid("json"), await deps.currentActor(c)), 200);
   });
   app.openapi(routes.removeTrigger, async (c) => {
     const { companyId, id, triggerId } = c.req.valid("param");

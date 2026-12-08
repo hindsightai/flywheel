@@ -24,7 +24,7 @@ import type { RequestActor } from "../auth/current-actor";
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from "../errors";
 import { findCompanyById } from "../repos/companies";
 import type { Logger } from "../log";
-import { ScheduleError, describeSchedule, nextDueAt, nextFires, validateSchedule } from "./routine-schedule";
+import { ScheduleError, canonicalSchedule, describeSchedule, nextDueAt, nextFires, validateSchedule } from "./routine-schedule";
 import { hashSecret, mintPublicId, mintSecret, secretMatches } from "./routine-secrets";
 import { ONLY_THE_LEAD, requireLeadWhenAgent, requireOnTeam } from "./team-lead";
 import { linkOf, NO_REASON_LINK, reasonColumnsOf, type ReasonColumns } from "./reason-links";
@@ -69,6 +69,13 @@ function overlapOf(input: { onOverlap?: RoutineOnOverlap | undefined; skipWhenOp
 type RoutineRow = typeof routines.$inferSelect;
 type TriggerRow = typeof routineTriggers.$inferSelect;
 type RunRow = typeof routineRuns.$inferSelect;
+
+interface ScheduleChange {
+  version: 1;
+  triggerId: string;
+  before: RoutineSchedule;
+  after: RoutineSchedule;
+}
 
 /** The task a firing made, as the run row shows it. Null for a firing that made nothing. */
 interface RunTask {
@@ -173,7 +180,7 @@ export const ROUTINE_WAITS_FOR_PILOT = (name: string) => `The boss has not appro
 export const ROUTINE_HAS_NO_OWNER = "Nobody owns this routine yet. The team lead gives it to the agent it hires for the role.";
 
 /** A revision per change, including the first, so a routine is never a definition with no history. */
-export async function writeRoutineRevision(tx: Executor, companyId: string, row: RoutineRow, summary: string | null, actor: RequestActor | null, reason: ReasonColumns = NO_REASON_LINK): Promise<void> {
+export async function writeRoutineRevision(tx: Executor, companyId: string, row: RoutineRow, summary: string | null, actor: RequestActor | null, reason: ReasonColumns = NO_REASON_LINK, scheduleChange?: ScheduleChange): Promise<void> {
   const [last] = await tx
     .select({ revisionNumber: routineRevisions.revisionNumber })
     .from(routineRevisions)
@@ -190,7 +197,7 @@ export async function writeRoutineRevision(tx: Executor, companyId: string, row:
     routineId: row.id,
     taskId: run?.taskId ?? null,
     revisionNumber,
-    definition: definitionOf(row, skillSlugs),
+    definition: { ...definitionOf(row, skillSlugs), ...(scheduleChange && { scheduleChange }) },
     summary,
     authorKind: actor?.kind ?? null,
     authorId: actor?.id ?? null,
@@ -324,17 +331,16 @@ export function createRoutineService(deps: RoutineServiceDeps) {
   }
 
   /** An agent changes a routine only as the lead of the routine's function, and gives the reason. A person passes. */
-  async function requireLeadOfRoutine(companyId: string, row: RoutineRow, actor: RequestActor | null, reason: string | undefined): Promise<void> {
+  async function requireLeadOfRoutine(exec: Executor, companyId: string, row: RoutineRow, actor: RequestActor | null, reason: string | undefined): Promise<void> {
     if (actor?.kind !== "agent") return;
     if (!row.businessFunctionId) throw new ForbiddenError(ONLY_THE_LEAD, { routineId: row.id, agentId: actor.id });
-    await requireLeadWhenAgent(db, companyId, row.businessFunctionId, actor, reason);
+    await requireLeadWhenAgent(exec, companyId, row.businessFunctionId, actor, reason);
   }
 
-  /** The routine's one schedule trigger. A new clock has nowhere to go without one, and no clear place with two. */
-  async function scheduleTriggerOf(companyId: string, routineId: string) {
-    const clocks = await db.select().from(routineTriggers).where(and(eq(routineTriggers.companyId, companyId), eq(routineTriggers.routineId, routineId), eq(routineTriggers.kind, "schedule")));
-    if (clocks.length !== 1) throw new ValidationError(clocks.length === 0 ? "This routine has no schedule to change." : "This routine has more than one schedule. Change each one on the routine's page.", { field: "schedule", routineId });
-    return clocks[0]!;
+  async function lockRoutine(tx: Executor, companyId: string, routineId: string): Promise<RoutineRow> {
+    const [row] = await tx.select().from(routines).where(and(eq(routines.companyId, companyId), eq(routines.id, routineId))).for("update");
+    if (!row) throw new NotFoundError("Routine not found", { routineId });
+    return row;
   }
 
   async function loadRow(companyId: string, routineId: string): Promise<RoutineRow> {
@@ -363,6 +369,42 @@ export function createRoutineService(deps: RoutineServiceDeps) {
       throw err;
     }
     return schedule;
+  }
+
+  /** Both callers hold the routine lock. A routine patch must identify exactly one clock. */
+  async function editTrigger(tx: Executor, routine: RoutineRow, triggerId: string | null, input: RoutineTriggerPatch) {
+    const rows = await tx.select().from(routineTriggers).where(and(
+      eq(routineTriggers.companyId, routine.companyId),
+      eq(routineTriggers.routineId, routine.id),
+      triggerId === null ? eq(routineTriggers.kind, "schedule") : eq(routineTriggers.id, triggerId),
+    )).orderBy(asc(routineTriggers.id)).for("update");
+    if (triggerId === null && rows.length !== 1) {
+      throw new ValidationError(rows.length === 0 ? "This routine has no schedule to change." : "This routine has more than one schedule. Change each one on the routine's page.", { field: "schedule", routineId: routine.id });
+    }
+    const existing = rows[0];
+    if (!existing) throw new NotFoundError("Trigger not found", { triggerId });
+    const previous = existing.schedule ? canonicalSchedule(existing.schedule as RoutineSchedule) : null;
+    let schedule: RoutineSchedule | null = previous;
+    if (input.schedule !== undefined) {
+      const validated = scheduleOrThrow(input.schedule, existing.kind);
+      schedule = validated ? canonicalSchedule(validated) : null;
+    }
+    const clockChanged = JSON.stringify(previous) !== JSON.stringify(schedule);
+    const enabled = input.enabled ?? existing.enabled;
+    const resumed = enabled && !existing.enabled;
+    if (!clockChanged && enabled === existing.enabled) return { updated: existing, resumed, receipt: undefined };
+    const at = now();
+    const [updated] = await tx.update(routineTriggers).set({
+      enabled,
+      ...(clockChanged && { schedule }),
+      ...((resumed || clockChanged) && { nextDueAt: schedule ? nextDueAt(schedule, at) : null }),
+      updatedAt: at,
+    }).where(eq(routineTriggers.id, existing.id)).returning();
+    if (!updated) throw new NotFoundError("Trigger not found", { triggerId });
+    const receipt: ScheduleChange | undefined = clockChanged && previous && updated.schedule
+      ? { version: 1, triggerId: updated.id, before: previous, after: canonicalSchedule(updated.schedule as RoutineSchedule) }
+      : undefined;
+    return { updated, resumed, receipt };
   }
 
   async function insertTrigger(tx: Executor, companyId: string, routineId: string, input: RoutineTriggerCreate): Promise<{ row: TriggerRow; secret: string | null }> {
@@ -692,8 +734,7 @@ export function createRoutineService(deps: RoutineServiceDeps) {
      * with `summary`. Answers the slugs the routine gives after the call.
      */
     async resolveSkillsAgainWithin(tx: Executor, companyId: string, routineId: string, add: readonly string[], summary: string): Promise<string[]> {
-      const [row] = await tx.select().from(routines).where(and(eq(routines.companyId, companyId), eq(routines.id, routineId)));
-      if (!row) throw new NotFoundError("Routine not found", { routineId });
+      const row = await lockRoutine(tx, companyId, routineId);
       const before = (await skillsOf(tx, [row.id])).get(row.id) ?? [];
       const ids = await resolveSkills(tx, companyId, row.businessFunctionId, [...before.map((skill) => skill.slug), ...add], "skip");
       const same = ids.length === before.length && before.every((skill) => ids.includes(skill.id));
@@ -722,49 +763,48 @@ export function createRoutineService(deps: RoutineServiceDeps) {
 
     /** Every change writes a revision, so the one before it can always be put back. */
     async patch(companyId: string, routineId: string, input: RoutinePatch, actor: RequestActor | null): Promise<Routine> {
-      const before = await loadRow(companyId, routineId);
-      await requireLeadOfRoutine(companyId, before, actor, input.summary);
-      if (actor?.kind === "agent" && input.agentId && before.businessFunctionId) await requireOnTeam(db, companyId, before.businessFunctionId, input.agentId);
-      // The schedule is checked before anything is written, so a refused clock leaves the routine as it was.
-      const clock = input.schedule ? await scheduleTriggerOf(companyId, routineId) : null;
-      const reason = await reasonColumnsOf(db, companyId, linkOf(input));
-      // The slugs are checked before anything is written, so a refused skill leaves the routine as it was.
-      const skillIds = input.skills ? await resolveSkills(db, companyId, before.businessFunctionId, input.skills, "refuse") : null;
-      const changes: Record<string, unknown> = { updatedAt: now() };
-      if (input.documentIds !== undefined) {
-        const documentIds = [...new Set(input.documentIds)];
-        // A document that the routine has already needs no new check. A deleted one of these stays until someone removes it.
-        await requireAttachable(
-          db,
-          companyId,
-          documentIds.filter((id) => !before.documentIds.includes(id)),
-          actor,
-        );
-        changes.documentIds = documentIds;
-      }
-      if (input.name !== undefined) changes.name = input.name.trim();
-      if (input.description !== undefined) changes.description = input.description;
-      if (input.instructions !== undefined) changes.instructions = input.instructions;
-      if (input.taskTitle !== undefined) changes.taskTitle = input.taskTitle.trim();
-      if (input.agentId !== undefined) changes.agentId = input.agentId;
-      if (input.projectId !== undefined) changes.projectId = input.projectId;
-      if (input.priority !== undefined) changes.priority = input.priority;
-      if (input.enabled !== undefined) changes.enabled = input.enabled;
-      const onOverlap = overlapOf(input);
-      if (onOverlap !== undefined) {
-        changes.onOverlap = onOverlap;
-        changes.skipWhenOpen = onOverlap === "skip";
-      }
-      if (input.onMissed !== undefined) changes.onMissed = input.onMissed;
-      if (input.skipWhenQuiet !== undefined) changes.skipWhenQuiet = input.skipWhenQuiet;
-      const after = await db.transaction(async (tx) => {
-        const [updated] = await tx.update(routines).set(changes).where(eq(routines.id, routineId)).returning();
+      const { before, after } = await db.transaction(async (tx) => {
+        const before = await lockRoutine(tx, companyId, routineId);
+        await requireLeadOfRoutine(tx, companyId, before, actor, input.summary);
+        if (actor?.kind === "agent" && input.agentId && before.businessFunctionId) await requireOnTeam(tx, companyId, before.businessFunctionId, input.agentId);
+        const reason = await reasonColumnsOf(tx, companyId, linkOf(input));
+        // The slugs are checked before anything is written, so a refused skill leaves the routine as it was.
+        const skillIds = input.skills ? await resolveSkills(tx, companyId, before.businessFunctionId, input.skills, "refuse") : null;
+        const changes: Record<string, unknown> = {};
+        if (input.documentIds !== undefined) {
+          const documentIds = [...new Set(input.documentIds)];
+          // A document that the routine has already needs no new check. A deleted one of these stays until someone removes it.
+          await requireAttachable(
+            tx,
+            companyId,
+            documentIds.filter((id) => !before.documentIds.includes(id)),
+            actor,
+          );
+          changes.documentIds = documentIds;
+        }
+        if (input.name !== undefined) changes.name = input.name.trim();
+        if (input.description !== undefined) changes.description = input.description;
+        if (input.instructions !== undefined) changes.instructions = input.instructions;
+        if (input.taskTitle !== undefined) changes.taskTitle = input.taskTitle.trim();
+        if (input.agentId !== undefined) changes.agentId = input.agentId;
+        if (input.projectId !== undefined) changes.projectId = input.projectId;
+        if (input.priority !== undefined) changes.priority = input.priority;
+        if (input.enabled !== undefined) changes.enabled = input.enabled;
+        const onOverlap = overlapOf(input);
+        if (onOverlap !== undefined) {
+          changes.onOverlap = onOverlap;
+          changes.skipWhenOpen = onOverlap === "skip";
+        }
+        if (input.onMissed !== undefined) changes.onMissed = input.onMissed;
+        if (input.skipWhenQuiet !== undefined) changes.skipWhenQuiet = input.skipWhenQuiet;
+        const clock = input.schedule ? await editTrigger(tx, before, null, { schedule: input.schedule }) : null;
+        if (clock && !clock.receipt && !skillIds && Object.keys(changes).length === 0) return { before, after: before };
+        const [updated] = await tx.update(routines).set({ ...changes, updatedAt: now() }).where(eq(routines.id, routineId)).returning();
         if (!updated) throw new NotFoundError("Routine not found", { routineId });
         if (skillIds) await putSkills(tx, routineId, skillIds);
-        await writeRoutineRevision(tx, companyId, updated, input.summary ?? null, actor, reason);
-        return updated;
+        await writeRoutineRevision(tx, companyId, updated, input.summary ?? null, actor, reason, clock?.receipt);
+        return { before, after: updated };
       });
-      if (clock && input.schedule) await this.patchTrigger(companyId, routineId, clock.id, { schedule: input.schedule });
       // Turned back on with `catch_up`. While it was off the clock recorded each window as "off", so each trigger
       // counts from its newest run that was not one of those.
       if (!before.enabled && after.enabled && after.onMissed === "catch_up") {
@@ -784,7 +824,7 @@ export function createRoutineService(deps: RoutineServiceDeps) {
 
     async remove(companyId: string, routineId: string, actor: RequestActor | null = null, reason?: string): Promise<void> {
       const row = await loadRow(companyId, routineId);
-      await requireLeadOfRoutine(companyId, row, actor, reason);
+      await requireLeadOfRoutine(db, companyId, row, actor, reason);
       // Part C: the server keeps this routine for every business function. The person can turn it off.
       if (row.keptKey) throw new ConflictError("Every business function has this routine. Turn it off to stop it.", { routineId, keptKey: row.keptKey });
       if (actor?.kind === "agent") deps.log.info("the lead deleted a routine", { companyId, routineId, agentId: actor.id, reason });
@@ -900,34 +940,17 @@ export function createRoutineService(deps: RoutineServiceDeps) {
       return { trigger: toTrigger(row), secret };
     },
 
-    async patchTrigger(companyId: string, routineId: string, triggerId: string, input: RoutineTriggerPatch): Promise<RoutineTrigger> {
-      const [existing] = await db
-        .select()
-        .from(routineTriggers)
-        .where(and(eq(routineTriggers.companyId, companyId), eq(routineTriggers.routineId, routineId), eq(routineTriggers.id, triggerId)))
-        .limit(1);
-      if (!existing) throw new NotFoundError("Trigger not found", { triggerId });
-      const changes: Record<string, unknown> = { updatedAt: now() };
-      if (input.schedule !== undefined) {
-        const schedule = scheduleOrThrow(input.schedule, existing.kind);
-        changes.schedule = schedule;
-        // An edited schedule takes effect from the edit, not from whenever the sweep next happened to look.
-        changes.nextDueAt = schedule ? nextDueAt(schedule, now()) : null;
-      }
-      if (input.enabled !== undefined) {
-        changes.enabled = input.enabled;
-        // The clock restarts now. With `skip` the missed windows stay missed. With `catch_up` they fire below.
-        if (input.enabled && existing.schedule) changes.nextDueAt = nextDueAt(existing.schedule as RoutineSchedule, now());
-      }
-      const [updated] = await db.update(routineTriggers).set(changes).where(eq(routineTriggers.id, triggerId)).returning();
-      if (!updated) throw new NotFoundError("Trigger not found", { triggerId });
-      if (input.enabled && !existing.enabled) {
-        const routine = await loadRow(companyId, routineId);
-        if (routine.enabled && routine.onMissed === "catch_up") {
-          await catchUp(companyId, routineId, updated, existing.lastFiredAt);
-          const [after] = await db.select().from(routineTriggers).where(eq(routineTriggers.id, triggerId)).limit(1);
-          if (after) return toTrigger(after);
-        }
+    async patchTrigger(companyId: string, routineId: string, triggerId: string, input: RoutineTriggerPatch, actor: RequestActor | null = null): Promise<RoutineTrigger> {
+      const { updated, catchUpMissed } = await db.transaction(async (tx) => {
+        const routine = await lockRoutine(tx, companyId, routineId);
+        const { updated, resumed, receipt } = await editTrigger(tx, routine, triggerId, input);
+        if (receipt) await writeRoutineRevision(tx, companyId, routine, null, actor, NO_REASON_LINK, receipt);
+        return { updated, catchUpMissed: resumed && routine.enabled && routine.onMissed === "catch_up" };
+      });
+      if (catchUpMissed) {
+        await catchUp(companyId, routineId, updated, updated.lastFiredAt);
+        const [after] = await db.select().from(routineTriggers).where(eq(routineTriggers.id, triggerId)).limit(1);
+        if (after) return toTrigger(after);
       }
       return toTrigger(updated);
     },

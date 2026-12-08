@@ -2,9 +2,10 @@ import { beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { and, eq, isNull, sql } from "drizzle-orm";
 import { businessFunctions, experiments, measures, newId, routineRevisions, routineSkills, skills as skillsTable, routineRuns, routineTriggers, routines as routinesTable, tasks as tasksTable } from "@hindsight-os/db";
 import { MeasureDefine, type Routine, type RoutineCreate, type RoutineRun, type RoutineTrigger } from "@hindsight-os/shared";
+import { RUN_ID_HEADER } from "../../src/auth/current-actor";
 import { ValidationError } from "../../src/errors";
 import { nextDueAt } from "../../src/services/routine-schedule";
-import { asAgent, createBusinessFunction, createCompany, createProject, createTeam, hireAgent, startRun } from "../support/fixtures";
+import { asAgent, createBusinessFunction, createCompany, createTask, createProject, createTeam, hireAgent, startRun } from "../support/fixtures";
 import { settleSetup } from "../support/setup-requests";
 import { createTestContext, type TestContext } from "../support/harness";
 
@@ -505,10 +506,68 @@ describe("the clock", () => {
     expect(await json<Routine>("GET", `/routines/${routine.id}`)).toMatchObject({ late: false, lateSince: null });
   });
 
+  it("records the schedule-only edit, keeps the old receipt across later edits and never replays it on restore", async () => {
+    const routine = await make({ trigger: schedule(60) });
+    const path = `/routines/${routine.id}`;
+    const triggerId = routine.triggers[0]!.id;
+    const five = schedule(5).schedule;
+    const ten = schedule(10).schedule;
+    const changed = await json<RoutineTrigger>("PATCH", `${path}/triggers/${triggerId}`, { schedule: five });
+    expect(changed.schedule).toEqual(five);
+    const noop = await json<RoutineTrigger>("PATCH", `${path}/triggers/${triggerId}`, { schedule: five });
+    expect(noop.nextDueAt).toEqual(changed.nextDueAt);
+    expect(await json("PATCH", path, { schedule: five })).toMatchObject({ revisionCount: 2, triggers: [{ nextDueAt: changed.nextDueAt }] });
+    await json("PATCH", path, { schedule: ten });
+    await json("POST", `${path}/revisions/2/restore`);
+    expect(await json("GET", path)).toMatchObject({ revisionCount: 4, triggers: [{ schedule: ten }] });
+    const rows = await ctx.db.select().from(routineRevisions).where(eq(routineRevisions.routineId, routine.id)).orderBy(routineRevisions.revisionNumber);
+    expect(rows.map(r => r.definition.scheduleChange)).toEqual([
+      undefined, { version: 1, triggerId, before: schedule(60).schedule, after: five },
+      { version: 1, triggerId, before: five, after: ten }, undefined,
+    ]);
+    expect(rows[1]).toMatchObject({ authorKind: "user", authorId: ctx.operator.id, taskId: null });
+  });
+
+  it("leaves the clock, instructions and revisions intact when a combined edit fails", async () => {
+    const routine = await make({ trigger: schedule(60) });
+    const path = `/routines/${routine.id}`;
+    const revisions = await json("GET", `${path}/revisions`);
+    const invalid = await ctx.request("PATCH", base() + path, { instructions: "Different", schedule: { kind: "cron", expression: "99 * * * *", timeZone: "UTC" } });
+    expect(invalid.status).toBe(400);
+    expect(await json("GET", path)).toMatchObject({ instructions: routine.instructions, triggers: routine.triggers, revisionCount: 1 });
+    await ctx.sql`ALTER TABLE hindsight_os.routine_revisions ADD CONSTRAINT test_reject_receipt CHECK (summary IS DISTINCT FROM 'reject receipt')`;
+    try {
+      const rejected = await ctx.request("PATCH", base() + path, { instructions: "Different", schedule: schedule(30).schedule, summary: "reject receipt" });
+      expect(rejected.status).toBe(500);
+      expect(await json("GET", path)).toMatchObject({ instructions: routine.instructions, triggers: routine.triggers, revisionCount: 1 });
+      expect(await json("GET", `${path}/revisions`)).toEqual(revisions);
+    } finally {
+      await ctx.sql`ALTER TABLE hindsight_os.routine_revisions DROP CONSTRAINT test_reject_receipt`;
+    }
+  });
+
+  it("serializes simultaneous edits into a contiguous clock history", async () => {
+    const routine = await make({ trigger: schedule(60) });
+    const triggerId = routine.triggers[0]!.id;
+    const path = `/routines/${routine.id}`;
+    const responses = await Promise.all([
+      ctx.request("PATCH", base() + path, { schedule: schedule(30).schedule }),
+      ctx.request("PATCH", base() + path + `/triggers/${triggerId}`, { schedule: schedule(15).schedule }),
+    ]);
+    expect(responses.map(r => r.status)).toEqual([200, 200]);
+    const rows = await ctx.db.select().from(routineRevisions).where(eq(routineRevisions.routineId, routine.id)).orderBy(routineRevisions.revisionNumber);
+    expect(rows).toHaveLength(3);
+    const first = rows[1]!.definition.scheduleChange as { before: unknown; after: unknown };
+    expect(first.before).toEqual(schedule(60).schedule);
+    const current = await json<Routine>("GET", path);
+    expect(rows[2]!.definition.scheduleChange).toEqual({ version: 1, triggerId, before: first.after, after: current.triggers[0]!.schedule });
+  });
+
   it("takes effect from the edit when the schedule is changed", async () => {
-    const routine = await make({ trigger: schedule(1440) });
+    const routine = await make({ trigger: { ...schedule(1440), enabled: false } });
     const triggerId = routine.triggers[0]?.id as string;
-    const changed = await json<RoutineTrigger>("PATCH", `/routines/${routine.id}/triggers/${triggerId}`, { schedule: { kind: "interval", everyMinutes: 5 } });
+    const changed = await json<RoutineTrigger>("PATCH", `/routines/${routine.id}/triggers/${triggerId}`, { schedule: { kind: "interval", everyMinutes: 5 }, enabled: true });
+    expect(changed.enabled).toBe(true);
     expect(changed.describes).toBe("Every 5 minutes");
     expect(new Date(changed.nextDueAt as string).getTime()).toBeLessThan(Date.now() + 6 * 60_000);
   });
@@ -816,11 +875,20 @@ describe("the lead of a team creates a routine", () => {
 
     // A new clock and new words, with the reason on the revision.
     const daily = { kind: "cron", expression: "0 9 * * *", timeZone: "America/Chicago" };
-    const changed = await ctx.request("PATCH", `${base()}/routines/${created.id}`, { instructions: "Write today's summary.", schedule: daily, summary: "The numbers move each day." }, lead);
+    const task = await createTask(ctx, companyId, { title: "Review frequency", assignee: { kind: "agent", id: leadId } });
+    const run = await startRun(ctx, companyId, leadId, task.id);
+    const changed = await ctx.request("PATCH", `${base()}/routines/${created.id}`, { instructions: "Write today's summary.", schedule: daily, summary: "The numbers move each day." }, { ...lead, [RUN_ID_HEADER]: run.id });
     expect(changed.status, await changed.clone().text()).toBe(200);
     expect(await changed.json()).toMatchObject({ instructions: "Write today's summary.", triggers: [expect.objectContaining({ schedule: daily })] });
     const [revision] = (await (await ctx.request("GET", `${base()}/routines/${created.id}/revisions`)).json()).items as Array<{ summary: string }>;
     expect(revision!.summary).toBe("The numbers move each day.");
+
+    const rows = await ctx.db.select().from(routineRevisions).where(eq(routineRevisions.routineId, created.id)).orderBy(routineRevisions.revisionNumber);
+    expect(rows).toHaveLength(2);
+    expect(rows[1]).toMatchObject({ authorId: leadId, taskId: task.id, definition: {
+      instructions: "Write today's summary.",
+      scheduleChange: { version: 1, triggerId: created.triggers[0]!.id, before: created.triggers[0]!.schedule, after: daily },
+    } });
 
     // Stopped, then refused with no reason, and refused for an agent that does not lead.
     expect(await (await ctx.request("PATCH", `${base()}/routines/${created.id}`, { enabled: false, summary: "It moves no number." }, lead)).json()).toMatchObject({ enabled: false });

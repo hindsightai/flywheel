@@ -24,6 +24,12 @@ export interface CronSchedule {
 
 export type RoutineSchedule = IntervalSchedule | CronSchedule;
 
+/** The public clock fields, in a stable order for comparing persisted and submitted schedules. */
+export function canonicalSchedule(schedule: RoutineSchedule): RoutineSchedule {
+  if (schedule.kind === "interval") return { kind: "interval", everyMinutes: schedule.everyMinutes };
+  return { kind: "cron", expression: schedule.expression.trim().replace(/\s+/g, " "), timeZone: schedule.timeZone };
+}
+
 const MINUTE_MS = 60_000;
 
 /** The five fields, with the range each may take. Day-of-week is 0–6 with 0 and 7 both meaning Sunday. */
