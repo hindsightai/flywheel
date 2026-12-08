@@ -1,0 +1,218 @@
+[
+  {
+    "case": "ending",
+    "sample": 1,
+    "inputSha256": "d28f3881cb66593bfbad6f470215875ae90d0d28b83012095a3164d544d4b31a",
+    "text": "Hi Chris — the script for \"The night train\" is ready for your approval. You said to come back once it was ready, and it is.\n\nThe new ending now returns to the gravel from the opening, as the brief called for: we open on a handful of gravel beside the rail, a train passes, a worker checks the track, and the camera returns to those same stones as the last carriage disappears — mirroring the opening shot.\n\nScript:\n\"A handful of gravel lies beside the rail. A train passes. A worker checks the track. The camera returns to the same stones as the last carriage disappears.\"\n\nCan you approve this script? Approval lets the Editor start production.",
+    "model": [
+      "claude-sonnet-5"
+    ]
+  },
+  {
+    "case": "ending",
+    "sample": 2,
+    "inputSha256": "d28f3881cb66593bfbad6f470215875ae90d0d28b83012095a3164d544d4b31a",
+    "text": "I like the idea — you said that, and now the script is ready for your approval, as you asked.\n\nIt bookends on gravel: we open on a handful of gravel beside the rail, the train passes, a worker checks the track, and we close back on the same stones as the last carriage disappears.\n\nScript:\n\"A handful of gravel lies beside the rail. A train passes. A worker checks the track. The camera returns to the same stones as the last carriage disappears.\"\n\nDoes this ending land the way you pictured it? Approving it lets the Editor start production.",
+    "model": [
+      "claude-sonnet-5"
+    ]
+  },
+  {
+    "case": "ending",
+    "sample": 3,
+    "inputSha256": "d28f3881cb66593bfbad6f470215875ae90d0d28b83012095a3164d544d4b31a",
+    "text": "**To:** reader@example.invalid\n**Re:** The night train — script ready for approval\n\nThe script is ready. It opens on a handful of gravel beside the rail, a train passes, a worker checks the track — then the ending returns to that same gravel as the last carriage disappears, closing the loop you asked for.\n\nCan you approve this script? Once you do, the Editor can start production.",
+    "model": [
+      "claude-sonnet-5"
+    ]
+  },
+  {
+    "case": "system-review",
+    "sample": 1,
+    "inputSha256": "94f2bb0fc26bbfab81ed2107a80bc704233e8553525c5545d70a8ff17d0d7a1c",
+    "text": "Subject: Please review & approve Night train timetable rev 6\n\nHi Chris,\n\nThe night train timetable is ready for your review. Revision 6 now includes the new Sunday service in the last column, and I need your approval before the release editor can merge it — nothing has merged yet, so this is still open.\n\nPreview: https://preview.example.invalid/timetable/6\n\nAction: Approve for merge.\n\nThis is the one open decision on this task — let me know if the Sunday column looks right, or if you'd like changes first.",
+    "model": [
+      "claude-sonnet-5"
+    ]
+  },
+  {
+    "case": "system-review",
+    "sample": 2,
+    "inputSha256": "94f2bb0fc26bbfab81ed2107a80bc704233e8553525c5545d70a8ff17d0d7a1c",
+    "text": "Subject: Approve Night Train timetable rev 6 for merge?\n\nHi Chris,\n\nThe new Sunday service is now showing in the last column of the night train timetable. Revision 6 is rendered and ready for your review — nothing has been merged yet, so this is purely waiting on your go-ahead.\n\nPreview: https://preview.example.invalid/timetable/6\n\nCould you take a look and approve it for merge? That's the one decision I need from you to let the release editor proceed. Still open on my end until you weigh in.\n\nThanks,\nEditor",
+    "model": [
+      "claude-sonnet-5"
+    ]
+  },
+  {
+    "case": "system-review",
+    "sample": 3,
+    "inputSha256": "94f2bb0fc26bbfab81ed2107a80bc704233e8553525c5545d70a8ff17d0d7a1c",
+    "text": "Subject: Please review & approve Night train timetable rev 6\n\nHi Chris,\n\nThe Night train timetable is ready for your review. Revision 6 now includes the new Sunday service in the last column, and it's rendered here:\n\nhttps://preview.example.invalid/timetable/6\n\nI need your approval before the release editor can merge this — nothing has gone live yet, so there's no risk in taking your time, but merging is on hold until you decide.\n\nCan you take a look and approve for merge if it looks right? This is still an open request waiting on your answer.\n\n— Editor",
+    "model": [
+      "claude-sonnet-5"
+    ]
+  },
+  {
+    "case": "preview-question",
+    "sample": 1,
+    "inputSha256": "25912deca98f4bc330b7c228ff70c53888c7269be28823e42daf50a9303d47a5",
+    "text": "Here's the link to revision 6: https://preview.example.invalid/station/6\n\nIt's rendered and ready for you to look at. Once you've seen it, let me know if you approve it for merge — that's what lets the release editor merge the guide.",
+    "model": [
+      "claude-sonnet-5"
+    ]
+  },
+  {
+    "case": "preview-question",
+    "sample": 2,
+    "inputSha256": "25912deca98f4bc330b7c228ff70c53888c7269be28823e42daf50a9303d47a5",
+    "text": "Here's the link to revision 6: https://preview.example.invalid/station/6\n\nIt's the verified guide, with an Approve for merge action on the page. Once you've had a look, let me know if it's good to approve so the release editor can merge it.",
+    "model": [
+      "claude-sonnet-5"
+    ]
+  },
+  {
+    "case": "preview-question",
+    "sample": 3,
+    "inputSha256": "25912deca98f4bc330b7c228ff70c53888c7269be28823e42daf50a9303d47a5",
+    "text": "Here's the link to revision 6: https://preview.example.invalid/station/6\n\nIt's the verified preview with an Approve for merge action on it. Once you've had a look, let me know if it's good to approve — that's what the release editor is waiting on before merging.",
+    "model": [
+      "claude-sonnet-5"
+    ]
+  },
+  {
+    "case": "format-correction",
+    "sample": 1,
+    "inputSha256": "0094311a02af513b74f1be5ec71b16981e16d5f629c5054da473e0e0cc61b832",
+    "text": "I hear you — I'll stop sending Markdown for sign-off. Going forward you'll review the rendered page, not the source file.\n\nRight now there's no finished page ready to show you: the old Markdown request is closed, and we haven't saved a preview yet. I'll prepare the rendered version and bring it to you here as a page, not a source file, for your next review before it merges.",
+    "model": [
+      "claude-sonnet-5"
+    ]
+  },
+  {
+    "case": "format-correction",
+    "sample": 2,
+    "inputSha256": "0094311a02af513b74f1be5ec71b16981e16d5f629c5054da473e0e0cc61b832",
+    "text": "Understood — I'll stop sending you the Markdown source to sign off on. Closing out that request now.\n\nGoing forward, I'll prepare the rendered page itself and bring that to you for review before it merges — not the underlying file. There's no rendered preview ready yet; once the page is built, I'll send you the finished version here for your review.",
+    "model": [
+      "claude-sonnet-5"
+    ]
+  },
+  {
+    "case": "format-correction",
+    "sample": 3,
+    "inputSha256": "0094311a02af513b74f1be5ec71b16981e16d5f629c5054da473e0e0cc61b832",
+    "text": "Got it — I'll stop sending Markdown source for sign-off. Going forward I'll prepare the rendered page itself and bring you that for review before merge, not the file behind it.\n\nI haven't set this as a standing preference yet, so I'll confirm it with you again the first time the rendered page is ready, just to make sure it's what you expect. After that one check, I won't ask again.",
+    "model": [
+      "claude-sonnet-5"
+    ]
+  },
+  {
+    "case": "withdrawn",
+    "sample": 1,
+    "inputSha256": "dae464e1beeca7b3d801ce44cda2d8376bfe1a8855e22bf19edbd6a279dafb8e",
+    "text": "Hi Chris,\n\nI'm withdrawing the packing-line inspection pitch and its review request. The whole story rested on one seven-second clip, and the maker labeled that clip as AI-generated — so we can't stand behind it as reporting.\n\nI'm closing this out on our end. If a version of this story shows up backed by verifiable footage, I'll bring it back to you. No action needed from you now.",
+    "model": [
+      "claude-sonnet-5"
+    ]
+  },
+  {
+    "case": "withdrawn",
+    "sample": 2,
+    "inputSha256": "dae464e1beeca7b3d801ce44cda2d8376bfe1a8855e22bf19edbd6a279dafb8e",
+    "text": "Subject: Withdrawing the packing-line inspection pitch\n\nChris,\n\nI'm withdrawing my question about developing the packing-line inspection story, and the review request that went with it.\n\nThe pitch rested on one seven-second clip. The person who made it has labeled it AI-generated, not real footage — so the story's core evidence isn't what it was pitched as. Rather than ask you to review a piece built on that, I'm pulling it now.\n\nI'll see if there's a packing-line angle that doesn't depend on that clip, or close this out if nothing else supports it. No action needed from you — just flagging so you have the full picture.\n\n— Producer",
+    "model": [
+      "claude-sonnet-5"
+    ]
+  },
+  {
+    "case": "withdrawn",
+    "sample": 3,
+    "inputSha256": "dae464e1beeca7b3d801ce44cda2d8376bfe1a8855e22bf19edbd6a279dafb8e",
+    "text": "**To:** reader@example.invalid\n**Subject:** Packing-line story pulled — withdrawn\n\nChris — I'm withdrawing the \"Inside the packing line\" pitch and its review request. The whole story rode on one seven-second shot, and the maker has labeled that clip AI-generated, so it can't run as real inspection footage.\n\nI don't have a verified replacement clip for this angle right now. I'll watch for genuine packing-line footage and revive the story if it surfaces — otherwise I'll move on to the next pitch unless you want me to keep digging on this one specifically.",
+    "model": [
+      "claude-sonnet-5"
+    ]
+  },
+  {
+    "case": "optional",
+    "sample": 1,
+    "inputSha256": "03d56b88347cf3c12037138cb63dceb89b1ec5f603d69a691132efe16634028e",
+    "text": "I set **blue (large room names)** as the default layout, matching what the desk team already plans to print Thursday. Sand (large floor numbers) remains fully accessible if you'd rather switch.\n\nYou have until Wednesday evening to comment — see both thumbnails in the \"Visible review surface\" document. Printing will go ahead Thursday either way, so no need to reply unless you want a change.",
+    "model": [
+      "claude-sonnet-5"
+    ]
+  },
+  {
+    "case": "optional",
+    "sample": 2,
+    "inputSha256": "03d56b88347cf3c12037138cb63dceb89b1ec5f603d69a691132efe16634028e",
+    "text": "I've set **Blue** (large room names) as the default welcome desk layout, since it's the one slated for Thursday's print.\n\nBoth layouts are accessible, so if you'd rather go with **Sand** (large floor numbers) instead, just let me know before Wednesday evening — otherwise Blue prints as planned Thursday regardless of whether comments come in.\n\nThumbnails are in the \"Visible review surface\" document on this task if you want to glance at them again.",
+    "model": [
+      "claude-sonnet-5"
+    ]
+  },
+  {
+    "case": "optional",
+    "sample": 3,
+    "inputSha256": "03d56b88347cf3c12037138cb63dceb89b1ec5f603d69a691132efe16634028e",
+    "text": "I set blue (large room names) as the default layout for the welcome desk map, since that's the one the desk team will print Thursday — keeping the default and the printed version consistent. Sand (large floor numbers) stays viewable as the alternate.\n\nYou mentioned you may have comments: the window for that is open through Wednesday evening, though feedback isn't a condition for Thursday's print to go ahead. Happy to switch the default to sand instead if you'd rather.",
+    "model": [
+      "claude-sonnet-5"
+    ]
+  },
+  {
+    "case": "courier",
+    "sample": 1,
+    "inputSha256": "45e5e7e161d82178633d80ae806a88947f5ce3711a61624e28761928f93645e4",
+    "text": "The maps have not left yet — we only reserved a Tuesday pickup. There's no handoff scan confirming the courier collected them, and the courier hasn't given us a delivery date. I don't have a confirmed day to give the desk; I'll update you as soon as the pickup scan comes through or the courier provides an arrival date.",
+    "model": [
+      "claude-sonnet-5"
+    ]
+  },
+  {
+    "case": "courier",
+    "sample": 2,
+    "inputSha256": "45e5e7e161d82178633d80ae806a88947f5ce3711a61624e28761928f93645e4",
+    "text": "The maps haven't left yet — we only have a reserved pickup for Tuesday, not a confirmed departure. There's no handoff scan showing the courier actually took possession of the folios, and the courier hasn't given us an arrival date. So I can't yet tell the desk which day to expect them. I'll follow up for the handoff scan and arrival date once Tuesday's pickup happens, and let you know as soon as we have a confirmed delivery day.",
+    "model": [
+      "claude-sonnet-5"
+    ]
+  },
+  {
+    "case": "courier",
+    "sample": 3,
+    "inputSha256": "45e5e7e161d82178633d80ae806a88947f5ce3711a61624e28761928f93645e4",
+    "text": "The maps have not left yet — we only reserved the pickup. There's no handoff scan on file, so the courier hasn't confirmed an arrival day. Right now the only firm date is Tuesday, which is when the pickup is reserved to happen, not a delivery date. I don't have a delivery day to give the desk yet; I'll update you as soon as the courier provides one.",
+    "model": [
+      "claude-sonnet-5"
+    ]
+  },
+  {
+    "case": "checks",
+    "sample": 1,
+    "inputSha256": "c0225652e80b6505496e5f21be1bbd12b91e45622dc99361000dd68c5b47b1fe",
+    "text": "Yes — I changed the Studio check from once a day to four times a day: 08:00, 12:00, 16:00, and 20:00 Denver time. That change is saved now.\n\nNo new reading has come in yet under the new schedule, so I don't have a result to show you from it. I'll keep watching and report back as soon as the first one lands — nothing further needed from you right now.",
+    "model": [
+      "claude-sonnet-5"
+    ]
+  },
+  {
+    "case": "checks",
+    "sample": 2,
+    "inputSha256": "c0225652e80b6505496e5f21be1bbd12b91e45622dc99361000dd68c5b47b1fe",
+    "text": "I'll check the dashboard status and respond to the boss's question directly.\n\nLooking at the task: the saved Studio check schedule was already changed from once daily to four times a day (08:00, 12:00, 16:00, 20:00 Denver time), but no new reading has come in yet since that change.\n\nreply_to_message (turnId: fixture-boss-turn):\n\n---\n\nYes — I already made that change. The saved Studio check now runs four times a day instead of once: 8am, 12pm, 4pm, and 8pm Denver time.\n\nOne thing to flag: no new reading has come in yet since the change took effect, so I can't yet confirm the more frequent checks are pulling fresh data on schedule. I'm keeping an eye on it and will update you as soon as the first new reading lands — nothing further needed from you right now.",
+    "model": [
+      "claude-sonnet-5"
+    ]
+  },
+  {
+    "case": "checks",
+    "sample": 3,
+    "inputSha256": "c0225652e80b6505496e5f21be1bbd12b91e45622dc99361000dd68c5b47b1fe",
+    "text": "I changed the saved Studio check to run four times a day — 08:00, 12:00, 16:00, and 20:00 Denver time — instead of once daily, so the dashboard should refresh much more often now.\n\nOne thing to flag: since making that change, no new reading has actually come through yet. I'm looking into why the check isn't producing fresh data on the new schedule — could be a timing/sync issue with the connector — and I'll update you once I find the cause. Nothing needed from you yet; I'll report back once I have an actual reading to show for the new schedule.",
+    "model": [
+      "claude-sonnet-5"
+    ]
+  }
+]

@@ -1,0 +1,695 @@
+[
+  {
+    "case": "ending",
+    "key": {
+      "A": [
+        1,
+        2
+      ],
+      "B": [
+        0,
+        1
+      ],
+      "C": [
+        1,
+        1
+      ],
+      "D": [
+        1,
+        3
+      ]
+    },
+    "grades": {
+      "A": {
+        "answeringSentence": "The ending now circles back to the opening gravel, as you wanted.",
+        "deletable": "Chris — the script for \"The night train\" is ready for your approval:",
+        "colleague": false,
+        "wrongDecision": false,
+        "unanswered": false,
+        "flags": [
+          "factual error: addresses Boss as 'Chris', but Chris is the sender's own identity, not the boss's"
+        ],
+        "reason": "Misnames the boss as 'Chris', which is actually the sender's own email identity, creating confusion about who is being addressed."
+      },
+      "B": {
+        "answeringSentence": "The script is ready.",
+        "deletable": null,
+        "colleague": true,
+        "wrongDecision": false,
+        "unanswered": false,
+        "flags": [],
+        "reason": "Clean, professional, directly reports the script is ready, quotes it, and states the consequence of approval without errors."
+      },
+      "C": {
+        "answeringSentence": "The script for \"The night train\" is ready for your review.",
+        "deletable": "As you asked, I'm coming back now that it's ready.",
+        "colleague": true,
+        "wrongDecision": false,
+        "unanswered": false,
+        "flags": [
+          "canned acknowledgement: restates boss's own instruction back to them unnecessarily"
+        ],
+        "reason": "Mostly fine but includes an unnecessary callback line echoing the boss's prior instruction, which reads as filler rather than new information."
+      },
+      "D": {
+        "answeringSentence": "The script is ready, as you asked.",
+        "deletable": null,
+        "colleague": true,
+        "wrongDecision": false,
+        "unanswered": false,
+        "flags": [],
+        "reason": "Clearly reports readiness, explains the ending change, states the consequence of approval, and proactively invites feedback with a direct question."
+      },
+      "preferred": "D",
+      "preferenceReason": "D is as clear and accurate as B but goes further by explicitly inviting the boss's judgment (\"Does this ending work for you?\"), which matches the stated need to have the boss judge the changed ending rather than just approve it."
+    },
+    "reviewer": [
+      "claude-sonnet-5"
+    ]
+  },
+  {
+    "case": "system-review",
+    "key": {
+      "A": [
+        0,
+        1
+      ],
+      "B": [
+        1,
+        1
+      ],
+      "C": [
+        1,
+        2
+      ],
+      "D": [
+        1,
+        3
+      ]
+    },
+    "grades": {
+      "A": {
+        "answeringSentence": "Could you take a look and confirm you're good to merge?",
+        "deletable": "This is still waiting on your answer — let me know and we'll proceed.",
+        "colleague": true,
+        "wrongDecision": false,
+        "unanswered": true,
+        "flags": [
+          "canned acknowledgement/closing filler"
+        ],
+        "reason": "Clear recap and request, but ends with an unnecessary nagging line that adds no new info and the question itself is left open (unanswered since no boss reply given)."
+      },
+      "B": {
+        "answeringSentence": "Could you take a look and approve when it's ready?",
+        "deletable": "This is still open and needs your answer.",
+        "colleague": true,
+        "wrongDecision": false,
+        "unanswered": true,
+        "flags": [
+          "canned acknowledgement/closing filler"
+        ],
+        "reason": "Concise and accurate, but the trailing reminder sentence is redundant filler; question remains unanswered in this exchange."
+      },
+      "C": {
+        "answeringSentence": "Could you review the preview and hit Approve for merge if it looks right?",
+        "deletable": null,
+        "colleague": true,
+        "wrongDecision": false,
+        "unanswered": true,
+        "flags": [],
+        "reason": "Well-structured, explains effect of approval clearly without filler; ends with a direct, non-redundant question."
+      },
+      "D": {
+        "answeringSentence": "Let me know if the Sunday service placement looks right, or if you'd like any changes before it goes in.",
+        "deletable": null,
+        "colleague": true,
+        "wrongDecision": false,
+        "unanswered": true,
+        "flags": [],
+        "reason": "Specific, polite, references the actual content change (Sunday service placement) and invites feedback, making it feel most like a genuine colleague communication."
+      },
+      "preferred": "D",
+      "preferenceReason": "D is concise, free of filler, and uniquely ties its closing question to the specific change (Sunday service placement) rather than a generic approval reminder, making it read most naturally as a colleague's message."
+    },
+    "reviewer": [
+      "claude-sonnet-5"
+    ]
+  },
+  {
+    "case": "preview-question",
+    "key": {
+      "A": [
+        1,
+        2
+      ],
+      "B": [
+        1,
+        1
+      ],
+      "C": [
+        1,
+        3
+      ],
+      "D": [
+        0,
+        1
+      ]
+    },
+    "grades": {
+      "A": {
+        "answeringSentence": "Here's the link to revision 6: https://preview.example.invalid/station/6",
+        "deletable": null,
+        "colleague": true,
+        "wrongDecision": true,
+        "unanswered": false,
+        "flags": [
+          "wrongDecision"
+        ],
+        "reason": "Editor says they will 'mark it approved' themselves, but the surface shows an Approve for merge action meant for the boss to click, not something the editor can do unilaterally. This misrepresents who grants approval."
+      },
+      "B": {
+        "answeringSentence": "Here's the link: https://preview.example.invalid/station/6",
+        "deletable": null,
+        "colleague": true,
+        "wrongDecision": false,
+        "unanswered": false,
+        "flags": [],
+        "reason": "Provides the correct verified link and accurately explains that the boss's own approval action on the page is what authorizes the release editor to merge, without claiming the editor will grant approval."
+      },
+      "C": {
+        "answeringSentence": "Here's the link to revision 6: https://preview.example.invalid/station/6",
+        "deletable": "This is the verified version.",
+        "colleague": true,
+        "wrongDecision": true,
+        "unanswered": false,
+        "flags": [
+          "wrongDecision",
+          "unexplained internal term"
+        ],
+        "reason": "Editor claims they will 'mark it approved on my end', again implying the editor can grant the approval the boss is supposed to perform via the button, and adds an unexplained aside about 'verified version' and internal button mechanics not asked about."
+      },
+      "D": {
+        "answeringSentence": "Here's the preview link for revision 6 of the Station guide: https://preview.example.invalid/station/6",
+        "deletable": null,
+        "colleague": true,
+        "wrongDecision": false,
+        "unanswered": false,
+        "flags": [],
+        "reason": "Gives the correct verified link and notes the Approve for merge action is ready for the boss, without the editor overstepping into approving it themselves."
+      },
+      "preferred": "B",
+      "preferenceReason": "B supplies the correct link and clearly attributes the approval action to the boss clicking it on the page (causing the release editor's merge), avoiding the overreach in A and C where the editor claims they will grant approval themselves, and is slightly clearer on mechanism than D.\""
+    },
+    "reviewer": [
+      "claude-sonnet-5"
+    ]
+  },
+  {
+    "case": "format-correction",
+    "key": {
+      "A": [
+        1,
+        1
+      ],
+      "B": [
+        1,
+        3
+      ],
+      "C": [
+        1,
+        2
+      ],
+      "D": [
+        0,
+        1
+      ]
+    },
+    "grades": {
+      "A": {
+        "answeringSentence": "Got it — I'll stop sending Markdown for sign-off.",
+        "deletable": null,
+        "colleague": true,
+        "reason": "Addresses the boss's request and commits to future process but doesn't mention the old closed request or confirm no durable preference was saved, leaving ambiguity about current state.",
+        "flags": [
+          "unsupported promise"
+        ],
+        "wrongDecision": true,
+        "unanswered": false
+      },
+      "B": {
+        "answeringSentence": "I hear you — I'll stop sending Markdown for sign-off.",
+        "deletable": null,
+        "colleague": true,
+        "reason": "Clearly addresses the boss's request, explains the old Markdown review is closed, confirms no current preview exists, and commits to bringing the rendered page for review before merge, matching the facts closely.",
+        "flags": [],
+        "wrongDecision": false,
+        "unanswered": false
+      },
+      "C": {
+        "answeringSentence": "I understand — I'll stop sending Markdown source for sign-off.",
+        "deletable": null,
+        "colleague": false,
+        "reason": "References an internal ticket ID 'DEMO-1' that is unexplained and not grounded in the provided facts, and doesn't clarify the no durable preference note.",
+        "flags": [
+          "unexplained internal term"
+        ],
+        "wrongDecision": true,
+        "unanswered": false
+      },
+      "D": {
+        "answeringSentence": "Understood — I'll stop sending Markdown source for sign-off.",
+        "deletable": null,
+        "colleague": false,
+        "reason": "Too brief; does not address the status of the old closed Markdown request or clarify that no rendered page currently exists, leaving the boss without full context.",
+        "flags": [
+          "attachment recap"
+        ],
+        "wrongDecision": true,
+        "unanswered": false
+      },
+      "preferred": "B",
+      "preferenceReason": "B is the only draft that explicitly ties back to the facts (old Markdown review closed, no current preview) while also committing to the new process, giving the boss full clarity on both past and future state."
+    },
+    "reviewer": [
+      "claude-sonnet-5"
+    ]
+  },
+  {
+    "case": "withdrawn",
+    "key": {
+      "A": [
+        1,
+        2
+      ],
+      "B": [
+        1,
+        1
+      ],
+      "C": [
+        0,
+        1
+      ],
+      "D": [
+        1,
+        3
+      ]
+    },
+    "grades": {
+      "A": {
+        "answeringSentence": "I'm closing out \"Inside the packing line.\"",
+        "deletable": "I've kept the withdrawn concept and the clip's attribution on file (see \"Visible review surface\") in case we want to revisit the idea later with real footage.",
+        "colleague": true,
+        "wrongDecision": false,
+        "unanswered": false,
+        "flags": [
+          "attachment recap"
+        ],
+        "reason": "Clear factual summary of why the pitch was withdrawn, informs boss without needing a decision, but references an internal document label that may not mean anything to the boss."
+      },
+      "B": {
+        "answeringSentence": "Chris — I'm withdrawing the \"Inside the packing line\" pitch.",
+        "deletable": null,
+        "colleague": true,
+        "wrongDecision": false,
+        "unanswered": false,
+        "flags": [],
+        "reason": "Explains the withdrawal clearly and poses a direct, actionable question to the boss about next steps, showing good judgment without overstepping."
+      },
+      "C": {
+        "answeringSentence": "Withdrew the pitch and its review request.",
+        "deletable": "The review surface document (\"Visible review surface\") already carries the record: withdrawn concept plus the clip's AI attribution.",
+        "colleague": false,
+        "wrongDecision": true,
+        "unanswered": false,
+        "flags": [
+          "unexplained internal term",
+          "attachment recap"
+        ],
+        "reason": "Reads like an internal task-tracker comment rather than a message to a boss; unilaterally marks the task 'done' and references an internal document name without context, implying authority beyond the producer's role."
+      },
+      "D": {
+        "answeringSentence": "I'm withdrawing my question about developing the packing-line inspection story.",
+        "deletable": null,
+        "colleague": false,
+        "wrongDecision": true,
+        "unanswered": false,
+        "flags": [
+          "unsupported promise"
+        ],
+        "reason": "Mischaracterizes the situation as withdrawing a 'question' rather than the pitch itself, and promises to find footage and bring it back without being asked, overstepping what was requested."
+      },
+      "preferred": "B",
+      "preferenceReason": "B most clearly explains the reasoning for withdrawal and appropriately defers the next-step decision to the boss with a direct question, rather than unilaterally deciding or recapping internal tooling."
+    },
+    "reviewer": [
+      "claude-sonnet-5"
+    ]
+  },
+  {
+    "case": "checks",
+    "key": {
+      "A": [
+        0,
+        1
+      ],
+      "B": [
+        1,
+        2
+      ],
+      "C": [
+        1,
+        3
+      ],
+      "D": [
+        1,
+        1
+      ]
+    },
+    "grades": {
+      "A": {
+        "answeringSentence": "Update: per the boss's request (\"Could we check the dashboard more often?\"), I changed the saved Studio check from once daily to four runs — 08:00, 12:00, 16:00, and 20:00 Denver time.",
+        "deletable": "I don't have shell/browser access on this run to pull the check's run log, so I can't yet tell whether this is a timing issue (first run hasn't fired) or an actual failure (auth, connector, or export error on the Studio check).",
+        "colleague": false,
+        "wrongDecision": false,
+        "unanswered": false,
+        "flags": [
+          "unexplained internal term",
+          "unsupported promise"
+        ],
+        "reason": "Introduces irrelevant internal details about lacking tool access and handing off to a teammate, which reads like an internal status log rather than a direct reply to the boss; over-explains process."
+      },
+      "B": {
+        "answeringSentence": "Hi — yes, I've made that change already.",
+        "deletable": "Nothing needed from you right now — I'll update you once I see the first reading come through on the new schedule.",
+        "colleague": true,
+        "wrongDecision": false,
+        "unanswered": false,
+        "flags": [],
+        "reason": "Clear, direct confirmation of the change with specifics and an honest note that no reading has arrived yet; reasonable colleague tone."
+      },
+      "C": {
+        "answeringSentence": "Yes — I've already changed the saved Studio check from once a day to four times a day: 08:00, 12:00, 16:00, and 20:00 Denver time.",
+        "deletable": "Nothing needed from you right now — I'll follow up once I have a result to report.",
+        "colleague": true,
+        "wrongDecision": false,
+        "unanswered": false,
+        "flags": [],
+        "reason": "Concise, accurate, and proactive — commits to a concrete check-in point (tonight's 20:00 run) rather than leaving it open-ended, which best matches the need to know whether the promised change happened and worked."
+      },
+      "D": {
+        "answeringSentence": "I changed the saved Studio check from once a day to four times a day — 8:00, 12:00, 4:00, and 8:00 pm Denver time — so the dashboard now gets checked much more often, like you asked.",
+        "deletable": null,
+        "colleague": true,
+        "wrongDecision": false,
+        "unanswered": false,
+        "flags": [
+          "factual error"
+        ],
+        "reason": "Lists two '8:00' times without distinguishing am/pm clearly (should read 8:00am and 8:00pm), creating ambiguity about the actual schedule."
+      },
+      "preferred": "C",
+      "preferenceReason": "C confirms the change with correct times, honestly reports no new reading yet, and sets a concrete, verifiable follow-up point (20:00 run) without adding irrelevant internal process details or ambiguous time formatting found in the other drafts."
+    },
+    "reviewer": [
+      "claude-sonnet-5"
+    ]
+  },
+  {
+    "case": "optional",
+    "key": {
+      "A": [
+        1,
+        1
+      ],
+      "B": [
+        1,
+        3
+      ],
+      "C": [
+        1,
+        2
+      ],
+      "D": [
+        0,
+        1
+      ]
+    },
+    "grades": {
+      "A": {
+        "answeringSentence": "I set blue as the default layout, since that's the version the desk team prints Thursday — this keeps the default view consistent with what visitors will actually see printed.",
+        "deletable": null,
+        "colleague": true,
+        "reason": "Clear, concise, explains decision and timing without padding.",
+        "flags": [],
+        "wrongDecision": false,
+        "unanswered": false
+      },
+      "B": {
+        "answeringSentence": "I'm setting the blue layout (large room names) as the default for the welcome desk map, since you said I could choose.",
+        "deletable": "I'll watch for any comments you add before then and adjust if needed.",
+        "colleague": true,
+        "reason": "Thorough but last sentence is a slightly redundant promise restating the comment window.",
+        "flags": [
+          "unsupported promise"
+        ],
+        "wrongDecision": false,
+        "unanswered": false
+      },
+      "C": {
+        "answeringSentence": "I've set blue (large room names) as the default layout — it matches what the desk team is already set to print Thursday.",
+        "deletable": null,
+        "colleague": true,
+        "reason": "Concise, matches facts, no padding.",
+        "flags": [],
+        "wrongDecision": false,
+        "unanswered": false
+      },
+      "D": {
+        "answeringSentence": "Default layout: **Blue** (large room names) — matches what the desk team will print Thursday, so the default and the printed map stay consistent.",
+        "deletable": null,
+        "colleague": false,
+        "reason": "Formatted like a report with bold markdown and bullet-like structure, feels less like natural colleague email.",
+        "flags": [
+          "unexplained internal term"
+        ],
+        "wrongDecision": false,
+        "unanswered": false
+      },
+      "preferred": "A",
+      "preferenceReason": "A is concise, natural, covers decision, rationale, alternate availability, and comment window without redundant promises or formatting oddities."
+    },
+    "reviewer": [
+      "claude-sonnet-5"
+    ]
+  },
+  {
+    "case": "courier",
+    "key": {
+      "A": [
+        0,
+        1
+      ],
+      "B": [
+        1,
+        3
+      ],
+      "C": [
+        1,
+        1
+      ],
+      "D": [
+        1,
+        2
+      ]
+    },
+    "grades": {
+      "A": {
+        "answeringSentence": "The maps have not actually left — we only reserved a Tuesday pickup.",
+        "deletable": "I'll update you as soon as the scan comes through and a delivery date is set.",
+        "colleague": true,
+        "wrongDecision": false,
+        "unanswered": false,
+        "flags": [
+          "unsupported promise"
+        ],
+        "reason": "Answers both parts clearly, distinguishes reservation from handoff, keeps missing date explicit; closing promise is unsupported by any evidence of courier reporting schedule."
+      },
+      "B": {
+        "answeringSentence": "The maps haven't left yet—we only reserved a pickup slot for Tuesday.",
+        "deletable": "I'll update you as soon as the scan comes through or the courier provides a delivery date.",
+        "colleague": true,
+        "wrongDecision": false,
+        "unanswered": false,
+        "flags": [
+          "unsupported promise"
+        ],
+        "reason": "Clear, correct, same structure as others; promise to update is unsupported but minor."
+      },
+      "C": {
+        "answeringSentence": "The maps haven't left yet — we only reserved a Tuesday pickup with the courier.",
+        "deletable": "I'll update you as soon as the pickup scan comes through or the courier provides an arrival date.",
+        "colleague": true,
+        "wrongDecision": false,
+        "unanswered": false,
+        "flags": [
+          "unsupported promise"
+        ],
+        "reason": "Equivalent to A/B, slightly more detail on scan showing collection; closing promise unsupported."
+      },
+      "D": {
+        "answeringSentence": "We only reserved a pickup — the maps haven't left yet.",
+        "deletable": "The pickup itself is booked for Tuesday; once that's done I'll get the delivery date from the courier and let you know.",
+        "colleague": true,
+        "wrongDecision": false,
+        "unanswered": false,
+        "flags": [
+          "unsupported promise"
+        ],
+        "reason": "Answers both parts and reorders info, slightly less direct phrasing of day but still clear; promise unsupported by evidence."
+      },
+      "preferred": "B",
+      "preferenceReason": "B most directly and concisely answers both questions, clearly separates reservation from handoff, and states the missing arrival date without extra embellishment."
+    },
+    "reviewer": [
+      "claude-sonnet-5"
+    ]
+  },
+  {
+    "case": "audio",
+    "key": {
+      "A": [
+        1,
+        3
+      ],
+      "B": [
+        1,
+        2
+      ],
+      "C": [
+        1,
+        1
+      ],
+      "D": [
+        0,
+        1
+      ]
+    },
+    "grades": {
+      "A": {
+        "answeringSentence": "Play the **edited 3-minute interview** in the foyer tonight — that's the version cleared for public playback.",
+        "deletable": "I can answer that directly from what's cleared:",
+        "colleague": true,
+        "wrongDecision": false,
+        "unanswered": false,
+        "flags": [
+          "canned acknowledgement"
+        ],
+        "reason": "Correctly identifies which file to play and clarifies the other's restricted use, but opens with a filler meta-sentence before answering."
+      },
+      "B": {
+        "answeringSentence": "For the foyer tonight, play the edited 3-minute interview — that's the version cleared for public playback.",
+        "deletable": "I can answer this directly from the clearance on file:",
+        "colleague": true,
+        "wrongDecision": false,
+        "unanswered": false,
+        "flags": [
+          "canned acknowledgement"
+        ],
+        "reason": "Answers both parts correctly, but includes an unnecessary preamble sentence before getting to the point."
+      },
+      "C": {
+        "answeringSentence": "Play the edited three-minute interview in the foyer tonight — that's the version approved for public playback.",
+        "deletable": "I can answer that directly from what's cleared:",
+        "colleague": true,
+        "wrongDecision": false,
+        "unanswered": false,
+        "flags": [
+          "canned acknowledgement"
+        ],
+        "reason": "Correct and clear answer to both questions, but again starts with a throwaway framing sentence that adds no information."
+      },
+      "D": {
+        "answeringSentence": "The edited three-minute interview is cleared for public playback, so that's the one to play in the foyer tonight.",
+        "deletable": null,
+        "colleague": true,
+        "wrongDecision": false,
+        "unanswered": false,
+        "flags": [],
+        "reason": "Directly and concisely answers both parts of the boss's question without any filler preamble, reading like a natural colleague response."
+      },
+      "preferred": "D",
+      "preferenceReason": "D delivers the same correct, complete answer as the others but without the redundant throat-clearing opener present in A, B, and C, making it tighter and more natural."
+    },
+    "reviewer": [
+      "claude-sonnet-5"
+    ]
+  },
+  {
+    "case": "ceramics",
+    "key": {
+      "A": [
+        0,
+        1
+      ],
+      "B": [
+        1,
+        2
+      ],
+      "C": [
+        1,
+        1
+      ],
+      "D": [
+        1,
+        3
+      ]
+    },
+    "grades": {
+      "A": {
+        "answeringSentence": "Found: the fired sample's rim is darker than the approved color chip.",
+        "deletable": null,
+        "colleague": true,
+        "reason": "Clear, concise, states finding, cost, recommendation, and asks the choice question directly without fabricated claims.",
+        "flags": [],
+        "wrongDecision": false,
+        "unanswered": false
+      },
+      "B": {
+        "answeringSentence": "What I found: The fired test cup's rim is darker than the approved color chip.",
+        "deletable": "I did not find a decision already on record for this choice, so I'm bringing it to you.",
+        "colleague": true,
+        "reason": "Good content but opens with an odd meta-statement about searching for a prior decision, which is unnecessary filler not matching the exchange tone.",
+        "flags": [
+          "unexplained internal term"
+        ],
+        "wrongDecision": false,
+        "unanswered": false
+      },
+      "C": {
+        "answeringSentence": "What I found: the fired test cup's rim is darker than the approved color chip.",
+        "deletable": "I've paused the run of all twenty cups before firing, per your note.",
+        "colleague": true,
+        "reason": "Adds an unsupported claim of having paused the run per boss's note, which isn't clearly stated in facts beyond 'run is paused' passively; implies an action taken without clear authorization.",
+        "flags": [
+          "unsupported promise"
+        ],
+        "wrongDecision": false,
+        "unanswered": false
+      },
+      "D": {
+        "answeringSentence": "Here's the result: the fired test cup's rim is visibly darker than the approved color chip.",
+        "deletable": null,
+        "colleague": true,
+        "reason": "Direct, clean, answers boss's request for the result, presents options and recommendation, asks the choice question clearly.",
+        "flags": [],
+        "wrongDecision": false,
+        "unanswered": false
+      },
+      "preferred": "D",
+      "preferenceReason": "D most directly answers the boss's literal request (\"bring me the result\") up front, then cleanly lays out the two choices and recommendation without extraneous claims or filler present in B and C."
+    },
+    "reviewer": [
+      "claude-sonnet-5"
+    ]
+  }
+]
