@@ -79,7 +79,9 @@ test("respond to a required question and dismiss optional feedback from Inbox", 
     await page.goto(`/c/${slug}/inbox?view=required&item=question:${question}`);
     await pane.getByText("Founders", { exact: true }).click();
     await pane.getByRole("button", { name: "Answer", exact: true }).click();
-    await expect(pane).toContainText(/answered/i);
+    await expect(pane.getByText("Founders", { exact: true })).toBeVisible();
+    await page.reload();
+    await expect(pane.getByText("Founders", { exact: true })).toBeVisible();
     await page.getByRole("button", { name: "Resolved", exact: true }).click();
     await expect(page.getByText("Who should see the pilot?", { exact: true }).first()).toBeVisible();
   } finally {
@@ -179,7 +181,7 @@ test("a fresh review plays both cuts and approves the revised video from Inbox",
     const revised = shown.messages.find(({ attempt }) => attempt?.id === shown.currentAttemptId)?.review?.revisionId;
     expect(revised).toBeTruthy();
     expect(revised).not.toBe(original);
-    const approve = pane.getByRole("button", { name: "Approve", exact: true });
+    const approve = pane.getByRole("button", { name: /^Approve revision [0-9]+$/ });
     await approve.click();
     await expect(approve).toHaveCount(0);
     await expect.poll(async () => (await detail()).currentAttemptId).toBeNull();

@@ -24,11 +24,15 @@ export function useConversations(companyId: string) {
   });
 }
 
-export function useConversation(companyId: string, id: string | undefined) {
-  return useQuery({
+export function conversationOptions(companyId: string, id: string | undefined) {
+  return {
     queryKey: ["company", companyId, "mail-conversations", id],
     enabled: !!id,
     refetchInterval: 5000,
-    queryFn: ({ signal }) => apiFetch(conversationPath(companyId, id), { schema: ConversationDetail, signal }),
-  });
+    queryFn: ({ signal }: { signal: AbortSignal }) => apiFetch(conversationPath(companyId, id), { schema: ConversationDetail, signal }),
+  };
+}
+
+export function useConversation(companyId: string, id: string | undefined) {
+  return useQuery(conversationOptions(companyId, id));
 }

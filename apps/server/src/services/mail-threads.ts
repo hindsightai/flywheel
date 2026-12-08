@@ -1,14 +1,15 @@
+import type { WakeService } from "./wakes";
 import { mailRecipient } from "../repos/mail-recipient";
-import { and, desc, eq, isNotNull, sql } from "drizzle-orm";
-import { inboxSubjects, businessFunctions, agents, tasks, taskComments, teams, taskReadStates, type Database, type Executor } from "@hindsight-os/db";
-import type { MailThread, MailCompose, MailReply } from "@hindsight-os/shared";
+import { and, asc, desc, eq, inArray, isNotNull, lt, notExists, sql } from "drizzle-orm";
+import { newId, agentWakeupRequests, runs, inboxSubjects, businessFunctions, agents, tasks, taskComments, teams, taskReadStates, type Database, type Executor } from "@hindsight-os/db";
+import { SYSTEM_ACTOR, type MailThread, type MailCompose, type MailReply } from "@hindsight-os/shared";
 import type { z } from "zod";
 import type { TaskService } from "./tasks";
 import { ConflictError, NotFoundError } from "../errors";
 import { lockCompany } from "../repos/companies";
 import { listCommentsForTask, toTaskComment } from "../repos/task-comments";
 
-export function createMailThreads(db: Database, service: TaskService) {
+export function createMailThreads(db: Database, service: TaskService, wakes?: Pick<WakeService, "enqueue">) {
   const owned = (companyId: string, userId: string) =>
     and(eq(tasks.companyId, companyId), sql`${mailRecipient}=${userId}`, isNotNull(tasks.conversationAgentId));
   async function find(tx: Executor, companyId: string, userId: string, id: string) {
@@ -32,14 +33,57 @@ export function createMailThreads(db: Database, service: TaskService) {
         throw new ConflictError("Message delivery key already used");
       return toTaskComment(prior);
     }
-    return service.addCommentInTx(tx, companyId, id, { body: input.body }, { kind: "user", id: userId }, { deliveryId: input.deliveryKey });
+    const [owner] = await tx.select({ harness: agents.harness }).from(tasks)
+      .innerJoin(agents, eq(agents.id, tasks.conversationAgentId)).where(and(owned(companyId, userId), eq(tasks.id, id)));
+    const explicit = !!wakes && (owner?.harness?.kind === "claude_local" || owner?.harness?.kind === "codex_local");
+    return service.addCommentInTx(tx, companyId, id, { body: input.body }, { kind: "user", id: userId }, { deliveryId: input.deliveryKey, ...(explicit ? { mailKind: "question" as const } : {}) });
   }
   return {
+    async recoverReplies(now: Date) {
+      if (!wakes) return;
+      const cutoff = new Date(now.getTime() - 5 * 60_000);
+      // Readiness is per boss turn. Acknowledging progress keeps that turn eligible.
+      const missing = sql`not exists (select 1 from ${taskComments} reply where reply.reply_to = ${taskComments.id} and reply.mail_kind = 'final' and coalesce(reply.source_trust->>'state','') <> 'quarantined')`;
+      const inactive = notExists(db.select({ id: runs.id }).from(runs).where(and(eq(runs.taskId, tasks.id), inArray(runs.status, ["running", "queued", "scheduled_retry"]))));
+      const due = await db.select({ turn: taskComments.id, taskId: tasks.id, companyId: tasks.companyId, agentId: tasks.conversationAgentId })
+        .from(taskComments).innerJoin(tasks, eq(tasks.id, taskComments.taskId))
+        .where(and(eq(taskComments.mailKind, "question"), lt(taskComments.createdAt, cutoff), missing, inactive,
+          sql`not exists (select 1 from ${agentWakeupRequests} wake where wake.task_id = ${tasks.id} and wake.status in ('pending','deferred'))`))
+        .orderBy(asc(taskComments.createdAt)).limit(50);
+      for (const entry of due) await db.transaction(async tx => {
+        if (!entry.agentId) return;
+        const [turn] = await tx.select().from(taskComments).where(and(eq(taskComments.id, entry.turn), missing)).for("update", { skipLocked: true });
+        if (!turn) return;
+        // Locking the parent question also serializes a late final reply with the exhausted-retries receipt.
+        const [answered] = await tx.select({ id: taskComments.id }).from(taskComments)
+          .where(and(eq(taskComments.replyTo, entry.turn), eq(taskComments.mailKind, "final"), sql`coalesce(${taskComments.sourceTrust}->>'state','') <> 'quarantined'`));
+        if (answered) return;
+        const attempts = await tx.select({ at: agentWakeupRequests.createdAt }).from(agentWakeupRequests)
+          .where(and(eq(agentWakeupRequests.companyId, entry.companyId), sql`${agentWakeupRequests.payload}->>'privateReplyRecovery' = ${entry.turn}`))
+          .orderBy(desc(agentWakeupRequests.createdAt));
+        if (attempts[0] && attempts[0].at > cutoff) return;
+        const [owner] = await tx.select({ id: agents.id }).from(agents).innerJoin(tasks, eq(tasks.conversationAgentId, agents.id))
+          .where(and(eq(tasks.companyId, entry.companyId), eq(tasks.id, entry.taskId), eq(agents.id, entry.agentId), eq(agents.status, "active")));
+        if (owner && attempts.length < 3) {
+          const [original] = await tx.select({ summary: runs.summary }).from(runs)
+            .innerJoin(agentWakeupRequests, eq(agentWakeupRequests.id, runs.wakeId))
+            .where(and(eq(runs.taskId, entry.taskId), eq(runs.agentId, owner.id), eq(runs.companyId, entry.companyId),
+              sql`(${agentWakeupRequests.payload}->'commentIds') ? ${entry.turn} and not (${agentWakeupRequests.payload} ? 'privateReplyRecovery')`,
+              isNotNull(runs.finishedAt), isNotNull(runs.summary))).orderBy(desc(runs.finishedAt)).limit(1);
+          await wakes.enqueue(tx, { companyId: entry.companyId, agentId: owner.id, taskId: entry.taskId,
+            reason: "commented", detail: `mail-answer:${entry.turn}:${attempts.length + 1}`, requestedBy: null,
+            payload: { privateReplyRecovery: entry.turn, savedReplyResult: original?.summary?.slice(0, 8000) ?? null, commentIds: [entry.turn] } });
+        } else {
+          await tx.insert(taskComments).values({ companyId: entry.companyId, taskId: entry.taskId, id: newId(),
+            authorKind: SYSTEM_ACTOR.kind, authorId: SYSTEM_ACTOR.id, mailKind: "final", replyTo: entry.turn, body: "The team hasn’t delivered an answer to this message. You can follow up here." });
+        }
+      });
+    },
     async list(companyId: string, userId: string): Promise<MailThread[]> {
       const last = db
         .select({ body: taskComments.body, at: taskComments.createdAt, author: taskComments.authorKind })
         .from(taskComments)
-        .where(and(eq(taskComments.taskId, tasks.id), sql`coalesce(${taskComments.sourceTrust}->>'state','') <> 'quarantined'`))
+        .where(and(eq(taskComments.taskId, tasks.id), sql`${taskComments.mailKind} is distinct from 'internal'`, sql`coalesce(${taskComments.sourceTrust}->>'state','') <> 'quarantined'`))
         .orderBy(desc(taskComments.createdAt), desc(taskComments.id))
         .limit(1)
         .as("last_message");
@@ -75,7 +119,7 @@ export function createMailThreads(db: Database, service: TaskService) {
     },
     async messages(companyId: string, userId: string, id: string) {
       await find(db, companyId, userId, id);
-      return (await listCommentsForTask(db, companyId, id)).filter((row) => row.sourceTrust?.state !== "quarantined").map(toTaskComment);
+      return (await listCommentsForTask(db, companyId, id)).filter((row) => row.sourceTrust?.state !== "quarantined" && row.mailKind !== "internal").map(toTaskComment);
     },
     async reply(companyId: string, userId: string, id: string, input: z.infer<typeof MailReply>) {
       return db.transaction(async (tx) => {

@@ -1,0 +1,3 @@
+ALTER TABLE "hindsight_os"."request_review_obligations" ADD COLUMN "gate_key" text;--> statement-breakpoint
+ALTER TABLE "hindsight_os"."request_review_obligations" ADD COLUMN "active_gate" text;--> statement-breakpoint
+CREATE UNIQUE INDEX "request_review_active_gate" ON "hindsight_os"."request_review_obligations" USING btree ("company_id","work_product_id","active_gate") WHERE "hindsight_os"."request_review_obligations"."active_gate" IS NOT NULL;

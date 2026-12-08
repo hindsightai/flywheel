@@ -87,7 +87,7 @@ const SAY_WHY_YOU_CANCEL = "Say in resolution why the task is not needed.";
  * `fields` has its own check in `agentFieldsOf`: only the filer or the assignee changes them, and only while the
  * work is open.
  */
-const AGENT_PATCH_FIELDS: ReadonlySet<string> = new Set(["title", "description", "status", "priority", "resolution", "assignee", "fields", "documentIds"]);
+const AGENT_PATCH_FIELDS: ReadonlySet<string> = new Set(["title", "description", "status", "priority", "resolution", "assignee", "fields", "documentIds", "reviewOffer"]);
 
 export interface TaskServiceDeps {
   db: Database;
@@ -141,7 +141,7 @@ export interface TaskSetupSeam {
 
 /** The one thing the task service asks of the rule hold service: may this deliverable task go out now. */
 export interface TaskHoldSeam {
-  guardTaskWithin(tx: Executor, companyId: string, task: repo.TaskRow, actor: RequestActor | null): Promise<TaskHold | null>;
+  guardTaskWithin(tx: Executor, companyId: string, task: repo.TaskRow, actor: RequestActor | null, offer?: TaskPatch["reviewOffer"]): Promise<TaskHold | null>;
 }
 
 /** The one thing the task service asks of the channel layer: this comment happened, put it where its people are. */
@@ -180,6 +180,7 @@ export interface AddCommentOptions {
   /** Agent who explicitly invited this feedback. */
   feedbackRecipient?:string|null;
   deliveryId?: string;
+  mailKind?: "question";
   silent?: boolean | undefined;
   sourceTrust?: SourceTrust | undefined;
   /** A delivered queued comment keeps the time the person sent it, so it sorts above the run it started. */
@@ -832,7 +833,33 @@ export function createTaskService(deps: TaskServiceDeps) {
    */
   async function addCommentInTx(tx: Executor, companyId: string, taskId: string, input: TaskCommentCreate, actor: RequestActor | null, options: AddCommentOptions = {}): Promise<TaskComment> {
     const task = await load(tx, companyId, taskId);
-    const inserted = await comments.insertComment(tx, { id: options.deliveryId ?? newId(), companyId, taskId, authorKind: actor?.kind ?? null, authorId: actor?.id ?? null, body: input.body, ...(options.sourceTrust ? { sourceTrust: options.sourceTrust } : {}), ...(options.at ? { createdAt: options.at } : {}) });
+    const addressed = input.privateReply;
+    let mailKind: typeof taskComments.$inferInsert.mailKind = options.mailKind;
+    if (addressed || (task.conversationAgentId && actor?.kind === "agent")) {
+      await tx.select({ id: taskRows.id }).from(taskRows).where(eq(taskRows.id, task.id)).for("update");
+      const [turn] = await tx.select().from(taskComments).where(and(eq(taskComments.companyId, companyId),
+        eq(taskComments.taskId, taskId), eq(taskComments.authorKind, "user"),
+        addressed ? eq(taskComments.id, addressed.turnId) : undefined))
+        .orderBy(desc(taskComments.createdAt), desc(taskComments.id)).limit(1).for("update");
+      if (addressed) {
+        if (actor?.kind !== "agent" || !actor.runId || task.conversationAgentId !== actor.id || turn?.mailKind !== "question")
+          throw new ForbiddenError("Only the recipient can answer this inbox message.");
+        const [ownerRun] = await tx.select({ id: runs.id }).from(runs).where(and(eq(runs.companyId, companyId),
+          eq(runs.agentId, actor.id), eq(runs.taskId, taskId), eq(runs.id, actor.runId)));
+        if (!ownerRun) throw new ForbiddenError("Use the run for this inbox conversation to answer it.");
+        const [prior] = await tx.select().from(taskComments).where(eq(taskComments.id, addressed.deliveryKey));
+        if (prior) {
+          if (prior.taskId !== taskId || prior.companyId !== companyId || prior.authorId !== actor.id || prior.body !== input.body ||
+              prior.replyTo !== turn.id || prior.mailKind !== addressed.intent) throw new ConflictError("Message delivery key already used");
+          return comments.toTaskComment(prior);
+        }
+        const [final] = await tx.select({ id: taskComments.id }).from(taskComments)
+          .where(and(eq(taskComments.taskId, taskId), eq(taskComments.replyTo, turn.id), eq(taskComments.mailKind, "final"), sql`coalesce(${taskComments.sourceTrust}->>'state','') <> 'quarantined'`));
+        if (final) throw new ConflictError("This inbox message has already been answered.");
+        mailKind = addressed.intent;
+      } else if (turn?.mailKind === "question") mailKind = "internal";
+    }
+    const inserted = await comments.insertComment(tx, { mailKind: mailKind ?? null, replyTo: addressed?.turnId ?? null, id: addressed?.deliveryKey ?? options.deliveryId ?? newId(), companyId, taskId, authorKind: actor?.kind ?? null, authorId: actor?.id ?? null, body: input.body, ...(options.sourceTrust ? { sourceTrust: options.sourceTrust } : {}), ...(options.at ? { createdAt: options.at } : {}) });
     // Part 1: an agent's first comment on a function's work is the first finding the person sees.
     if (actor?.kind === "agent" && task.businessFunctionId) await reach(tx, log, companyId, task.businessFunctionId, "first_finding", { taskId, commentId: inserted.id, agentId: actor.id });
     // A quarantined comment wakes nobody: until the operator publishes it there is nothing anyone else may read.
@@ -1180,7 +1207,13 @@ export function createTaskService(deps: TaskServiceDeps) {
         // Plan Part F: a reviewer's done needs a passed answer for each check, and no done moves on a version that failed one.
         const checksPassed = patch.status === "done" && asked.status !== "done" ? await assertDoneAllowed(tx, companyId, asked, actor) : false;
         if (patch.status === "done" && asked.status !== "done" && deps.holds) {
-          held = await deps.holds.guardTaskWithin(tx, companyId, current, actor);
+          held = await deps.holds.guardTaskWithin(tx, companyId, current, actor, patch.reviewOffer);
+          if (held?.preparation) {
+            if (actor.kind === "agent") await deps.wakes.enqueue(tx, { companyId, agentId: actor.id, taskId: id, reason: "continuation",
+              detail: `prepare-review:${held.ruleId}:${held.preparation.revisionId ?? "first"}`, requestedBy: actor,
+              payload: { reviewPreparation: held.preparation, instruction: held.refusal } });
+            return current;
+          }
           if (held) patch = { ...patch, status: "in_review" };
         }
         /*
@@ -1336,6 +1369,7 @@ export function createTaskService(deps: TaskServiceDeps) {
       const row = options.transaction ? await write(options.transaction) : await db.transaction(write);
       if (held) {
         const hold: TaskHold = held;
+        if (hold.preparation) throw new ConflictError(hold.refusal, { code: "review_material_required", ...hold.preparation, taskId: id });
         throw new ConflictError(hold.refusal, { code: "held", ruleId: hold.ruleId, requestId: hold.requestId, taskId: id });
       }
       // The comment and the wake are committed, and so is the rest of the patch. The refusal comes after.

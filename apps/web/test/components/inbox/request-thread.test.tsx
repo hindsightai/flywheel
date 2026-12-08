@@ -124,6 +124,26 @@ it("restores a new message draft and sends it to the selected agent with its ass
   await waitFor(() => expect(screen.queryByText("Draft saved in this tab")).toBeNull());
 });
 
+it("interleaves a private reply with related review turns and opens the original review link", async () => {
+  const child = review();
+  child.messages[0]!.createdAt = "2026-12-03T13:00:00.000Z";
+  child.messages[1]!.createdAt = "2026-12-03T15:00:00.000Z";
+  const home = { kind: "private", id: uid(7), introductionFor: null, subject: "Our conversation", preview: "",
+    agentId: ids.writer, role: "Editor", team: "Video team", teamSlug: "video", updatedAt: createdAt, unread: false, decisions: [child] };
+  const messages = [comment({ id: uid(10), author: { kind: "user", id: ids.operator }, body: "Can you shorten it?", createdAt })];
+  mockFetch(routes(() => child, [
+    { path: root + "/conversations", body: { items: [home], aliases: { [child.id]: home.id } } },
+    { path: path(home.id), body: { ...home, messages } },
+  ]));
+  globalThis.__hosTestSearch = `team=video&item=${child.id}`;
+  renderWithProviders(<MailboxPage />, { company: company() });
+  const answer = await screen.findByText("Can you shorten it?");
+  const first = await screen.findByText("first", { selector: "strong" });
+  const revised = await screen.findByText("revised", { selector: "strong" });
+  expect(first.compareDocumentPosition(answer) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(answer.compareDocumentPosition(revised) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+});
+
 it("keeps consecutive private replies individually attributed and timestamped", async () => {
   const thread = {
     kind: "private", id: uid(7), introductionFor: null, subject: "Where is the guide?", preview: "",

@@ -146,7 +146,7 @@ export function MailboxPage() {
     return () => setInboxTeam(null);
   }, [setInboxTeam, team]);
   const hasAccessThreads = Object.keys(aliases).some((key) => key.startsWith("access_request:"));
-  const showAccessState = (view === "resolved" && hasAccessThreads) || selectedThread?.kind === "request";
+  const showAccessState = (view === "resolved" && hasAccessThreads) || (selectedThread?.kind === "request" || !!selectedThread?.decisions?.length);
   const accesses = useAccessRequests(company.id, { enabled: showAccessState, poll: true });
   const href = (v: View, id?: string, scope: string | null = team) => {
     const search = new URLSearchParams({ view: v });
@@ -170,10 +170,10 @@ export function MailboxPage() {
   const matches = (item: (typeof items)[number], filter = view) => {
     if (filter === "all") return true;
     if (filter === "messages") return item.kind === "private";
-    if (item.kind !== "request") return false;
     if (filter === "required") return isRequired(item);
     if (filter === "browser") return isBrowser(item.id);
     if (filter === "feedback") return isFeedback(item.id);
+    if (item.kind === "private") return !!item.decisions?.length && item.decisions.every(d => !d.hasOpenAttempt);
     return !(item.hasOpenAttempt ?? isRequired(item)) && !isFeedback(item.id) && !accessByThread.get(item.id)?.verifying;
   };
   // A notification opened from Needs action can close while the boss is reading it.
@@ -200,7 +200,9 @@ export function MailboxPage() {
     visible: matches(item),
     detail: item.kind === "private" ? (
       <>
-        <MailConversation companyId={company.id} thread={item} onSent={(id) => go(view, id)} />
+        <MailConversation companyId={company.id} thread={item} showComposer={!item.decisions?.some(d => d.hasOpenAttempt)} onSent={(id) => go(view, id)}
+          decisions={item.decisions ?? []} renderDecision={(id, messageId) =>
+            <RequestThread id={id} embedded feedbackItems={feedback.data?.items} messageId={messageId} rows={rows} access={accessByThread.get(id)} returnTo={href(view, item.id)} />} />
         {item.introductionFor && teamRows
           .filter((row) => row.view === "required" && row.businessFunctionId === item.introductionFor)
           .map((row) => (

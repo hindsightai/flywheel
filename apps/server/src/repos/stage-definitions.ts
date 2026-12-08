@@ -39,6 +39,7 @@ export async function stagesInFullOf(db: Executor, pipelineId: string, rules: Re
         isLast: isTerminal(graph, stage),
         owner: owner ? { id: owner.id, name: owner.name } : null,
         description: stage.description,
+        review: stage.review,
         skill: skill ? { slug: skill.slug, name: skill.name, description: skill.description, version: skill.version } : null,
         nextStageKeys: forwardOf(graph, stage.id).map((next) => next.key),
         goesBackTo: back?.key ?? null,

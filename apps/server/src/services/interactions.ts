@@ -1,6 +1,6 @@
 import { refreshApprovalWorkMemoryWithin } from "./work-product-memory";
 import { isDeepStrictEqual } from "node:util";
-import { artifacts, newId, workProducts, type Database, type Executor, type Tx } from "@hindsight-os/db";
+import { artifacts, newId, tasks, requestThreadMessages, pipelineStages, workProducts, type Database, type Executor, type Tx } from "@hindsight-os/db";
 import { and, eq, inArray } from "drizzle-orm";
 import type {
   AnswerOutcome,
@@ -18,20 +18,20 @@ import type {
   TaskInteractionList,
   RequestMessageDraft,
 } from "@hindsight-os/shared";
-import { SYSTEM_ACTOR, TAKES_A_CHANGE, interactionHoldsTask } from "@hindsight-os/shared";
+import { InteractionRespond as RespondInput, QuestionsPayload, SYSTEM_ACTOR, TAKES_A_CHANGE, interactionHoldsTask } from "@hindsight-os/shared";
 import { retryOnLockConflict } from "../db/errors";
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from "../errors";
 import type { Logger } from "../log";
 import { findAgentAccessRequestForTask } from "../repos/access-requests";
 import { lockCompany } from "../repos/companies";
 import { findAgent } from "../repos/agents";
-import { assertRequestAttemptOpenForSource, closeRequestAttemptForSource, findRequestThreadBySource, getOpenRequestAttempt, requestContextForSource } from "../repos/request-threads";
+import { appendRequestMessage, assertRequestAttemptOpenForSource, closeRequestAttemptForSource, findRequestThreadBySource, getOpenRequestAttempt, requestContextForSource } from "../repos/request-threads";
 import { findRun } from "../repos/runs";
 import * as repo from "../repos/interactions";
 import { countActivityOfKind, insertActivity } from "../repos/task-activity";
 import { listOpenBlockersForTask } from "../repos/task-relations";
 import { findTask } from "../repos/tasks";
-import { existingReviewThread, hasReissuedReview, moveReviewToReworker, recordReadyReview, reviewForInteraction, settleReview } from "../repos/request-reviews";
+import { reviewGate, existingReviewThread, hasReissuedReview, moveReviewToReworker, recordReadyReview, reviewForInteraction, settleReview } from "../repos/request-reviews";
 import { deliverableReviewEvidence, currentDeliverableRevisionOfTask } from "../repos/work-product-reads";
 import type { AccessRequestRow } from "../repos/access-requests";
 import type { ApprovalDecision, RequestEffectsSeam } from "./approval-effects";
@@ -47,7 +47,7 @@ import { answerOutcomeOf } from "./answer-outcome";
 import type { RecordAnswer } from "./answers-document";
 import type { NoteRouter } from "./feedback-router";
 import { assertChangedFile, assertSignOffMediaWithin, assertVersionMediaWithin } from "./version-media";
-import { interactionRequestActions, priorAuthoredRequest, publishAuthoredRequest } from "./request-thread-authorship";
+import { authorPendingNotice, interactionRequestActions, priorAuthoredRequest, publishAuthoredRequest } from "./request-thread-authorship";
 import { assertRequestFilesWithin, fileIdsOfRequest } from "./request-files";
 
 export interface InteractionServiceDeps {
@@ -281,7 +281,7 @@ export function createInteractionService(deps: InteractionServiceDeps) {
       requestedBy: by,
       payload: { interactionId: row.id, ...(answeredAfterDone && taskContext ? { answeredAfterDone: true } : {}),
         ...(requestThread ? { requestThread: { ...requestThread, revisionId: row.payload.revisionId,
-          ...(taskContext ? {} : { decision: decision ?? { status: row.status, result: row.result } }),
+          decision: decision ?? { status: row.status, result: row.result },
         } } : {}),
       },
     });
@@ -329,6 +329,59 @@ export function createInteractionService(deps: InteractionServiceDeps) {
     }
   };
 
+  async function recordBossDecision(tx: Tx, row: repo.InteractionRow, by: Actor, status: string, result: Record<string, unknown>) {
+    if (by.kind !== "user") return;
+    const thread = await findRequestThreadBySource(tx, row.companyId, { kind: "interaction", id: row.id });
+    if (!thread) return;
+    const attempt = await getOpenRequestAttempt(tx, thread.id);
+    if (attempt?.sourceKind !== "interaction" || attempt.sourceId !== row.id) return;
+    const selections: Array<{ prompt: string; answer: string }> = [];
+    if (row.kind === "questions" && status === "answered") {
+      const questions = QuestionsPayload.parse(row.payload).questions;
+      const { answers } = RespondInput.parse(result);
+      for (const answer of answers) {
+        const q = questions.find(question => question.id === answer.questionId);
+        if (!q || (!q.allowOther && answer.otherText && q.options.length > 0) || (q.selectionMode === "single" && answer.optionIds.length > 1))
+          throw new ValidationError("That answer does not match the question.");
+        const labels = answer.optionIds.map(id => {
+          const choice = q.options.find(option => option.id === id);
+          if (!choice) throw new ValidationError("That option is unavailable. Read the current question.");
+          return choice.label;
+        });
+        if (answer.otherText) labels.push(answer.otherText);
+        if (labels.length) selections.push({ prompt: q.prompt, answer: labels.join("\n") });
+      }
+    } else if (row.kind === "checkbox_confirmation" && status === "accepted") {
+      const options = row.payload.options as Array<{ id: string; label: string }>;
+      for (const key of arr(result.selectedOptionIds)) {
+        const option = options.find(o => o.id === key);
+        if (!option) throw new ValidationError("That option is unavailable.");
+        selections.push({ prompt: str(row.payload.prompt), answer: option.label });
+      }
+    }
+    const approval = status === "accepted";
+    let body: string;
+    if (selections.length) {
+      body = selections.map(({ prompt, answer }) => selections.length === 1 ? answer : `${prompt}\n${answer}`).join("\n\n");
+    } else if (row.kind === "approve" && (approval || status === "rejected")) {
+      const revision = attempt.review ? ` (revision ${attempt.review.revisionNumber})` : "";
+      const subject = attempt.review?.title || row.title;
+      const effect = attempt.review?.authorizationLabel;
+      body = `${approval ? "Approved" : "Declined"} ${subject}${revision}.`;
+      if (effect && approval && !/^Approve revision \d+$/.test(effect)) body += `\n${effect}`;
+    } else if (row.kind === "confirmation" || row.kind === "checkbox_confirmation" || row.kind === "item_verdicts" || row.kind === "suggested_tasks") {
+      body = answerInWords(row, status, result).split("\n").slice(1).join("\n");
+    } else return;
+    const note = str(result.note) || str(result.reason);
+    if (row.kind === "approve" && note) body += `\n\n${note}`;
+    await appendRequestMessage(tx, row.companyId, thread.id, {
+      deliveryKey: newId(), body, sender: { kind: "user", id: by.id, role: "Boss", team: null },
+      receipt: { attemptId: attempt.id, kind: selections.length || status === "answered" ? "selection" : approval ? "approval" : "refusal",
+        subject: attempt.review?.title ?? row.title, ...(attempt.review?.authorizationLabel ? { actionLabel: attempt.review.authorizationLabel } : {}),
+        revisionId: attempt.review?.revisionId ?? null, selections: selections.map(({ prompt, answer }) => ({ question: prompt, answer })) },
+    });
+  }
+
   /** Every verb lands here: record the result, release the sentence, deliver, write the activity. */
   async function resolve(
     companyId: string,
@@ -344,6 +397,7 @@ export function createInteractionService(deps: InteractionServiceDeps) {
       const request = status === "rejected" && deps.setup ? await deps.setup.lockDeclineWithin(tx, companyId, id) : null;
       const row = await load(tx, companyId, id);
       refuseApprove(row);
+      await recordBossDecision(tx, row, by, status, result);
       // Setup can finish its task while applying a valid answer. Record which request won before that cleanup.
       if (deps.setup && (row.payload as { setup?: unknown }).setup === true) await repo.updateInteraction(tx, id, { status });
       const setupOutcome = deps.setup ? await deps.setup.answeredWithin(tx, row, status, result, by, request) : undefined;
@@ -630,6 +684,7 @@ export function createInteractionService(deps: InteractionServiceDeps) {
       const status = next === "approved" ? "accepted" : next === "rejected" ? "rejected" : "change_requested";
       // Some effects close their own task, which withdraws all other pending requests on it.
       // Record the winning decision before that cleanup. A failing effect rolls back both writes.
+      if (!options.releasedByRule) await recordBossDecision(tx, row, by, status, { note });
       await repo.updateInteraction(tx, id, { status });
       const settled = await deps.effects.settleRequestWithin(tx, companyId, { id, effect: payload.effect ?? null, ruleId: payload.ruleId ?? null, action: actionOf(payload), note: note || null, prepared: JSON.stringify(payload.effect) === JSON.stringify(held) ? prepared : null }, next, by);
       // The version the person saw is the version the publish step uploads (MYORGA-818).
@@ -764,15 +819,22 @@ export function createInteractionService(deps: InteractionServiceDeps) {
     if (revision && (revision.revisionId !== (made.payload as ApprovePayload).revisionId || !evidence)) {
       throw new ConflictError("The deliverable changed before the review was sent");
     }
+    if (draft.revisionId && draft.revisionId !== revision?.revisionId) throw new ConflictError("The review material belongs to another revision.");
+    const [stage] = revision ? await tx.select({ review: pipelineStages.review }).from(workProducts)
+      .innerJoin(pipelineStages, eq(pipelineStages.id, workProducts.stageId))
+      .where(and(eq(workProducts.companyId, companyId), eq(workProducts.id, revision.workProductId))) : [];
+    if (stage?.review?.material === "preview" && (!draft.previewUrl || draft.revisionId !== revision?.revisionId)) {
+      throw new ConflictError("This stage needs the preview of the current revision. Open it and supply its exact URL and revisionId in the review request.", { code: "review_material_required", revisionId: revision?.revisionId });
+    }
     const review = evidence && (effectKind === "complete_task" || effectKind === "send_out")
-      ? { ...evidence, effectKind, previewUrl: draft.previewUrl ?? null } : undefined;
+      ? { ...evidence, effectKind, ...(stage?.review ? { material: stage.review.material } : {}), authorizationLabel: stage?.review?.authorizationLabel ?? `Approve revision ${evidence.revisionNumber}`, previewUrl: draft.previewUrl ?? null } : undefined;
     const ids = fileIdsOfRequest(made.payload);
     const attachments = ids.length ? await tx.select({ id: artifacts.assetId }).from(artifacts)
       .where(and(eq(artifacts.companyId, companyId), inArray(artifacts.id, ids))) : [];
     const prior = review && await findRequestThreadBySource(tx, companyId, { kind: "interaction", id: made.id });
     const existingThreadId = review ? await existingReviewThread(tx, companyId, review.workProductId, made.taskId, review.effectKind) : undefined;
     const { threadId } = await publishAuthoredRequest(tx as Tx, { companyId, agentId, taskId: made.taskId }, draft, {
-      source: { kind: "interaction", id: made.id }, actions: interactionRequestActions(made), input, review, systemNotice,
+      source: { kind: "interaction", id: made.id }, actions: interactionRequestActions(made).map(action => review && action.key === "approve" ? { ...action, label: review.authorizationLabel } : action), input, review, systemNotice,
       threadId: draft.threadId ?? (prior ? prior.id : existingThreadId),
       attachments: [...attachments.flatMap(({ id }) => id ?? []), ...(review?.assetId ? [review.assetId] : [])],
     });
@@ -784,6 +846,7 @@ export function createInteractionService(deps: InteractionServiceDeps) {
     await recordReadyReview(tx, {
       companyId, threadId, taskId: made.taskId, interactionId: made.id, ownerAgentId: agentId,
       workProductId: review.workProductId, revisionId: review.revisionId, effectKind: review.effectKind,
+      gateKey: (await reviewGate(tx, companyId, review.workProductId, made.taskId, review.effectKind))?.key ?? null,
     });
     return { ...made, payload, requestThreadId: threadId };
   }
@@ -895,6 +958,13 @@ export function createInteractionService(deps: InteractionServiceDeps) {
           if (pending) await repo.lockInteraction(tx, companyId, pending.id);
           revision = await currentDeliverableRevisionOfTask(tx, companyId, taskId, { lock: true });
         }
+        if (isReview && (!hooks.draft || !revision)) {
+          const [stage] = await tx.select({ review: pipelineStages.review }).from(tasks)
+            .innerJoin(workProducts, eq(workProducts.id, tasks.workProductId))
+            .innerJoin(pipelineStages, eq(pipelineStages.id, workProducts.stageId))
+            .where(and(eq(tasks.companyId, companyId), eq(tasks.id, taskId)));
+          if (stage?.review?.material === "preview") throw new ConflictError("Prepare the preview for the current revision and send an authored review with its URL.", { code: "review_material_required" });
+        }
         const prior = await priorInteraction(tx, companyId, agentId, taskId, hooks.draft, command);
         if (prior) return prior;
         if (kind === "complete_task") await assertVersionMediaWithin(tx, companyId, taskId);
@@ -909,6 +979,11 @@ export function createInteractionService(deps: InteractionServiceDeps) {
             const attempt = mapping && await getOpenRequestAttempt(tx, mapping.id);
             if (attempt?.sourceId === existing.id && attempt.review?.revisionId === revision.revisionId &&
               attempt.review.effectKind === kind && attempt.review.previewUrl === (hooks.draft.previewUrl ?? null)) {
+              const [opening, later] = await tx.select({ sender: requestThreadMessages.sender }).from(requestThreadMessages)
+                .where(eq(requestThreadMessages.threadId, attempt.threadId)).limit(2);
+              if (!later && opening?.sender.kind === "system") {
+                await authorPendingNotice(tx, { companyId, agentId, taskId }, hooks.draft, attempt.threadId, attempt.id, { input: command });
+              }
               return { ...repo.toTaskInteraction(existing), requestThreadId: attempt.threadId, requestAttemptId: attempt.id, disposition: "already_pending" };
             }
           }

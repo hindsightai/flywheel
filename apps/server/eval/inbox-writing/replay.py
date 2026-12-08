@@ -42,7 +42,7 @@ def generate(root, count, cases):
     if count < 1:
         raise ValueError("Generate at least one draft per scenario")
     root = Path(root).resolve()
-    command = [root / "apps/server/node_modules/.bin/tsx", HERE / "prompts.ts", root]
+    command = [root / "apps/server/node_modules/.bin/tsx", HERE / "run.ts", root]
     prepared = subprocess.check_output(command, text=True, cwd=root)
     inputs = [json.loads(line) for line in prepared.splitlines()]
 

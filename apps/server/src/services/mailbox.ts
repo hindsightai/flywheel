@@ -231,12 +231,12 @@ export function createMailboxCounts(
     for (const row of legacy.rows) {
       const owner = byId.get(aliases[row.key] ?? "");
       if (owner) represented.add(owner.id);
-      if (owner?.needsAction) actions.set(owner.id, owner.teamSlug ?? row.teamSlug ?? null);
+      if (owner?.needsAction) actions.set(owner.privateHomeId ?? owner.id, owner.teamSlug ?? row.teamSlug ?? null);
       else if (!owner && row.view === "required") actions.set(row.key, row.teamSlug ?? null);
     }
     const taskNotices = new Set(sources.filter((s) => s.sourceKind === "task").map((s) => s.threadId));
     for (const thread of threads) {
-      if (thread.needsAction && !represented.has(thread.id) && !taskNotices.has(thread.id)) actions.set(thread.id, thread.teamSlug);
+      if (thread.needsAction && !represented.has(thread.id) && !taskNotices.has(thread.id)) actions.set(thread.privateHomeId ?? thread.id, thread.teamSlug);
     }
     const teamNeedsActionCounts: Record<string, number> = {};
     for (const team of actions.values()) if (team) teamNeedsActionCounts[team] = (teamNeedsActionCounts[team] ?? 0) + 1;
@@ -257,9 +257,19 @@ export function createMailboxConversations(
         mail.list(actor.companyId, actor.userId), requests.list(actor), requests.sources(actor),
       ]);
       const aliases = sourceAliases(sources, legacy, requestThreads);
+      const privateIds = new Set(privateThreads.map(item => item.id));
+      const linked = new Map(requestThreads.flatMap(item => item.privateHomeId && privateIds.has(item.privateHomeId) ? [[item.id, item.privateHomeId] as const] : []));
+      for (const [key, target] of Object.entries(aliases)) aliases[key] = linked.get(target) ?? target;
+      for (const [child, home] of linked) aliases[child] = home;
       return { ...(Object.keys(aliases).length ? { aliases } : {}), items: [
-        ...privateThreads.map((item) => ({ ...item, kind: "private" as const })),
-        ...requestThreads,
+        ...privateThreads.map(item => {
+          const decisions = requestThreads.filter(request => linked.get(request.id) === item.id);
+          const latest = decisions.find(request => request.updatedAt > item.updatedAt);
+          return { ...item, kind: "private" as const, ...(decisions.length ? { decisions } : {}),
+            updatedAt: latest?.updatedAt ?? item.updatedAt, preview: latest?.preview ?? item.preview,
+            unread: item.unread || decisions.some(request => request.unread) };
+        }),
+        ...requestThreads.filter(item => !linked.has(item.id)),
       ].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt) || a.id.localeCompare(b.id)) };
     },
     async detail(actor: RequestThreadActor, id: string) {

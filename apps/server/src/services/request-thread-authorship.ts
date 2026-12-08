@@ -1,12 +1,12 @@
 import { createHash } from "node:crypto";
 import { agents, requestThreadAttachments, requestThreadAttempts, requestThreadMessages, requestThreadSources, requestThreads, tasks, teams, type Executor, type Tx } from "@hindsight-os/db";
 import type { AccessRequest, RequestMessageDraft, RequestMessageSender, RequestReviewEvidence, RequestThreadAction, TaskInteraction } from "@hindsight-os/shared";
-import { and, eq } from "drizzle-orm";
+import { and, desc, eq } from "drizzle-orm";
 import { ConflictError, NotFoundError } from "../errors";
 import { lockCompany } from "../repos/companies";
 import { leadOfFunction } from "../repos/function-of-task";
 import { findInteraction } from "../repos/interactions";
-import { reviewForThread } from "../repos/request-reviews";
+import { reviewForThread, reviewGate } from "../repos/request-reviews";
 import { mailRecipient } from "../repos/mail-recipient";
 import {
   appendRequestAttempt, appendRequestMessage, createRequestThreadWithin, getOpenRequestAttempt, requestSourceIsActive, type NewRequestThread,
@@ -42,6 +42,13 @@ async function ownedThread(tx: Tx, author: RequestAuthor, threadId: string, revi
     obligation.status === "approved" || obligation.status === "withdrawn")) {
     throw new ConflictError("This conversation belongs to a different or completed review");
   }
+  if (review && obligation?.gateKey && author.taskId) {
+    const gate = await reviewGate(tx, author.companyId, review.workProductId, author.taskId, review.effectKind);
+    if (!gate || gate.recipient !== thread.recipientUserId || (gate.key !== obligation.gateKey &&
+      !(obligation.status === "revising" && obligation.taskId === author.taskId))) {
+      throw new ConflictError("This conversation belongs to a different review.");
+    }
+  }
   if (thread.ownerAgentId !== author.agentId || (author.taskId && thread.sourceTaskId !== author.taskId)) {
     const task = await sourceTask(tx, author.companyId, author.taskId);
     if (!review || !obligation || task?.workProductId !== obligation.workProductId ||
@@ -68,7 +75,7 @@ export async function priorAuthoredRequest(tx: Tx, author: RequestAuthor, draft:
     prior.message.sender.id !== author.agentId || (author.taskId && prior.thread.sourceTaskId !== author.taskId) ||
     (draft.threadId && prior.thread.id !== draft.threadId) ||
     draft.body !== prior.message.body || sourceKind !== (prior.attempt?.sourceKind ?? null) ||
-    prior.message.requestFingerprint !== fingerprint({ subject: draft.subject, threadId: draft.threadId, previewUrl: draft.previewUrl, input: requestInput })) {
+    prior.message.requestFingerprint !== fingerprint({ subject: draft.subject, threadId: draft.threadId, previewUrl: draft.previewUrl, revisionId: draft.revisionId, ...(draft.expectedAttemptId ? { expectedAttemptId: draft.expectedAttemptId } : {}), input: requestInput })) {
     throw new ConflictError("Message delivery key already used");
   }
   return { threadId: prior.thread.id, messageId: prior.message.id, sourceId: prior.attempt?.sourceId ?? null };
@@ -83,7 +90,7 @@ function fingerprint(input: unknown): string {
 }
 
 /** Deliver the owner's draft on the original decision, preserving its actions, evidence and links. */
-export async function authorPendingNotice(tx: Tx, author: RequestAuthor, draft: RequestMessageDraft, threadId: string, attemptId: string) {
+export async function authorPendingNotice(tx: Tx, author: RequestAuthor, draft: RequestMessageDraft, threadId: string, attemptId: string, reviewCommand?: { input: unknown }) {
   const { companyId, agentId } = author;
   if (!await lockCompany(tx, companyId)) throw new NotFoundError("Organization not found");
   const thread = await ownedThread(tx, author, threadId);
@@ -92,7 +99,7 @@ export async function authorPendingNotice(tx: Tx, author: RequestAuthor, draft: 
   const [attempt] = await tx.select().from(requestThreadAttempts)
     .where(and(eq(requestThreadAttempts.id, attemptId), eq(requestThreadAttempts.threadId, threadId))).for("update");
   if (!attempt) throw new ConflictError("This request has changed");
-  const input = { authorAttemptId: attemptId };
+  const input = reviewCommand?.input ?? { authorAttemptId: attemptId };
   const prior = await priorAuthoredRequest(tx, author, draft, attempt.sourceKind, input);
   if (prior) return prior;
   const [opening, later] = await tx.select().from(requestThreadMessages)
@@ -104,10 +111,10 @@ export async function authorPendingNotice(tx: Tx, author: RequestAuthor, draft: 
     eq(requestThreadSources.threadId, threadId), eq(requestThreadSources.sourceKind, "legacy_authoring"),
     eq(requestThreadSources.sourceId, `${attempt.sourceKind}:${attempt.sourceId}`),
   ));
-  if (!assigned || !await requestSourceIsActive(tx, { companyId, agentId, userId: thread.recipientUserId }, threadId, attemptId)) {
+  if ((!assigned && !(reviewCommand && attempt.review)) || !await requestSourceIsActive(tx, { companyId, agentId, userId: thread.recipientUserId }, threadId, attemptId)) {
     throw new ConflictError("This request has closed");
   }
-  const requestFingerprint = fingerprint({ subject: draft.subject, threadId, previewUrl: draft.previewUrl, input });
+  const requestFingerprint = fingerprint({ subject: draft.subject, threadId: draft.threadId, previewUrl: draft.previewUrl, revisionId: draft.revisionId, ...(draft.expectedAttemptId ? { expectedAttemptId: draft.expectedAttemptId } : {}), input });
   const delivered = await appendRequestMessage(tx, companyId, threadId, {
     sender: { kind: "agent", id: agentId, role: owner.role, team: owner.team },
     body: draft.body, deliveryKey: draft.deliveryKey, requestFingerprint,
@@ -128,7 +135,7 @@ export async function publishAuthoredRequest(tx: Tx, author: RequestAuthor, draf
   const sender: RequestMessageSender = request?.systemNotice
     ? { kind: "system", id: null, role: "System", team: owner.team }
     : { kind: "agent", id: agentId, role: owner.role, team: owner.team };
-  const key = fingerprint({ subject: draft.subject, threadId: draft.threadId, previewUrl: draft.previewUrl, input: request?.input });
+  const key = fingerprint({ subject: draft.subject, threadId: draft.threadId, previewUrl: draft.previewUrl, revisionId: draft.revisionId, ...(draft.expectedAttemptId ? { expectedAttemptId: draft.expectedAttemptId } : {}), input: request?.input });
   const message = { body: draft.body, deliveryKey: draft.deliveryKey, sender,
     ...(request?.attachments ? { attachments: request.attachments } : {}), requestFingerprint: key,
   };
@@ -145,6 +152,12 @@ export async function publishAuthoredRequest(tx: Tx, author: RequestAuthor, draf
     threadId = thread.id;
   } else {
     const thread = await ownedThread(tx, author, threadId, request?.review);
+    if (request?.review && draft.expectedAttemptId) {
+      const [last] = await tx.select({ id: requestThreadAttempts.id }).from(requestThreadAttempts)
+        .innerJoin(requestThreadMessages, eq(requestThreadMessages.id, requestThreadAttempts.messageId))
+        .where(eq(requestThreadAttempts.threadId, threadId)).orderBy(desc(requestThreadMessages.sequence)).limit(1);
+      if (last?.id !== draft.expectedAttemptId) throw new ConflictError("This review has changed. Read the latest reply.");
+    }
     if (thread.teamId && thread.teamId !== owner.teamId) throw new NotFoundError("Conversation not found");
     if (thread.subject !== draft.subject) await tx.update(requestThreads).set({ subject: draft.subject }).where(eq(requestThreads.id, thread.id));
     if (request) {
@@ -196,7 +209,7 @@ export function interactionRequestActions(interaction: TaskInteraction): Request
       case "item_verdicts": return [decisions("verdicts", "Submit verdicts")];
       case "approve":
         if (effect?.kind === "run_tool_call") return [{ ...decisions("held_tool", "Decide tool permission"), mode: "source" as const }];
-        return [decisions("approve", effect?.kind === "send_out" ? "Approve for publishing" : "Approve"), decisions("refuse", "Decline")];
+        return [decisions("approve", "Approve"), decisions("refuse", "Decline")];
       case "confirmation":
       case "checkbox_confirmation":
       case "suggested_tasks":

@@ -562,7 +562,7 @@ describe("an agent marking a deliverable task done", () => {
     expect(after.completedAt).toBeNull();
     expect(after.blockedReason).toMatchObject({ code: "approval_pending" });
     const [request] = await requestsOfCompany();
-    expect(request).toMatchObject({ id: body.error.details.requestId, taskId: video.id, kind: "approve", status: "pending", title: `${SEND_OUT}: ${video.identifier}` });
+    expect(request).toMatchObject({ id: body.error.details.requestId, taskId: video.id, kind: "approve", status: "pending", title: "Review Why bridges stand up" });
     expect(request?.payload).toMatchObject({ effect: { kind: "send_out", taskId: video.id }, ruleId: rule.id, subject: { kind: "task_action", action: SEND_OUT, taskId: video.id } });
     expect(request?.pendingSince).toBeInstanceOf(Date);
   });

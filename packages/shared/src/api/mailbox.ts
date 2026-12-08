@@ -56,6 +56,8 @@ export const FeedbackItem = z.object({
   subject: z.string(),
   course: z.string(),
   question: z.string(),
+  personalOutcome: z.string().optional(),
+  answer: z.string().nullable().optional(),
   outcome: z.string().nullable(),
   at: z.iso.datetime(),
   agentId: z.uuid().nullable(),
@@ -104,13 +106,26 @@ export const RequestReviewEvidence = z.object({
   mediaArtifactId: z.uuid().nullable(),
   assetId: z.uuid().nullable(),
   effectKind: z.enum(["complete_task", "send_out"]),
+  authorizationLabel: z.string().optional(),
+  material: z.enum(["preview", "revision"]).optional(),
   previewUrl: ReviewPreviewUrl.nullable(),
 });
 export type RequestReviewEvidence = z.infer<typeof RequestReviewEvidence>;
 
+export const DecisionReceipt = z.object({
+  attemptId: z.uuid(),
+  kind: z.enum(["selection", "approval", "refusal"]),
+  actionLabel: z.string().optional(),
+  subject: z.string().optional(),
+  revisionId: z.uuid().nullable(),
+  selections: z.array(z.object({ question: z.string(), answer: z.string() })),
+});
+export type DecisionReceipt = z.infer<typeof DecisionReceipt>;
+
 export const RequestThreadMessage = z.object({
   id: z.uuid(),
   sender: RequestMessageSender,
+  receipt: DecisionReceipt.nullable().optional(),
   body: z.string(),
   createdAt: z.iso.datetime(),
   attachments: z.array(RequestThreadAttachment),
@@ -126,6 +141,7 @@ export const RequestThreadSummary = z.object({
   id: z.uuid(),
   subject: z.string(),
   ownerAgentId: z.uuid().nullable(),
+  privateHomeId: z.uuid().nullable().optional(),
   ownerRole: z.string().nullable().optional(),
   approvalAttemptId: z.uuid().nullable().optional(),
   hasOpenAttempt: z.boolean().optional(),
@@ -139,7 +155,10 @@ export const RequestThreadSummary = z.object({
 });
 export type RequestThreadSummary = z.infer<typeof RequestThreadSummary>;
 
-export const PrivateConversationSummary = MailThread.extend({ kind: z.literal("private") });
+export const PrivateConversationSummary = MailThread.extend({
+  kind: z.literal("private"),
+  decisions: z.array(RequestThreadSummary).optional(),
+});
 export const ConversationList = z.object({
   aliases: z.record(z.string(), z.uuid()).optional(),
   items: z.array(z.discriminatedUnion("kind", [PrivateConversationSummary, RequestThreadSummary])),

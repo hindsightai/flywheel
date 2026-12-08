@@ -901,6 +901,47 @@ describe("the version shown in an inbox publishing review", () => {
     expect((await wakesFor(ctx, companyId, short.editorId)).filter(({ payload }) => payload.reviewRecovery)).toHaveLength(0);
   });
 
+  it("keeps concurrent completion and owner review in one conversation", async () => {
+    const work = await aShort({ rule: true });
+    await work.final("proposal.mp4", "The proposed cut.");
+    const path = `${base()}/tasks/${work.task.id}`;
+    const draft = { subject: "Review the cut", body: "Does the closing scene work for you?", deliveryKey: newId() };
+    await Promise.all([
+      ctx.request("PATCH", path, { status: "done" }, work.key),
+      ctx.request("POST", `/api/v1/agents/me/tasks/${work.task.id}/request-review`, { summary: draft.body, draft }, work.key),
+      ctx.request("PATCH", path, { status: "done" }, work.key),
+    ]);
+    const reader = { companyId, userId: ctx.operator.id, role: "owner" as const };
+    const threads = await ctx.services.requestThreadReads.list(reader);
+    expect(threads).toHaveLength(1);
+    const thread = await ctx.services.requestThreadReads.detail(reader, threads[0]!.id);
+    expect(thread?.messages).toEqual([expect.objectContaining({ sender: expect.objectContaining({ kind: "agent" }), body: draft.body })]);
+    expect(threads[0]).toMatchObject({ ownerAgentId: work.editorId, needsAction: true });
+    const attempts = await ctx.db.select().from(requestThreadAttempts).where(eq(requestThreadAttempts.threadId, threads[0]!.id));
+    expect(attempts.filter(attempt => attempt.status === "open")).toHaveLength(1);
+  });
+
+  it("prepares a configured preview without asking the boss until the exact version can be reviewed", async () => {
+    const work = await aShort({ rule: true });
+    const [stage] = await ctx.db.select().from(pipelineStages).where(and(eq(pipelineStages.companyId, companyId), eq(pipelineStages.key, "build")));
+    await ctx.db.update(pipelineStages).set({ review: { material: "preview", authorizationLabel: "Approve for client review" } }).where(eq(pipelineStages.id, stage!.id));
+    await work.final("pitch.mp4", "The current pitch.");
+    const path = `${base()}/tasks/${work.task.id}`;
+    const owner = { companyId, userId: ctx.operator.id, role: "owner" as const };
+    const first = await ctx.request("PATCH", path, { status: "done" }, work.key);
+    expect(first.status).toBe(409);
+    expect(await ctx.services.requestThreadReads.list(owner)).toHaveLength(0);
+    const offer = { deliveryKey: newId(), revisionId: newId(), previewUrl: "https://preview.example.org/pitch/r1", subject: "Client pitch", body: "Is this pitch ready to send to the client for review?" };
+    expect((await ctx.request("PATCH", path, { status: "done", reviewOffer: offer }, work.key)).status).toBe(409);
+    expect(await ctx.services.requestThreadReads.list(owner)).toHaveLength(0);
+    offer.revisionId = (await detailOf(work.workProduct.id)).deliverable!.revisions[0]!.id;
+    await ctx.request("PATCH", path, { status: "done", reviewOffer: offer }, work.key);
+    const [entry] = await ctx.services.requestThreadReads.list(owner);
+    const detail = await ctx.services.requestThreadReads.detail(owner, entry!.id);
+    expect(detail?.messages[0]).toMatchObject({ sender: { kind: "agent" }, body: offer.body,
+      review: { revisionId: offer.revisionId, previewUrl: offer.previewUrl, authorizationLabel: "Approve for client review" } });
+  });
+
   it("retains the 84-second cut and approves only the displayed 71-second cut", async () => {
     const short = await aShort({ rule: true });
     const actor = { companyId, userId: ctx.operator.id, role: "owner" as const };
@@ -923,7 +964,12 @@ describe("the version shown in an inbox publishing review", () => {
     const secondCut = await short.final("cut-71s.mp4", "Revised cut, 71 seconds.");
     await short.upload("wrong-working-cut.mp4");
     expect((await read(first.id)).currentAttemptId).toBeNull();
-    await markDone();
+    expect((await markDone()).status).toBe(409);
+    const revisionId = (await detailOf(short.workProduct.id)).deliverable!.revisions[0]!.id;
+    await ctx.request("PATCH", `${base()}/tasks/${short.task.id}`, { status: "done", reviewOffer: {
+      revisionId, expectedAttemptId: first.currentAttemptId, threadId: first.id, deliveryKey: newId(),
+      subject: first.subject, body: "I tightened the cut to 71 seconds. Does this version work for you?",
+    } }, short.key);
     const second = await read(first.id);
     expect(second.currentAttemptId).not.toBeNull();
     const revised = second.messages.at(-1)!;

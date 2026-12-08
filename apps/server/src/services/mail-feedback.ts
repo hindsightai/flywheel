@@ -82,6 +82,7 @@ export function createMailFeedback(db: Database, service: TaskService) {
       course: context?.currentCourse ?? (typeof request.payload.details === "string" ? request.payload.details : ""),
       question: typeof prompt === "string" ? prompt : request.title,
       agentId: request.requestedByAgentId,
+      ...(receipt ? { personalOutcome: receipt.outcome, answer: receipt.answer } : {}),
       outcome: receipt?.outcome ?? (request.status === "pending" ? closeReason : request.status),
       at: (receipt?.createdAt ?? request.resolvedAt ?? closedAt ?? request.createdAt).toISOString(),
     };
@@ -119,7 +120,7 @@ export function createMailFeedback(db: Database, service: TaskService) {
           );
         await tx
           .insert(inboxFeedbackReceipts)
-          .values({ requestId: id, userId, outcome: body ? "answered" : "dismissed" })
+          .values({ requestId: id, userId, answer: body, outcome: body ? "answered" : "dismissed" })
           .onConflictDoNothing();
       });
     },

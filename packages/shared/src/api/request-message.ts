@@ -10,9 +10,14 @@ export const RequestMessageDraft = z.object({
   body: z.string().max(20000).refine((value) => value.trim().length > 0, "Message cannot be blank"),
   deliveryKey: z.uuid(),
   threadId: z.uuid().optional(),
+  revisionId: z.uuid().optional(),
+  expectedAttemptId: z.uuid().optional(),
   previewUrl: ReviewPreviewUrl.optional(),
 });
 export type RequestMessageDraft = z.infer<typeof RequestMessageDraft>;
+
+export const ReviewOffer = RequestMessageDraft.extend({ revisionId: z.uuid() });
+export type ReviewOffer = z.infer<typeof ReviewOffer>;
 
 export const RequestThreadFollowUp = RequestMessageDraft.omit({ threadId: true }).extend({
   authorAttemptId: z.uuid().optional(),

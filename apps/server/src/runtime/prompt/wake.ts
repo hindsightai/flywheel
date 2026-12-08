@@ -87,8 +87,20 @@ export function wakeSection(input: PromptInput): string[] {
   const answeredAfterDone = input.wakeReason === "question_answered" && payload.answeredAfterDone === true ? ANSWERED_AFTER_DONE_FACT : null;
   const accountAnswered = input.wakeReason === "question_answered" && typeof payload.accessRequestId === "string" ? ACCOUNT_ANSWERED_FACT : null;
   const capacityAvailable = typeof payload.capacityFunctionId === "string";
-  lines.push("", "## Why you run", (input.wakeReason === "continuation" && capacityAvailable ? "The function has finished-work capacity again." : null) ?? filedWords ?? carryOn ?? blockedForTheLead ?? answeredAfterDone ?? accountAnswered ?? WAKE_FACTS[input.wakeReason]);
+  lines.push("", "## Why you run", (input.wakeReason === "continuation" && capacityAvailable ? "The function has finished-work capacity again." : null) ?? filedWords ?? carryOn ?? blockedForTheLead ?? answeredAfterDone ?? accountAnswered ?? (Array.isArray(payload.legacyRequests) && payload.legacyRequests.length ? "An inbox request needs an explanation from its owner." : WAKE_FACTS[input.wakeReason]));
   if (input.wake) lines.push(`- Asked by ${input.wake.by ? JSON.stringify(input.wake.by) : "the server"} at ${input.wake.at}.`);
+  if (payload.legacyRequests || payload.requestThreadReplies || payload.requestThread) {
+    lines.push("Write to the person who will read this conversation. Answer their latest question first. For a correction, say what you changed or will change. When you initiate, explain what deserves their judgment and what their choice authorizes. With an attachment, single out the part needing judgment and leave the rest for them to see. If the button already asks for approval, describe its consequence once. A missing reading means you do not know yet. A reservation, intention or edit to one item proves only that fact. Claim a new default only when a saved instruction confirms it.");
+  }
+  if (payload.reviewPreparation) lines.push("Prepare the required preview of the current revision and send the boss your review offer. If a newer revision exists, use that version.", fence(JSON.stringify(payload.reviewPreparation)));
+  if (payload.privateReplyRecovery && typeof payload.savedReplyResult === "string") lines.push("The earlier run recorded this result:", fence(payload.savedReplyResult));
+  if (payload.privateReplyRecovery && !payload.savedReplyResult) lines.push("There is no saved run summary. Use any recorded evidence or tell the boss what you could not verify.");
+  if (payload.privateReplyRecovery) lines.push("This run is only to deliver the missing answer. Read the recorded result of the work and reply with it. Do not perform the business operation again.");
+  if (input.privateTurns) {
+    lines.push("This is private mail. Use reply_to_message with the turnId to answer the boss. Start with what they asked. Keep working notes on the task. A final reply should say what happened and what, if anything, still needs them.");
+    for (const turn of input.privateTurns) lines.push(`Unanswered turnId ${turn.id}`, fence(turn.body));
+    if (!input.privateTurns.length) lines.push("There is no unanswered message. A routine check with nothing new can finish silently.");
+  }
   lines.push(...decisionLines(input.wakeReason, payload));
   if (capacityAvailable) {
     lines.push("Retry the original work product on this assignment.");
@@ -125,11 +137,11 @@ export function wakeSection(input: PromptInput): string[] {
   for (const reply of replies) {
     lines.push("", "## Reply from the boss", `Request thread ${String(reply.threadId)}: ${JSON.stringify(reply.subject)}`);
     if (reply.sourceTaskId) lines.push(`Source task: ${String(reply.sourceTaskId)}`);
-    if (reply.attemptId) lines.push(`The boss's reply closed request attempt ${String(reply.attemptId)} and hands the turn to you.`);
+    if (reply.attemptId) lines.push(`The boss's reply closed request attempt ${String(reply.attemptId)} and hands the turn to you. A written reply does not authorize the requested action.`);
     if (reply.revisionId) lines.push(`Version shown: ${String(reply.revisionId)}`);
     if (typeof reply.body === "string") lines.push(fence(reply.body));
     lines.push("Answer a factual question with reply_to_request in this thread. Example: ‘The opening uses the lower voice; the ending uses the original recording.’",
-      "For a new decision about this same work, send the typed request tool with draft.threadId and the original subject. Example: ‘I replaced the opening narration. Please approve the revised cut.’",
+      "When the completed stage still needs approval, answer and renew in one message. For a held completion use update_task with reviewOffer containing your answer, threadId, expectedAttemptId and current revisionId. For a new decision about this same work, send the typed request tool with draft.threadId and the original subject. Example: ‘I replaced the opening narration. Please approve the revised cut.’",
       "Use request_access for sign-in. Name the account and the specific channel or workspace, why this work needs it, and the sign-in page. Example: ‘Please connect the Gopher channel in YouTube Studio so I can review retention on the latest video.’");
   }
   lines.push(...bookedWakeLines(payload));

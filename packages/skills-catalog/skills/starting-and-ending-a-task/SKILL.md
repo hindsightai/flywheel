@@ -1,7 +1,7 @@
 ---
 name: starting-and-ending-a-task
 description: "Open this when you start work on a task, before you do the work. Read here what to read first, how to write the steps of the task, which choices you make yourself, which choices only the boss makes, and what to write before your run ends."
-version: 28
+version: 29
 tags: [doctrine]
 builtIn: true
 ---
@@ -32,7 +32,9 @@ A skill tells agents how to do a repeatable activity. A stage overview gives its
 
 ## The steps of the task
 
-When the task description or the thread gives numbered steps, use those steps. When the task has no steps, post the steps in the thread before you do any other work:
+On a private conversation with the boss, keep your working steps to yourself. Answer their latest message directly. When you promised a change, tell them what actually changed once you have checked it. A routine check with no news needs no update.
+
+On an ordinary task, when the task description or the thread gives numbered steps, use those steps. When the task has no steps, post the steps in the thread before you do any other work:
 
 1. Write each step that the task needs, in the order that you will do the steps.
 2. For each step, write what the step produces.

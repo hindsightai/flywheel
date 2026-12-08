@@ -1,3 +1,4 @@
+import { ReviewOffer } from "./request-message";
 import { z } from "zod";
 import { CalendarDate } from "../domain/dates";
 import { TaskPriority } from "../domain/priority";
@@ -201,6 +202,7 @@ export const TaskPatch = z
     waitingOn: WaitingOn.nullable().optional(),
     /** How the work finished, in one sentence. A deliverable held for a person keeps it until it goes out. */
     resolution: Resolution.nullable().optional(),
+    reviewOffer: ReviewOffer.optional(),
     /** PRD 4.4: when a scheduled task starts. Only a scheduled task takes it, and the time must not have passed. */
     startsAt: z.iso.datetime().optional(),
     /** Replaces the attached documents of the task. An empty list attaches none. */
@@ -372,7 +374,8 @@ export type TaskComment = z.infer<typeof TaskComment>;
  * `clearsBlock` is for an agent that comments on a blocked task of another agent. Without it the comment wakes
  * nobody and the task stays blocked. A comment of a person wakes the agent of the task with or without it.
  */
-export const TaskCommentCreate = z.object({ body: CommentBody, clearsBlock: z.boolean().optional() }).meta({ id: "TaskCommentCreate" });
+export const PrivateReply = z.object({ turnId: z.uuid(), deliveryKey: z.uuid(), intent: z.enum(["progress", "final"]) });
+export const TaskCommentCreate = z.object({ privateReply: PrivateReply.optional(), body: CommentBody, clearsBlock: z.boolean().optional() }).meta({ id: "TaskCommentCreate" });
 export type TaskCommentCreate = z.infer<typeof TaskCommentCreate>;
 
 export const TaskCommentPatch = z.object({ body: CommentBody }).strict().meta({ id: "TaskCommentPatch" });

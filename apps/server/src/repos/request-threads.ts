@@ -21,6 +21,7 @@ export type RequestThreadActor = { companyId: string; userId: string; role: Memb
 
 export type RequestMessageInput = {
   body: string;
+  receipt?: typeof requestThreadMessages.$inferInsert.receipt;
   sender: RequestMessageSender;
   deliveryKey: string;
   attachments?: string[];
@@ -269,6 +270,9 @@ async function summaries(tx: Executor, actor: RequestThreadActor, id?: string) {
     .orderBy(desc(requestThreadMessages.sequence)).limit(1).as("latest_request_message");
   const rows = await tx.select({
     id: requestThreads.id, subject: requestThreads.subject, ownerAgentId: requestThreads.ownerAgentId,
+    privateHomeId: sql<string | null>`(select ${tasks.id} from ${tasks} where ${tasks.id} = ${requestThreads.sourceTaskId}
+      and ${tasks.companyId} = ${requestThreads.companyId} and ${tasks.conversationAgentId} = ${requestThreads.ownerAgentId}
+      and ${mailRecipient} = ${actor.userId} and ${requestThreads.teamId} is not distinct from ${agents.teamId})`,
     ownerRole: agents.title, teamSlug: teams.slug, sourceTaskId: requestThreads.sourceTaskId, sender: latest.sender, preview: latest.body, at: latest.at,
     incoming: incoming.sequence, read: requestThreadReaders.sequence, currentAttemptId: requestThreadAttempts.id,
     sourceActive: sourceIsActive(actor), actions: requestThreadAttempts.actions, sourceKind: requestThreadAttempts.sourceKind, sourceId: requestThreadAttempts.sourceId,
@@ -343,7 +347,7 @@ export function createRequestThreadReads(db: Database) {
         const [result] = await summaries(tx, actor, id);
         if (!result) return null;
         const messages = await tx.select({
-          id: requestThreadMessages.id, sender: requestThreadMessages.sender, body: requestThreadMessages.body, createdAt: requestThreadMessages.createdAt,
+          id: requestThreadMessages.id, sender: requestThreadMessages.sender, body: requestThreadMessages.body, receipt: requestThreadMessages.receipt, createdAt: requestThreadMessages.createdAt,
           review: requestThreadAttempts.review, markdown: documentRevisions.body, documentTitle: documents.title, interaction: taskInteractions,
           attempt: { id: requestThreadAttempts.id, status: requestThreadAttempts.status, outcome: requestThreadAttempts.outcome },
         }).from(requestThreadMessages)

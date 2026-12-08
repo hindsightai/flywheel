@@ -1,18 +1,18 @@
 "use client";
 import { useTranslations } from "next-intl";
 import { useEffect, useState } from "react";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQueries, useQueryClient } from "@tanstack/react-query";
 import { TaskComment, type MailThread } from "@hindsight-os/shared";
 import { Button, Textarea } from "@hindsight-os/ui";
 import { apiFetch } from "@/lib/api/client";
 import { markTaskRead } from "@/lib/api/inbox";
 import { useAgents } from "@/lib/api/agents";
 import { useMe } from "@/lib/api/me";
-import { useConversation } from "@/lib/api/mailbox";
+import { conversationOptions, useConversation } from "@/lib/api/mailbox";
 import { ThreadMessage } from "./thread-message";
 import { Markdown } from "@/components/markdown";
 
-export function MailConversation({ companyId, thread, onSent }: { companyId: string; thread: MailThread; onSent: (id: string) => void }) {
+export function MailConversation({ companyId, thread, onSent, decisions = [], renderDecision, showComposer = true }: { decisions?: readonly { id: string; updatedAt: string }[]; renderDecision?: (id: string, messageId?: string) => React.ReactNode; showComposer?: boolean; companyId: string; thread: MailThread; onSent: (id: string) => void }) {
   const t = useTranslations("mailbox");
   const client = useQueryClient();
   const agents = useAgents(companyId);
@@ -50,12 +50,24 @@ export function MailConversation({ companyId, thread, onSent }: { companyId: str
       onSent(id);
     },
   });
+  const linked = useQueries({ queries: decisions.map(d => conversationOptions(companyId, d.id)) });
+  type Turn = { at: string; id: string; message?: (NonNullable<typeof messages>)[number]; decision?: string };
+  const timeline: Turn[] = (messages ?? []).map(message => ({ at: message.createdAt, id: message.id, message }));
+  decisions.forEach((d, index) => {
+    const detail = linked[index]?.data;
+    if (detail?.kind === "request") {
+      for (const turn of detail.messages) timeline.push({ at: turn.createdAt, id: turn.id, decision: d.id });
+    } else timeline.push({ at: d.updatedAt, id: d.id, decision: d.id });
+  });
+  timeline.sort((a, b) => a.at.localeCompare(b.at) || a.id.localeCompare(b.id));
   return (
     <div className="grid gap-4">
       <h2 className="text-balance text-2xl font-semibold leading-tight tracking-tight">{thread.subject}</h2>
       {conversation.error && <p role="alert">{conversation.error.message}</p>}
       <ol className="min-w-0 overflow-hidden rounded-md border border-border">
-        {messages?.map((message) => {
+        {timeline.map(turn => {
+          if (turn.decision) return <li key={turn.id}>{renderDecision?.(turn.decision, turn.id === turn.decision ? undefined : turn.id)}</li>;
+          const message = turn.message!;
           const author = message.author;
           const kind = author?.kind ?? "system";
           let sender = author ? t("systemSender") : t("unknownSender");
@@ -72,7 +84,7 @@ export function MailConversation({ companyId, thread, onSent }: { companyId: str
           );
         })}
       </ol>
-      <form
+      {showComposer && <form
         className="grid gap-2 rounded-lg border border-border bg-background p-3 focus-within:border-ring"
         onSubmit={(e) => {
           e.preventDefault();
@@ -94,7 +106,7 @@ export function MailConversation({ companyId, thread, onSent }: { companyId: str
         <Button size="sm" className="justify-self-end" disabled={!boss || send.isPending || !body.trim()}>
           {send.isPending ? t("sending") : t("sendReply")}
         </Button>
-      </form>
+      </form>}
     </div>
   );
 }

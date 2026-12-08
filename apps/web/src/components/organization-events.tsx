@@ -132,10 +132,10 @@ export function OrganizationEvents({ companyId, slug }: { companyId: string; slu
     let initialized = false;
     const observeApprovals = (list: ConversationList | undefined) => {
       if (!list) return;
-      for (const thread of list.items) {
+      for (const thread of list.items.flatMap(item => item.kind === "request" ? [item] : item.decisions ?? [])) {
         if (thread.kind !== "request" || !thread.needsAction || !thread.approvalAttemptId) continue;
         if (!gate.firstTime(`approval:${thread.approvalAttemptId}`) || !initialized) continue;
-        notify({ kind: "approval", threadId: thread.id, teamSlug: thread.teamSlug, subject: thread.subject }, Date.now());
+        notify({ kind: "approval", threadId: thread.privateHomeId ?? thread.id, teamSlug: thread.teamSlug, subject: thread.subject }, Date.now());
       }
       initialized = true;
     };

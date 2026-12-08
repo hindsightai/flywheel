@@ -1,5 +1,5 @@
 import {
-  accessRequests, agentWakeupRequests, browserIdentities, budgetIncidents, companySecretProposals, documents, rules,
+  workProducts, accessRequests, agentWakeupRequests, browserIdentities, budgetIncidents, companySecretProposals, documents, rules,
   taskActivity, taskComments, taskInteractions, tasks, requestThreadMessages, requestThreads, requestThreadSources, newId, type Database, type Executor, type Tx,
 } from "@hindsight-os/db";
 import { can, type ApprovePayload, type InboxDecision, type MailboxRow } from "@hindsight-os/shared";
@@ -128,8 +128,11 @@ export function createRequestThreadReconciler(deps: {
       const revision = revisionId && await currentDeliverableRevisionOfTask(tx, companyId, effect.taskId, { lock: true });
       if (owner && revision && revision.revisionId === revisionId) {
         const notice = requestNotice(row);
+        const [product] = await tx.select({ title: workProducts.title }).from(workProducts)
+          .where(and(eq(workProducts.companyId, companyId), eq(workProducts.id, revision.workProductId)));
+        const subject = product?.title ? `Review ${product.title}` : "Review this version";
         await deps.interactions.publishExistingReviewWithin(tx, companyId, owner.id, interaction, {
-          deliveryKey, subject: notice.subject, body: notice.body,
+          deliveryKey, subject, body: "Review the attached version and approve it when it is ready.",
         }, { legacyInteractionId: interaction.id }, true);
         return findRequestThreadBySource(tx, companyId, notice.source);
       }

@@ -215,6 +215,18 @@ describe("request thread decisions", () => {
     expect(wakes[0]).toMatchObject({ taskId: null, payload: { requestThreadReplies: [{ sourceTaskId: taskId, body }] } });
   });
 
+  it("keeps the words selected on the source question after its options change", async () => {
+    const { path, sourceId } = await requestThread();
+    const choice = "Take over the guides. Nobody else will write them.";
+    const question = { id: "writers", prompt: "Who will write the guides?", options: [{ id: "take-over", label: choice }] };
+    await ctx.db.update(taskInteractions).set({ kind: "questions", payload: { questions: [question] } }).where(eq(taskInteractions.id, sourceId));
+    const answer = await ctx.request("POST", `${base()}/interactions/${sourceId}/respond`, { answers: [{ questionId: "writers", optionIds: ["take-over"] }] });
+    expect(answer.status).toBe(200);
+    await ctx.db.update(taskInteractions).set({ payload: { questions: [{ ...question, options: [] }] } }).where(eq(taskInteractions.id, sourceId));
+    const detail = await (await ctx.request("GET", path)).json();
+    expect(detail.messages.filter((m: {sender: {kind: string}}) => m.sender.kind === "user")).toMatchObject([{ body: choice }]);
+  });
+
   it("reflects a legacy decision and refuses a draft composed on the closed action", async () => {
     const { path, sourceId, taskId, attemptId } = await requestThread();
     expect((await ctx.request("POST", `${base()}/interactions/${sourceId}/accept`, {})).status).toBe(200);

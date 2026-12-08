@@ -301,7 +301,7 @@ export function createPortabilityService(deps: PortabilityDeps) {
         description: p.description,
         enabled: p.enabled,
         intakeForm: p.intakeForm as unknown as Record<string, unknown>[],
-        stages: p.stages.map((s) => ({ key: s.key, name: s.name, description: s.description, position: s.position, ownerAgentSlug: slugOf(s.ownerAgentId), skillSlug: s.skillId ? (skillSlugById.get(s.skillId) ?? null) : null, isTerminal: s.isTerminal, slaMinutes: s.slaMinutes })),
+        stages: p.stages.map((s) => ({ key: s.key, name: s.name, description: s.description, position: s.position, ownerAgentSlug: slugOf(s.ownerAgentId), ...(s.review ? { review: s.review } : {}), skillSlug: s.skillId ? (skillSlugById.get(s.skillId) ?? null) : null, isTerminal: s.isTerminal, slaMinutes: s.slaMinutes })),
         transitions: p.transitions.flatMap((t) => (stageKey.has(t.fromStageId) && stageKey.has(t.toStageId) ? [{ fromKey: stageKey.get(t.fromStageId)!, toKey: stageKey.get(t.toStageId)! }] : [])),
       };
     });
@@ -685,7 +685,7 @@ export function createPortabilityService(deps: PortabilityDeps) {
               result.pipelines.push({ ref: pipeline.key, id: null, action: "skipped", plannedRef: pipeline.key, reason: p.reason });
               continue;
             }
-            const made = await deps.pipelines.createPipeline(tid, { key: p.plannedRef, name: pipeline.name, description: pipeline.description, intakeForm: pipeline.intakeForm as never, stages: pipeline.stages.map((s) => ({ key: s.key, name: s.name, description: s.description, position: s.position, ownerAgentId: agentRef(s.ownerAgentSlug), isTerminal: s.isTerminal, slaMinutes: s.slaMinutes })) }, actor);
+            const made = await deps.pipelines.createPipeline(tid, { key: p.plannedRef, name: pipeline.name, description: pipeline.description, intakeForm: pipeline.intakeForm as never, stages: pipeline.stages.map((s) => ({ key: s.key, name: s.name, description: s.description, position: s.position, ownerAgentId: agentRef(s.ownerAgentSlug), ...(s.review ? { review: s.review } : {}), isTerminal: s.isTerminal, slaMinutes: s.slaMinutes })) }, actor);
             const stageId = new Map(made.stages.map((s) => [s.key, s.id]));
             // The skill of a stage, by the id that the import gave it. The patch checks it as it checks a person's choice.
             for (const stage of pipeline.stages) {

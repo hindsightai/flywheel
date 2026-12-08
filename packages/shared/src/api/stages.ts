@@ -21,6 +21,12 @@ export const IntakeField = z
   .meta({ id: "IntakeField" });
 export type IntakeField = z.infer<typeof IntakeField>;
 
+export const StageReview = z.object({
+  material: z.enum(["revision", "preview"]),
+  authorizationLabel: z.string().trim().min(1).max(80),
+});
+export type StageReview = z.infer<typeof StageReview>;
+
 export const PipelineStage = z
   .object({
     id: Id,
@@ -35,6 +41,7 @@ export const PipelineStage = z
     /** The skill the tasks of this stage use: a skill of the pipeline's team or of the organization. Null: none. */
     skillId: Id.nullable(),
     /** How many open tasks are in this stage. */
+    review: StageReview.nullable().optional(),
     openCount: z.number().int().nonnegative(),
   })
   .meta({ id: "PipelineStage" });
@@ -46,6 +53,7 @@ export const PipelineStageCreate = z
     name: z.string().min(1).max(120),
     description: z.string().max(2000).default(""),
     position: z.number().int().min(0).default(0),
+    review: StageReview.nullable().optional(),
     ownerAgentId: Id.nullable().default(null),
     isTerminal: z.boolean().default(false),
     slaMinutes: z.number().int().positive().max(525_600).nullable().default(null),
@@ -58,6 +66,7 @@ export const PipelineStagePatch = z
     name: z.string().min(1).max(120).optional(),
     description: z.string().max(2000).optional(),
     position: z.number().int().min(0).optional(),
+    review: StageReview.nullable().optional(),
     ownerAgentId: Id.nullable().optional(),
     isTerminal: z.boolean().optional(),
     slaMinutes: z.number().int().positive().max(525_600).nullable().optional(),
@@ -159,6 +168,7 @@ export const StageDefinition = z
     nextStageKeys: z.array(Slug),
     /** The key of the earlier stage that a transition of this stage goes to. Null when the graph has none. */
     goesBackTo: Slug.nullable(),
+    review: StageReview.nullable().optional(),
     rules: z.array(StageRule),
   })
   .meta({ id: "StageDefinition" });
@@ -180,11 +190,12 @@ export const AgentStageUpdate = z
     stageKey: z.string().trim().min(1).max(120),
     typeKey: z.string().trim().min(1).max(64).optional(),
     description: PipelineStagePatch.shape.description,
+    review: StageReview.nullable().optional(),
     expectedDescription: PipelineStagePatch.shape.description,
     ownerAgentId: PipelineStagePatch.shape.ownerAgentId,
     skillSlug: Slug.nullable().optional(),
   })
-  .refine((update) => update.description !== undefined || update.ownerAgentId !== undefined || update.skillSlug !== undefined, { message: "Give description, ownerAgentId or skillSlug." })
+  .refine((update) => update.description !== undefined || update.ownerAgentId !== undefined || update.skillSlug !== undefined || update.review !== undefined, { message: "Give description, ownerAgentId, skillSlug or review." })
   .meta({ id: "AgentStageUpdate" });
 export type AgentStageUpdate = z.infer<typeof AgentStageUpdate>;
 

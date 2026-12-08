@@ -34,7 +34,10 @@ function readerKey(message: RequestThreadMessage) {
   return [message.id, message.review?.revisionId ?? message.document?.decisionVersion].join("/");
 }
 
-export function RequestThread({ id, rows, returnTo, access, feedback }: {
+export function RequestThread({ id, rows, returnTo, access, feedback, feedbackItems, embedded, messageId }: {
+  feedbackItems?: readonly FeedbackItem[] | undefined;
+  messageId?: string | undefined;
+  embedded?: boolean;
   id: string;
   rows: readonly MailboxRow[];
   returnTo: string;
@@ -46,7 +49,9 @@ export function RequestThread({ id, rows, returnTo, access, feedback }: {
   if (conversation.isPending) return <CardSkeleton />;
   if (conversation.error) return <ErrorState error={conversation.error} onRetry={() => void conversation.refetch()} />;
   if (conversation.data?.kind !== "request") return null;
-  return <RequestReadingPane key={id} thread={conversation.data} rows={rows} returnTo={returnTo} access={access} feedback={feedback} />;
+  const source = conversation.data.source;
+  const invitation = feedback ?? feedbackItems?.find(item => source?.kind === "interaction" && item.id === source.id);
+  return <RequestReadingPane key={id} embedded={!!embedded} thread={conversation.data} rows={rows} returnTo={returnTo} access={access} feedback={invitation} messageId={messageId} />;
 }
 
 function ThreadFile({ file, label }: { file: RequestThreadAttachment; label: string }) {
@@ -64,7 +69,9 @@ function ThreadFile({ file, label }: { file: RequestThreadAttachment; label: str
   );
 }
 
-function RequestReadingPane({ thread, rows, returnTo, access, feedback }: {
+function RequestReadingPane({ thread, rows, returnTo, access, feedback, embedded: nested, messageId }: {
+  messageId?: string | undefined;
+  embedded: boolean;
   thread: RequestThreadDetail;
   rows: readonly MailboxRow[];
   returnTo: string;
@@ -81,7 +88,7 @@ function RequestReadingPane({ thread, rows, returnTo, access, feedback }: {
   const boss = viewer.data?.user.id;
   const canWrite = useCan(company.id, "tasks:write");
   const canAnswer = useCan(company.id, "decisions:answer");
-  const canReply = canWrite && (thread.currentAttemptId === null || canAnswer);
+  const canReply = (!nested || !!thread.currentAttemptId) && canWrite && (thread.currentAttemptId === null || canAnswer);
   const task = useTask(company.id, thread.sourceTaskId ?? "", { enabled: !!thread.sourceTaskId });
   const draftKey = boss ? `request-draft:${company.id}:${boss}:${thread.id}` : null;
   const [reader, setReader] = useState<string | null>(null);
@@ -179,7 +186,7 @@ function RequestReadingPane({ thread, rows, returnTo, access, feedback }: {
   const payload = approval ? ApprovePayload.safeParse(approval.payload).data : undefined;
   // Older servers expose an embedded document only on the active interaction.
   const embedded = payload?.subject?.kind === "document" ? payload.subject : null;
-  const hasDocument = !!activeMessage && !!(activeMessage.review?.markdown?.trim() || activeMessage.document?.body.trim() || embedded?.body.trim());
+  const hasDocument = !!activeMessage && activeMessage.review?.material !== "preview" && !!(activeMessage.review?.markdown?.trim() || activeMessage.document?.body.trim() || embedded?.body.trim());
   const readerChanged = reader !== null && !thread.messages.some((message) => readerKey(message) === reader);
   const replyLabel = recipient ? t("replyToRole", { role: recipient }) : t("reply");
   const composer = thread.ownerAgentId && canReply ? (
@@ -206,7 +213,7 @@ function RequestReadingPane({ thread, rows, returnTo, access, feedback }: {
       {hasDocument && composing && !body && <Button type="button" variant="ghost" size="sm" className="justify-self-start" onClick={() => setComposing(false)}>{t("cancelReply")}</Button>}
       <Button size="sm" className="justify-self-end" disabled={!boss || busy || stale || !body.trim()}>{t(reply.isPending ? "sending" : "sendReply")}</Button>
     </form>
-  ) : !viewer.isPending && <p className="text-sm text-muted-foreground">{t(thread.ownerAgentId ? "replyPermissionRequired" : "replyUnavailable")}</p>;
+  ) : !nested && !viewer.isPending && <p className="text-sm text-muted-foreground">{t(thread.ownerAgentId ? "replyPermissionRequired" : "replyUnavailable")}</p>;
   const replyControl = hasDocument && thread.ownerAgentId && canReply && !composing && !body
     ? <Button type="button" variant="ghost" className="justify-self-start" onClick={() => setComposing(true)}><CornerUpLeft aria-hidden className="size-4" />{replyLabel}</Button>
     : composer;
@@ -216,25 +223,26 @@ function RequestReadingPane({ thread, rows, returnTo, access, feedback }: {
   const documentFooter = <div className="flex flex-wrap items-center gap-2 [&_form]:w-full">{!composing && !body && decisionControls}{decisionError}{replyControl}</div>;
   return (
     <>
-      {task.data && (
+      {task.data && (!messageId || thread.messages[0]?.id === messageId) && (
         <Link className="inline-flex items-center gap-1.5 justify-self-start text-xs text-muted-foreground hover:text-primary hover:underline" href={`/c/${company.slug}/tasks/${task.data.identifier}`}>
           <Link2 aria-hidden className="size-3.5" />{t("sourceTask")} · {task.data.identifier}
         </Link>
       )}
       <ol className="min-w-0 rounded-md border border-border">
-        {thread.messages.map((message) => {
+        {thread.messages.filter(m => !messageId || m.id === messageId).map((message) => {
           const review = message.review;
           const document = message.document ?? (message.id === activeMessage?.id ? embedded : null);
-          const text = review?.markdown || document?.body;
+          const text = review?.material === "preview" ? null : review?.markdown || document?.body;
           const preview = ReviewPreviewUrl.safeParse(review?.previewUrl).data;
-          const files = message.attachments.map(scope);
+          const files = (review?.material === "preview" ? [] : message.attachments).map(scope);
           const inline = message.id === activeMessage?.id && !sourceAction && !!live.length
             ? message.examples?.filter((example) => inlineOptions.has(example.artifactId)) ?? []
             : [];
           return (
             <ThreadMessage key={message.id} kind={message.sender.kind} sender={message.sender.kind === "user" && message.sender.id === boss ? t("you") : message.sender.role}
               agentId={message.sender.id} team={message.sender.team} at={message.createdAt}>
-              <Markdown slug={company.slug} topHeading={3} className="max-w-[70ch] break-words text-[15px] leading-7">{message.body}</Markdown>
+              {message.receipt ? <p className="whitespace-pre-wrap break-words">{message.body}</p> :
+                <Markdown slug={company.slug} topHeading={3} className="max-w-[70ch] break-words text-[15px] leading-7">{message.body}</Markdown>}
               {files.filter((file) => !inline.some((example) => example.attachmentId === file.id)).map((file) => (
                 <ThreadFile key={file.id} file={file} label={message.examples?.find((example) => example.attachmentId === file.id)?.label || file.filename || t("attachment")} />
               ))}
@@ -248,7 +256,7 @@ function RequestReadingPane({ thread, rows, returnTo, access, feedback }: {
                       {t("openPreview")} · {preview}
                     </a>
                   )}
-                  {((review.assetId && !files.some((file) => file.assetId === review.assetId)) || (!review.assetId && !preview && !review.markdown)) && (
+                  {((!preview && review.assetId && !files.some((file) => file.assetId === review.assetId)) || (!review.assetId && !preview && !review.markdown)) && (
                     <p className="text-sm text-muted-foreground">{t("evidenceUnavailable")}</p>
                   )}
                 </div>
@@ -259,13 +267,14 @@ function RequestReadingPane({ thread, rows, returnTo, access, feedback }: {
                 {activeMessage?.id === message.id && payload?.subject?.kind === "plan" &&
                   <RequestSubject subject={payload.subject} tests={payload.effect?.kind === "accept_plan" ? payload.effect.tests : undefined} />}
               </DocumentReader>}
-              {message.attempt && message.attempt.status !== "open" && (
+              {message.attempt && message.attempt.status !== "open" && !thread.messages.some(turn => turn.receipt?.attemptId === message.attempt?.id) && (
                 <p className="text-sm text-muted-foreground">{t("requestOutcome", { outcome: message.attempt.outcome ?? message.attempt.status, fallback: (message.attempt.outcome ?? message.attempt.status).replaceAll("_", " ") })}</p>
               )}
             </ThreadMessage>
           );
         })}
       </ol>
+      {(!messageId || messageId === last) && <>
       {thread.currentAttemptId && !!live.length && (
         <div key={thread.currentAttemptId} className="grid gap-3">
           {sourceAction && ask && !ask.verifying && (!ask.expectedAttemptId || ask.expectedAttemptId === thread.currentAttemptId) && <BrowserRequest ask={{ ...ask, requestThreadId: thread.id, expectedAttemptId: thread.currentAttemptId }} returnTo={returnTo} />}
@@ -275,13 +284,14 @@ function RequestReadingPane({ thread, rows, returnTo, access, feedback }: {
           {!hasDocument && decisionControls}
         </div>
       )}
-      {feedback?.outcome ? <p className="text-sm text-muted-foreground">{feedback.outcome}</p> : feedback && !canSkipConnection && (
+      {feedback?.personalOutcome ? <ThreadMessage kind="user" sender={t("you")} at={feedback.at}><p className="whitespace-pre-wrap">{feedback.answer ?? (feedback.personalOutcome === "dismissed" ? t("dismissedFeedback") : feedback.outcome)}</p></ThreadMessage> : feedback?.outcome ? <p className="text-sm text-muted-foreground">{feedback.outcome}</p> : feedback && !canSkipConnection && (
         <Button variant="outline" className="justify-self-start" disabled={busy || !canAnswer} onClick={() => dismiss.mutate()}>{t("dismiss")}</Button>
       )}
       {!hasDocument && decisionError}
       {access?.verifying && <p className="text-sm text-muted-foreground">{t("verifyingAccess")}</p>}
       {readerChanged && <p role="status" className="text-sm text-muted-foreground">{t("documentChanged")}</p>}
       {(!reader || readerChanged) && (hasDocument ? documentFooter : replyControl)}
+      </>}
     </>
   );
 }

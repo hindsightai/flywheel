@@ -1,4 +1,4 @@
-import type { EvidenceDefinition, MetricSourceDeclaration, MeasureMeaning, MetricCalculation, WorkMemoryPolicy, SubmitWorkMemory, FeedbackDecisionReport, RequestReviewEvidence } from "@hindsight-os/shared";
+import type { EvidenceDefinition, MetricSourceDeclaration, MeasureMeaning, MetricCalculation, WorkMemoryPolicy, SubmitWorkMemory, FeedbackDecisionReport, StageReview, RequestReviewEvidence } from "@hindsight-os/shared";
 import type {SolutionInstantiated} from "@hindsight-os/shared";
 import { sql } from "drizzle-orm";
 import {
@@ -21,7 +21,7 @@ import {
   uuid,
   type AnyPgColumn,
 } from "drizzle-orm/pg-core";
-import type { AgentHarness, AgentPermissions, BlockedReasonParams, ChatCapabilities, CompanySettingsInput, DeliverableField, HeartbeatPolicy, RunEffects, RunMarks, RunUsage, RuleSetting, RuleTool, SolutionConnection, ConnectTaskConnection, SourceTrust, Capability, RequestAttemptStatus, RequestMessageSender, RequestThreadAction } from "@hindsight-os/shared";
+import type { AgentHarness, AgentPermissions, BlockedReasonParams, ChatCapabilities, CompanySettingsInput, DeliverableField, HeartbeatPolicy, RunEffects, RunMarks, RunUsage, RuleSetting, RuleTool, SolutionConnection, ConnectTaskConnection, SourceTrust, Capability, RequestAttemptStatus, DecisionReceipt, RequestMessageSender, RequestThreadAction } from "@hindsight-os/shared";
 
 export const hos = pgSchema("hindsight_os");
 
@@ -679,13 +679,20 @@ export const taskComments = hos.table(
       .references(() => tasks.id, { onDelete: "cascade" }),
     authorKind: actorKind("author_kind"),
     authorId: uuid("author_id"),
+    mailKind: text("mail_kind").$type<"question" | "progress" | "final" | "internal">(),
+    replyTo: uuid("reply_to"),
     body: text("body").notNull(),
     sourceTrust: jsonb("source_trust").$type<SourceTrust>(),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
     editedAt: tz("edited_at"),
   },
-  (t) => [index("task_comments_task_idx").on(t.taskId, t.createdAt), actorPair("task_comments_author_pair", t.authorKind, t.authorId)],
+  (t) => [
+    index("task_comments_task_idx").on(t.taskId, t.createdAt),
+    index("task_comments_mail_questions").on(t.createdAt, t.taskId).where(sql`${t.mailKind} = 'question'`),
+    index("task_comments_mail_replies").on(t.replyTo, t.mailKind).where(sql`${t.replyTo} IS NOT NULL`),
+    actorPair("task_comments_author_pair", t.authorKind, t.authorId),
+  ],
 );
 
 export const taskActivity = hos.table(
@@ -3854,6 +3861,7 @@ export const pipelineStages = hos.table(
     key: text("key").notNull(),
     name: text("name").notNull(),
     description: text("description").notNull().default(""),
+    review: jsonb("review").$type<StageReview>(),
     /** The installed catalog step and its last accepted overview. A stage created by the lead has no base. */
     catalogOverview: jsonb("catalog_overview").$type<{
       solutionKey: string;
@@ -5808,6 +5816,7 @@ export const inboxFeedbackReceipts = hos.table(
     userId: uuid("user_id")
       .notNull()
       .references(() => users.id, { onDelete: "cascade" }),
+    answer: text("answer"),
     outcome: text("outcome").notNull(),
     createdAt: createdAt(),
   },
@@ -5868,6 +5877,7 @@ export const requestThreadMessages = hos.table(
     threadId: uuid("thread_id").notNull(),
     sequence: bigint("sequence", { mode: "number" }).generatedAlwaysAsIdentity(),
     sender: jsonb("sender").$type<RequestMessageSender>().notNull(),
+    receipt: jsonb("receipt").$type<DecisionReceipt>(),
     requestFingerprint: text("request_fingerprint"),
     body: text("body").notNull(),
     deliveryKey: uuid("delivery_key").notNull(),
@@ -5913,11 +5923,14 @@ export const requestReviewObligations = hos.table(
     ownerAgentId: uuid("owner_agent_id").references(() => agents.id, { onDelete: "set null" }),
     revisionId: uuid("revision_id").notNull(),
     interactionId: uuid("interaction_id").notNull(),
+    gateKey: text("gate_key"),
+    activeGate: text("active_gate"),
     effectKind: text("effect_kind").$type<RequestReviewEvidence["effectKind"]>().notNull(),
     status: text("status").$type<"ready" | "revising" | "approved" | "withdrawn">().notNull(),
   },
   (t) => [
     foreignKey({ columns: [t.companyId, t.threadId], foreignColumns: [requestThreads.companyId, requestThreads.id], name: "request_review_thread_fk" }).onDelete("cascade"),
+    uniqueIndex("request_review_active_gate").on(t.companyId, t.workProductId, t.activeGate).where(sql`${t.activeGate} IS NOT NULL`),
     index("request_review_work_product_idx").on(t.companyId, t.workProductId),
     index("request_review_task_idx").on(t.companyId, t.taskId),
     index("request_review_interaction_idx").on(t.companyId, t.interactionId),

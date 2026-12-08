@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { agents, newId, requestThreadAttempts, requestThreadMessages, requestThreads, users } from "@hindsight-os/db";
+import { agents, agentWakeupRequests, newId, runs, taskComments, requestThreadAttempts, requestThreadMessages, requestThreads, users } from "@hindsight-os/db";
 import { eq } from "drizzle-orm";
-import { asAgent, createCompany, createTask, createTeam, hireAgent } from "../support/fixtures";
+import { asAgent, createCompany, createTask, createTeam, hireAgent, startRun, finishRun } from "../support/fixtures";
 import { createTestContext, type TestContext } from "../support/harness";
 import { appendRequestMessage, createRequestThread, createRequestThreadReads } from "../../src/repos/request-threads";
 import { projectMailbox } from "../../src/services/mailbox";
@@ -131,6 +131,57 @@ describe("request conversations", () => {
     expect(await (await ctx.request("GET", `/api/v1/assets/${reusedId}/content`)).text()).toBe("Notes");
   });
 
+  it("delivers only addressed private answers and retries the same delivery once", async () => {
+    const company = await createCompany(ctx);
+    const agent = await hireAgent(ctx, company.id, { role: "engineer", name: "Editor" });
+    const team = await createTeam(ctx, company.id);
+    await ctx.db.update(agents).set({ teamId: team.id, harness: { kind: "claude_local", config: {} } }).where(eq(agents.id, agent.id));
+    const deliveryKey = newId();
+    const base = `/api/v1/companies/${company.id}/mailbox`;
+    const opened = await ctx.request("POST", base + "/threads", { agentId: agent.id, subject: "Schedule", body: "Did the date change?", deliveryKey });
+    expect(opened.status, await opened.clone().text()).toBe(200);
+    const thread = await opened.json();
+    const [turn] = await ctx.db.select().from(taskComments).where(eq(taskComments.taskId, thread.id));
+    expect(turn?.mailKind).toBe("question");
+    const run = await startRun(ctx, company.id, agent.id, thread.id);
+    const author = { kind: "agent" as const, id: agent.id, runId: run.id };
+    await ctx.services.tasks.addComment(company.id, thread.id, { body: "Internal check." }, author);
+    const reply = { body: "It moved to Friday.", privateReply: { intent: "final" as const, turnId: turn!.id, deliveryKey: newId() } };
+    await ctx.services.tasks.addComment(company.id, thread.id, reply, author);
+    await ctx.services.tasks.addComment(company.id, thread.id, reply, author);
+    await expect(ctx.services.tasks.addComment(company.id, thread.id, { ...reply, privateReply: { ...reply.privateReply, deliveryKey: newId() } }, author)).rejects.toMatchObject({ status: 409 });
+    const detail = await (await ctx.request("GET", base + "/conversations/" + thread.id)).json();
+    expect(detail.messages.map((m: { body: string }) => m.body)).toEqual(["Did the date change?", "It moved to Friday."]);
+  });
+
+  it("recovers a missing private answer using the work result and stops after three delivery attempts", async () => {
+    const company = await createCompany(ctx);
+    const team = await createTeam(ctx, company.id);
+    const agent = await hireAgent(ctx, company.id, { role: "engineer", name: "Coordinator" });
+    await ctx.db.update(agents).set({ teamId: team.id, harness: { kind: "claude_local", config: {} } }).where(eq(agents.id, agent.id));
+    const turnId = newId();
+    const opened = await ctx.request("POST", `/api/v1/companies/${company.id}/mailbox/threads`, {
+      agentId: agent.id, subject: "Move the meeting", body: "Please move it to Friday.", deliveryKey: turnId,
+    });
+    expect(opened.status).toBe(200);
+    const thread = await opened.json();
+    const [wake] = await ctx.db.select().from(agentWakeupRequests).where(eq(agentWakeupRequests.taskId, thread.id));
+    const run = await startRun(ctx, company.id, agent.id, thread.id);
+    await finishRun(ctx, run.id);
+    await ctx.db.update(runs).set({ wakeId: wake!.id, summary: "The calendar confirms Friday at 11." }).where(eq(runs.id, run.id));
+    const time = Date.now();
+    for (let i = 1; i <= 5; i++) {
+      await ctx.db.update(agentWakeupRequests).set({ status: "done" }).where(eq(agentWakeupRequests.taskId, thread.id));
+      await ctx.services.mail.recoverReplies(new Date(time + i * 360_000));
+    }
+    const recovery = (await ctx.db.select().from(agentWakeupRequests).where(eq(agentWakeupRequests.taskId, thread.id)))
+      .filter(w => w.payload.privateReplyRecovery === turnId);
+    expect(recovery).toHaveLength(3);
+    expect(recovery[0]?.payload.savedReplyResult).toBe("The calendar confirms Friday at 11.");
+    const messages = await ctx.services.mail.messages(company.id, ctx.operator.id, thread.id);
+    expect(messages.filter(m => m.author?.kind === "system")).toHaveLength(1);
+  });
+
   it("uses the source task team and keeps a private source with its original recipient", async () => {
     const company = await createCompany(ctx);
     const team = await createTeam(ctx, company.id);
@@ -166,9 +217,10 @@ describe("request conversations", () => {
     const owner = { ...reader, userId: recipientUserId };
     const list = await ctx.services.mailboxConversations.list(owner);
     expect(list.items).toEqual(expect.arrayContaining([
-      expect.objectContaining({ kind: "private", id: privateThread.id }),
-      expect.objectContaining({ kind: "request", id: request.id, teamSlug: team.slug, needsAction: true }),
+      expect.objectContaining({ kind: "private", id: privateThread.id, decisions: [expect.objectContaining({ id: request.id, teamSlug: team.slug, needsAction: true })] }),
     ]));
+    expect(list.items.some(item => item.id === request.id)).toBe(false);
+    expect(list.aliases?.[request.id]).toBe(privateThread.id);
     expect(await ctx.services.mailboxConversations.detail({ ...owner, role: "operator" }, request.id)).toMatchObject({
       actions: [], needsAction: false, sourceTaskId: privateThread.id,
     });

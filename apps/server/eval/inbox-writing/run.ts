@@ -2,6 +2,7 @@
 import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
+import type * as PromptModule from "../../src/runtime/prompt";
 import type { PromptInput } from "../../src/runtime/prompt";
 
 interface Scenario {
@@ -18,7 +19,7 @@ interface Scenario {
 async function main() {
   const root = resolve(process.argv[2] ?? ".");
   const builderUrl = pathToFileURL(resolve(root, "apps/server/src/runtime/prompt/index.ts")).href;
-  const { buildRunPrompt } = await import(builderUrl) as typeof import("../../src/runtime/prompt");
+  const { buildRunPrompt } = await import(builderUrl) as typeof PromptModule;
   const cases: Scenario[] = JSON.parse(await readFile(new URL("cases.json", import.meta.url), "utf8"));
   const slugs = ["asking-the-person-to-answer-or-approve", "starting-and-ending-a-task"];
   const skills = await Promise.all(slugs.map(async slug => {

@@ -432,6 +432,7 @@ export function createSolutionService(deps: SolutionServiceDeps) {
         key: step.key,
         name: fillVariables(step.name, values),
         description,
+        ...(step.review ? { review: step.review } : {}),
         catalogOverview: { solutionKey: solution.key, stepKey: step.key, variables: values, body: description, revision: step.overviewRevision ?? 1 },
         position: index,
         ownerAgentId: agentOfRole.get(step.ownerRole) ?? null,

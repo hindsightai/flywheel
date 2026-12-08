@@ -1,8 +1,8 @@
-import { and, eq, exists, inArray, isNotNull, ne, or, sql } from "drizzle-orm";
-import { artifacts, businessFunctions, deliverableTypes, newId, taskInteractions, tasks, workProducts, type Database, type Executor } from "@hindsight-os/db";
+import { and, desc, eq, exists, inArray, isNotNull, ne, or, sql } from "drizzle-orm";
+import { artifacts, businessFunctions, deliverableTypes, newId, pipelineStages, requestThreadAttempts, requestThreadMessages, taskInteractions, tasks, workProducts, type Database, type Executor } from "@hindsight-os/db";
 import { heldRequestTitle, pacingOf, SERVER_HELD_ACTS, SYSTEM_ACTOR, type ActKind, type Actor, type HoldDecision, type Rule, type RuleOffer, type ToolRiskLevel } from "@hindsight-os/shared";
 import { findRequestThreadBySource, getOpenRequestAttempt } from "../repos/request-threads";
-import type { ApprovePayload, TaskInteraction } from "@hindsight-os/shared";
+import type { ReviewOffer, ApprovePayload, TaskInteraction } from "@hindsight-os/shared";
 import type { RuleService } from "./rules";
 import type { RequestActor } from "../auth/current-actor";
 import { ConflictError, NotFoundError } from "../errors";
@@ -15,9 +15,10 @@ import { findCompanyById } from "../repos/companies";
 import { approvedSinceLastChange, findOpenApproveForTaskEffect, listOverdueRuleRequests, findInteraction, toTaskInteraction } from "../repos/interactions";
 import type { HireHoldSeam } from "./agents";
 import type { InteractionService } from "./interactions";
+import { existingReviewThread } from "../repos/request-reviews";
 import { nextStageOf, wouldSendOut } from "./stage-graph";
 import { assertChangedFile, assertSignOffMediaWithin } from "./version-media";
-import { deliverableMediaOf } from "../repos/work-product-reads";
+import { currentDeliverableRevisionOfTask, deliverableMediaOf } from "../repos/work-product-reads";
 import { listRows as listPermissionRows, type ToolPermissionRow } from "../repos/tool-permissions";
 import { findConnection } from "../repos/tool-connections";
 import { insertAuditEvent } from "../repos/tool-audit-events";
@@ -110,9 +111,10 @@ export async function withLiveOffers(db: Executor, companyId: string, list: Rule
 
 /** A deliverable task held at done: the sentence the agent reads, the rule, and the request the person decides. */
 export interface TaskHold {
+  preparation?: { revisionId: string | null };
   refusal: string;
   ruleId: string;
-  requestId: string;
+  requestId?: string;
 }
 
 /** The rule that holds one tool call, as the approval and the agent read it. */
@@ -537,12 +539,12 @@ export function createRuleHoldService(deps: RuleHoldServiceDeps) {
    * open. A try after a change was asked sends the same request back to the person. The caller keeps the task open
    * and answers the refusal after its transaction commits.
    */
-  async function guardTaskWithin(tx: Executor, companyId: string, task: TaskRow, actor: RequestActor | null): Promise<TaskHold | null> {
+  async function guardTaskWithin(tx: Executor, companyId: string, task: TaskRow, actor: RequestActor | null, offer?: ReviewOffer): Promise<TaskHold | null> {
     if (actor?.kind !== "agent" || !task.workProductId) return null;
     // Only a done that sends a work product out is held. Other work stays inside the organization.
     if (!(await wouldSendOut(tx, task))) return null;
     const [type] = await tx
-      .select({ label: deliverableTypes.label, fields: deliverableTypes.fields })
+      .select({ title: workProducts.title, label: deliverableTypes.label, fields: deliverableTypes.fields })
       .from(workProducts)
       .innerJoin(deliverableTypes, eq(deliverableTypes.id, workProducts.typeId))
       .where(and(eq(workProducts.companyId, companyId), eq(workProducts.id, task.workProductId)))
@@ -578,9 +580,31 @@ export function createRuleHoldService(deps: RuleHoldServiceDeps) {
     const act = actWords(label);
     // The person reads what an approval starts: the stage it goes to and who works it there.
     const next = await nextStageOf(tx, task);
+    const revision = await currentDeliverableRevisionOfTask(tx, companyId, task.id, { lock: true });
+    if (offer && (!revision || offer.revisionId !== revision.revisionId)) throw new ConflictError("The work changed. Read the current revision before asking for approval.");
+    const existingThread = await existingReviewThread(tx, companyId, task.workProductId, task.id, "send_out");
+    if (offer?.threadId && offer.threadId !== existingThread) throw new ConflictError("This review belongs to another conversation.");
+    const [last] = existingThread ? await tx.select({ id: requestThreadAttempts.id, status: requestThreadAttempts.status })
+      .from(requestThreadAttempts).innerJoin(requestThreadMessages, eq(requestThreadMessages.id, requestThreadAttempts.messageId))
+      .where(eq(requestThreadAttempts.threadId, existingThread)).orderBy(desc(requestThreadMessages.sequence)).limit(1) : [];
+    if (last?.status === "answered" && (!offer || offer.expectedAttemptId !== last.id || offer.threadId !== existingThread)) {
+      throw new ConflictError("Answer the boss in this conversation. Retry completion with reviewOffer, the threadId and expectedAttemptId below.", { threadId: existingThread, expectedAttemptId: last.id, revisionId: revision?.revisionId });
+    }
+    if (offer?.expectedAttemptId && offer.expectedAttemptId !== last?.id && !open) throw new ConflictError("This review has changed. Read the latest reply.");
+    const [policy] = await tx.select({ review: pipelineStages.review }).from(workProducts)
+      .innerJoin(pipelineStages, eq(pipelineStages.id, workProducts.stageId))
+      .where(and(eq(workProducts.companyId, companyId), eq(workProducts.id, task.workProductId)));
+    if (!open && policy?.review?.material === "preview" && (!offer?.previewUrl || !revision)) {
+      return { ruleId: rule.id, preparation: { revisionId: revision?.revisionId ?? null }, refusal: "Prepare the preview for this revision. Retry completion with its URL, revisionId and your message in reviewOffer." };
+    }
     const starts = next ? (next.owner ? ` Approve moves it to ${next.name}, and ${next.owner} gets the task${next.description ? `: ${next.description.replace(/[.!?]+$/, "")}` : ""}.` : ` Approve moves it to ${next.name}, and it goes out.`) : "";
     const sentence = `${act} waits for the boss.${starts} The rule says: ${rule.text}`;
     const refusal = refusalOf(sentence);
+    const title = type?.title || label || task.title;
+    const reviewSubject = `Review ${title}`;
+    const reviewBody = next
+      ? `Review this version of ${title}. Approving moves it to ${next.name}.`
+      : `Review this version of ${title} and approve it when it is ready.`;
     const offerReview = async (request: TaskInteraction) => {
       if (!(request.payload as ApprovePayload).revisionId) return;
       const source = { kind: "interaction", id: request.id };
@@ -588,8 +612,8 @@ export function createRuleHoldService(deps: RuleHoldServiceDeps) {
       const attempt = thread && await getOpenRequestAttempt(tx, thread.id);
       if (attempt?.sourceId === request.id) return;
       await deps.requests.publishExistingReviewWithin(tx, companyId, actor.id, request, {
-        subject: request.title, body: sentence, deliveryKey: newId(), ...(thread ? { threadId: thread.id } : {}),
-      }, { ruleId: rule.id, requestId: request.id }, true);
+        ...(offer ?? { subject: reviewSubject, body: reviewBody, deliveryKey: newId() }), ...(thread ? { threadId: thread.id } : {}),
+      }, { ruleId: rule.id, requestId: request.id }, !offer);
     };
     if (open) {
       // A try after a change asked is the change made. The same request goes back to the person.
@@ -609,8 +633,8 @@ export function createRuleHoldService(deps: RuleHoldServiceDeps) {
       companyId,
       task.id,
       {
-        title: `${act}: ${task.identifier}`,
-        detail: sentence,
+        title: reviewSubject,
+        detail: reviewBody,
         effect: { kind: "send_out", taskId: task.id },
         ruleId: rule.id,
         subject: { kind: "task_action", action: act, taskIdentifier: task.identifier, taskTitle: task.title, taskId: task.id },

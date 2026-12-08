@@ -1,11 +1,12 @@
-import { requestReviewObligations, requestThreadAttempts, taskInteractions, type Executor } from "@hindsight-os/db";
+import { mailRecipient } from "./mail-recipient";
+import { tasks, workProducts, requestThreads, requestReviewObligations, requestThreadAttempts, taskInteractions, type Executor } from "@hindsight-os/db";
 import { and, eq, exists, inArray, ne, or, sql, type SQL } from "drizzle-orm";
 
 const active = inArray(requestReviewObligations.status, ["ready", "revising"]);
 
 export async function recordReadyReview(db: Executor, review: Omit<typeof requestReviewObligations.$inferInsert, "status">) {
-  await db.insert(requestReviewObligations).values({ ...review, status: "ready" })
-    .onConflictDoUpdate({ target: requestReviewObligations.threadId, set: { ...review, status: "ready" } });
+  await db.insert(requestReviewObligations).values({ ...review, activeGate: review.gateKey ?? null, status: "ready" })
+    .onConflictDoUpdate({ target: requestReviewObligations.threadId, set: { ...review, gateKey: sql`coalesce(${requestReviewObligations.gateKey}, excluded.gate_key)`, activeGate: sql`coalesce(${requestReviewObligations.gateKey}, excluded.gate_key)`, status: "ready" } });
 }
 
 export async function reviewForInteraction(db: Executor, companyId: string, interactionId: string) {
@@ -15,7 +16,7 @@ export async function reviewForInteraction(db: Executor, companyId: string, inte
 }
 
 export async function settleReview(db: Executor, companyId: string, interactionId: string, status: "ready" | "revising" | "approved" | "withdrawn") {
-  await db.update(requestReviewObligations).set({ status })
+  await db.update(requestReviewObligations).set({ status, ...((status === "approved" || status === "withdrawn") ? { activeGate: null } : {}) })
     .where(and(eq(requestReviewObligations.companyId, companyId), eq(requestReviewObligations.interactionId, interactionId), active));
 }
 
@@ -27,7 +28,7 @@ async function changeReviews(db: Executor, companyId: string, source: SQL, statu
   await db.update(requestThreadAttempts)
     .set({ status: status === "revising" ? "superseded" : "cancelled", outcome: status === "revising" ? "new_revision" : "withdrawn", closedAt: new Date() })
     .where(and(eq(requestThreadAttempts.status, "open"), exists(matching), eq(requestThreadAttempts.sourceKind, "interaction")));
-  await db.update(requestReviewObligations).set({ status }).where(and(eq(requestReviewObligations.companyId, companyId), source, active));
+  await db.update(requestReviewObligations).set({ status, ...(status === "withdrawn" ? { activeGate: null } : {}) }).where(and(eq(requestReviewObligations.companyId, companyId), source, active));
 }
 
 export function supersedeReviewsForRevision(db: Executor, companyId: string, workProductId: string, newRevisionId: string) {
@@ -63,13 +64,24 @@ export async function moveReviewToReworker(db: Executor, companyId: string, inte
     .where(and(eq(requestReviewObligations.companyId, companyId), eq(requestReviewObligations.interactionId, interactionId)));
 }
 
+/** The thread is one occurrence. A new occurrence can open after the old obligation settles. */
+export async function reviewGate(db: Executor, companyId: string, workProductId: string, taskId: string, effect: string) {
+  const [scope] = await db.select({ recipient: mailRecipient, stage: workProducts.stageId }).from(tasks)
+    .innerJoin(workProducts, and(eq(workProducts.id, workProductId), eq(workProducts.companyId, tasks.companyId)))
+    .where(and(eq(tasks.id, taskId), eq(tasks.companyId, companyId)));
+  return scope && { key: JSON.stringify([scope.recipient, scope.stage ?? taskId, effect]), recipient: scope.recipient };
+}
+
 export async function existingReviewThread(db: Executor, companyId: string, workProductId: string, taskId: string, effectKind: "complete_task" | "send_out") {
-  const [row] = await db.select({ id: requestReviewObligations.threadId }).from(requestReviewObligations)
+  const gate = await reviewGate(db, companyId, workProductId, taskId, effectKind);
+  if (!gate) return;
+  const rows = await db.select({ id: requestReviewObligations.threadId }).from(requestReviewObligations)
+    .innerJoin(requestThreads, eq(requestThreads.id, requestReviewObligations.threadId))
     .where(and(eq(requestReviewObligations.companyId, companyId), eq(requestReviewObligations.workProductId, workProductId),
-      eq(requestReviewObligations.effectKind, effectKind), active,
-      or(eq(requestReviewObligations.taskId, taskId), effectKind === "send_out" ? eq(requestReviewObligations.status, "revising") : undefined)))
-    .orderBy(requestReviewObligations.threadId).limit(1);
-  return row?.id;
+      eq(requestReviewObligations.effectKind, effectKind), active, sql`${requestThreads.recipientUserId} is not distinct from ${gate.recipient}::uuid`,
+      or(eq(requestReviewObligations.gateKey, gate.key), and(eq(requestReviewObligations.taskId, taskId),
+        or(sql`${requestReviewObligations.gateKey} is null`, eq(requestReviewObligations.status, "revising")))))).limit(2);
+  return rows.length === 1 ? rows[0]!.id : undefined;
 }
 
 export async function taskRequiresReview(db: Executor, companyId: string, taskId: string): Promise<boolean> {

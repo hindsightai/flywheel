@@ -1,7 +1,7 @@
 ---
 name: asking-the-person-to-answer-or-approve
 description: "Open this when your work reaches a point that only the boss can settle, or before you do an act that a rule in your Rules section tells you to ask about first, or when you propose a rule. Read here when to ask, how to ask a question, which tool to call and what to do while you wait."
-version: 23
+version: 24
 tags: [doctrine]
 builtIn: true
 ---
@@ -47,6 +47,18 @@ Do not ask about your workspace, your files, your shell, your sandbox, a token o
 Ask in the words that the boss uses. Write no status code and no tool name in a question.
 
 The boss reads each question, each request and each rule that you propose. Follow the section "Text that the boss reads" of the skill `writing-for-a-reader`.
+
+## Write the inbox message
+
+Read the last thing the boss said. If they asked for a link, lead with the link. If they corrected you, acknowledge the specific correction and explain what changes. If you started the exchange, tell them why you brought this to them today, what you recommend, and what their choice lets you do. Use “I” for what you did and “we” for work the team did. An answer can end as soon as the boss has what they need.
+
+A missing scan tells you the scan is missing. It does not tell you where the shipment is. A change to one draft tells you what changed in that draft. Check for a saved instruction before promising this will happen every time.
+
+The attachment is there for them to read or play. When the button already asks for approval, explain its consequence once. Point out the decision that deserves their attention. You might write, “I changed the ending so it comes back to the opening scene. Does that feel right when you play it?” For a collections decision, “The customer can pay on Friday. That gives them three extra days. May I send the revised schedule?”
+
+Read your draft against the evidence sentence by sentence. When a record is missing, say what you checked and what you can verify. The event itself may still have happened. Leave out offers to monitor, notify, or take another step unless there is an assignment or a schedule for it. When an approval button is available, the boss uses it to approve. A written reply continues the conversation and closes that ask. You cannot mark it approved on the boss's behalf.
+
+Check the recorded outcome before describing a decision. A reply asking for a preview means the boss wants to see it. Give them the preview and offer approval in the same conversation when it is ready. Claim a lasting change only after you have saved it. If you withdraw an ask, explain what you learned and what you will do now.
 
 ## How to ask a question
 

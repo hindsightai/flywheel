@@ -731,7 +731,7 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   // answer, and a second query would let the sidebar's count disagree with the page under it.
   const waiting = createWaitingService({ db: deps.db });
   const legacyMailbox = createMailboxService(deps.db, inbox, waiting, browsers);
-  const mail = createMailThreads(deps.db, tasks);
+  const mail = createMailThreads(deps.db, tasks, wakes);
   const requestThreadReads = createRequestThreadReads(deps.db);
   const requestThreadMutations = createRequestThreadService(deps.db, wakes, interactions, feedbackRouter);
   const reconcileRequests = createRequestThreadReconciler({ db: deps.db, mailbox: legacyMailbox, interactions, wakes, log: deps.log });
@@ -889,6 +889,7 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
     }
   } });
   // An answer whose wake was refused is delivered again every minute, at most five times.
+  runtime.registerPhase("private-inbox-delivery", { everyMs: 60_000, run: (now) => mail.recoverReplies(now) });
   runtime.registerPhase("request-thread-delivery", { everyMs: 60_000, run: (now) => requestThreadMutations.retryDeliveries(now) });
   runtime.registerPhase("interaction-delivery", { everyMs: 60_000, run: (now) => interactions.retryDeliveries(now).then(() => undefined) });
   // A credential question nobody answered in seven days is not a question any more. Task 10 adds the action-request

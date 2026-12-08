@@ -120,6 +120,7 @@ export function createTeamSetupService(deps: TeamSetupDeps) {
       const fn = await requireFunction(p.companyId, businessFunctionId);
       const stage = stageWithKey(await stagesOf(p.companyId, fn), input.stageKey, input.typeKey);
       const patch: PipelineStagePatch = {
+        ...(input.review !== undefined ? { review: input.review } : {}),
         ...(input.description !== undefined ? { description: input.description } : {}),
         ...(input.ownerAgentId !== undefined ? { ownerAgentId: input.ownerAgentId } : {}),
         ...(input.skillSlug !== undefined ? { skillId: input.skillSlug === null ? null : await skillOfSlug(p.companyId, fn.teamId, input.skillSlug) } : {}),

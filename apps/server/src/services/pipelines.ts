@@ -83,6 +83,7 @@ export function createPipelineService(deps: PipelineServiceDeps) {
         ownerAgentId: row.ownerAgentId,
         ownerAgentName: row.ownerAgentId ? (ownerName.get(row.ownerAgentId) ?? null) : null,
         isTerminal: row.isTerminal,
+        review: row.review ?? null,
         slaMinutes: row.slaMinutes,
         skillId: row.skillId,
         openCount: openIn.get(row.id) ?? 0,
@@ -208,7 +209,8 @@ export function createPipelineService(deps: PipelineServiceDeps) {
           position: stage.position || index,
           ownerAgentId: stage.ownerAgentId,
           isTerminal: stage.isTerminal,
-          slaMinutes: stage.slaMinutes,
+          review: stage.review ?? null,
+        slaMinutes: stage.slaMinutes,
           skillId: stage.skillId ?? null,
         });
       }
@@ -297,7 +299,8 @@ export function createPipelineService(deps: PipelineServiceDeps) {
           position: input.position,
           ownerAgentId: input.ownerAgentId,
           isTerminal: input.isTerminal,
-          slaMinutes: input.slaMinutes,
+          review: input.review ?? null,
+        slaMinutes: input.slaMinutes,
         });
       } catch (err) {
         if (isUniqueViolation(err)) throw new ConflictError("A stage with that key already exists in this pipeline", { field: "key" });
@@ -340,6 +343,7 @@ export function createPipelineService(deps: PipelineServiceDeps) {
           if (input.ownerAgentId !== stage.ownerAgentId) history.push({ field: "owner", earlierValue: stage.ownerAgentId, newValue: input.ownerAgentId });
         }
         if (input.isTerminal !== undefined) changes.isTerminal = input.isTerminal;
+        if (input.review !== undefined) changes.review = input.review;
         if (input.slaMinutes !== undefined) changes.slaMinutes = input.slaMinutes;
         if (input.skillId !== undefined) {
           if (input.skillId !== null) await requireStageSkill(tx, companyId, pipelineId, input.skillId);

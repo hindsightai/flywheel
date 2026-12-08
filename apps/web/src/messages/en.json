@@ -88,6 +88,7 @@
     "connectWithProvider": "Connect with {provider, select, composio {Composio} arcade {Arcade} other {the provider}}",
     "connectToolWithProvider": "Connect {tool} with {provider, select, composio {Composio} arcade {Arcade} other {the provider}}",
     "useSavedAccessLogin": "Use {name}",
+    "dismissedFeedback": "Dismissed the invitation to give feedback.",
     "verifyingAccess": "The team is checking access to the requested account.",
     "openConnectionSignIn": "Open sign-in",
     "waitingForConnection": "Finish signing in with the provider. You can try again if you closed the sign-in window.",

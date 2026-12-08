@@ -1,3 +1,4 @@
+import { StageReview } from "./stages";
 import { z } from "zod";
 import { Id, Slug } from "../domain/slug";
 import { DeliverableFields, DeliverableMedia, FunctionTraits } from "./business-functions";
@@ -98,7 +99,7 @@ export const BundlePipeline = z
      * `automation` is read from an older bundle and ignored. A task moved to a stage goes to the stage's owner.
      * `skillSlug` is the skill of the stage. An older bundle has none.
      */
-    stages: z.array(z.object({ key: Slug, name: Name, description: Text, position: z.number().int(), ownerAgentSlug: Slug.nullable(), skillSlug: Slug.nullable().default(null), automation: z.record(z.string(), z.unknown()).optional(), isTerminal: z.boolean(), slaMinutes: z.number().int().nullable() })),
+    stages: z.array(z.object({ key: Slug, name: Name, description: Text, position: z.number().int(), ownerAgentSlug: Slug.nullable(), skillSlug: Slug.nullable().default(null), review: StageReview.nullable().optional(), automation: z.record(z.string(), z.unknown()).optional(), isTerminal: z.boolean(), slaMinutes: z.number().int().nullable() })),
     transitions: z.array(z.object({ fromKey: Slug, toKey: Slug })),
   })
   .meta({ id: "BundlePipeline" });

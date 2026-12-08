@@ -120,6 +120,7 @@ const COMPANY: Record<string, string> = {
   reassign_task: "Reassigned a task",
   hire_agent: "Hired an agent",
   ask_user_questions: "Asked the boss a question",
+  reply_to_message: "Replied in the inbox",
   reply_to_request: "Replied to the boss",
   withdraw_question: "Withdrew a question to the boss",
   request_approval: "Asked for approval",
