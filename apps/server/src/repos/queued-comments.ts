@@ -1,5 +1,5 @@
-import { and, asc, eq, inArray, max } from "drizzle-orm";
-import { queuedComments, type Executor } from "@hindsight-os/db";
+import { and, asc, eq, inArray, lt, max } from "drizzle-orm";
+import { queuedComments, runs, type Executor } from "@hindsight-os/db";
 import type { QueuedComment } from "@hindsight-os/shared";
 import { toActor } from "../db/actors";
 
@@ -19,6 +19,15 @@ export async function insertQueuedComment(db: Executor, row: typeof queuedCommen
 }
 export async function listQueuedForTask(db: Executor, companyId: string, taskId: string, statuses: readonly QueuedCommentRow["status"][] = ["queued"]): Promise<QueuedCommentRow[]> {
   return db.select().from(queuedComments).where(and(eq(queuedComments.companyId, companyId), eq(queuedComments.taskId, taskId), inArray(queuedComments.status, [...statuses]))).orderBy(asc(queuedComments.position));
+}
+/** A run may still be building its prompt when the person queues a comment for its successor. */
+export async function queuedForDelivery(db: Executor, companyId: string, taskId: string, runId: string): Promise<QueuedCommentRow[]> {
+  const runCreatedAt = db.select({ at: runs.createdAt }).from(runs)
+    .where(and(eq(runs.id, runId), eq(runs.companyId, companyId), eq(runs.taskId, taskId)));
+  return db.select().from(queuedComments)
+    .where(and(eq(queuedComments.companyId, companyId), eq(queuedComments.taskId, taskId),
+      eq(queuedComments.status, "queued"), lt(queuedComments.createdAt, runCreatedAt)))
+    .orderBy(asc(queuedComments.position)).for("update");
 }
 export async function setPositions(db: Executor, companyId: string, orderedIds: readonly string[]): Promise<void> {
   for (const [index, id] of orderedIds.entries()) await db.update(queuedComments).set({ position: index + 1 }).where(and(eq(queuedComments.companyId, companyId), eq(queuedComments.id, id)));

@@ -18,7 +18,7 @@ import { findAgentAccessRequestForTask } from "../repos/access-requests";
 import { findOpenApproveForTaskEffect, findPendingForTask, lastReviewAcceptedAt } from "../repos/interactions";
 import { reviewForThread } from "../repos/request-reviews";
 import { deleteCheckout, findCheckout, isStaleCheckout, lockCheckout, toTaskCheckout, tryInsertCheckout, updateCheckoutRun } from "../repos/checkouts";
-import { discardQueued, insertQueuedComment, listQueuedForTask, markDelivered, nextPosition, setPositions, toQueuedComment } from "../repos/queued-comments";
+import { discardQueued, insertQueuedComment, listQueuedForTask, markDelivered, nextPosition, queuedForDelivery, setPositions, toQueuedComment } from "../repos/queued-comments";
 import { findRunById, findRunningRunForTask, mergeMarks } from "../repos/runs";
 import { insertActivity } from "../repos/task-activity";
 import { taskHasOtherWorkHold } from "../repos/task-work-holds";
@@ -1146,7 +1146,7 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
      * started (2026-11-21, MYORGA-650).
      */
     async deliverQueued(tx: Executor, companyId: string, taskId: string, runId: string): Promise<TaskComment[]> {
-      const queued = await listQueuedForTask(tx, companyId, taskId);
+      const queued = await queuedForDelivery(tx, companyId, taskId, runId);
       const delivered: TaskComment[] = [];
       for (const q of queued) {
         delivered.push(await deps.tasks.addCommentInTx(tx, companyId, taskId, { body: q.body }, toActor(q.authorKind, q.authorId) ?? { kind: "user", id: q.authorId! }, { silent: true, at: q.createdAt, queuedCommentId: q.id }));

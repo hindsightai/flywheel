@@ -38,6 +38,8 @@ describe("queued comments", () => {
     const first = (await (await ctx.request("GET", `/api/v1/companies/${companyId}/runs/live`)).json()).items[0].run;
     const res = await ctx.request("POST", `/api/v1/companies/${companyId}/tasks/${task.id}/queued-comments`, { body: "Stop and switch to the outline", mode: "interrupt" });
     expect(res.status).toBe(201);
+    // Prompt building can reach the queue after this run was interrupted.
+    expect(await ctx.db.transaction(tx => ctx.services.agentApi.deliverQueued(tx, companyId, task.id, first.id))).toEqual([]);
     await ctx.runtime.drain();
     expect((await ctx.runtime.runs.get(companyId, first.id)).status).toBe("cancelled");
     ctx.fakeAdapter.behave({});
@@ -52,6 +54,7 @@ describe("queued comments", () => {
     // The comment keeps the time the person sent it, so the page shows it above the run it started (MYORGA-650).
     expect(delivered.comment.createdAt).toBe(list.items[0].createdAt);
     const next = await ctx.runtime.runs.get(companyId, list.items[0].deliveredRunId);
+    expect(next.id).not.toBe(first.id);
     expect(Date.parse(delivered.comment.createdAt)).toBeLessThan(Date.parse(next.createdAt));
     // The comment says it once. The "queued a comment" line is gone.
     expect(thread.items.some((i: { type: string; activity?: { kind: string } }) => i.activity?.kind === "comment_queued")).toBe(false);
