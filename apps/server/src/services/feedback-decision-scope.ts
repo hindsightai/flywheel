@@ -89,7 +89,7 @@ export async function requireMemoryAssignment(db: Executor, p: Lead) {
   return scope;
 }
 
-export async function allowedDocument(tx: Executor, b: Binding, doc: typeof documents.$inferSelect) {
+export async function allowedDocument(tx: Executor, b: Pick<Binding, "companyId" | "functionId" | "teamId">, doc: typeof documents.$inferSelect) {
   if (doc.companyId !== b.companyId || doc.sourceTrust) return false;
   const owner = doc.ownerId;
   switch (doc.ownerKind) {

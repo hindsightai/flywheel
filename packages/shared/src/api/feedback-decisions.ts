@@ -3,7 +3,22 @@ import { Id } from "../domain/slug";
 
 const words = z.string().trim().min(1).max(2000);
 export const FeedbackSourceId = z.string().regex(/^(?:(?:comment|brief|answer|inbox):[0-9a-f-]{36}|verdict:[0-9a-f-]{36}:r[1-9]\d*)$/i);
-const effect = z.strictObject({ kind: z.enum(["skill_version", "revision", "rule", "held_skill", "routine_revision"]), id: Id });
+export const FeedbackEffectKind = z.enum(["skill_version", "revision", "rule", "held_skill", "routine_revision"]);
+const effectRef = z.strictObject({ kind: FeedbackEffectKind, id: Id });
+const effect = effectRef.extend({ citationId: z.string().min(1).max(160).optional() });
+export const FeedbackCitationQuery = z.strictObject({
+  sourceId: FeedbackSourceId,
+  effect: effectRef,
+  cursor: z.string().min(1).max(160).optional(),
+});
+export type FeedbackCitationQuery = z.infer<typeof FeedbackCitationQuery>;
+export interface FeedbackEditCitation {
+  id: string;
+  path: string;
+  operation: "add" | "remove" | "replace";
+  before: string | null;
+  after: string | null;
+}
 export const FeedbackChange = z.strictObject({
   entryId: Id,
   scope: z.enum(["local", "ongoing"]),
@@ -11,7 +26,7 @@ export const FeedbackChange = z.strictObject({
   decidedBy: z.enum(["boss", "lead"]),
   decisionQuote: words,
   change: words,
-  operation: z.enum(["add", "remove"]).optional(),
+  operation: z.enum(["add", "remove", "replace"]).optional(),
   reason: words,
   effect,
   supersedes: z.strictObject({ decisionId: Id, entryId: Id }).optional(),
@@ -40,6 +55,7 @@ export interface FeedbackDecisionReport {
       appliedBy: string | null;
       status: "pending" | "applied" | "refused" | "unapplied";
       evidence: string;
+      verifiedCitation?: FeedbackEditCitation;
     }
   >;
 }

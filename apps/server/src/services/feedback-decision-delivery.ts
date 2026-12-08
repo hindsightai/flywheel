@@ -24,6 +24,7 @@ function content(report: FeedbackDecisionReport) {
         "Applied by: " + (e.appliedBy ?? e.status),
         "Change entry: " + e.entryId,
         "Evidence: " + e.evidence,
+        ...(e.verifiedCitation ? ["Verified edit: " + e.verifiedCitation.path + " (" + e.verifiedCitation.operation + "), citation " + e.verifiedCitation.id] : []),
         ...(e.supersedes ? ["Supersedes " + e.supersedes.decisionId + " entry " + e.supersedes.entryId] : []),
       ].join("\n"),
     ),
@@ -59,7 +60,7 @@ export function createFeedbackDelivery(db: Database, notes: PersonNotes, banks: 
           let changed = false;
           for (const entry of report.entries.filter((e) => e.status === "pending")) {
             try {
-              const verified = await appliedEffect(tx, b, entry, new Date(report.at));
+              const verified = await appliedEffect(tx, b, entry, new Date(report.at), true);
               if (verified.status !== "pending") {
                 Object.assign(entry, verified);
                 changed = true;

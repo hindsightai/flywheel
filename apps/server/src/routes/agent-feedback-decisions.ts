@@ -1,5 +1,5 @@
 import { Hono } from "hono";
-import { Id, RecordFeedbackDecision, ReflectOnLookbacksInput } from "@hindsight-os/shared";
+import { FeedbackCitationQuery, Id, RecordFeedbackDecision, ReflectOnLookbacksInput } from "@hindsight-os/shared";
 import { z } from "zod";
 import type { AppEnv } from "../env";
 import { requireAgentPrincipal, requireRun, type PrincipalResolver } from "../auth/current-actor";
@@ -19,11 +19,22 @@ export function feedbackDecisionRoutes(
     await trust.assertInsideBoundary(p, { taskId: p.taskId });
     return p;
   };
-  app.get(base, async (c) => c.json(await store.context(await lead(c))));
+  app.get(base, async (c) => {
+    const p = await lead(c);
+    const { sourceId, effectId, effectKind, cursor } = c.req.query();
+    if ([sourceId, effectId, effectKind, cursor].every(value => value === undefined)) return c.json(await store.context(p));
+    const selection = FeedbackCitationQuery.safeParse({ sourceId, effect: { id: effectId, kind: effectKind }, cursor });
+    if (!selection.success) throw new ValidationError("Select a feedback source and a saved change from this assignment.");
+    return c.json(await store.context(p, selection.data));
+  });
   app.post(base, async (c) => {
     const p = await lead(c);
     const input = RecordFeedbackDecision.safeParse(await c.req.json());
-    if (!input.success) throw new ValidationError("Invalid feedback decision.");
+    if (!input.success) {
+      const issue = input.error.issues[0]!;
+      const index = issue.path[0] === "changes" && typeof issue.path[1] === "number" ? issue.path[1] + 1 : null;
+      throw new ValidationError(index ? `Change ${index}: invalid ${issue.path.slice(2).join(".") || "entry"}.` : "Invalid feedback decision.", { fields: input.error.issues.map(i => ({ path: i.path, message: i.message })) });
+    }
     return c.json(await store.record(p, input.data));
   });
   app.post(base + "/reflect", async (c) => {

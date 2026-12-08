@@ -78,10 +78,11 @@ it("captures multiple changes through the assigned lead API and exports the save
       taskId: null,
     }),
   );
+  await t.ctx.db.update(businessFunctions).set({ leadAgentId: t.editor.id }).where(eq(businessFunctions.id, t.functionId));
   await dispatchPendingLookbacks(t.ctx.db, t.ctx.services.tasks, t.ctx.services.skills);
   const [lookback] = await t.ctx.db.select().from(workProductLookbacks).where(eq(workProductLookbacks.workProductId, workProduct.id));
-  const laterRun = await startRun(t.ctx, t.companyId, t.writer.id, lookback!.leadTaskId!);
-  const laterHeaders = boundAgent((t.writer as { apiKey?: { token: string } }).apiKey!.token, laterRun.id);
+  const laterRun = await startRun(t.ctx, t.companyId, t.editor.id, lookback!.leadTaskId!);
+  const laterHeaders = boundAgent((t.editor as { apiKey?: { token: string } }).apiKey!.token, laterRun.id);
   const doc = retained[0]!;
   const reflect = vi
     .spyOn(t.ctx.hindsight, "reflect")
@@ -108,4 +109,114 @@ it("captures multiple changes through the assigned lead API and exports the save
   } finally {
     reflect.mockRestore();
   }
+});
+
+it("pages the assigned revision's edits and rechecks document visibility when the cursor is reused", async () => {
+  const { tasks, taskComments } = await import("@hindsight-os/db");
+  await t.ctx.db.update(businessFunctions).set({ leadAgentId: t.writer.id }).where(eq(businessFunctions.id, t.functionId));
+  await t.articleStages();
+  const { openedTask } = await t.anArticle();
+  const taskId = openedTask!.id;
+  const run = await startRun(t.ctx, t.companyId, t.writer.id, taskId);
+  const headers = boundAgent((t.writer as { id: string; apiKey: { token: string } }).apiKey.token, run.id);
+  const base = "/api/v1/agents/me/feedback-decisions";
+  const noteId = newId();
+  const sourceId = "comment:" + noteId;
+  const quote = "Revise the review checklist.";
+  await t.ctx.db.insert(taskComments).values({
+    id: noteId,
+    companyId: t.companyId,
+    taskId,
+    authorKind: "user",
+    authorId: t.ctx.operator.id,
+    body: quote,
+  });
+  const docId = newId(),
+    revisionId = newId();
+  await t.ctx.db.insert(documents).values({
+    id: docId,
+    companyId: t.companyId,
+    ownerKind: "task",
+    ownerId: taskId,
+    key: "checklist",
+    title: "Review checklist",
+  });
+  const baseline: string[] = [],
+    changed: string[] = [];
+  for (let i = 0; i < 12; i++) {
+    const heading = "Section " + i;
+    baseline.push(heading, "Retire check " + i);
+    changed.push(heading);
+    if (i > 0) changed.push("Apply check " + i + " " + "x".repeat(650));
+  }
+  const row = { documentId: docId, companyId: t.companyId, authorKind: "agent" as const, authorId: t.writer.id, taskId };
+  await t.ctx.db.insert(documentRevisions).values([
+    { ...row, id: newId(), revisionNumber: 1, body: baseline.join("\n") },
+    { ...row, id: revisionId, revisionNumber: 2, body: changed.join("\n"), summary: "Update the recurring checklist" },
+  ]);
+  const selected = (effectId: string, cursor?: string) => {
+    const query = new URLSearchParams({ sourceId, effectKind: "revision", effectId });
+    if (cursor) query.set("cursor", cursor);
+    return t.ctx.request("GET", base + "?" + query, undefined, headers);
+  };
+  const first = await selected(revisionId);
+  expect(first.status).toBe(200);
+  const page = await first.json();
+  expect(page.citations).toHaveLength(10);
+  expect(typeof page.nextCursor).toBe("string");
+  const again = await (await selected(revisionId)).json();
+  expect(again.citations).toEqual(page.citations);
+  const rest = await (await selected(revisionId, page.nextCursor)).json();
+  expect(rest.nextCursor).toBeNull();
+  const edits = [...page.citations, ...rest.citations];
+  expect(new Set(edits.map((c) => c.id)).size).toBe(12);
+  for (const c of edits) {
+    expect(c.before?.length ?? 0).toBeLessThanOrEqual(500);
+    expect(c.after?.length ?? 0).toBeLessThanOrEqual(500);
+    expect(c.before ?? "").not.toContain("Section");
+    expect(c.after ?? "").not.toContain("Section");
+  }
+  const removal = edits.find((c) => c.operation === "remove");
+  expect(removal).toMatchObject({ before: expect.stringContaining("Retire check 0"), after: null });
+  const change = {
+    entryId: newId(),
+    change: "I dropped the first check because it duplicated the review.",
+    reason: "Keep the checklist focused.",
+    operation: "remove",
+    scope: "ongoing",
+    stageIds: [],
+    decidedBy: "lead",
+    decisionQuote: "I chose to drop the duplicate.",
+    effect: { kind: "revision", id: revisionId, citationId: removal.id },
+  };
+  const response = await t.ctx.request("POST", base, { sourceId, expectedRevision: 0, changes: [change] }, headers);
+  expect(response.status).toBe(200);
+  const receipt = await response.json();
+  const saved = await (await t.ctx.request("GET", base + "/" + receipt.decisionId + "/1", undefined, headers)).json();
+  expect(saved.entries[0]).toMatchObject({ change: change.change, verifiedCitation: removal });
+
+  const laterNote = newId();
+  await t.ctx.db.insert(taskComments).values({
+    id: laterNote,
+    companyId: t.companyId,
+    taskId,
+    authorKind: "user",
+    authorId: t.ctx.operator.id,
+    body: "Please revisit the checklist again.",
+    createdAt: new Date(Date.now() + 60_000),
+  });
+  const laterQuery = new URLSearchParams({ sourceId: "comment:" + laterNote, effectKind: "revision", effectId: revisionId });
+  const predatesNote = await t.ctx.request("GET", base + "?" + laterQuery, undefined, headers);
+  expect(predatesNote.status).toBeGreaterThanOrEqual(400);
+  expect(await predatesNote.text()).not.toContain("Retire check");
+  const privateOwner = (await t.anArticle("Private review")).openedTask!.id;
+  await t.ctx.db.update(tasks).set({ conversationUserId: t.ctx.operator.id }).where(eq(tasks.id, privateOwner));
+  await t.ctx.db.update(documents).set({ ownerId: privateOwner }).where(eq(documents.id, docId));
+  const denied = await selected(revisionId, page.nextCursor);
+  const unknown = await selected(newId(), page.nextCursor);
+  expect(denied.status).toBeGreaterThanOrEqual(400);
+  expect(denied.status).toBe(unknown.status);
+  expect((await denied.json()).error.message).toEqual((await unknown.json()).error.message);
+  const initial = await (await t.ctx.request("GET", base, undefined, headers)).json();
+  expect(initial.documentRevisions.map((r: { id: string }) => r.id)).not.toContain(revisionId);
 });

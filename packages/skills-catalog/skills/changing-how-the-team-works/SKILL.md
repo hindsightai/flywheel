@@ -1,7 +1,7 @@
 ---
 name: changing-how-the-team-works
 description: "Open this when you lead a business function and there is a reason to change how the team works: the boss said so in a note, the boss made, changed or removed a rule, or a result of the team's own work shows it. Read here how to read the whole setup, how to find each place that the change affects, where each change goes, how to give 1 function its own version of a skill, and what to write when you close the task."
-version: 10
+version: 11
 tags: [doctrine, plan]
 requires: [starting-and-ending-a-task, asking-the-person-to-answer-or-approve]
 ---
@@ -150,7 +150,9 @@ For a rule that the boss removed, the task gives the text of the rule. Read what
 
 ## 9. Close the task
 
-If the note changes future work, call `get_feedback_context`. It gives the source ID, stage IDs and saved versions. Call `record_feedback_decision` with the source ID and its current revision. Give each change its own entry ID. Say who chose it, what they said, what changed and why. Cite the saved version or the rule that waits for the boss. Use held_skill for a skill write that waits for the boss.
+If the note changes future work, call `get_feedback_context` for the source ID, decision revision, stages and saved versions. Call it again with `selection: {sourceId, effect: {kind, id}}` for each relevant version. Read the changed lines or values. If needed, pass `nextCursor` back as `selection.cursor` on the same selection.
+
+Call `record_feedback_decision` with a stable entry ID for each change. Write what changed and why in your own words. Include the saved effect's kind, ID and the selected `citationId`. Quote the boss for what they actually asked. Attribute choices you made to yourself. If you change a schedule, cite the edit to its clock. If you also change the plan, cite its changed passage in a separate entry. Use `held_skill` for a skill write awaiting approval. If an entry is refused, read the edits for that entry and correct the citation. A revision summary by itself does not identify the edit.
 
 The boss may ask for one change and you may choose another. Record each on its own, even when both went into one file. Mark an edit to this piece as local. A one-off edit alone needs no record. Finish the work even if team memory is down.
 

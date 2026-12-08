@@ -6,6 +6,7 @@ import {
   feedbackDecisions as bindings,
   feedbackDecisionRevisions as revisions,
   routineRevisions,
+  routines,
   rules,
   runs,
   skillFiles,
@@ -17,11 +18,11 @@ import {
   type Database,
   type Executor,
 } from "@hindsight-os/db";
-import { Id, type FeedbackDecisionReport, type RecordFeedbackDecision, type ReflectOnLookbacksInput } from "@hindsight-os/shared";
+import { Id, type FeedbackCitationQuery, type FeedbackDecisionReport, type RecordFeedbackDecision, type ReflectOnLookbacksInput } from "@hindsight-os/shared";
 import { ConflictError, NotFoundError, ValidationError } from "../errors";
 import { findCompanyById } from "../repos/companies";
 import { bindFeedback } from "./feedback-bindings";
-import type { PersonNotes } from "./person-notes";
+import type { PersonNotes, ReadNote } from "./person-notes";
 import type { TeamBanks } from "./team-banks";
 import {
   allowedDocument,
@@ -32,7 +33,7 @@ import {
   type Lead,
   type Binding,
 } from "./feedback-decision-scope";
-import { appliedEffect, invalid, routineVersion, visibleReport } from "./feedback-decision-evidence";
+import { appliedEffect, listCitations, routineVersion, visibleReport } from "./feedback-decision-evidence";
 type Entry = FeedbackDecisionReport["entries"][number];
 export const feedbackTags = (team: string, fn: string, stages: string[]) => [
   "kind:feedback_decision",
@@ -42,8 +43,14 @@ export const feedbackTags = (team: string, fn: string, stages: string[]) => [
 ];
 
 function submittedFields(e: Entry) {
-  const { status: _status, decidingId: _decidingId, appliedBy: _appliedBy, evidence: _evidence, ...submitted } = e;
+  const { status: _status, decidingId: _decidingId, appliedBy: _appliedBy, evidence: _evidence, verifiedCitation: _citation, ...submitted } = e;
   return submitted;
+}
+function ownsFeedback(task: typeof tasks.$inferSelect, agentId: string, note: ReadNote) {
+  return task.noteSourceId === note.sourceId || (note.taskId === task.id && (
+    note.sourceId.startsWith("comment:") || note.inboxOwnerAgentId === agentId ||
+    (note.sentBackTo === agentId && !task.workProductStageId && !task.workProductId)
+  ));
 }
 export async function latestReport(tx: Executor, b: Binding, number = b.revision) {
   const [revision] = await tx
@@ -97,13 +104,7 @@ export function createFeedbackDecisionStore(db: Database, notes: PersonNotes, ba
       const { task, fn, team, stageIds } = await assignment(tx, p);
       const note = await notes.readNoteWithin(tx, { companyId: p.companyId, sourceId: input.sourceId });
       if (!note || fn !== note.businessFunctionId || team !== note.teamId) throw denied();
-      if (
-        task.noteSourceId === note.sourceId ||
-        (note.taskId === task.id &&
-          (note.sourceId.startsWith("comment:") ||
-            note.inboxOwnerAgentId === p.agentId ||
-            (note.sentBackTo === p.agentId && !task.workProductStageId && !task.workProductId)))
-      )
+      if (ownsFeedback(task, p.agentId, note))
         await bindFeedback(tx, note, task.id);
       const [b] = await tx
         .select()
@@ -127,36 +128,50 @@ export function createFeedbackDecisionStore(db: Database, notes: PersonNotes, ba
           return { decisionId: b.id, revision: input.expectedRevision + 1 };
         throw new ConflictError("Read the current feedback decision before updating it.");
       }
+      if (input.expectedRevision !== b.revision) throw new ConflictError("Read the current feedback decision before updating it.");
       if (new Set(input.changes.map((c) => c.entryId)).size !== input.changes.length)
         throw new ValidationError("Give each change its own entry ID.");
+      if (before && !(await visibleReport(tx, b, before))) throw denied();
       const entries: Entry[] = [];
-      for (const c of input.changes) {
-        if (c.stageIds.some((s) => !stageIds.includes(s))) throw invalid();
-        if (c.decidedBy === "boss" && !note.text.includes(c.decisionQuote))
-          throw new ValidationError("Quote the original feedback for a Boss decision.");
-        if (c.supersedes) {
-          const [other] = await tx
-            .select()
-            .from(bindings)
-            .where(
-              and(
-                eq(bindings.id, c.supersedes.decisionId),
-                eq(bindings.companyId, b.companyId),
-                eq(bindings.functionId, fn),
-                eq(bindings.teamId, team),
-              ),
-            );
-          if (
-            !other ||
-            other.id === b.id ||
-            !(await latestReport(tx, other))?.entries.some((e) => e.entryId === c.supersedes!.entryId && e.status === "applied")
-          )
-            throw invalid();
+      for (const [index, c] of input.changes.entries()) {
+        try {
+          const previous = before?.entries.find(e => e.entryId === c.entryId);
+          const unchanged = previous && isDeepStrictEqual(submittedFields(previous), c);
+          // A settled entry records a historical result, even if its proposal has since changed.
+          if (unchanged && previous.status !== "pending") {
+            entries.push(previous);
+            continue;
+          }
+          if (c.stageIds.some((s) => !stageIds.includes(s))) throw new ValidationError("Select a stage in this function.");
+          if (c.decidedBy === "boss" && !note.text.includes(c.decisionQuote))
+            throw new ValidationError("Quote the original feedback for a Boss decision.");
+          if (c.supersedes) {
+            const [other] = await tx
+              .select()
+              .from(bindings)
+              .where(
+                and(
+                  eq(bindings.id, c.supersedes.decisionId),
+                  eq(bindings.companyId, b.companyId),
+                  eq(bindings.functionId, fn),
+                  eq(bindings.teamId, team),
+                ),
+              );
+            if (
+              !other ||
+              other.id === b.id ||
+              !(await latestReport(tx, other))?.entries.some((e) => e.entryId === c.supersedes!.entryId && e.status === "applied")
+            )
+              throw new ValidationError("The earlier applied change is unavailable.");
+          }
+          const verified = await appliedEffect(tx, b, c, note.at, !!unchanged);
+          entries.push({ ...c, decidingId: c.decidedBy === "boss" ? note.personId : p.agentId, ...verified });
+        } catch (error) {
+          if (!(error instanceof ValidationError)) throw error;
+          throw new ValidationError(`Change ${index + 1}: ${error.message}`, { ...error.details, entryId: c.entryId, index: index + 1 });
         }
-        entries.push({ ...c, decidingId: c.decidedBy === "boss" ? note.personId : p.agentId, ...(await appliedEffect(tx, b, c, note.at)) });
       }
       if (before && isDeepStrictEqual(before.entries, entries)) return { decisionId: b.id, revision: b.revision };
-      if (b.revision !== input.expectedRevision) throw new ConflictError("Read the current feedback decision before updating it.");
       if (
         before?.entries.some(
           (e) => !entries.some((n) => n.entryId === e.entryId && isDeepStrictEqual(submittedFields(n), submittedFields(e))),
@@ -190,7 +205,22 @@ export function createFeedbackDecisionStore(db: Database, notes: PersonNotes, ba
       return { decisionId: b.id, revision: await appendReport(tx, b, report) };
     });
   }
-  async function context(p: Lead) {
+  function context(p: Lead): ReturnType<typeof summaryContext>;
+  function context(p: Lead, query: FeedbackCitationQuery): ReturnType<typeof listCitations>;
+  async function context(p: Lead, query?: FeedbackCitationQuery) {
+    if (!query) return summaryContext(p);
+    return db.transaction(async tx => {
+      const { task, fn, team } = await assignment(tx, p);
+      const note = await notes.readNoteWithin(tx, { companyId: p.companyId, sourceId: query.sourceId });
+      if (!note || note.businessFunctionId !== fn || note.teamId !== team) throw denied();
+      const [bound] = await tx.select({ taskId: bindings.taskId }).from(bindings).where(and(
+        eq(bindings.companyId, p.companyId), eq(bindings.teamId, team), eq(bindings.functionId, fn), eq(bindings.sourceId, note.sourceId),
+      ));
+      if (bound ? bound.taskId !== task.id : !ownsFeedback(task, p.agentId, note)) throw denied();
+      return listCitations(tx, { companyId: p.companyId, functionId: fn, teamId: team, taskId: task.id }, query.effect, note.at, query.cursor);
+    }, { isolationLevel: "repeatable read", accessMode: "read only" });
+  }
+  async function summaryContext(p: Lead) {
     const { task, fn, team, stageIds } = await assignment(db, p);
     const sources = await db
       .select({ sourceId: bindings.sourceId, decisionId: bindings.id, revision: bindings.revision })
@@ -201,10 +231,12 @@ export function createFeedbackDecisionStore(db: Database, notes: PersonNotes, ba
     const versionIds = await db
       .select({ id: skillVersions.id, summary: skillVersions.summary })
       .from(skillVersions)
-      .where(and(eq(skillVersions.taskId, task.id), eq(skillVersions.companyId, p.companyId)));
-    const revisionIds = await db
-      .select({ id: documentRevisions.id, summary: documentRevisions.summary })
+      .innerJoin(skills, eq(skills.id, skillVersions.skillId))
+      .where(and(eq(skills.teamId, team), eq(skillVersions.taskId, task.id), eq(skillVersions.companyId, p.companyId)));
+    const candidatesForDocuments = await db
+      .select({ id: documentRevisions.id, summary: documentRevisions.summary, doc: documents })
       .from(documentRevisions)
+      .innerJoin(documents, eq(documents.id, documentRevisions.documentId))
       .where(
         and(
           or(
@@ -214,6 +246,10 @@ export function createFeedbackDecisionStore(db: Database, notes: PersonNotes, ba
           eq(documentRevisions.companyId, p.companyId),
         ),
       );
+    const scope = { companyId: p.companyId, functionId: fn, teamId: team };
+    const revisionIds = (await Promise.all(candidatesForDocuments.map(async ({ id, summary, doc }) =>
+      await allowedDocument(db, scope, doc) ? { id, summary } : null
+    ))).filter(row => row !== null);
     const proposedRules = await db
       .select({ id: rules.id, text: rules.text, status: rules.status })
       .from(rules)
@@ -231,13 +267,15 @@ export function createFeedbackDecisionStore(db: Database, notes: PersonNotes, ba
       .where(
         and(
           eq(taskInteractions.companyId, p.companyId),
+          sql`${taskInteractions.payload}->'effect'->>'teamId' = ${team}`,
           sql`${taskInteractions.payload}->'effect'->>'kind' = 'write_skill' and ${taskInteractions.payload}->'effect'->>'taskId' = ${task.id}`,
         ),
       );
     const routineVersions = await db
       .select({ id: routineRevisions.id, summary: routineRevisions.summary })
       .from(routineRevisions)
-      .where(and(eq(routineRevisions.taskId, task.id), eq(routineRevisions.companyId, p.companyId)));
+      .innerJoin(routines, eq(routines.id, routineRevisions.routineId))
+      .where(and(eq(routines.businessFunctionId, fn), eq(routineRevisions.taskId, task.id), eq(routineRevisions.companyId, p.companyId)));
     // Direct comments are available to the lead even before the feedback router runs.
     const comments = await db
       .select({ id: taskComments.id })
@@ -279,7 +317,7 @@ export function createFeedbackDecisionStore(db: Database, notes: PersonNotes, ba
   }
   async function reflect(p: Lead, input: ReflectOnLookbacksInput) {
     const { fn, team, stageIds } = await requireMemoryAssignment(db, p);
-    if (input.stageIds.some((s) => !stageIds.includes(s))) throw invalid();
+    if (input.stageIds.some((s) => !stageIds.includes(s))) throw new ValidationError("Select stages in this function.");
     const company = await findCompanyById(db, p.companyId);
     const target = company && (await banks.existing(company, team));
     const empty = { answer: "No earlier decisions with accessible evidence were found.", references: [] };
@@ -353,6 +391,7 @@ export function createFeedbackDecisionStore(db: Database, notes: PersonNotes, ba
     const entry = report.entries.find((e) => e.entryId === entryId);
     if (!entry) throw new NotFoundError("Change unavailable.");
     const [kind, ref] = entry.evidence.split(":");
+    const citation = entry.verifiedCitation ? { verifiedCitation: entry.verifiedCitation } : {};
     const missing = () => new NotFoundError("Original change evidence is unavailable.");
     const [b] = await db
       .select()
@@ -362,7 +401,7 @@ export function createFeedbackDecisionStore(db: Database, notes: PersonNotes, ba
     if (kind === "routine_revision") {
       const [row] = await routineVersion(db, b, ref);
       if (!row) throw missing();
-      return { reference: entry.evidence, title: row.name, definition: row.v.definition, at: row.v.createdAt };
+      return { ...citation, reference: entry.evidence, title: row.name, definition: row.v.definition, at: row.v.createdAt };
     }
     if (kind === "revision") {
       const [row] = await db
@@ -371,7 +410,7 @@ export function createFeedbackDecisionStore(db: Database, notes: PersonNotes, ba
         .innerJoin(documents, eq(documents.id, documentRevisions.documentId))
         .where(and(eq(documentRevisions.companyId, p.companyId), eq(documentRevisions.id, ref)));
       if (!row || !(await allowedDocument(db, b, row.doc))) throw missing();
-      return { reference: entry.evidence, title: row.doc.title, text: row.v.body, at: row.v.createdAt };
+      return { ...citation, reference: entry.evidence, title: row.doc.title, text: row.v.body, at: row.v.createdAt };
     }
     if (kind === "skill_version") {
       const [row] = await db
@@ -381,7 +420,7 @@ export function createFeedbackDecisionStore(db: Database, notes: PersonNotes, ba
         .where(and(eq(skillVersions.companyId, p.companyId), eq(skillVersions.id, ref), eq(skills.teamId, b.teamId)));
       if (!row) throw missing();
       const files = await db.select({ path: skillFiles.path, body: skillFiles.body }).from(skillFiles).where(eq(skillFiles.versionId, ref));
-      return { reference: entry.evidence, title: row.skill.name, files, at: row.v.createdAt };
+      return { ...citation, reference: entry.evidence, title: row.skill.name, files, at: row.v.createdAt };
     }
     if (kind === "rule") {
       const [rule] = await db
@@ -389,9 +428,9 @@ export function createFeedbackDecisionStore(db: Database, notes: PersonNotes, ba
         .from(rules)
         .where(and(eq(rules.companyId, p.companyId), eq(rules.id, ref), eq(rules.businessFunctionId, b.functionId)));
       if (!rule) throw missing();
-      return { reference: entry.evidence, text: rule.text, status: rule.status, at: rule.createdAt };
+      return { ...citation, reference: entry.evidence, text: rule.text, status: rule.status, at: rule.createdAt };
     }
-    return { reference: entry.evidence, text: entry.change, status: entry.status };
+    return { ...citation, reference: entry.evidence, text: entry.change, status: entry.status };
   }
   return { record, context, source, reflect, evidence };
 }

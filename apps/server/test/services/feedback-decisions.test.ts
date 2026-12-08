@@ -1,9 +1,11 @@
 import { businessFunctions, newId, taskComments, rules } from "@hindsight-os/db";
+import { RoutineCreate } from "@hindsight-os/shared";
+import { startRun } from "../support/fixtures";
 import { eq } from "drizzle-orm";
 import { setUpArticleStages } from "../support/article-stages";
 
 const t = setUpArticleStages();
-async function example() {
+async function example(quote = "Send the final text.") {
   await t.ctx.db.update(businessFunctions).set({ leadAgentId: t.writer.id }).where(eq(businessFunctions.id, t.functionId));
   await t.articleStages();
   const { openedTask: task } = await t.anArticle();
@@ -23,7 +25,7 @@ async function example() {
     taskId: p.taskId,
     authorKind: "user",
     authorId: t.ctx.operator.id,
-    body: "Send the final text.",
+    body: quote,
   });
   const sourceId = "comment:" + id;
   const ruleId = newId();
@@ -47,7 +49,7 @@ async function example() {
         scope: "ongoing" as const,
         stageIds: [],
         decidedBy: "boss" as const,
-        decisionQuote: "Send the final text.",
+        decisionQuote: quote,
         change: "Send the final text.",
         reason: "The Boss wants to see the final wording.",
         effect: { kind: "rule" as const, id: ruleId },
@@ -320,4 +322,334 @@ it("delivers the newest revision after an acknowledgement is lost while the lead
   expect(docs).toHaveLength(1);
   expect(docs[0]).toMatchObject({ documentId: "feedback_decision:" + first.decisionId, metadata: { local_revision: "2" } });
   expect(docs[0]!.content).toContain("Include the final link.");
+});
+
+it("retains the four-reading decision and its plan edit after a fifth reading is scheduled", async () => {
+  const { p, input, service } = await example("Give us fresher readings during the day.");
+  const { documents, documentRevisions, routineRevisions, feedbackDecisionRevisions } = await import("@hindsight-os/db");
+  const run = await startRun(t.ctx, p.companyId, p.agentId, p.taskId);
+  const actor = { kind: "agent" as const, id: p.agentId, runId: run.id };
+  const schedule = (hours: string) => ({ kind: "cron" as const, expression: `0 ${hours} * * *`, timeZone: "America/Denver" });
+  const { routine } = await t.ctx.services.routines.create(
+    p.companyId,
+    RoutineCreate.parse({
+      name: "Collect readings",
+      taskTitle: "Read the channel counters",
+      businessFunctionId: t.functionId,
+      instructions: "Collect readings.",
+      trigger: { kind: "schedule", schedule: schedule("8") },
+    }),
+    t.by(),
+  );
+  const instructions = 'The boss asked for "fresher readings".\nRecord the time of each reading.';
+  const update = { instructions, schedule: schedule("8,12,16,20"), summary: "Four checks help us catch gaps sooner." };
+  await t.ctx.services.routines.patch(p.companyId, routine.id, update, actor);
+  const laterTask = (await t.anArticle("Cover the overnight shift")).openedTask!;
+  const laterNoteId = newId();
+  await t.ctx.db.insert(taskComments).values({
+    id: laterNoteId,
+    companyId: p.companyId,
+    taskId: laterTask.id,
+    authorKind: "user",
+    authorId: t.ctx.operator.id,
+    body: "Also cover the overnight shift.",
+  });
+  const laterRun = await startRun(t.ctx, p.companyId, p.agentId, laterTask.id);
+  const fifth = await t.ctx.services.routines.patch(
+    p.companyId,
+    routine.id,
+    { schedule: schedule("1,8,12,16,20"), summary: "Cover the overnight window." },
+    { ...actor, runId: laterRun.id },
+  );
+  expect(fifth.triggers[0]?.schedule).toEqual(schedule("1,8,12,16,20"));
+  const versions = await t.ctx.db.select().from(routineRevisions).where(eq(routineRevisions.routineId, routine.id));
+  const version = versions.find((v) => v.summary === update.summary)!;
+  const clockEffect = { kind: "routine_revision" as const, id: version.id };
+  const readClock = () => service.context(p, { sourceId: input.sourceId, effect: clockEffect });
+  const clockPage = await readClock();
+  expect((await readClock()).citations).toEqual(clockPage.citations);
+  const clock = clockPage.citations.find((c) => c.after?.includes("8,12,16,20"))!;
+  expect(clock).toMatchObject({
+    before: expect.stringContaining("0 8 * * *"),
+    after: expect.stringContaining("0 8,12,16,20 * * *"),
+    operation: "replace",
+  });
+  expect(clock.after).toContain("America/Denver");
+  expect(clockPage.citations.some((c) => c.after?.includes('"fresher readings"'))).toBe(true);
+  const fifthVersion = versions.find((v) => v.revisionNumber === fifth.revisionCount)!;
+  const fifthEffect = { ...clockEffect, id: fifthVersion.id };
+  await expect(service.context(p, { sourceId: input.sourceId, effect: fifthEffect })).rejects.toThrow();
+  const fifthPage = await service.context(
+    { ...p, taskId: laterTask.id, runId: laterRun.id },
+    {
+      sourceId: "comment:" + laterNoteId,
+      effect: fifthEffect,
+    },
+  );
+  expect(fifthPage.citations).toHaveLength(1);
+  expect(fifthPage.citations[0]!.after).toContain("0 1,8,12,16,20 * * *");
+
+  const docId = newId(),
+    id = newId();
+  await t.ctx.db.insert(documents).values({
+    companyId: p.companyId,
+    id: docId,
+    ownerKind: "task",
+    ownerId: p.taskId,
+    key: "reading-plan",
+    title: "Reading plan",
+  });
+  const base = { companyId: p.companyId, documentId: docId, taskId: p.taskId, authorKind: actor.kind, authorId: p.agentId };
+  await t.ctx.db.insert(documentRevisions).values([
+    { ...base, id: newId(), revisionNumber: 1, body: "Reading plan\nCompare weekly totals." },
+    { ...base, id, revisionNumber: 2, body: "Reading plan\nCompare readings within the day." },
+  ]);
+  const planEffect = { kind: "revision" as const, id };
+  const planPage = await service.context(p, { sourceId: input.sourceId, effect: planEffect });
+  const plan = planPage.citations.find((c) => c.after?.includes("within the day"))!;
+  const lead = {
+    ...input.changes[0]!,
+    decidedBy: "lead" as const,
+    decisionQuote: "I chose four daily checks.",
+    change: "I scheduled four checks each day.",
+    reason: "Spot missing readings the same day.",
+    effect: { ...clockEffect, citationId: clock.id },
+  };
+  const boss = {
+    ...input.changes[0]!,
+    entryId: newId(),
+    change: "The plan now calls for same-day comparisons.",
+    reason: "The boss asked for fresher readings.",
+    effect: { ...planEffect, citationId: plan.id },
+  };
+  const capture = { ...input, changes: [lead, boss] };
+  for (const badEffect of [
+    { ...planEffect, citationId: clock.id },
+    { ...planEffect, id: newId(), citationId: plan.id },
+  ]) {
+    await expect(service.record(p, { ...input, changes: [lead, { ...boss, effect: badEffect }] })).rejects.toThrow();
+  }
+  await expect(service.record(p, { ...input, changes: [lead, { ...boss, operation: "remove" }] })).rejects.toThrow(/change 2/i);
+  await expect(service.record(p, { ...input, changes: [lead, { ...boss, effect: planEffect, change: "Reading plan" }] })).rejects.toThrow(
+    /change 2/i,
+  );
+  expect(await t.ctx.db.select().from(feedbackDecisionRevisions)).toHaveLength(0);
+  const receipt = await service.record(p, capture);
+  expect(await service.record(p, capture)).toEqual(receipt);
+  const report = await service.source(p, receipt.decisionId, receipt.revision);
+  expect(report.quote).toBe(input.changes[0]!.decisionQuote);
+  expect(report.entries).toMatchObject([
+    { change: lead.change, decidingId: p.agentId, appliedBy: p.agentId, status: "applied", verifiedCitation: clock },
+    { change: boss.change, decidingId: t.ctx.operator.id, appliedBy: p.agentId, status: "applied", verifiedCitation: plan },
+  ]);
+  expect(await service.deliverPending()).toBe(1);
+  expect(await service.deliverPending()).toBe(0);
+  const retained = [...t.ctx.hindsight.documents.values()].flatMap((bank) => [...bank.values()]);
+  expect(retained).toHaveLength(1);
+  for (const wording of [lead.change, lead.reason, boss.change, boss.reason, input.sourceId])
+    expect(retained[0]!.content).toContain(wording);
+});
+
+it("lets legacy callers quote decoded routine instructions on a revision without a clock receipt", async () => {
+  const { p, input, service } = await example();
+  const { routineRevisions } = await import("@hindsight-os/db");
+  const run = await startRun(t.ctx, p.companyId, p.agentId, p.taskId);
+  const { routine } = await t.ctx.services.routines.create(
+    p.companyId,
+    RoutineCreate.parse({
+      name: "Review draft",
+      taskTitle: "Edit the draft",
+      businessFunctionId: t.functionId,
+      trigger: { kind: "schedule", schedule: { kind: "interval", everyMinutes: 30 } },
+    }),
+    t.by(),
+  );
+  const instructions = 'Quote the "approved draft".\nAttach the final link.';
+  const summary = "Update the review procedure.";
+  await t.ctx.services.routines.patch(p.companyId, routine.id, { instructions, summary }, { kind: "agent", id: p.agentId, runId: run.id });
+  const revisions = await t.ctx.db.select().from(routineRevisions).where(eq(routineRevisions.routineId, routine.id));
+  const edit = revisions.find((r) => r.summary === summary)!;
+  expect(edit.definition).not.toHaveProperty("scheduleChange");
+  const effect = { kind: "routine_revision" as const, id: edit.id };
+  const page = await service.context(p, { sourceId: input.sourceId, effect });
+  expect(page.citations.length).toBeGreaterThan(0);
+  expect(page.citations.every((c) => c.path.includes("instructions"))).toBe(true);
+  const change = { ...input.changes[0]!, effect };
+  await expect(service.record(p, { ...input, changes: [{ ...change, change: summary }] })).rejects.toThrow();
+  const legacyJsonPassage = JSON.stringify(instructions).slice(1, -1);
+  await expect(
+    service.record(p, {
+      ...input,
+      changes: [
+        { ...change, change: instructions },
+        { ...change, entryId: newId(), change: legacyJsonPassage },
+      ],
+    }),
+  ).resolves.toMatchObject({ revision: 1 });
+});
+
+it.each(["accept", "reject"] as const)("settles a proposed file removal when the boss chooses %s", async (choice) => {
+  const { p, input, service } = await example();
+  const { AgentSkillWrite } = await import("@hindsight-os/shared");
+  const [fn] = await t.ctx.db.select().from(businessFunctions).where(eq(businessFunctions.id, t.functionId));
+  const slug = "reviewing-the-checklist";
+  const main = { path: "SKILL.md", body: `---\nname: ${slug}\ndescription: Review the checklist.\n---\n\nCheck the scope.\n` };
+  const obsolete = { path: "old-check.md", body: "Look up the weekly report." };
+  const stillUsed = { path: "weekly.md", body: obsolete.body };
+  await t.ctx.services.skills.create(p.companyId, { files: [main, obsolete, stillUsed] }, t.by(), { teamId: fn!.teamId });
+  await t.ctx.services.rules.create(
+    p.companyId,
+    {
+      businessFunctionId: t.functionId,
+      text: "Ask before changing a skill.",
+      act: "change_skill",
+    },
+    t.by(),
+  );
+  const { held, result } = await t.ctx.services.skills.writeByAgent(
+    p.companyId,
+    {
+      agentId: p.agentId,
+      taskId: p.taskId,
+      runId: null,
+    },
+    AgentSkillWrite.parse({ slug, files: [main, stillUsed], reason: "Remove the duplicate checklist." }),
+  );
+  expect(held).toBe(true);
+  const effect = { kind: "held_skill" as const, id: result.request!.id };
+  // A revision of a waiting proposal keeps the original interaction ID and creation date.
+  const { taskInteractions } = await import("@hindsight-os/db");
+  const originalDate = new Date(0);
+  const [original] = await t.ctx.db.select().from(taskInteractions).where(eq(taskInteractions.id, effect.id));
+  const originalPayload = original!.payload as Record<string, unknown>;
+  await t.ctx.db.update(taskInteractions).set({
+    createdAt: originalDate,
+    payload: { ...originalPayload, effect: { ...(originalPayload.effect as Record<string, unknown>), proposedAt: originalDate.toISOString(), files: [main, obsolete, stillUsed] } },
+  }).where(eq(taskInteractions.id, effect.id));
+  await expect(service.context(p, { sourceId: input.sourceId, effect })).rejects.toThrow("unavailable");
+  const refreshed = await t.ctx.services.skills.writeByAgent(p.companyId, { agentId: p.agentId, taskId: p.taskId, runId: null },
+    AgentSkillWrite.parse({ slug, files: [main, stillUsed], reason: "Remove the duplicate checklist after the review." }));
+  expect(refreshed.result.request?.id).toBe(effect.id);
+  const page = await service.context(p, { sourceId: input.sourceId, effect });
+  expect(page.citations).toHaveLength(1);
+  const [edit] = page.citations;
+  expect(edit).toMatchObject({ path: obsolete.path, before: obsolete.body, after: null, operation: "remove" });
+  const change = {
+    ...input.changes[0]!,
+    effect,
+    decidedBy: "lead" as const,
+    decisionQuote: "I chose to drop the duplicate.",
+    operation: "remove" as const,
+    change: "I removed an obsolete copy of the checklist.",
+  };
+  await expect(service.record(p, { ...input, changes: [{ ...change, change: "This wording never existed." }] })).rejects.toThrow();
+  const capture = { ...input, changes: [{ ...change, effect: { ...effect, citationId: edit!.id } }] };
+  const receipt = await service.record(p, capture);
+  expect((await service.source(p, receipt.decisionId, 1)).entries[0]).toMatchObject({ status: "pending", verifiedCitation: edit });
+  expect(await service.deliverPending()).toBe(0);
+  if (choice === "accept") {
+    await t.ctx.services.interactions.accept(p.companyId, effect.id, {}, t.by());
+  } else {
+    await t.ctx.services.interactions.reject(p.companyId, effect.id, { reason: "Keep both copies." }, t.by());
+  }
+  expect(await service.deliverPending(new Date(Date.now() + 120_000))).toBe(choice === "accept" ? 1 : 0);
+  const settled = (await service.source(p, receipt.decisionId, 2)).entries[0]!;
+  expect(settled.status).toBe(choice === "accept" ? "applied" : "refused");
+  expect(settled.change).toBe(change.change);
+  expect(settled.verifiedCitation).toMatchObject({ path: obsolete.path, before: obsolete.body, after: null });
+  expect(await service.record(p, capture)).toEqual(receipt);
+});
+
+it.each(["applied", "refused", "unapplied"] as const)("settles a pre-upgrade pending removal as %s", async (outcome) => {
+  const { p, input, service, ruleId } = await example();
+  const { feedbackDecisions, feedbackDecisionRevisions } = await import("@hindsight-os/db");
+  const [fn] = await t.ctx.db.select().from(businessFunctions).where(eq(businessFunctions.id, t.functionId));
+  const source = (await service.context(p)).sources.find((s) => s.sourceId === input.sourceId)!;
+  const slug = "writing-the-final-report";
+  const main = { path: "SKILL.md", body: `---\nname: ${slug}\ndescription: Draft the final report.\n---\n\nCheck the conclusion.\n` };
+  const retired = { path: "obsolete.md", body: "Wait until Friday to read the counters." };
+  const skill = await t.ctx.services.skills.create(p.companyId, { files: [main, retired] }, t.by(), { teamId: fn!.teamId });
+  const ask = await t.ctx.db.transaction((tx) =>
+    t.ctx.services.interactions.requestApprovalWithin(
+      tx,
+      p.companyId,
+      p.taskId,
+      {
+        title: "Retire the weekly instruction?",
+        effect: {
+          kind: "write_skill",
+          slug,
+          teamId: fn!.teamId,
+          agentId: p.agentId,
+          taskId: p.taskId,
+          files: [main],
+          agentIds: null,
+          reason: "Use the daily reading.",
+        },
+      },
+      { kind: "agent", id: p.agentId },
+    ),
+  );
+  const legacy = {
+    ...input.changes[0]!,
+    operation: "remove" as const,
+    change: retired.body,
+    effect: { kind: "held_skill" as const, id: ask.id },
+  };
+  const original = { ...input, changes: [legacy] };
+  await expect(service.record(p, original)).rejects.toThrow();
+  // Persist exactly the fields a server without proposal baselines would already have saved.
+  const decisionId = newId();
+  await t.ctx.db.insert(feedbackDecisions).values({
+    id: decisionId,
+    companyId: p.companyId,
+    teamId: fn!.teamId,
+    functionId: t.functionId,
+    taskId: p.taskId,
+    sourceId: input.sourceId,
+    revision: 1,
+    nextDelivery: new Date(),
+  });
+  await t.ctx.db.insert(feedbackDecisionRevisions).values({
+    decisionId,
+    number: 1,
+    content: {
+      sourceId: input.sourceId,
+      taskId: p.taskId,
+      workProductId: null,
+      reviewedRevision: null,
+      at: source.at.toISOString(),
+      quote: source.excerpt,
+      speaker: "Boss",
+      personId: t.ctx.operator.id,
+      entries: [{ ...legacy, status: "pending", evidence: "interaction:" + ask.id, decidingId: t.ctx.operator.id, appliedBy: null }],
+    },
+  });
+  expect(await service.deliverPending()).toBe(0);
+  expect((await service.context(p)).sources.find((s) => s.sourceId === source.sourceId)?.revision).toBe(1);
+  expect(await service.record(p, original)).toEqual({ decisionId, revision: 1 });
+  await t.ctx.services.rules.accept(p.companyId, ruleId, t.by());
+  const sibling = { ...input.changes[0]!, entryId: newId() };
+  const update = { ...input, expectedRevision: 1, changes: [legacy, sibling] };
+  expect(await service.record(p, update)).toEqual({ decisionId, revision: 2 });
+  expect((await service.source(p, decisionId, 2)).entries.map((e) => e.status)).toEqual(["pending", "applied"]);
+  let appliedVersion: unknown;
+  if (outcome === "refused") {
+    await t.ctx.services.interactions.reject(p.companyId, ask.id, { reason: "Keep the weekly check." }, t.by());
+  } else {
+    if (outcome === "unapplied") {
+      await t.ctx.services.skills.write(p.companyId, skill.id, { files: [main], summary: "The boss removed the file first." }, t.by());
+    }
+    const accepted = await t.ctx.services.interactions.accept(p.companyId, ask.id, {}, t.by());
+    appliedVersion = accepted.result!.skillVersionId;
+  }
+  expect(await service.deliverPending(new Date(Date.now() + 120_000))).toBe(1);
+  const settled = (await service.source(p, decisionId, 3)).entries[0]!;
+  expect(settled.status).toBe(outcome);
+  if (outcome === "applied") {
+    expect(settled.appliedBy).toBe(p.agentId);
+    expect(settled.evidence).toBe("skill_version:" + appliedVersion);
+  }
+  expect(await service.record(p, original)).toEqual({ decisionId, revision: 1 });
+  expect(await service.record(p, update)).toEqual({ decisionId, revision: 2 });
 });

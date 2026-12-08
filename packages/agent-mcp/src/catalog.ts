@@ -1,5 +1,5 @@
 import { ReviewOffer, StageReview, ChangeWorkDefinition, ConfigureEvidence, RecordWorkEvidence } from "@hindsight-os/shared";
-import { ConnectorMetricSource, MetricSourceDeclaration, FactDimensions, MeasureMeaning, MetricCalculation, MetricTimezone, ObservationFields, ResultCheckReport, FindSimilarWorkInput, SubmitWorkMemory, RecordFeedbackDecision, CompleteLookbackInput, TerminalWorkAccount, LookbackSourceRef, LookbackFinding, ReflectOnLookbacksInput, RequestThreadFollowUp, RequestMessageDraft, FeedbackContext,ACT_KINDS, AGENT_ROLES, ASK_AT_MOST_TWO, ASK_PROMPT_MAX, ASK_SHORT_PROMPT, ASK_WITH_OPTIONS, CLAIMS, ClockTime, COMMITMENT_KINDS, CONNECTOR_KIND_KEYS, EVIDENCE_KINDS, FIELD_KINDS, GOAL_SHAPES, GOAL_STATUSES, HYPOTHESIS_SCOPES, HYPOTHESIS_STATUSES, MEASURE_UNITS, NORTH_STAR_BODY_MAX, NORTH_STAR_MEASURES_MAX, PacingChange, REQUEST_ATTACHMENTS_MAX, RULE_EFFECTS, RuleTool, DAYS_MAX, Days, RESULT_AFTER_HOURS_MAX, SCHEDULE_ITEMS_MAX, Slug, type Claim } from "@hindsight-os/shared";
+import { ConnectorMetricSource, MetricSourceDeclaration, FactDimensions, MeasureMeaning, MetricCalculation, MetricTimezone, ObservationFields, ResultCheckReport, FindSimilarWorkInput, SubmitWorkMemory, FeedbackCitationQuery, RecordFeedbackDecision, CompleteLookbackInput, TerminalWorkAccount, LookbackSourceRef, LookbackFinding, ReflectOnLookbacksInput, RequestThreadFollowUp, RequestMessageDraft, FeedbackContext,ACT_KINDS, AGENT_ROLES, ASK_AT_MOST_TWO, ASK_PROMPT_MAX, ASK_SHORT_PROMPT, ASK_WITH_OPTIONS, CLAIMS, ClockTime, COMMITMENT_KINDS, CONNECTOR_KIND_KEYS, EVIDENCE_KINDS, FIELD_KINDS, GOAL_SHAPES, GOAL_STATUSES, HYPOTHESIS_SCOPES, HYPOTHESIS_STATUSES, MEASURE_UNITS, NORTH_STAR_BODY_MAX, NORTH_STAR_MEASURES_MAX, PacingChange, REQUEST_ATTACHMENTS_MAX, RULE_EFFECTS, RuleTool, DAYS_MAX, Days, RESULT_AFTER_HOURS_MAX, SCHEDULE_ITEMS_MAX, Slug, type Claim } from "@hindsight-os/shared";
 import { z } from "zod";
 import { ApiCallError, type ApiCall } from "./client";
 import type { AgentMcpEnv } from "./env";
@@ -216,12 +216,19 @@ export const CATALOG: readonly ToolDescriptor[] = Object.freeze([
   }),
   define({
     name: "get_feedback_context", title: "Read feedback sources",
-    description: "Lists feedback source IDs, saved changes and stage IDs for your current lead assignment.",
-    input: {}, claims: [], sideEffect: "read", call: (_a,api)=>api("GET","/api/v1/agents/me/feedback-decisions"),
+    description: "List feedback sources, saved revisions and stage IDs. To see the edits you can cite, pass selection with sourceId and effect {kind,id} from that list. For the next page repeat the selection with its nextCursor as cursor.",
+    input: { selection: FeedbackCitationQuery.optional() }, claims: [], sideEffect: "read",
+    call: ({ selection }, api) => {
+      const path = "/api/v1/agents/me/feedback-decisions";
+      if (!selection) return api("GET", path);
+      const params = new URLSearchParams({ sourceId: selection.sourceId, effectKind: selection.effect.kind, effectId: selection.effect.id });
+      if (selection.cursor) params.set("cursor", selection.cursor);
+      return api("GET", path + "?" + params);
+    },
   }),
   define({
     name: "record_feedback_decision", title: "Record why feedback changed the team",
-    description: "Record applied changes or a pending rule from this feedback. Give one stable entry ID per decision, a verbatim change from its saved version, deciding actor and reason. expectedRevision is the current revision from get_feedback_context. A lead decisionQuote is your own attributable explanation.",
+    description: "Record applied changes or a pending rule from this feedback. Each change has a stable entry ID, your explanation, the deciding actor and a reason. Its effect.citationId identifies the saved edit selected from get_feedback_context. expectedRevision is the current revision from get_feedback_context. A lead decisionQuote is your own attributable explanation.",
     input: RecordFeedbackDecision.shape, claims: [], sideEffect: "write", call: (a,api)=>api("POST","/api/v1/agents/me/feedback-decisions",a),
   }),
   define({

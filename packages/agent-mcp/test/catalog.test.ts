@@ -47,6 +47,25 @@ describe("tool catalog", () => {
     expect(calls).toEqual([{ method: "POST", path: "/api/v1/agents/me/interactions/in1/withdraw", body: { message } }]);
   });
 
+  it("retrieves a page of edits and submits the chosen citation alongside the lead's explanation", async () => {
+    const context = CATALOG.find(tool => tool.name === "get_feedback_context")!;
+    const record = CATALOG.find(tool => tool.name === "record_feedback_decision")!;
+    const env = { apiUrl: "http://hos.test", apiKey: "hos_ak_x", companyId: "c", agentId: "a", runId: "r", taskId: "t" };
+    const api = vi.fn().mockResolvedValue({});
+    const id = crypto.randomUUID();
+    const selection = { sourceId: "comment:" + id, effect: { kind: "revision", id }, cursor: "page-2" };
+    await context.call(z.object(context.input).parse({ selection }), api, env);
+    const path = "/api/v1/agents/me/feedback-decisions";
+    expect(api).toHaveBeenCalledWith("GET", path + "?" + new URLSearchParams({ sourceId: selection.sourceId, effectKind: "revision", effectId: id, cursor: selection.cursor }));
+    const input = { sourceId: selection.sourceId, expectedRevision: 0, changes: [{
+      entryId: crypto.randomUUID(), scope: "ongoing", stageIds: [], decidedBy: "lead",
+      decisionQuote: "I chose daily checks.", change: "The team checks every morning.", reason: "Catch errors sooner.",
+      effect: { ...selection.effect, citationId: "a".repeat(64) },
+    }] };
+    await record.call(z.object(record.input).parse(input), api, env);
+    expect(api).toHaveBeenCalledWith("POST", path, input);
+  });
+
   it("request_task_changes sends the instructions from the bound review", async () => {
     const tool = CATALOG.find(t => t.name === "request_task_changes");
     expect(tool).toBeDefined();

@@ -407,8 +407,8 @@ export async function findOpenApproveForEffect(db: Executor, companyId: string, 
 }
 
 /** Part C2: the open `approve` request that holds a write of one skill of a team. A second write reuses it. */
-export async function findOpenSkillWrite(db: Executor, companyId: string, teamId: string, slug: string): Promise<InteractionRow | null> {
-  const [row] = await db
+export async function findOpenSkillWrite(db: Executor, companyId: string, teamId: string, slug: string, lock = false): Promise<InteractionRow | null> {
+  const query = db
     .select()
     .from(taskInteractions)
     .where(
@@ -423,6 +423,7 @@ export async function findOpenSkillWrite(db: Executor, companyId: string, teamId
     )
     .orderBy(asc(taskInteractions.createdAt), asc(taskInteractions.id))
     .limit(1);
+  const [row] = await (lock ? query.for("update") : query);
   return row ?? null;
 }
 

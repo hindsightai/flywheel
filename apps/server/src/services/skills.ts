@@ -706,7 +706,7 @@ export function createSkillService(deps: SkillServiceDeps) {
 
     const outcome = await db.transaction(async (tx) => {
       // A second ask of the same write keeps the place of the request that waits.
-      const waiting = await findOpenSkillWrite(tx, companyId, teamId, input.slug);
+      const waiting = await findOpenSkillWrite(tx, companyId, teamId, input.slug, true);
       const hold = mayHold && deps.requests ? await skillChangeRule(tx, companyId, teamId, waiting ? placeOfRequest(waiting.payload) : NEW_ACT) : null;
       /*
        * An edit reads the files it changes on this transaction, with the skill locked, so 2 edits at once take turns
@@ -717,17 +717,22 @@ export function createSkillService(deps: SkillServiceDeps) {
       if (Array.isArray(input.files)) files = input.files;
       else {
         const current = await lockedBaseOfAgentWrite(tx, companyId, teamId, input.slug);
-        files = input.files(hold && waiting ? ((waiting.payload as unknown as ApprovePayload).effect as HeldSkillWrite).files : await filesOf(current.currentVersionId));
+        files = input.files(hold && waiting ? ((waiting.payload as unknown as ApprovePayload).effect as HeldSkillWrite).files : await filesOf(current.currentVersionId, tx));
         checkSlug(files);
       }
       const write: HeldSkillWrite = { kind: "write_skill", ...(input.reviewVersion !== undefined ? { reviewVersion: input.reviewVersion } : {}), teamId, slug: input.slug, files, agentIds, reason: input.reason.trim(), agentId: author.agentId, ...(author.taskId ? { taskId: author.taskId } : {}), ...link };
       if (!hold || !deps.requests) return { written: await applyAgentWriteWithin(tx, companyId, write), request: null, ruleText: null };
-      await checkAgentCatalogReview(tx, base?.id, author.agentId, author.taskId, input.reviewVersion);
+      const proposalBase = await baseOfAgentWrite(tx, companyId, teamId, input.slug)
+        ? await lockedBaseOfAgentWrite(tx, companyId, teamId, input.slug)
+        : null;
+      write.proposedAt = new Date().toISOString();
+      write.baselineVersionId = proposalBase?.currentVersionId ?? null;
+      await checkAgentCatalogReview(tx, proposalBase?.id, author.agentId, author.taskId, input.reviewVersion);
       const [agent] = await tx.select({ name: agents.name }).from(agents).where(eq(agents.id, author.agentId)).limit(1);
       const who = agent?.name ?? "An agent";
       const title = (base ? `${who} wants to change the skill ${input.slug}` : `${who} wants to add the skill ${input.slug}`).slice(0, 200);
       const detail = `${base ? "The change" : "The new skill"}: ${write.reason}\n\nThe rule says: ${hold.rule.text}`;
-      const previousBody = base ? filesAsText(await filesOf(base.currentVersionId)) : null;
+      const previousBody = proposalBase ? filesAsText(await filesOf(proposalBase.currentVersionId, tx)) : null;
       const payload: ApprovePayload = { title, detail, effect: write, ruleId: hold.rule.id, ...(hold.rule.samplePlace !== null ? { samplePlace: hold.rule.samplePlace } : {}), subject: { kind: "document", title: `The skill ${input.slug}`, body: filesAsText(files), previousBody, documentId: null } };
       const open = waiting;
       let request: TaskInteraction;
