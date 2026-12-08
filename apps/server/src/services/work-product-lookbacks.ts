@@ -28,7 +28,7 @@ export async function captureLookbackWithin(tx: Executor, work: WorkProductRow) 
   const closedAt = work.sentOutAt ?? work.closedAt;
   if (!closedAt) return;
   const [fn] = await tx
-    .select({ teamId: businessFunctions.teamId, lookbacksEnabled: businessFunctions.lookbacksEnabled, solutionKey: businessFunctions.solutionKey })
+    .select({ teamId: businessFunctions.teamId, lookbacksEnabled: businessFunctions.lookbacksEnabled })
     .from(businessFunctions)
     .where(and(eq(businessFunctions.companyId, work.companyId), eq(businessFunctions.id, work.businessFunctionId)));
   if (!fn || !lookbacksEnabledFor(fn)) return;

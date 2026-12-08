@@ -30,9 +30,9 @@ export interface BusinessFunctionChanges {
   updatedAt?: Date;
 }
 
-/** Video participates in the pilot by default. Custom functions can enable the same lifecycle explicitly. */
-export const lookbacksEnabledFor = (fn: Pick<BusinessFunctionRow, "solutionKey" | "lookbacksEnabled">) =>
-  fn.lookbacksEnabled ?? fn.solutionKey === "run-a-youtube-channel";
+/** Every function inherits lookbacks unless it explicitly opts out. */
+export const lookbacksEnabledFor = (fn: Pick<BusinessFunctionRow, "lookbacksEnabled">) =>
+  fn.lookbacksEnabled ?? true;
 
 /** The seven columns, read off a row. The screen reads traits, so every read hands it the whole set. */
 export function toTraits(row: BusinessFunctionRow): FunctionTraits {

@@ -30,7 +30,6 @@ const stop = (workProductId: string, by = t.by() as { kind: "user" | "agent"; id
   );
 
 it("opens one receipt at payment reconciliation, including on concurrent close", async () => {
-  await enable();
   const stages = await t.stagesFor(
     t.ticketTypeId,
     "collections",
@@ -62,6 +61,7 @@ it("opens one receipt at payment reconciliation, including on concurrent close",
 
 it("captures delivery and leaves disabled products out", async () => {
   await t.stagesFor(t.articleTypeId, "publication", [{ key: "draft" }, { key: "published", isTerminal: true }], [["draft", "published"]]);
+  await t.ctx.db.update(businessFunctions).set({ lookbacksEnabled: false }).where(eq(businessFunctions.id, t.functionId));
   const disabled = await t.anArticle("Disabled", null);
   await t.moveTo(disabled.workProduct.id, "published");
   expect(await receipts()).toEqual([]);
