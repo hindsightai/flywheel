@@ -51,12 +51,23 @@ describe("a version-bound inbox review", () => {
       ownerKind: "work_product", ownerId: work.id, key: WORK_PRODUCT_DELIVERABLE_KEY,
       title: work.title, body, summary: "Updated the article",
     }, agent, { taskId: task.id }));
-    const ask = (path: string, threadId?: string) => ctx.services.interactions.requestFromAgent(companyId, agent.id, task.id, null, {
-      title: "Review the article", effect: { kind: "complete_task", taskId: task.id },
+    const ask = (path: string, threadId?: string, decisionKey?: string) => ctx.services.interactions.requestFromAgent(companyId, agent.id, task.id, null, {
+      title: "Review the article", ...(decisionKey ? { decisionKey } : {}), effect: { kind: "complete_task", taskId: task.id },
     }, { draft: { deliveryKey: newId(), subject: "Article review", body: "Please review this draft.", threadId, previewUrl: `https://site.example.test/${path}/posts/article?draft=1` } });
     const reads = createRequestThreadReads(ctx.db);
     return { stages, work, task, auth, write, ask, reads };
   }
+
+  it("keeps separate decisions on the same version distinct through retries", async () => {
+    const { auth, write, ask, reads } = await reviewFixture();
+    await write("# Service proposal");
+    const [terms, scope] = await Promise.all([ask("v1", undefined, "payment-terms"), ask("v1", undefined, "scope-of-work")]);
+    expect(terms.requestThreadId).toBeTruthy();
+    expect(scope.requestThreadId).toBeTruthy();
+    expect(terms.requestThreadId).not.toBe(scope.requestThreadId);
+    expect((await ask("v1", undefined, "payment-terms")).requestThreadId).toBe(terms.requestThreadId);
+    expect((await reads.list(auth)).filter(row => row.needsAction)).toHaveLength(2);
+  });
 
   it("keeps a single pending review when two runs ask for the same deliverable revision", async () => {
     const { auth, write, ask, reads } = await reviewFixture();

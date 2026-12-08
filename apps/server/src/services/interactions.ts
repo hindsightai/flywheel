@@ -839,10 +839,12 @@ export function createInteractionService(deps: InteractionServiceDeps) {
     const attachments = ids.length ? await tx.select({ id: artifacts.assetId }).from(artifacts)
       .where(and(eq(artifacts.companyId, companyId), inArray(artifacts.id, ids))) : [];
     const prior = review && await findRequestThreadBySource(tx, companyId, { kind: "interaction", id: made.id });
-    const existingThreadId = review ? await existingReviewThread(tx, companyId, review.workProductId, made.taskId, review.effectKind) : undefined;
+    const approvalPayload = made.payload as ApprovePayload;
+    const decision = approvalPayload.checkpoint ?? approvalPayload.decisionKey;
+    const existingThreadId = review ? await existingReviewThread(tx, companyId, review.workProductId, made.taskId, review.effectKind, decision) : undefined;
     const { threadId } = await publishAuthoredRequest(tx as Tx, { companyId, agentId, taskId: made.taskId }, draft, {
       source: { kind: "interaction", id: made.id }, actions: interactionRequestActions(made).map(action => review && action.key === "approve" ? { ...action, label: review.authorizationLabel } : action), input, review, systemNotice,
-      threadId: draft.threadId ?? (prior ? prior.id : existingThreadId),
+      decision, threadId: draft.threadId ?? (prior ? prior.id : existingThreadId),
       attachments: [...attachments.flatMap(({ id }) => id ?? []), ...(review?.assetId ? [review.assetId] : [])],
     });
     if (!review) return { ...made, requestThreadId: threadId };
@@ -853,7 +855,7 @@ export function createInteractionService(deps: InteractionServiceDeps) {
     await recordReadyReview(tx, {
       companyId, threadId, taskId: made.taskId, interactionId: made.id, ownerAgentId: agentId,
       workProductId: review.workProductId, revisionId: review.revisionId, effectKind: review.effectKind,
-      gateKey: (await reviewGate(tx, companyId, review.workProductId, made.taskId, review.effectKind))?.key ?? null,
+      gateKey: (await reviewGate(tx, companyId, review.workProductId, made.taskId, review.effectKind, decision))?.key ?? null,
     });
     return { ...made, payload, requestThreadId: threadId };
   }
@@ -958,8 +960,8 @@ export function createInteractionService(deps: InteractionServiceDeps) {
         const threadId = hooks.draft?.threadId;
         let revision = isReview && threadId ? await currentDeliverableRevisionOfTask(tx, companyId, taskId) : null;
         const findPending = () => threadId && revision && kind
-          ? repo.findApprovalForReviewThread(tx, companyId, taskId, agentId, kind, threadId, revision.revisionId)
-          : repo.findOpenOwnApprove(tx, companyId, taskId, agentId, kind ?? null);
+          ? repo.findApprovalForReviewThread(tx, companyId, taskId, agentId, kind, threadId, revision.revisionId, input.checkpoint ?? input.decisionKey ?? null)
+          : repo.findOpenOwnApprove(tx, companyId, taskId, agentId, kind ?? null, isReview ? input.checkpoint ?? input.decisionKey ?? null : undefined);
         if (isReview) {
           const pending = await findPending();
           if (pending) await repo.lockInteraction(tx, companyId, pending.id);

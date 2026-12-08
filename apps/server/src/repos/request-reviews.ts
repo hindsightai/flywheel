@@ -65,22 +65,22 @@ export async function moveReviewToReworker(db: Executor, companyId: string, inte
 }
 
 /** The thread is one occurrence. A new occurrence can open after the old obligation settles. */
-export async function reviewGate(db: Executor, companyId: string, workProductId: string, taskId: string, effect: string) {
+export async function reviewGate(db: Executor, companyId: string, workProductId: string, taskId: string, effect: string, decision?: string) {
   const [scope] = await db.select({ recipient: mailRecipient, stage: workProducts.stageId }).from(tasks)
     .innerJoin(workProducts, and(eq(workProducts.id, workProductId), eq(workProducts.companyId, tasks.companyId)))
     .where(and(eq(tasks.id, taskId), eq(tasks.companyId, companyId)));
-  return scope && { key: JSON.stringify([scope.recipient, scope.stage ?? taskId, effect]), recipient: scope.recipient };
+  return scope && { key: JSON.stringify([scope.recipient, scope.stage ?? taskId, effect, decision ?? null]), recipient: scope.recipient };
 }
 
-export async function existingReviewThread(db: Executor, companyId: string, workProductId: string, taskId: string, effectKind: "complete_task" | "send_out") {
-  const gate = await reviewGate(db, companyId, workProductId, taskId, effectKind);
+export async function existingReviewThread(db: Executor, companyId: string, workProductId: string, taskId: string, effectKind: "complete_task" | "send_out", decision?: string) {
+  const gate = await reviewGate(db, companyId, workProductId, taskId, effectKind, decision);
   if (!gate) return;
   const rows = await db.select({ id: requestReviewObligations.threadId }).from(requestReviewObligations)
     .innerJoin(requestThreads, eq(requestThreads.id, requestReviewObligations.threadId))
     .where(and(eq(requestReviewObligations.companyId, companyId), eq(requestReviewObligations.workProductId, workProductId),
       eq(requestReviewObligations.effectKind, effectKind), active, sql`${requestThreads.recipientUserId} is not distinct from ${gate.recipient}::uuid`,
       or(eq(requestReviewObligations.gateKey, gate.key), and(eq(requestReviewObligations.taskId, taskId),
-        or(sql`${requestReviewObligations.gateKey} is null`, eq(requestReviewObligations.status, "revising")))))).limit(2);
+        or(decision ? undefined : sql`${requestReviewObligations.gateKey} is null`, and(eq(requestReviewObligations.status, "revising"), sql`${requestReviewObligations.gateKey}::jsonb ->> 3 is not distinct from ${decision ?? null}::text`)))))).limit(2);
   return rows.length === 1 ? rows[0]!.id : undefined;
 }
 

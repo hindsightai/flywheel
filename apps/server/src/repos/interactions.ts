@@ -280,6 +280,8 @@ export async function findOpenApproveForTaskEffect(db: Executor, companyId: stri
         eq(taskInteractions.companyId, companyId),
         eq(taskInteractions.kind, "approve"),
         inArray(taskInteractions.status, [...OPEN_APPROVE_STATUSES]),
+        // Named checkpoints on the same work have their own approval.
+        sql`coalesce(${taskInteractions.payload}->>'checkpoint', ${taskInteractions.payload}->>'decisionKey') is null`,
         sql`${taskInteractions.payload}->'effect'->>'kind' = ${effectKind}`,
         sql`${taskInteractions.payload}->'effect'->>'taskId' = ${taskId}`,
       ),
@@ -457,7 +459,7 @@ export async function authoredApprovals(db: Executor, companyId: string, taskId:
 }
 
 /** The open `approve` request an agent made on a task with no effect of the server's. Its next request reuses it. */
-export async function findOpenOwnApprove(db: Executor, companyId: string, taskId: string, agentId: string, effectKind: string | null): Promise<InteractionRow | null> {
+export async function findOpenOwnApprove(db: Executor, companyId: string, taskId: string, agentId: string, effectKind: string | null, gate?: string | null): Promise<InteractionRow | null> {
   const [row] = await db
     .select()
     .from(taskInteractions)
@@ -468,6 +470,7 @@ export async function findOpenOwnApprove(db: Executor, companyId: string, taskId
         eq(taskInteractions.kind, "approve"),
         eq(taskInteractions.requestedByAgentId, agentId),
         inArray(taskInteractions.status, [...OPEN_APPROVE_STATUSES]),
+        gate === undefined ? undefined : sql`coalesce(${taskInteractions.payload}->>'checkpoint', ${taskInteractions.payload}->>'decisionKey') is not distinct from ${gate}::text`,
         effectKind === null ? sql`${taskInteractions.payload}->'effect' is null` : sql`${taskInteractions.payload}->'effect'->>'kind' = ${effectKind}`,
       ),
     )
@@ -478,7 +481,7 @@ export async function findOpenOwnApprove(db: Executor, companyId: string, taskId
 
 /** Prefer the source already in the thread, then a matching pending source created without a draft. */
 export async function findApprovalForReviewThread(
-  db: Executor, companyId: string, taskId: string, agentId: string, effectKind: string, threadId: string, revisionId: string,
+  db: Executor, companyId: string, taskId: string, agentId: string, effectKind: string, threadId: string, revisionId: string, decision: string | null = null,
 ): Promise<InteractionRow | null> {
   const [match] = await db.select({ interaction: taskInteractions }).from(taskInteractions)
     .leftJoin(requestThreadSources, and(eq(requestThreadSources.companyId, companyId), eq(requestThreadSources.sourceKind, "interaction"),
@@ -487,7 +490,8 @@ export async function findApprovalForReviewThread(
       eq(taskInteractions.requestedByAgentId, agentId), inArray(taskInteractions.status, [...OPEN_APPROVE_STATUSES]),
       sql`${taskInteractions.payload}->'effect'->>'kind' = ${effectKind}`,
       or(eq(requestThreadSources.threadId, threadId), and(isNull(requestThreadSources.threadId),
-        eq(taskInteractions.status, "pending"), sql`${taskInteractions.payload}->>'revisionId' = ${revisionId}`)),
+        eq(taskInteractions.status, "pending"), sql`coalesce(${taskInteractions.payload}->>'checkpoint', ${taskInteractions.payload}->>'decisionKey') is not distinct from ${decision}::text`,
+        sql`${taskInteractions.payload}->>'revisionId' = ${revisionId}`)),
     )).orderBy(sql`(${taskInteractions.status} = 'pending' and ${taskInteractions.payload}->>'revisionId' = ${revisionId}) is not true`,
       sql`${requestThreadSources.threadId} is null`, asc(taskInteractions.createdAt), asc(taskInteractions.id)).limit(1);
   return match?.interaction ?? null;

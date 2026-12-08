@@ -32,7 +32,7 @@ async function sourceTask(tx: Executor, companyId: string, taskId: string | null
   return task;
 }
 
-async function ownedThread(tx: Tx, author: RequestAuthor, threadId: string, review?: RequestReviewEvidence | undefined) {
+async function ownedThread(tx: Tx, author: RequestAuthor, threadId: string, review?: RequestReviewEvidence | undefined, decision?: string) {
   const [thread] = await tx.select().from(requestThreads)
     .where(and(eq(requestThreads.companyId, author.companyId), eq(requestThreads.id, threadId)))
     .for("update");
@@ -43,9 +43,9 @@ async function ownedThread(tx: Tx, author: RequestAuthor, threadId: string, revi
     throw new ConflictError("This conversation belongs to a different or completed review");
   }
   if (review && obligation?.gateKey && author.taskId) {
-    const gate = await reviewGate(tx, author.companyId, review.workProductId, author.taskId, review.effectKind);
+    const gate = await reviewGate(tx, author.companyId, review.workProductId, author.taskId, review.effectKind, decision);
     if (!gate || gate.recipient !== thread.recipientUserId || (gate.key !== obligation.gateKey &&
-      !(obligation.status === "revising" && obligation.taskId === author.taskId))) {
+      !(obligation.status === "revising" && obligation.taskId === author.taskId && JSON.parse(obligation.gateKey)[3] === (decision ?? null)))) {
       throw new ConflictError("This conversation belongs to a different review.");
     }
   }
@@ -127,7 +127,7 @@ export async function authorPendingNotice(tx: Tx, author: RequestAuthor, draft: 
 }
 
 export async function publishAuthoredRequest(tx: Tx, author: RequestAuthor, draft: RequestMessageDraft, request?: {
-  source: NewRequestThread["source"]; actions: RequestThreadAction[]; input: unknown; attachments?: string[]; review?: RequestReviewEvidence | undefined; threadId?: string | undefined; systemNotice?: boolean;
+  source: NewRequestThread["source"]; actions: RequestThreadAction[]; input: unknown; decision?: string | undefined; attachments?: string[]; review?: RequestReviewEvidence | undefined; threadId?: string | undefined; systemNotice?: boolean;
 }) {
   const { companyId, agentId } = author;
   const owner = await activeRequestOwner(tx, companyId, agentId);
@@ -151,7 +151,7 @@ export async function publishAuthoredRequest(tx: Tx, author: RequestAuthor, draf
     });
     threadId = thread.id;
   } else {
-    const thread = await ownedThread(tx, author, threadId, request?.review);
+    const thread = await ownedThread(tx, author, threadId, request?.review, request?.decision);
     if (request?.review && draft.expectedAttemptId) {
       const [last] = await tx.select({ id: requestThreadAttempts.id }).from(requestThreadAttempts)
         .innerJoin(requestThreadMessages, eq(requestThreadMessages.id, requestThreadAttempts.messageId))
