@@ -69,13 +69,17 @@ export { shapeOf };
 /**
  * The error code the refusal carried, so a reader sees `missing_claim` rather than `403`.
  *
- * The body is read from a clone: reading the real one would consume the stream the client is waiting for.
- * Anything unreadable falls back to the status, because an audit row with a slightly vaguer reason is worth
- * more than no audit row.
+ * Hono may wrap the outgoing stream again when it adds headers. On Node 22, cloning a response to inspect
+ * its JSON can leave that stream subject to cancellation when the original response is garbage-collected.
+ * Read a refusal once and give the caller its original bytes, including when the JSON is malformed.
  */
 async function codeOf(c: { res: Response }): Promise<string> {
   try {
-    const body = (await c.res.clone().json()) as { error?: { code?: unknown } };
+    const response = c.res;
+    if (!response.body) return `status_${response.status}`;
+    const bytes = await response.arrayBuffer();
+    c.res = new Response(bytes, response);
+    const body = JSON.parse(new TextDecoder().decode(bytes)) as { error?: { code?: unknown } };
     return typeof body.error?.code === "string" ? body.error.code : `status_${c.res.status}`;
   } catch {
     return `status_${c.res.status}`;

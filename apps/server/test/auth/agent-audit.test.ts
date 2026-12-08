@@ -54,12 +54,14 @@ describe("the agent action auditor", () => {
     const db = { insert: () => ({ values: async (row: Record<string, unknown>) => void captured.push(row) }) } as unknown as Database;
     const forbidden = {
       req: { method: "POST", path: "/api/v1/agents/me/tasks", header: (name: string) => (name.toLowerCase() === "authorization" ? "Bearer hos_ak_test" : undefined) },
-      res: new Response(JSON.stringify({ error: { code: "missing_claim" } }), { status: 403, headers: { "content-type": "application/json" } }),
+      res: new Response(JSON.stringify({ error: { code: "missing_claim", details: { claim: "tasks:write" } } }), { status: 403, headers: { "content-type": "application/json" } }),
       set: () => {},
       get: () => undefined,
-    } as never;
-    await agentActionAuditor(db, agentPrincipal, silentLog)(forbidden, async () => {});
+    };
+    await agentActionAuditor(db, agentPrincipal, silentLog)(forbidden as never, async () => {});
     expect(captured[0]).toMatchObject({ status: 403, result: "missing_claim" });
+    expect(forbidden.res.headers.get("content-type")).toBe("application/json");
+    expect(await forbidden.res.json()).toEqual({ error: { code: "missing_claim", details: { claim: "tasks:write" } } });
   });
 
   it("falls back to the status when the body is not readable, rather than losing the row", async () => {
@@ -70,9 +72,10 @@ describe("the agent action auditor", () => {
       res: new Response("not json", { status: 502 }),
       set: () => {},
       get: () => undefined,
-    } as never;
-    await agentActionAuditor(db, agentPrincipal, silentLog)(opaque, async () => {});
+    };
+    await agentActionAuditor(db, agentPrincipal, silentLog)(opaque as never, async () => {});
     expect(captured[0]).toMatchObject({ status: 502, result: "status_502" });
+    expect(await opaque.res.text()).toBe("not json");
   });
 
   it("records nothing for a call with no bearer, without resolving who is asking", async () => {

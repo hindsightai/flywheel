@@ -28,7 +28,7 @@ for (const width of [1280, 390]) {
   });
 }
 
-test("respond to a required question and dismiss optional feedback from Inbox", async ({ request, page }) => {
+test("write optional feedback and answer a required question from Inbox", async ({ request, page }) => {
   test.setTimeout(150000);
   const slug = "inbox-actions-" + crypto.randomUUID().slice(0, 8);
   const { id: companyId } = await (await request.post(api + "/companies", { data: { name: slug, slug } })).json();
@@ -73,8 +73,12 @@ test("respond to a required question and dismiss optional feedback from Inbox", 
     await page.goto(`/c/${slug}/inbox?view=feedback&item=${invitation}`);
     const pane = page.getByRole("article", { name: "Inbox message", exact: true });
     await expect(pane).toContainText("I’m outlining the pilot for founders.");
-    await pane.getByRole("button", { name: "Dismiss" }).click();
-    await expect(pane).toContainText(/dismissed/i);
+    const writeReply = pane.getByRole("button", { name: "Write a reply" });
+    await writeReply.click();
+    await expect(pane.getByRole("button", { name: "Answer", exact: true })).toHaveCount(0);
+    await pane.getByRole("textbox").fill("Include independent publishers in the pilot.");
+    await pane.getByRole("button", { name: "Send reply" }).click();
+    await expect(pane).toContainText("Include independent publishers in the pilot.");
     const question = await ask(true, "Who should see the pilot?");
     await page.goto(`/c/${slug}/inbox?view=required&item=question:${question}`);
     await pane.getByText("Founders", { exact: true }).click();
