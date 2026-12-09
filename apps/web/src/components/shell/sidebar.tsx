@@ -91,7 +91,11 @@ export function Sidebar({ slug, runningCount = 0, drawer = false }: { slug: stri
   const hasAccess = conversations.data?.items.some((item) => item.kind === "request" && item.needsAction &&
     (!badgeTeam || item.teamSlug === badgeTeam) && accessThreads.has(item.id)) ?? false;
   const accesses = useAccessRequests(company?.id ?? "", { enabled: hasAccess, poll: hasAccess });
-  const pending = inboxActionIds(badgeTeam, conversations.data, mailbox.data?.rows ?? [], accesses.data?.items ?? []).size;
+  const badgeIds = inboxActionIds(badgeTeam, conversations.data, mailbox.data?.rows ?? [], accesses.data?.items ?? []);
+  for (const item of conversations.data?.items ?? []) {
+    if (item.unread && (!badgeTeam || item.teamSlug === badgeTeam)) badgeIds.add(item.id);
+  }
+  const inboxCount = badgeIds.size;
   useEffect(() => {
     if (!detail) rememberRailOrigin(slug, pathname);
   }, [detail, slug, pathname]);
@@ -110,25 +114,25 @@ export function Sidebar({ slug, runningCount = 0, drawer = false }: { slug: stri
     const location = !page && href === locationHref;
     const Icon = item.icon;
     const label = t(item.id);
-    const showActionCount = item.id === "needsYou" && pending > 0;
+    const showInboxCount = item.id === "needsYou" && inboxCount > 0;
     return (
       <li key={item.id}>
         <Link
           href={item.id === "needsYou" && badgeTeam != null ? `${href}?team=${encodeURIComponent(badgeTeam)}` : href}
           aria-current={page ? "page" : location ? "location" : undefined}
-          aria-label={showActionCount ? t("inboxNeedsAction", { count: pending }) : undefined}
+          aria-label={showInboxCount ? t("inboxBadge", { count: inboxCount }) : undefined}
           title={label}
           className={navRowClass(page || location, layout)}
         >
           <Icon className="size-4 shrink-0" />
           {icon ? null : <span className={cn("min-w-0 flex-1 truncate", wideOnly(layout))}>{label}</span>}
-          {showActionCount && layout !== "full" ? (
+          {showInboxCount && layout !== "full" ? (
             // The icon rail keeps the number. It sits on the icon's corner.
             <span aria-hidden className={cn("absolute left-1/2 top-0.5 ml-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-card", layout === "responsive" && "md:hidden")}>
-              <span className="flex h-4 min-w-4 items-center justify-center rounded-full border border-warning/40 bg-warning/10 px-1 text-[10px] font-semibold tabular-nums text-warning-text">{pending > 99 ? "99+" : pending}</span>
+              <span className="flex h-4 min-w-4 items-center justify-center rounded-full border border-warning/40 bg-warning/10 px-1 text-[10px] font-semibold tabular-nums text-warning-text">{inboxCount > 99 ? "99+" : inboxCount}</span>
             </span>
           ) : null}
-          {showActionCount && !icon ? <RailCount count={pending} tone="waiting" className={wideOnly(layout)} /> : null}
+          {showInboxCount && !icon ? <RailCount count={inboxCount} tone="waiting" className={wideOnly(layout)} /> : null}
         </Link>
       </li>
     );

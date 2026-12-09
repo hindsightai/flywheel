@@ -181,15 +181,15 @@ it("keeps read requests in the action count and scopes it to the selected team",
   globalThis.__hosTestSearch = "team=";
   const inbox = () => <ShellProvider><Sidebar slug="acme" /><MailboxPage /></ShellProvider>;
   const { rerender, client } = renderWithProviders(inbox(), { company: company() });
-  await screen.findByRole("link", { name: "Inbox, 2 messages need action" });
+  await screen.findByRole("link", { name: "Inbox, 2 unread or action-required messages" });
   globalThis.__hosTestSearch = `team=&item=${thread.id}`;
   rerender(inbox());
   expect(await screen.findByRole("button", { name: /All.*1 unread/ })).toBeVisible();
-  expect(screen.getByRole("link", { name: "Inbox, 2 messages need action" })).toBeVisible();
+  expect(screen.getByRole("link", { name: "Inbox, 2 unread or action-required messages" })).toBeVisible();
   expect(screen.getByRole("button", { name: "Needs action · 2" })).toBeVisible();
   globalThis.__hosTestSearch = "team=video";
   rerender(inbox());
-  await waitFor(() => expect(screen.getByRole("link", { name: "Inbox, 1 message needs action" })).toBeVisible());
+  await waitFor(() => expect(screen.getByRole("link", { name: "Inbox, 1 unread or action-required message" })).toBeVisible());
   expect(screen.getByRole("button", { name: "All" })).toBeVisible();
   thread = { ...thread, needsAction: false, hasOpenAttempt: false };
   await act(async () => { await client.invalidateQueries({ queryKey: ["company", ids.company, "mail-conversations"] }); });

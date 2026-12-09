@@ -169,7 +169,7 @@
     "settings": "Settings"
   },
   "nav": {
-    "inboxNeedsAction": "Inbox, {count, plural, one {# message needs action} other {# messages need action}}",
+    "inboxBadge": "Inbox, {count, plural, one {# unread or action-required message} other {# unread or action-required messages}}",
     "sidebar": "Navigation",
     "overview": "Organization overview",
     "agents": "Agents",

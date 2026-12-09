@@ -194,19 +194,19 @@ describe("Sidebar, the top-level menu", () => {
     expect(await screen.findByRole("menuitem", { name: "Organization settings" })).toHaveAttribute("href", "/c/acme/settings");
   });
 
-  it("counts pending actions beside Inbox", async () => {
+  it("counts an unread update and a read action request beside Inbox", async () => {
     renderSidebar("/c/acme/overview");
     const row = within(nav()).getByRole("link", { name: /Inbox/ });
     await waitFor(() => expect(row).toHaveAttribute("href", "/c/acme/inbox?team=video-production"));
-    await waitFor(() => expect(row).toHaveAccessibleName("Inbox, 1 message needs action"));
+    await waitFor(() => expect(row).toHaveAccessibleName("Inbox, 2 unread or action-required messages"));
   });
 
   it("keeps a number on Inbox and a status dot on the team in the icon rail", async () => {
     window.localStorage.setItem("hos-sidebar", "collapsed");
     renderSidebar("/c/acme/overview");
     const row = within(nav()).getByRole("link", { name: /Inbox/ });
-    await waitFor(() => expect(row).toHaveAccessibleName("Inbox, 1 message needs action"));
-    expect(within(row).getByText("1")).toHaveClass("text-warning-text");
+    await waitFor(() => expect(row).toHaveAccessibleName("Inbox, 2 unread or action-required messages"));
+    expect(within(row).getByText("2")).toHaveClass("text-warning-text");
     const trigger = await screen.findByRole("button", { name: changeTeam("Video Production") });
     expect(trigger.querySelector("[aria-hidden] > .rounded-full")).not.toBeNull();
   });
@@ -276,7 +276,7 @@ describe("Sidebar, what needs the person", () => {
   it("scopes pending requests to the shown team", async () => {
     renderSidebar("/c/acme/teams/video-production", { teams: [team(), otherTeam], groups: [waitingGroup(), supportGroup()] });
     const row = within(nav()).getByRole("link", { name: /Inbox/ });
-    await waitFor(() => expect(row).toHaveAccessibleName("Inbox, 1 message needs action"));
+    await waitFor(() => expect(row).toHaveAccessibleName("Inbox, 2 unread or action-required messages"));
     expect(row).toHaveAttribute("href", "/c/acme/inbox?team=video-production");
     expect(await screen.findByRole("button", { name: /Change team.*Video Production/ })).toBeInTheDocument();
   });
