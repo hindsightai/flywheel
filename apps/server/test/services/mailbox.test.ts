@@ -215,6 +215,10 @@ describe("request conversations", () => {
     expect(await ctx.services.mailboxConversations.detail(reader, request.id)).toBeNull();
 
     const owner = { ...reader, userId: recipientUserId };
+    const original = await ctx.services.requestThreadReads.detail(owner, request.id);
+    const messageId = original!.messages[0]!.id;
+    expect(await ctx.services.requestThreadReads.message(owner, messageId)).toEqual({ threadId: request.id, body: input.message.body });
+    await expect(ctx.services.requestThreadReads.message(reader, messageId)).rejects.toMatchObject({ status: 404 });
     const list = await ctx.services.mailboxConversations.list(owner);
     expect(list.items).toEqual(expect.arrayContaining([
       expect.objectContaining({ kind: "private", id: privateThread.id, decisions: [expect.objectContaining({ id: request.id, teamSlug: team.slug, needsAction: true })] }),

@@ -7,7 +7,7 @@ import type { createRequestThreadService } from "../services/request-threads";
 import type { createMailThreads } from "../services/mail-threads";
 import type { createMailFeedback } from "../services/mail-feedback";
 import { createRoute, OpenAPIHono, z } from "@hono/zod-openapi";
-import { ConversationDetail, RequestThreadAttachment, RequestThreadRead, RequestThreadReply, RequestThreadAct, RequestThreadMutationResult, ChatList, Task, TaskComment, MailThreadList, FeedbackList, MailCompose, MailReply } from "@hindsight-os/shared";
+import { SavedInboxMessage, ConversationDetail, RequestThreadAttachment, RequestThreadRead, RequestThreadReply, RequestThreadAct, RequestThreadMutationResult, ChatList, Task, TaskComment, MailThreadList, FeedbackList, MailCompose, MailReply } from "@hindsight-os/shared";
 import { requireUser, type PrincipalResolver } from "../auth/current-actor";
 import type { AppEnv } from "../env";
 import { NotFoundError } from "../errors";
@@ -119,6 +119,18 @@ export function conversationRoutes(deps: ConversationRouteDeps) {
       const user = await requireUser(deps.principal, c);
       const { id, companyId } = c.req.valid("param");
       return c.json(await deps.mail.reply(companyId, user.id, id, c.req.valid("json")), 200);
+    },
+  );
+  app.openapi(
+    createRoute({
+      method: "get", path: "/api/v1/companies/{companyId}/mailbox/messages/{id}", tags,
+      request: { params: threadParam },
+      responses: { 200: json("Saved Inbox message", SavedInboxMessage), 404: errorResponse("Conversation message not found") },
+    }),
+    async (c) => {
+      const { id, companyId } = c.req.valid("param");
+      const { user, role } = await actingMember(deps.capabilities, c, companyId);
+      return c.json(await deps.requests.message({ companyId, userId: user.id, role }, id), 200);
     },
   );
   const conversationPath = "/api/v1/companies/{companyId}/mailbox/conversations/{id}";

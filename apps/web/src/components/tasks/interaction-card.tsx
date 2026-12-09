@@ -3,7 +3,8 @@
 import { useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
-import { ApprovePayload, CheckboxPayload, ConfirmationPayload, ItemVerdictsPayload, QuestionsPayload, SuggestedTasksPayload, TAKES_A_CHANGE, detailBeforeRule, heldActOf, ruleTextOf, type ActKind, type Rule, type TaskInteraction } from "@hindsight-os/shared";
+import { SavedInboxMessage, ApprovePayload, CheckboxPayload, ConfirmationPayload, ItemVerdictsPayload, QuestionsPayload, SuggestedTasksPayload, TAKES_A_CHANGE, detailBeforeRule, heldActOf, ruleTextOf, type ActKind, type Rule, type TaskInteraction } from "@hindsight-os/shared";
+import { apiFetch } from "@/lib/api/client";
 import { Badge, Button, cn, Checkbox, Label, RadioGroup, RadioGroupItem, Textarea } from "@hindsight-os/ui";
 import { Link } from "@/i18n/navigation";
 import { useAcceptInteraction, useRejectInteraction, useRequestChange, useRespondToInteraction, useSubmitVerdicts } from "@/lib/api/interactions";
@@ -730,6 +731,21 @@ function labelsOf(interaction: TaskInteraction): Map<string, string> {
 const asRecords = (value: unknown): Record<string, unknown>[] => (Array.isArray(value) ? value.filter((entry): entry is Record<string, unknown> => typeof entry === "object" && entry !== null) : []);
 const asStrings = (value: unknown): string[] => (Array.isArray(value) ? value.filter((entry): entry is string => typeof entry === "string") : []);
 
+function InboxReply({ companyId, messageId }: { companyId: string; messageId: string }) {
+  const slug = useCompanyMaybe()?.slug;
+  const t = useTranslations("interactions");
+  const { data } = useQuery({
+    queryKey: ["company", companyId, "inbox-message", messageId],
+    queryFn: ({ signal }) => apiFetch(`/companies/${companyId}/mailbox/messages/${encodeURIComponent(messageId)}`, { schema: SavedInboxMessage, signal }),
+  });
+  return (
+    <div className="flex flex-col items-start gap-1">
+      {data?.body ? <Written text={data.body} /> : <p className="text-[13px] text-muted-foreground">{t("answeredInInbox")}</p>}
+      {data && slug ? <Link className="text-[13px] text-primary underline" href={`/c/${slug}/inbox?item=${data.threadId}`}>{t("viewInboxReply")}</Link> : null}
+    </div>
+  );
+}
+
 /** What was answered, in the operator's own choices, with no buttons: the thread is the record, not a second form. */
 function ResolvedCard({ interaction, companyId, slug }: { interaction: TaskInteraction; companyId: string; slug: string | null | undefined }) {
   const t = useTranslations("interactions");
@@ -764,7 +780,8 @@ function ResolvedCard({ interaction, companyId, slug }: { interaction: TaskInter
   return (
     <Shell title={title}>
       <Badge variant="neutral">{t(interaction.status)}</Badge>
-      {lines.length === 0 ? (
+      {typeof result.requestMessageId === "string" && <InboxReply companyId={companyId} messageId={result.requestMessageId} />}
+      {lines.length === 0 && typeof result.requestMessageId !== "string" ? (
         <p className="text-[13px] text-muted-foreground">{t("noAnswer")}</p>
       ) : (
         lines.map((line, index) => (

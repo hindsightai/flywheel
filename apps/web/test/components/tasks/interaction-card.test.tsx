@@ -37,6 +37,15 @@ const questions = (overrides: Record<string, unknown> = {}) =>
   });
 
 describe("InteractionCard", () => {
+  it("shows the original Inbox reply for an answer stored as a message reference", async () => {
+    open(interaction({ kind: "questions", status: "answered", result: { requestMessageId: ids.interaction } }), [
+      { path: base + "/mailbox/messages/" + ids.interaction, body: { threadId: ids.task1, body: "Use the weekly subscriber count." } },
+    ]);
+    expect(await screen.findByText("Use the weekly subscriber count.")).toBeInTheDocument();
+    expect(screen.queryByText("Nothing was recorded.")).toBeNull();
+    expect(screen.getByRole("link", { name: "View reply in Inbox" })).toHaveAttribute("href", expect.stringContaining(ids.task1));
+  });
+
   it("opens version-bound decisions with the deliverable", () => {
     const row = interaction({ kind: "approve", title: "Review the article", payload: {
       title: "Review the article", effect: { kind: "complete_task", taskId: ids.task1 },

@@ -123,6 +123,8 @@ export const DecisionReceipt = z.object({
 });
 export type DecisionReceipt = z.infer<typeof DecisionReceipt>;
 
+export const SavedInboxMessage = z.object({ threadId: z.uuid(), body: z.string() });
+
 export const RequestThreadMessage = z.object({
   id: z.uuid(),
   sender: RequestMessageSender,

@@ -417,6 +417,13 @@ export function createRequestThreadReads(db: Database) {
       if (!row) throw new NotFoundError("Attachment not found");
       return { assetId: row.assetId, metadata: attachmentMetadata(actor.companyId, threadId, row) };
     },
+    async message(actor: RequestThreadActor, id: string) {
+      const [message] = await db.select({ threadId: requestThreadMessages.threadId, body: requestThreadMessages.body })
+        .from(requestThreadMessages).innerJoin(requestThreads, eq(requestThreads.id, requestThreadMessages.threadId))
+        .where(and(eq(requestThreadMessages.id, id), visible(actor)));
+      if (!message) throw new NotFoundError("Conversation message not found");
+      return message;
+    },
     async markRead(actor: RequestThreadActor, threadId: string, messageId: string) {
       await db.transaction(async (tx) => {
         const [message] = await tx.select({ sequence: requestThreadMessages.sequence }).from(requestThreadMessages)
@@ -487,6 +494,7 @@ export async function assertRequestAttemptOpenForSource(tx: Executor, companyId:
 export async function requestContextForSource(tx: Executor, companyId: string, source: NewRequestThread["source"]) {
   const [context] = await tx.select({
     threadId: requestThreadMessages.threadId, attemptId: requestThreadAttempts.id, subject: requestThreads.subject,
+    attemptStatus: requestThreadAttempts.status, attemptOutcome: requestThreadAttempts.outcome,
     sourceTaskId: requestThreads.sourceTaskId, ownerAgentId: requestThreads.ownerAgentId,
   }).from(requestThreadAttempts)
     .innerJoin(requestThreadMessages, eq(requestThreadMessages.id, requestThreadAttempts.messageId))

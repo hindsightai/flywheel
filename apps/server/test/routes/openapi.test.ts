@@ -230,6 +230,7 @@ describe("OpenAPI document", () => {
       "/api/v1/companies/{companyId}/mailbox/feedback",
       "/api/v1/companies/{companyId}/mailbox/feedback/{id}",
       "/api/v1/companies/{companyId}/mailbox/history",
+      "/api/v1/companies/{companyId}/mailbox/messages/{id}",
       "/api/v1/companies/{companyId}/mailbox/threads",
       "/api/v1/companies/{companyId}/mailbox/threads/{id}",
       "/api/v1/companies/{companyId}/org-chart",

@@ -174,6 +174,10 @@ describe("request thread decisions", () => {
     const detail = await (await ctx.request("GET", path)).json();
     expect(detail).toMatchObject({ actions: [], currentAttemptId: null });
     expect(detail.messages).toHaveLength(2);
+    const messageUrl = base() + "/mailbox/messages/" + detail.messages[1].id;
+    expect(await (await ctx.request("GET", messageUrl)).json()).toEqual({ threadId: detail.id, body: input.body });
+    const otherCompany = await createCompany(ctx, { name: "Other", slug: "other" });
+    expect((await ctx.request("GET", messageUrl.replace(companyId, otherCompany.id))).status).toBe(404);
     expect(detail.messages[0].attempt.status).toBe("answered");
     const [source] = await ctx.db.select().from(taskInteractions).where(eq(taskInteractions.id, sourceId));
     expect(source?.status).toBe("answered");
