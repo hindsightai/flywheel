@@ -41,7 +41,7 @@ async function firstExecution(db: Executor, fn: BusinessFunctionRow): Promise<Fu
       select ${routineRuns.id} as id, ${routineRuns.taskId} as task from ${routineRuns}
       join ${routines} on ${routines.id} = ${routineRuns.routineId}
       where ${routineRuns.companyId} = ${fn.companyId} and ${routines.companyId} = ${fn.companyId}
-        and ${routines.businessFunctionId} = ${fn.id} and ${routines.keptKey} is null and ${routines.createdAt} >= ${accepted}::timestamptz
+        and ${routines.businessFunctionId} = ${fn.id} and ${routines.keptKey} is null and ${routineRuns.createdAt} >= ${accepted}::timestamptz
     ), planned_tasks as (
       select ${tasks.id} as id, ${tasks.completedAt} as completed from ${tasks}
       where ${tasks.companyId} = ${fn.companyId} and ${tasks.businessFunctionId} = ${fn.id}

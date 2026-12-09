@@ -117,7 +117,7 @@ it("shows recorded kickoff work for a legacy function whose path declaration is 
   expect(await read(fn.id)).toMatchObject({ steps: [], currentTask: { id: taskId, identifier: "AP-9", title: "Read appeal evidence" } });
 });
 
-it("counts execution of commissioned recurring work, even after its routine is removed", async () => {
+it("counts a declared routine when it executes after acceptance, even after its routine is removed", async () => {
   const fn = await createBusinessFunction(ctx, companyId, { teamId, name: "Ledger", slug: "ledger", status: "running" });
   const base = `/api/v1/companies/${companyId}`;
   const setup = await ctx.request("POST", `${base}/routines`, {
@@ -139,6 +139,8 @@ it("counts execution of commissioned recurring work, even after its routine is r
   });
   expect(routine.status).toBe(201);
   const { id } = await routine.json();
+  // Catalog and custom functions can declare operating routines before the lead writes the plan.
+  await ctx.db.update(routines).set({createdAt: new Date("2025-01-01")}).where(eq(routines.id, id));
   const fired = await ctx.request("POST", `${base}/routines/${id}/run`);
   const { run } = await fired.json();
   expect(run.outcome).toBe("materialised");

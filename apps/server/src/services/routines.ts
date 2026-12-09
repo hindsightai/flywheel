@@ -540,7 +540,7 @@ export function createRoutineService(deps: RoutineServiceDeps) {
         return toRun(await record("skipped", ROUTINE_WAITS_FOR_PLAN(fn.name), null), row.name, null);
       }
       // Retain the commission on the task even if the routine and its run history are later deleted.
-      if (fn?.planAcceptedAt && !row.keptKey && row.createdAt >= fn.planAcceptedAt) plannedRoutineId = row.id;
+      if (fn?.planAcceptedAt && !row.keptKey) plannedRoutineId = row.id;
       // Plan 2026-12-01: an entry with a pilot starts its routines when the boss approves the pilot.
       if (fn && (await pilotPendingWithin(db, companyId, row.businessFunctionId, fn))) {
         return toRun(await record("skipped", ROUTINE_WAITS_FOR_PILOT(fn.name), null), row.name, null);
