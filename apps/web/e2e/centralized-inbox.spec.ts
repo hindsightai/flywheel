@@ -88,6 +88,21 @@ test("write optional feedback and answer a required question from Inbox", async 
     await expect(pane.getByText("Founders", { exact: true })).toBeVisible();
     await page.getByRole("button", { name: "Resolved", exact: true }).click();
     await expect(page.getByText("Who should see the pilot?", { exact: true }).first()).toBeVisible();
+
+    const followUp = await ask(true, "Which publisher should we contact?");
+    await page.goto(`/c/${slug}/inbox?item=question:${followUp}`);
+    await pane.getByRole("button", { name: "Write a reply" }).click();
+    const answer = "Start with the publisher of the local weekly.";
+    await pane.getByRole("textbox").fill(answer);
+    await pane.getByRole("button", { name: "Send reply" }).click();
+    await expect(pane).toContainText(answer);
+
+    const task = await successful<{ identifier: string }>(request.get(base + "/tasks/" + taskId));
+    await page.goto(`/c/${slug}/tasks/${task.identifier}`);
+    const history = page.getByRole("article", { name: "Which publisher should we contact?" });
+    await expect(history).toContainText(answer);
+    await history.getByRole("link", { name: "View reply in Inbox" }).click();
+    await expect(pane).toContainText(answer);
   } finally {
     await endEveryRun(request, apiUrl, companyId, [agent.id]);
   }
