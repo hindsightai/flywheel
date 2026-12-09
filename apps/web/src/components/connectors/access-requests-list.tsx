@@ -42,6 +42,7 @@ export function AccessRequestsList({ companyId, slug }: { companyId: string; slu
 
 export function RequestRow({ companyId, slug, request }: { companyId: string; slug: string; request: AccessRequest }) {
   const t = useTranslations("connectors.asked");
+  const mailbox = useTranslations("mailbox");
   return (
     <li id={`access-request-${request.id}`} data-testid={`access-request-${request.id}`} className="flex flex-col gap-3 rounded-[12px] border border-border/60 bg-card px-4 py-3">
       <div className="min-w-0">
@@ -49,7 +50,7 @@ export function RequestRow({ companyId, slug, request }: { companyId: string; sl
         <p className="text-[13px] leading-[19px] text-muted-foreground">{request.purpose}</p>
         {request.seenInBrowser ? <p className="mt-1 text-[13px] leading-[19px] text-foreground">{t("seen", { seen: request.seenInBrowser })}</p> : null}
       </div>
-      {request.target
+      {request.replyReceived ? <p role="status">{mailbox("accessReplyReceived")}</p> : request.target
         ? <AccessRequestControls companyId={companyId} slug={slug} request={request} />
         : <CatalogAccessControls companyId={companyId} slug={slug} request={request} />}
     </li>

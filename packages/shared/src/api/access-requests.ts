@@ -44,6 +44,7 @@ export const AccessRequest = z
     expectedAttemptId: Id.optional(),
     target: AccessRequestTarget.optional(),
     verifying: z.boolean().optional(),
+    replyReceived: z.boolean().optional(),
     connectorPending: z.object({ identity: z.string(), provider: ConnectAggregator }).optional(),
     companyId: Id,
     account: Account,

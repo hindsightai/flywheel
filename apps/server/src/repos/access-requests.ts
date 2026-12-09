@@ -1,5 +1,5 @@
 import { and, asc, eq, inArray, isNull, ne, sql } from "drizzle-orm";
-import { accessRequests, runs, type Executor } from "@hindsight-os/db";
+import { accessRequests, agentWakeupRequests, runs, tasks, type Executor } from "@hindsight-os/db";
 import type { AccessRequest, Actor } from "@hindsight-os/shared";
 import { actorPair, toActor } from "../db/actors";
 
@@ -80,14 +80,25 @@ export async function lockAccessRequest(db: Executor, companyId: string, id: str
   return row ?? null;
 }
 
-/** The sentence behind the 409: the partial unique index is the backstop, this is what names the account. */
-export async function findPendingByAccount(db: Executor, companyId: string, account: string, teamId: string | null, legacyAccounts: string[] = []): Promise<AccessRequestRow | null> {
-  const [row] = await db
-    .select()
-    .from(accessRequests)
-    .where(and(eq(accessRequests.companyId, companyId), inArray(accessRequests.account, [account, ...legacyAccounts]), teamId ? eq(accessRequests.teamId, teamId) : isNull(accessRequests.teamId), eq(accessRequests.status, "pending")))
-    .limit(1);
-  return row ?? null;
+export async function listPendingInScope(db: Executor, companyId: string, teamId: string | null) {
+  return db.select().from(accessRequests).where(and(eq(accessRequests.companyId, companyId),
+    teamId ? eq(accessRequests.teamId, teamId) : isNull(accessRequests.teamId), eq(accessRequests.status, "pending")))
+    .orderBy(asc(accessRequests.createdAt), asc(accessRequests.id));
+}
+
+/** A feedback task and the run woken to handle the same Inbox reply share its message ID. */
+export async function accessReplyOfRun(db: Executor, companyId: string, runId: string | null) {
+  if (!runId) return null;
+  const [row] = await db.select({ note: tasks.noteSourceId, payload: agentWakeupRequests.payload }).from(runs)
+    .leftJoin(tasks, and(eq(tasks.id, runs.taskId), eq(tasks.companyId, runs.companyId)))
+    .leftJoin(agentWakeupRequests, and(eq(agentWakeupRequests.id, runs.wakeId), eq(agentWakeupRequests.companyId, runs.companyId)))
+    .where(and(eq(runs.companyId, companyId), eq(runs.id, runId)));
+  const replies = row?.payload?.requestThreadReplies;
+  // Coalesced wakes can describe several separate decisions. Only a single reply identifies this decision.
+  if (Array.isArray(replies) && replies.length) {
+    return replies.length === 1 && typeof replies[0]?.messageId === "string" ? replies[0].messageId as string : null;
+  }
+  return row?.note?.startsWith("inbox:") ? row.note.slice(6) : null;
 }
 
 /**

@@ -173,8 +173,8 @@ export function MailboxPage() {
     if (filter === "required") return isRequired(item);
     if (filter === "browser") return isBrowser(item.id);
     if (filter === "feedback") return isFeedback(item.id);
-    if (item.kind === "private") return !!item.decisions?.length && item.decisions.every(d => !d.hasOpenAttempt);
-    return !(item.hasOpenAttempt ?? isRequired(item)) && !isFeedback(item.id) && !accessByThread.get(item.id)?.verifying;
+    if (item.kind === "private") return !!item.decisions?.length && item.decisions.every(d => !d.hasOpenAttempt && accessByThread.get(d.id)?.status !== "pending");
+    return !(item.hasOpenAttempt ?? isRequired(item)) && !isFeedback(item.id) && accessByThread.get(item.id)?.status !== "pending";
   };
   // A notification opened from Needs action can close while the boss is reading it.
   const resolvedHref = view === "required" && selectedThread?.kind === "request" &&

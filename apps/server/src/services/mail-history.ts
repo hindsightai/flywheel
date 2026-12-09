@@ -50,7 +50,7 @@ export async function mailHistory(db: Database, companyId: string, userId: strin
     db
       .select({
         id: accessRequests.id,
-        title: accessRequests.account,
+        title: sql<string>`coalesce(${accessRequests.shownAs}, ${accessRequests.account})`,
         outcome: accessRequests.status,
         at: accessRequests.decidedAt,
         taskId: sql<string | null>`coalesce(${accessRequests.taskId}, ${runs.taskId})`,

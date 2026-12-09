@@ -558,11 +558,11 @@ it("keeps optional feedback dismissible without adding it to Needs action", asyn
   expect(calls.find((call) => call.method === "POST")?.body).toEqual({ body: null });
 });
 
-it("keeps an account that the team is verifying out of Resolved before a conversation is selected", async () => {
+it.each(["verifying", "replyReceived"] as const)("keeps a pending account with %s out of Resolved before a conversation is selected", async (phase) => {
   const thread = {
     ...review(), subject: "Connect Gopher", hasOpenAttempt: false, needsAction: false, currentAttemptId: null, actions: [],
   };
-  const ask = accessRequest({ id: uid(83), requestThreadId: thread.id, verifying: true });
+  const ask = accessRequest({ id: uid(83), requestThreadId: thread.id, [phase]: true });
   const calls = mockFetch(routes(() => thread, [
     { path: root + "/conversations", body: { items: [thread], aliases: { [`access_request:${ask.id}`]: thread.id } } },
     { path: `/api/v1/companies/${ids.company}/access-requests`, body: { items: [ask], browserConnectionId: null } },

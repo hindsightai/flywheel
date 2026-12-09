@@ -305,6 +305,7 @@ function RequestReadingPane({ thread, rows, returnTo, access, feedback, embedded
         <Button variant="outline" className="justify-self-start" disabled={busy || !canAnswer} onClick={() => dismiss.mutate()}>{t("dismiss")}</Button>
       )}
       {!hasDocument && decisionError}
+      {access?.replyReceived && <p role="status" className="text-sm text-muted-foreground">{t("accessReplyReceived")}</p>}
       {access?.verifying && <p className="text-sm text-muted-foreground">{t("verifyingAccess")}</p>}
       {readerChanged && <p role="status" className="text-sm text-muted-foreground">{t("documentChanged")}</p>}
       {(!reader || readerChanged) && (hasDocument ? documentFooter : !choiceQuestion && replyControl)}

@@ -1,6 +1,6 @@
 import { vi } from "vitest";
 import { eq } from "drizzle-orm";
-import { accessRequests, agentWakeupRequests, browserIdentities, browserSettings, newId, taskInteractions, toolApplications, toolConnections, users } from "@hindsight-os/db";
+import { accessRequests, agentWakeupRequests, browserIdentities, browserSettings, newId, runs, tasks, taskInteractions, toolApplications, toolConnections, users } from "@hindsight-os/db";
 import type { AccessRequest, AccessRequestView, BrowserIdentity, ConnectorConnectResult } from "@hindsight-os/shared";
 import { recordBrowserSignIn } from "../../src/repos/request-threads";
 import { sectionNamed } from "../runtime/prompt/base";
@@ -58,8 +58,83 @@ it("replaces the fromBlock fallback with a typed access request and can continue
   expect(thread).toMatchObject({ sourceTaskId: task.id, source: { kind: "access_request", id: request.id },
     actions: expect.arrayContaining([{ key: "sign_in", label: "Sign in", capability: "tools:configure", mode: "source" }]) });
   expect((await ctx.request("POST", path + "/reply", { deliveryKey: newId(), expectedAttemptId: thread.currentAttemptId, body: "Which channel?" })).status).toBe(200);
+  expect((await (await view(company.id)).json()).items[0]).toMatchObject({ status: "pending", replyReceived: true, connectionId: null });
   const updated = await ctx.request("POST", "/api/v1/agents/me/access-requests", { ...body, draft: { ...draft, body: "Please choose Gopher.", threadId: request.requestThreadId, deliveryKey: newId() } }, key);
   expect(await updated.json()).toMatchObject({ id: request.id, requestThreadId: request.requestThreadId });
+});
+
+it("links concurrent asks for a target across tasks and keeps other accounts on the same site separate", async () => {
+  const { company, agent, token } = await anAgentWhoMayAsk();
+  const keys: ReturnType<typeof boundAgent>[] = [];
+  for (const title of ["Plan", "Research"]) {
+    const task = await createTask(ctx, company.id, { title, assignee: { kind: "agent", id: agent.id } });
+    keys.push(boundAgent(token, (await startRun(ctx, company.id, agent.id, task.id)).id));
+  }
+  const send = (i: number, account: string, resourceId: string) => ctx.request("POST", "/api/v1/agents/me/access-requests", {
+    ...STUDIO, account, target: { resourceId, name: account },
+    draft: { subject: account, body: "Please connect the account.", deliveryKey: newId() },
+  }, keys[i]);
+  const results = await Promise.all([send(0, "Studio account", "acct-42"), send(1, "Studio login", "acct-42")]);
+  expect(results.map(r => r.status).sort()).toEqual([201, 409]);
+  const first = await results.find(r => r.status === 201)!.json();
+  expect(await results.find(r => r.status === 409)!.json()).toMatchObject({
+    error: { details: { accessRequestId: first.id, requestThreadId: first.requestThreadId } },
+  });
+  // Existing installations stored the display label as the key, including on targeted rows.
+  await ctx.db.update(accessRequests).set({ account: first.account, shownAs: null }).where(eq(accessRequests.id, first.id));
+  const legacy = await send(0, "Renamed account", "acct-42");
+  expect(legacy.status).toBe(409);
+  expect(await legacy.json()).toMatchObject({ error: { details: { accessRequestId: first.id } } });
+  expect((await send(0, first.account, "acct-420")).status).toBe(201);
+  const list = await (await view(company.id)).json();
+  expect(list.items).toHaveLength(2);
+  const inbox = await (await ctx.request("GET", `/api/v1/companies/${company.id}/mailbox/conversations`)).json();
+  const visible = inbox.items.filter((entry: { id: string }) => list.items.some((ask: AccessRequest) => ask.requestThreadId === entry.id));
+  expect(visible).toHaveLength(2);
+});
+
+it("links a repeated target within its declared connector kind when the provider is still unknown", async () => {
+  const { company, agent, token } = await anAgentWhoMayAsk();
+  const task = await createTask(ctx, company.id, { title: "Measure account performance", assignee: { kind: "agent", id: agent.id } });
+  const credentials = boundAgent(token, (await startRun(ctx, company.id, agent.id, task.id)).id);
+  const send = (name: string) => ctx.request("POST", "/api/v1/agents/me/access-requests", { account: name,
+    purpose: "Read metrics", kind: "video-hosting", target: { resourceId: "channel-123", name },
+    draft: { subject: name, body: "Please connect this channel.", deliveryKey: newId() } }, credentials);
+  const first = await send("Company channel");
+  expect(first.status).toBe(201);
+  const ask = await first.json();
+  const again = await send("Renamed channel");
+  expect(again.status).toBe(409);
+  expect(await again.json()).toMatchObject({ error: { details: { requestThreadId: ask.requestThreadId } } });
+});
+
+it("asks for a resource identifier before a second consumer publishes an ambiguous ask for the same reply", async () => {
+  const { company, agent, token } = await anAgentWhoMayAsk();
+  const messageId = newId();
+  const tasksForReply: ReturnType<typeof boundAgent>[] = [];
+  for (const title of ["Plan", "Feedback"]) {
+    const task = await createTask(ctx, company.id, { title, assignee: { kind: "agent", id: agent.id } });
+    const run = await startRun(ctx, company.id, agent.id, task.id);
+    if (title === "Feedback") {
+      await ctx.db.update(tasks).set({ noteSourceId: "inbox:" + messageId }).where(eq(tasks.id, task.id));
+    } else {
+      const wakeId = newId();
+      await ctx.db.insert(agentWakeupRequests).values({ id: wakeId, companyId: company.id, taskId: task.id, agentId: agent.id,
+        reason: "question_answered", idempotencyKey: newId(), payload: { requestThreadReplies: [{ messageId }] } });
+      await ctx.db.update(runs).set({ wakeId }).where(eq(runs.id, run.id));
+    }
+    tasksForReply.push(boundAgent(token, run.id));
+  }
+  const results = await Promise.all(tasksForReply.map((key, i) => ctx.request("POST", "/api/v1/agents/me/access-requests", {
+    account: i ? "Main publication account" : "Publication admin", purpose: "Read the publication.",
+    draft: { subject: "Publication", body: "Which account?", deliveryKey: newId() },
+  }, key)));
+  expect(results.map(r => r.status).sort()).toEqual([201, 409]);
+  const first = await results.find(r => r.status === 201)!.json();
+  expect(await results.find(r => r.status === 409)!.json()).toMatchObject({
+    error: { details: { accessRequestId: first.id, requestThreadId: first.requestThreadId } },
+  });
+  expect((await (await view(company.id)).json()).items).toHaveLength(1);
 });
 
 /** A connection of this company, inserted straight in: nothing here is about how a connection is made. */
@@ -154,6 +229,24 @@ describe("an agent asks for an account", () => {
     expect(outstanding.items.map((row) => row.id)).toEqual([request.id]);
   });
 
+  it("keeps different services that share a sign-in provider separate", async () => {
+    const { token } = await anAgentWhoMayAsk();
+    for (const site of ["https://mail.example", "https://docs.example"]) {
+      const result = await ask(token, { account: "Company workspace", purpose: "Read the reports",
+        origins: [site, "https://accounts.example/signin"] });
+      expect(result.status).toBe(201);
+    }
+  });
+
+  it("keeps identically named accounts on different services separate", async () => {
+    const { company, token } = await anAgentWhoMayAsk();
+    for (const identity of ["slack", "discord"]) {
+      const result = await ask(token, { account: "Company workspace", identity, purpose: "Post updates", origins: [] });
+      expect(result.status).toBe(201);
+    }
+    expect(((await (await view(company.id)).json()) as AccessRequestView).items).toHaveLength(2);
+  });
+
   it("refuses a second pending ask for the same account, naming it: asking twice is the same question twice", async () => {
     const { company, token } = await anAgentWhoMayAsk();
     expect((await ask(token)).status).toBe(201);
@@ -171,7 +264,7 @@ describe("an agent asks for an account", () => {
     expect(second.status).toBe(409);
     expect(await second.json()).toMatchObject({
       error: {
-        message: `The request "Google" already asks the boss to sign in at https://accounts.google.com. That request is on the task ${task.identifier}, "Connect Google". Do not ask again. Wait for the boss to answer that request.`,
+        message: `The request "Google" already asks the boss to sign in at https://accounts.google.com. That request is on the task ${task.identifier}, "Connect Google". Use that request for the same account. For a different account, supply its target resource ID.`,
         details: { accessRequestId: first!.id, taskId: task.id },
       },
     });
@@ -184,7 +277,7 @@ describe("an agent asks for an account", () => {
     const second = await ask(token, { ...STUDIO, account: "The channel" });
     expect(second.status).toBe(409);
     expect(await second.json()).toMatchObject({
-      error: { message: 'The request "YouTube Studio" already asks the boss to sign in at https://studio.youtube.com. Do not ask again. Wait for the boss to answer that request.' },
+      error: { message: 'The request "YouTube Studio" already asks the boss to sign in at https://studio.youtube.com. Use that request for the same account. For a different account, supply its target resource ID.' },
     });
   });
 

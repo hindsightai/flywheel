@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import { and, eq, isNull } from "drizzle-orm";
 import {
@@ -39,7 +40,7 @@ import { findCompanyById, lockCompany } from "../repos/companies";
 import { assertRequestAttemptOpenForSource, closeRequestAttemptForSource, findRequestThreadBySource, getOpenRequestAttempt, requestContextForSource } from "../repos/request-threads";
 import { withdrawBlockQuestion } from "../repos/interactions";
 import { accessRequestActions, priorAuthoredRequest, publishAuthoredRequest } from "./request-thread-authorship";
-import { mailVisibleTo } from "../repos/mail-recipient";
+import { mailRecipient, mailVisibleTo } from "../repos/mail-recipient";
 import { findRun } from "../repos/runs";
 import { findTask } from "../repos/tasks";
 import type { BrowserService } from "./browsers";
@@ -249,6 +250,13 @@ export function createAccessRequestService(deps: AccessRequestDeps) {
     return row;
   }
 
+  // Keep the existing unique storage key bounded even for long service URLs. shownAs holds the human label.
+  function resourceKey(asked: Asked, input: AskInput) {
+    const key = [asked.scope, input.identity ?? null, input.identity ? null : originOf(input.origins[0]),
+      input.target ? ["target", input.target.resourceId, input.kind ?? null] : ["account", input.account]];
+    return "access-request-resource:" + createHash("sha256").update(JSON.stringify(key)).digest("hex");
+  }
+
   /** One ask, written. The agent door and the solution both use this, so the row is shaped in one place. */
   async function insertWithin(
     executor: Executor,
@@ -257,13 +265,15 @@ export function createAccessRequestService(deps: AccessRequestDeps) {
     by: Actor | null,
     answers: AnswersOf,
     asked: Asked,
+    scoped: repo.AccessRequestRow[],
   ): Promise<AccessRequest> {
     const requester = actorPair(by);
+    const disambiguate = !!input.target || scoped.some(row => row.account === asked.account);
     const row = await repo.insertAccessRequest(executor, {
       id: newId(),
       companyId,
-      account: asked.account,
-      shownAs: asked.shownAs,
+      account: disambiguate ? resourceKey(asked, input) : asked.account,
+      shownAs: disambiguate ? asked.shownAs ?? input.account : asked.shownAs,
       teamId: asked.scope,
       purpose: input.purpose,
       target: input.target ?? null,
@@ -339,6 +349,41 @@ export function createAccessRequestService(deps: AccessRequestDeps) {
   }
 
   const accessSource = (id: string) => ({ kind: "access_request" as const, id });
+
+  // The first origin is the service. Remaining origins can be identity providers shared by several services.
+  function sameAccount(row: repo.AccessRequestRow, input: AskInput, asked: Asked) {
+    const site = originOf(input.origins[0]);
+    const priorSite = originOf(row.origins[0]);
+    const provider = row.identity && input.identity ? row.identity === input.identity :
+      site && priorSite ? site === priorSite : undefined;
+    if (provider === false) return false;
+    if (input.target || row.target) {
+      const sameKindOnly = !row.identity && !input.identity && !site && !priorSite && row.kind === (input.kind ?? null);
+      return (provider === true || sameKindOnly) && !!input.target && input.target.resourceId === row.target?.resourceId;
+    }
+    return row.account === asked.account || row.account === resourceKey(asked, input) || !!asked.legacyAccounts?.includes(row.account) ||
+      (row.account.startsWith("access-request-resource:") && row.shownAs === (asked.shownAs ?? input.account));
+  }
+
+  function receivedReply(row: repo.AccessRequestRow, context: Awaited<ReturnType<typeof requestContextForSource>>) {
+    return row.status === "pending" && context?.attemptStatus === "answered" &&
+      (context.attemptOutcome === "reply_received" || context.attemptOutcome === "answered");
+  }
+
+  async function existingRequest(tx: Executor, row: repo.AccessRequestRow, taskId: string | null) {
+    const companyId = row.companyId;
+    const thread = await findRequestThreadBySource(tx, companyId, accessSource(row.id));
+    const recipientOf = async (id: string | null) => {
+      if (!id) return null;
+      const [task] = await tx.select({ recipient: mailRecipient }).from(tasks)
+        .where(and(eq(tasks.companyId, companyId), eq(tasks.id, id)));
+      return task?.recipient ?? null;
+    };
+    const source = thread?.sourceTaskId ?? row.taskId ?? (row.sourceRunId ? (await findRun(tx, companyId, row.sourceRunId))?.taskId : null);
+    const recipient = thread?.recipientUserId ?? await recipientOf(source ?? null);
+    if (recipient && recipient !== await recipientOf(taskId)) throw new ConflictError("An access request is already pending");
+    return { accessRequestId: row.id, ...(thread ? { requestThreadId: thread.id } : {}) };
+  }
 
   async function visibleTo(executor: Executor, row: repo.AccessRequestRow, userId: string, allowStopped = false) {
     const thread = await findRequestThreadBySource(executor, row.companyId, accessSource(row.id));
@@ -422,10 +467,10 @@ export function createAccessRequestService(deps: AccessRequestDeps) {
       : forTarget(available);
     const same = row.status === "pending" && !row.handoff?.ready ? savedChoice(row, logins) : null;
     const context = await requestContextForSource(db, row.companyId, accessSource(row.id));
-    const attempt = context ? await getOpenRequestAttempt(db, context.threadId) : null;
-    const open = context?.attemptId === attempt?.id;
+    const open = context?.attemptStatus === "open";
     const connector = row.handoff?.connector;
     return { ...request, ways,
+      ...(receivedReply(row, context) ? { replyReceived: true } : {}),
       ...(row.status === "pending" && connector && !row.handoff?.ready && open && context?.attemptId === row.handoff?.attemptId
         ? { connectorPending: { identity: connector.identity, provider: connector.provider } } : {}),
       sameLogin: same ? { identityId: same.id, name: same.name } : null,
@@ -523,20 +568,8 @@ export function createAccessRequestService(deps: AccessRequestDeps) {
           }
         }
         const asked = await askedOf(tx, companyId, input.account, { runId });
-        const logins = (await savedLogins(tx, companyId)).filter((login) => loginHolds(login) && loginInScope(login, asked.scope));
-        const wanted = { identityId: null, origins: input.origins, identity: input.identity ?? null };
-        const held = logins.find((login) => loginAnswers(login, wanted));
-        if (held && !input.seenInBrowser && !input.target) {
-          const connection = await requireConnection(tx, companyId, held.connectionId);
-          throw new ConflictError(alreadyConnected(input.account, held, connection.name), { account: input.account, identityId: held.id, connectionId: held.connectionId });
-        }
-        const existing = await repo.findPendingByAccount(
-          tx,
-          companyId,
-          asked.account,
-          asked.scope,
-          asked.legacyAccounts,
-        );
+        const scoped = await repo.listPendingInScope(tx, companyId, asked.scope);
+        const existing = scoped.find(row => sameAccount(row, input, asked));
         if (existing && author && draft?.threadId) {
           const mapped = await findRequestThreadBySource(tx, companyId, { kind: "access_request", id: existing.id });
           if (mapped?.id === draft.threadId && mapped.ownerAgentId === author.agentId) {
@@ -557,22 +590,34 @@ export function createAccessRequestService(deps: AccessRequestDeps) {
         }
         if (existing)
           throw new ConflictError(
-            `You have already asked for ${input.account} and nobody has answered yet`,
-            { account: input.account, accessRequestId: existing.id },
+            `An access request for ${input.account} is already pending`,
+            { account: input.account, ...await existingRequest(tx, existing, taskId) },
           );
-        const sites = new Set(input.origins.flatMap((origin) => originOf(origin) ?? []));
-        for (const pending of sites.size > 0 ? await repo.listPendingAccessRequests(tx, companyId) : []) {
-          // The ask of another scope signs in another profile, so it does not answer this one.
-          if (pending.teamId !== asked.scope) continue;
-          const site = pending.origins.flatMap((origin) => originOf(origin) ?? []).find((origin) => sites.has(origin));
-          if (!site) continue;
-          const [task] = pending.taskId ? await db.select({ identifier: tasks.identifier, title: tasks.title }).from(tasks).where(eq(tasks.id, pending.taskId)).limit(1) : [];
-          throw new ConflictError(
-            `The request "${repo.shownAccount(pending)}" already asks the boss to sign in at ${site}.${task ? ` That request is on the task ${task.identifier}, "${task.title}".` : ""} Do not ask again. Wait for the boss to answer that request.`,
-            { account: input.account, accessRequestId: pending.id, taskId: pending.taskId },
-          );
+        const site = originOf(input.origins[0]);
+        const reply = !input.target ? await repo.accessReplyOfRun(tx, companyId, runId) : null;
+        for (const pending of scoped) {
+          if (input.target || pending.target || (pending.identity && input.identity && pending.identity !== input.identity)) continue;
+          if (site && site === originOf(pending.origins[0])) {
+            const link = await existingRequest(tx, pending, taskId);
+            const task = pending.taskId ? await findTask(tx, companyId, pending.taskId) : null;
+            throw new ConflictError(
+              `The request "${repo.shownAccount(pending)}" already asks the boss to sign in at ${site}.${task ? ` That request is on the task ${task.identifier}, "${task.title}".` : ""} Use that request for the same account. For a different account, supply its target resource ID.`,
+              { account: input.account, ...link, taskId: pending.taskId },
+            );
+          }
+          if (reply && (!site || !pending.origins.length) && reply === await repo.accessReplyOfRun(tx, companyId, pending.sourceRunId)) {
+            throw new ConflictError("This reply already led to an access request. For a different account, supply its target resource ID.",
+              await existingRequest(tx, pending, taskId));
+          }
         }
-        const request = await insertWithin(tx, companyId, input, by, { runId }, asked);
+        const logins = (await savedLogins(tx, companyId)).filter((login) => loginHolds(login) && loginInScope(login, asked.scope));
+        const wanted = { identityId: null, origins: input.origins, identity: input.identity ?? null };
+        const held = logins.find((login) => loginAnswers(login, wanted));
+        if (held && !input.seenInBrowser && !input.target) {
+          const connection = await requireConnection(tx, companyId, held.connectionId);
+          throw new ConflictError(alreadyConnected(input.account, held, connection.name), { account: input.account, identityId: held.id, connectionId: held.connectionId });
+        }
+        const request = await insertWithin(tx, companyId, input, by, { runId }, asked, scoped);
         if (author && taskId && await withdrawBlockQuestion(tx, companyId, taskId, author.agentId)) {
           await deps.governance.recompute(tx, companyId, taskId);
         }
@@ -599,16 +644,19 @@ export function createAccessRequestService(deps: AccessRequestDeps) {
       answers: AnswersOf,
     ): Promise<AccessRequest | null> {
       const asked = await askedOf(tx, companyId, input.account, answers);
-      if (await repo.findPendingByAccount(tx, companyId, asked.account, asked.scope, asked.legacyAccounts)) return null;
-      return insertWithin(tx, companyId, input, by, answers, asked);
+      await lockCompany(tx, companyId);
+      const scoped = await repo.listPendingInScope(tx, companyId, asked.scope);
+      if (scoped.some(row => sameAccount(row, input, asked))) return null;
+      return insertWithin(tx, companyId, input, by, answers, asked, scoped);
     },
 
     /** Everything this company has asked for and where each stands, oldest first. */
     async list(companyId: string): Promise<AccessRequest[]> {
       await requireCompany(companyId);
-      return (await repo.listAccessRequests(db, companyId)).map(
-        repo.toAccessRequest,
-      );
+      return Promise.all((await repo.listAccessRequests(db, companyId)).map(async row => {
+        const context = row.status === "pending" ? await requestContextForSource(db, companyId, accessSource(row.id)) : undefined;
+        return { ...repo.toAccessRequest(row), ...(receivedReply(row, context) ? { replyReceived: true } : {}) };
+      }));
     },
 
     /** What the inbox and the Chief's desk read: the asks nobody has answered. */
@@ -616,7 +664,7 @@ export function createAccessRequestService(deps: AccessRequestDeps) {
       const [rows, logins] = await Promise.all([repo.listPendingAccessRequests(db, companyId), savedLogins(db, companyId)]);
       const requests = await Promise.all(rows.filter((row) => !row.handoff?.ready).map(async (row) =>
         userId && !await visibleTo(db, row, userId) ? null : withWays(row, logins)));
-      return requests.filter((row) => row !== null);
+      return requests.filter((row): row is AccessRequest => row !== null && !row.replyReceived);
     },
 
     /** The operator's read: the asks, and which connection is this company's browser. Null when it has none. */
