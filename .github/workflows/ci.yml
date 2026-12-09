@@ -171,6 +171,20 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm --filter @hindsight-os/web exec playwright install --with-deps chromium
+      # Chromium rasterization is platform-specific. Capture Linux references from the
+      # immutable pre-migration revision using the same browser as the candidate.
+      - name: Capture original channel dashboard on Linux
+        run: |
+          reference=3319212d9d7e0cfb99a0f868e1e79137d533f106
+          git fetch --depth=1 origin "$reference"
+          git worktree add --detach "$RUNNER_TEMP/dashboard-reference" "$reference"
+          pnpm -C "$RUNNER_TEMP/dashboard-reference" install --frozen-lockfile
+          pnpm -C "$RUNNER_TEMP/dashboard-reference/apps/web" build
+          HOS_WEB_PORT=4231 pnpm -C "$RUNNER_TEMP/dashboard-reference/apps/web" start &
+          reference_server=$!
+          trap 'kill "$reference_server" || true' EXIT
+          curl --retry 60 --retry-connrefused --retry-delay 1 --fail --silent --output /dev/null http://localhost:4231/catalog
+          pnpm --filter @hindsight-os/web exec playwright test -c playwright.dashboard-reference.config.ts --update-snapshots
       - run: pnpm e2e
       - uses: actions/upload-artifact@v4
         if: failure()

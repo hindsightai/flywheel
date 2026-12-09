@@ -228,6 +228,8 @@ test.describe.serial("a team owns an outcome: north star, goals, schedule and de
   });
 
   test("the team page shows the north star, the goal tiles, the hypotheses, and the decisions from results", async ({ page }) => {
+    // Its scheduled date made the first assignment available. Starting that work opens the ongoing dashboard.
+    await json(request_.patch(`${apiUrl}/api/v1/companies/${companyId}/tasks/${scheduled[0]!.id}`, { data: {status:"in_progress"} }));
     // A second hypothesis, dropped by the lead, is a decision from results.
     const second = await json<{ id: string }>(
       request_.post(`${apiUrl}/api/v1/agents/me/hypotheses`, {

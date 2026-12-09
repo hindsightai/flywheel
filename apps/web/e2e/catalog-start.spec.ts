@@ -61,6 +61,8 @@ test.describe.serial("the Start form of a catalog entry", () => {
     const started = Date.now();
     await build.click();
     await expect(page).toHaveURL(`/c/${company.slug}/teams/woodshop-team`);
+    await expect(page.getByRole("heading", { name: /is preparing your .* plan/i })).toBeVisible();
+    await expect(page.getByText(YOUTUBE.gettingStarted[0]!.goal, { exact: true }).first()).toBeVisible();
 
     const functions = await json<{ items: { id: string; status: string; pipelineId: string | null; solutionKey: string | null }[] }>(request.get(`${api}/business-functions`));
     const fn = functions.items.find((item) => item.solutionKey === "run-a-youtube-channel")!;
@@ -241,6 +243,8 @@ test.describe.serial("the Start form of a catalog entry", () => {
     await page.getByRole("textbox", { name: "Team name" }).fill("Beginner woodworking");
     await page.getByRole("button", { name: "Build this team" }).click();
     await expect(page).toHaveURL(`/c/${company.slug}/teams/beginner-woodworking`);
+    await expect(page.getByRole("heading", { name: /is preparing your .* plan/i })).toBeVisible();
+    await expect(page.getByText(YOUTUBE.gettingStarted[0]!.goal, { exact: true }).first()).toBeVisible();
 
     // The second team of the entry is the one whose answers hold the topic.
     const functions = await json<{ items: { id: string; pipelineId: string | null; solutionKey: string | null }[] }>(request.get(`${api}/business-functions`));
