@@ -1,12 +1,15 @@
-import { and, desc, eq, inArray, notInArray, sql } from "drizzle-orm";
-import { businessFunctions, documentRevisions, documents, functionPathSteps, newId, taskInteractions, tasks, workProducts, type Executor } from "@hindsight-os/db";
-import { ANSWERS_DOCUMENT, PLAN_DOCUMENT, findSolution, type Actor, type Solution, type SolutionGettingStartedStep, type Task } from "@hindsight-os/shared";
+import { and, desc, eq, inArray, isNull, ne, notInArray, or, sql } from "drizzle-orm";
+import { agents, agentWakeupRequests, businessFunctions, documentRevisions, documents, functionPathSteps, newId, northStars, runs, taskInteractions, tasks, workProducts, type Database, type Executor } from "@hindsight-os/db";
+import { ANSWERS_DOCUMENT, PLAN_DOCUMENT, SYSTEM_ACTOR, findSolution, type Actor, type Solution, type SolutionGettingStartedStep, type Task } from "@hindsight-os/shared";
 import type { Logger } from "../log";
 import { ConflictError } from "../errors";
 import { findFunction, findFunctionForUpdate, type BusinessFunctionRow } from "../repos/business-functions";
 import { leadOfFunction } from "../repos/function-of-task";
+import { holdsTaskSql } from "../repos/interactions";
+import { lockTask } from "../repos/tasks";
 import { activeNorthStarOf } from "./north-stars";
 import { PLAN_TASK_TITLE } from "./setup";
+import type { WakeService } from "./wakes";
 import type { TaskService } from "./tasks";
 import type { Fact } from "./triggered-tasks";
 
@@ -154,6 +157,9 @@ export async function openDiscoveryWithin(tx: Executor, companyId: string, busin
   return row?.stepKey ?? null;
 }
 
+/** SQL equivalent of setup.isPlanTask for functions that predate recorded path steps. */
+const legacyPlanTask = and(eq(tasks.title, PLAN_TASK_TITLE), isNull(tasks.parentTaskId), eq(tasks.createdByKind, SYSTEM_ACTOR.kind));
+
 /**
  * The task of the function's plan step. A function from before the steps has no row, so its plan task is found by
  * its title.
@@ -171,7 +177,7 @@ export async function planTaskIdWithin(tx: Executor, companyId: string, fn: Pick
   const [byTitle] = await tx
     .select({ id: tasks.id })
     .from(tasks)
-    .where(and(eq(tasks.companyId, companyId), eq(tasks.businessFunctionId, fn.id), eq(tasks.title, PLAN_TASK_TITLE)))
+    .where(and(eq(tasks.companyId, companyId), eq(tasks.businessFunctionId, fn.id), legacyPlanTask))
     .orderBy(desc(tasks.createdAt))
     .limit(1);
   return byTitle?.id ?? null;
@@ -337,7 +343,95 @@ export async function pilotStoppedWithin(tx: Executor, companyId: string, workPr
     .where(and(eq(functionPathSteps.companyId, companyId), eq(functionPathSteps.workProductId, workProductId), eq(functionPathSteps.status, "open")));
 }
 
+function planTaskReady(parkedCode?: string | null) {
+  return and(
+    inArray(tasks.status, ["todo", "in_progress"]), isNull(tasks.waitingOn),
+    or(isNull(tasks.blockedReasonCode), inArray(tasks.blockedReasonCode, ["awaiting_reply", "deferred", "coalesced", ...(parkedCode ? [parkedCode] : [])])),
+    sql`not exists (select 1 from ${taskInteractions} where ${taskInteractions.taskId} = ${tasks.id}
+      and ${taskInteractions.status} = 'pending' and ${holdsTaskSql}
+      and coalesce(${taskInteractions.payload}->>'optional', '') <> 'true')`,
+  );
+}
+
+/** A later run on the plan has already received the confirmed prerequisite, whatever woke it. */
+async function outstandingPlanSteps(db: Executor, filter: { functionId?: string; taskId?: string; parkedCode?: string | null }) {
+  const rows = await db.select({
+    companyId: tasks.companyId, taskId: tasks.id, agentId: agents.id, starId: northStars.id,
+    id: businessFunctions.id, stepKey: functionPathSteps.stepKey, kickoffPath: businessFunctions.kickoffPath, solutionKey: businessFunctions.solutionKey,
+  }).from(tasks)
+    .innerJoin(businessFunctions, eq(businessFunctions.id, tasks.businessFunctionId))
+    .innerJoin(northStars, eq(northStars.businessFunctionId, businessFunctions.id))
+    .leftJoin(functionPathSteps, eq(functionPathSteps.taskId, tasks.id))
+    .innerJoin(agents, eq(agents.id, tasks.assigneeId))
+    .where(and(
+      filter.functionId ? eq(businessFunctions.id, filter.functionId) : undefined,
+      filter.taskId ? eq(tasks.id, filter.taskId) : undefined,
+      or(eq(functionPathSteps.status, "open"), and(
+        isNull(functionPathSteps.id), legacyPlanTask,
+        sql`not exists (select 1 from ${functionPathSteps} where ${functionPathSteps.businessFunctionId} = ${businessFunctions.id})`,
+      )),
+      eq(northStars.status, "active"),
+      ne(businessFunctions.status, "paused"), isNull(businessFunctions.planAcceptedAt),
+      sql`${tasks.createdAt} <= ${northStars.createdAt}`,
+      eq(tasks.assigneeKind, "agent"), eq(agents.status, "active"), isNull(agents.pausedAt),
+      planTaskReady(filter.parkedCode),
+      sql`not exists (select 1 from ${runs} where ${runs.taskId} = ${tasks.id} and ${runs.createdAt} > ${northStars.createdAt})`,
+    ));
+  const plans = [];
+  for (const row of rows) {
+    const isPlan = row.stepKey === null
+      ? row.taskId === await planTaskIdWithin(db, row.companyId, row)
+      : installedPath(row).some(step => step.kind === "plan" && step.key === row.stepKey);
+    if (isPlan) plans.push(row);
+  }
+  return plans;
+}
+
+type PlanQueue = Pick<WakeService, "enqueue" | "promoteDeferred">;
+
+async function resumePlanWithin(tx: Executor, queue: PlanQueue, companyId: string, taskId: string) {
+  await lockTask(tx, companyId, taskId);
+  const [plan] = await outstandingPlanSteps(tx, { taskId });
+  if (!plan) return 0;
+  // An imminent assignment, answer, or previously queued continuation will read the new north star too.
+  const [queued] = await tx.select({ status: agentWakeupRequests.status }).from(agentWakeupRequests).where(and(
+    eq(agentWakeupRequests.taskId, taskId), eq(agentWakeupRequests.agentId, plan.agentId),
+    inArray(agentWakeupRequests.status, ["pending", "deferred"]),
+    or(ne(agentWakeupRequests.reason, "scheduled"), sql`${agentWakeupRequests.notBefore} <= now()`, isNull(agentWakeupRequests.notBefore)),
+  )).orderBy(sql`${agentWakeupRequests.status} = 'deferred' desc`).limit(1);
+  if (queued?.status === "deferred") return queue.promoteDeferred(tx, companyId, taskId);
+  if (queued) return 0;
+  const outcome = await queue.enqueue(tx, {
+    companyId, taskId, agentId: plan.agentId, reason: "continuation", requestedBy: null,
+    detail: `north-star:${plan.starId}`, payload: { confirmedNorthStarId: plan.starId },
+  });
+  return outcome.kind === "enqueued" || outcome.kind === "deferred" ? 1 : 0;
+}
+
+/** Recover the same handoff after an interruption, including approvals recorded before this handler existed. */
+export async function recoverPlanContinuations(db: Database, queue: PlanQueue) {
+  let resumed = 0;
+  for (const plan of await outstandingPlanSteps(db, {})) {
+    resumed += await db.transaction(tx => resumePlanWithin(tx, queue, plan.companyId, plan.taskId));
+  }
+  return resumed;
+}
+
+/** The scheduler already holds the task lock and its ordinary admission gates passed. */
+export async function planContinuationAdmission(tx: Executor, taskId: string, parkedCode: string | null, merged: boolean) {
+  // A coalesced wake also carries another cause. Preserve it until the task's hold clears,
+  // even if a different run has meanwhile read the confirmed north star.
+  if (merged) {
+    const [ready] = await tx.select({ id: tasks.id }).from(tasks)
+      .innerJoin(businessFunctions, eq(businessFunctions.id, tasks.businessFunctionId))
+      .where(and(eq(tasks.id, taskId), ne(businessFunctions.status, "paused"), planTaskReady(parkedCode)));
+    return ready ? "admit" : "wait";
+  }
+  return (await outstandingPlanSteps(tx, { taskId, parkedCode })).length ? "admit" : "obsolete";
+}
+
 export interface GettingStartedDeps {
+  wakes: PlanQueue;
   log: Logger;
   tasks: Pick<TaskService, "openTriggered" | "doneWithin">;
 }
@@ -512,6 +606,9 @@ export function createGettingStartedService(deps: GettingStartedDeps) {
   async function northStarConfirmedWithin(tx: Executor, companyId: string, businessFunctionId: string, by: Actor): Promise<void> {
     const fn = await findFunction(tx, companyId, businessFunctionId);
     if (!fn) return;
+    for (const plan of await outstandingPlanSteps(tx, { functionId: fn.id })) {
+      await resumePlanWithin(tx, deps.wakes, companyId, plan.taskId);
+    }
     const discovery = installedPath(fn).filter((step) => step.kind === "discovery").map((step) => step.key);
     if (discovery.length === 0) return;
     const [row] = await tx

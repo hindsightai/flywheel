@@ -21,6 +21,7 @@ import type { AgentApiService } from "./agent-api";
 import type { BlockerService } from "./blockers";
 import type { TaskService } from "./tasks";
 import { repairStrandedBrowser } from "./browser-capacity";
+import { recoverPlanContinuations } from "./getting-started";
 import { recoverFinalStageChecks } from "./final-stage-recovery";
 import type { WakeService } from "./wakes";
 
@@ -41,7 +42,7 @@ export interface SupervisorServiceDeps {
   executor: Pick<RunExecutor, "isInflight">;
   agentApi: Pick<AgentApiService, "forceRelease">;
   /** The stranded release hands the task back and asks the agent to pick it up again; without the wake, "started again" would be a lie. */
-  wakes: Pick<WakeService, "enqueue">;
+  wakes: Pick<WakeService, "enqueue" | "promoteDeferred">;
 }
 
 /** Three finished runs in a row that moved nothing: the executor's two continuations, then one more. */
@@ -285,6 +286,7 @@ export function createSupervisorService(deps: SupervisorServiceDeps) {
       if (reservationsReleased > 0) deps.log.info("supervisor released budget held by terminal runs", { reservationsReleased });
       acted += await deps.tasks.repairReciprocalRevisions();
       acted += await recoverStalledReviews(now);
+      acted += await recoverPlanContinuations(db, deps.wakes);
       acted += await recoverFinalStageChecks(db, deps.wakes, deps.blockers, now);
       await this.pageLeads(now);
       return { acted, reservationsReleased };

@@ -4,8 +4,8 @@ import type { Logger } from "../log";
 import { findAgent, type AgentRow } from "../repos/agents";
 import { insertActivity } from "../repos/task-activity";
 import { findRunningRunForTask } from "../repos/runs";
-import { findTask, isAgentCapacityWait, lockTask } from "../repos/tasks";
-import { bumpCoalesced, findPendingWakeForTask, insertWake, listWakesForAgent, lockBookedWakesForTask, refusedKey, toWakeupRequest, updateWake, type WakeRow } from "../repos/wakes";
+import { findTask, isAgentCapacityWait, lockTask, type TaskRow } from "../repos/tasks";
+import { bumpCoalesced, findPendingWakeForTask, insertWake, listWakesForAgent, listDeferredForTask, lockBookedWakesForTask, refusedKey, toWakeupRequest, updateWake, type WakeRow } from "../repos/wakes";
 import type { BlockerService } from "./blockers";
 import { OPERATOR_OWED_CODES } from "./governance-blockers";
 
@@ -177,13 +177,13 @@ export function createWakeService(deps: WakeServiceDeps) {
    * One group of deferred wakes becomes one pending wake. Oldest first: listDeferredForTask orders by created_at.
    * The oldest survives. The rest become `coalesced` rows that point at it. Answers 1, or 0 for an empty group.
    */
-  async function promoteOne(tx: Executor, rows: WakeRow[]): Promise<number> {
+  async function promoteOne(tx: Executor, task: TaskRow | null, rows: WakeRow[]): Promise<number> {
     const oldest = rows[0];
     if (!oldest) return 0;
     // The run is already terminal. A new comment or a capacity wake may have arrived before its deferred replies are promoted.
-    const task = oldest.taskId ? await lockTask(tx, oldest.companyId, oldest.taskId) : null;
     const pending = task ? await findPendingWakeForTask(tx, oldest.companyId, oldest.agentId, task.id, { lock: true, dueBy: new Date() }) : null;
-    const intoPending = pending && (isAgentCapacityWait(task) || typeof pending.payload.capacityFunctionId === "string");
+    const intoPending = pending && (isAgentCapacityWait(task) || typeof pending.payload.capacityFunctionId === "string" ||
+      pending.payload.confirmedNorthStarId || rows.some(row => row.payload.confirmedNorthStarId));
     const first = intoPending ? pending : oldest;
     let payload = first.payload;
     for (const row of intoPending ? rows : rows.slice(1)) {
@@ -217,8 +217,13 @@ export function createWakeService(deps: WakeServiceDeps) {
      * the run's prompt still names every comment and approval that woke it. Nothing is dropped, and nothing that
      * was waiting is forgotten.
      */
-    async promoteDeferred(tx: Executor, rows: WakeRow[]): Promise<void> {
-      if ((await promoteOne(tx, rows)) > 0) deps.onEnqueued();
+    async promoteDeferred(tx: Executor, companyId: string, taskId: string): Promise<number> {
+      const task = await lockTask(tx, companyId, taskId);
+      if (await findRunningRunForTask(tx, companyId, taskId)) return 0;
+      // A supervisor can recover the handoff concurrently with the finishing run. Read after locking.
+      const promoted = await promoteOne(tx, task, await listDeferredForTask(tx, companyId, taskId));
+      if (promoted) deps.onEnqueued();
+      return promoted;
     },
   };
 

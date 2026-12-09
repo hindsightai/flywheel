@@ -515,7 +515,7 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   const interactions = createInteractionService({ db: deps.db, log: deps.log, plan, wakes, tasks, governance, setup: setupSeam, effects: requestEffectsRef, toolCalls: heldCallsRef, notes: noteRouterRef, recordAnswerWithin });
   // Part 3: the requests an install makes of the person, and the start of a function when the last is answered.
   // Part 3: the getting-started steps of a function. A step's task that closes moves its step through the task seam.
-  const gettingStarted = createGettingStartedService({ log: deps.log, tasks });
+  const gettingStarted = createGettingStartedService({ log: deps.log, tasks, wakes });
   gettingStartedRef.current = gettingStarted;
   const setup = createSetupService({ log: deps.log, tasks, recordAnswerWithin, interactions, gettingStarted });
   setupSeam.lockDeclineWithin = setup.lockDeclineWithin;

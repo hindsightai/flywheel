@@ -16,6 +16,7 @@ import type { BudgetService } from "../services/budgets";
 import type { CostService } from "../services/costs";
 import { RUN_RESOLVED_CODES, type GovernanceBlockers } from "../services/governance-blockers";
 import type { TaskService } from "../services/tasks";
+import { planContinuationAdmission } from "../services/getting-started";
 import { waitsForStage } from "../services/stage-graph";
 import type { WakeService } from "../services/wakes";
 import { decideAdmission, usageRefusal } from "./admission";
@@ -203,6 +204,17 @@ export function createScheduler(deps: SchedulerDeps) {
     // Asked once per wake rather than once per tick: a drain started mid-tick stops the next wake, not the
     // one after. One indexed row, and only while there are wakes to admit at all.
     const gates = decideAdmission({ ...snap, instanceDraining: (await deps.instanceDraining?.()) ?? false });
+    if (gates.kind === "admit" && wake.payload.confirmedNorthStarId && wake.taskId) {
+      const continuation = await planContinuationAdmission(tx, wake.taskId, wake.refusedCode, wake.coalescedCount > 0);
+      if (continuation === "obsolete") {
+        await refuseWake(tx, wake.id, "plan_continuation_obsolete", now);
+        return { counter: "dropped", runId: null };
+      }
+      if (continuation === "wait") {
+        await updateWake(tx, wake.id, { notBefore: new Date(now.getTime() + 60_000) });
+        return { counter: "refused", runId: null };
+      }
+    }
     // The USAGE slot is asked last, only for a wake that every other gate admits, so a refused wake costs the
     // deployment no call. A refusal goes the same way as any other refusal below.
     let decision = gates;

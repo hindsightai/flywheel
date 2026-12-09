@@ -906,10 +906,8 @@ export function createExecutor(deps: ExecutorDeps) {
   /** Deferred → pending once the run that held them ends. */
   async function releaseDeferred(companyId: string, taskId: string | null): Promise<void> {
     if (!taskId) return;
-    const deferred = await listDeferredForTask(db, companyId, taskId);
-    if (deferred.length === 0) return;
     await db.transaction(async (tx) => {
-      await deps.wakes.promoteDeferred(tx, deferred);
+      if (!await deps.wakes.promoteDeferred(tx, companyId, taskId)) return;
       // Promotion ends the deferred wait. The scheduler clears retry blockers when it admits a run.
       await deps.governance.release(tx, { companyId, taskId, codes: ["deferred"], resolvedBy: "wake_admitted" });
     });
