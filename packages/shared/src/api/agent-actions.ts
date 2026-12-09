@@ -33,6 +33,7 @@ export const AGENT_ACTION_SENTENCES = Object.freeze({
   "POST /agents/me/similar-work/{id}/summary": "recordWorkSummary",
   "POST /agents/me/similar-work": "findSimilarWork",
   "POST /agents/me/work-products/{id}/evidence": "recordWorkEvidence",
+  "PUT /companies/{id}/business-functions/{id}/dashboard-layout": "updateDashboardLayout",
   "POST /companies/{id}/business-functions/{id}/work-definitions": "manageWorkDefinition",
   "POST /companies/{id}/business-functions/{id}/evidence-policies": "configureWorkEvidence",
   "POST /agents/me/lookback/complete": "completeLookback",

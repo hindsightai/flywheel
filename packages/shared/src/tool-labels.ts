@@ -53,6 +53,8 @@ const COMPANY: Record<string, string> = {
   report_result_check: "Reported a result check",
   record_reading: "Recorded a reading",
   use_skill: "Named the skill of the task",
+  read_dashboard_layout: "Read the function dashboard",
+  update_dashboard_layout: "Updated the function dashboard",
   read_progress: "Read the team's progress",
   list_deliverable_types: "Read the team's deliverable types",
   propose_rule: "Proposed a rule",

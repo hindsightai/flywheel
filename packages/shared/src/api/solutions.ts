@@ -1,3 +1,4 @@
+import { DashboardPreset } from "./function-dashboard";
 import { StageReview } from "./stages";
 import { MetricSourceDeclaration, MeasureMeaning, MetricCalculation, MetricTimezone } from "./metric-definitions";
 import { z } from "zod";
@@ -699,6 +700,7 @@ export const Solution = z
     /** Stable, and what the instantiate route takes in its path. */
     key: Slug,
     identity: SolutionIdentity,
+    dashboard: DashboardPreset.optional(),
     /** Suggested capture settings. Installation alone never enables export to a memory bank. */
     finalEvidence: z.array(z.object({
       typeKey: Slug, stageKey: Slug, key: Slug, definition: EvidenceDefinition,

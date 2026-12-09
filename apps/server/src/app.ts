@@ -88,6 +88,7 @@ import { environmentRoutes } from "./routes/environments";
 import { factRoutes } from "./routes/facts";
 import { agentSkillRoutes } from "./routes/agent-skills";
 import { agentTeamSetupRoutes } from "./routes/agent-team-setup";
+import { dashboardLayoutRoutes } from "./routes/dashboard-layout";
 import { agentWorkDefinitionRoutes } from "./routes/agent-work-definitions";
 import { agentReviewRoutes } from "./routes/agent-reviews";
 import { taskSkillRoutes } from "./routes/task-skill";
@@ -1075,6 +1076,7 @@ export function createApp({ config, deps, services = createServices({ config, de
   app.route("/", teamRoutes({ teams, functionRemoval, currentActor, retryPlanLimit: services.retryPlanLimit }));
   app.route("/", businessFunctionRoutes({ businessFunctions, progress, decisions, functionRemoval, currentActor, principal }));
   app.route("/", factRoutes({ facts, currentActor, principal }));
+  app.route("/", dashboardLayoutRoutes(deps.db, principal));
   app.route("/", agentWorkDefinitionRoutes({ db: deps.db, principal, tasks, trust }));
   app.route("/", similarWorkRoutes(deps.db, principal, trust, services.documents, services.similarWork, services.workMemorySettings, { tasks: services.tasks, stages: services.stageMoves }));
   app.route("/", feedbackDecisionRoutes(principal, trust, services.feedbackDecisions));

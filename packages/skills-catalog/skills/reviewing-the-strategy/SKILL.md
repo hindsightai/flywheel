@@ -1,7 +1,7 @@
 ---
 name: reviewing-the-strategy
 description: "Open this when you lead a team and the task Review the strategy or Review the goal is yours. Read here how to check that the team still moves toward the north star, how to tell a real change from one reading, and how large a change to make. Read here also how to end a goal on its end day."
-version: 13
+version: 14
 tags: [doctrine, plan, numbers]
 requires: [starting-and-ending-a-task, keeping-hypotheses, planning-the-schedule-of-a-goal]
 ---
@@ -28,6 +28,8 @@ The task gives you facts and leaves the judgement to you. It lists:
 - each active goal, with its value, its target, its end day and its latest readings with their dates
 - the goals that ended since the last review
 - the work that went out since the last review
+
+As the function lead, use `read_dashboard_layout` to see the installed metrics, work types, fields, and current layout. When a new reading or work list helps explain the results, submit the revised widgets and their placement with `update_dashboard_layout`, using the revision you read.
 
 When you need more, read it yourself. `read_north_star` and `list_goals` give the numbers now. `read_progress` gives the numbers for each day and the changes made to the team. `list_work_products` and `get_work_product` give the work and its readings.
 

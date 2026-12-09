@@ -30,6 +30,7 @@ const DENIED_TO_WATCHER = [...DENIED_TO_ALL, "Agent"];
 
 const definition: SolutionInput = {
   key: "order-to-cash",
+  dashboard: { kind: "common", order: "work-first" },
   finalEvidence: [{
     typeKey: "deal", stageKey: "paid", key: "settlement-check",
     definition: {

@@ -2872,6 +2872,10 @@
         "done": "{agent} recorded an observation about the work product",
         "tried": "{agent} tried to record an observation about the work product"
       },
+      "updateDashboardLayout": {
+        "done": "{agent} updated the function dashboard",
+        "tried": "{agent} tried to update the function dashboard"
+      },
       "manageWorkDefinition": {
         "done": "{agent} worked with the work type definition",
         "tried": "{agent} tried to access the work type definition"

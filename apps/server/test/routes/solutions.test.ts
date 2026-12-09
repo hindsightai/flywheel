@@ -52,7 +52,7 @@ describe("GET /api/v1/solutions", () => {
     const res = await ctx.request("GET", "/api/v1/solutions/run-a-youtube-channel");
     expect(res.status).toBe(200);
     const solution = await res.json();
-    expect(Object.keys(solution).sort()).toEqual(["behavesLike", "deliveries", "documents", "finalEvidence", "firstOutputWithin", "gettingStarted", "identity", "key", "knowledge", "northStar", "outputs", "pacing", "produces", "promises", "reports", "roles", "routines", "rules", "similarWork", "skills", "startingWork", "steps", "suggestedRoutines", "tracks"]);
+    expect(Object.keys(solution).sort()).toEqual(["behavesLike", "dashboard", "deliveries", "documents", "finalEvidence", "firstOutputWithin", "gettingStarted", "identity", "key", "knowledge", "northStar", "outputs", "pacing", "produces", "promises", "reports", "roles", "routines", "rules", "similarWork", "skills", "startingWork", "steps", "suggestedRoutines", "tracks"]);
     expect(solution.finalEvidence).toMatchObject([{
       typeKey: "short-video", stageKey: "upload", key: "upload-check",
       definition: { reporter: "stage_owner", requireApproval: true, acceptedValues: { visibility: "public" } },

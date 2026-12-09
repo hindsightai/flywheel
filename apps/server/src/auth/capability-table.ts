@@ -81,6 +81,7 @@ export const ROUTE_CAPABILITIES: readonly (readonly [method: string, path: strin
   ["PATCH", "business-functions/{id}", "agents:hire"],
   // A delete of a function or a team undoes an install. It is the same hand that installs, and an agent key never reaches it.
   ["DELETE", "business-functions/{id}", "agents:hire"],
+  ["PUT", "business-functions/{id}/dashboard-layout", "agents:hire"],
   ["POST", "business-functions/{id}/work-definitions", "agents:hire"],
   ["POST", "business-functions/{id}/evidence-policies", "agents:hire"],
   ["POST", "business-functions/{id}/deliverable-types", "agents:hire"],

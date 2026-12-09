@@ -134,6 +134,8 @@ describe("tool catalog", () => {
       "record_reading",
       "report_result_check",
       "use_skill",
+      "read_dashboard_layout",
+      "update_dashboard_layout",
       "read_progress",
       "list_deliverable_types",
       "declare_deliverable_type",

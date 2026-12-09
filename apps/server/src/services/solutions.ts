@@ -1,4 +1,5 @@
 import { upgradeStageOverviews } from "./catalog-stage-overviews";
+import { initializeDashboardLayout } from "./dashboard-layout";
 import { installEvidencePolicy } from "./work-evidence";
 import { measuresOf, reportKpis, upgradeCatalogMetrics, METRIC_SOLUTIONS } from "./catalog-metrics";
 import {createHash} from "node:crypto";
@@ -758,6 +759,8 @@ export function createSolutionService(deps: SolutionServiceDeps) {
         kpiIds.push(kpi.id);
       }
     }
+
+    if (solution.dashboard) await initializeDashboardLayout(tx, companyId, businessFunctionId, solution.dashboard);
 
     const routineIds: string[] = [];
     for (const routine of solution.routines) {

@@ -399,7 +399,8 @@ describe("the shipped skills", () => {
     const body = () => skill().files[0]!.body;
 
     it("teaches a routine check twice a week that most often changes nothing", () => {
-      expect(String(skill().frontmatter.version)).toBe("13");
+      expect(String(skill().frontmatter.version)).toBe("14");
+      expect(body()).toContain("update_dashboard_layout");
       expect(body()).toContain('The server opens "Review the strategy" for you about twice a week.');
       expect(body()).toContain("most reviews end with nothing changed or with one small adjustment");
       expect(body()).toContain("Only one review is open at a time.");

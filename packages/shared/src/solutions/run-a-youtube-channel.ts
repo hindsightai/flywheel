@@ -49,6 +49,24 @@ const video = { subject: "work_product", workProductTypeKey: "short-video", read
 
 const definition: SolutionInput = {
   key: "run-a-youtube-channel",
+  dashboard: {
+    kind: "sections", width: "wide",
+    sections: [
+      { id: "performance", title: "Channel performance", kind: "tabs", defaultTab: "overview", tabs: [
+        { id: "overview", label: "Channel overview", layout: "primary-aside", widgetIds: ["daily", "supporting"], asideTitle: "Latest readings" },
+        { id: "published", label: "Published videos", layout: "stack", widgetIds: ["published"] },
+      ] },
+      { id: "work", kind: "widgets", widgetIds: ["gallery"] },
+    ],
+    widgets: [
+      { id: "daily", kind: "trend", title: "Daily views", metricKey: "channel-daily-views", chart: "bar", periodDays: 30, periodOptions: [7, 30] },
+      { id: "supporting", kind: "latest", metricKeys: "supporting" },
+      { id: "published", kind: "inventory", title: "Published videos", typeKey: "short-video", filter: "published", view: "table",
+        metrics: "latest-per-item", itemLabel: "Video", pageSize: 10, emptyText: "No published videos yet.",
+        description: "Latest available readings per video. A dash means no reading has been recorded." },
+      { id: "gallery", kind: "inventory", title: "What the team made", typeKey: "short-video", filter: "all", view: "cards", pageSize: 12 },
+    ],
+  },
   finalEvidence: [{
     typeKey: "short-video", stageKey: "upload", key: "upload-check",
     definition: {

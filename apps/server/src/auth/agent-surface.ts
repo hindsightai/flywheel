@@ -48,6 +48,8 @@ export const AGENT_ALLOWLIST: readonly string[] = Object.freeze([
    * Part 6, Task 6.2: the lead of a team shapes its work. Each route refuses an agent that is not the lead of the
    * function's team, and an agent that gives no reason.
    */
+  "GET /api/v1/companies/:companyId/business-functions/:id/dashboard-layout",
+  "PUT /api/v1/companies/:companyId/business-functions/:id/dashboard-layout",
   "POST /api/v1/companies/:companyId/business-functions/:id/work-definitions",
   "POST /api/v1/companies/:companyId/business-functions/:id/evidence-policies",
   "POST /api/v1/companies/:companyId/business-functions/:id/deliverable-types", // declare_deliverable_type
