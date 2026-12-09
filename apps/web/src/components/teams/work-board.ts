@@ -225,16 +225,6 @@ export function whatDoneDoes<S extends StageLike>(
   return nextStep(detail.stages, detail.transitions, detail.stage?.id ?? null, detail.type.isDeliverable);
 }
 
-/**
- * The open work products of the dashboard's In progress list, in the order the owner reads them.
- *
- * A work product that waits on you comes first. Then the one furthest along its stages. Then the newest activity.
- */
-export function inProgressOrder(items: readonly WorkProductListItem[]): WorkProductListItem[] {
-  const waits = (item: WorkProductListItem) => (item.flags.waitingOnYou ? 0 : 1);
-  return items.filter(isOpenWork).sort((a, b) => waits(a) - waits(b) || (b.stage?.position ?? -1) - (a.stage?.position ?? -1) || Date.parse(b.updatedAt) - Date.parse(a.updatedAt));
-}
-
 /** One box of a function page strip: a stage, its count, and what in it needs attention. */
 export interface StripBox {
   stage: PipelineStage;
