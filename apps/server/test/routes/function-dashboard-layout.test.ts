@@ -3,7 +3,8 @@ import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { createAgentMcpServer } from "@hindsight-os/agent-mcp";
 import { businessFunctions, facts, kpis, measures, teams, newId } from "@hindsight-os/db";
 import { eq } from "drizzle-orm";
-import { type DashboardLayout, type DashboardWidget } from "@hindsight-os/shared";
+import { RUN_A_YOUTUBE_CHANNEL, type DashboardLayout, type DashboardWidget } from "@hindsight-os/shared";
+import { initializeDashboardLayout } from "../../src/services/dashboard-layout";
 import { boundAgent, startRun } from "../support/fixtures";
 import { setUpArticleStages } from "../support/article-stages";
 
@@ -45,6 +46,18 @@ it("installs and restores catalog suggestions, keeps edits after a rename, and s
     definition: layout.definition,
   });
   expect(invalid.status).toBe(400);
+  const definition = {
+    ...layout.definition,
+    widgets: layout.definition.widgets.map((w) => (w.kind === "trend" ? { ...w, chart: "line" as const } : w)),
+  };
+  const edited = await t.ctx.request("PUT", route(video), {
+    reason: "Compare the daily trend",
+    expectedRevision: layout.revision,
+    definition,
+  });
+  expect(edited.status).toBe(200);
+  await t.ctx.db.transaction((tx) => initializeDashboardLayout(tx, t.companyId, video, RUN_A_YOUTUBE_CHANNEL.dashboard!));
+  expect(await read(video)).toMatchObject({ revision: layout.revision + 1, definition });
   expect(await read(finance)).toEqual(other);
 });
 
@@ -158,30 +171,26 @@ it("validates currency and reporting windows before sharing an axis across custo
   const createMetric = async (key: string, currency: string, windowDays: number) => {
     const measureId = newId();
     const id = newId();
-    await t.ctx.db
-      .insert(measures)
-      .values({
-        id: measureId,
-        companyId: t.companyId,
-        businessFunctionId: t.functionId,
-        key,
-        name: key,
-        unit: "money_cents",
-        source: "agent",
-        meaning: { question: key, subject: "function", reading: "period_total" },
-      });
-    await t.ctx.db
-      .insert(kpis)
-      .values({
-        id,
-        companyId: t.companyId,
-        businessFunctionId: t.functionId,
-        measureId,
-        key,
-        name: key,
-        windowDays,
-        calculation: { kind: "period_sum", timezone: "UTC", currency, unit: "money_cents" },
-      });
+    await t.ctx.db.insert(measures).values({
+      id: measureId,
+      companyId: t.companyId,
+      businessFunctionId: t.functionId,
+      key,
+      name: key,
+      unit: "money_cents",
+      source: "agent",
+      meaning: { question: key, subject: "function", reading: "period_total" },
+    });
+    await t.ctx.db.insert(kpis).values({
+      id,
+      companyId: t.companyId,
+      businessFunctionId: t.functionId,
+      measureId,
+      key,
+      name: key,
+      windowDays,
+      calculation: { kind: "period_sum", timezone: "UTC", currency, unit: "money_cents" },
+    });
     return { kind: "kpi" as const, id };
   };
   const usd = await createMetric("usd-week", "USD", 7);
