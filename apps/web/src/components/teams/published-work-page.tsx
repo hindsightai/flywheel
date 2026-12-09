@@ -1,6 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
+import { useSearchParams } from "next/navigation";
 import { Send } from "lucide-react";
 import { useTranslations } from "next-intl";
 import type {
@@ -81,20 +82,25 @@ export function PublishedWorkPage({ teamSlug }: { teamSlug: string }) {
   const t = useTranslations("publishedWork");
   const { work, isPending, error, refetch } = useTeamWork(company.id);
   const team = work.find((candidate) => candidate.team.slug === teamSlug);
+  const params = useSearchParams();
+  const requestedFunction = params.get("function");
+  const requestedType = params.get("type");
+  const scopedFunctions = useMemo(() => (team?.functions ?? []).filter(fn => !requestedFunction || fn.id === requestedFunction), [team, requestedFunction]);
+  const scopedType = scopedFunctions.flatMap(fn => fn.deliverableTypes).find(type => type.id === requestedType && type.isDeliverable);
   const sent = useWorkProducts(
     company.id,
-    { teamId: team?.team.id, sentOut: true, limit: GALLERY_LIMIT },
+    { teamId: team?.team.id, functionId: scopedFunctions.find(fn => fn.id === requestedFunction)?.id, typeId: scopedType?.id, sentOut: true, limit: GALLERY_LIMIT },
     team !== undefined,
   );
   const handed = useArtifacts(company.id, {});
   const [typeId, setTypeId] = useState<string | null>(null);
   const readsAPlatform = useReadsAPlatform(
     company.id,
-    team?.functions.filter(showsGallery) ?? [],
+    scopedFunctions.filter(showsGallery),
   );
   const tabs = useMemo(
-    () => (team ? galleryTabs(team.functions, sent.data?.items ?? []) : []),
-    [team, sent.data],
+    () => galleryTabs(scopedFunctions, sent.data?.items ?? []).filter(tab => !requestedType || tab.type.id === requestedType),
+    [scopedFunctions, requestedType, sent.data],
   );
 
   if (isPending || (team && sent.isPending)) {

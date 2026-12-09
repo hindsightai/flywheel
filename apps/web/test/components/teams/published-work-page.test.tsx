@@ -40,6 +40,13 @@ describe("galleryTabs", () => {
 });
 
 describe("PublishedWorkPage", () => {
+  it("opens the installed type selected on the dashboard even when another type has work", async () => {
+    const fn = businessFunction();
+    globalThis.__hosTestSearch = new URLSearchParams({function: fn.id, type: longType.id}).toString();
+    render({functions: [{...fn, deliverableTypes: [deliverableType(), deliverableType(longType)]}], workProducts: [ford()]});
+    await screen.findByText("Nothing is published yet");
+    expect(screen.queryByText(ford().title)).not.toBeInTheDocument();
+  });
   /** Spec 2026-11-03: Published is the work products of PRODUCES types with a sent-out time. */
   it("draws one card per sent-out work product, with its type, its title, the day it went out and its newest facts", async () => {
     render({ workProducts: [ford(), workProductItem({ id: workProductIds.second, title: "Still being made" })] });
