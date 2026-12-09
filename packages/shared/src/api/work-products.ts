@@ -133,6 +133,7 @@ export const WorkProductHistoryPage = z.object({
 export type WorkProductHistoryPage = z.infer<typeof WorkProductHistoryPage>;
 
 export const WorkProductListQuery = z.object({
+  order: z.literal("dashboard").optional(),
   teamId: Id.optional(),
   functionId: Id.optional(),
   typeId: Id.optional(),

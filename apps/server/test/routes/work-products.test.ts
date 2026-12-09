@@ -75,6 +75,18 @@ const aRequest = (taskId: string, payload: Record<string, unknown> = {}) =>
   ctx.db.insert(taskInteractions).values({ id: newId(), companyId, taskId, kind: "approve", title: "Approve the draft", payload, requestedByAgentId: editor.id });
 
 describe("GET /work-products", () => {
+  it("ranks the full card inventory before limiting it and excludes stopped work", async () => {
+    const waiting = await anArticle("Needs approval");
+    await anArticle("Newer article");
+    const stopped = await anArticle("Stopped");
+    await ctx.db.update(workProducts).set({stopReason:"Cancelled"}).where(eq(workProducts.id, stopped.workProduct.id));
+    await ctx.db.update(tasksTable).set({status:"in_review"}).where(eq(tasksTable.id, waiting.task!.id));
+    await aRequest(waiting.task!.id);
+    const path = `/work-products?functionId=${functionId}&typeId=${articleTypeId}&order=dashboard`;
+    expect((await read<WorkProductList>(path + "&limit=1")).items.map(row => row.title)).toEqual(["Needs approval"]);
+    expect((await read<WorkProductList>(path)).items.map(row => row.title)).toEqual(["Needs approval", "Newer article"]);
+  });
+
   it("pages a function inventory in deterministic order after filtering by type", async () => {
     const first = await anArticle("First article");
     const second = await anArticle("Second article");

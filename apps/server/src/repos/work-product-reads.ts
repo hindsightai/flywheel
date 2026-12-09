@@ -15,6 +15,7 @@ const isOpen = (status: TaskStatus) => !CLOSED.includes(status);
 
 export interface WorkProductFilter {
   offset?: number;
+  order?: "dashboard";
   teamId?: string;
   functionId?: string;
   typeId?: string;
@@ -37,6 +38,25 @@ export async function listWorkProductRows(db: Executor, companyId: string, filte
   if (filter.sentOut === false) where.push(isNull(workProducts.sentOutAt));
   // Published work reads the newest sent out first. Every other list reads the newest first.
   const order = filter.sentOut === true ? [desc(workProducts.sentOutAt), desc(workProducts.id)] : [desc(workProducts.createdAt), desc(workProducts.id)];
+  if (filter.order === "dashboard") {
+    where.push(isNull(workProducts.stopReason));
+    // Use the same pending-request and current-revision rules as the card itself.
+    const priority = sql`case when exists (
+      select 1 from ${tasks} where ${tasks.workProductId} = ${workProducts.id}
+        and ${tasks.companyId} = ${workProducts.companyId} and ${tasks.status} = 'in_review'
+        and (${tasks.assigneeKind} = 'user' or exists (
+          select 1 from ${taskInteractions} where ${taskInteractions.taskId} = ${tasks.id}
+            and ${taskInteractions.status} = 'pending' and coalesce(${taskInteractions.payload}->>'optional', '') <> 'true'
+            and ${holdsTaskSql}
+        ))
+      ) then 0 when exists (
+        select 1 from ${documents} join ${documentRevisions} on ${documentRevisions.id} = ${documents.currentRevisionId}
+        where ${documents.companyId} = ${workProducts.companyId} and ${documents.ownerKind} = 'work_product'
+          and ${documents.ownerId} = ${workProducts.id} and ${documents.key} = ${WORK_PRODUCT_DELIVERABLE_KEY}
+          and ${documentRevisions.mediaArtifactId} is not null
+      ) then 1 else 2 end`;
+    order.unshift(priority, desc(workProducts.updatedAt));
+  }
   return db
     .select({
       workProduct: workProducts,
