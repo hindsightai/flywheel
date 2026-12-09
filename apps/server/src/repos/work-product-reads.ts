@@ -3,7 +3,7 @@ import { finalStageWaits } from "./final-stage-waits";
 import { holdsTaskSql } from "./interactions";
 import { graphOfPipeline, isTerminal, type StageGraph } from "./work-products";
 import { agents, artifacts, assets, businessFunctions, deliverableTypes, documentRevisions, documents, facts, goals, measures, pipelineStages, runs, skills, taskInteractions, tasks, users, workProductActivity, workProducts, type Executor } from "@hindsight-os/db";
-import { type WorkProductHistoryQuery, type WorkProductHistoryItem, type RequestReviewEvidence, type DeliverableMedia, WORK_PRODUCT_DELIVERABLE_KEY, type ActorKind, type BlockedReasonParams, type TaskListItem, type TaskGoal, type TaskStatus, type TaskWorkProduct } from "@hindsight-os/shared";
+import { type WorkProductListQuery, type WorkProductHistoryQuery, type WorkProductHistoryItem, type RequestReviewEvidence, type DeliverableMedia, WORK_PRODUCT_DELIVERABLE_KEY, type ActorKind, type BlockedReasonParams, type TaskListItem, type TaskGoal, type TaskStatus, type TaskWorkProduct } from "@hindsight-os/shared";
 
 /**
  * The reads behind the Work page, the work product page and the Task Board. Each one is a batch: a list of fifty
@@ -13,17 +13,7 @@ import { type WorkProductHistoryQuery, type WorkProductHistoryItem, type Request
 const CLOSED: TaskStatus[] = ["done", "cancelled"];
 const isOpen = (status: TaskStatus) => !CLOSED.includes(status);
 
-export interface WorkProductFilter {
-  offset?: number;
-  order?: "dashboard";
-  teamId?: string;
-  functionId?: string;
-  typeId?: string;
-  /** true: not sent out and not closed. false: sent out or closed. */
-  open?: boolean;
-  /** true: sent out. false: not sent out. */
-  sentOut?: boolean;
-}
+export type WorkProductFilter = Omit<WorkProductListQuery, "limit">;
 
 /** A work product with its function, its type and its stage, as one row. */
 export async function listWorkProductRows(db: Executor, companyId: string, filter: WorkProductFilter, limit: number, onlyId?: string) {
