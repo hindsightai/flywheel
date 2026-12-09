@@ -1,5 +1,5 @@
 import type { EvidenceDefinition, MetricSourceDeclaration, MeasureMeaning, MetricCalculation, WorkMemoryPolicy, SubmitWorkMemory, FeedbackDecisionReport, StageReview, RequestReviewEvidence } from "@hindsight-os/shared";
-import type {DashboardDefinition, SolutionInstantiated} from "@hindsight-os/shared";
+import type { DashboardDefinition, SolutionGettingStartedStep, SolutionInstantiated } from "@hindsight-os/shared";
 import { sql } from "drizzle-orm";
 import {
   bigint,
@@ -4766,7 +4766,7 @@ export const businessFunctions = hos.table(
     solutionKey: text("solution_key").notNull().default(""),
     status: businessFunctionStatus("status").notNull().default("setting_up"),
     /** The installed kickoff declaration. Null uses the original entry for older functions. */
-    kickoffPath: jsonb("kickoff_path").$type<import("@hindsight-os/shared").SolutionGettingStartedStep[]>(),
+    kickoffPath: jsonb("kickoff_path").$type<SolutionGettingStartedStep[]>(),
     /** Its stages, as a pipeline. Null until the stages exist. */
     pipelineId: uuid("pipeline_id").references(() => pipelines.id, { onDelete: "set null" }),
     /**
