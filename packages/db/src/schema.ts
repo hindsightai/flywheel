@@ -1,5 +1,5 @@
 import type { EvidenceDefinition, MetricSourceDeclaration, MeasureMeaning, MetricCalculation, WorkMemoryPolicy, SubmitWorkMemory, FeedbackDecisionReport, StageReview, RequestReviewEvidence } from "@hindsight-os/shared";
-import type {SolutionInstantiated} from "@hindsight-os/shared";
+import type {DashboardDefinition, SolutionInstantiated} from "@hindsight-os/shared";
 import { sql } from "drizzle-orm";
 import {
   bigint,
@@ -4760,9 +4760,13 @@ export const businessFunctions = hos.table(
     slug: text("slug").notNull(),
     /** Null follows the catalog pilot default. Custom functions can opt in independently. */
     lookbacksEnabled: boolean("lookbacks_enabled"),
+    dashboardDefinition: jsonb("dashboard_definition").$type<DashboardDefinition>(),
+    dashboardRevision: integer("dashboard_revision").notNull().default(0),
     /** Which solution it came from. Text, because a solution is a typed constant and not a row. */
     solutionKey: text("solution_key").notNull().default(""),
     status: businessFunctionStatus("status").notNull().default("setting_up"),
+    /** The installed kickoff declaration. Null uses the original entry for older functions. */
+    kickoffPath: jsonb("kickoff_path").$type<import("@hindsight-os/shared").SolutionGettingStartedStep[]>(),
     /** Its stages, as a pipeline. Null until the stages exist. */
     pipelineId: uuid("pipeline_id").references(() => pipelines.id, { onDelete: "set null" }),
     /**
