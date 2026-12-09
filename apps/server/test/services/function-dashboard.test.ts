@@ -1,5 +1,5 @@
 import { confirmNorthStar } from "../support/open-the-plan";
-import { businessFunctions, functionPathSteps, newId, taskActivity, tasks, workProducts, workProductActivity } from "@hindsight-os/db";
+import { businessFunctions, functionPathSteps, newId, routines, taskActivity, tasks, workProducts, workProductActivity } from "@hindsight-os/db";
 import { eq } from "drizzle-orm";
 import { createTestContext, type TestContext } from "../support/harness";
 import { aWorkProduct, boundAgent, createBusinessFunction, createCompany, createTeam, hireAgent, startRun } from "../support/fixtures";
@@ -115,4 +115,53 @@ it("shows recorded kickoff work for a legacy function whose path declaration is 
     .insert(functionPathSteps)
     .values({ id: newId(), companyId, businessFunctionId: fn.id, stepKey: "legacy-research", status: "open", taskId });
   expect(await read(fn.id)).toMatchObject({ steps: [], currentTask: { id: taskId, identifier: "AP-9", title: "Read appeal evidence" } });
+});
+
+it("counts execution of commissioned recurring work, even after its routine is removed", async () => {
+  const fn = await createBusinessFunction(ctx, companyId, { teamId, name: "Ledger", slug: "ledger", status: "running" });
+  const base = `/api/v1/companies/${companyId}`;
+  const setup = await ctx.request("POST", `${base}/routines`, {
+    businessFunctionId: fn.id,
+    name: "Plan the schedule",
+    taskTitle: "Plan the next interval",
+  });
+  const plannerId = (await setup.json()).id;
+  await ctx.db.update(routines).set({ keptKey: "plan-the-schedule" }).where(eq(routines.id, plannerId));
+  const planner = await ctx.request("POST", `${base}/routines/${plannerId}/run`);
+  const planningTask = (await planner.json()).run.taskId;
+  expect((await ctx.request("PATCH", `${base}/tasks/${planningTask}`, { status: "in_progress" })).status).toBe(200);
+  expect((await read(fn.id)).phase).toBe("kickoff");
+  const routine = await ctx.request("POST", `${base}/routines`, {
+    businessFunctionId: fn.id,
+    name: "Reconcile ledger",
+    taskTitle: "Verify journal entries",
+    instructions: "Reconcile entries against deposits.",
+  });
+  expect(routine.status).toBe(201);
+  const { id } = await routine.json();
+  const fired = await ctx.request("POST", `${base}/routines/${id}/run`);
+  const { run } = await fired.json();
+  expect(run.outcome).toBe("materialised");
+  expect((await read(fn.id)).phase).toBe("kickoff");
+  const execute = await ctx.request("PATCH", `${base}/tasks/${run.taskId}`, { status: "in_progress" });
+  expect(execute.status).toBe(200);
+  expect(await read(fn.id)).toMatchObject({ phase: "ongoing", startedWork: { kind: "task", id: run.taskId } });
+  expect((await ctx.request("DELETE", `${base}/routines/${id}`)).status).toBe(204);
+  expect((await read(fn.id)).phase).toBe("ongoing");
+});
+
+it("stopping an unstarted case does not count as processing it", async () => {
+  const fn = await make("accounting");
+  const item = await aWorkProduct(ctx, companyId, { functionId: fn.id, typeId: fn.deliverableTypes[0]!.id, title: "Cancelled case" });
+  const stop = (workProductId: string) => ctx.db.transaction((tx) =>
+    ctx.services.stageMoves.stopWithin(tx, {
+      companyId, workProductId, taskId: null, reason: "Duplicate submission", by: { kind: "user", id: ctx.operator.id },
+    }),
+  );
+  await stop(item.workProduct.id);
+  expect((await read(fn.id)).phase).toBe("kickoff");
+  const worked = await aWorkProduct(ctx, companyId, { functionId: fn.id, typeId: fn.deliverableTypes[0]!.id, title: "Investigated case" });
+  await ctx.db.insert(workProductActivity).values({ id: newId(), companyId, workProductId: worked.workProduct.id, kind: "fields_changed" });
+  await stop(worked.workProduct.id);
+  expect((await read(fn.id)).phase).toBe("ongoing");
 });

@@ -37,7 +37,7 @@ export interface RoutineServiceDeps {
   log: Logger;
   /** The task service's own transactional create, so a materialised task is indistinguishable from any other. */
   tasks: {
-    createWithin(tx: Executor, companyId: string, input: TaskCreateArgs, actor: RequestActor | null, extra?: { routineRunId?: string }): Promise<Task>;
+    createWithin(tx: Executor, companyId: string, input: TaskCreateArgs, actor: RequestActor | null, extra?: { routineRunId?: string; plannedRoutineId?: string }): Promise<Task>;
     /** Task C4: `runSoonWithin` writes the new reasons on the open task of the routine. */
     addCommentInTx(tx: Executor, companyId: string, taskId: string, input: { body: string }, actor: RequestActor | null): Promise<unknown>;
   };
@@ -529,6 +529,7 @@ export function createRoutineService(deps: RoutineServiceDeps) {
      * agent went to work on a channel that did not exist. The run is recorded as skipped, with the reason, so
      * the routine page shows why rather than showing nothing.
      */
+    let plannedRoutineId: string | null = null;
     if (row.businessFunctionId) {
       const [fn] = await db.select({ name: businessFunctions.name, status: businessFunctions.status, planAcceptedAt: businessFunctions.planAcceptedAt, kickoffPath: businessFunctions.kickoffPath, solutionKey: businessFunctions.solutionKey }).from(businessFunctions).where(eq(businessFunctions.id, row.businessFunctionId)).limit(1);
       if (fn && fn.status === "setting_up") {
@@ -538,6 +539,8 @@ export function createRoutineService(deps: RoutineServiceDeps) {
       if (fn && fn.planAcceptedAt === null) {
         return toRun(await record("skipped", ROUTINE_WAITS_FOR_PLAN(fn.name), null), row.name, null);
       }
+      // Retain the commission on the task even if the routine and its run history are later deleted.
+      if (fn?.planAcceptedAt && !row.keptKey && row.createdAt >= fn.planAcceptedAt) plannedRoutineId = row.id;
       // Plan 2026-12-01: an entry with a pilot starts its routines when the boss approves the pilot.
       if (fn && (await pilotPendingWithin(db, companyId, row.businessFunctionId, fn))) {
         return toRun(await record("skipped", ROUTINE_WAITS_FOR_PILOT(fn.name), null), row.name, null);
@@ -618,7 +621,7 @@ export function createRoutineService(deps: RoutineServiceDeps) {
             documentIds,
           },
           options.actor,
-          { routineRunId: runId },
+          { routineRunId: runId, ...(plannedRoutineId ? { plannedRoutineId } : {}) },
         );
         const created = await record("materialised", deleted === 0 ? "" : DOCUMENTS_DELETED(deleted), task.id, tx, runId);
         return { run: created, task };

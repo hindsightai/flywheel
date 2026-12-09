@@ -1,7 +1,7 @@
 import { createRequestThread } from "../../src/repos/request-threads";
 import { ORGANIZATION_DEFAULT_RULES, ORGANIZATION_GUARDRAILS, PACING_DEFAULTS, STANDARD_GUARDRAILS, type CommitmentSlotRecord } from "@hindsight-os/shared";
 import { eq } from "drizzle-orm";
-import { agents, businessFunctions, deliverableTypes, functionPathSteps, newId, pipelineStages, pipelineTransitions, pipelines, taskInteractions, teams } from "@hindsight-os/db";
+import { agents, businessFunctions, deliverableTypes, functionPathSteps, newId, pipelineStages, pipelineTransitions, pipelines, rules, taskInteractions, teams } from "@hindsight-os/db";
 import { FIRST_TASK, aWorkProduct, asAgent, createBusinessFunction, createCompany, createTask, createTeam, hireAgent, UNKNOWN_ID } from "../support/fixtures";
 import { createTestContext, type TestContext } from "../support/harness";
 
@@ -558,6 +558,8 @@ it("uses the inbox thread's recipient, capability and current subject for kickof
   const fn = await createBusinessFunction(ctx, companyId, { teamId, name: "Appeals", slug: "appeals" });
   const lead = await hireAgent(ctx, companyId, { name: "Appeal lead", role: "pm" });
   const task = await createTask(ctx, companyId, { title: "Choose a reviewer", businessFunctionId: fn.id });
+  const proposed = (await ctx.services.rules.list(companyId,fn.id)).find(rule => rule.businessFunctionId === fn.id)!;
+  await ctx.db.update(rules).set({status:"proposed"}).where(eq(rules.id,proposed.id));
   const thread = await createRequestThread(ctx.db, {
     companyId,
     ownerAgentId: lead.id,
@@ -566,13 +568,13 @@ it("uses the inbox thread's recipient, capability and current subject for kickof
     sourceTaskId: task.id,
     subject: "Approve a reviewer",
     readCapability: "company:read",
-    source: { kind: "agent_message", id: newId() },
+    source: { kind: "rule", id: proposed.id },
     message: { sender: { kind: "agent", id: lead.id, role: "Lead", team: null }, body: "We need a reviewer.", deliveryKey: newId() },
     attempt: { actions: [{ key: "approve", label: "Approve", capability: "company:configure" }] },
   });
   const read = async () => (await ctx.request("GET", `${base()}/${fn.id}/dashboard-lifecycle`)).json();
   expect((await read()).requests).toEqual([
-    { id: thread.id, inboxItem: thread.id, title: "Approve a reviewer", taskIdentifier: task.identifier, verb: "approve" },
+    { id: proposed.id, inboxItem: thread.id, title: "Approve a reviewer", taskIdentifier: task.identifier, verb: "approve" },
   ]);
   const role = vi.spyOn(ctx.slots.TENANCY, "role").mockResolvedValue("operator");
   try {

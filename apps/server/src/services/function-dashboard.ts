@@ -6,6 +6,8 @@ import {
   documentRevisions,
   functionPathSteps,
   requestThreadSources,
+  routineRuns,
+  routines,
   taskActivity,
   tasks,
   workProductActivity,
@@ -33,13 +35,22 @@ async function firstExecution(db: Executor, fn: BusinessFunctionRow): Promise<Fu
   const accepted = fn.planAcceptedAt.toISOString();
   const rows = await db.execute<{ kind: "task" | "work_product"; id: string; at: string }>(sql`
     with products as (
-      select ${workProducts.id} as id, ${workProducts.closedAt} as closed, ${workProducts.sentOutAt} as sent
+      select ${workProducts.id} as id, case when ${workProducts.stopReason} is null then ${workProducts.closedAt} end as closed, ${workProducts.stopReason} as stopped, ${workProducts.sentOutAt} as sent
       from ${workProducts} where ${workProducts.companyId} = ${fn.companyId} and ${workProducts.businessFunctionId} = ${fn.id}
+    ), commissioned_runs as (
+      select ${routineRuns.id} as id, ${routineRuns.taskId} as task from ${routineRuns}
+      join ${routines} on ${routines.id} = ${routineRuns.routineId}
+      where ${routineRuns.companyId} = ${fn.companyId} and ${routines.companyId} = ${fn.companyId}
+        and ${routines.businessFunctionId} = ${fn.id} and ${routines.keptKey} is null and ${routines.createdAt} >= ${accepted}::timestamptz
     ), planned_tasks as (
       select ${tasks.id} as id, ${tasks.completedAt} as completed from ${tasks}
       where ${tasks.companyId} = ${fn.companyId} and ${tasks.businessFunctionId} = ${fn.id}
         and (${tasks.workProductId} in (select id from products) or (
-          ${tasks.startsAt} is not null and ${tasks.workProductId} is null and ${tasks.openedWith} is null
+          (${tasks.startsAt} is not null or (${tasks.routineRunId} is not null and (
+            exists (select 1 from commissioned_runs r where r.id = ${tasks.routineRunId} and r.task = ${tasks.id})
+            or exists (select 1 from ${taskActivity} where ${taskActivity.companyId} = ${fn.companyId} and ${taskActivity.taskId} = ${tasks.id}
+              and ${taskActivity.kind} = 'created' and ${taskActivity.data} ? 'plannedRoutineId')
+          ))) and ${tasks.workProductId} is null and ${tasks.openedWith} is null
           and ${tasks.resultOfWorkProductId} is null and ${tasks.setupSlotKey} is null
           and not exists (select 1 from ${functionPathSteps} where ${functionPathSteps.companyId} = ${fn.companyId} and ${functionPathSteps.taskId} = ${tasks.id})
         ))
@@ -51,6 +62,7 @@ async function firstExecution(db: Executor, fn: BusinessFunctionRow): Promise<Fu
       union all select 'task', id, completed from planned_tasks
       union all select 'work_product', p.id, ${workProductActivity.createdAt} from products p join ${workProductActivity} on ${workProductActivity.workProductId} = p.id
       where ${workProductActivity.companyId} = ${fn.companyId} and ${workProductActivity.kind} <> 'created'
+        and (${workProductActivity.kind} <> 'closed' or p.stopped is null)
       union all select 'work_product', id, closed from products
       union all select 'work_product', id, sent from products
     ) select kind,id,at from evidence where at >= ${accepted}::timestamptz order by at,kind,id limit 1
@@ -99,7 +111,7 @@ async function kickoffRequests(db: Executor, fn: BusinessFunctionRow, viewer: Vi
     const taskIdentifier = summary.sourceTaskId && identifiers.get(summary.sourceTaskId);
     if (!summary.needsAction || !taskIdentifier) continue;
     requests.push({
-      id: source?.kind === "interaction" ? source.id : summary.id,
+      id: source && ["interaction", "rule", "access_request"].includes(source.kind) ? source.id : summary.id,
       title: summary.subject,
       taskIdentifier,
       inboxItem: summary.privateHomeId ?? summary.id,
