@@ -1,5 +1,5 @@
 import { and, asc, eq, notInArray } from "drizzle-orm";
-import { businessFunctions, functionPathSteps, goals, newId, routines, tasks, teams, type Database, type Executor } from "@hindsight-os/db";
+import { businessFunctions, functionPathSteps, goals, newId, requestThreadSources, routines, tasks, teams, type Database, type Executor, type Tx } from "@hindsight-os/db";
 import {
   ApprovePayload,
   BusinessFunctionCreate,
@@ -34,6 +34,9 @@ import {
   type TeamCreateByAgent,
   type TestingChange,
 } from "@hindsight-os/shared";
+import { appendRequestAttempt, appendRequestMessage, closeRequestAttemptForSource, findRequestThreadBySource } from "../repos/request-threads";
+import { interactionRequestActions } from "./request-thread-authorship";
+import { replyEffectForRun, recordReplyEffect } from "./request-reply-effects";
 import { ConflictError, ForbiddenError, NotFoundError } from "../errors";
 import { findAgent, type AgentRow } from "../repos/agents";
 import { measuresByKeys } from "../repos/facts";
@@ -190,7 +193,7 @@ export async function withOpenRequestAndFunction<T>(
   companyId: string,
   businessFunctionId: string,
   effectKind: RequestEffect["kind"],
-  act: (tx: Executor, fn: BusinessFunctionRow, open: InteractionRow | null) => Promise<T>,
+  act: (tx: Tx, fn: BusinessFunctionRow, open: InteractionRow | null) => Promise<T>,
   key: { field: string; value: string } = { field: "businessFunctionId", value: businessFunctionId },
 ): Promise<T> {
   const AGAIN = Symbol("again");
@@ -465,7 +468,7 @@ interface HeldActServiceDeps {
   db: Database;
   log: Logger;
   tasks: Pick<TaskService, "patch" | "cancelWithin" | "createWithin">;
-  requests: Pick<InteractionService, "requestOnNewTaskWithin" | "refreshApprovalWithin" | "reopenWithin">;
+  requests: Pick<InteractionService, "requestApprovalWithin" | "requestOnNewTaskWithin" | "refreshApprovalWithin" | "reopenWithin">;
   /** An item on the schedule with a type creates its work product. A cancel of the item stops it. */
   workProducts: Pick<WorkProductService, "createWithin" | "openWithIdentity" | "checkNew">;
   moves: Pick<StageMoves, "stopWithin">;
@@ -500,7 +503,7 @@ export function createHeldActService(deps: HeldActServiceDeps) {
    * the decision wakes the agent on the task of that run. The task describes itself with the words of the request and
    * the rule.
    */
-  async function openWithin(tx: Executor, agent: ActingAgent, input: { title: string; detail: string; businessFunctionId: string | null; effect: HeldActEffect; rule: HoldingRule; subject?: ApprovePayload["subject"] }, open: InteractionRow | null): Promise<TaskInteraction> {
+  async function openWithin(tx: Executor, agent: ActingAgent, input: { title: string; detail: string; businessFunctionId: string | null; effect: HeldActEffect; rule: HoldingRule; subject?: ApprovePayload["subject"] }, open: InteractionRow | null, priorTaskId?: string): Promise<TaskInteraction> {
     const { companyId, agentId } = agent;
     const payload: ApprovePayload = { title: input.title.slice(0, 200), detail: `${input.detail}\n\n${RULE_SAYS}${input.rule.text}`, effect: input.effect, ruleId: input.rule.id, ...(input.rule.act && input.rule.act !== input.effect.kind ? { ruleAct: input.rule.act } : {}), ...(input.rule.samplePlace !== null ? { samplePlace: input.rule.samplePlace } : {}), ...(input.subject ? { subject: input.subject } : {}) };
     // The boss sent the request back with a note. The next ask is the change made, so the request waits on the boss again.
@@ -509,6 +512,7 @@ export function createHeldActService(deps: HeldActServiceDeps) {
       await deps.requests.refreshApprovalWithin(tx, companyId, open.id, { ...payload, closesTask: true });
       return toTaskInteraction((await findInteraction(tx, companyId, open.id))!);
     }
+    if (priorTaskId) return deps.requests.requestApprovalWithin(tx, companyId, priorTaskId, { ...payload, closesTask: true }, { kind: "agent", id: agentId }, agent.runId);
     return deps.requests.requestOnNewTaskWithin(tx, companyId, { title: payload.title, description: payload.detail ?? "", businessFunctionId: input.businessFunctionId }, payload, { kind: "agent", id: agentId }, agent.runId);
   }
 
@@ -808,11 +812,22 @@ export function createHeldActService(deps: HeldActServiceDeps) {
       await requireOnTeam(db, companyId, found.id, agentId, () => new ForbiddenError(NOT_YOUR_TEAM, { businessFunctionId: found.id, agentId }));
       await requireDeclaredMeasures(db, companyId, found.id, change.measureKeys);
       const outcome = await withOpenRequestAndFunction(db, companyId, found.id, "change_north_star", async (tx, fn, open) => {
+        const reply = await replyEffectForRun(tx, companyId, agent.runId, fn, "change_north_star");
+        if (reply?.handled) {
+          const prior = reply.interactionId ? await findInteraction(tx, companyId, reply.interactionId) : null;
+          return { kind: "handled" as const, request: prior?.status === "pending" ? toTaskInteraction(prior) : null };
+        }
+        // Durable feedback may change future work. The delivered conversation owns the revision the person requested.
+        if (reply?.proposal && !reply.delivered) return { kind: "conversation_owner" as const };
         // Part 3: while the discovery is open, the same north star still goes to the boss. The boss's yes ends the discovery.
-        if (!open && sameNorthStar(await activeNorthStarOf(tx, companyId, fn.id), change) && !(await openDiscoveryWithin(tx, companyId, fn.id))) return { kind: "same" as const };
+        if (!open && sameNorthStar(await activeNorthStarOf(tx, companyId, fn.id), change) && !(await openDiscoveryWithin(tx, companyId, fn.id))) {
+          if (reply) await recordReplyEffect(tx, companyId, reply, null);
+          return { kind: "same" as const };
+        }
         const rule = await actHold(tx, companyId, fn.id, "change_north_star", placeOf(open));
         if (!rule) {
           await setNorthStarWithin(tx, companyId, fn.id, change, { kind: "agent", id: agentId });
+          if (reply) await recordReplyEffect(tx, companyId, reply, null);
           // This counts as the boss confirming the north star: the boss turned off the rule that holds it.
           await deps.gettingStarted?.northStarConfirmedWithin(tx, companyId, fn.id, { kind: "agent", id: agentId });
           return { kind: "done" as const };
@@ -822,9 +837,23 @@ export function createHeldActService(deps: HeldActServiceDeps) {
         const asks = [...(waiting?.asks ?? []), { agentId, change, reason }];
         const current = await activeNorthStarOf(tx, companyId, fn.id);
         const subject = { kind: "north_star" as const, businessFunctionId: fn.id, proposed: await northStarShown(tx, fn.id, change), current: current ? await northStarShown(tx, fn.id, current) : null };
-        const made = await openWithin(tx, agent, { title: `${current ? "Change" : "Set"} the north star: ${fn.name}`, detail: northStarProposalWords(fn, !current), businessFunctionId: fn.id, effect: { kind: "change_north_star", businessFunctionId: fn.id, change, agentId, reason, asks }, rule, subject }, open);
+        const made = await openWithin(tx, agent, { title: `${current ? "Change" : "Set"} the north star: ${fn.name}`, detail: northStarProposalWords(fn, !current), businessFunctionId: fn.id, effect: { kind: "change_north_star", businessFunctionId: fn.id, change, agentId, reason, asks }, rule, subject }, open, reply?.proposal?.taskId);
+        const source = { kind: "interaction", id: made.id };
+        const threadId = open ? (await findRequestThreadBySource(tx, companyId, source))?.id : reply?.proposal && reply.threadId;
+        if (threadId) {
+          await tx.insert(requestThreadSources).values({ companyId, threadId, sourceKind: source.kind, sourceId: source.id }).onConflictDoNothing();
+          await closeRequestAttemptForSource(tx, companyId, source, "superseded", "replaced");
+          const message = await appendRequestMessage(tx, companyId, threadId, {
+            deliveryKey: newId(), sender: { kind: "system", id: null, role: "System", team: null },
+            body: [subject.proposed.statement, subject.proposed.body, subject.proposed.measures.map(measure => measure.name).join(", ")].filter(Boolean).join("\n\n"),
+          });
+          await appendRequestAttempt(tx, { threadId, messageId: message.id, actions: interactionRequestActions(made), source });
+        }
+        if (reply) await recordReplyEffect(tx, companyId, reply, made.id);
         return { kind: "held" as const, made, rule, first: !current };
       });
+      if (outcome.kind === "conversation_owner") return { held: false, request: null, message: "The conversation owner is revising this proposal." };
+      if (outcome.kind === "handled") return { held: !!outcome.request, request: outcome.request, message: "This reply has already been handled." };
       if (outcome.kind === "same") return { held: false, request: null, message: NORTH_STAR_SAME };
       if (outcome.kind === "done") {
         log.info("an agent changed the north star", { companyId, businessFunctionId: found.id, agentId, measureKeys: change.measureKeys, reason });

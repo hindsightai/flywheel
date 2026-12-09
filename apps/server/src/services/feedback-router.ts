@@ -162,7 +162,8 @@ export function createFeedbackRouter(deps: FeedbackRouterDeps) {
         : ([["Answer of the sorting model", "The model gave no answer."]] as const);
     await db.transaction(async (tx) => {
       const stage = stageId ? await stageFacts(tx, note.companyId, stageId) : [];
-      await openLeadTaskWithin(tx, note, [...noteFacts(note, task), ...stage, ...answer]);
+      const scope: Fact[] = note.inboxThreadId ? [["Assignment", "The conversation owner handles the immediate request. Record any lasting instructions for future work here."]] : [];
+      await openLeadTaskWithin(tx, note, [...noteFacts(note, task), ...scope, ...stage, ...answer]);
     });
   }
 
@@ -222,9 +223,15 @@ export function createFeedbackRouter(deps: FeedbackRouterDeps) {
         await bindFeedback(db, note, task.id);
         return;
       }
+      // A lead already receiving this conversation on its assigned task can record lasting instructions there.
+      if (note.inboxThreadId && leadId && note.inboxOwnerAgentId === leadId &&
+        task?.assigneeKind === "agent" && task.assigneeId === leadId) {
+        await bindFeedback(db, note, task.id);
+        return;
+      }
       const d1 = await sort(note, task);
       const decided = d1?.outcome === "decided" ? (d1.answer as NoteSort) : null;
-      const toLead = stageWork || (isBrief(note) ? decided === "general" : decided !== "this-work");
+      const toLead = stageWork || ((isBrief(note) || note.inboxThreadId) ? decided === "general" : decided !== "this-work");
       if (toLead) await openLeadTask(note, task, d1, stageId);
     } catch (err) {
       log.warn("a note of the person was not routed", { companyId: source.companyId, sourceId: source.sourceId, error: errorOf(err) });

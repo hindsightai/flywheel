@@ -192,10 +192,68 @@ describe("POST /agents/me/north-star/changes", () => {
     expect((await requests()).map((row) => row.title)).toEqual(["Set the north star: Site"]);
   });
 
+  it("keeps one revised proposal for the Inbox correction across tasks and after approval", async () => {
+    await guardrail();
+    const initial = await change(lead);
+    const original = (await initial.json()).request;
+    const listUrl = `/api/v1/companies/${companyId}/mailbox/conversations`;
+    const list = async () => (await ctx.request("GET", listUrl)).json();
+    const threadId = (await list()).aliases[`question:${original.id}`];
+    const url = listUrl + "/" + threadId;
+    const detail = async () => (await ctx.request("GET", url)).json();
+    const attemptId = (await detail()).currentAttemptId;
+    const input = { deliveryKey: newId(), expectedAttemptId: attemptId, body: "Include returning subscribers." };
+    const [one, two] = await Promise.all([ctx.request("POST", url + "/reply", input), ctx.request("POST", url + "/reply", input)]);
+    const result = await one.json();
+    expect(await two.json()).toEqual(result);
+    expect(result.messageId).toBeTruthy();
+    await ctx.services.feedbackRouter.idle();
+    // An existing feedback task and the conversation owner can both carry this same reply.
+    const task = await createTask(ctx, companyId, { title: "Review ongoing instructions", businessFunctionId: functionId, assignee: { kind: "agent", id: writer.id } });
+    await ctx.db.update(tasks).set({ noteSourceId: "inbox:" + result.messageId }).where(eq(tasks.id, task.id));
+    const feedback = await startRun(ctx, companyId, writer.id, task.id);
+    const [replyWake] = (await ctx.db.select().from(agentWakeupRequests).where(eq(agentWakeupRequests.reason, "question_answered")))
+      .filter(row => Array.isArray(row.payload?.requestThreadReplies));
+    const owner = await ctx.runtime.runs.create(null, { companyId, agentId: lead.id, taskId: null, wakeId: replyWake!.id, invocationSource: "question_answered", harness: "fake" });
+    await ctx.runtime.runs.start(owner.id);
+    const propose = (statement: string, token: string, runId: string) => ctx.request("POST", "/api/v1/agents/me/north-star/changes",
+      { businessFunctionId: functionId, statement, measureKeys: ["readers", "sign-ups"], reason: input.body }, boundAgent(token, runId));
+    const competing = await propose("A different rewrite for returning subscribers", writer.apiKey.token, feedback.id);
+    expect(competing.status).toBe(200);
+    expect((await requests()).filter(row => row.status === "pending")).toHaveLength(0);
+    const [revised, retry] = await Promise.all([
+      propose("Reach returning subscribers", lead.apiKey.token, owner.id),
+      propose("Reach returning subscribers", lead.apiKey.token, owner.id),
+    ]);
+    expect((await retry.json()).request.id).toBe((await revised.clone().json()).request.id);
+    expect(revised.status, await revised.clone().text()).toBe(202);
+    const current = await detail();
+    expect(current.needsAction).toBe(true);
+    expect(current.currentAttemptId).not.toBe(attemptId);
+    expect(current.messages.map((m: { body: string }) => m.body).join("\n")).toContain("More sign-ups");
+    expect(current.messages.at(-1).body).toContain("Reach returning subscribers");
+    expect((await ctx.request("POST", url + "/act", { action: "approve", attemptId: current.currentAttemptId, deliveryKey: newId() })).status).toBe(200);
+    const late = await propose("Reach subscribers who return", writer.apiKey.token, feedback.id);
+    expect(late.status).toBe(200);
+    expect(await late.json()).toMatchObject({ held: false });
+    expect((await requests()).filter(row => row.status === "pending")).toHaveLength(0);
+    const visible = await list();
+    const decisionThreads = (await requests()).map(row => visible.aliases[`question:${row.id}`]);
+    expect([...new Set(decisionThreads)]).toEqual([threadId]);
+    expect(visible.items.filter((item: { id: string }) => item.id === threadId)).toHaveLength(1);
+    expect(await (await ctx.request("POST", url + "/reply", input)).json()).toEqual(result);
+    expect((await detail()).needsAction).toBe(false);
+    expect((await change(lead, { statement: "Reach local libraries" })).status).toBe(202);
+  });
+
   it("the boss sends the proposal back with a note, and the next proposal waits on the boss in the same request", async () => {
     await guardrail();
     expect((await change(lead, { body: "For people who buy.", measureKeys: ["sign-ups", "readers"] })).status).toBe(202);
     const [request] = await requests();
+    const mailbox = `/api/v1/companies/${companyId}/mailbox/conversations`;
+    const listed = await (await ctx.request("GET", mailbox)).json();
+    const conversation = mailbox + "/" + listed.aliases[`question:${request!.id}`];
+    const originalAttempt = (await (await ctx.request("GET", conversation)).json()).currentAttemptId;
     const sent = await ctx.request("POST", `/api/v1/companies/${companyId}/interactions/${request!.id}/request-change`, { note: "Readers come first." });
     expect(sent.status, await sent.clone().text()).toBe(200);
     expect(await active()).toMatchObject({ statement: "More readers each week" });
@@ -205,6 +263,10 @@ describe("POST /agents/me/north-star/changes", () => {
     expect(wakes.map((wake) => (wake.payload as { sentBack?: { note: string; again: string } }).sentBack)).toContainEqual(expect.objectContaining({ note: "Readers come first.", again: "propose_north_star_change" }));
     const again = await change(lead, { statement: "More readers who sign up", body: "For people who buy.", measureKeys: ["readers", "sign-ups"], reason: "The boss put readers first." });
     expect(again.status, await again.clone().text()).toBe(202);
+    const detail = await (await ctx.request("GET", conversation)).json();
+    expect(detail.currentAttemptId).toEqual(expect.any(String));
+    expect(detail.currentAttemptId).not.toBe(originalAttempt);
+    expect(detail.messages.at(-1).body).toContain("More readers who sign up");
     const held = await requests();
     expect(held).toHaveLength(1);
     expect(held[0]).toMatchObject({

@@ -1,5 +1,5 @@
 import { and, eq } from "drizzle-orm";
-import { agents, decisions, newId, pipelineStages, ruleHits, rules, taskComments, taskInteractions, taskRelations, tasks, teams, agentWakeupRequests } from "@hindsight-os/db";
+import { agents, decisions, feedbackDecisions, newId, pipelineStages, ruleHits, rules, taskComments, taskInteractions, taskRelations, tasks, teams, agentWakeupRequests } from "@hindsight-os/db";
 import { InteractionCreate, TaskCreate, type Task } from "@hindsight-os/shared";
 import { aWorkProduct, aWrittenTask, boundAgent, createBusinessFunction, createCompany, createTeam, finishRun, hireAgent, stagesForType, startRun } from "../support/fixtures";
 import { createTestContext, silentLog, type TestContext } from "../support/harness";
@@ -80,35 +80,46 @@ async function until<T>(read: () => Promise<T>, done: (value: T) => boolean): Pr
 describe("the boss replies in the inbox", () => {
   it.each([
     { choice: "general", body: "I should only need to approve each finished video once.", taskless: false },
+    { choice: "general", ownedByLead: true, body: "Use this review process on future projects.", taskless: false },
+    { choice: "general", confidence: 0.3, body: "Use the existing account.", taskless: false },
     { choice: "this-work", body: "Which voice did you use in this video?", taskless: false },
     { choice: "general", body: "Use this review process for every video.", taskless: true },
-  ])("routes $choice feedback once (taskless: $taskless)", async ({ choice, body, taskless }) => {
-    answer(choice);
-    const task = taskless ? null : await aTask();
+  ])("routes $choice feedback once (taskless: $taskless)", async ({ choice, body, taskless, ownedByLead = false, confidence = 0.95 }) => {
+    answer(choice, confidence);
+    const owner = ownedByLead ? lead : writer;
+    const task = taskless ? null : await aTask(owner.id);
     const approval = task && await ctx.db.transaction((tx) => ctx.services.interactions.requestApprovalWithin(tx, companyId, task.id, {
       title: "Approve this cut?", effect: { kind: "complete_task", taskId: task.id },
-    }, { kind: "agent", id: writer.id }));
+    }, { kind: "agent", id: owner.id }));
     const thread = await createRequestThread(ctx.db, {
-      companyId, teamId, sourceTaskId: task?.id ?? null, ownerAgentId: writer.id, subject: "Review the finished cut",
+      companyId, teamId, sourceTaskId: task?.id ?? null, ownerAgentId: owner.id, subject: "Review the finished cut",
       readCapability: "decisions:answer", source: approval ? { kind: "interaction", id: approval.id } : { kind: "rule", id: newId() },
       ...(approval ? { attempt: { actions: [{ key: "accept", label: "Approve", capability: "decisions:answer" as const }] } } : {}),
-      message: { sender: { kind: "agent", id: writer.id, role: "Writer", team: null }, body: "Ready for review.", deliveryKey: newId() },
+      message: { sender: { kind: "agent", id: owner.id, role: "Writer", team: null }, body: "Ready for review.", deliveryKey: newId() },
     });
     const path = `/api/v1/companies/${companyId}/mailbox/conversations/${thread.id}`;
     const detail = await (await ctx.request("GET", path)).json();
     if (approval) expect(detail.currentAttemptId).toBeTruthy();
     const input = { body, deliveryKey: newId(), expectedAttemptId: detail.currentAttemptId };
-    const sent = await ctx.request("POST", path + "/reply", input);
+    const [sent, raced] = await Promise.all([ctx.request("POST", path + "/reply", input), ctx.request("POST", path + "/reply", input)]);
     expect(sent.status).toBe(200);
     const result = await sent.json();
+    expect(await raced.json()).toEqual(result);
     expect(await (await ctx.request("POST", path + "/reply", input)).json()).toEqual(result);
     await router().idle();
     const source = `inbox:${result.messageId}`;
-    expect((await decisionsOf(source)).map((d) => d.answer)).toEqual([choice]);
+    expect((await decisionsOf(source)).map((d) => d.answer)).toEqual(ownedByLead ? [] : [choice]);
     const opened = await leadTasks(source);
-    expect(opened).toHaveLength(choice === "general" ? 1 : 0);
-    if (opened.length) expect(opened[0]!.description).toContain(body);
-    const wakes = await ctx.db.select().from(agentWakeupRequests).where(and(eq(agentWakeupRequests.agentId, writer.id), eq(agentWakeupRequests.reason, "question_answered")));
+    expect(opened).toHaveLength(!ownedByLead && choice === "general" && confidence >= 0.8 ? 1 : 0);
+    if (ownedByLead) {
+      const [binding] = await ctx.db.select().from(feedbackDecisions).where(eq(feedbackDecisions.sourceId, source));
+      expect(binding?.taskId).toBe(task!.id);
+    }
+    if (opened.length) {
+      expect(opened[0]!.description).toContain(body);
+      expect(opened[0]!.description).toContain("The conversation owner handles the immediate request.");
+    }
+    const wakes = await ctx.db.select().from(agentWakeupRequests).where(and(eq(agentWakeupRequests.agentId, owner.id), eq(agentWakeupRequests.reason, "question_answered")));
     expect(wakes).toHaveLength(1);
   });
 });

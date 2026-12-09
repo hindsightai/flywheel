@@ -1,5 +1,5 @@
 import { agents, artifacts, businessFunctions, newId, requestThreads, rules, tasks, teams, type Tx } from "@hindsight-os/db";
-import { FeedbackContext, type Capability, type MailboxRow, type RequestThreadAction } from "@hindsight-os/shared";
+import { ApprovalSubject, FeedbackContext, type Capability, type MailboxRow, type RequestThreadAction } from "@hindsight-os/shared";
 import { and, eq, inArray, sql } from "drizzle-orm";
 import { ConflictError } from "../errors";
 import { mailRecipient } from "../repos/mail-recipient";
@@ -51,11 +51,13 @@ export function requestNotice(row: MailboxRow): Notice {
       const { interaction, task } = d;
       const course = FeedbackContext.safeParse(interaction.payload.feedback).data?.currentCourse;
       const details = interaction.payload.detail ?? interaction.payload.prompt;
+      const proposal = ApprovalSubject.safeParse(interaction.payload.subject).data;
+      const northStar = proposal?.kind === "north_star" ? proposal.proposed : null;
       const questions = interaction.payload.questions;
       const prompts = Array.isArray(questions) ? questions.map((q) => String(q.prompt ?? "")).filter(Boolean) : [];
       return {
         source: { kind: "interaction", id: interaction.id }, taskId: task.id, agentId: interaction.requestedByAgentId,
-        subject: interaction.title, body: [...new Set([course, typeof details === "string" ? details : "", ...prompts].filter(Boolean))].join("\n\n") || interaction.title,
+        subject: interaction.title, body: [...new Set([course, northStar?.statement, northStar?.body, northStar?.measures.map(measure => measure.name).join(", "), typeof details === "string" ? details : "", ...prompts].filter(Boolean))].join("\n\n") || interaction.title,
         actions: interactionRequestActions(interaction),
       };
     }

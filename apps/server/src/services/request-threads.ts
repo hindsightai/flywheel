@@ -95,7 +95,8 @@ export function createRequestThreadService(
         if (prior.threadId !== id || prior.actorUserId !== userId || !isDeepStrictEqual(prior.input, input)) {
           throw new ConflictError("Delivery key already used");
         }
-        return prior.result;
+        const { messageId, attemptId, status } = prior.result;
+        return { messageId, attemptId, status };
       }
 
       const open = await getOpenRequestAttempt(tx, id);
@@ -119,7 +120,7 @@ export function createRequestThreadService(
         });
         afterCommit.push(() => { void notes.route({ companyId, sourceId: `inbox:${message.id}` }); });
         if (attempt) {
-          const [closed] = await tx.update(requestThreadAttempts).set({ status: "answered", outcome: "answered", closedAt: new Date() })
+          const [closed] = await tx.update(requestThreadAttempts).set({ status: "answered", outcome: attempt.sourceKind === "access_request" ? "reply_received" : "answered", closedAt: new Date() })
             .where(and(eq(requestThreadAttempts.id, attempt.id), eq(requestThreadAttempts.status, "open")))
             .returning({ id: requestThreadAttempts.id });
           if (!closed) throw stale(await getOpenRequestAttempt(tx, id), actor);
