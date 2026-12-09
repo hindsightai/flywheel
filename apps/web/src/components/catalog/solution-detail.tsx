@@ -119,7 +119,7 @@ export function SolutionDetail({ organizationSlug, solutionKey }: { organization
             description: firstStep ? t("built.firstStep", { lead: lead!.title, goal: firstStep.goal }) : t("built.plan", { lead: lead!.title }),
             duration: BUILT_TOAST_MS,
           });
-          router.push(made.introductionTaskId ? `/c/${made.organizationSlug}/inbox?view=messages&item=${made.introductionTaskId}` : teamHref(made.organizationSlug, made.teamSlug));
+          router.push(team.kind === "existing" && made.introductionTaskId ? `/c/${made.organizationSlug}/inbox?view=messages&item=${made.introductionTaskId}` : teamHref(made.organizationSlug, made.teamSlug));
         },
       },
     );

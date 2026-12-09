@@ -11,6 +11,7 @@ import { SolutionDetail } from "../../../src/components/catalog/solution-detail"
 
 const made = {
   teamId,
+  introductionTaskId: null as string | null,
   businessFunctionId: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3eac02",
   // The response carries the slugs, so the screen routes without refetching a list.
   organizationSlug: "acme",
@@ -203,6 +204,19 @@ describe("SolutionDetail", () => {
     await userEvent.click(await screen.findByRole("button", { name: "Build this team" }));
     await waitFor(() => expect(useRouter().push).toHaveBeenCalledWith("/c/acme/teams/video-production"));
     expect(calls.some((call) => call.method === "POST" && call.url.endsWith(`/companies/${ids.company}/solutions/publish-a-daily-video/instantiate`))).toBe(true);
+  });
+
+  it.each(["Substack", "Customer research"])("opens the new %s team even when the lead sends an introduction", async (name) => {
+    const slug = name.toLowerCase().replaceAll(" ", "-");
+    render("publish-a-daily-video", { teams: [team] }, [
+      instantiateRoute({ teamId: marketingTeamId, teamSlug: slug, introductionTaskId: ids.task1 }),
+    ]);
+    await screen.findByRole("option", { name: "Add to Video Production" });
+    const field = screen.getByRole("textbox", { name: "Team name" });
+    await userEvent.clear(field);
+    await userEvent.type(field, name);
+    await userEvent.click(screen.getByRole("button", { name: "Build this team" }));
+    await waitFor(() => expect(useRouter().push).toHaveBeenCalledWith(`/c/acme/teams/${slug}`));
   });
 
   /** Issue #16: after a build, nothing on screen said it worked or what the team does first. */
