@@ -4,7 +4,6 @@ import { useEffect, useId, useRef, useState } from "react";
 import { useQueries, useQuery } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
 import { betterOf, type BusinessFunction, type MeasureBetter, type OverviewMeasure, type ProgressMeasure, type WorkProductListItem } from "@hindsight-os/shared";
-import { ChannelPerformance } from "./channel-performance";
 import { SectionLabel, Skeleton, Tabs, TabsList, TabsTrigger, cn } from "@hindsight-os/ui";
 import { progressQuery } from "@/lib/api/business-functions";
 import { useApiErrorMessage } from "@/lib/api/errors";
@@ -163,8 +162,6 @@ export function TeamProgress({ functions, main = null, homeSummary = false, goal
   const several = functions.length > 1;
   const shownIndex = shownFn ? functions.indexOf(shownFn) : -1;
 
-  const channelLayout = shownFn?.solutionKey === "run-a-youtube-channel" &&
-    progress[shownIndex]?.data?.measures.some(m => m.key === "channel-daily-views");
   const report = progress[shownIndex]?.data;
   const activeGoal = report?.goals.find(goal => goal.status === "active" && report.northStar?.measureKeys.includes(goal.measureKey))
     ?? report?.goals.find(goal => goal.status === "active");
@@ -205,9 +202,8 @@ export function TeamProgress({ functions, main = null, homeSummary = false, goal
         items.find((item) => main?.metric ? item.measure.metric?.kpiId === main.metric.kpiId : item.measure.measureId === main?.id) ??
         items.find(read) ??
         items[0]!;
-      const daily = channelLayout && items.find(item => item.measure.key === "channel-daily-views");
-      body = daily ? <ChannelPerformance key={daily.fn.id} daily={daily} items={items} workProducts={workProducts} /> : <MeasurePanel items={items} shown={shown} several={false} onPick={setPicked} workProducts={workProducts} />;
-      if (homeSummary && report && !daily) {
+      body = <MeasurePanel items={items} shown={shown} several={false} onPick={setPicked} workProducts={workProducts} />;
+      if (homeSummary && report) {
         const goalItem = activeGoal && items.find(item => activeGoal.metricKpiId
           ? item.measure.metric?.kpiId === activeGoal.metricKpiId
           : item.measure.key === activeGoal.measureKey);
@@ -237,8 +233,7 @@ export function TeamProgress({ functions, main = null, homeSummary = false, goal
   return (
     <section id="progress" aria-labelledby="team-progress-title" className="flex scroll-mt-4 flex-col gap-3" data-testid="team-progress">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        {channelLayout ? <h2 id="team-progress-title" className="text-2xl font-semibold tracking-tight">{t("channelTitle")}</h2>
-          : <SectionLabel id="team-progress-title">{t(homeSummary ? "outcomeTitle" : "title")}</SectionLabel>}
+        <SectionLabel id="team-progress-title">{t(homeSummary ? "outcomeTitle" : "title")}</SectionLabel>
         {several && shownFn ? (
           <Tabs
             value={shownFn.id}

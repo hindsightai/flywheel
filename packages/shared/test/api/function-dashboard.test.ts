@@ -61,6 +61,7 @@ it("lets a custom function apply the catalog presentation to its own installed d
   const custom = DashboardDefinition.parse(resolveDashboardPreset(available, RUN_A_YOUTUBE_CHANNEL.dashboard));
   expect(custom.widgets[0]).toMatchObject({ kind: "trend", series: [available.metrics[0]!.ref] });
   expect(custom.widgets.slice(1)).toMatchObject([{ typeId: available.types[0]!.id }, { typeId: available.types[0]!.id }]);
+  expect(custom.widgets.find(widget => widget.id === "gallery")).toMatchObject({view:"cards",previewOnly:true});
   expect(custom.sections[0]).toMatchObject({ kind: "tabs", defaultTab: "overview" });
   const missing = DashboardDefinition.parse(resolveDashboardPreset({ ...available, metrics: [] }, RUN_A_YOUTUBE_CHANNEL.dashboard));
   expect(missing.widgets).toEqual(custom.widgets.slice(1));

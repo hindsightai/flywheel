@@ -17,7 +17,7 @@ export const DashboardWidget = z.discriminatedUnion("kind", [
     periodDays: days,
     periodOptions: z.array(days).min(1).max(12),
   }),
-  z.strictObject({ ...widgetBase, kind: z.literal("latest"), series: DashboardMetricRef, workProductId: Id.optional() }),
+  z.strictObject({ ...widgetBase, kind: z.literal("latest"), series: DashboardMetricRef, workProductId: Id.optional(), omitUnreadPublishedCount: z.boolean().optional() }),
   z.strictObject({
     ...widgetBase,
     kind: z.literal("inventory"),
@@ -26,6 +26,7 @@ export const DashboardWidget = z.discriminatedUnion("kind", [
     view: z.enum(["table", "cards"]),
     pageSize: z.number().int().min(1).max(100),
     showPreview: z.boolean().optional(),
+    previewOnly: z.boolean().optional(),
     description: title.optional(),
     emptyText: title.optional(),
     itemLabel: title.optional(),
@@ -67,6 +68,7 @@ export type DashboardSection = z.infer<typeof DashboardSection>;
 export const DashboardDefinition = z
   .strictObject({
     width: z.enum(["wide", "reading"]),
+    showStrategy: z.boolean().optional(),
     widgets: z.array(DashboardWidget).max(100),
     sections: z.array(DashboardSection).max(32),
   })
@@ -149,6 +151,7 @@ export const DashboardPreset = z.discriminatedUnion("kind", [
   z.strictObject({
     kind: z.literal("sections"),
     width: z.enum(["wide", "reading"]),
+    showStrategy: z.boolean().optional(),
     sections: z.array(DashboardSection),
     widgets: z.array(
       z.discriminatedUnion("kind", [
@@ -169,6 +172,7 @@ export const DashboardPreset = z.discriminatedUnion("kind", [
           filter: z.enum(["open", "published", "all"]),
           pageSize: z.number().int().min(1).max(100),
           showPreview: z.boolean().optional(),
+          previewOnly: z.boolean().optional(),
           fields: z.array(title).optional(),
           metrics: z.union([z.array(title), z.literal("latest-per-item")]).optional(),
           description: title.optional(),

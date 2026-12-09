@@ -20,7 +20,7 @@ function commonDashboard(available: DashboardAvailable, workFirst: boolean): Das
     columns: [],
   }));
   const widgets = workFirst ? [...work, ...analytics] : [...analytics, ...work];
-  return { width: "reading", widgets, sections: [{ id: "dashboard", kind: "widgets", widgetIds: widgets.map((w) => w.id) }] };
+  return { width: "reading", showStrategy: true, widgets, sections: [{ id: "dashboard", kind: "widgets", widgetIds: widgets.map((w) => w.id) }] };
 }
 
 /** Resolve once with installed identities. Both catalog upgrades and new installs use these same declarations. */
@@ -48,7 +48,7 @@ export function resolveDashboardPreset(available: DashboardAvailable, preset?: D
       for (const m of available.metrics
         .filter((m) => !needsItem(m) && (keys === "supporting" ? !trendKeys.has(m.key) : keys.includes(m.key)))
         .slice(0, 64)) {
-        resolved.push({ kind: "latest", id: slot.id + "-" + m.ref.id, series: m.ref, title: m.name });
+        resolved.push({ kind: "latest", id: slot.id + "-" + m.ref.id, series: m.ref, title: m.name, ...(keys === "supporting" ? {omitUnreadPublishedCount:true} : {}) });
       }
     } else {
       const type = available.types.find((t) => t.key === slot.typeKey);
@@ -71,6 +71,7 @@ export function resolveDashboardPreset(available: DashboardAvailable, preset?: D
           filter: slot.filter,
           pageSize: slot.pageSize,
           showPreview: slot.showPreview,
+          previewOnly: slot.previewOnly,
           columns: columns.slice(0, 32),
           description: slot.description,
           emptyText: slot.emptyText,
@@ -87,6 +88,7 @@ export function resolveDashboardPreset(available: DashboardAvailable, preset?: D
   const placedIds = (ids: string[]) => ids.flatMap((id) => placements.get(id) ?? []);
   return {
     width: preset.width,
+    ...(preset.showStrategy !== undefined ? {showStrategy:preset.showStrategy} : {}),
     widgets,
     sections: preset.sections.map((s) =>
       s.kind === "widgets"

@@ -161,7 +161,7 @@ describe("BusinessFunctionPage", () => {
     expect(analytics).toHaveTextContent("Requests served");
     expect(analytics).toHaveTextContent("12,345");
     expect(analytics).not.toHaveTextContent("Logged events");
-    expect(within(analytics).getByRole("link", { name: /analytics/i })).toHaveAttribute("href", "/c/acme/teams/reliability#progress");
+    expect(within(analytics).getByRole("link", { name: /analytics/i })).toHaveAttribute("href", `/c/acme/teams/reliability?function=${fn.id}#progress`);
     const plan = await screen.findByTestId("plan-block");
     const assessment = await screen.findByTestId("lead-assessment");
     expect(assessment).toHaveTextContent("The cache held up under load.");

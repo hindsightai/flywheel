@@ -1,6 +1,6 @@
 "use client";
 
-import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { keepPreviousData, useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { WorkProductDetail, WorkProductHistoryPage, WorkProductList, type WorkProductHistoryOutcome, type WorkProductMove, type WorkProductStop } from "@hindsight-os/shared";
 import { apiFetch } from "./client";
 import { useErrorToast } from "./errors";
@@ -23,6 +23,8 @@ export interface WorkProductFilters {
   /** True: the sent-out work products, newest sent out first. */
   sentOut?: boolean | undefined;
   limit?: number | undefined;
+  offset?: number | undefined;
+  order?: "dashboard" | undefined;
 }
 
 export function buildWorkProductSearch(filters: WorkProductFilters): string {
@@ -33,15 +35,18 @@ export function buildWorkProductSearch(filters: WorkProductFilters): string {
   if (filters.open !== undefined) params.set("open", String(filters.open));
   if (filters.sentOut !== undefined) params.set("sentOut", String(filters.sentOut));
   if (filters.limit !== undefined) params.set("limit", String(filters.limit));
+  if (filters.offset !== undefined) params.set("offset", String(filters.offset));
+  if (filters.order) params.set("order", filters.order);
   const search = params.toString();
   return search === "" ? "" : `?${search}`;
 }
 
-export function useWorkProducts(companyId: string, filters: WorkProductFilters = {}, enabled = true) {
+export function useWorkProducts(companyId: string, filters: WorkProductFilters = {}, enabled = true, keepPage = false) {
   return useQuery({
     queryKey: queryKeys.workProducts(companyId, filters),
     queryFn: ({ signal }) => apiFetch(`/companies/${companyId}/work-products${buildWorkProductSearch(filters)}`, { schema: WorkProductList, signal }),
     enabled: enabled && companyId !== "",
+    ...(keepPage ? { placeholderData: keepPreviousData } : {}),
   });
 }
 

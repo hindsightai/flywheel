@@ -1,4 +1,4 @@
-import { PACING_DEFAULTS, type Agent, type Artifact, type BusinessFunction, type BusinessFunctionPlan, type CommitmentSlotDay, type CommitmentSlotView, type DeliverableType, type Improvement, type KindTools, type Kpi, type KpiReading, type Measure, type Pipeline, type Routine, type RoutineRun, type Rule, type SetupChange, type Solution, type Task, type TaskInteraction, type Team, type TraitName, type WaitingGroup, type WaitingQuestion, type WorkProductDetail, type WorkProductListItem } from "@hindsight-os/shared";
+import { PACING_DEFAULTS, type Agent, type Artifact, type BusinessFunction, type BusinessFunctionPlan, type DashboardLayout, type FunctionDashboardLifecycle, type CommitmentSlotDay, type CommitmentSlotView, type DeliverableType, type Improvement, type KindTools, type Kpi, type KpiReading, type Measure, type Pipeline, type Routine, type RoutineRun, type Rule, type SetupChange, type Solution, type Task, type TaskInteraction, type Team, type TraitName, type WaitingGroup, type WaitingQuestion, type WorkProductDetail, type WorkProductListItem } from "@hindsight-os/shared";
 import { agent, api, ids, interaction, task } from "@test/fixtures";
 import type { MockRoute } from "@test/mock-fetch";
 import { pipeline, pipelineId } from "@/components/pipelines/test-fixtures";
@@ -463,8 +463,105 @@ export const noPlan = (businessFunctionId: string = functionIds.shorts): Busines
   request: null,
 });
 
+export const lifecycleFixture = (id = functionIds.shorts): FunctionDashboardLifecycle => ({
+  businessFunctionId: id,
+  phase: "ongoing",
+  lead: null,
+  steps: [],
+  currentTask: null,
+  firstDelivery: null,
+  requests: [],
+  findings: [],
+  plan: { documentId: null, taskIdentifier: null, status: "accepted", acceptedAt: "2026-11-01T00:00:00Z" },
+  startedWork: { kind: "task", id, at: "2026-11-01T01:00:00Z" },
+});
+
+export const layoutFixture = (rich = false): DashboardLayout => ({
+  revision: 1,
+  issues: [],
+  available: {
+    metrics: [
+      {
+        ref: { kind: "kpi", id: kpiIds.views },
+        key: "video-views",
+        name: "Video views",
+        primary: false,
+        unit: "count",
+        currency: null,
+        periodDays: 1,
+        timezone: "UTC",
+        subject: "work_product",
+        typeKey: "short-video",
+        calculation: "latest",
+      },
+    ],
+    types: [],
+  },
+  definition: rich
+    ? {
+        width: "wide",
+        sections: [
+          {
+            id: "results",
+            kind: "tabs",
+            title: "Channel performance",
+            defaultTab: "overview",
+            tabs: [
+              {
+                id: "overview",
+                label: "Channel overview",
+                layout: "primary-aside",
+                widgetIds: ["views", "subscribers"],
+                asideTitle: "Latest readings",
+              },
+              { id: "published", label: "Published videos", layout: "stack", widgetIds: ["inventory"] },
+            ],
+          },
+          { id: "gallery-section", kind: "widgets", widgetIds: ["gallery"] },
+        ],
+        widgets: [
+          {
+            id: "views",
+            kind: "trend",
+            title: "Daily views",
+            series: [{ kind: "measure", id: measureIds.views }],
+            chart: "bar",
+            periodDays: 30,
+            periodOptions: [7, 30],
+          },
+          { id: "subscribers", kind: "latest", title: "Subscribers", series: { kind: "measure", id: measureIds.watched } },
+          {
+            id: "inventory",
+            kind: "inventory",
+            title: "Published videos",
+            typeId: typeIds.shortVideo,
+            filter: "published",
+            view: "table",
+            pageSize: 10,
+            itemLabel: "Video",
+            emptyText: "No published videos yet.",
+            description: "Latest available readings per video. A dash means no reading has been recorded.",
+            columns: [{ kind: "metric", series: { kind: "kpi", id: kpiIds.views } }],
+          },
+          {
+            id: "gallery",
+            kind: "inventory",
+            title: "What the team made",
+            typeId: typeIds.shortVideo,
+            filter: "all",
+            view: "cards",
+            previewOnly: true,
+            pageSize: 12,
+            columns: [],
+          },
+        ],
+      }
+    : { width: "reading", showStrategy: true, widgets: [], sections: [{ id: "results", title: "Team outcome", kind: "widgets", widgetIds: [] }] },
+});
+
 export function teamRoutes(
   options: {
+    richLayout?: boolean;
     teams?: Team[];
     functions?: BusinessFunction[];
     /** Every task under a function. The board, the gallery and setup read these. */
@@ -515,7 +612,8 @@ export function teamRoutes(
   const listed = (url: string): WorkProductListItem[] => {
     const query = new URL(url, "http://localhost").searchParams;
     const teamOf = (item: WorkProductListItem) => functions.find((fn) => fn.id === item.function.id)?.teamId ?? null;
-    return workProducts.filter((item) => {
+    const matching = workProducts.filter((item) => {
+      if (query.get("order") === "dashboard" && item.stopReason !== null) return false;
       const out = item.sentOutAt !== null || item.closedAt !== null;
       if (query.get("open") === "true" && out) return false;
       if (query.get("open") === "false" && !out) return false;
@@ -525,6 +623,12 @@ export function teamRoutes(
       if (query.has("typeId") && item.type.id !== query.get("typeId")) return false;
       return true;
     });
+    if (query.get("order") === "dashboard") {
+      const rank = (item: WorkProductListItem) => item.flags.waitingOnYou ? 0 : item.preview?.mediaArtifactId ? 1 : 2;
+      matching.sort((a,b) => rank(a)-rank(b) || b.updatedAt.localeCompare(a.updatedAt));
+    }
+    const offset = Number(query.get("offset") ?? 0);
+    return matching.slice(offset, offset + Number(query.get("limit") ?? workProducts.length));
   };
   return [
     ...(options.workProductDetails ?? []).map((detail) => ({ path: api(`/companies/${ids.company}/work-products/${detail.id}`), body: detail })),
@@ -567,6 +671,8 @@ export function teamRoutes(
     // The routes of each function: its numbers, its measures, its slots today, its progress, its decisions, its plan and its ways to do better.
     // One function never reads another function's numbers or slots.
     ...functions.flatMap((fn) => [
+      { path: api(`/companies/${ids.company}/business-functions/${fn.id}/dashboard-lifecycle`), body: lifecycleFixture(fn.id) },
+      { path: api(`/companies/${ids.company}/business-functions/${fn.id}/dashboard-layout`), body: layoutFixture(options.richLayout) },
       { path: api(`/companies/${ids.company}/business-functions/${fn.id}/kpis`), body: { items: readings[fn.id] ?? [] } },
       { path: api(`/companies/${ids.company}/business-functions/${fn.id}/measures`), body: { items: measures[fn.id] ?? [] } },
       { path: api(`/companies/${ids.company}/business-functions/${fn.id}/slots`), body: slots[fn.id] ?? commitmentSlotDay() },

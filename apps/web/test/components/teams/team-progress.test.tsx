@@ -1,11 +1,12 @@
 import { fireEvent, screen, within } from "@testing-library/react";
-import type { FunctionProgress, OverviewMeasure, ProgressMeasure } from "@hindsight-os/shared";
+import type { DashboardLayout, FunctionProgress, OverviewMeasure, ProgressMeasure } from "@hindsight-os/shared";
 import { agent, api, company, ids, me } from "@test/fixtures";
 import { mockFetch } from "@test/mock-fetch";
 import { renderWithProviders } from "@test/render";
-import { businessFunction, functionIds, kpiIds, measureIds, solution } from "@/components/teams/test-fixtures";
+import { layoutFixture, businessFunction, deliverableType, teamRoutes, functionIds, kpiIds, measureIds, solution } from "@/components/teams/test-fixtures";
 import { TeamProgress } from "../../../src/components/teams/team-progress";
 import { workProductItem } from "@/components/work-products/test-fixtures";
+import { FunctionDashboardWidgets } from "@/components/teams/function-dashboard-widgets";
 import { aGoal } from "@/components/teams/outcome-fixtures";
 
 const days = ["2026-10-17", "2026-10-18", "2026-10-19", "2026-10-20"];
@@ -80,16 +81,95 @@ describe("TeamProgress", () => {
     const path = api(`/companies/${ids.company}/business-functions/${functionIds.shorts}/progress`);
     const scoped = path + "?workProductId=" + work.id;
     const calls = mockFetch([
+      { path: /work-products\?/, body: {items:[work]} },
       { path, body: progress({ measures: [daily, views] }) },
       { path: scoped, body: progress({ measures: [{ ...views, metric: { ...metric, headline: { day: days[3]!, value: 3098 } } }] }) },
     ]);
-    renderWithProviders(<TeamProgress functions={[businessFunction()]} workProducts={[work]} />, { company: company() });
+    renderWithProviders(<FunctionDashboardWidgets fn={businessFunction({solutionKey:"custom-support"})} layout={layoutFixture(true)} teamSlug="custom-support" />, { company: company() });
     expect(await screen.findByRole("heading", { name: "Daily views" })).toBeVisible();
     expect(screen.getByText(/Down 30 since 18 Oct/)).toBeVisible();
     expect(calls.some(call => call.url.includes("workProductId="))).toBe(false);
     fireEvent.mouseDown(tab(/Published videos/), { button: 0 });
     expect(await screen.findByText("3,098")).toBeVisible();
     expect(screen.getByRole("rowheader", { name: "Vending machine" })).toBeVisible();
+  });
+
+  it("only omits unread legacy publication counts in supporting readings configured to do so", async () => {
+    const layout = layoutFixture(true);
+    const supporting = layout.definition.widgets.find(w => w.kind === "latest");
+    if (!supporting || supporting.kind !== "latest") throw new Error("Fixture needs a supporting reading");
+    supporting.omitUnreadPublishedCount = true;
+    layout.definition.widgets.push({...supporting,id:"chosen",title:"All publications",omitUnreadPublishedCount:false});
+    layout.definition.sections.push({id:"chosen",kind:"widgets",widgetIds:["chosen"]});
+    const body = progress({measures:[series({key:"daily",name:"Daily views",measureId:measureIds.views},[1,2,3,4]),
+      series({key:"legacy",name:"Publications",measureId:measureIds.watched,countsAllPublished:true},[])]});
+    mockFetch([{path:api(`/companies/${ids.company}/business-functions/${functionIds.shorts}/progress`),body},
+      {path:/work-products\?/,body:{items:[]}}]);
+    renderWithProviders(<FunctionDashboardWidgets fn={businessFunction()} layout={layout} teamSlug="support" />, {company:company()});
+    expect(await screen.findByText("All publications")).toBeVisible();
+    expect(screen.queryByText("Subscribers")).toBeNull();
+  });
+
+  it.each(["line","bar"] as const)("renders an edited multi-series %s with a shared calendar and a table distinguishing zero from missing", async chart => {
+    const layout: DashboardLayout = layoutFixture();
+    layout.definition.widgets = [{id:"volume",kind:"trend",title:"Intake and resolutions", chart, periodDays:7,periodOptions:[7,30],
+      series:[{kind:"measure",id:measureIds.views},{kind:"measure",id:measureIds.engaged}]}];
+    layout.definition.sections = [{id:"operations",kind:"widgets",widgetIds:["volume"]}];
+    const measures = [
+      series({measureId:measureIds.views,key:"received",name:"Received"},[0,1,null,4]),
+      series({measureId:measureIds.engaged,key:"resolved",name:"Resolved",target:3},[1,1,2,3]),
+    ];
+    mockFetch([{path:api(`/companies/${ids.company}/business-functions/${functionIds.shorts}/progress`),body:progress({measures})}]);
+    renderWithProviders(<FunctionDashboardWidgets fn={businessFunction({solutionKey:""})} layout={layout} teamSlug="support" />, {company:company()});
+    expect(await screen.findByRole("heading", {name:"Intake and resolutions"})).toBeVisible();
+    fireEvent.click(screen.getByText("View daily readings"));
+    const table = screen.getByRole("table");
+    expect(within(table).getByRole("columnheader",{name:"Received"})).toBeVisible();
+    expect(within(table).getByRole("cell",{name:"0"})).toBeVisible();
+    expect(within(table).getByRole("cell",{name:"No reading yet"})).toBeVisible();
+    expect(screen.getByLabelText("Chart period")).toHaveValue("7");
+  });
+
+  it("requests the display window of a shorter-period KPI and excludes a headline predating the selected days", async () => {
+    const layout = layoutFixture();
+    layout.definition.widgets = [{kind:"trend",id:"cash",title:"Cash received",series:[{kind:"kpi",id:kpiIds.views}],chart:"bar",periodDays:30,periodOptions:[7,30]}];
+    layout.definition.sections = [{kind:"widgets",id:"analytics",widgetIds:["cash"]}];
+    const day = (n:number) => `2026-11-${String(n).padStart(2,"0")}`;
+    const points = Array.from({length:30},(_, i) => ({day:day(i+1),value:i===0 ? 900 : null,readings:i===0 ? 1 : 0}));
+    const metric: NonNullable<ProgressMeasure["metric"]> = {kpiId:kpiIds.views,question:"Cash received?",subject:"function",calculation:"period_sum",timezone:"UTC",currency:"EUR",
+      period:{from:day(24),to:day(30)},headline:{day:day(1),value:900},coverage:{observed:1,due:0,missed:0,unattributed:0},status:"observed",reason:null};
+    const cash = series({measureId:measureIds.views,key:"cash",name:"Cash received",unit:"money_cents",metric},[]);
+    const base = api(`/companies/${ids.company}/business-functions/${functionIds.shorts}/progress`);
+    const report = progress({from:day(1),to:day(30),measures:[{...cash,points:points.slice(-7)}]});
+    const expanded = base+`?from=${day(1)}&to=${day(30)}`;
+    const calls = mockFetch([{path:base,body:report},{path:expanded,body:{...report,measures:[{...cash,points,metric:{...metric,period:{from:day(1),to:day(30)}}}]}}]);
+    renderWithProviders(<FunctionDashboardWidgets fn={businessFunction()} layout={layout} teamSlug="finance" />, {company:company()});
+    const headline = await screen.findByText("€9.00",{selector:"p"});
+    expect(calls.some(call => call.url===expanded)).toBe(true);
+    fireEvent.change(screen.getByLabelText("Chart period"),{target:{value:"7"}});
+    expect(headline).toHaveTextContent("—");
+  });
+
+  it.each(["table","cards"] as const)("pages open cases in %s at the source while a retired metric leaves their links usable", async view => {
+    const type = deliverableType({label:"Incident",isDeliverable:false,fields:[{name:"severity",label:"Severity",kind:"text",required:false,identity:false,choice:false}]});
+    const fn = businessFunction({solutionKey:"",deliverableTypes:[type]});
+    const layout = layoutFixture();
+    layout.definition.widgets = [{kind:"trend",title:"Response time",id:"time",series:[{kind:"measure",id:measureIds.views}],chart:"line",periodDays:30,periodOptions:[30]},
+      {kind:"inventory",title:"Open cases",id:"cases",typeId:type.id,filter:"open",view,pageSize:2,columns:[{kind:"field",key:"severity"}]}];
+    layout.definition.sections=[{id:"data",kind:"widgets",widgetIds:["time","cases"]}];
+    layout.issues=[{widgetId:"time",message:"Replace the retired response time measure."}];
+    const cases = ["One","Two","Three"].map((name,i) => workProductItem({id:`019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e9a0${i}`,title:name,fields:{severity:"High"}}));
+    const calls = mockFetch([{path:api(`/companies/${ids.company}/business-functions/${fn.id}/progress`),status:500,body:{error:{message:"Measurement failed",code:"internal",requestId:"r"}}},...teamRoutes({functions:[fn],workProducts:cases})]);
+    renderWithProviders(<FunctionDashboardWidgets fn={fn} layout={layout} teamSlug="support" />, {company:company()});
+    expect(await screen.findByRole("link",{name:"One"})).toBeVisible();
+    expect(screen.getAllByText("Severity")[0]).toBeVisible();
+    if (view === "cards") expect(screen.getByTestId("team-deliverables").querySelector("a")).toHaveAttribute("href",`/c/acme/teams/support/work?function=${fn.id}&type=${type.id}`);
+    expect(screen.getByText("Replace the retired response time measure.")).toBeVisible();
+    fireEvent.click(screen.getByRole("button",{name:"Next"}));
+    expect(await screen.findByRole("link",{name:"Three"})).toHaveAttribute("href",`/c/acme/work/${cases[2]!.id}`);
+    const query = calls.find(call => call.url.includes("offset=2"))!;
+    const params = new URL(query.url,"http://localhost").searchParams;
+    expect(Object.fromEntries(params)).toMatchObject({functionId:fn.id,typeId:type.id,open:"true",limit:"3",offset:"2"});
   });
 
   it("uses the server's metric headline and keeps work-product readings separate from channel readings", async () => {

@@ -11,7 +11,8 @@ import { AgentAvatar } from "@/components/agent-character/agent-avatar";
 import { measureItems, MeasureView } from "@/components/teams/team-progress";
 import { DecisionsFromResults } from "@/components/teams/decisions-from-results";
 import { HypothesesList, isTesting } from "@/components/teams/hypotheses-list";
-import { useProgress } from "@/lib/api/business-functions";
+import { matchesSeries, primarySeries } from "@/lib/dashboard-series";
+import { useDashboardLayout, useProgress } from "@/lib/api/business-functions";
 import { useExperiments } from "@/lib/api/experiments";
 import { useSolution } from "@/lib/api/solutions";
 import { formatCalendarDay, formatDateTime, formatMeasureValue } from "@/lib/format";
@@ -22,8 +23,10 @@ function FunctionAnalytics({ fn, progress, teamPath }: { fn: BusinessFunction; p
   const t = useTranslations("functionOverview");
   const solution = useSolution(fn.solutionKey || null);
   const items = measureItems([fn], [progress], null, (_, key) => betterOf(solution.data, key));
+  const layout = useDashboardLayout(useCompany().id, fn.id);
+  const primary = primarySeries(layout.data?.definition);
   const primaryKey = progress.northStar?.measureKeys[0];
-  const item = (fn.solutionKey === "run-a-youtube-channel" && items.find(i => i.measure.key === "channel-daily-views"))
+  const item = (primary && items.find(i => matchesSeries(i.measure, primary)))
     || items.find(i => i.measure.key === primaryKey) || items.find(i => i.latest) || items[0];
   const chart = useTranslations("progress");
   const measure = item?.measure;
@@ -39,7 +42,7 @@ function FunctionAnalytics({ fn, progress, teamPath }: { fn: BusinessFunction; p
           <p className="text-xs text-muted-foreground">{formatCalendarDay(latest.day)}{delta !== null && previous && <> · {chart(delta < 0 ? "downSince" : delta > 0 ? "upSince" : "sameSince", { change: formatMeasureValue(Math.abs(delta), measure.unit, measure.metric?.currency), date: formatCalendarDay(previous.day) })}</>}{measure.from && ` · ${measure.from}`}</p>
         </> : <p className="mt-2 text-sm text-muted-foreground">{measure?.metric?.reason ?? t("noReadings")}</p>}
         {latest && measure?.metric?.reason && <p className="mt-2 text-xs text-muted-foreground">{measure.metric.reason}</p>}
-        {teamPath && <Link href={`${teamPath}#progress`} className="mt-3 inline-block text-sm text-primary hover:underline">{t("openAnalytics")}</Link>}
+        {teamPath && <Link href={`${teamPath}?function=${fn.id}#progress`} className="mt-3 inline-block text-sm text-primary hover:underline">{t("openAnalytics")}</Link>}
       </div>
       {item && item.measure.points.filter(point => point.value !== null).length >= 2 && <div className="min-w-0"><MeasureView item={item} /></div>}
     </section>

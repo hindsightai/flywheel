@@ -1,7 +1,7 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
-import { BusinessFunctionPlan, CommitmentSlotDay, DecisionList, FunctionProgress } from "@hindsight-os/shared";
+import { DashboardLayout, FunctionDashboardLifecycle, BusinessFunctionPlan, CommitmentSlotDay, DecisionList, FunctionProgress } from "@hindsight-os/shared";
 import { apiFetch } from "./client";
 import { queryKeys } from "./keys";
 
@@ -62,5 +62,21 @@ export function usePlan(companyId: string, functionId: string | null) {
     queryKey: queryKeys.plan(companyId, functionId ?? ""),
     queryFn: ({ signal }) => apiFetch(`/companies/${companyId}/business-functions/${functionId}/plan`, { schema: BusinessFunctionPlan, signal }),
     enabled: companyId !== "" && functionId !== null && functionId !== "",
+  });
+}
+
+export function useDashboardLifecycle(companyId: string, functionId?: string) {
+  return useQuery({
+    queryKey: [...queryKeys.company(companyId), "dashboard-lifecycle", functionId],
+    queryFn: ({ signal }) => apiFetch(`/companies/${companyId}/business-functions/${functionId}/dashboard-lifecycle`, { schema: FunctionDashboardLifecycle, signal }),
+    enabled: Boolean(companyId && functionId),
+  });
+}
+
+export function useDashboardLayout(companyId: string, functionId?: string) {
+  return useQuery({
+    queryKey: [...queryKeys.company(companyId), "dashboard-layout", functionId],
+    queryFn: ({ signal }) => apiFetch(`/companies/${companyId}/business-functions/${functionId}/dashboard-layout`, { schema: DashboardLayout, signal }),
+    enabled: Boolean(companyId && functionId),
   });
 }

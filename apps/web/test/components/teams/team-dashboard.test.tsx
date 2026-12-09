@@ -1,30 +1,27 @@
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
-import { agent, api, blocked, cmo, company, ids, liveRunItem, me, overview, overviewTeam, retiredAgent, writer } from "@test/fixtures";
+import { agent, api, blocked, cmo, company, ids, liveRunItem, me, retiredAgent, writer } from "@test/fixtures";
 import { mockFetch } from "@test/mock-fetch";
 import { renderWithProviders } from "@test/render";
 import {
   businessFunction,
   deliverable,
-  deliverableType,
   functionIds,
-  improvement,
-  measureIds,
   oneOfEach,
   routine,
   sreFunction,
-  stagedFunction,
   team,
   teamRoutes,
   videoArtifact,
   waitingGroup,
   waitingQuestion,
   workProduct,
+  layoutFixture, lifecycleFixture,
 } from "@/components/teams/test-fixtures";
-import { pipeline, stage } from "@/components/pipelines/test-fixtures";
 import { inStage, workProductIds, workProductItem } from "@/components/work-products/test-fixtures";
-import type { FunctionProgress, Task, TaskListItem } from "@hindsight-os/shared";
+import type { Task, TaskListItem } from "@hindsight-os/shared";
 import { claudePlanWait } from "@/components/teams/why-nothing-runs";
-import { aGoal } from "@/components/teams/outcome-fixtures";
+import { FunctionDashboardWidgets } from "@/components/teams/function-dashboard-widgets";
+import { useRouter } from "next/navigation";
 import { TeamDashboard } from "../../../src/components/teams/team-dashboard";
 
 /** The Ford video went out yesterday. The published cards show it. */
@@ -47,40 +44,67 @@ const render = (extra: Parameters<typeof teamRoutes>[0] = {}) => {
   return renderWithProviders(<TeamDashboard teamSlug="video-production" />, { company: company() });
 };
 
-/** The rows of the work list that are hand-overs, as links. The list waits for the published work, so it can leave a published document out. */
-const handedLinks = async () => {
-  const list = await screen.findByTestId("handed-list");
-  const links = () =>
-    within(list)
-      .getAllByRole("listitem")
-      .filter((row) => row.firstElementChild?.textContent === "Handed over")
-      .map((row) => within(row).getByRole("link"));
-  await waitFor(() => expect(links().length).toBeGreaterThan(0));
-  return links();
-};
-
 /** One request to answer, on its own task. */
 const ask = (n: number) =>
   waitingQuestion({ id: `019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e9a0${n}`, kind: "questions", title: `Question ${n}`, taskId: `019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e9b0${n}`, taskIdentifier: `ACME-1${n}`, taskTitle: `Task ${n}` });
 
 describe("TeamDashboard", () => {
-  /** The owner's layout of 2026-11-07: four blocks in one column, and no count tiles. */
-  it("leads with the work delivered, then the request and the outcome", async () => {
-    render();
-    const next = await screen.findByTestId("next-action");
-    const progress = await screen.findByTestId("team-progress");
-    const work = screen.getByTestId("team-work");
-    const activity = screen.getByRole("link", { name: "All activity" });
-    expect(activity).toHaveAttribute("href", "/c/acme/audit");
-    const order = [work, next, progress, activity];
-    for (const [index, element] of order.slice(1).entries()) expect(order[index]!.compareDocumentPosition(element) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(within(work).getByRole("heading", { name: "This week" })).toBeInTheDocument();
-    // The count tiles and the function card are gone. Each number shows once.
-    expect(screen.queryByText("Delivered this week")).toBeNull();
-    expect(screen.queryByText("In flight")).toBeNull();
-    expect(screen.queryByTestId("function-card")).toBeNull();
-    expect(screen.queryByTestId("goal-line")).toBeNull();
-    expect(screen.queryByText(/published of \d+ started/)).toBeNull();
+  it("opens the selected function's live kickoff request without repeating the team attention row", async () => {
+    const fn = sreFunction();
+    globalThis.__hosTestSearch = `function=${fn.id}`;
+    const req = ask(1);
+    mockFetch([
+      { path: api(`/companies/${ids.company}/business-functions/${fn.id}/dashboard-lifecycle`), body: {
+        businessFunctionId: fn.id, phase: "kickoff", lead: { id: ids.writer, name: "Wren" }, firstDelivery: "Reliability plan",
+        steps: [], currentTask: null, findings: [], plan: { documentId: null, taskIdentifier: null, status: "preparing", acceptedAt: null },
+        requests: [{ id: req.id, title: req.title, taskIdentifier: req.taskIdentifier, verb: "answer", inboxItem: `question:${req.id}` }], startedWork: null,
+      } },
+      ...routes({functions: [businessFunction(), fn], groups: [waitingGroup({questions: [req]})]}),
+    ]);
+    renderWithProviders(<TeamDashboard teamSlug="video-production" />, {company: company()});
+    await screen.findByText("Reliability plan", {exact:false});
+    expect(screen.getByRole("link", {name: "Answer"})).toHaveAttribute("href", expect.stringContaining(encodeURIComponent(`question:${req.id}`)));
+    expect(screen.getByRole("tab", {name: fn.name})).toHaveAttribute("aria-selected", "true");
+    expect(screen.queryByTestId("next-action")).toBeNull();
+    expect(screen.queryByTestId("team-progress")).toBeNull();
+  });
+
+  it("switches between installed functions by URL and uses the available function after removal", async () => {
+    const fn = sreFunction();
+    const first = businessFunction();
+    const other = {...lifecycleFixture(fn.id), phase:"kickoff", firstDelivery:"Reliability plan", startedWork:null};
+    globalThis.__hosTestSearch = `function=${first.id}&view=home`;
+    mockFetch([
+      {path: api(`/companies/${ids.company}/business-functions/${fn.id}/dashboard-lifecycle`), body:other},
+      ...routes({functions:[first,fn]}),
+    ]);
+    const tree = renderWithProviders(<TeamDashboard teamSlug="video-production" />, {company:company()});
+    expect(await screen.findByRole("heading", {name:"Team outcome"})).toBeInTheDocument();
+    fireEvent.mouseDown(screen.getByRole("tab", {name:fn.name}), {button:0});
+    expect(useRouter().replace).toHaveBeenCalledWith(expect.stringContaining(`function=${fn.id}&view=home`), {scroll:false});
+    globalThis.__hosTestSearch = `function=${fn.id}&view=home`;
+    tree.rerender(<TeamDashboard teamSlug="video-production" />);
+    expect(screen.queryByRole("heading", {name:"Team outcome"})).toBeNull();
+    expect(await screen.findByText("Reliability plan", {exact:false})).toBeVisible();
+    globalThis.__hosTestSearch = "function=removed";
+    tree.rerender(<TeamDashboard teamSlug="video-production" />);
+    expect(await screen.findByRole("tab", {name:first.name})).toHaveAttribute("aria-selected","true");
+  });
+
+  it("shows the empty team directly when there are no installed functions", async () => {
+    render({functions:[]});
+    expect(await screen.findByText("This team has no business function")).toBeInTheDocument();
+    expect(screen.queryByRole("tablist")).toBeNull();
+    expect(screen.queryByTestId("team-progress")).toBeNull();
+  });
+
+  it("shows a lifecycle read failure with retry and keeps the weekly report off screen", async () => {
+    mockFetch([{path:api(`/companies/${ids.company}/business-functions/${functionIds.shorts}/dashboard-lifecycle`),status:503,
+      body:{error:{code:"internal",message:"Unavailable",requestId:"r"}}}, ...routes()]);
+    renderWithProviders(<TeamDashboard teamSlug="video-production" />, {company:company()});
+    expect(await screen.findByRole("alert")).toBeVisible();
+    expect(screen.queryByTestId("team-progress")).toBeNull();
+    expect(screen.queryByTestId("team-work")).toBeNull();
   });
 
   /** The rail, the board chip and the overview all say 2 for this queue. The band names one and counts the other. */
@@ -137,7 +161,7 @@ describe("TeamDashboard", () => {
     render();
     const outcome = await screen.findByTestId("team-outcome");
     const progress = await screen.findByTestId("team-progress");
-    expect(screen.getByTestId("team-work").compareDocumentPosition(outcome) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(progress.compareDocumentPosition(outcome) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(outcome.closest("details")).not.toHaveAttribute("open");
     screen.getByText("Goals, experiments and decisions").click();
     // The function has no north star yet. The tile links to the function's settings.
@@ -228,80 +252,6 @@ describe("TeamDashboard", () => {
    * queue holds; an agent is doing it when an agent moves its task; blocked when its task is blocked for a reason
    * that needs action.
    */
-  describe("setup progress", () => {
-    const asked = "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f41";
-    const setupItems = () => [
-      workProduct({ id: asked, identifier: "MEDA-401", title: "Connect YouTube" }),
-      workProduct({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f42", identifier: "MEDA-402", status: "in_progress", assignee: { kind: "agent", id: ids.cmo } }),
-      workProduct({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f43", identifier: "MEDA-403", status: "blocked", blockedReason: { code: "agent_blocked", params: {}, since: "2026-10-30T02:00:00.000Z" } }),
-      workProduct({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f44", identifier: "MEDA-404", status: "done", completedAt: "2026-10-30T02:00:00.000Z" }),
-    ];
-    /** The setup request on the first task, as the queue answers it. */
-    const setupQueue = () => [waitingGroup({ questions: [waitingQuestion({ kind: "confirmation", title: "Connect YouTube", taskId: asked, taskIdentifier: "MEDA-401", taskTitle: "Connect YouTube", agentId: null, agentName: null })] })];
-
-    it("counts the four states of setup while a function is still setting up", async () => {
-      render({ functions: [stagedFunction({ status: "setting_up" })], tasks: setupItems(), groups: setupQueue() });
-      const panel = await screen.findByTestId("setup-progress");
-      expect(panel).toHaveTextContent("Setting up Example channel");
-      expect(panel).toHaveTextContent("1 of 4 settled");
-      expect(panel).toHaveTextContent("1 settled");
-      expect(panel).toHaveTextContent("1 waits on you");
-      expect(panel).toHaveTextContent("1 an agent is doing now");
-      expect(panel).toHaveTextContent("1 blocked");
-      expect(panel).toHaveTextContent("The team starts producing on its own as soon as everything that waits on you is settled.");
-    });
-
-    /** The panel counts the function's own tasks. Another function's tasks are not its setup. */
-    it("counts only the tasks of the function that is setting up", async () => {
-      render({
-        functions: [stagedFunction({ status: "setting_up" }), sreFunction()],
-        tasks: [...setupItems(), workProduct({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f45", businessFunctionId: functionIds.sre, status: "done", completedAt: "2026-10-30T02:00:00.000Z" })],
-        groups: setupQueue(),
-      });
-      expect(await screen.findByTestId("setup-progress")).toHaveTextContent("1 of 4 settled");
-    });
-
-    /** A cancelled task is not setup any more. It is in no state and not in the total. */
-    it("leaves a cancelled task out of every count", async () => {
-      render({
-        functions: [stagedFunction({ status: "setting_up" })],
-        tasks: [...setupItems(), workProduct({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f46", status: "cancelled" })],
-        groups: setupQueue(),
-      });
-      const panel = await screen.findByTestId("setup-progress");
-      expect(panel).toHaveTextContent("1 of 4 settled");
-      expect(panel).toHaveTextContent("1 waits on you");
-    });
-
-    /** Part 1: the site is answered and Search Console is open. Search Console holds nothing, so no card counts it. */
-    it("draws no setup panel when only optional setup tasks are open", async () => {
-      const site = workProduct({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f47", identifier: "MEDA-405", status: "done", completedAt: "2026-10-30T02:00:00.000Z" });
-      const searchConsole = workProduct({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f48", identifier: "MEDA-406", setupSlotKey: "search-console", setupOptional: true });
-      render({ functions: [stagedFunction({ status: "setting_up" })], tasks: [site, searchConsole], groups: [] });
-      expect(await screen.findByTestId("team-state")).toBeInTheDocument();
-      expect(screen.queryByTestId("setup-progress")).toBeNull();
-    });
-
-    /** Part 1: a task made before migration 0042 reads `setupOptional` false. The list of ways to do better names it. */
-    it("counts a task the list of ways to do better names as optional", async () => {
-      render({ functions: [stagedFunction({ status: "setting_up" })], tasks: setupItems(), groups: [], improvements: [improvement({ taskId: asked, identifier: "MEDA-401" })] });
-      const panel = await screen.findByTestId("setup-progress");
-      await waitFor(() => expect(panel).toHaveTextContent("1 of 3 settled"));
-      expect(panel).toHaveTextContent("0 wait on you");
-    });
-
-    it("draws no setup panel for a function that is running", async () => {
-      render({ functions: [stagedFunction()], tasks: setupItems() });
-      expect(await screen.findByTestId("team-work")).toBeInTheDocument();
-      expect(screen.queryByTestId("setup-progress")).toBeNull();
-    });
-  });
-
-  /**
-   * One true reason, and one fix.
-   *
-   * The dashboard says the first reason that holds, in the order a person would check them, and nothing else.
-   */
   describe("why nothing is running", () => {
     it("says the function is still setting up, and counts what waits on the person", async () => {
       render({ functions: [businessFunction({ status: "setting_up" })], groups: [waitingGroup()] });
@@ -341,7 +291,7 @@ describe("TeamDashboard", () => {
     it("does not call an agent stopped when its sentence asks nothing of the person", async () => {
       const idle = agent({ name: "Wren Ito", runtime: { ...agent().runtime, blockedReason: blocked("nothing_actionable", { agent: "Wren Ito" }) } });
       render({ functions: [businessFunction()], groups: [], agents: [idle] });
-      expect(await screen.findByTestId("team-work")).toBeInTheDocument();
+      expect(await screen.findByTestId("team-progress")).toBeInTheDocument();
       expect(screen.queryByText(/is stopped/)).toBeNull();
     });
 
@@ -552,193 +502,12 @@ describe("TeamDashboard", () => {
     });
   });
 
-  /**
-   * The owner's choice of 2026-11-07: block 3 says whether the team delivers what the plan promised this week. One
-   * sentence, then one card per promised work product: published, in progress, or Not started.
-   */
-  describe("this week", () => {
-    const rate = (count: number) => ({ ...businessFunction().commitment!, kind: "rate" as const, times: [], count, periodMinutes: 7 * 24 * 60 });
-    const weekly = (count: number) => [businessFunction({ deliverableTypes: [deliverableType({ pipelineId: pipeline().id })], commitment: rate(count) })];
-    const writerNow = { agent: { id: ids.writer, name: "Wren Ito" }, task: { id: deliverable().id, identifier: "MEDA-9", title: "Draft" }, since: "2026-10-28T09:00:00.000Z" };
-    const owned = pipeline({ stages: [stage("triage", { ownerAgentName: "Maya Chen" }), stage("working"), stage("done")] });
-    const open = (n: number, overrides: Parameters<typeof workProductItem>[0]) => workProductItem({ id: `019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e8b1${n}`, title: `Open ${n}`, ...overrides });
-    const sent = (n: number, days: number) => workProductItem({ id: `019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e8a0${n}`, title: `Video ${n}`, stage: inStage("done"), sentOutAt: new Date(Date.now() - days * 86_400_000).toISOString() });
-    const kinds = async () => (await screen.findAllByRole("listitem")).filter((item) => item.dataset.kind).map((item) => item.dataset.kind);
-
-    it("says how many work products went out, and draws one slot per promised one", async () => {
-      render({ functions: weekly(3), pipelines: [owned], workProducts: [sent(1, 1), open(1, { stage: inStage("working"), flags: { waitingOnYou: true, blocked: false, blockedReason: null } })] });
-      const work = await screen.findByTestId("team-work");
-      expect(within(work).getByRole("heading", { name: "This week" })).toBeInTheDocument();
-      await waitFor(() => expect(within(work).getByTestId("week-sentence")).toHaveTextContent("1 short video published this week. 1 in progress. It waits on you."));
-      expect(await kinds()).toEqual(["published", "progress"]);
-      expect(within(work).queryByText("Not started")).toBeNull();
-      // No separate sub-headings and no stage dots.
-      expect(within(work).queryByText("In progress")).toBeNull();
-      expect(within(work).queryByText("Published this week")).toBeNull();
-      expect(screen.queryByTestId("stage-dots")).toBeNull();
-    });
-
-    it("puts the published work first, newest first, then the work in progress, and leaves out work older than a week", async () => {
-      render({ functions: weekly(3), workProducts: [sent(2, 3), sent(1, 1), sent(3, 12), open(1, {})] });
-      const cards = await screen.findByTestId("week-cards");
-      await waitFor(() => expect(within(cards).getAllByRole("listitem").map((item) => within(item).queryByRole("link")?.textContent)).toEqual(["Video 1", "Video 2", "Open 1"]));
-      expect(screen.getByTestId("week-sentence")).toHaveTextContent("2 short videos published this week.");
-      // The published card opens its work product and says when it went out.
-      const card = within(cards).getAllByTestId("sent-out-card")[0]!;
-      expect(within(card).getByRole("link")).toHaveAttribute("href", "/c/acme/work/019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e8a01");
-      expect(card).toHaveTextContent(/Out 1d ago/);
-    });
-
-    it("names the stage of the work in progress and who has it", async () => {
-      render({
-        functions: weekly(4),
-        pipelines: [owned],
-        workProducts: [
-          open(1, { title: "Picked in triage", stage: inStage("triage") }),
-          open(2, { title: "Being written", stage: inStage("working"), workingNow: writerNow }),
-          open(3, { title: "Stuck in working", stage: inStage("working"), flags: { waitingOnYou: false, blocked: true, blockedReason: null } }),
-          open(4, { title: "Waits in triage", stage: inStage("triage"), flags: { waitingOnYou: true, blocked: false, blockedReason: null } }),
-        ],
-      });
-      const rows = await screen.findAllByTestId("in-progress-row");
-      expect(rows.map((row) => within(row).getAllByRole("link")[0]!.textContent)).toEqual(["Waits in triage", "Being written", "Stuck in working", "Picked in triage"]);
-      expect(within(rows[0]!).getByRole("link")).toHaveAttribute("href", "/c/acme/work/019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e8b14");
-      expect(within(rows[0]!).getByTestId("in-progress-stage")).toHaveTextContent("Stage 1 of 3: Triage·Waits on you");
-      expect(within(rows[0]!).getByText("Waits on you")).not.toHaveClass("text-warning-text");
-      expect(within(rows[1]!).getByRole("link", { name: "Draft" })).toHaveAttribute("href", "/c/acme/tasks/MEDA-9");
-      expect(within(rows[1]!).getByTestId("in-progress-stage")).toHaveTextContent("Wren Ito, working now");
-      expect(within(rows[2]!).getByText("Blocked")).toHaveClass("text-danger-text");
-      expect(within(rows[3]!).getByTestId("in-progress-stage")).toHaveTextContent("Maya Chen");
-      // A card in progress has a dashed edge, so it does not read as published.
-      expect(rows[0]).toHaveClass("border-dashed");
-      expect(screen.getByTestId("week-sentence")).toHaveTextContent("No short videos published this week. 4 in progress. 1 waits on you.");
-    });
-
-    /**
-     * Fault: "2 of 1 battlecard published" when the team went past the promise. At or above the promise the
-     * sentence gives the number and then the promise.
-     */
-    it("gives the number and not the promise when the team passes the promise", async () => {
-      render({ functions: weekly(1), workProducts: [sent(1, 1), sent(2, 2)] });
-      await waitFor(() => expect(screen.getByTestId("week-sentence")).toHaveTextContent("2 short videos published this week. Nothing in progress."));
-    });
-
-    it("says one in the singular", async () => {
-      render({ functions: weekly(1), workProducts: [sent(1, 1)] });
-      await waitFor(() => expect(screen.getByTestId("week-sentence")).toHaveTextContent("1 short video published this week."));
-    });
-
-    it("says No when nothing went out", async () => {
-      render({ functions: weekly(1), workProducts: [] });
-      await waitFor(() => expect(screen.getByTestId("week-sentence")).toHaveTextContent("No short videos published this week. Nothing in progress."));
-    });
-
-    it("links to the rest of the work in progress when it does not fit in the slots", async () => {
-      render({ functions: weekly(2), workProducts: [1, 2, 3, 4].map((n) => open(n, {})) });
-      expect(await screen.findAllByTestId("in-progress-row")).toHaveLength(2);
-      expect(screen.getByRole("link", { name: "2 more in progress" })).toHaveAttribute("href", "/c/acme/teams/video-production/work");
-      expect(screen.queryByTestId("empty-slot")).toBeNull();
-    });
-
-    /** With no weekly promise there are no slots: the newest published work and the work in progress, three cards at most. */
-    it("shows the newest published work and the work in progress when the function makes no weekly promise", async () => {
-      render({ workProducts: [sent(1, 1), sent(2, 12), sent(3, 14), sent(4, 20), openLego()] });
-      const cards = await screen.findByTestId("week-cards");
-      await waitFor(() => expect(within(cards).getAllByRole("listitem").map((item) => within(item).getByRole("link").textContent)).toEqual(["Video 1", "Video 2", "Video 3"]));
-      expect(screen.getByTestId("week-sentence")).toHaveTextContent("1 short video published this week. 1 in progress.");
-      expect(screen.queryByTestId("empty-slot")).toBeNull();
-      expect(screen.getByRole("link", { name: "See all published work" })).toHaveAttribute("href", "/c/acme/teams/video-production/published");
-      expect(screen.getByRole("link", { name: "1 more in progress" })).toBeInTheDocument();
-    });
-
-    it("says the count in the plural with no weekly promise", async () => {
-      render({ workProducts: [sent(1, 1), sent(3, 2), openLego()] });
-      await waitFor(() => expect(screen.getByTestId("week-sentence")).toHaveTextContent("2 short videos published this week. 1 in progress."));
-    });
-
-    it("says nothing went out this week with no weekly promise", async () => {
-      render({ workProducts: [sent(1, 12)] });
-      await waitFor(() => expect(screen.getByTestId("week-sentence")).toHaveTextContent("No short videos published this week. Nothing in progress."));
-    });
-
-    it("opens the delivered page and shows the subject the team targeted", async () => {
-      const product = sent(1, 1);
-      const type = deliverableType({ id: product.type.id, fields: [
-        { name: "search-term", kind: "text", required: true, identity: true, choice: false },
-        { name: "url", kind: "text", required: false, identity: false, choice: false },
-      ] });
-      render({ functions: [businessFunction({ deliverableTypes: [type] })], workProducts: [
-        { ...product, fields: { "search-term": "memory for agents", url: "https://example.com/articles/memory" } },
-      ] });
-      const card = await screen.findByTestId("sent-out-card");
-      expect(card).toHaveTextContent("memory for agents");
-      expect(within(card).getByRole("link", { name: "Open on example.com" })).toHaveAttribute("href", "https://example.com/articles/memory");
-      expect(within(card).getByRole("link", { name: product.title })).toHaveAttribute("href", `/c/acme/work/${product.id}`);
-    });
-
-    it("names each function in its sentence when the team has several", async () => {
-      render({ functions: [businessFunction({ commitment: rate(2) }), sreFunction()], workProducts: [sentFord()] });
-      const sentences = await screen.findAllByTestId("week-sentence");
-      await waitFor(() => expect(sentences[0]).toHaveTextContent("Example channel: 1 short video published this week. Nothing in progress."));
-      expect(sentences).toHaveLength(2);
-    });
-  });
-
-  it("lists nothing for a function that has published nothing", async () => {
-    render({ functions: [sreFunction()], tasks: [], workProducts: [], artifacts: [] });
-    expect(await screen.findByTestId("team-work")).toBeInTheDocument();
-    expect(screen.queryByTestId("work-list")).toBeNull();
-    expect(screen.queryByTestId("week-cards")).toBeNull();
-  });
-});
-
-const handedDocument = (n: number, overrides: Parameters<typeof videoArtifact>[0] = {}) =>
-  videoArtifact({
-    id: `019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f9${n}`,
-    kind: "document",
-    asset: null,
-    title: `Brief ${n}`,
-    taskId: null,
-    taskIdentifier: `ACME-${20 + n}`,
-    producedByAgentId: ids.cmo,
-    producedByAgentName: "Cleo",
-    createdAt: `2026-10-2${n}T09:00:00.000Z`,
-    ...overrides,
-  });
-
-describe("TeamDashboard hand-overs", () => {
-  it("lists what the team handed over, newest first, and leaves out other teams", async () => {
-    render({ artifacts: [handedDocument(1), handedDocument(3), handedDocument(2), handedDocument(4, { title: "Not ours", producedByAgentId: ids.writer })] });
-    const links = await handedLinks();
-    expect(links.map((link) => link.textContent)).toEqual(["Brief 3", "Brief 2", "Brief 1"]);
-    expect(links[0]).toHaveAttribute("href", "/c/acme/tasks/ACME-23");
-    expect(screen.queryByText("Not ours")).toBeNull();
-  });
-
-  /** Friction item 5: the dashboard never repeats itself. A published deliverable shows once, under Published work. */
-  it("leaves out a hand-over of a task whose work product is published", async () => {
-    render({ tasks: [fordTask()], artifacts: [handedDocument(1), handedDocument(2, { title: "The published card", taskId: deliverable().id })] });
-    expect((await handedLinks()).map((link) => link.textContent)).toEqual(["Brief 1"]);
-    expect(screen.queryByText("The published card")).toBeNull();
-  });
-
-  it("lists no hand-over when every hand-over is a published deliverable", async () => {
-    render({ tasks: [fordTask()], artifacts: [handedDocument(1, { taskId: deliverable().id })] });
-    expect(await screen.findByRole("link", { name: "Ford Model T in 60 seconds" })).toBeInTheDocument();
-    expect(screen.queryByText("Handed over")).toBeNull();
-  });
-
-  it("lists no hand-over when the team handed nothing over", async () => {
-    render({ artifacts: [] });
-    await screen.findByTestId("team-work");
-    expect(screen.queryByText("Handed over")).toBeNull();
-  });
 });
 
 describe("TeamDashboard and the team settings page", () => {
   it("leaves the plan block and the rules to the team settings page", async () => {
     render();
-    expect(await screen.findByTestId("team-work")).toBeInTheDocument();
+    expect(await screen.findByTestId("team-progress")).toBeInTheDocument();
     expect(screen.queryByTestId("team-plans")).toBeNull();
     expect(screen.queryByTestId("team-rules")).toBeNull();
   });
@@ -749,7 +518,7 @@ describe("TeamDashboard routines", () => {
   it("lists no routine, and does not read the routines", async () => {
     mockFetch(routes({ routines: [routine()] }));
     renderWithProviders(<TeamDashboard teamSlug="video-production" />, { company: company() });
-    await screen.findByTestId("team-work");
+    await screen.findByTestId("team-progress");
     expect(screen.queryByTestId("team-routines")).toBeNull();
     expect(screen.queryByText("Daily start")).toBeNull();
     expect((global.fetch as jest.Mock).mock.calls.map(([url]) => String(url)).filter((url) => url.endsWith("/routines"))).toEqual([]);
@@ -793,7 +562,7 @@ describe("TeamDashboard header", () => {
   /** DESIGN.md, the vocabulary, rule 3: the breadcrumb names the team, so the body does not repeat it. */
   it("names the team in the breadcrumb only, with no line that counts functions and agents", async () => {
     render();
-    await screen.findByTestId("team-work");
+    await screen.findByTestId("team-progress");
     expect(within(screen.getByTestId("page-header")).getByText("Video Production")).toBeInTheDocument();
     expect(screen.queryByRole("heading", { name: "Video Production" })).toBeNull();
     expect(screen.queryByText(/business function\. .* agents?\./)).toBeNull();
@@ -823,87 +592,6 @@ describe("TeamDashboard header", () => {
   });
 });
 
-describe("TeamDashboard main measure", () => {
-  const main = (overrides: Partial<NonNullable<ReturnType<typeof overviewTeam>["mainMeasure"]>> = {}) => ({
-    ...overviewTeam().mainMeasure!,
-    id: measureIds.views,
-    businessFunctionId: functionIds.shorts,
-    businessFunctionName: "YouTube Shorts",
-    name: "Video views",
-    ...overrides,
-  });
-  /** The progress of the video function: views on two days, and the engagement with no reading. */
-  const progress: FunctionProgress = {
-    businessFunctionId: functionIds.shorts,
-    from: "2026-10-17",
-    to: "2026-10-18",
-    choice: null,
-    measures: [
-      { measureId: measureIds.engaged, key: "video-engagement", name: "Video engagement", unit: "count" as const, from: "video rows", points: [{ day: "2026-10-17", value: null, readings: 0 }, { day: "2026-10-18", value: null, readings: 0 }], lastReadAt: null, choices: null, target: null, targetBy: null, baseline: null, baselineAt: null },
-      { measureId: measureIds.views, key: "video-views", name: "Video views", unit: "count" as const, from: "YouTube Studio", points: [{ day: "2026-10-17", value: 1_190, readings: 1 }, { day: "2026-10-18", value: 1_412, readings: 1 }], lastReadAt: "2026-10-18T23:59:59.000Z", choices: null, target: null, targetBy: null, baseline: null, baselineAt: null },
-    ],
-    changes: [],
-    northStar: null,
-    goals: [],
-    hypotheses: [],
-    nextStartsAt: null,
-  };
-  const renderMain = (mainMeasure: ReturnType<typeof main> | null, extra: Parameters<typeof teamRoutes>[0] = {}) => {
-    mockFetch([
-      { path: api(`/companies/${ids.company}/overview`), body: overview({ teams: [overviewTeam({ id: team().id, slug: team().slug, name: team().name, mainMeasure })] }) },
-      { path: api(`/companies/${ids.company}/business-functions/${functionIds.shorts}/progress`), body: progress },
-      ...routes(extra),
-    ]);
-    return renderWithProviders(<TeamDashboard teamSlug="video-production" />, { company: company() });
-  };
-
-  it("shows a new team's starting value separately from a reading and keeps the empty charts folded", async () => {
-    const goal = aGoal({ measureKey: "video-engagement", startValue: 378, target: 500, current: null, latestReading: null });
-    mockFetch([
-      { path: api(`/companies/${ids.company}/business-functions/${functionIds.shorts}/progress`), body: { ...progress, goals: [goal] } },
-      ...routes(),
-    ]);
-    renderWithProviders(<TeamDashboard teamSlug="video-production" />, { company: company() });
-    const section = await screen.findByTestId("team-progress");
-    expect(await within(section).findByText("Starting value 378 · Awaiting first reading")).toBeVisible();
-    expect(within(section).getByText("Explore metrics").closest("details")).not.toHaveAttribute("open");
-    expect(within(section).getByText(/Goal 500 by/)).toBeVisible();
-  });
-
-  /** The owner's choice: lead with the main measure, the one the organization overview shows, over its chart. */
-  it("leads the panel with the main measure, the latest reading, the change over the period and Better", async () => {
-    renderMain(main());
-    const tab = await screen.findByRole("tab", { name: /Video views/ });
-    await waitFor(() => expect(tab).toHaveAttribute("aria-selected", "true"));
-    expect(tab).toHaveTextContent("1,412");
-    expect(tab).toHaveTextContent("Up 222 since 17 Oct");
-    expect(within(tab).getByText("Better")).toHaveClass("text-success-text");
-    expect(screen.queryByTestId("lower-is-better")).toBeNull();
-    expect(screen.getByTestId("progress-chart")).toHaveAttribute("data-measure", "video-views");
-    // The main measure leads the tabs. The other measure follows, and says it has no reading.
-    const tabs = screen.getAllByRole("tab");
-    expect(tabs[0]).toBe(tab);
-    expect(tabs[1]).toHaveTextContent("Video engagementNo reading yet");
-    // The main value is on the page once, outside the closed table of numbers.
-    expect(screen.getAllByText("1,412").filter((element) => element.closest("details") === null)).toHaveLength(1);
-  });
-
-  it("says Worse when a measure where lower is better goes up, and says that lower is better", async () => {
-    const reports = [{ name: "Video views", does: "", source: "connector" as const, from: "YouTube Studio", origin: null, readAt: "07:00", unit: "count" as const, better: "lower" as const }];
-    renderMain(main(), { solution: { reports } });
-    const tab = await screen.findByRole("tab", { name: /Video views/ });
-    expect(await within(tab).findByText("Worse")).toHaveClass("text-danger-text");
-    expect(screen.getByTestId("lower-is-better")).toHaveTextContent("Lower is better");
-    expect(screen.getByTestId("progress-chart")).toHaveAttribute("data-axis", "inverted");
-  });
-
-  it("says No measure yet for a team with no measure", async () => {
-    mockFetch([{ path: api(`/companies/${ids.company}/overview`), body: overview({ teams: [overviewTeam({ id: team().id, slug: team().slug, name: team().name, mainMeasure: null })] }) }, ...routes()]);
-    renderWithProviders(<TeamDashboard teamSlug="video-production" />, { company: company() });
-    expect(await within(await screen.findByTestId("team-progress")).findByText("No measure yet")).toBeInTheDocument();
-  });
-});
-
 describe("TeamDashboard words", () => {
   /** Principle 6: a person reads the name of the work, never a task key. The title and the button say the same verb. */
   it("names the work product in Next for you, and the button says the same verb", async () => {
@@ -916,45 +604,14 @@ describe("TeamDashboard words", () => {
   });
 });
 
-describe("TeamDashboard hand-overs of a work product", () => {
-  it("leaves out a document of a published work product, though its task is the plan task", async () => {
-    render({ artifacts: [handedDocument(1), handedDocument(2, { title: "Ford Model T, ready to publish", taskId: null, workProductId: workProductIds.first })] });
-    expect((await handedLinks()).map((link) => link.textContent)).toEqual(["Brief 1"]);
-    expect(screen.queryByText("Ford Model T, ready to publish")).toBeNull();
-  });
-
-  it("opens a hand-over of a work product on its work product page", async () => {
-    render({ artifacts: [handedDocument(1, { title: "LEGO draft", workProductId: workProductIds.second })] });
-    expect((await handedLinks()).find((link) => link.textContent === "LEGO draft")).toHaveAttribute("href", `/c/acme/work/${workProductIds.second}`);
-  });
-});
-
-/**
- * At 400px a grid with no column template once sized its column to the widest line, and a truncated line is that
- * wide. jsdom draws no layout, so the test guards the classes that hold the page to the screen. The look at 400px
- * and 800px is checked in a browser.
- */
-describe("TeamDashboard on a phone", () => {
-  it("holds the page to one shrinkable column of one reading width, and stacks the cards of the week", async () => {
-    render({ functions: [businessFunction({ deliverableTypes: [deliverableType({ pipelineId: pipeline().id })] })] });
-    const work = await screen.findByTestId("team-work");
-    expect(work).toHaveClass("min-w-0");
-    expect(work.parentElement).toHaveClass("min-w-0", "max-w-4xl", "mx-auto");
-    // On a phone the cards stack in one column, and each card lays its picture beside its words. From sm up they sit side by side.
-    const cards = await within(work).findByTestId("week-cards");
-    expect(cards).toHaveClass("grid-cols-1", "sm:grid-cols-2");
-    for (const card of within(cards).getAllByRole("listitem")) expect(card).toHaveClass("min-w-0", "sm:flex-col");
-    expect(within(within(cards).getAllByTestId("in-progress-row")[0]!).getByRole("link")).toHaveClass("line-clamp-2", "break-words");
-  });
-});
-
-describe("TeamDashboard of a team that makes videos", () => {
+describe("TeamDashboard with a gallery in the saved layout", () => {
+  const gallery = (extra: Parameters<typeof teamRoutes>[0] = {}) => render({richLayout:true, ...extra});
   /** The newest version of the Ford video names its file. The card plays that file (MYORGA-818). */
   const naming = (id: string) => ({ title: null, text: "", by: null, mediaArtifactId: id });
   const withVideo = () => ({ workProducts: [{ ...sentFord(), preview: naming(videoArtifact().id) }, openLego()], artifacts: [videoArtifact({ workProductId: workProductIds.first })] });
 
   it("draws Next for you, analytics, What the team made and All activity, and none of the text blocks", async () => {
-    render(withVideo());
+    gallery(withVideo());
     const next = await screen.findByTestId("next-action");
     const made = await screen.findByTestId("team-deliverables");
     const progress = await screen.findByTestId("team-progress");
@@ -969,7 +626,7 @@ describe("TeamDashboard of a team that makes videos", () => {
   });
 
   it("plays the video of each work product in its card, and says the stage of one with nothing to watch", async () => {
-    render(withVideo());
+    gallery(withVideo());
     const made = await screen.findByTestId("team-deliverables");
     const cards = await within(made).findAllByTestId("deliverable-card");
     const ford = cards.find((card) => card.textContent?.includes("Ford Model T"))!;
@@ -983,47 +640,46 @@ describe("TeamDashboard of a team that makes videos", () => {
   /** 2026-11-22, Short 6, MYORGA-818: a 10 s working clip, attached after the final, played as the work. */
   it("plays the file the newest version names, not a newer clip", async () => {
     const clip = videoArtifact({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e9abd", workProductId: workProductIds.first, createdAt: new Date().toISOString(), asset: { ...videoArtifact().asset!, id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e9abe", url: "/api/v1/assets/clip/content" } });
-    render({ workProducts: [{ ...sentFord(), preview: naming(videoArtifact().id) }, openLego()], artifacts: [clip, videoArtifact({ workProductId: workProductIds.first })] });
+    gallery({ workProducts: [{ ...sentFord(), preview: naming(videoArtifact().id) }, openLego()], artifacts: [clip, videoArtifact({ workProductId: workProductIds.first })] });
     const cards = await within(await screen.findByTestId("team-deliverables")).findAllByTestId("deliverable-card");
     const ford = cards.find((card) => card.textContent?.includes("Ford Model T"))!;
     expect(await within(ford).findByTestId("deliverable-video")).toHaveAttribute("src", videoArtifact().asset!.url);
   });
 
   it("shows no video for a work product whose newest version names none, whatever is attached", async () => {
-    render({ artifacts: [videoArtifact({ workProductId: workProductIds.first })] });
-    expect(await screen.findByTestId("team-work")).toBeInTheDocument();
-    expect(screen.queryByTestId("team-deliverables")).toBeNull();
+    gallery({ artifacts: [videoArtifact({ workProductId: workProductIds.first })] });
+    expect(await screen.findByTestId("team-progress")).toBeInTheDocument();
+    expect(screen.queryByTestId("deliverable-video")).toBeNull();
   });
 
   /** 2026-11-21: the person killed a Short on MYORGA-614. Its old draft still played on the team page. */
   it("leaves out a work product that was stopped, even with a video", async () => {
     const killed = workProductItem({ id: workProductIds.second, title: "LEGO in 60 seconds", closedAt: new Date().toISOString(), stopReason: "The person killed this video." });
-    render({ workProducts: [{ ...sentFord(), preview: naming(videoArtifact().id) }, { ...killed, preview: naming("019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e9abc") }], artifacts: [videoArtifact({ workProductId: workProductIds.first }), videoArtifact({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e9abc", workProductId: workProductIds.second })] });
+    gallery({ workProducts: [{ ...sentFord(), preview: naming(videoArtifact().id) }, { ...killed, preview: naming("019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e9abc") }], artifacts: [videoArtifact({ workProductId: workProductIds.first }), videoArtifact({ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e9abc", workProductId: workProductIds.second })] });
     const cards = await within(await screen.findByTestId("team-deliverables")).findAllByTestId("deliverable-card");
     expect(cards.map((card) => card.textContent?.includes("LEGO in 60 seconds"))).toEqual([false]);
   });
 
-  /** 2026-11-19: the Marketing team got the video grid because Video Production had videos. */
-  it("keeps the dashboard as it was when the only video is another team's", async () => {
-    render({ artifacts: [videoArtifact({ workProductId: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e9fff", taskId: null })] });
-    expect(await screen.findByTestId("team-work")).toBeInTheDocument();
+  it("updates an issue preview inside its table when its latest revision gains a cover image", async () => {
+    const fn = businessFunction({solutionKey:"", name:"Newsletter"});
+    const issue = openLego({title:"December issue",preview:{title:null,text:"A December update",by:null,mediaArtifactId:null}});
+    const other = sentFord();
+    const cover = videoArtifact();
+    cover.asset = {...cover.asset!,contentType:"image/png"};
+    const layout = layoutFixture();
+    layout.definition.widgets=[{id:"issues",kind:"inventory",title:"Issues",typeId:issue.type.id,view:"table",filter:"all",columns:[],pageSize:10,showPreview:true}];
+    layout.definition.sections=[{id:"work",kind:"widgets",widgetIds:["issues"]}];
+    mockFetch([...routes({functions:[fn],workProducts:[issue,other],artifacts:[cover]})]);
+    const tree=renderWithProviders(<FunctionDashboardWidgets fn={fn} layout={layout} teamSlug="newsletter" />, {company:company()});
+    const table=await screen.findByRole("table");
+    const row=await within(table).findByRole("rowheader",{name:/December issue/});
+    expect(within(row).getByText("A December update")).toBeVisible();
+    expect(row.querySelector("img")).toBeNull();
+    mockFetch(routes({functions:[fn],workProducts:[{...issue,preview:{...issue.preview!,mediaArtifactId:cover.id}},other],artifacts:[cover]}));
+    await tree.client.invalidateQueries({queryKey:["company",ids.company,"work-products"]});
+    await waitFor(() => expect(row.querySelector("img")).toHaveAttribute("src",cover.asset!.url));
+    expect(screen.getByRole("table")).toBe(table);
+    expect(within(table).getByRole("rowheader",{name:/Ford Model T/}).querySelector("img")).toBeNull();
     expect(screen.queryByTestId("team-deliverables")).toBeNull();
-  });
-
-  /** 2026-12-02: a new YouTube team showed its hypotheses and its north star until its first video existed. */
-  it("draws the video dashboard for a team whose function delivers videos before its first video exists", async () => {
-    render({ functions: [businessFunction({ deliverableTypes: [deliverableType({ isDeliverable: true, deliverableMedia: "video" })] })], workProducts: [], artifacts: [] });
-    expect(await screen.findByTestId("team-progress")).toBeInTheDocument();
-    expect(screen.queryByTestId("team-outcome")).toBeNull();
-    expect(screen.queryByTestId("hypotheses")).toBeNull();
-    expect(screen.queryByTestId("decisions-from-results")).toBeNull();
-    expect(screen.queryByTestId("team-work")).toBeNull();
-  });
-
-  it("keeps the dashboard of a team with no video or picture as it was", async () => {
-    render({ artifacts: [] });
-    expect(await screen.findByTestId("team-work")).toBeInTheDocument();
-    expect(screen.queryByTestId("team-deliverables")).toBeNull();
-    expect(await screen.findByTestId("decisions-from-results")).toBeInTheDocument();
   });
 });

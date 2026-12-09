@@ -64,7 +64,7 @@ const definition: SolutionInput = {
       { id: "published", kind: "inventory", title: "Published videos", typeKey: "short-video", filter: "published", view: "table",
         metrics: "latest-per-item", itemLabel: "Video", pageSize: 10, emptyText: "No published videos yet.",
         description: "Latest available readings per video. A dash means no reading has been recorded." },
-      { id: "gallery", kind: "inventory", title: "What the team made", typeKey: "short-video", filter: "all", view: "cards", pageSize: 12 },
+      { id: "gallery", kind: "inventory", title: "What the team made", typeKey: "short-video", filter: "all", view: "cards", previewOnly: true, pageSize: 12 },
     ],
   },
   finalEvidence: [{
