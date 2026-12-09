@@ -141,6 +141,7 @@ export const WorkProductListQuery = z.object({
   /** true: only the sent-out work products, newest sent out first. false: only those not sent out. */
   sentOut: QueryFlag.optional(),
   limit: z.coerce.number().int().min(1).max(500).default(200),
+  offset: z.coerce.number().int().min(0).max(2_147_483_647).optional(),
 });
 export type WorkProductListQuery = z.infer<typeof WorkProductListQuery>;
 

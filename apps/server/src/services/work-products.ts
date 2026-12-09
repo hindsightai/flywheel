@@ -271,6 +271,7 @@ export function createWorkProductService(deps: WorkProductServiceDeps) {
           if (query.teamId) filter.teamId = query.teamId;
           if (query.functionId) filter.functionId = query.functionId;
           if (query.typeId) filter.typeId = query.typeId;
+          if (query.offset !== undefined) filter.offset = query.offset;
           if (query.open !== undefined) filter.open = query.open;
           if (query.sentOut !== undefined) filter.sentOut = query.sentOut;
           const rows = await reads.listWorkProductRows(tx, companyId, filter, query.limit);

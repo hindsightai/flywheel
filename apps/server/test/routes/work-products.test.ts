@@ -75,6 +75,16 @@ const aRequest = (taskId: string, payload: Record<string, unknown> = {}) =>
   ctx.db.insert(taskInteractions).values({ id: newId(), companyId, taskId, kind: "approve", title: "Approve the draft", payload, requestedByAgentId: editor.id });
 
 describe("GET /work-products", () => {
+  it("pages a function inventory in deterministic order after filtering by type", async () => {
+    const first = await anArticle("First article");
+    const second = await anArticle("Second article");
+    await aWorkProduct(ctx, companyId, { functionId, typeId: ticketTypeId, title: "Other type" });
+    const path = `/work-products?functionId=${functionId}&typeId=${articleTypeId}&limit=1`;
+    expect((await read<WorkProductList>(path)).items.map(item => item.id)).toEqual([second.workProduct.id]);
+    expect((await read<WorkProductList>(path + "&offset=1")).items.map(item => item.id)).toEqual([first.workProduct.id]);
+    expect((await read<WorkProductList>(path + "&offset=2")).items).toEqual([]);
+  });
+
   it("lists each work product with its function, type, stage, task counts and flags", async () => {
     const { workProduct, task } = await anArticle();
     const { items } = await read<WorkProductList>("/work-products");

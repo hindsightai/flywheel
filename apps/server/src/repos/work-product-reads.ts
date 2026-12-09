@@ -14,6 +14,7 @@ const CLOSED: TaskStatus[] = ["done", "cancelled"];
 const isOpen = (status: TaskStatus) => !CLOSED.includes(status);
 
 export interface WorkProductFilter {
+  offset?: number;
   teamId?: string;
   functionId?: string;
   typeId?: string;
@@ -49,7 +50,8 @@ export async function listWorkProductRows(db: Executor, companyId: string, filte
     .leftJoin(pipelineStages, eq(pipelineStages.id, workProducts.stageId))
     .where(and(...where))
     .orderBy(...order)
-    .limit(limit);
+    .limit(limit)
+    .offset(filter.offset ?? 0);
 }
 export type WorkProductListRow = Awaited<ReturnType<typeof listWorkProductRows>>[number];
 
