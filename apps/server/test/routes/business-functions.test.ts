@@ -1,3 +1,4 @@
+import { createRequestThread } from "../../src/repos/request-threads";
 import { ORGANIZATION_DEFAULT_RULES, ORGANIZATION_GUARDRAILS, PACING_DEFAULTS, STANDARD_GUARDRAILS, type CommitmentSlotRecord } from "@hindsight-os/shared";
 import { eq } from "drizzle-orm";
 import { agents, businessFunctions, deliverableTypes, functionPathSteps, newId, pipelineStages, pipelineTransitions, pipelines, taskInteractions, teams } from "@hindsight-os/db";
@@ -483,4 +484,100 @@ describe("the delete of a business function", () => {
     expect((await ctx.request("GET", `${base()}/${UNKNOWN_ID}/removal`)).status).toBe(404);
     expect((await ctx.request("DELETE", `${base()}/${UNKNOWN_ID}`)).status).toBe(404);
   });
+});
+
+describe("GET function dashboard lifecycle", () => {
+  it("shows installed steps, the plan task, sourced findings and only outstanding requests", async () => {
+    const kickoffPath = [
+      { key: "interview", kind: "discovery", goal: "Find the newsletter audience", enough: "Reader interviews recorded", after: [] },
+      { key: "outline", kind: "plan", goal: "Prepare the editorial plan", enough: "The plan is ready", after: ["interview"] },
+    ];
+    const fn = await createBusinessFunction(ctx, companyId, { teamId, name: "Newsletter", slug: "newsletter", kickoffPath });
+    const task = await createTask(ctx, companyId, { title: "Prepare the newsletter plan", businessFunctionId: fn.id });
+    await ctx.db.update(businessFunctions).set({ planAcceptedAt: null }).where(eq(businessFunctions.id, fn.id));
+    await ctx.db
+      .insert(functionPathSteps)
+      .values({ id: newId(), companyId, businessFunctionId: fn.id, stepKey: "outline", status: "open", taskId: task.id });
+    const question = (title: string) => ({
+      id: newId(),
+      companyId,
+      taskId: task.id,
+      kind: "questions" as const,
+      title,
+      payload: { questions: [{ id: "q", prompt: "Which?", options: [{ id: "one", label: "First" }] }] },
+    });
+    const a = question("Two questions before I plan your newsletter");
+    const b = question("Which readers come first?");
+    await ctx.db.insert(taskInteractions).values([a, b]);
+    const doc = await ctx.services.documents.create(
+      companyId,
+      {
+        ownerKind: "task",
+        ownerId: task.id,
+        key: "findings",
+        title: "Reader interviews",
+        body: "Readers want shipping data.",
+        summary: "Interview findings",
+      },
+      { kind: "user", id: ctx.operator.id },
+    );
+    const path = `${base()}/${fn.id}/dashboard-lifecycle`;
+    const read = async () => {
+      const r = await ctx.request("GET", path);
+      expect(r.status).toBe(200);
+      return r.json();
+    };
+    const first = await read();
+    expect(first).toMatchObject({
+      phase: "kickoff",
+      currentTask: { id: task.id },
+      steps: [{ key: "interview" }, { key: "outline", status: "open" }],
+      findings: [{ documentId: doc.id, taskIdentifier: task.identifier }],
+    });
+    expect(first.requests.map((r: { id: string }) => r.id).sort()).toEqual([a.id, b.id].sort());
+    expect(
+      (
+        await ctx.request("POST", `/api/v1/companies/${companyId}/interactions/${a.id}/respond`, {
+          answers: [{ questionId: "q", optionIds: ["one"] }],
+        })
+      ).status,
+    ).toBe(200);
+    expect(await read()).toMatchObject({ phase: "kickoff", requests: [{ id: b.id, inboxItem: `question:${b.id}` }] });
+    const role = vi.spyOn(ctx.slots.TENANCY, "role").mockResolvedValue("viewer");
+    try {
+      expect((await read()).requests).toEqual([]);
+      role.mockResolvedValue(null);
+      expect((await ctx.request("GET", path)).status).toBe(403);
+    } finally {
+      role.mockRestore();
+    }
+  });
+});
+
+it("uses the inbox thread's recipient, capability and current subject for kickoff actions", async () => {
+  const fn = await createBusinessFunction(ctx, companyId, { teamId, name: "Appeals", slug: "appeals" });
+  const lead = await hireAgent(ctx, companyId, { name: "Appeal lead", role: "pm" });
+  const task = await createTask(ctx, companyId, { title: "Choose a reviewer", businessFunctionId: fn.id });
+  const thread = await createRequestThread(ctx.db, {
+    companyId,
+    ownerAgentId: lead.id,
+    recipientUserId: ctx.operator.id,
+    teamId: null,
+    sourceTaskId: task.id,
+    subject: "Approve a reviewer",
+    readCapability: "company:read",
+    source: { kind: "agent_message", id: newId() },
+    message: { sender: { kind: "agent", id: lead.id, role: "Lead", team: null }, body: "We need a reviewer.", deliveryKey: newId() },
+    attempt: { actions: [{ key: "approve", label: "Approve", capability: "company:configure" }] },
+  });
+  const read = async () => (await ctx.request("GET", `${base()}/${fn.id}/dashboard-lifecycle`)).json();
+  expect((await read()).requests).toEqual([
+    { id: thread.id, inboxItem: thread.id, title: "Approve a reviewer", taskIdentifier: task.identifier, verb: "approve" },
+  ]);
+  const role = vi.spyOn(ctx.slots.TENANCY, "role").mockResolvedValue("operator");
+  try {
+    expect((await read()).requests).toEqual([]);
+  } finally {
+    role.mockRestore();
+  }
 });

@@ -1,3 +1,4 @@
+import { KickoffPath } from "./kickoff-path";
 import { z } from "zod";
 import { Id, Slug } from "../domain/slug";
 import { RESULT_AFTER_HOURS_MAX, PacingChange, PacingSettings } from "./pacing";
@@ -291,6 +292,22 @@ export const FunctionGettingStartedStep = z
   .meta({ id: "FunctionGettingStartedStep" });
 export type FunctionGettingStartedStep = z.infer<typeof FunctionGettingStartedStep>;
 
+export const FunctionDashboardLifecycle = z.object({
+  businessFunctionId: Id,
+  phase: z.enum(["kickoff", "ongoing"]),
+  lead: z.object({ id: Id, name: z.string() }).nullable(),
+  firstDelivery: z.string().nullable(),
+  currentTask: z.object({ id: Id, identifier: z.string(), title: z.string() }).nullable(),
+  steps: z.array(FunctionGettingStartedStep),
+  findings: z.array(z.object({ documentId: Id, title: z.string(), taskIdentifier: z.string() })),
+  plan: z.object({
+    documentId: Id.nullable(), taskIdentifier: z.string().nullable(), status: z.enum(["preparing", "draft", "awaiting_approval", "accepted"]), acceptedAt: z.iso.datetime().nullable(),
+  }),
+  requests: z.array(z.object({ id: Id, title: z.string(), verb: z.enum(["answer", "approve"]), taskIdentifier: z.string(), inboxItem: z.string() })),
+  startedWork: z.object({ kind: z.enum(["task", "work_product"]), id: Id, at: z.iso.datetime() }).nullable(),
+}).meta({ id: "FunctionDashboardLifecycle" });
+export type FunctionDashboardLifecycle = z.infer<typeof FunctionDashboardLifecycle>;
+
 export const BusinessFunction = z
   .object({
     id: Id,
@@ -344,6 +361,7 @@ export const BusinessFunctionCreate = z
     name: FunctionName,
     slug: Slug,
     solutionKey: z.string().max(120).default(""),
+    kickoffPath: KickoffPath.optional(),
     lookbacksEnabled: z.boolean().nullable().optional(),
     status: BusinessFunctionStatus.default("setting_up"),
     pipelineId: Id.nullable().default(null),
@@ -358,6 +376,7 @@ export type BusinessFunctionCreateInput = z.input<typeof BusinessFunctionCreate>
 export const BusinessFunctionPatch = z
   .object({
     teamId: Id.optional(),
+    kickoffPath: KickoffPath.optional(),
     lookbacksEnabled: z.boolean().nullable().optional(),
     name: FunctionName.optional(),
     status: BusinessFunctionStatus.optional(),

@@ -530,7 +530,7 @@ export function createRoutineService(deps: RoutineServiceDeps) {
      * the routine page shows why rather than showing nothing.
      */
     if (row.businessFunctionId) {
-      const [fn] = await db.select({ name: businessFunctions.name, status: businessFunctions.status, planAcceptedAt: businessFunctions.planAcceptedAt, solutionKey: businessFunctions.solutionKey }).from(businessFunctions).where(eq(businessFunctions.id, row.businessFunctionId)).limit(1);
+      const [fn] = await db.select({ name: businessFunctions.name, status: businessFunctions.status, planAcceptedAt: businessFunctions.planAcceptedAt, kickoffPath: businessFunctions.kickoffPath, solutionKey: businessFunctions.solutionKey }).from(businessFunctions).where(eq(businessFunctions.id, row.businessFunctionId)).limit(1);
       if (fn && fn.status === "setting_up") {
         return toRun(await record("skipped", `${fn.name} is still setting up. It runs once the work it waits on is done.`, null), row.name, null);
       }
@@ -539,7 +539,7 @@ export function createRoutineService(deps: RoutineServiceDeps) {
         return toRun(await record("skipped", ROUTINE_WAITS_FOR_PLAN(fn.name), null), row.name, null);
       }
       // Plan 2026-12-01: an entry with a pilot starts its routines when the boss approves the pilot.
-      if (fn && (await pilotPendingWithin(db, companyId, row.businessFunctionId, fn.solutionKey))) {
+      if (fn && (await pilotPendingWithin(db, companyId, row.businessFunctionId, fn))) {
         return toRun(await record("skipped", ROUTINE_WAITS_FOR_PILOT(fn.name), null), row.name, null);
       }
       // Task 9.4: the install writes a routine for each role. The lead hires its owner after the plan is accepted.

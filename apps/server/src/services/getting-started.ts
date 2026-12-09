@@ -42,6 +42,15 @@ export function pathOf(solution: Pick<Solution, "gettingStarted"> | null): reado
   return steps.length > 0 ? steps : [IMPLICIT_PLAN_STEP];
 }
 
+type PathSource = Pick<BusinessFunctionRow, "solutionKey" | "kickoffPath">;
+export function declaredKickoffPath(fn: PathSource | null): SolutionGettingStartedStep[] {
+  return fn?.kickoffPath ?? (fn?.solutionKey ? findSolution(fn.solutionKey)?.gettingStarted : null) ?? [];
+}
+
+function installedPath(fn: PathSource | null) {
+  return pathOf({ gettingStarted: declaredKickoffPath(fn) });
+}
+
 type StepRow = typeof functionPathSteps.$inferSelect;
 
 async function rowsOf(tx: Executor, companyId: string, businessFunctionId: string): Promise<StepRow[]> {
@@ -135,7 +144,7 @@ function stepFacts(step: SolutionGettingStartedStep): Fact[] {
 export async function openDiscoveryWithin(tx: Executor, companyId: string, businessFunctionId: string): Promise<string | null> {
   const fn = await findFunction(tx, companyId, businessFunctionId);
   if (!fn) return null;
-  const keys = pathOf(fn.solutionKey ? findSolution(fn.solutionKey) : null).filter((step) => step.kind === "discovery").map((step) => step.key);
+  const keys = installedPath(fn).filter((step) => step.kind === "discovery").map((step) => step.key);
   if (keys.length === 0) return null;
   const [row] = await tx
     .select({ stepKey: functionPathSteps.stepKey })
@@ -149,8 +158,8 @@ export async function openDiscoveryWithin(tx: Executor, companyId: string, busin
  * The task of the function's plan step. A function from before the steps has no row, so its plan task is found by
  * its title.
  */
-export async function planTaskIdWithin(tx: Executor, companyId: string, fn: Pick<BusinessFunctionRow, "id" | "solutionKey">): Promise<string | null> {
-  const plan = pathOf(fn.solutionKey ? findSolution(fn.solutionKey) : null).find((step) => step.kind === "plan");
+export async function planTaskIdWithin(tx: Executor, companyId: string, fn: Pick<BusinessFunctionRow, "id" | "solutionKey" | "kickoffPath">): Promise<string | null> {
+  const plan = installedPath(fn).find((step) => step.kind === "plan");
   if (plan) {
     const [row] = await tx
       .select({ taskId: functionPathSteps.taskId })
@@ -215,7 +224,7 @@ export async function checkpointOwedWithin(tx: Executor, companyId: string, task
     .where(and(eq(functionPathSteps.companyId, companyId), eq(functionPathSteps.taskId, task.id), eq(functionPathSteps.status, "open")));
   if (!row) return null;
   const fn = await findFunction(tx, companyId, row.businessFunctionId);
-  const step = pathOf(fn?.solutionKey ? findSolution(fn.solutionKey) : null).find((candidate) => candidate.key === row.stepKey);
+  const step = installedPath(fn).find((candidate) => candidate.key === row.stepKey);
   if (!step?.checkpoint || step.kind === "discovery" || step.kind === "pilot") return null;
   if (row.checkpointInteractionId) {
     const [asked] = await tx
@@ -267,7 +276,7 @@ async function onThePathWithin(tx: Executor, companyId: string, businessFunction
 export async function pilotGateWithin(tx: Executor, companyId: string, businessFunctionId: string, type: { label: string; isDeliverable: boolean }, fromThePerson: boolean): Promise<string | null> {
   if (!type.isDeliverable) return null;
   const fn = await findFunction(tx, companyId, businessFunctionId);
-  const pilot = pathOf(fn?.solutionKey ? findSolution(fn.solutionKey) : null).find((step) => step.kind === "pilot");
+  const pilot = installedPath(fn).find((step) => step.kind === "pilot");
   if (!fn || !pilot) return null;
   // NO KEY UPDATE serializes two creates on the function. It does not conflict with the KEY SHARE that a row which
   // points to the function takes (see `findFunctionForUpdate`).
@@ -295,7 +304,7 @@ export async function recordPilotWithin(tx: Executor, rowId: string, workProduct
 /** schedule_work: a function whose entry has a pilot schedules nothing until the pilot step is done. */
 export async function refuseScheduleBeforePilotWithin(tx: Executor, companyId: string, businessFunctionId: string): Promise<void> {
   const fn = await findFunction(tx, companyId, businessFunctionId);
-  const pilot = pathOf(fn?.solutionKey ? findSolution(fn.solutionKey) : null).find((step) => step.kind === "pilot");
+  const pilot = installedPath(fn).find((step) => step.kind === "pilot");
   if (!fn || !pilot) return;
   const [row] = await tx
     .select({ status: functionPathSteps.status })
@@ -309,8 +318,8 @@ export async function refuseScheduleBeforePilotWithin(tx: Executor, companyId: s
  * True while the function's entry has a pilot step that is not done. The routines of such a function wait for it, as
  * its schedule does: a routine that read numbers or made work before the boss approved the pilot had nothing to read.
  */
-export async function pilotPendingWithin(tx: Executor, companyId: string, businessFunctionId: string, solutionKey: string | null): Promise<boolean> {
-  const pilot = pathOf(solutionKey ? findSolution(solutionKey) : null).find((step) => step.kind === "pilot");
+export async function pilotPendingWithin(tx: Executor, companyId: string, businessFunctionId: string, fn: PathSource): Promise<boolean> {
+  const pilot = installedPath(fn).find((step) => step.kind === "pilot");
   if (!pilot) return false;
   const [row] = await tx
     .select({ status: functionPathSteps.status })
@@ -386,7 +395,7 @@ export function createGettingStartedService(deps: GettingStartedDeps) {
       log.warn("no plan task and no step task: the function has no lead", { companyId, businessFunctionId, leadAgentId: null });
     }
     const solution = fn.solutionKey ? findSolution(fn.solutionKey) : null;
-    const path = pathOf(solution);
+    const path = installedPath(fn);
     const rows = await rowsOf(tx, companyId, businessFunctionId);
     const done = new Set(rows.filter((row) => row.status === "done").map((row) => row.stepKey));
     const has = new Set(rows.map((row) => row.stepKey));
@@ -430,7 +439,7 @@ export function createGettingStartedService(deps: GettingStartedDeps) {
     const fn = await findFunction(tx, companyId, row.businessFunctionId);
     if (!fn) return;
     const solution = fn.solutionKey ? findSolution(fn.solutionKey) : null;
-    const path = pathOf(solution);
+    const path = installedPath(fn);
     const step = path.find((candidate) => candidate.key === row.stepKey);
     if (!step) {
       // The entry no longer has this step, such as first-topics after 2 Dec 2026. Its task closing ends it, and the
@@ -483,7 +492,7 @@ export function createGettingStartedService(deps: GettingStartedDeps) {
       const leadAgentId = await leadOfFunction(tx, companyId, id);
       if (!fn || !leadAgentId) continue;
       const solution = fn.solutionKey ? findSolution(fn.solutionKey) : null;
-      const path = pathOf(solution);
+      const path = installedPath(fn);
       for (const row of rows) {
         if (row.status !== "open") continue;
         const step = path.find((candidate) => candidate.key === row.stepKey);
@@ -503,7 +512,7 @@ export function createGettingStartedService(deps: GettingStartedDeps) {
   async function northStarConfirmedWithin(tx: Executor, companyId: string, businessFunctionId: string, by: Actor): Promise<void> {
     const fn = await findFunction(tx, companyId, businessFunctionId);
     if (!fn) return;
-    const discovery = pathOf(fn.solutionKey ? findSolution(fn.solutionKey) : null).filter((step) => step.kind === "discovery").map((step) => step.key);
+    const discovery = installedPath(fn).filter((step) => step.kind === "discovery").map((step) => step.key);
     if (discovery.length === 0) return;
     const [row] = await tx
       .select()
@@ -530,7 +539,7 @@ export function createGettingStartedService(deps: GettingStartedDeps) {
       .for("update");
     if (!row) return;
     const fn = await findFunction(tx, companyId, row.businessFunctionId);
-    const step = pathOf(fn?.solutionKey ? findSolution(fn.solutionKey) : null).find((candidate) => candidate.key === row.stepKey);
+    const step = installedPath(fn).find((candidate) => candidate.key === row.stepKey);
     if (!fn || step?.kind !== "pilot") return;
     await tx.update(functionPathSteps).set({ status: "done", doneAt: new Date() }).where(eq(functionPathSteps.id, row.id));
     if (row.taskId) await deps.tasks.doneWithin(tx, companyId, row.taskId, PILOT_WENT_OUT, by);

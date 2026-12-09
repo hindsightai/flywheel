@@ -755,7 +755,7 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   // Part C: the routines the server keeps for each lead. They need the skill service, which is built below.
   const keptRoutinesRef: KeptRoutineHook = { ensureKeptRoutinesWithin: notBuiltYet, syncKeptRoutinesWithin: notBuiltYet, teamChangedWithin: notBuiltYet, leadsOfTeamWithin: notBuiltYet, syncTeamWithin: notBuiltYet };
   const companyTeams = createTeamService({ db: deps.db, log: deps.log, banks, keptRoutines: keptRoutinesRef, gettingStarted });
-  const businessFunctions = createBusinessFunctionService({ db: deps.db, log: deps.log, tasks, rules, teamBanks, keptRoutines: keptRoutinesRef });
+  const businessFunctions = createBusinessFunctionService({ db: deps.db, log: deps.log, tasks, rules, pipelines, setup, gettingStarted, teamBanks, keptRoutines: keptRoutinesRef });
   /** Task 3.15: Waiting on you reads the pending requests and the proposed rules. */
 
   /**
@@ -1074,7 +1074,7 @@ export function createApp({ config, deps, services = createServices({ config, de
   app.route("/", trustRoutes({ trust, principal, currentActor }));
   app.route("/", projectRoutes({ projects }));
   app.route("/", teamRoutes({ teams, functionRemoval, currentActor, retryPlanLimit: services.retryPlanLimit }));
-  app.route("/", businessFunctionRoutes({ businessFunctions, progress, decisions, functionRemoval, currentActor, principal }));
+  app.route("/", businessFunctionRoutes({ capabilities: { db: deps.db, principal, tenancy: slots.TENANCY }, businessFunctions, progress, decisions, functionRemoval, currentActor, principal }));
   app.route("/", factRoutes({ facts, currentActor, principal }));
   app.route("/", dashboardLayoutRoutes(deps.db, principal));
   app.route("/", agentWorkDefinitionRoutes({ db: deps.db, principal, tasks, trust }));

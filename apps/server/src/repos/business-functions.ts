@@ -12,6 +12,7 @@ export type CommitmentSlotRow = typeof commitmentSlots.$inferSelect;
 export interface BusinessFunctionChanges {
   /** The lead's choice about testing. The person's switch clears it. */
   testsAsked?: boolean | null;
+  kickoffPath?: BusinessFunctionRow["kickoffPath"];
   lookbacksEnabled?: boolean | null;
   teamId?: string;
   name?: string;

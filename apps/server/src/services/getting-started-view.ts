@@ -1,6 +1,7 @@
+import { declaredKickoffPath } from "./getting-started";
 import { and, eq, inArray } from "drizzle-orm";
 import { functionPathSteps, tasks, type Executor } from "@hindsight-os/db";
-import { findSolution, type FunctionGettingStartedStep } from "@hindsight-os/shared";
+import { type SolutionGettingStartedStep, type FunctionGettingStartedStep } from "@hindsight-os/shared";
 
 /**
  * Part 3: the getting-started steps of each function, as its page shows them. One entry per step the function's
@@ -9,22 +10,22 @@ import { findSolution, type FunctionGettingStartedStep } from "@hindsight-os/sha
  * An entry that declares no steps gets an empty list. Its implicit plan step is the plan task, which the page shows
  * in its plan block already.
  */
-export async function gettingStartedOf(executor: Executor, companyId: string, functions: readonly { id: string; solutionKey: string }[]): Promise<Map<string, FunctionGettingStartedStep[]>> {
+export async function gettingStartedOf(executor: Executor, companyId: string, functions: readonly { id: string; solutionKey: string; kickoffPath: SolutionGettingStartedStep[] | null }[]): Promise<Map<string, FunctionGettingStartedStep[]>> {
   const byFunction = new Map<string, FunctionGettingStartedStep[]>();
-  const declared = functions.map((fn) => ({ id: fn.id, path: findSolution(fn.solutionKey)?.gettingStarted ?? [] })).filter((fn) => fn.path.length > 0);
+  const declared = functions.map((fn) => ({ id: fn.id, path: declaredKickoffPath(fn) })).filter((fn) => fn.path.length > 0);
   if (declared.length === 0) return byFunction;
   const rows = await executor
     .select({
       businessFunctionId: functionPathSteps.businessFunctionId,
       stepKey: functionPathSteps.stepKey,
       status: functionPathSteps.status,
-      taskId: functionPathSteps.taskId,
+      taskId: tasks.id,
       doneAt: functionPathSteps.doneAt,
       taskIdentifier: tasks.identifier,
       taskTitle: tasks.title,
     })
     .from(functionPathSteps)
-    .leftJoin(tasks, and(eq(tasks.id, functionPathSteps.taskId), eq(tasks.companyId, companyId)))
+    .leftJoin(tasks, and(eq(tasks.id, functionPathSteps.taskId), eq(tasks.companyId, companyId), eq(tasks.businessFunctionId, functionPathSteps.businessFunctionId)))
     // Only this organization's rows: a function id alone does not say whose row it is.
     .where(
       and(

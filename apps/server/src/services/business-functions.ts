@@ -4,6 +4,7 @@ import { entryInstalledBefore } from "../repos/browser-scope";
 import { deliverableTypes, newId, pipelineStages, pipelineTransitions, pipelines, teams, type Database, type Executor } from "@hindsight-os/db";
 import type {
   Actor,
+  MemberRole,
   BusinessFunction,
   BusinessFunctionCreate,
   BusinessFunctionPatch,
@@ -14,7 +15,7 @@ import type {
   CommitmentUpsert,
   DeliverableTypeCreate,
 } from "@hindsight-os/shared";
-import { mergePacing, PacingChange, pacingOf } from "@hindsight-os/shared";
+import { findSolution, mergePacing, PacingChange, pacingOf } from "@hindsight-os/shared";
 import { isUniqueViolation } from "../db/errors";
 import { ConflictError, NotFoundError, ValidationError } from "../errors";
 import type { Logger } from "../log";
@@ -24,9 +25,13 @@ import { leadOfFunction } from "../repos/function-of-task";
 import { standingTasksOf } from "../repos/tasks";
 import type { RequestActor } from "../auth/current-actor";
 import { writeGuardrailsOfNewFunctionWithin } from "./guardrail-rules";
+import { readDashboardLifecycle } from "./function-dashboard";
 import { gettingStartedOf } from "./getting-started-view";
 import { milestonesOf } from "./milestones";
 import type { KeptRoutineHook } from "./kept-routines";
+import type { PipelineService } from "./pipelines";
+import type { GettingStartedService } from "./getting-started";
+import type { SetupService } from "./setup";
 import type { TeamBanks } from "./team-banks";
 import { retireTransferredLookbacks } from "./work-product-lookbacks";
 import type { TaskService } from "./tasks";
@@ -36,6 +41,9 @@ import { isOnTeam, requireLeadWhenAgent, requireOnTeam } from "./team-lead";
 export interface BusinessFunctionServiceDeps {
   tasks: Pick<TaskService, "cancelWithin">;
   db: Database;
+  pipelines: Pick<PipelineService, "createPipelineWithin">;
+  gettingStarted: Pick<GettingStartedService, "openReadyWithin">;
+  setup: Pick<SetupService, "startFunctionIfNothingOwed">;
   log: Logger;
   /** Writes the guardrails of each new function. */
   rules: Pick<RuleService, "createWithin">;
@@ -253,6 +261,7 @@ export function createBusinessFunctionService(deps: BusinessFunctionServiceDeps)
         name: input.name,
         slug: input.slug,
         solutionKey: input.solutionKey,
+        kickoffPath: input.kickoffPath ?? findSolution(input.solutionKey)?.gettingStarted ?? [],
         lookbacksEnabled: input.lookbacksEnabled ?? null,
         status: input.status,
         pipelineId: input.pipelineId,
@@ -275,6 +284,20 @@ export function createBusinessFunctionService(deps: BusinessFunctionServiceDeps)
     return { id, guardrailIds };
   }
 
+  /** Each declared path includes a plan. Its document lives on a function-owned pipeline. */
+  async function prepareKickoff(tx: Executor, companyId: string, id: string, actor: Actor | null) {
+    const fn = await repo.findFunction(tx, companyId, id);
+    if (!fn?.kickoffPath?.length) return;
+    if (!fn.pipelineId) {
+      const pipeline = await deps.pipelines.createPipelineWithin(tx, companyId, {
+        key: `function-${id}`, name: fn.name, description: "", intakeForm: [], stages: [],
+      }, actor, { businessFunctionId: id });
+      await repo.updateFunction(tx, companyId, id, { pipelineId: pipeline.id });
+    }
+    if (fn.status === "setting_up") await deps.setup.startFunctionIfNothingOwed(tx, companyId, id);
+    else if (fn.status === "running") await deps.gettingStarted.openReadyWithin(tx, companyId, id);
+  }
+
   async function patch(companyId: string, id: string, patch: BusinessFunctionPatch): Promise<BusinessFunction> {
     await requireCompany(companyId);
     await db.transaction(async (tx) => {
@@ -294,6 +317,7 @@ export function createBusinessFunctionService(deps: BusinessFunctionServiceDeps)
         }
         changes.teamId = patch.teamId;
       }
+      if (patch.kickoffPath !== undefined) changes.kickoffPath = patch.kickoffPath;
       if (patch.lookbacksEnabled !== undefined) changes.lookbacksEnabled = patch.lookbacksEnabled;
       if (patch.name !== undefined) changes.name = patch.name;
       if (patch.status !== undefined) changes.status = patch.status;
@@ -308,6 +332,7 @@ export function createBusinessFunctionService(deps: BusinessFunctionServiceDeps)
       if (patch.pacing !== undefined) changes.pacing = mergePacing(PacingChange, current.pacing, patch.pacing);
       if (patch.resultReaderAgentId !== undefined) changes.resultReaderAgentId = patch.resultReaderAgentId;
       await repo.updateFunction(tx, companyId, id, changes);
+      if (patch.kickoffPath?.length || (current.status === "paused" && patch.status === "running")) await prepareKickoff(tx, companyId, id, null);
       if (leadBefore !== undefined) await deps.keptRoutines?.teamChangedWithin(tx, companyId, id, leadBefore);
       // After the write, so a new team in the same patch is the team the reader must work on.
       if (patch.resultReaderAgentId) {
@@ -328,6 +353,7 @@ export function createBusinessFunctionService(deps: BusinessFunctionServiceDeps)
 
   return {
     createWithin,
+    dashboardLifecycle: (companyId: string, id: string, viewer: { userId: string; role: MemberRole }) => readDashboardLifecycle(db, companyId, id, viewer),
 
     async list(companyId: string): Promise<BusinessFunction[]> {
       await requireCompany(companyId);
@@ -341,7 +367,12 @@ export function createBusinessFunctionService(deps: BusinessFunctionServiceDeps)
 
     async create(companyId: string, input: BusinessFunctionCreate, actor: Actor): Promise<BusinessFunction> {
       await requireCompany(companyId);
-      const { id } = await db.transaction((tx) => createWithin(tx, companyId, input, actor));
+      const { id } = await db.transaction(async (tx) => {
+        const hasDeclaredPath = !!input.kickoffPath?.length;
+        const made = await createWithin(tx, companyId, input, actor, { awaitsPlan: hasDeclaredPath });
+        if (hasDeclaredPath) await prepareKickoff(tx, companyId, made.id, actor);
+        return made;
+      });
       await deps.teamBanks?.syncMissionOfFunction(companyId, id);
       return one(companyId, id);
     },

@@ -259,7 +259,7 @@ export async function requestSourceIsActive(tx: Executor, actor: RequestThreadAc
   return !!row?.active && await ruleSourceIsActive(tx, actor.companyId, row.sourceKind, row.sourceId);
 }
 
-async function summaries(tx: Executor, actor: RequestThreadActor, id?: string) {
+async function summaries(tx: Executor, actor: RequestThreadActor, id?: string, functionId?: string) {
   const incoming = tx.select({ sequence: requestThreadMessages.sequence }).from(requestThreadMessages)
     .where(and(eq(requestThreadMessages.threadId, requestThreads.id),
       sql`(${requestThreadMessages.sender}->>'kind' <> 'user' or ${requestThreadMessages.sender}->>'id' <> ${actor.userId})`))
@@ -283,7 +283,8 @@ async function summaries(tx: Executor, actor: RequestThreadActor, id?: string) {
     .leftJoin(agents, and(eq(agents.id, requestThreads.ownerAgentId), eq(agents.companyId, requestThreads.companyId)))
     .leftJoin(requestThreadReaders, and(eq(requestThreadReaders.threadId, requestThreads.id), eq(requestThreadReaders.userId, actor.userId)))
     .leftJoin(requestThreadAttempts, and(eq(requestThreadAttempts.threadId, requestThreads.id), eq(requestThreadAttempts.status, "open")))
-    .where(and(visible(actor), id ? eq(requestThreads.id, id) : undefined))
+    .where(and(visible(actor), id ? eq(requestThreads.id, id) : undefined, functionId ? inArray(requestThreads.sourceTaskId,
+      tx.select({ id: tasks.id }).from(tasks).where(and(eq(tasks.companyId, actor.companyId), eq(tasks.businessFunctionId, functionId)))) : undefined))
     .orderBy(desc(latest.at), asc(requestThreads.id));
   return Promise.all(rows.map(async ({ at, incoming, read, actions, currentAttemptId, sourceKind, sourceId, sourceActive, ...rest }) => {
     const feedbackOpen = sourceActive && await ruleSourceIsActive(tx, actor.companyId, sourceKind, sourceId) && (sourceKind !== "interaction" || !sourceId || !actions?.some((action) => action.optional) ||
@@ -300,6 +301,11 @@ async function summaries(tx: Executor, actor: RequestThreadActor, id?: string) {
       ? { kind: sourceKind, id: sourceKind === "task" ? rest.sourceTaskId ?? sourceId : sourceId } : null;
     return { summary, currentAttemptId: feedbackOpen ? currentAttemptId : null, inactiveAttemptId: feedbackOpen ? null : currentAttemptId, actions: authorized, source };
   }));
+}
+
+/** A dashboard links to the same authorized, live attempt as the inbox. */
+export function functionRequestThreads(tx: Executor, actor: RequestThreadActor, functionId: string) {
+  return summaries(tx, actor, undefined, functionId);
 }
 
 const attachmentFields = {

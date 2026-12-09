@@ -1,3 +1,4 @@
+import { mailVisibleTo } from "./mail-recipient";
 import { and, asc, desc, eq, exists, inArray, isNotNull, isNull, lt, ne, not, notInArray, or, sql } from "drizzle-orm";
 import { agents, requestThreads, artifacts, documentRevisions, documents, requestThreadSources, rules, runs, taskInteractions, tasks, type Executor, type Tx } from "@hindsight-os/db";
 import { interactionHoldsTask, WORK_PRODUCT_DELIVERABLE_KEY, type ApprovePayload, type DeliveryStatus, type InteractionKind, type InteractionStatus, type RequestEffect, type TaskInteraction } from "@hindsight-os/shared";
@@ -118,11 +119,11 @@ export async function agentWaitsOnPerson(db: Executor, companyId: string, taskId
  * Pending rows of the company, oldest first: Waiting on you and the inbox read this. A row counts on an open task.
  * It also counts on a done task when it is a question that did not stop the task: the boss still answers it.
  */
-export async function listPendingInteractions(db: Executor, companyId: string): Promise<InteractionRow[]> {
+export async function listPendingInteractions(db: Executor, companyId: string, scope?: { functionId: string; userId: string }): Promise<InteractionRow[]> {
   const owedOnTask = db
     .select({ id: tasks.id })
     .from(tasks)
-    .where(and(eq(tasks.id, taskInteractions.taskId), or(notInArray(tasks.status, ["done", "cancelled"]), and(eq(tasks.status, "done"), outlivesItsTaskSql))));
+    .where(and(eq(tasks.id, taskInteractions.taskId), eq(tasks.companyId, companyId), scope ? and(eq(tasks.businessFunctionId, scope.functionId), mailVisibleTo(scope.userId)) : undefined, or(notInArray(tasks.status, ["done", "cancelled"]), and(eq(tasks.status, "done"), outlivesItsTaskSql))));
   return db
     .select()
     .from(taskInteractions)

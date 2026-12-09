@@ -1,5 +1,6 @@
 import { createRoute, OpenAPIHono, z } from "@hono/zod-openapi";
-import { BusinessFunction, BusinessFunctionCreate, BusinessFunctionList, BusinessFunctionPatch, CalendarDay, CommitmentSet, CommitmentSlotDay, DecisionList, DeliverableTypeCreate, FunctionProgress, ProgressQuery, RemovalPreview } from "@hindsight-os/shared";
+import { FunctionDashboardLifecycle, BusinessFunction, BusinessFunctionCreate, BusinessFunctionList, BusinessFunctionPatch, CalendarDay, CommitmentSet, CommitmentSlotDay, DecisionList, DeliverableTypeCreate, FunctionProgress, ProgressQuery, RemovalPreview } from "@hindsight-os/shared";
+import { actingMember, type CapabilityDeps } from "../auth/capabilities";
 import { requireAgentPrincipal, type CurrentActorResolver, type PrincipalResolver } from "../auth/current-actor";
 import type { AppEnv } from "../env";
 import { ForbiddenError } from "../errors";
@@ -13,6 +14,7 @@ import { errorResponse } from "./responses";
 export interface BusinessFunctionRouteDeps {
   businessFunctions: BusinessFunctionService;
   progress: ProgressService;
+  capabilities: CapabilityDeps;
   decisions: Pick<DecisionService, "list">;
   functionRemoval: FunctionRemovalService;
   currentActor: CurrentActorResolver;
@@ -91,6 +93,14 @@ const r = {
    * the day's readings; a percent or a time in seconds is their mean. A deliverable read twice in a day counts once.
    * With `choice`, the median per value of that choice over the window, each with its sample size.
    */
+  lifecycle: createRoute({
+    method: "get",
+    path: "/api/v1/companies/{companyId}/business-functions/{id}/dashboard-lifecycle",
+    tags,
+    summary: "The function’s kickoff work and first execution under its accepted plan",
+    request: { params: CompanyScopedIdParam },
+    responses: { 200: json("Current dashboard phase", FunctionDashboardLifecycle), 403: errorResponse("No organization access"), 404: notFound },
+  }),
   progress: createRoute({
     method: "get",
     path: "/api/v1/companies/{companyId}/business-functions/{id}/progress",
@@ -190,6 +200,11 @@ export function businessFunctionRoutes(deps: BusinessFunctionRouteDeps) {
   app.openapi(r.decisions, async (c) => {
     const { companyId, id } = c.req.valid("param");
     return c.json(await deps.decisions.list(companyId, id), 200);
+  });
+  app.openapi(r.lifecycle, async (c) => {
+    const { companyId, id } = c.req.valid("param");
+    const { user, role } = await actingMember(deps.capabilities, c, companyId);
+    return c.json(await deps.businessFunctions.dashboardLifecycle(companyId, id, { userId: user.id, role }), 200);
   });
   app.openapi(r.progress, async (c) => {
     const { companyId, id } = c.req.valid("param");
