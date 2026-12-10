@@ -183,7 +183,7 @@ jobs:
           HOS_WEB_PORT=4231 pnpm -C "$RUNNER_TEMP/dashboard-reference/apps/web" start &
           reference_server=$!
           trap 'kill "$reference_server" || true' EXIT
-          curl --retry 60 --retry-connrefused --retry-delay 1 --fail --silent --output /dev/null http://localhost:4231/catalog
+          curl --retry 60 --retry-connrefused --retry-delay 1 --fail --silent --output /dev/null http://localhost:4231/favicon.png
           pnpm --filter @hindsight-os/web exec playwright test -c playwright.dashboard-reference.config.ts --update-snapshots
       - run: pnpm e2e
       - uses: actions/upload-artifact@v4
