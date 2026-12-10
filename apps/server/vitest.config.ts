@@ -3,6 +3,8 @@ import { defineConfig } from "vitest/config";
 export default defineConfig({
   test: {
     globals: true,
+    // CI shares CPU with Postgres. Multi-run and browser integration tests can exceed Vitest’s five-second default.
+    ...(process.env.CI ? { testTimeout: 15_000 } : {}),
     include: ["test/**/*.test.ts"],
     // Migrates the template every worker copies its own database from. See test/support/global-setup.ts.
     globalSetup: ["./test/support/global-setup.ts"],
