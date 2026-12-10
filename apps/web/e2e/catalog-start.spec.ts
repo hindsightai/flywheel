@@ -140,11 +140,12 @@ test.describe.serial("the Start form of a catalog entry", () => {
     const routines = await json<{ items: { id: string; businessFunctionId: string | null }[] }>(request.get(`${api}/routines`));
     const routine = routines.items.find((item) => item.businessFunctionId === fn.id)!;
     await page.goto(`/c/${company.slug}/routines/${routine.id}`);
-    const routineDocuments = page.getByTestId("routine-documents");
+    await page.getByRole("button", { name: "Choose documents" }).click();
+    const routineDocuments = page.getByRole("dialog", { name: "Choose documents" });
     const box = routineDocuments.getByRole("checkbox", { name: "E2E style guide" });
     await expect(box).toHaveAccessibleDescription("1,200 characters");
-    await box.click();
-    await page.getByRole("button", { name: "Save", exact: true }).click();
+    await box.check();
+    await routineDocuments.getByRole("button", { name: "Save", exact: true }).click();
     await expect.poll(async () => (await json<{ documentIds: string[] }>(request.get(`${api}/routines/${routine.id}`))).documentIds).toEqual([guide.id]);
 
     // The dialog lists the documents of the function of the assignee. The person checks one and creates the task.

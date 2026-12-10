@@ -264,7 +264,7 @@ describe("one routine", () => {
     mockFetch(routes());
     renderWithProviders(<RoutinePage routineId={routineId} section="overview" />, { company: company() });
     await screen.findByText("Read the board.");
-    expect(screen.queryByTestId("routine-documents")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Choose documents" })).toBeNull();
   });
 
   it("says a schedule in words rather than making anybody read cron", async () => {
