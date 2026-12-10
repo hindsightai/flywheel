@@ -1,4 +1,4 @@
-import type { SharedMessageDocument, EvidenceDefinition, MetricSourceDeclaration, MeasureMeaning, MetricCalculation, WorkMemoryPolicy, SubmitWorkMemory, FeedbackDecisionReport, StageReview, RequestReviewEvidence } from "@hindsight-os/shared";
+import type { ReviewedDocumentRevision, SharedMessageDocument, EvidenceDefinition, MetricSourceDeclaration, MeasureMeaning, MetricCalculation, WorkMemoryPolicy, SubmitWorkMemory, FeedbackDecisionReport, StageReview, RequestReviewEvidence } from "@hindsight-os/shared";
 import type { DashboardDefinition, SolutionGettingStartedStep, SolutionInstantiated } from "@hindsight-os/shared";
 import { sql } from "drizzle-orm";
 import {
@@ -5909,6 +5909,7 @@ export const requestThreadAttempts = hos.table(
     sourceId: text("source_id"),
     outcome: text("outcome"),
     review: jsonb("review").$type<RequestReviewEvidence>(),
+    reviewedDocument: jsonb("reviewed_document").$type<ReviewedDocumentRevision>(),
     closedAt: tz("closed_at"),
   },
   (t) => [

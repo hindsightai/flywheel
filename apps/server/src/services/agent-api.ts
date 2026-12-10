@@ -1026,17 +1026,13 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
         throw new ConflictError(`The boss approved this task at ${approvedAt.toISOString().slice(11, 16)} UTC, after your run started, and it is done. Do not ask again. If something changed after the approval, say what in a comment on the task.`, { code: "approved_during_run", taskId });
       }
       const review = { status: "in_review" as const };
-      if (!draft) {
-        await deps.tasks.addComment(p.companyId, taskId, { body: summary }, actor, { silent: true });
-        await deps.tasks.patch(p.companyId, taskId, review, actor, { reviewRequest: true });
-      }
-      const requested = await deps.requests.requestFromAgent(p.companyId, p.agentId, taskId, p.runId, approval, draft ? {
+      const requested = await deps.requests.requestFromAgent(p.companyId, p.agentId, taskId, p.runId, approval, {
         draft, command,
         after: async (tx, made) => {
           if (made.status !== "pending") return;
           await deps.tasks.patch(p.companyId, taskId, review, actor, { reviewRequest: true, transaction: tx });
           await deps.tasks.addCommentInTx(tx, p.companyId, taskId, { body: summary }, actor, { silent: true });
-          if (asked?.conversationAgentId === p.agentId && taskId === p.taskId && runStart) {
+          if (draft && asked?.conversationAgentId === p.agentId && taskId === p.taskId && runStart) {
             // The task lock from addCommentInTx serializes this delivery with a private reply.
             // Claim only a turn this run could have seen. Ambiguous turns still need addressed replies.
             const reply = alias(taskComments, "reply");
@@ -1048,7 +1044,7 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
               .where(eq(taskComments.id, questions[0]!.id));
           }
         },
-      } : undefined);
+      });
       await mergeMarks(db, p.runId, { reviewRequested: true });
       const result = await deps.tasks.getPlain(p.companyId, taskId);
       return requested.requestThreadId ? { ...result, requestThreadId: requested.requestThreadId } : result;

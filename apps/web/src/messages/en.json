@@ -13,6 +13,7 @@
     "chooseConversation": "Select a conversation to read it.",
     "sourceTask": "View source task",
     "attachment": "Attachment",
+    "documentVersion": "Version {version}",
     "deliverableVersion": "Deliverable \u00b7 version {version}",
     "openPreview": "Open preview",
     "documentChanged": "The document changed. Open the latest version to review it.",

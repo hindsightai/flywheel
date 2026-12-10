@@ -1,0 +1,1 @@
+ALTER TABLE "hindsight_os"."request_thread_attempts" ADD COLUMN "reviewed_document" jsonb;

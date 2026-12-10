@@ -189,7 +189,7 @@ function RequestReadingPane({ thread, rows, returnTo, access, feedback, embedded
   const payload = approval ? ApprovePayload.safeParse(approval.payload).data : undefined;
   // Older servers expose an embedded document only on the active interaction.
   const embedded = payload?.subject?.kind === "document" ? payload.subject : null;
-  const hasDocument = !!activeMessage && activeMessage.review?.material !== "preview" && !!(activeMessage.review?.markdown?.trim() || activeMessage.document?.body.trim() || embedded?.body.trim());
+  const hasDocument = !!activeMessage && activeMessage.review?.material !== "preview" && !!(activeMessage.review?.markdown?.trim() || activeMessage.document?.revisionId || activeMessage.document?.body.trim() || embedded?.body.trim());
   const readerChanged = reader !== null && !thread.messages.some((message) => readerKey(message) === reader);
   const replyLabel = recipient ? t("replyToRole", { role: recipient }) : t("reply");
   const choiceQuestion = !!options?.length && !sourceAction && live.some(action => action.key === "respond");
@@ -302,7 +302,7 @@ function RequestReadingPane({ thread, rows, returnTo, access, feedback, embedded
                   )}
                 </div>
               )}
-              {text && <DocumentReader title={document?.title ?? review?.title ?? thread.subject} body={text} preview={preview} version={review?.revisionNumber} documentType={document?.documentType} previousBody={document?.previousBody} slug={company.slug}
+              {(text || message.document?.revisionId) && <DocumentReader title={document?.title ?? review?.title ?? thread.subject} body={text ?? ""} preview={preview} version={review?.revisionNumber ?? message.document?.revisionNumber} documentType={document?.documentType} previousBody={document?.previousBody} slug={company.slug}
                 open={reader === readerKey(message)} onOpenChange={(open) => setReader(open ? readerKey(message) : null)}
                 footer={activeMessage?.id === message.id ? documentFooter : null}>
                 {activeMessage?.id === message.id && payload?.subject?.kind === "plan" &&

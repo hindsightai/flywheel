@@ -5,7 +5,7 @@ import {
   requestThreadReaders, requestThreadSources, requestThreads, taskActivity, taskAttachments, taskInboxArchives, taskInboxDismissals, taskInteractions, tasks, teams, type Database, type Executor, type Tx,
 } from "@hindsight-os/db";
 import {
-  ApprovalSubject, can, capabilitiesFor, CheckboxPayload, NEEDS_YOU_CODES, QuestionsPayload, RequestAttachments, type MemberRole, type RequestMessageSender, type RequestThreadAction,
+  ApprovalSubject, ReviewedDocumentRevision, can, capabilitiesFor, CheckboxPayload, NEEDS_YOU_CODES, QuestionsPayload, RequestAttachments, type MemberRole, type RequestMessageSender, type RequestThreadAction,
   type RequestReviewEvidence, type RequestAttemptStatus, type RequestThreadAttachment, type RequestThreadDetail, type RequestThreadSummary,
 } from "@hindsight-os/shared";
 import { and, asc, desc, eq, inArray, isNull, or, sql } from "drizzle-orm";
@@ -110,15 +110,18 @@ export async function appendRequestAttempt(tx: Tx, input: {
   threadId: string; messageId: string; actions: RequestThreadAction[]; review?: RequestReviewEvidence | undefined; source?: NewRequestThread["source"];
 }) {
   const { source, ...attempt } = input;
+  let reviewedDocument: ReviewedDocumentRevision | undefined;
   if (source) {
-    const [mapping] = await tx.select({ threadId: requestThreadSources.threadId }).from(requestThreadSources).where(and(
-      eq(requestThreadSources.threadId, attempt.threadId),
-      eq(requestThreadSources.sourceKind, source.kind), eq(requestThreadSources.sourceId, source.id),
-    ));
+    const [mapping] = await tx.select({ payload: taskInteractions.payload }).from(requestThreadSources)
+      .leftJoin(taskInteractions, and(eq(taskInteractions.companyId, requestThreadSources.companyId),
+        eq(requestThreadSources.sourceKind, "interaction"), sql`${taskInteractions.id}::text = ${requestThreadSources.sourceId}`))
+      .where(and(eq(requestThreadSources.threadId, attempt.threadId),
+        eq(requestThreadSources.sourceKind, source.kind), eq(requestThreadSources.sourceId, source.id)));
     if (!mapping) throw new NotFoundError("Request source is not mapped to this conversation");
+    reviewedDocument = ReviewedDocumentRevision.safeParse(mapping.payload?.reviewedDocument).data;
   }
   const [row] = await tx.insert(requestThreadAttempts).values({
-    ...attempt, id: newId(), sourceKind: source?.kind ?? null, sourceId: source?.id ?? null,
+    ...attempt, reviewedDocument, id: newId(), sourceKind: source?.kind ?? null, sourceId: source?.id ?? null,
   }).returning();
   return row!;
 }
@@ -355,14 +358,15 @@ export function createRequestThreadReads(db: Database) {
         if (!result) return null;
         const messages = await tx.select({
           id: requestThreadMessages.id, sender: requestThreadMessages.sender, body: requestThreadMessages.body, sharedDocument: requestThreadMessages.sharedDocument, receipt: requestThreadMessages.receipt, createdAt: requestThreadMessages.createdAt,
-          review: requestThreadAttempts.review, markdown: documentRevisions.body, documentTitle: documents.title, interaction: taskInteractions,
+          reviewedDocument: requestThreadAttempts.reviewedDocument, review: requestThreadAttempts.review, markdown: documentRevisions.body, documentTitle: documents.title, interaction: taskInteractions,
           attempt: { id: requestThreadAttempts.id, status: requestThreadAttempts.status, outcome: requestThreadAttempts.outcome },
         }).from(requestThreadMessages)
           .leftJoin(requestThreadAttempts, eq(requestThreadAttempts.messageId, requestThreadMessages.id))
           .leftJoin(taskInteractions, and(eq(taskInteractions.companyId, requestThreadMessages.companyId),
             eq(requestThreadAttempts.sourceKind, "interaction"), sql`${taskInteractions.id}::text = ${requestThreadAttempts.sourceId}`))
           .leftJoin(documentRevisions, and(eq(documentRevisions.companyId, requestThreadMessages.companyId),
-            or(sql`${documentRevisions.id}::text = ${requestThreadAttempts.review}->>'revisionId'`,
+            or(sql`${documentRevisions.id}::text = ${requestThreadAttempts.reviewedDocument}->>'revisionId'`,
+              sql`${documentRevisions.id}::text = ${requestThreadAttempts.review}->>'revisionId'`,
               and(isNull(requestThreadAttempts.review), eq(taskInteractions.kind, "questions"),
                 sql`${documentRevisions.id}::text = ${taskInteractions.payload} #>> '{feedback,revision,revisionId}'`,
                 sql`${documentRevisions.documentId}::text = ${taskInteractions.payload} #>> '{feedback,revision,documentId}'`))))
@@ -392,10 +396,12 @@ export function createRequestThreadReads(db: Database) {
         const interaction = messages.find((message) => message.attempt?.id === result.currentAttemptId)?.interaction;
         return {
           ...result.summary, source: result.source, interaction: interaction ? toTaskInteraction(interaction) : null, currentAttemptId: result.currentAttemptId, actions: result.actions,
-          messages: messages.map(({ sharedDocument, review, markdown, documentTitle, interaction: source, ...message }, index) => {
+          messages: messages.map(({ sharedDocument, reviewedDocument, review, markdown, documentTitle, interaction: source, ...message }, index) => {
             const attachments = byMessage.get(message.id) ?? [];
             const subject = source?.kind === "approve" && !review ? ApprovalSubject.safeParse(source.payload.subject).data : null;
-            const document = source && (subject?.kind === "document" || subject?.kind === "plan")
+            const document = reviewedDocument && markdown !== null
+              ? { ...reviewedDocument, body: markdown, previousBody: null, decisionVersion: reviewedDocument.revisionId }
+              : source && (subject?.kind === "document" || subject?.kind === "plan")
               ? { title: subject.title, body: subject.body, previousBody: subject.previousBody, documentType: subject.kind === "document" ? subject.documentType : undefined, decisionVersion: documentDecisionVersion(source.payload) }
               : !review && documentTitle && markdown !== null ? { title: documentTitle, body: markdown, previousBody: null } : undefined;
             return {

@@ -162,7 +162,8 @@ function ApproveForm({ interaction, companyId, reviewHref, sender, threadMode, h
   const company = useCompanyMaybe();
   const sendsOut = payload?.effect?.kind === "send_out";
   const versionedReview = !!payload?.revisionId && (sendsOut || payload.effect?.kind === "complete_task");
-  const reviewLink = reviewHref ?? (company && versionedReview ? deliverableReviewHref(company.slug, interaction.taskId, interaction.id) : null);
+  const pinned = payload?.reviewedDocument;
+  const reviewLink = pinned && company ? `/c/${company.slug}/inbox?view=required&item=question:${interaction.id}` : reviewHref ?? (company && versionedReview ? deliverableReviewHref(company.slug, interaction.taskId, interaction.id) : null);
   // Most held acts take only a yes or a no, and the server refuses a change on them. The card offers a decline in its
   // place. A no declines a new goal (PRD 4.2). The shared list says which acts take a change.
   const effect = payload?.effect;
@@ -200,9 +201,9 @@ function ApproveForm({ interaction, companyId, reviewHref, sender, threadMode, h
       {act && !held ? <RuleSection act={act} text={ruleText} href={rule.href} yours={isYours(rule)} /> : null}
       {effect && !held ? <ActAnswers effect={effect} /> : null}
       {payload?.subject && !held && !hideDocumentSubject ? <RequestSubject subject={payload.subject} compact={sender===undefined} tests={payload.effect?.kind === "accept_plan" ? payload.effect.tests : undefined} /> : null}
-      {(sendsOut || versionedReview) && reviewLink ? (
+      {(sendsOut || versionedReview || pinned) && reviewLink ? (
         <Link href={reviewLink} className="self-start text-[13px] text-primary hover:underline">
-          {t("seeTheDeliverable")}
+          {pinned ? t("readTheDocument") : t("seeTheDeliverable")}
         </Link>
       ) : null}
       <ApprovalChain request={interaction} />
@@ -228,7 +229,7 @@ function ApproveForm({ interaction, companyId, reviewHref, sender, threadMode, h
           onKeep={() => setConfirmEveryTool(false)}
         />
       ) : null}
-      {versionedReview || threadMode === "details" ? null : <Actions inline={threadMode === "native"}>
+      {pinned || versionedReview || threadMode === "details" ? null : <Actions inline={threadMode === "native"}>
         {note === null ? (
           <>
             {sealed ? (

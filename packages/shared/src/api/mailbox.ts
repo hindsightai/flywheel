@@ -135,7 +135,7 @@ export const RequestThreadMessage = z.object({
   createdAt: z.iso.datetime(),
   attachments: z.array(RequestThreadAttachment),
   examples: z.array(z.object({ artifactId: z.uuid(), attachmentId: z.uuid(), label: z.string() })).optional(),
-  document: z.object({ title: z.string(), documentType: z.string().optional(), body: z.string(), previousBody: z.string().nullable(), decisionVersion: z.string().optional() }).optional(),
+  document: z.object({ revisionId: z.uuid().optional(), documentId: z.uuid().optional(), revisionNumber: z.number().int().positive().optional(), title: z.string(), documentType: z.string().optional(), body: z.string(), previousBody: z.string().nullable(), decisionVersion: z.string().optional() }).optional(),
   review: RequestReviewEvidence.extend({ markdown: z.string().nullable(), title: z.string().nullable().optional() }).nullable().optional(),
   attempt: z.object({ id: z.uuid(), status: RequestAttemptStatus, outcome: z.string().nullable() }).nullable(),
 });

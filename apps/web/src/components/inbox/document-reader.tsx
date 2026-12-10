@@ -37,7 +37,7 @@ export function DocumentReader({ title, body, documentType, previousBody, previe
       <div className="shrink-0 border-b border-border px-5 py-3 pr-14">
         <DialogTitle className="break-words">{title}</DialogTitle>
         {(version || preview) && <div className="mt-1 flex gap-3 text-xs text-muted-foreground">
-          {version && <span>{t("deliverableVersion", { version })}</span>}
+          {version && <span>{t("documentVersion", { version })}</span>}
           {preview && <a href={preview} target="_blank" rel="noreferrer noopener" className="text-primary hover:underline">{t("openPreview")}</a>}
         </div>}
       </div>

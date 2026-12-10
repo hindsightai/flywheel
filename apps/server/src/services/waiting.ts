@@ -43,6 +43,7 @@ export function readingOfRequest(kind: InteractionKind, rawPayload: unknown): { 
   const parsed = ApprovePayload.safeParse(rawPayload);
   if (!parsed.success) return { readFirst: true, reads: null, documentId: null };
   const { effect, subject, detail, revisionId } = parsed.data;
+  if (parsed.data.reviewedDocument) return { readFirst: true, reads: "document", documentId: parsed.data.reviewedDocument.documentId };
   if (effect?.kind === "accept_plan") return { readFirst: true, reads: "plan", documentId: effect.documentId };
   if (effect?.kind === "hire_agent") return { readFirst: true, reads: "hire", documentId: null };
   if (effect?.kind === "send_out" || (effect?.kind === "complete_task" && revisionId)) {

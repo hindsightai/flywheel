@@ -1,4 +1,4 @@
-import { and, asc, eq, inArray, notInArray, sql } from "drizzle-orm";
+import { and, asc, eq, exists, inArray, notInArray, or, sql } from "drizzle-orm";
 import { documentRevisions, documents, taskAttachedDocuments, type Executor } from "@hindsight-os/db";
 import type { Actor, AttachedCount, AttachedDocument, DocumentOwnerKind } from "@hindsight-os/shared";
 import { toActor } from "../db/actors";
@@ -36,6 +36,18 @@ export async function listAttachedDocuments(db: Executor, companyId: string, tas
     .innerJoin(documentRevisions, eq(documentRevisions.id, documents.currentRevisionId))
     .where(and(eq(taskAttachedDocuments.taskId, taskId), eq(documents.companyId, companyId)))
     .orderBy(asc(taskAttachedDocuments.position));
+}
+
+/** A review may name a document written on the task or one explicitly attached to it. */
+export function taskReviewDocuments(tx: Executor, companyId: string, taskId: string, documentId?: string) {
+  return tx.select({ documentId: documents.id, title: documents.title, revisionId: documentRevisions.id,
+    revisionNumber: documentRevisions.revisionNumber }).from(documents)
+    .innerJoin(documentRevisions, eq(documentRevisions.id, documents.currentRevisionId))
+    .where(and(eq(documents.companyId, companyId), documentId ? eq(documents.id, documentId) : undefined,
+      or(and(eq(documents.ownerKind, "task"), eq(documents.ownerId, taskId)),
+        exists(tx.select({ id: taskAttachedDocuments.documentId }).from(taskAttachedDocuments)
+          .where(and(eq(taskAttachedDocuments.taskId, taskId), eq(taskAttachedDocuments.documentId, documents.id)))))))
+    .orderBy(documents.id).for("update");
 }
 
 export function toAttachedDocument(row: Awaited<ReturnType<typeof listAttachedDocuments>>[number]): AttachedDocument {

@@ -156,6 +156,49 @@ describe("requesting review", () => {
     expect(await ctx.db.select().from(taskComments).where(eq(taskComments.taskId, task.id))).toHaveLength(1);
   });
 
+  it.each(["Editorial style guide", "Quarterly budget"])("opens the exact attached revision of %s and refuses a stale approval", async (title) => {
+    const base = `/api/v1/companies/${companyId}`;
+    const team = await createTeam(ctx, companyId, { name: title, slug: title === "Quarterly budget" ? "budget-planning" : "editorial" });
+    const worker = await hireAgent(ctx, companyId, { role: "researcher", name: "Lead" });
+    await ctx.db.update(agents).set({ teamId: team.id }).where(eq(agents.id, worker.id));
+    const task = await createTask(ctx, companyId, { title: "Review " + title, teamId: team.id, assignee: { kind: "agent", id: worker.id } });
+    const taskOwned = title === "Editorial style guide";
+    const create = await ctx.request("POST", base + "/documents", { ownerKind: taskOwned ? "task" : "company", ownerId: taskOwned ? task.id : companyId, title, body: "Original revision." });
+    expect(create.status).toBe(201);
+    const doc = await create.json();
+    if (!taskOwned) expect((await ctx.request("PATCH", base + "/tasks/" + task.id, { documentIds: [doc.id] })).status).toBe(200);
+    const run = await startRun(ctx, companyId, worker.id, task.id);
+    const endpoint = `/api/v1/agents/me/tasks/${task.id}/request-review`;
+    const key = boundAgent(worker.apiKey.token, run.id);
+    const draft = { subject: title, body: "Please review the attached document.", deliveryKey: newId() };
+    const send = (message: typeof draft & { revisionId?: string }) => ctx.request("POST", endpoint, { summary: "Ready for review.", draft: message }, key);
+    expect((await send({ ...draft, revisionId: newId() })).status).toBe(409);
+    const legacy = !taskOwned;
+    const sent = legacy ? await ctx.request("POST", endpoint, { summary: "Ready for review." }, key) : await send(draft);
+    expect(sent.status, await sent.clone().text()).toBe(200);
+    const threadPath = base + "/mailbox/conversations/" + (await sent.json()).requestThreadId;
+    const update = await ctx.request("PUT", base + "/documents/" + doc.id, { body: "Changed revision.", summary: "Reworked." });
+    expect(update.status).toBe(200);
+    if (!legacy) expect((await send(draft)).status).toBe(200);
+    const thread = await (await ctx.request("GET", threadPath)).json();
+    expect(thread.messages).toMatchObject([{ document: { documentId: doc.id, title, revisionNumber: 1, revisionId: doc.currentRevisionId,
+      decisionVersion: doc.currentRevisionId, body: "Original revision." } }]);
+    const approve = (attemptId: string, shownDocument: string) => ctx.request("POST", threadPath + "/act", {
+      action: "approve", attemptId, deliveryKey: newId(), input: { shownDocument },
+    });
+    expect((await approve(thread.currentAttemptId, doc.currentRevisionId)).status).toBe(409);
+    const latest = await update.json();
+    const reference = await ctx.request("POST", base + "/documents", { ownerKind: "task", ownerId: task.id, title: "Reference", body: "Background." });
+    expect(reference.status).toBe(201);
+    const ambiguous = await send({ ...draft, deliveryKey: newId() });
+    expect(ambiguous.status).toBe(400);
+    const sentAgain = await send({ ...draft, deliveryKey: newId(), revisionId: latest.currentRevisionId });
+    expect(sentAgain.status, await sentAgain.clone().text()).toBe(200);
+    const renewed = await (await ctx.request("GET", threadPath)).json();
+    expect(renewed.messages).toMatchObject([{ document: { body: "Original revision." } }, { document: { body: "Changed revision.", revisionNumber: 2 } }]);
+    expect((await approve(renewed.currentAttemptId, latest.currentRevisionId)).status).toBe(200);
+  });
+
   it("marks the task done when the boss approves", async () => {
     const { companyId: c, task, requests } = await aReview();
     expect((await ctx.request("POST", `/api/v1/companies/${c}/interactions/${requests[0]!.id}/accept`, {})).status).toBe(200);

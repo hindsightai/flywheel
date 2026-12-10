@@ -414,6 +414,10 @@ export const HeldCall = z.object({
 export type HeldCall = z.infer<typeof HeldCall>;
 
 /** The payload of an `approve` request. The server writes it. The person reads `title`, `detail` and `subject`. */
+/** A server-resolved revision of a document attached to the reviewed task. */
+export const ReviewedDocumentRevision = z.object({ documentId: Id, revisionId: Id, revisionNumber: z.number().int().positive(), title: z.string() });
+export type ReviewedDocumentRevision = z.infer<typeof ReviewedDocumentRevision>;
+
 export const ApprovePayload = z.object({
   decisionKey: Slug.optional(),
   checkpoint: Slug.optional(),
@@ -438,6 +442,7 @@ export const ApprovePayload = z.object({
    */
   revisionId: Id.optional(),
   requestAttemptId: Id.optional(),
+  reviewedDocument: ReviewedDocumentRevision.optional(),
   subject: ApprovalSubject.optional(),
   /** Only on a held tool call. */
   call: HeldCall.optional(),

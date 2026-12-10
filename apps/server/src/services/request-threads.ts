@@ -2,7 +2,7 @@ import { isDeepStrictEqual } from "node:util";
 import { agentWakeupRequests, requestThreadAttempts, requestThreadCommands, requestThreads, type Database, type Tx } from "@hindsight-os/db";
 import {
   can, InteractionAccept, InteractionReject, InteractionRespond, InteractionVerdicts,
-  type Actor, type RequestThreadAct, type RequestThreadMutationResult, type RequestThreadReply,
+  type ApprovePayload, type Actor, type RequestThreadAct, type RequestThreadMutationResult, type RequestThreadReply,
 } from "@hindsight-os/shared";
 import { and, asc, eq, lte } from "drizzle-orm";
 import { retryOnLockConflict } from "../db/errors";
@@ -126,7 +126,7 @@ export function createRequestThreadService(
           if (!closed) throw stale(await getOpenRequestAttempt(tx, id), actor);
           if (interaction) await interactions.answerByThreadReplyWithin(tx, interaction, by, message.id);
         }
-        const revisionId = attempt?.review?.revisionId ?? interaction?.payload.revisionId;
+        const revisionId = attempt?.review?.revisionId ?? attempt?.reviewedDocument?.revisionId ?? interaction?.payload.revisionId;
         wakeId = await deliver(tx, thread, message.id, attempt?.id ?? null, input.body, by, 1, false,
           typeof revisionId === "string" ? revisionId : undefined);
         nextWakeAt = new Date(Date.now() + DELIVERY_RETRY_AFTER_MS);
@@ -142,8 +142,13 @@ export function createRequestThreadService(
         switch (input.action) {
           case "accept":
           case "approve": {
-            if (args.shownDocument !== undefined && args.shownDocument !== documentDecisionVersion(interaction.payload)) throw stale(attempt, actor);
+            if (args.shownDocument !== undefined && args.shownDocument !== (attempt.reviewedDocument?.revisionId ?? documentDecisionVersion(interaction.payload))) throw stale(attempt, actor);
             const accept = InteractionAccept.parse(args);
+            if (attempt.reviewedDocument) {
+              if ((interaction.payload as ApprovePayload).reviewedDocument?.revisionId !== attempt.reviewedDocument.revisionId ||
+                (accept.shownRevision && accept.shownRevision !== attempt.reviewedDocument.revisionId)) throw stale(attempt, actor);
+              accept.shownRevision = attempt.reviewedDocument.revisionId;
+            }
             if (attempt.review) {
               if (accept.shownRevision && accept.shownRevision !== attempt.review.revisionId) throw stale(attempt, actor);
               accept.shownRevision = attempt.review.revisionId;

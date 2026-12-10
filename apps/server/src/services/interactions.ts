@@ -1,3 +1,4 @@
+import { requireAttachable, taskReviewDocuments } from "./attached-documents";
 import { refreshApprovalWorkMemoryWithin } from "./work-product-memory";
 import { isDeepStrictEqual } from "node:util";
 import { artifacts, newId, tasks, requestThreadMessages, pipelineStages, workProducts, type Database, type Executor, type Tx } from "@hindsight-os/db";
@@ -663,6 +664,13 @@ export function createInteractionService(deps: InteractionServiceDeps) {
        * A version other than the one shown is refused, and the request then names the newest version.
        */
       const review = await reviewForInteraction(tx, companyId, id);
+      const pinned = payload.reviewedDocument;
+      if (pinned && next === "approved") {
+        const [attached] = await taskReviewDocuments(tx, companyId, row.taskId, pinned.documentId);
+        if (attached?.revisionId !== pinned.revisionId || (by.kind === "user" && options.shownRevision !== pinned.revisionId)) {
+          throw new ConflictError("The attached document changed. Request review of its current revision.", { code: "document_changed" });
+        }
+      }
       if (review && by.kind === "user") {
         const attempt = await getOpenRequestAttempt(tx, review.threadId);
         if (!attempt || attempt.sourceId !== id ||
@@ -826,7 +834,7 @@ export function createInteractionService(deps: InteractionServiceDeps) {
     if (revision && (revision.revisionId !== (made.payload as ApprovePayload).revisionId || !evidence)) {
       throw new ConflictError("The deliverable changed before the review was sent");
     }
-    if (draft.revisionId && draft.revisionId !== revision?.revisionId) throw new ConflictError("The review material belongs to another revision.");
+    if (draft.revisionId && draft.revisionId !== (revision?.revisionId ?? (made.payload as ApprovePayload).reviewedDocument?.revisionId)) throw new ConflictError("The review material belongs to another revision.");
     const [stage] = revision ? await tx.select({ title: workProducts.title, review: pipelineStages.review }).from(workProducts)
       .leftJoin(pipelineStages, eq(pipelineStages.id, workProducts.stageId))
       .where(and(eq(workProducts.companyId, companyId), eq(workProducts.id, revision.workProductId))) : [];
@@ -838,7 +846,7 @@ export function createInteractionService(deps: InteractionServiceDeps) {
     const ids = fileIdsOfRequest(made.payload);
     const attachments = ids.length ? await tx.select({ id: artifacts.assetId }).from(artifacts)
       .where(and(eq(artifacts.companyId, companyId), inArray(artifacts.id, ids))) : [];
-    const prior = review && await findRequestThreadBySource(tx, companyId, { kind: "interaction", id: made.id });
+    const prior = (review || (made.payload as ApprovePayload).reviewedDocument) && await findRequestThreadBySource(tx, companyId, { kind: "interaction", id: made.id });
     const approvalPayload = made.payload as ApprovePayload;
     const decision = approvalPayload.checkpoint ?? approvalPayload.decisionKey;
     const existingThreadId = review ? await existingReviewThread(tx, companyId, review.workProductId, made.taskId, review.effectKind, decision) : undefined;
@@ -951,11 +959,12 @@ export function createInteractionService(deps: InteractionServiceDeps) {
      * note, so its ask leaves the request with the agent (2026-11-21, MYORGA-646). Repeated authored asks
      * reuse the pending decision. A replacement names the attempt whose material the boss previously saw.
      */
-    async requestFromAgent(companyId: string, agentId: string, taskId: string, runId: string | null, input: ApproveRequestInput, hooks: RequestHooks = {}): Promise<TaskInteraction> {
+    async requestFromAgent(companyId: string, agentId: string, taskId: string, runId: string | null, submitted: ApproveRequestInput, hooks: RequestHooks = {}): Promise<TaskInteraction> {
       // A request that finishes or sends out the work shows its file. The file must be the one it names (MYORGA-801).
-      const kind = input.effect?.kind;
-      const command = hooks.command ?? { input, checkpoint: hooks.checkpoint, replacesAttemptId: hooks.replacesAttemptId };
+      const kind = submitted.effect?.kind;
+      const command = hooks.command ?? { input: submitted, checkpoint: hooks.checkpoint, replacesAttemptId: hooks.replacesAttemptId };
       return retryOnLockConflict(() => db.transaction(async (tx) => {
+        let input = submitted;
         const isReview = kind === "complete_task" || kind === "send_out";
         const threadId = hooks.draft?.threadId;
         let revision = isReview && threadId ? await currentDeliverableRevisionOfTask(tx, companyId, taskId) : null;
@@ -976,6 +985,17 @@ export function createInteractionService(deps: InteractionServiceDeps) {
         }
         const prior = await priorInteraction(tx, companyId, agentId, taskId, hooks.draft, command);
         if (prior) return prior;
+        if (isReview && hooks.command?.kind === "review" && !revision) {
+          const attached = await taskReviewDocuments(tx, companyId, taskId);
+          const selectedId = hooks.draft?.revisionId;
+          if (!selectedId && attached.length > 1) throw new ValidationError("Choose the attached document to review. Give its current revision ID in draft.revisionId.");
+          const selected = selectedId ? attached.find(doc => doc.revisionId === selectedId) : attached[0];
+          if (selectedId && !selected) throw new ConflictError("This revision is not current on a document attached to the task.");
+          if (selected) {
+            await requireAttachable(tx, companyId, [selected.documentId], { kind: "agent", id: agentId });
+            input = { ...input, reviewedDocument: selected };
+          }
+        }
         if (kind === "complete_task") await assertVersionMediaWithin(tx, companyId, taskId);
         if (kind === "send_out") await assertSignOffMediaWithin(tx, companyId, taskId);
         await assertRequestFilesWithin(tx, companyId, taskId, agentId, input);
@@ -1011,6 +1031,11 @@ export function createInteractionService(deps: InteractionServiceDeps) {
           return requestApprovalWithin(tx, companyId, taskId, input, { kind: "agent", id: agentId }, runId);
         })();
         await hooks.after?.(tx, made);
+        if (input.reviewedDocument && !hooks.draft && hooks.command?.kind === "review") {
+          return publishInteraction(tx, companyId, agentId, made, {
+            subject: input.title, body: hooks.command.summary, deliveryKey: newId(),
+          }, command, true);
+        }
         return publishInteraction(tx, companyId, agentId, made, hooks.draft, command);
       }));
     },

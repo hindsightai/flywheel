@@ -360,6 +360,25 @@ it("opens a shared reference separately from the work being approved", async () 
   expect(screen.getByRole("button", { name: "Approve for publishing" })).toBeEnabled();
 });
 
+it("opens the pinned task document in the reader and approves that revision", async () => {
+  const revisionId = uid(80);
+  const message = { ...cut(2, true), attachments: [], review: null, document: {
+    title: "Style guide", body: "Keep titles short.", previousBody: null, documentId: uid(81), revisionId, revisionNumber: 3, decisionVersion: revisionId,
+  } };
+  const thread = { ...review(), messages: [message] };
+  const calls = mockFetch(routes(() => thread, [{
+    path: path(thread.id) + "/act", method: "POST", body: { messageId: null, attemptId: uid(32), status: "accepted" },
+  }]));
+  globalThis.__hosTestSearch = `item=${thread.id}`;
+  renderWithProviders(<MailboxPage />, { company: company() });
+  await userEvent.click(await screen.findByRole("button", { name: "Read full document" }));
+  const reader = within(screen.getByRole("dialog", { name: "Style guide" }));
+  expect(reader.getByText("Keep titles short.")).toBeVisible();
+  expect(reader.getByText(/version 3/i)).toBeVisible();
+  await userEvent.click(reader.getByRole("button", { name: /approve/i }));
+  expect(calls.find(({ url }) => url.endsWith("/act"))?.body).toMatchObject({ input: { shownDocument: revisionId } });
+});
+
 it("closes an outdated reader and approves the newly opened document snapshot", async () => {
   const message = cut(2, true);
   const proposal = (body: string, decisionVersion: string) => ({
