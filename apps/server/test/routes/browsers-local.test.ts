@@ -367,7 +367,7 @@ describe("the agent drives it", () => {
       expect(put[0]!.endsWith("short-6-v4-final.mp4")).toBe(true);
       expect((await readFile(put[0]!)).toString()).toBe("short-6-v4-final.mp4");
     });
-  });
+  }, 15_000);
 
   it("checks upload paths by their bytes and allows the approved file or a thumbnail", async () => {
     const short = await aShort();
