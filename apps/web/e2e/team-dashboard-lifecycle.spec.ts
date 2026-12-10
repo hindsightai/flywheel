@@ -1,6 +1,6 @@
 import { expect, test, type APIResponse } from "@playwright/test";
-import type { BusinessFunction, DashboardLayout, SolutionInstantiated } from "@hindsight-os/shared";
-import { endEveryRun, liveRunOf } from "./live-run";
+import type { BusinessFunction, DashboardLayout, FunctionDashboardLifecycle, SolutionInstantiated } from "@hindsight-os/shared";
+import { endEveryRun } from "./live-run";
 
 const apiUrl = `http://localhost:${process.env.HOS_E2E_SERVER_PORT ?? "4810"}`;
 async function read<T>(response: Promise<APIResponse>): Promise<T> {
@@ -33,19 +33,18 @@ test("the lead's plan moves the team from kickoff to a configurable dashboard", 
     );
     await read(request.post(api + "/agents/" + agentId + "/resume"));
     const { token } = await read<{ token: string }>(request.post(api + "/agents/" + agentId + "/api-keys", { data: { name: "Lead run" } }));
-    const runId = await liveRunOf({
-      request,
-      apiUrl,
-      companyId,
-      agentId,
-      sleepMs,
-      wake: () =>
-        read(
-          request.post(api + "/tasks", {
-            data: { title: "Plan the first release", businessFunctionId: fn.id, assignee: { kind: "agent", id: agentId } },
-          }),
-        ),
-    });
+    // The discovery run can still be exiting after confirmation opens the plan task.
+    // Ask for approval from the run assigned to the open plan step.
+    let runId: string | undefined;
+    await expect.poll(async () => {
+      const lifecycle = await read<FunctionDashboardLifecycle>(request.get(fnPath + "/dashboard-lifecycle"));
+      const taskId = lifecycle.steps.find(step => step.key === "plan" && step.status === "open")?.taskId;
+      if (!taskId) return false;
+      const { items } = await read<{ items: { id: string; agentId: string; status: string }[] }>(request.get(api + "/tasks/" + taskId + "/runs"));
+      runId = items.find(run => run.agentId === agentId && run.status === "running")?.id;
+      return !!runId;
+    }, { timeout: 60_000 }).toBe(true);
+    if (!runId) throw new Error("The plan task has no running lead agent");
     const headers = { Authorization: "Bearer " + token, "x-hos-run-id": runId };
     const agentApi = apiUrl + "/api/v1/agents/me";
     await read(
