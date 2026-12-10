@@ -25,6 +25,7 @@ export function DocumentChoice({
   chosen,
   onChange,
   name,
+  filter = "",
 }: {
   companyId: string;
   /** Null when the task has no business function. The list then shows `others` only. */
@@ -33,6 +34,7 @@ export function DocumentChoice({
   chosen: readonly string[];
   onChange: (documentIds: string[]) => void;
   name: string;
+  filter?: string;
 }) {
   const t = useTranslations("documents.choice");
   const documents = useDocuments(companyId, { ownerKind: "pipeline", ownerId: pipelineId ?? "" }, { enabled: pipelineId !== null });
@@ -40,16 +42,17 @@ export function DocumentChoice({
   if (pipelineId !== null && documents.isPending) return null;
   const ofFunction: Choice[] = (documents.data ?? []).filter((doc) => doc.key !== PLAN_DOCUMENT.key);
   const listed = [...ofFunction, ...others.filter((doc) => !ofFunction.some((one) => one.id === doc.id))];
+  const visible = listed.filter(doc => doc.title.toLowerCase().includes(filter.trim().toLowerCase()));
   const other = chosen.filter((id) => !listed.some((doc) => doc.id === id)).length;
   const toggle = (id: string, on: boolean) => onChange([...chosen.filter((one) => one !== id), ...(on ? [id] : [])]);
 
   return (
     <div className="flex flex-col gap-1.5" data-testid={`${name}-documents`}>
-      {listed.length === 0 ? (
-        <p className="text-[13px] text-muted-foreground">{t("none")}</p>
+      {visible.length === 0 ? (
+        <p className="text-[13px] text-muted-foreground">{t(listed.length ? "noMatch" : "none")}</p>
       ) : (
         <ul className="max-h-[240px] divide-y divide-border overflow-y-auto overscroll-contain rounded-md border border-border">
-          {listed.map((doc) => {
+          {visible.map((doc) => {
             const id = `${name}-document-${doc.id}`;
             return (
               <li key={doc.id}>

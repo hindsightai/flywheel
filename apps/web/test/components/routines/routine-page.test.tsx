@@ -5,7 +5,7 @@ import { api, company, documentRow, ids } from "@test/fixtures";
 import { mockFetch, type MockRoute } from "@test/mock-fetch";
 import { renderWithProviders } from "@test/render";
 import { pipelineId } from "@/components/pipelines/test-fixtures";
-import { skill } from "@/components/skills/test-fixtures";
+import { detail, skill } from "@/components/skills/test-fixtures";
 import { businessFunction, functionIds, teamIds } from "@/components/teams/test-fixtures";
 import { RoutinePage } from "../../../src/components/routines/routine-page";
 
@@ -177,6 +177,9 @@ describe("one routine", () => {
   it("edits the instructions and the task title together", async () => {
     const calls = mockFetch(routes());
     renderWithProviders(<RoutinePage routineId={routineId} section="overview" />, { company: company() });
+    expect(await screen.findByText("Read the board.")).toBeVisible();
+    await userEvent.click(screen.getByRole("button", { name: "Edit instructions" }));
+    expect(screen.getByRole("button", { name: "Run now" })).toBeDisabled();
     const field = await screen.findByLabelText("What the agent is asked to do");
     await userEvent.clear(field);
     await userEvent.type(field, "Read the board and post a summary.");
@@ -197,6 +200,7 @@ describe("one routine", () => {
       ]),
     );
     renderWithProviders(<RoutinePage routineId={routineId} section="overview" />, { company: company() });
+    await userEvent.click(await screen.findByRole("button", { name: "Choose skills" }));
     const team = await screen.findByRole("group", { name: "Team skills" });
     const organization = screen.getByRole("group", { name: "Organization skills" });
     expect(within(team).getByRole("checkbox", { name: "outline-a-script" })).not.toBeChecked();
@@ -206,6 +210,28 @@ describe("one routine", () => {
     await userEvent.click(within(team).getByRole("checkbox", { name: "outline-a-script" }));
     await userEvent.click(screen.getByRole("button", { name: "Save" }));
     await waitFor(() => expect(calls.find((call) => call.method === "PATCH")?.body).toEqual({ skills: ["asking-for-and-doing-a-review", "outline-a-script"] }));
+  });
+
+  it("reads the installed skill from the overview and picker without changing the draft", async () => {
+    const installed = detail();
+    const calls = mockFetch(routes(routine({ skills: [installed] }), [
+      { path: `${base}/skills`, body: { items: [installed] } },
+      { path: `${base}/skills/${installed.id}`, body: installed },
+    ]));
+    renderWithProviders(<RoutinePage routineId={routineId} section="overview" />, { company: company() });
+    const inspect = { name: `Inspect ${installed.name}` };
+    await userEvent.click(await screen.findByRole("button", inspect));
+    expect(await screen.findByText(/Read the description first\./)).toBeVisible();
+    await userEvent.keyboard("{Escape}");
+    await userEvent.click(screen.getByRole("button", { name: "Choose skills" }));
+    await userEvent.click(await screen.findByRole("checkbox", { name: installed.name }));
+    await userEvent.click(screen.getByRole("button", inspect));
+    expect(await screen.findByText(/Read the description first\./)).toBeVisible();
+    await userEvent.keyboard("{Escape}");
+    expect(screen.getByRole("checkbox", { name: installed.name })).not.toBeChecked();
+    await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(screen.getByRole("button", inspect)).toBeVisible();
+    expect(calls.some(call => call.method === "PATCH")).toBe(false);
   });
 
   it("lists the documents of the function with their sizes, checks the routine's documents, and saves a changed list", async () => {
@@ -220,6 +246,11 @@ describe("one routine", () => {
       ]),
     );
     renderWithProviders(<RoutinePage routineId={routineId} section="overview" />, { company: company() });
+    await userEvent.click(await screen.findByRole("button", { name: "Choose documents" }));
+    const search = screen.getByRole("searchbox", { name: "Find a document" });
+    await userEvent.type(search, "missing");
+    expect(await screen.findByText("No documents match your search.")).toBeVisible();
+    await userEvent.clear(search);
     expect(await screen.findByRole("checkbox", { name: "Style guide" })).toBeChecked();
     expect(screen.getByRole("checkbox", { name: "Style guide" })).toHaveAccessibleDescription("12,000 characters");
     expect(screen.getByRole("checkbox", { name: "Fact sheet" })).not.toBeChecked();
@@ -232,7 +263,7 @@ describe("one routine", () => {
   it("shows no documents block for a routine with no business function", async () => {
     mockFetch(routes());
     renderWithProviders(<RoutinePage routineId={routineId} section="overview" />, { company: company() });
-    await screen.findByLabelText("What the agent is asked to do");
+    await screen.findByText("Read the board.");
     expect(screen.queryByTestId("routine-documents")).toBeNull();
   });
 

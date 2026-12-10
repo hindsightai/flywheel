@@ -1,10 +1,11 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { CalendarClock } from "lucide-react";
+import { useState } from "react";
 import { useTranslations } from "next-intl";
 import { toast } from "sonner";
-import type { Routine, RoutineOnMissed, RoutineOnOverlap, RoutineTrigger, Skill } from "@hindsight-os/shared";
-import { Badge, Button, Card, CardContent, Checkbox, Input, Label, StatTile, SubNav, Switch, Textarea } from "@hindsight-os/ui";
+import type { Routine, RoutineOnMissed, RoutineOnOverlap, RoutineTrigger } from "@hindsight-os/shared";
+import { Badge, Button, Card, CardContent, Input, Label, Switch, Textarea } from "@hindsight-os/ui";
 import { Link } from "@/i18n/navigation";
 import {
   useAddRoutineTrigger,
@@ -20,11 +21,10 @@ import {
   useRunRoutineNow,
   useTestRoutineTrigger,
 } from "@/lib/api/routines";
-import { useSkills } from "@/lib/api/skills";
+import { RoutineResources } from "./routine-resources";
 import { useBusinessFunctions } from "@/lib/api/teams";
 import { PageContainer, PageHeader } from "@/components/app-shell";
 import { useCompany } from "@/components/company-context";
-import { DocumentChoice } from "@/components/documents/document-choice";
 import { ErrorState } from "@/components/error-state";
 import { CardSkeleton } from "@/components/page-skeleton";
 import { formatDateTime } from "@/lib/format";
@@ -34,227 +34,141 @@ export type RoutineSection = "overview" | "triggers" | "delivery" | "runs" | "hi
 /** One routine, in the five sections its URL names. */
 export function RoutinePage({ routineId, section }: { routineId: string; section: RoutineSection }) {
   const company = useCompany();
-  const t = useTranslations("routines");
   const routine = useRoutine(company.id, routineId);
-  const runNow = useRunRoutineNow(company.id);
-  const patchHeader = usePatchRoutine(company.id);
-
   if (routine.isError) return <ErrorState error={routine.error} onRetry={() => void routine.refetch()} />;
   if (routine.isPending || !routine.data) return <CardSkeleton />;
   const current = routine.data;
 
-  const lastRun = current.lastRun;
-  const nextTrigger = current.triggers.find((trigger) => trigger.enabled);
-  const groups = [
-    { key: "routine", label: t("sections.groups.routine"), items: (["overview", "triggers", "delivery"] as const).map((name) => ({ key: name, href: `/c/${company.slug}/routines/${routineId}/${name}`, label: t(`sections.${name}`), active: name === section })) },
-    { key: "operate", label: t("sections.groups.operate"), items: (["runs", "history"] as const).map((name) => ({ key: name, href: `/c/${company.slug}/routines/${routineId}/${name}`, label: t(`sections.${name}`), active: name === section })) },
-  ];
+  return <RoutineDetail key={`${current.id}/${section}`} current={current} section={section} />;
+}
 
+function RoutineDetail({ current, section }: { current: Routine; section: RoutineSection }) {
+  const company = useCompany();
+  const t = useTranslations("routines");
+  const routineId = current.id;
+  const runNow = useRunRoutineNow(company.id);
+  const patchHeader = usePatchRoutine(company.id);
+  const functions = useBusinessFunctions(company.id, { enabled: current.businessFunctionId !== null });
+  const fn = functions.data?.items.find(item => item.id === current.businessFunctionId);
+  const [editing, setEditing] = useState(false);
+  const base = `/c/${company.slug}/routines/${routineId}`;
+  const sections = ["overview", "triggers", "delivery", "runs", "history"] as const;
+  const run = () => runNow.mutate(current.id, { onSuccess: result => toast.success(result.run.outcome === "materialised" ? t("ran") : result.run.detail) });
   return (
     <PageContainer>
       <PageHeader
         title={t("title")}
         titleHref={`/c/${company.slug}/routines`}
-        crumbs={[{ label: current.name }]}
-        actions={
-          <>
-            <label className="flex items-center gap-2 text-[12px] text-muted-foreground">
-              <Switch checked={current.enabled} aria-label={current.enabled ? t("disabled") : t("enabled")} onCheckedChange={(checked) => patchHeader.mutate({ routineId, patch: { enabled: checked } })} />
-              {current.enabled ? t("enabled") : t("disabled")}
-            </label>
-            <Button
-              size="sm"
-              disabled={runNow.isPending}
-              onClick={() => runNow.mutate(current.id, { onSuccess: (result) => toast.success(result.run.outcome === "materialised" ? t("ran") : result.run.detail) })}
-            >
-              {t("runNow")}
-            </Button>
-          </>
-        }
+        titleIsHeading={false}
+        crumbs={[{ label: t(`sections.${section}`) }]}
       />
-      <div className="flex flex-col gap-1">
-        <h1 className="text-[22px] font-semibold leading-[26px] tracking-[-0.02em]">{current.name}</h1>
-        {current.description ? <p className="text-[13px] text-muted-foreground">{current.description}</p> : null}
+      <div className="flex flex-wrap items-center justify-between gap-4">
+        <div className="min-w-0 space-y-1">
+          <h1 className="break-words text-3xl font-semibold tracking-tight">{current.name}</h1>
+          {fn && <p className="text-sm">{t("forFunction", { name: fn.name })}</p>}
+          {current.description && <p className="text-sm text-muted-foreground">{current.description}</p>}
+        </div>
+        <div className="flex items-center gap-3">
+          <span className="text-sm">{current.enabled ? t("enabled") : t("disabled")}</span>
+          <Button size="sm" variant="outline" disabled={editing || patchHeader.isPending} onClick={() => patchHeader.mutate({ routineId, patch: { enabled: !current.enabled } })}>
+            {current.enabled ? t("pause") : t("resume")}
+          </Button>
+          {(!current.late || !current.lateSince) && <Button size="sm" disabled={editing || runNow.isPending} onClick={run}>{t("runNow")}</Button>}
+        </div>
       </div>
       {current.late && current.lateSince ? (
         <div role="status" data-testid="routine-late" className="flex items-center gap-3 rounded-lg border border-border bg-card px-4 py-3 text-[13px] text-warning-text">
           <span className="flex-1">{t("lateSince", { time: formatDateTime(current.lateSince) })}</span>
-          <Button size="sm" variant="outline" disabled={runNow.isPending} onClick={() => runNow.mutate(current.id, { onSuccess: (result) => toast.success(result.run.outcome === "materialised" ? t("ran") : result.run.detail) })}>
+          <Button size="sm" variant="outline" disabled={editing || runNow.isPending} onClick={run}>
             {t("runNow")}
           </Button>
         </div>
       ) : null}
-      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        <StatTile label={t("tiles.state")} value={current.enabled ? t("enabled") : t("disabled")} sub={t(`tiles.overlap.${current.onOverlap}`)} />
-        <StatTile label={t("tiles.triggers")} value={current.triggers.length} sub={nextTrigger?.describes ?? t("notScheduled")} />
-        <StatTile label={t("tiles.nextRun")} value={current.nextDueAt ? formatDateTime(current.nextDueAt) : "—"} sub={current.late ? t("late") : current.nextDueAt ? t("tiles.scheduled") : t("notScheduled")} />
-        <StatTile label={t("lastRun")} value={lastRun ? t(`outcome.${lastRun.outcome}`) : t("neverRan")} sub={lastRun ? formatDateTime(lastRun.createdAt) : undefined} />
-      </div>
-      <div className="flex flex-col gap-6 md:flex-row md:items-start">
-        <SubNav linkComponent={Link} groups={groups} className="w-full md:w-[200px]" aria-label={t("title")} />
-        <div className="min-w-0 flex-1" data-section={section}>
-      {section === "overview" ? <Overview routineId={routineId} /> : null}
+      <nav aria-label={t("title")} className="flex gap-5 overflow-x-auto border-b border-border">
+        {sections.map(name => <Link key={name} href={`${base}/${name}`} aria-current={section === name ? "page" : undefined}
+          aria-disabled={editing} onClick={event => { if (editing) event.preventDefault(); }}
+          className={`border-b-2 py-2 text-sm font-medium ${section === name ? "border-primary text-primary" : "border-transparent text-muted-foreground hover:text-foreground"}`}>
+          {t(`sections.${name}`)}
+        </Link>)}
+      </nav>
+      <div className="min-w-0" data-section={section}>
+      {section === "overview" && <Overview current={current} pipelineId={fn?.pipelineId ?? null} editing={editing} setEditing={setEditing} />}
       {section === "triggers" ? <Triggers routineId={routineId} triggers={current.triggers} /> : null}
       {section === "delivery" ? <Delivery routine={current} /> : null}
       {section === "runs" ? <Runs routineId={routineId} /> : null}
       {section === "history" ? <History routineId={routineId} /> : null}
-        </div>
       </div>
     </PageContainer>
   );
 }
 
-function Overview({ routineId }: { routineId: string }) {
+function Overview({ current, pipelineId, editing, setEditing }: { current: Routine; pipelineId: string | null; editing: boolean; setEditing: (editing: boolean) => void }) {
   const company = useCompany();
   const t = useTranslations("routines");
-  const routine = useRoutine(company.id, routineId);
   const patch = usePatchRoutine(company.id);
-  const current = routine.data;
-  const [instructions, setInstructions] = useState<string | null>(null);
-  const [taskTitle, setTaskTitle] = useState<string | null>(null);
-  // The slugs the person checked. Null until the person changes a box.
-  const [skillSlugs, setSkillSlugs] = useState<string[] | null>(null);
-  // The ids the person checked. Null until the person changes a box.
-  const [documentIds, setDocumentIds] = useState<string[] | null>(null);
-  const functions = useBusinessFunctions(company.id);
-  if (!current) return null;
-  const pipelineId = functions.data?.items.find((fn) => fn.id === current.businessFunctionId)?.pipelineId ?? null;
-  const saved = current.skills.map((skill) => skill.slug).sort();
-  const chosen = skillSlugs ?? saved;
-  const skillsChanged = skillSlugs !== null && skillSlugs.join("\n") !== saved.join("\n");
-
+  const [instructions, setInstructions] = useState(current.instructions);
+  const [title, setTitle] = useState(current.taskTitle);
+  const last = current.lastRun;
+  const base = `/c/${company.slug}/routines/${current.id}`;
+  const enabled = current.triggers.filter(trigger => trigger.enabled);
+  const next = enabled.find(trigger => trigger.nextDueAt && trigger.nextDueAt === current.nextDueAt);
+  const changed = title !== current.taskTitle || instructions !== current.instructions;
+  function save() {
+    patch.mutate({ routineId: current.id, patch: {
+      ...(title !== current.taskTitle && { taskTitle: title }),
+      ...(instructions !== current.instructions && { instructions }),
+    } }, { onSuccess: () => { setEditing(false); toast.success(t("saved")); } });
+  }
   return (
-    <Card>
-      <CardContent className="flex flex-col gap-4 p-[21px]">
-        <div className="flex flex-col gap-1.5">
-          <Label htmlFor="routine-task-title">{t("taskTitle")}</Label>
-          <Input id="routine-task-title" value={taskTitle ?? current.taskTitle} onChange={(event) => setTaskTitle(event.target.value)} maxLength={200} />
-          <p className="text-[12px] text-muted-foreground">{t("taskTitleHint")}</p>
-        </div>
-        <div className="flex flex-col gap-1.5">
-          <Label htmlFor="routine-instructions">{t("instructions")}</Label>
-          <Textarea id="routine-instructions" rows={6} value={instructions ?? current.instructions} onChange={(event) => setInstructions(event.target.value)} />
-        </div>
-        <RoutineSkills routine={current} chosen={chosen} onChange={setSkillSlugs} />
-        {pipelineId ? (
-          <div className="flex flex-col gap-1.5">
-            <span className="text-[13px] font-medium leading-none text-foreground">{t("documents.title")}</span>
-            <p className="text-[12px] text-muted-foreground">{t("documents.hint")}</p>
-            <DocumentChoice companyId={company.id} pipelineId={pipelineId} chosen={documentIds ?? current.documentIds} onChange={setDocumentIds} name="routine" />
+    <div className="grid gap-8 lg:grid-cols-[minmax(0,1fr)_minmax(210px,28%)]">
+      <div className="min-w-0 space-y-7">
+        <section className="flex items-center gap-4 rounded-lg bg-muted px-5 py-4">
+          <CalendarClock aria-hidden className="size-7 shrink-0 text-muted-foreground" />
+          <div className="space-y-1">
+          <h2 className="text-sm font-medium">{t("tiles.nextRun")}</h2>
+          <p className="text-xl font-semibold">{!current.enabled ? t("paused") : current.nextDueAt ? formatDateTime(current.nextDueAt) : enabled.some(trigger => trigger.kind === "public") ? t("onRequest") : t("notScheduled")}</p>
+          {next && <p className="text-sm text-muted-foreground">{next.describes}</p>}
           </div>
-        ) : null}
-        <div className="flex items-center gap-2">
-          <div className="flex-1" />
-          <Button
-            variant="default"
-            disabled={patch.isPending}
-            onClick={() =>
-              patch.mutate(
-                { routineId, patch: { ...(taskTitle === null ? {} : { taskTitle }), ...(instructions === null ? {} : { instructions }), ...(skillsChanged ? { skills: chosen } : {}), ...(documentIds === null ? {} : { documentIds }) } },
-                {
-                  onSuccess: () => {
-                    setTaskTitle(null);
-                    setInstructions(null);
-                    setSkillSlugs(null);
-                    setDocumentIds(null);
-                    toast.success(t("saved"));
-                  },
-                },
-              )
-            }
-          >
-            {t("save")}
-          </Button>
-        </div>
-      </CardContent>
-    </Card>
-  );
-}
-
-/** From this many skills, the list gets a filter box. */
-const SKILL_FILTER_FROM = 9;
-
-/**
- * The skills a routine can name, as two groups of checkboxes: the skills of the team of its function, then the
- * organization skills. The server takes a team skill over an organization skill of the same slug, so the list
- * does not show the organization skill that a team skill hides.
- */
-function RoutineSkills({ routine, chosen, onChange }: { routine: Routine; chosen: string[]; onChange: (slugs: string[]) => void }) {
-  const company = useCompany();
-  const t = useTranslations("routines.skills");
-  const skills = useSkills(company.id);
-  const functions = useBusinessFunctions(company.id);
-  const [filter, setFilter] = useState("");
-  const teamId = functions.data?.items.find((fn) => fn.id === routine.businessFunctionId)?.teamId ?? null;
-  const { team, organization } = useMemo(() => {
-    const all = skills.data?.items ?? [];
-    const ofTeam = teamId ? all.filter((skill) => skill.teamId === teamId) : [];
-    const taken = new Set(ofTeam.map((skill) => skill.slug));
-    return { team: ofTeam, organization: all.filter((skill) => skill.teamId === null && !taken.has(skill.slug)) };
-  }, [skills.data, teamId]);
-  const total = team.length + organization.length;
-  const needle = filter.trim().toLowerCase();
-  const matches = (skill: Skill) => needle === "" || skill.name.toLowerCase().includes(needle) || skill.slug.includes(needle) || skill.description.toLowerCase().includes(needle);
-  const toggle = (slug: string, on: boolean) => onChange([...chosen.filter((other) => other !== slug), ...(on ? [slug] : [])].sort());
-  const groups = [
-    { key: "team", label: t("team"), items: team.filter(matches) },
-    { key: "organization", label: t("organization"), items: organization.filter(matches) },
-  ].filter((group) => group.items.length > 0);
-  const checked = [...team, ...organization].filter((skill) => chosen.includes(skill.slug)).length;
-
-  return (
-    <div className="flex flex-col gap-1.5" data-testid="routine-skills">
-      <div className="flex items-baseline justify-between gap-3">
-        <span className="text-[13px] font-medium leading-none text-foreground">{t("title")}</span>
-        {total > 0 ? <span className="text-[12px] tabular-nums text-muted-foreground">{t("checked", { checked, total })}</span> : null}
+        </section>
+        <section className="space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className="text-lg font-semibold">{t("taskInstructions")}</h2>
+            {!editing && <Button size="sm" variant="outline" onClick={() => {
+              setInstructions(current.instructions); setTitle(current.taskTitle); setEditing(true);
+            }}>{t("editInstructions")}</Button>}
+          </div>
+          {editing ? <div className="space-y-3">
+            <Label htmlFor="routine-instructions">{t("instructions")}</Label>
+            <Textarea id="routine-instructions" maxLength={50000} disabled={patch.isPending} rows={7} value={instructions} onChange={event => setInstructions(event.target.value)} />
+            <Label htmlFor="routine-task-title">{t("taskTitle")}</Label>
+            <Input id="routine-task-title" disabled={patch.isPending} maxLength={200} value={title} onChange={event => setTitle(event.target.value)} />
+            <p className="text-xs text-muted-foreground">{t("taskTitleHint")}</p>
+            <div className="flex gap-2">
+              <Button disabled={!changed || !title.trim() || patch.isPending} onClick={save}>{t("save")}</Button>
+              <Button variant="outline" disabled={patch.isPending} onClick={() => setEditing(false)}>{t("cancel")}</Button>
+            </div>
+          </div> : <>
+            <p className="max-w-prose whitespace-pre-wrap break-words leading-relaxed">{current.instructions || t("noInstructions")}</p>
+            <div className="text-sm"><h3 className="font-medium">{t("taskTitle")}</h3><p className="break-words text-muted-foreground">{current.taskTitle}</p></div>
+          </>}
+        </section>
+        <fieldset disabled={editing} className="min-w-0 space-y-6">
+          <RoutineResources routine={current} kind="skills" />
+          {(pipelineId || current.documentIds.length > 0) && <RoutineResources routine={current} kind="documents" pipelineId={pipelineId} />}
+        </fieldset>
       </div>
-      <p className="text-[12px] text-muted-foreground">{t("hint")}</p>
-      {skills.isError ? <ErrorState error={skills.error} onRetry={() => void skills.refetch()} /> : null}
-      {skills.isError || skills.isPending || functions.isPending ? null : total === 0 ? (
-        <p className="text-[13px] text-muted-foreground">{t("none")}</p>
-      ) : (
-        <div className="flex flex-col gap-3 pt-1.5">
-          {total >= SKILL_FILTER_FROM ? <Input type="search" aria-label={t("filter")} placeholder={t("filter")} value={filter} onChange={(event) => setFilter(event.target.value)} className="sm:max-w-[320px]" /> : null}
-          {groups.length === 0 ? <p className="text-[13px] text-muted-foreground">{t("noMatch")}</p> : null}
-          {/* A long list scrolls inside its own box, so the Save button stays near the instructions. */}
-          <div className="flex max-h-[480px] flex-col gap-4 overflow-y-auto overscroll-contain">
-            {groups.map((group) => (
-              <fieldset key={group.key} className="flex min-w-0 flex-col">
-                <legend className="mb-1.5 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">{group.label}</legend>
-                <ul className="divide-y divide-border rounded-md border border-border">
-                  {group.items.map((skill) => {
-                    const id = `routine-skill-${skill.id}`;
-                    return (
-                      <li key={skill.id}>
-                        <label htmlFor={id} className="flex cursor-pointer items-start gap-3 px-3 py-2.5 hover:bg-muted/40">
-                          <Checkbox
-                            id={id}
-                            className="mt-px"
-                            checked={chosen.includes(skill.slug)}
-                            aria-labelledby={`${id}-name`}
-                            aria-describedby={skill.description ? `${id}-description` : undefined}
-                            onCheckedChange={(next) => toggle(skill.slug, next === true)}
-                          />
-                          <span className="flex min-w-0 flex-col gap-0.5">
-                            <span id={`${id}-name`} className="text-[13px] font-medium leading-4 text-foreground">
-                              {skill.name}
-                            </span>
-                            {skill.description ? (
-                              <span id={`${id}-description`} className="line-clamp-2 text-[12px] leading-[17px] text-muted-foreground">
-                                {skill.description}
-                              </span>
-                            ) : null}
-                          </span>
-                        </label>
-                      </li>
-                    );
-                  })}
-                </ul>
-              </fieldset>
-            ))}
-          </div>
-        </div>
-      )}
+      <aside className="space-y-7 border-t border-border pt-5 lg:border-l lg:border-t-0 lg:pl-6 lg:pt-0">
+        <section className="space-y-2"><h2 className="font-semibold">{t("lastRun")}</h2>
+          <p>{last ? t(`outcome.${last.outcome}`) : t("neverRan")}</p>
+          {last && <p className="text-sm text-muted-foreground">{formatDateTime(last.createdAt)} · {last.detail}</p>}
+          {last?.taskIdentifier && <Link className="block text-sm text-primary" href={`/c/${company.slug}/tasks/${last.taskIdentifier}`}>{last.taskIdentifier}</Link>}
+          {!editing && <Link className="text-sm text-primary" href={`${base}/runs`}>{t("viewAllRuns")}</Link>}
+        </section>
+        <section className="space-y-2"><h2 className="font-semibold">{t("delivery.overlap")}</h2>
+          <p className="text-sm">{t(`tiles.overlap.${current.onOverlap}`)}</p>
+          {!editing && <Link className="text-sm text-primary" href={`${base}/delivery`}>{t("viewDelivery")}</Link>}
+        </section>
+      </aside>
     </div>
   );
 }
