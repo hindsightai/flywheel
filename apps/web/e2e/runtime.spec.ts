@@ -1,5 +1,6 @@
 import { expect, test, type APIRequestContext } from "@playwright/test";
 import { slugify } from "@hindsight-os/shared";
+import { endEveryRun } from "./live-run";
 
 // Roadmap P2 (the runtime), as one test against the fake harness the e2e server recommends (HOS_FAKE_ADAPTER=1):
 // assign a task to an agent → the run shows up live in the thread and the agent's comment lands → then one induced
@@ -48,10 +49,12 @@ async function json<T>(promise: Promise<{ ok(): boolean; status(): number; json(
 
 test("P2 flow: assign to an agent and watch the run, then pause it and read the one sentence", async ({ page, request }) => {
   let companyId: string | null = null;
+  let engineerId: string | null = null;
   try {
     companyId = (await json<{ id: string }>(request.post(`${apiUrl}/api/v1/companies`, { data: { name: company.name, slug: company.slug } }))).id;
     // The company, the engineer, and the two tasks are fixtures here; P0's spec already covers creating them by hand.
     const engineer = await json<Agent>(request.post(`${apiUrl}/api/v1/companies/${companyId}/agents`, { data: { role: "engineer" } }));
+    engineerId = engineer.id;
     // Nothing picked the harness: HOS_FAKE_ADAPTER=1 makes the fake the registry's recommendation, so the hire landed on it.
     expect(engineer.harness?.kind).toBe("fake");
     await json(request.patch(`${apiUrl}/api/v1/companies/${companyId}/agents/${engineer.id}`, { data: { harness: { kind: "fake", config: { sleepMs: SLEEP_MS } } } }));
@@ -125,6 +128,7 @@ test("P2 flow: assign to an agent and watch the run, then pause it and read the 
       await expect.poll(async () => (await task()).blockedReason?.code ?? null, { timeout: 60_000 }).toBe("awaiting_reply");
     });
   } finally {
+    if (companyId && engineerId) await endEveryRun(request, apiUrl, companyId, [engineerId]);
     await removeCompany(request, companyId);
   }
 });
