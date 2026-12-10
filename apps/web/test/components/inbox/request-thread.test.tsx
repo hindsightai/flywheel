@@ -278,6 +278,20 @@ it("opens on the current team and lets the boss switch teams or see all teams in
   expect(await screen.findByRole("button", { name: "Reply to Publisher" })).toBeVisible();
 });
 
+it("keeps an expired question in Resolved and takes its old All link there", async () => {
+  const thread = { ...review(), expiredFeedback: true, unread: false, needsAction: false, hasOpenAttempt: false, currentAttemptId: null, actions: [] };
+  mockFetch(routes(() => thread));
+  globalThis.__hosTestSearch = `view=all&team=video&item=${thread.id}`;
+  const { rerender } = renderWithProviders(<MailboxPage />, { company: company() });
+  await waitFor(() => expect(useRouter().replace).toHaveBeenCalledWith(
+    `/c/acme/inbox?view=resolved&team=video&item=${thread.id}`, { scroll: false }));
+  expect(await screen.findByText("Feedback window closed. No answer is needed.")).toBeVisible();
+  expect(screen.queryByRole("button", { name: /Review the Gopher trailer/ })).toBeNull();
+  globalThis.__hosTestSearch = "view=resolved&team=video";
+  rerender(<MailboxPage />);
+  expect(await screen.findByRole("button", { name: /Review the Gopher trailer.*Feedback window closed/ })).toBeVisible();
+});
+
 it("opens a closed Needs action link in Resolved so the boss can read the explanation", async () => {
   globalThis.__hosTestSearch = `view=required&team=video&item=question:${uid(32)}`;
   mockFetch(routes(() => ({ ...review(), needsAction: false, hasOpenAttempt: false, currentAttemptId: null, actions: [] })));

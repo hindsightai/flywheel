@@ -73,6 +73,7 @@ export function createMailFeedback(db: Database, service: TaskService) {
     const prompt = Array.isArray(questions) ? questions.map((q) => q.prompt).join("\n\n") : request.payload.prompt;
     return {
       connection: !!row.setupSlot,
+      ...(closeReason && !receipt && request.status === "pending" ? { expiredFeedback: true } : {}),
       teamSlug: row.teamSlug,
       sender: [row.role, row.team].filter(Boolean).join(" · "),
       id: request.id,

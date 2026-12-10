@@ -13,6 +13,8 @@
     "chooseConversation": "Select a conversation to read it.",
     "sourceTask": "View source task",
     "attachment": "Attachment",
+    "expiredQuestion": "{reason}. No answer is needed.",
+    "feedbackEnded": "Feedback window closed",
     "documentVersion": "Version {version}",
     "deliverableVersion": "Deliverable \u00b7 version {version}",
     "openPreview": "Open preview",

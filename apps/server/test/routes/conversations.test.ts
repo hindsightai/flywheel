@@ -131,6 +131,25 @@ describe("request thread decisions", () => {
     return { path, agentId: agent.id, taskId: task.id, sourceId: source.id, attemptId: detail.currentAttemptId as string };
   }
 
+  it("keeps expired questions in history without unread mail and refuses new questions on the finished task", async () => {
+    const agent = await hireAgent(ctx, companyId, { role: "engineer", name: "Lead" });
+    const task = await createTask(ctx, companyId, { title: "Review the service schedule", assignee: { kind: "agent", id: agent.id } });
+    const draft = { subject: "Which schedule?", body: "Which schedule should the team use?", deliveryKey: newId() };
+    const ask = (deliveryKey: string) => ctx.services.interactions.ask(companyId, agent.id, task.id, null, {
+      kind: "questions", title: draft.subject, payload: { blocksTask: false, questions: [
+        { id: "schedule", prompt: draft.body, selectionMode: "single", required: true, allowOther: true, options: [] },
+      ] },
+    }, { draft: { ...draft, deliveryKey } });
+    const sent = await ask(draft.deliveryKey);
+    const path = base() + "/mailbox/conversations/" + sent.requestThreadId;
+    expect(await (await ctx.request("GET", path)).json()).toMatchObject({ hasOpenAttempt: true, unread: true });
+    expect((await ctx.request("PATCH", base() + "/tasks/" + task.id, { status: "done", resolution: "Schedule delivered." })).status).toBe(200);
+    expect(await (await ctx.request("GET", path)).json()).toMatchObject({ hasOpenAttempt: false, unread: false, expiredFeedback: true });
+    expect(await ask(draft.deliveryKey)).toMatchObject({ id: sent.id });
+    await expect(ask(newId())).rejects.toThrow("This task has closed.");
+    expect(await ctx.db.select().from(taskInteractions).where(eq(taskInteractions.taskId, task.id))).toHaveLength(1);
+  });
+
   it("rejects approval of an embedded document edited after the boss opened it", async () => {
     const { path, sourceId, attemptId } = await requestThread();
     const edit = (body: string) => ctx.db.update(taskInteractions).set({ payload: {

@@ -2,12 +2,11 @@ import { documents, functionMilestones, inboxFeedbackReceipts, taskActivity, tas
 import { and, eq, sql } from "drizzle-orm";
 
 /** Apply the feedback window and the reader's receipt before offering a conversation action. */
-export async function isRequestFeedbackOpen(tx: Executor, companyId: string, userId: string, interactionId: string): Promise<boolean> {
-  const [found] = await tx.select({ open: sql<boolean>`not exists (
+export async function requestFeedbackState(tx: Executor, companyId: string, userId: string, interactionId: string) {
+  const [found] = await tx.select({ handled: sql<boolean>`exists (
       select 1 from ${inboxFeedbackReceipts}
       where ${inboxFeedbackReceipts.requestId} = ${taskInteractions.id} and ${inboxFeedbackReceipts.userId} = ${userId}
-    )
-    and ${tasks.status} not in ('done','cancelled')
+    )`, open: sql<boolean>`${tasks.status} not in ('done','cancelled')
     and not exists (
       select 1 from ${taskActivity} where ${taskActivity.taskId} = ${tasks.id} and ${taskActivity.kind} = 'status_changed'
         and ${taskActivity.data}->>'after' in ('done','cancelled') and ${taskActivity.createdAt} >= ${taskInteractions.createdAt}
@@ -26,5 +25,9 @@ export async function isRequestFeedbackOpen(tx: Executor, companyId: string, use
     and coalesce((${taskInteractions.payload}->'feedback'->>'closesAt')::timestamptz > now(), true)` })
     .from(taskInteractions).innerJoin(tasks, eq(tasks.id, taskInteractions.taskId))
     .where(and(eq(taskInteractions.companyId, companyId), eq(taskInteractions.id, interactionId)));
-  return found?.open ?? false;
+  return found?.handled ? "handled" : found?.open ? "open" : "expired";
+}
+
+export async function isRequestFeedbackOpen(tx: Executor, companyId: string, userId: string, interactionId: string) {
+  return await requestFeedbackState(tx, companyId, userId, interactionId) === "open";
 }

@@ -12,7 +12,7 @@ import { and, asc, desc, eq, inArray, isNull, or, sql } from "drizzle-orm";
 import { ConflictError, NotFoundError } from "../errors";
 import { isRuleNoticeLive } from "../services/rule-holds";
 import { lockCompany } from "./companies";
-import { isRequestFeedbackOpen } from "./request-feedback";
+import { requestFeedbackState } from "./request-feedback";
 import { findRule } from "./rules";
 import { toTaskInteraction } from "./interactions";
 import { mailRecipient, mailVisibleTo } from "./mail-recipient";
@@ -269,7 +269,7 @@ async function summaries(tx: Executor, actor: RequestThreadActor, id?: string, f
       sql`(${requestThreadMessages.sender}->>'kind' <> 'user' or ${requestThreadMessages.sender}->>'id' <> ${actor.userId})`))
     .orderBy(desc(requestThreadMessages.sequence)).limit(1).as("latest_incoming");
   const latest = tx.select({
-    sender: requestThreadMessages.sender, body: sql<string>`left(${requestThreadMessages.body}, 180)`.as("preview"), at: requestThreadMessages.createdAt,
+    messageId: requestThreadMessages.id, sender: requestThreadMessages.sender, body: sql<string>`left(${requestThreadMessages.body}, 180)`.as("preview"), at: requestThreadMessages.createdAt,
   }).from(requestThreadMessages).where(eq(requestThreadMessages.threadId, requestThreads.id))
     .orderBy(desc(requestThreadMessages.sequence)).limit(1).as("latest_request_message");
   const rows = await tx.select({
@@ -279,7 +279,7 @@ async function summaries(tx: Executor, actor: RequestThreadActor, id?: string, f
       and ${mailRecipient} = ${actor.userId} and ${requestThreads.teamId} is not distinct from ${agents.teamId})`,
     ownerRole: agents.title, teamSlug: teams.slug, sourceTaskId: requestThreads.sourceTaskId, sender: latest.sender, preview: latest.body, at: latest.at,
     incoming: incoming.sequence, read: requestThreadReaders.sequence, currentAttemptId: requestThreadAttempts.id,
-    sourceActive: sourceIsActive(actor), actions: requestThreadAttempts.actions, sourceKind: requestThreadAttempts.sourceKind, sourceId: requestThreadAttempts.sourceId,
+    latestIsAttempt: sql<boolean>`${latest.messageId} = ${requestThreadAttempts.messageId}`, sourceActive: sourceIsActive(actor), actions: requestThreadAttempts.actions, sourceKind: requestThreadAttempts.sourceKind, sourceId: requestThreadAttempts.sourceId,
   }).from(requestThreads)
     .innerJoinLateral(latest, sql`true`)
     .leftJoinLateral(incoming, sql`true`)
@@ -290,16 +290,19 @@ async function summaries(tx: Executor, actor: RequestThreadActor, id?: string, f
     .where(and(visible(actor), id ? eq(requestThreads.id, id) : undefined, functionId ? inArray(requestThreads.sourceTaskId,
       tx.select({ id: tasks.id }).from(tasks).where(and(eq(tasks.companyId, actor.companyId), eq(tasks.businessFunctionId, functionId)))) : undefined))
     .orderBy(desc(latest.at), asc(requestThreads.id));
-  return Promise.all(rows.map(async ({ at, incoming, read, actions, currentAttemptId, sourceKind, sourceId, sourceActive, ...rest }) => {
-    const feedbackOpen = sourceActive && await ruleSourceIsActive(tx, actor.companyId, sourceKind, sourceId) && (sourceKind !== "interaction" || !sourceId || !actions?.some((action) => action.optional) ||
-      await isRequestFeedbackOpen(tx, actor.companyId, actor.userId, sourceId));
+  return Promise.all(rows.map(async ({ at, incoming, read, actions, currentAttemptId, sourceKind, sourceId, sourceActive, latestIsAttempt, ...rest }) => {
+    const feedback = sourceActive && sourceKind === "interaction" && sourceId && actions?.some(action => action.optional)
+      ? await requestFeedbackState(tx, actor.companyId, actor.userId, sourceId) : null;
+    const expiredFeedback = feedback === "expired" && latestIsAttempt;
+    const feedbackOpen = sourceActive && (!feedback || feedback === "open") && await ruleSourceIsActive(tx, actor.companyId, sourceKind, sourceId);
     const authorized = (feedbackOpen ? actions ?? [] : []).filter((action) => can(actor.role, action.capability));
     const summary: RequestThreadSummary = {
       kind: "request", ...rest, updatedAt: at.toISOString(),
       approvalAttemptId: authorized.some((action) => !action.optional && (action.key === "approve" || action.key === "held_tool"))
         ? currentAttemptId : null,
       hasOpenAttempt: feedbackOpen && currentAttemptId !== null,
-      unread: incoming !== null && incoming > (read ?? 0), needsAction: authorized.some((action) => !action.optional),
+      ...(expiredFeedback ? { expiredFeedback: true } : {}),
+      unread: !expiredFeedback && incoming !== null && incoming > (read ?? 0), needsAction: authorized.some((action) => !action.optional),
     };
     const source = feedbackOpen && sourceKind && sourceId
       ? { kind: sourceKind, id: sourceKind === "task" ? rest.sourceTaskId ?? sourceId : sourceId } : null;

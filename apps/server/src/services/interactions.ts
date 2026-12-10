@@ -31,7 +31,7 @@ import { findRun } from "../repos/runs";
 import * as repo from "../repos/interactions";
 import { countActivityOfKind, insertActivity } from "../repos/task-activity";
 import { listOpenBlockersForTask } from "../repos/task-relations";
-import { findTask } from "../repos/tasks";
+import { findTask, lockTask } from "../repos/tasks";
 import { reviewGate, existingReviewThread, hasReissuedReview, moveReviewToReworker, recordReadyReview, reviewForInteraction, settleReview } from "../repos/request-reviews";
 import { deliverableReviewEvidence, currentDeliverableRevisionOfTask } from "../repos/work-product-reads";
 import type { AccessRequestRow } from "../repos/access-requests";
@@ -1063,11 +1063,15 @@ export function createInteractionService(deps: InteractionServiceDeps) {
      * sees the question in Waiting on you like any other, and the answer wakes the agent on the task.
      */
     async ask(companyId: string, agentId: string, taskId: string, runId: string | null, input: InteractionCreate, hooks: RequestHooks = {}): Promise<TaskInteraction> {
-      if (!(await findTask(db, companyId, taskId))) throw new NotFoundError("Task not found", { taskId });
       await assertRequestFilesWithin(db, companyId, taskId, agentId, input.payload);
       return retryOnLockConflict(() => db.transaction(async (tx) => {
         const prior = await priorInteraction(tx, companyId, agentId, taskId, hooks.draft, { input, checkpoint: hooks.checkpoint });
         if (prior) return prior;
+        const task = await lockTask(tx, companyId, taskId);
+        if (!task) throw new NotFoundError("Task not found", { taskId });
+        if (task.status === "done" || task.status === "cancelled") {
+          throw new ConflictError("This task has closed. If the answer still matters, ask on the active task that needs it.", { code: "task_closed", taskId });
+        }
         await hooks.before?.(tx);
         // The agent asks properly now, so the question its own block made on this task goes.
         const fromBlock = (input.payload as { fromBlock?: unknown }).fromBlock === true;

@@ -91,7 +91,7 @@ function RequestReadingPane({ thread, rows, returnTo, access, feedback, embedded
   const boss = viewer.data?.user.id;
   const canWrite = useCan(company.id, "tasks:write");
   const canAnswer = useCan(company.id, "decisions:answer");
-  const canReply = (!nested || !!thread.currentAttemptId) && canWrite && (thread.currentAttemptId === null || canAnswer);
+  const canReply = !thread.expiredFeedback && (!nested || !!thread.currentAttemptId) && canWrite && (thread.currentAttemptId === null || canAnswer);
   const task = useTask(company.id, thread.sourceTaskId ?? "", { enabled: !!thread.sourceTaskId });
   const draftKey = boss ? `request-draft:${company.id}:${boss}:${thread.id}` : null;
   const [reader, setReader] = useState<string | null>(null);
@@ -268,6 +268,9 @@ function RequestReadingPane({ thread, rows, returnTo, access, feedback, embedded
           <Link2 aria-hidden className="size-3.5" />{t("sourceTask")} · {task.data.identifier}
         </Link>
       )}
+      {thread.expiredFeedback && (!messageId || messageId === last) && (
+        <p role="status" className="text-sm text-muted-foreground">{t("expiredQuestion", { reason: feedback?.outcome ?? t("feedbackEnded") })}</p>
+      )}
       <ol className="min-w-0 rounded-md border border-border">
         {thread.messages.filter(m => !messageId || m.id === messageId).map((message) => {
           const review = message.review;
@@ -315,7 +318,7 @@ function RequestReadingPane({ thread, rows, returnTo, access, feedback, embedded
           );
         })}
       </ol>
-      {(!messageId || messageId === last) && (feedback?.personalOutcome ? <ThreadMessage kind="user" sender={t("you")} at={feedback.at}><p className="whitespace-pre-wrap">{feedback.answer ?? (feedback.personalOutcome === "dismissed" ? t("dismissedFeedback") : feedback.outcome)}</p></ThreadMessage> : feedback?.outcome ? <p className="text-sm text-muted-foreground">{feedback.outcome}</p> : null)}
+      {(!messageId || messageId === last) && (feedback?.personalOutcome ? <ThreadMessage kind="user" sender={t("you")} at={feedback.at}><p className="whitespace-pre-wrap">{feedback.answer ?? (feedback.personalOutcome === "dismissed" ? t("dismissedFeedback") : feedback.outcome)}</p></ThreadMessage> : feedback?.outcome && !thread.expiredFeedback ? <p className="text-sm text-muted-foreground">{feedback.outcome}</p> : null)}
       {nested ? controlsHost && createPortal(controls, controlsHost) : controls}
     </>
   );

@@ -49,6 +49,7 @@ export const MailCompose = MailReply.extend({ agentId: z.uuid(), subject: z.stri
 
 export const FeedbackItem = z.object({
   connection: z.boolean(),
+  expiredFeedback: z.boolean().optional(),
   teamSlug: z.string().nullable(),
   sender: z.string(),
   id: z.uuid(),
@@ -150,6 +151,7 @@ export const RequestThreadSummary = z.object({
   ownerRole: z.string().nullable().optional(),
   approvalAttemptId: z.uuid().nullable().optional(),
   hasOpenAttempt: z.boolean().optional(),
+  expiredFeedback: z.boolean().optional(),
   sender: RequestMessageSender,
   teamSlug: z.string().nullable(),
   sourceTaskId: z.uuid().nullable(),

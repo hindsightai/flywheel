@@ -168,7 +168,7 @@ export function MailboxPage() {
   const required = inboxActionIds(team, conversations.data, rows, accesses.data?.items ?? []);
   const isRequired = (item: (typeof items)[number]) => required.has(item.id);
   const matches = (item: (typeof items)[number], filter = view) => {
-    if (filter === "all") return true;
+    if (filter === "all") return item.kind !== "request" || !item.expiredFeedback;
     if (filter === "messages") return item.kind === "private";
     if (filter === "required") return isRequired(item);
     if (filter === "browser") return isBrowser(item.id);
@@ -177,7 +177,7 @@ export function MailboxPage() {
     return !(item.hasOpenAttempt ?? isRequired(item)) && !isFeedback(item.id) && accessByThread.get(item.id)?.status !== "pending";
   };
   // A notification opened from Needs action can close while the boss is reading it.
-  const resolvedHref = view === "required" && selectedThread?.kind === "request" &&
+  const resolvedHref = selectedThread?.kind === "request" && (view === "required" || (selectedThread.expiredFeedback && (view === "all" || view === "feedback"))) &&
     selectedThread.hasOpenAttempt === false && (!team || selectedThread.teamSlug === team) && matches(selectedThread, "resolved")
     ? href("resolved", selectedThread.id) : null;
   useEffect(() => {
@@ -194,7 +194,7 @@ export function MailboxPage() {
     id: item.id,
     subject: item.subject,
     by: item.kind === "private" ? [item.role, item.team].filter(Boolean).join(" · ") : [item.sender.role, item.sender.team].filter(Boolean).join(" · "),
-    preview: messagePreview(item.preview),
+    preview: item.kind === "request" && item.expiredFeedback ? feedback.data?.items.find(invite => aliases[invite.id] === item.id)?.outcome ?? t("feedbackEnded") : messagePreview(item.preview),
     time: item.updatedAt,
     unread: item.unread,
     visible: matches(item),
@@ -229,7 +229,7 @@ export function MailboxPage() {
     list.push({
       id: item.id, subject: item.subject, by: item.sender || t("optionalFeedback"),
       preview: item.outcome ?? item.question, time: item.at, unread: false,
-      visible: view === "all" || view === (item.outcome ? "resolved" : "feedback"), detail: <Feedback item={item} />,
+      visible: (view === "all" && !item.expiredFeedback) || view === (item.outcome ? "resolved" : "feedback"), detail: <Feedback item={item} />,
     });
   }
   for (const receipt of history.data?.items ?? []) {
