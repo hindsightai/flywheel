@@ -633,7 +633,7 @@ export function createExecutor(deps: ExecutorDeps) {
     const webTools = await webToolAccessOfAgent(db, run.companyId, agent);
     const sharedDir = ensureCompanySharedDir({ instanceDir: deps.config.instanceDir, companyId: run.companyId });
     const input: PromptInput = {
-      ...(task?.conversationAgentId === agent.id && comments.some(c => c.mailKind === "question") ? {
+      ...(task?.conversationAgentId === agent.id && comments.some(c => c.mailKind === "question" || c.mailKind === "reviewed_question") ? {
         privateTurns: comments.filter(c => c.mailKind === "question" && !comments.some(reply => reply.replyTo === c.id && reply.mailKind === "final" && reply.sourceTrust?.state !== "quarantined"))
           .map(c => ({ id: c.id, body: deps.trust.bodyForAgent(c.body, c.sourceTrust ?? null, agent.id) })),
       } : {}),
@@ -753,7 +753,8 @@ export function createExecutor(deps: ExecutorDeps) {
     const body = summary?.trim() ?? "";
     if (!body || task.conversationAgentId !== agent.id) return;
     const mail = await listCommentsForTask(db, run.companyId, task.id);
-    if (mail.reverse().find(c => c.authorKind === "user" && c.createdAt <= run.createdAt)?.mailKind === "question") return;
+    const turn = mail.reverse().find(c => c.authorKind === "user" && c.createdAt <= run.createdAt);
+    if (turn?.mailKind === "question" || turn?.mailKind === "reviewed_question") return;
     if (run.invocationSource === "scheduled" || run.invocationSource === "timer") return;
     const activity = await deps.tasks.activityForRun(run.companyId, task.id, run.id);
     if (activity.some((a) => a.kind === "commented")) return;

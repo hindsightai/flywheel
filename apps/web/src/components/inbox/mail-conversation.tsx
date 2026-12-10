@@ -14,7 +14,8 @@ import { useCompany } from "@/components/company-context";
 import { ThreadMessage } from "./thread-message";
 import { Markdown } from "@/components/markdown";
 
-export function MailConversation({ companyId, thread, onSent, decisions = [], renderDecision, showComposer = true }: { decisions?: readonly { id: string; updatedAt: string }[]; renderDecision?: (id: string, messageId?: string) => React.ReactNode; showComposer?: boolean; companyId: string; thread: MailThread; onSent: (id: string) => void }) {
+export function MailConversation({ companyId, thread, onSent, decisions = [], renderDecision, showComposer = true }: { decisions?: readonly { id: string; updatedAt: string }[]; renderDecision?: (id: string, messageId: string | undefined, controlsHost: HTMLDivElement | null) => React.ReactNode; showComposer?: boolean; companyId: string; thread: MailThread; onSent: (id: string) => void }) {
+  const [controlsHost, setControlsHost] = useState<HTMLDivElement | null>(null);
   const company = useCompany();
   const t = useTranslations("mailbox");
   const client = useQueryClient();
@@ -69,7 +70,7 @@ export function MailConversation({ companyId, thread, onSent, decisions = [], re
       {conversation.error && <p role="alert">{conversation.error.message}</p>}
       <ol className="min-w-0 overflow-hidden rounded-md border border-border">
         {timeline.map(turn => {
-          if (turn.decision) return <li key={turn.id}>{renderDecision?.(turn.decision, turn.id === turn.decision ? undefined : turn.id)}</li>;
+          if (turn.decision) return <li key={turn.id}>{renderDecision?.(turn.decision, turn.id === turn.decision ? undefined : turn.id, controlsHost)}</li>;
           const message = turn.message!;
           const author = message.author;
           const kind = author?.kind ?? "system";
@@ -88,6 +89,7 @@ export function MailConversation({ companyId, thread, onSent, decisions = [], re
           );
         })}
       </ol>
+      <div ref={setControlsHost} className="grid gap-3 empty:hidden" />
       {showComposer && <form
         className="grid gap-2 rounded-lg border border-border bg-background p-3 focus-within:border-ring"
         onSubmit={(e) => {

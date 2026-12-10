@@ -679,7 +679,7 @@ export const taskComments = hos.table(
       .references(() => tasks.id, { onDelete: "cascade" }),
     authorKind: actorKind("author_kind"),
     authorId: uuid("author_id"),
-    mailKind: text("mail_kind").$type<"question" | "progress" | "final" | "internal">(),
+    mailKind: text("mail_kind").$type<"question" | "reviewed_question" | "progress" | "final" | "internal">(),
     replyTo: uuid("reply_to"),
     sharedDocument: jsonb("shared_document").$type<SharedMessageDocument>(),
     body: text("body").notNull(),

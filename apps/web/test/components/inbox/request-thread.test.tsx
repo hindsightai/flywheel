@@ -144,6 +144,24 @@ it("interleaves a private reply with related review turns and opens the original
   expect(answer.compareDocumentPosition(revised) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 });
 
+it("puts the pending decision and reply box below later private messages", async () => {
+  const child = review();
+  child.messages[1]!.review = null;
+  const home = { kind: "private", id: uid(7), introductionFor: null, subject: "Inspection", preview: "",
+    agentId: ids.writer, role: "Publisher", team: "Video team", teamSlug: "video", updatedAt: createdAt, unread: false, decisions: [child] };
+  const messages = [comment({ author: { kind: "agent", id: ids.writer }, body: "The checklist is ready.", createdAt: "2026-12-03T15:00:00.000Z" })];
+  mockFetch(routes(() => child, [
+    { path: root + "/conversations", body: { items: [home] } },
+    { path: path(home.id), body: { ...home, messages } },
+  ]));
+  globalThis.__hosTestSearch = `item=${home.id}`;
+  renderWithProviders(<MailboxPage />, { company: company() });
+  const last = await screen.findByText("The checklist is ready.");
+  const reply = await screen.findByRole("textbox", { name: "Reply to Publisher" });
+  expect(last.compareDocumentPosition(reply) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(last.compareDocumentPosition(screen.getByRole("button", { name: "Approve for publishing" })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+});
+
 it("keeps consecutive private replies individually attributed and timestamped", async () => {
   const thread = {
     kind: "private", id: uid(7), introductionFor: null, subject: "Where is the guide?", preview: "",

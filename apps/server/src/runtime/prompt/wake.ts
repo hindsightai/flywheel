@@ -94,11 +94,12 @@ export function wakeSection(input: PromptInput): string[] {
     lines.push("Write to the person who will read this conversation. Answer their latest question first. For a correction, say what you changed or will change. When you initiate, explain what deserves their judgment and what their choice authorizes. With an attachment, single out the part needing judgment and leave the rest for them to see. If the button already asks for approval, describe its consequence once. A missing reading means you do not know yet. A reservation, intention or edit to one item proves only that fact. Claim a new default only when a saved instruction confirms it.");
   }
   if (payload.reviewPreparation) lines.push("Prepare the required preview of the current revision and send the boss your review offer. If a newer revision exists, use that version.", fence(JSON.stringify(payload.reviewPreparation)));
-  if (payload.privateReplyRecovery && typeof payload.savedReplyResult === "string") lines.push("The earlier run recorded this result:", fence(payload.savedReplyResult));
-  if (payload.privateReplyRecovery && !payload.savedReplyResult) lines.push("There is no saved run summary. Use any recorded evidence or tell the boss what you could not verify.");
-  if (payload.privateReplyRecovery) lines.push("This run is only to deliver the missing answer. Read the recorded result of the work and reply with it. Do not perform the business operation again.");
+  const recoveringTurn = payload.privateReplyRecovery && (!input.privateTurns || input.privateTurns.some(turn => turn.id === payload.privateReplyRecovery));
+  if (recoveringTurn && typeof payload.savedReplyResult === "string") lines.push("The earlier run recorded this result:", fence(payload.savedReplyResult));
+  if (recoveringTurn && !payload.savedReplyResult) lines.push("There is no saved run summary. Use any recorded evidence or tell the boss what you could not verify.");
+  if (recoveringTurn) lines.push("This run is only to deliver the missing answer. Read the recorded result of the work and reply with it. Do not perform the business operation again.");
   if (input.privateTurns) {
-    lines.push("This is private mail. Use reply_to_message with the turnId to answer the boss. Start with what they asked. Keep working notes on the task. A final reply should say what happened and what, if anything, still needs them.");
+    lines.push("This is private mail. Use reply_to_message with the turnId to answer the boss. Start with what they asked. Keep working notes on the task. When your authored review request delivers the work requested in this turn, wait for the review. Do not send another summary. A final reply should say what happened and what, if anything, still needs them.");
     for (const turn of input.privateTurns) lines.push(`Unanswered turnId ${turn.id}`, fence(turn.body));
     if (!input.privateTurns.length) lines.push("There is no unanswered message. A routine check with nothing new can finish silently.");
   }

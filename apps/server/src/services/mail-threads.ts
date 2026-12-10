@@ -52,7 +52,7 @@ export function createMailThreads(db: Database, service: TaskService, wakes?: Pi
         .orderBy(asc(taskComments.createdAt)).limit(50);
       for (const entry of due) await db.transaction(async tx => {
         if (!entry.agentId) return;
-        const [turn] = await tx.select().from(taskComments).where(and(eq(taskComments.id, entry.turn), missing)).for("update", { skipLocked: true });
+        const [turn] = await tx.select().from(taskComments).where(and(eq(taskComments.id, entry.turn), eq(taskComments.mailKind, "question"), missing)).for("update", { skipLocked: true });
         if (!turn) return;
         // Locking the parent question also serializes a late final reply with the exhausted-retries receipt.
         const [answered] = await tx.select({ id: taskComments.id }).from(taskComments)

@@ -843,7 +843,7 @@ export function createTaskService(deps: TaskServiceDeps) {
         addressed ? eq(taskComments.id, addressed.turnId) : undefined))
         .orderBy(desc(taskComments.createdAt), desc(taskComments.id)).limit(1).for("update");
       if (addressed) {
-        if (actor?.kind !== "agent" || !actor.runId || task.conversationAgentId !== actor.id || turn?.mailKind !== "question")
+        if (actor?.kind !== "agent" || !actor.runId || task.conversationAgentId !== actor.id || (turn?.mailKind !== "question" && turn?.mailKind !== "reviewed_question"))
           throw new ForbiddenError("Only the recipient can answer this inbox message.");
         const [ownerRun] = await tx.select({ id: runs.id }).from(runs).where(and(eq(runs.companyId, companyId),
           eq(runs.agentId, actor.id), eq(runs.taskId, taskId), eq(runs.id, actor.runId)));
@@ -854,11 +854,12 @@ export function createTaskService(deps: TaskServiceDeps) {
               !isDeepStrictEqual(prior.sharedDocument, addressed.document ?? null) || prior.replyTo !== turn.id || prior.mailKind !== addressed.intent) throw new ConflictError("Message delivery key already used");
           return comments.toTaskComment(prior);
         }
+        if (turn.mailKind === "reviewed_question") throw new ConflictError("Your review request already answered this inbox message. Wait for the person to review it.");
         const [final] = await tx.select({ id: taskComments.id }).from(taskComments)
           .where(and(eq(taskComments.taskId, taskId), eq(taskComments.replyTo, turn.id), eq(taskComments.mailKind, "final"), sql`coalesce(${taskComments.sourceTrust}->>'state','') <> 'quarantined'`));
         if (final) throw new ConflictError("This inbox message has already been answered.");
         mailKind = addressed.intent;
-      } else if (turn?.mailKind === "question") mailKind = "internal";
+      } else if (turn?.mailKind === "question" || turn?.mailKind === "reviewed_question") mailKind = "internal";
     }
     const inserted = await comments.insertComment(tx, { sharedDocument: addressed?.document ?? null, mailKind: mailKind ?? null, replyTo: addressed?.turnId ?? null, id: addressed?.deliveryKey ?? options.deliveryId ?? newId(), companyId, taskId, authorKind: actor?.kind ?? null, authorId: actor?.id ?? null, body: input.body, ...(options.sourceTrust ? { sourceTrust: options.sourceTrust } : {}), ...(options.at ? { createdAt: options.at } : {}) });
     // Part 1: an agent's first comment on a function's work is the first finding the person sees.

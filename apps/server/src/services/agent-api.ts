@@ -1,7 +1,8 @@
+import { alias } from "drizzle-orm/pg-core";
 import type { RequestMessageDraft } from "@hindsight-os/shared";
-import { agentWakeupRequests, artifacts, assets, runs, deliverableTypes, documentRevisions, documents, newId, workProductCommissions, workProducts, type Database, type Executor } from "@hindsight-os/db";
+import { taskComments, agentWakeupRequests, artifacts, assets, runs, deliverableTypes, documentRevisions, documents, newId, workProductCommissions, workProducts, type Database, type Executor } from "@hindsight-os/db";
 import { checkpointBeforeReview, checkpointOwedWithin } from "./getting-started";
-import { and, asc, eq } from "drizzle-orm";
+import { and, asc, eq, lte, notExists, sql } from "drizzle-orm";
 import { WORK_PRODUCT_DELIVERABLE_KEY, type WorkProductDeliverable } from "@hindsight-os/shared";
 import type { Actor, AgentInbox, AgentMe, Artifact, AttachedCount, TaskAttachment, DocumentDetail, DocumentEdited, DocumentOwnerKind, QueuedComment, QueuedCommentCreate, Task, TaskCheckout, TaskComment, TaskDetail, WakeupResult, WorkProductDetail, WorkProductList } from "@hindsight-os/shared";
 import type { AgentPrincipal, RequestActor } from "../auth/current-actor";
@@ -1035,6 +1036,17 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
           if (made.status !== "pending") return;
           await deps.tasks.patch(p.companyId, taskId, review, actor, { reviewRequest: true, transaction: tx });
           await deps.tasks.addCommentInTx(tx, p.companyId, taskId, { body: summary }, actor, { silent: true });
+          if (asked?.conversationAgentId === p.agentId && taskId === p.taskId && runStart) {
+            // The task lock from addCommentInTx serializes this delivery with a private reply.
+            // Claim only a turn this run could have seen. Ambiguous turns still need addressed replies.
+            const reply = alias(taskComments, "reply");
+            const questions = await tx.select({ id: taskComments.id }).from(taskComments)
+              .where(and(eq(taskComments.taskId, taskId), eq(taskComments.mailKind, "question"), lte(taskComments.createdAt, runStart),
+                notExists(tx.select({ id: reply.id }).from(reply).where(and(eq(reply.replyTo, taskComments.id),
+                  eq(reply.mailKind, "final"), sql`coalesce(${reply.sourceTrust}->>'state','') <> 'quarantined'`))))).limit(2).for("update");
+            if (questions.length === 1) await tx.update(taskComments).set({ mailKind: "reviewed_question" })
+              .where(eq(taskComments.id, questions[0]!.id));
+          }
         },
       } : undefined);
       await mergeMarks(db, p.runId, { reviewRequested: true });

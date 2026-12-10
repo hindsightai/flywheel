@@ -1,5 +1,6 @@
 "use client";
 
+import { createPortal } from "react-dom";
 import { CornerUpLeft, Link2 } from "lucide-react";
 import { ThreadMessage } from "./thread-message";
 import { useEffect, useRef, useState } from "react";
@@ -34,8 +35,9 @@ function readerKey(message: RequestThreadMessage) {
   return [message.id, message.review?.revisionId ?? message.document?.decisionVersion].join("/");
 }
 
-export function RequestThread({ id, rows, returnTo, access, feedback, feedbackItems, embedded, messageId }: {
+export function RequestThread({ id, rows, returnTo, access, feedback, feedbackItems, embedded, messageId, controlsHost }: {
   feedbackItems?: readonly FeedbackItem[] | undefined;
+  controlsHost?: HTMLDivElement | null | undefined;
   messageId?: string | undefined;
   embedded?: boolean;
   id: string;
@@ -51,7 +53,7 @@ export function RequestThread({ id, rows, returnTo, access, feedback, feedbackIt
   if (conversation.data?.kind !== "request") return null;
   const source = conversation.data.source;
   const invitation = feedback ?? feedbackItems?.find(item => source?.kind === "interaction" && item.id === source.id);
-  return <RequestReadingPane key={id} embedded={!!embedded} thread={conversation.data} rows={rows} returnTo={returnTo} access={access} feedback={invitation} messageId={messageId} />;
+  return <RequestReadingPane key={id} embedded={!!embedded} controlsHost={controlsHost} thread={conversation.data} rows={rows} returnTo={returnTo} access={access} feedback={invitation} messageId={messageId} />;
 }
 
 function ThreadFile({ file, label }: { file: RequestThreadAttachment; label: string }) {
@@ -69,7 +71,8 @@ function ThreadFile({ file, label }: { file: RequestThreadAttachment; label: str
   );
 }
 
-function RequestReadingPane({ thread, rows, returnTo, access, feedback, embedded: nested, messageId }: {
+function RequestReadingPane({ thread, rows, returnTo, access, feedback, embedded: nested, messageId, controlsHost }: {
+  controlsHost?: HTMLDivElement | null | undefined;
   messageId?: string | undefined;
   embedded: boolean;
   thread: RequestThreadDetail;
@@ -197,8 +200,8 @@ function RequestReadingPane({ thread, rows, returnTo, access, feedback, embedded
       if (stale || !body.trim() || busy || !boss || !canReply) return;
       reply.mutate();
     }}>
-      <label className="inline-flex items-center gap-2 text-xs font-medium text-muted-foreground" htmlFor="request-reply"><CornerUpLeft aria-hidden className="size-3.5" />{replyLabel}</label>
-      <Textarea autoFocus={composing} id="request-reply" value={body} maxLength={4000} rows={2} className="min-h-12 border-0 bg-transparent px-1 shadow-none focus-visible:ring-0" disabled={reply.isPending} onChange={(event) => store(
+      <label className="inline-flex items-center gap-2 text-xs font-medium text-muted-foreground" htmlFor={`request-reply-${thread.id}`}><CornerUpLeft aria-hidden className="size-3.5" />{replyLabel}</label>
+      <Textarea autoFocus={composing} id={`request-reply-${thread.id}`} value={body} maxLength={4000} rows={2} className="min-h-12 border-0 bg-transparent px-1 shadow-none focus-visible:ring-0" disabled={reply.isPending} onChange={(event) => store(
         event.target.value, body.trim() ? draftAttempt : thread.currentAttemptId,
         reply.isError ? crypto.randomUUID() : deliveryKey,
       )} />
@@ -238,6 +241,26 @@ function RequestReadingPane({ thread, rows, returnTo, access, feedback, embedded
     {choiceQuestion ? questionControls : <div className="flex items-center gap-2 [&_form]:w-full">{!writing && decisionControls}{replyControl}</div>}
     {decisionError}
   </div>;
+  const controls = (!messageId || messageId === last) && <>
+      {nested && thread.currentAttemptId && <h3 className="font-medium">{thread.subject}</h3>}
+      {thread.currentAttemptId && !!live.length && (
+        <div key={thread.currentAttemptId} className="grid gap-3">
+          {sourceAction && ask && !ask.verifying && (!ask.expectedAttemptId || ask.expectedAttemptId === thread.currentAttemptId) && <BrowserRequest ask={{ ...ask, requestThreadId: thread.id, expectedAttemptId: thread.currentAttemptId }} returnTo={returnTo} />}
+          {approval && !activeMessage?.review && !(hasDocument && !payload?.effect) && <InteractionCard interaction={approval} companyId={company.id} hideDocumentSubject={hasDocument && !sourceAction} threadMode={sourceAction ? "native" : "details"} />}
+          {slot && task.data && canAnswer && !ask && <MailConnection taskId={task.data.id} hideSkip={canSkipConnection} />}
+          {sourceAction && !ask && !thread.interaction && row && <MailDecision row={row} inThread />}
+          {!hasDocument && (choiceQuestion ? questionControls : decisionControls)}
+        </div>
+      )}
+      {feedback && !feedback.outcome && !feedback.personalOutcome && !choiceQuestion && !canSkipConnection && (
+        <Button variant="outline" className="justify-self-start" disabled={busy || !canAnswer} onClick={() => dismiss.mutate()}>{t("dismiss")}</Button>
+      )}
+      {!hasDocument && decisionError}
+      {access?.replyReceived && <p role="status" className="text-sm text-muted-foreground">{t("accessReplyReceived")}</p>}
+      {access?.verifying && <p className="text-sm text-muted-foreground">{t("verifyingAccess")}</p>}
+      {readerChanged && <p role="status" className="text-sm text-muted-foreground">{t("documentChanged")}</p>}
+      {(!reader || readerChanged) && (hasDocument ? documentFooter : !choiceQuestion && replyControl)}
+  </>;
   return (
     <>
       {task.data && (!messageId || thread.messages[0]?.id === messageId) && (
@@ -292,25 +315,8 @@ function RequestReadingPane({ thread, rows, returnTo, access, feedback, embedded
           );
         })}
       </ol>
-      {(!messageId || messageId === last) && <>
-      {thread.currentAttemptId && !!live.length && (
-        <div key={thread.currentAttemptId} className="grid gap-3">
-          {sourceAction && ask && !ask.verifying && (!ask.expectedAttemptId || ask.expectedAttemptId === thread.currentAttemptId) && <BrowserRequest ask={{ ...ask, requestThreadId: thread.id, expectedAttemptId: thread.currentAttemptId }} returnTo={returnTo} />}
-          {approval && !activeMessage?.review && !(hasDocument && !payload?.effect) && <InteractionCard interaction={approval} companyId={company.id} hideDocumentSubject={hasDocument && !sourceAction} threadMode={sourceAction ? "native" : "details"} />}
-          {slot && task.data && canAnswer && !ask && <MailConnection taskId={task.data.id} hideSkip={canSkipConnection} />}
-          {sourceAction && !ask && !thread.interaction && row && <MailDecision row={row} inThread />}
-          {!hasDocument && (choiceQuestion ? questionControls : decisionControls)}
-        </div>
-      )}
-      {feedback?.personalOutcome ? <ThreadMessage kind="user" sender={t("you")} at={feedback.at}><p className="whitespace-pre-wrap">{feedback.answer ?? (feedback.personalOutcome === "dismissed" ? t("dismissedFeedback") : feedback.outcome)}</p></ThreadMessage> : feedback?.outcome ? <p className="text-sm text-muted-foreground">{feedback.outcome}</p> : feedback && !choiceQuestion && !canSkipConnection && (
-        <Button variant="outline" className="justify-self-start" disabled={busy || !canAnswer} onClick={() => dismiss.mutate()}>{t("dismiss")}</Button>
-      )}
-      {!hasDocument && decisionError}
-      {access?.replyReceived && <p role="status" className="text-sm text-muted-foreground">{t("accessReplyReceived")}</p>}
-      {access?.verifying && <p className="text-sm text-muted-foreground">{t("verifyingAccess")}</p>}
-      {readerChanged && <p role="status" className="text-sm text-muted-foreground">{t("documentChanged")}</p>}
-      {(!reader || readerChanged) && (hasDocument ? documentFooter : !choiceQuestion && replyControl)}
-      </>}
+      {(!messageId || messageId === last) && (feedback?.personalOutcome ? <ThreadMessage kind="user" sender={t("you")} at={feedback.at}><p className="whitespace-pre-wrap">{feedback.answer ?? (feedback.personalOutcome === "dismissed" ? t("dismissedFeedback") : feedback.outcome)}</p></ThreadMessage> : feedback?.outcome ? <p className="text-sm text-muted-foreground">{feedback.outcome}</p> : null)}
+      {nested ? controlsHost && createPortal(controls, controlsHost) : controls}
     </>
   );
 }

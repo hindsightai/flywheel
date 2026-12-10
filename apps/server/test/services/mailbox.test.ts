@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { agents, agentWakeupRequests, newId, runs, taskComments, requestThreadAttempts, requestThreadMessages, requestThreads, users } from "@hindsight-os/db";
 import { eq } from "drizzle-orm";
-import { asAgent, createCompany, createTask, createTeam, hireAgent, startRun, finishRun } from "../support/fixtures";
+import { asAgent, boundAgent, createCompany, createTask, createTeam, hireAgent, startRun, finishRun } from "../support/fixtures";
 import { createTestContext, type TestContext } from "../support/harness";
 import { appendRequestMessage, createRequestThread, createRequestThreadReads } from "../../src/repos/request-threads";
 import { projectMailbox } from "../../src/services/mailbox";
@@ -154,6 +154,46 @@ describe("request conversations", () => {
     expect(detail.messages[1].sharedDocument).toEqual(reply.privateReply.document);
     await expect(ctx.services.tasks.addComment(company.id, thread.id, { ...reply, privateReply: { ...reply.privateReply, document: { title: "Schedule", body: "Moved again." } } }, author)).rejects.toMatchObject({ status: 409 });
     expect(detail.messages.map((m: { body: string }) => m.body)).toEqual(["Did the date change?", "It moved to Friday."]);
+  });
+
+  it("delivers a requested review as the answer to private mail", async () => {
+    const company = await createCompany(ctx);
+    const team = await createTeam(ctx, company.id);
+    const agent = await hireAgent(ctx, company.id, { role: "engineer", name: "Inspector" });
+    await ctx.db.update(agents).set({ teamId: team.id, harness: { kind: "codex_local", config: {} } }).where(eq(agents.id, agent.id));
+    const turnId = newId();
+    const base = `/api/v1/companies/${company.id}/mailbox`;
+    const opened = await ctx.request("POST", base + "/threads", { agentId: agent.id, subject: "Inspection", body: "Send the checklist for review.", deliveryKey: turnId });
+    const thread = await opened.json();
+    const run = await startRun(ctx, company.id, agent.id, thread.id);
+    const auth = boundAgent(agent.apiKey.token, run.id);
+    const review = await ctx.request("POST", `/api/v1/agents/me/tasks/${thread.id}/request-review`, {
+      summary: "Checklist ready.", draft: { subject: "Review checklist", body: "Please check the inspection steps.", deliveryKey: newId() },
+    }, auth);
+    expect(review.status, await review.clone().text()).toBe(200);
+    const request = await (await ctx.request("GET", base + "/conversations/" + (await review.json()).requestThreadId)).json();
+    expect(request.messages.map((message: { body: string }) => message.body)).toEqual(["Please check the inspection steps."]);
+    const second = await ctx.request("POST", `/api/v1/companies/${company.id}/tasks/${thread.id}/comments`, {
+      body: "I sent the checklist.", privateReply: { turnId, deliveryKey: newId(), intent: "final" },
+    }, auth);
+    expect(second.status).toBe(409);
+    const home = await (await ctx.request("GET", base + "/conversations/" + thread.id)).json();
+    expect(home.messages.map((message: { body: string }) => message.body)).toEqual(["Send the checklist for review."]);
+    const list = await (await ctx.request("GET", base + "/conversations")).json();
+    expect(list.items).toEqual(expect.arrayContaining([expect.objectContaining({ id: thread.id,
+      decisions: expect.arrayContaining([expect.objectContaining({ id: request.id, hasOpenAttempt: true })]),
+    })]));
+    await finishRun(ctx, run.id);
+    await ctx.services.mail.recoverReplies(new Date(Date.now() + 600_000));
+    const wakes = await ctx.db.select().from(agentWakeupRequests).where(eq(agentWakeupRequests.taskId, thread.id));
+    expect(wakes.some(wake => wake.payload.privateReplyRecovery === turnId)).toBe(false);
+    const nextId = newId();
+    await ctx.request("POST", base + "/threads/" + thread.id, { body: "When is the next inspection?", deliveryKey: nextId });
+    const nextRun = await startRun(ctx, company.id, agent.id, thread.id);
+    const next = await ctx.services.tasks.addComment(company.id, thread.id, {
+      body: "Friday.", privateReply: { turnId: nextId, intent: "final", deliveryKey: newId() },
+    }, { kind: "agent", id: agent.id, runId: nextRun.id });
+    expect(next.body).toBe("Friday.");
   });
 
   it("recovers a missing private answer using the work result and stops after three delivery attempts", async () => {

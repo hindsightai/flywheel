@@ -201,8 +201,8 @@ export function MailboxPage() {
     detail: item.kind === "private" ? (
       <>
         <MailConversation companyId={company.id} thread={item} showComposer={!item.decisions?.some(d => d.hasOpenAttempt)} onSent={(id) => go(view, id)}
-          decisions={item.decisions ?? []} renderDecision={(id, messageId) =>
-            <RequestThread id={id} embedded feedbackItems={feedback.data?.items} messageId={messageId} rows={rows} access={accessByThread.get(id)} returnTo={href(view, item.id)} />} />
+          decisions={item.decisions ?? []} renderDecision={(id, messageId, controlsHost) =>
+            <RequestThread id={id} embedded controlsHost={controlsHost} feedbackItems={feedback.data?.items} messageId={messageId} rows={rows} access={accessByThread.get(id)} returnTo={href(view, item.id)} />} />
         {item.introductionFor && teamRows
           .filter((row) => row.view === "required" && row.businessFunctionId === item.introductionFor)
           .map((row) => (
