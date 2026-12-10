@@ -126,7 +126,7 @@ describe("agent-authored request conversations", () => {
     const key = asAgent(agent.apiKey.token);
     const threadBase = `/api/v1/companies/${companyId}/mailbox/conversations`;
     const askPath = `/api/v1/agents/me/tasks/${task.id}/interactions`;
-    const draft = { deliveryKey: newId(), subject: "Choose the channel name", body: "I shortlisted **Northstar** and **Lodestar**." };
+    const draft = { deliveryKey: newId(), subject: "Choose the channel name", document: { title: "Name shortlist", body: "# Candidates\n\nNorthstar and Lodestar." }, body: "I shortlisted **Northstar** and **Lodestar**." };
     const request = { kind: "questions", title: "Which channel name?", draft, payload: {
       questions: [{ id: "name", prompt: "Which name?", options: [{ id: "a", label: "Northstar" }, { id: "b", label: "Lodestar" }] }],
     } };
@@ -137,7 +137,7 @@ describe("agent-authored request conversations", () => {
     const path = `${threadBase}/${initial.requestThreadId}`;
     const first = await (await ctx.request("GET", path)).json();
     expect(first).toMatchObject({ subject: draft.subject, sourceTaskId: task.id, source: { kind: "interaction", id: initial.id },
-      actions: [{ key: "respond" }], messages: [{ body: draft.body, sender: { kind: "agent", id: agent.id } }] });
+      actions: [{ key: "respond" }], messages: [{ body: draft.body, sharedDocument: draft.document, sender: { kind: "agent", id: agent.id } }] });
     expect(await (await ctx.request("POST", askPath, request, key)).json()).toMatchObject({ requestThreadId: initial.requestThreadId, id: initial.id });
     expect((await ctx.request("POST", askPath, { ...request, title: "A different decision" }, key)).status).toBe(409);
 
@@ -147,11 +147,13 @@ describe("agent-authored request conversations", () => {
     expect((await wakesFor(ctx, companyId, agent.id)).find((wake) => wake.reason === "question_answered")).toMatchObject({ taskId: null,
       payload: { requestThreadReplies: [{ threadId: initial.requestThreadId, body: "Can we use Northstar for both channels?" }] } });
 
-    const followUp = { subject: draft.subject, deliveryKey: newId(), body: "Northstar is available for both." };
+    const followUp = { subject: draft.subject, deliveryKey: newId(), document: { title: "Name checks", body: "Both channels are available." }, body: "Northstar is available for both." };
     const followUpPath = `/api/v1/agents/me/request-threads/${initial.requestThreadId}/messages`;
     const other = await hireAgent(ctx, companyId, { role: "engineer", name: "Other Writer" }) as { apiKey: { token: string } };
     expect((await ctx.request("POST", followUpPath, followUp, asAgent(other.apiKey.token))).status).toBe(404);
     expect((await ctx.request("POST", followUpPath, followUp, key)).status).toBe(201);
+    expect((await (await ctx.request("GET", path)).json()).messages.at(-1).sharedDocument).toEqual(followUp.document);
+    expect((await ctx.request("POST", followUpPath, { ...followUp, document: { ...followUp.document, body: "Changed." } }, key)).status).toBe(409);
     const revised = await ctx.request("POST", askPath, { ...request, draft: { ...draft, body: "Ready to choose?", deliveryKey: newId(), threadId: initial.requestThreadId } }, key);
     expect(await revised.json()).toMatchObject({ requestThreadId: initial.requestThreadId });
     const unrelated = await ctx.request("POST", askPath, { ...request, draft: { ...draft, subject: "Independent ask", deliveryKey: newId() } }, key);

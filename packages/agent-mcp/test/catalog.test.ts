@@ -14,6 +14,20 @@ describe("tool catalog", () => {
     expect(schema.safeParse({ draft }).success).toBe(true);
   });
 
+  it("sends a readable document with an addressed private reply", async () => {
+    const reply = CATALOG.find(tool => tool.name === "reply_to_message")!;
+    const api = vi.fn().mockResolvedValue({});
+    const env = { apiUrl: "http://hos.test", apiKey: "test", companyId: "c", agentId: "a", runId: "r", taskId: "t" };
+    const address = { turnId: crypto.randomUUID(), deliveryKey: crypto.randomUUID(), intent: "final" };
+    const document = { title: "Maintenance checklist", body: "# Before the inspection\n\nCheck the pressure." };
+    const schema = z.object(reply.input);
+    await reply.call(schema.parse({ ...address, body: "Here is the checklist.", document }), api, env);
+    expect(api).toHaveBeenCalledWith("POST", "/api/v1/companies/c/tasks/t/comments", {
+      body: "Here is the checklist.", privateReply: { ...address, document },
+    });
+    expect(schema.safeParse({ ...address, body: "Here it is.", document: { ...document, body: " " } }).success).toBe(false);
+  });
+
   /** What to ask a person is in the skill asking-the-person-to-answer-or-approve. The description says what the call does. */
   it("ask_user_questions says what the call does, and leaves what to ask to the skill", () => {
     const description = CATALOG.find((t) => t.name === "ask_user_questions")?.description ?? "";

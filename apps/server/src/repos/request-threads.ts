@@ -21,6 +21,7 @@ export type RequestThreadActor = { companyId: string; userId: string; role: Memb
 
 export type RequestMessageInput = {
   body: string;
+  sharedDocument?: typeof requestThreadMessages.$inferInsert.sharedDocument;
   receipt?: typeof requestThreadMessages.$inferInsert.receipt;
   sender: RequestMessageSender;
   deliveryKey: string;
@@ -140,7 +141,7 @@ export async function appendRequestMessage(tx: Tx, companyId: string, threadId: 
   if (!inserted) {
     const [prior] = await tx.select().from(requestThreadMessages)
       .where(and(eq(requestThreadMessages.companyId, companyId), eq(requestThreadMessages.deliveryKey, message.deliveryKey)));
-    if (!prior || prior.threadId !== threadId || prior.body !== message.body || prior.requestFingerprint !== (message.requestFingerprint ?? null) || !isDeepStrictEqual(prior.sender, message.sender)) {
+    if (!prior || prior.threadId !== threadId || prior.body !== message.body || !isDeepStrictEqual(prior.sharedDocument, message.sharedDocument ?? null) || prior.requestFingerprint !== (message.requestFingerprint ?? null) || !isDeepStrictEqual(prior.sender, message.sender)) {
       throw new ConflictError("Message delivery key already used");
     }
     const priorAssets = await tx.select({ id: requestThreadAttachments.assetId }).from(requestThreadAttachments)
@@ -353,7 +354,7 @@ export function createRequestThreadReads(db: Database) {
         const [result] = await summaries(tx, actor, id);
         if (!result) return null;
         const messages = await tx.select({
-          id: requestThreadMessages.id, sender: requestThreadMessages.sender, body: requestThreadMessages.body, receipt: requestThreadMessages.receipt, createdAt: requestThreadMessages.createdAt,
+          id: requestThreadMessages.id, sender: requestThreadMessages.sender, body: requestThreadMessages.body, sharedDocument: requestThreadMessages.sharedDocument, receipt: requestThreadMessages.receipt, createdAt: requestThreadMessages.createdAt,
           review: requestThreadAttempts.review, markdown: documentRevisions.body, documentTitle: documents.title, interaction: taskInteractions,
           attempt: { id: requestThreadAttempts.id, status: requestThreadAttempts.status, outcome: requestThreadAttempts.outcome },
         }).from(requestThreadMessages)
@@ -391,14 +392,14 @@ export function createRequestThreadReads(db: Database) {
         const interaction = messages.find((message) => message.attempt?.id === result.currentAttemptId)?.interaction;
         return {
           ...result.summary, source: result.source, interaction: interaction ? toTaskInteraction(interaction) : null, currentAttemptId: result.currentAttemptId, actions: result.actions,
-          messages: messages.map(({ review, markdown, documentTitle, interaction: source, ...message }, index) => {
+          messages: messages.map(({ sharedDocument, review, markdown, documentTitle, interaction: source, ...message }, index) => {
             const attachments = byMessage.get(message.id) ?? [];
             const subject = source?.kind === "approve" && !review ? ApprovalSubject.safeParse(source.payload.subject).data : null;
             const document = source && (subject?.kind === "document" || subject?.kind === "plan")
               ? { title: subject.title, body: subject.body, previousBody: subject.previousBody, documentType: subject.kind === "document" ? subject.documentType : undefined, decisionVersion: documentDecisionVersion(source.payload) }
               : !review && documentTitle && markdown !== null ? { title: documentTitle, body: markdown, previousBody: null } : undefined;
             return {
-              ...message, ...(document ? { document } : {}),
+              ...message, ...(sharedDocument && { sharedDocument }), ...(document ? { document } : {}),
               attempt: message.attempt && result.inactiveAttemptId === message.attempt.id
               ? { ...message.attempt, status: "cancelled" as const, outcome: "closed" } : message.attempt,
               review: review ? { ...review, title: documentTitle, markdown } : null, createdAt: message.createdAt.toISOString(), attachments,

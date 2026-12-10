@@ -1,4 +1,12 @@
 import { z } from "zod";
+import { DOCUMENT_MAX_CHARS } from "./documents";
+
+/** A copy of the Markdown the agent chose to share with this message. */
+export const SharedMessageDocument = z.object({
+  title: z.string().trim().min(1).max(200),
+  body: z.string().max(DOCUMENT_MAX_CHARS).refine(value => value.trim().length > 0, "Document cannot be blank"),
+}).describe("Optional reading material. Give the document title and full Markdown text as sent.");
+export type SharedMessageDocument = z.infer<typeof SharedMessageDocument>;
 
 /** A preview links to the exact deployment and path under review. */
 export const ReviewPreviewUrl = z.url({ protocol: /^https$/ }).max(8192)
@@ -8,6 +16,7 @@ export const ReviewPreviewUrl = z.url({ protocol: /^https$/ }).max(8192)
 export const RequestMessageDraft = z.object({
   subject: z.string().trim().min(1).max(200),
   body: z.string().max(20000).refine((value) => value.trim().length > 0, "Message cannot be blank"),
+  document: SharedMessageDocument.optional(),
   deliveryKey: z.uuid(),
   threadId: z.uuid().optional(),
   revisionId: z.uuid().optional(),

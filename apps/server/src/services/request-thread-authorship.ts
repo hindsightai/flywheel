@@ -75,7 +75,7 @@ export async function priorAuthoredRequest(tx: Tx, author: RequestAuthor, draft:
     prior.message.sender.id !== author.agentId || (author.taskId && prior.thread.sourceTaskId !== author.taskId) ||
     (draft.threadId && prior.thread.id !== draft.threadId) ||
     draft.body !== prior.message.body || sourceKind !== (prior.attempt?.sourceKind ?? null) ||
-    prior.message.requestFingerprint !== fingerprint({ subject: draft.subject, threadId: draft.threadId, previewUrl: draft.previewUrl, revisionId: draft.revisionId, ...(draft.expectedAttemptId ? { expectedAttemptId: draft.expectedAttemptId } : {}), input: requestInput })) {
+    prior.message.requestFingerprint !== fingerprint({ document: draft.document, subject: draft.subject, threadId: draft.threadId, previewUrl: draft.previewUrl, revisionId: draft.revisionId, ...(draft.expectedAttemptId ? { expectedAttemptId: draft.expectedAttemptId } : {}), input: requestInput })) {
     throw new ConflictError("Message delivery key already used");
   }
   return { threadId: prior.thread.id, messageId: prior.message.id, sourceId: prior.attempt?.sourceId ?? null };
@@ -114,10 +114,10 @@ export async function authorPendingNotice(tx: Tx, author: RequestAuthor, draft: 
   if ((!assigned && !(reviewCommand && attempt.review)) || !await requestSourceIsActive(tx, { companyId, agentId, userId: thread.recipientUserId }, threadId, attemptId)) {
     throw new ConflictError("This request has closed");
   }
-  const requestFingerprint = fingerprint({ subject: draft.subject, threadId: draft.threadId, previewUrl: draft.previewUrl, revisionId: draft.revisionId, ...(draft.expectedAttemptId ? { expectedAttemptId: draft.expectedAttemptId } : {}), input });
+  const requestFingerprint = fingerprint({ document: draft.document, subject: draft.subject, threadId: draft.threadId, previewUrl: draft.previewUrl, revisionId: draft.revisionId, ...(draft.expectedAttemptId ? { expectedAttemptId: draft.expectedAttemptId } : {}), input });
   const delivered = await appendRequestMessage(tx, companyId, threadId, {
     sender: { kind: "agent", id: agentId, role: owner.role, team: owner.team },
-    body: draft.body, deliveryKey: draft.deliveryKey, requestFingerprint,
+    body: draft.body, sharedDocument: draft.document ?? null, deliveryKey: draft.deliveryKey, requestFingerprint,
   });
   await tx.update(requestThreadAttempts).set({ messageId: delivered.id }).where(eq(requestThreadAttempts.id, attemptId));
   await tx.update(requestThreadAttachments).set({ messageId: delivered.id }).where(eq(requestThreadAttachments.messageId, opening.id));
@@ -135,8 +135,8 @@ export async function publishAuthoredRequest(tx: Tx, author: RequestAuthor, draf
   const sender: RequestMessageSender = request?.systemNotice
     ? { kind: "system", id: null, role: "System", team: owner.team }
     : { kind: "agent", id: agentId, role: owner.role, team: owner.team };
-  const key = fingerprint({ subject: draft.subject, threadId: draft.threadId, previewUrl: draft.previewUrl, revisionId: draft.revisionId, ...(draft.expectedAttemptId ? { expectedAttemptId: draft.expectedAttemptId } : {}), input: request?.input });
-  const message = { body: draft.body, deliveryKey: draft.deliveryKey, sender,
+  const key = fingerprint({ document: draft.document, subject: draft.subject, threadId: draft.threadId, previewUrl: draft.previewUrl, revisionId: draft.revisionId, ...(draft.expectedAttemptId ? { expectedAttemptId: draft.expectedAttemptId } : {}), input: request?.input });
+  const message = { body: draft.body, sharedDocument: draft.document ?? null, deliveryKey: draft.deliveryKey, sender,
     ...(request?.attachments ? { attachments: request.attachments } : {}), requestFingerprint: key,
   };
   const source = request?.source ?? { kind: "agent_message", id: draft.deliveryKey };

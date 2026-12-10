@@ -7,6 +7,12 @@ import { Button, Dialog, DialogContent, DialogTitle, DialogTrigger } from "@hind
 import { Markdown } from "@/components/markdown";
 import { LineDiffView } from "@/components/documents/line-diff-view";
 
+/** Reading material belongs to this message and carries no decision actions. */
+export function SharedDocumentCard({ document, slug }: { document: { title: string; body: string }; slug: string }) {
+  const [open, setOpen] = useState(false);
+  return <DocumentReader title={document.title} body={document.body} slug={slug} open={open} onOpenChange={setOpen} footer={null} />;
+}
+
 export function DocumentReader({ title, body, documentType, previousBody, preview, version, slug, open, onOpenChange, footer, children }: {
   title: string; body: string; documentType?: string | undefined; previousBody?: string | null | undefined; slug: string;
   preview?: string | undefined; version?: number | undefined;

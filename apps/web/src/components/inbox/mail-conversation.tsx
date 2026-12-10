@@ -9,10 +9,13 @@ import { markTaskRead } from "@/lib/api/inbox";
 import { useAgents } from "@/lib/api/agents";
 import { useMe } from "@/lib/api/me";
 import { conversationOptions, useConversation } from "@/lib/api/mailbox";
+import { SharedDocumentCard } from "./document-reader";
+import { useCompany } from "@/components/company-context";
 import { ThreadMessage } from "./thread-message";
 import { Markdown } from "@/components/markdown";
 
 export function MailConversation({ companyId, thread, onSent, decisions = [], renderDecision, showComposer = true }: { decisions?: readonly { id: string; updatedAt: string }[]; renderDecision?: (id: string, messageId?: string) => React.ReactNode; showComposer?: boolean; companyId: string; thread: MailThread; onSent: (id: string) => void }) {
+  const company = useCompany();
   const t = useTranslations("mailbox");
   const client = useQueryClient();
   const agents = useAgents(companyId);
@@ -80,6 +83,7 @@ export function MailConversation({ companyId, thread, onSent, decisions = [], re
             <ThreadMessage key={message.id} kind={kind} sender={sender} agentId={author?.id}
               team={kind === "agent" && author?.id === thread.agentId ? thread.team : null} at={message.createdAt}>
               <Markdown className="max-w-[70ch] break-words text-[15px] leading-7">{message.body}</Markdown>
+              {message.sharedDocument && <SharedDocumentCard document={message.sharedDocument} slug={company.slug} />}
             </ThreadMessage>
           );
         })}

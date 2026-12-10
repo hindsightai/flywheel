@@ -152,7 +152,7 @@ it("keeps consecutive private replies individually attributed and timestamped", 
   const agent = { kind: "agent", id: ids.writer } as const;
   const messages = [
     comment({ id: uid(10), author: { kind: "user", id: ids.operator }, body: "Can I see the guide?" }),
-    comment({ id: uid(11), author: agent, body: "The draft is ready.", createdAt }),
+    comment({ id: uid(11), author: agent, body: "The draft is ready.", sharedDocument: { title: "Style guide", body: "Use **short titles**." }, createdAt }),
     comment({ id: uid(12), author: agent, body: "I also added a diagram.", createdAt: "2026-12-03T14:00:12.000Z" }),
   ];
   mockFetch(routes(review, [
@@ -169,6 +169,10 @@ it("keeps consecutive private replies individually attributed and timestamped", 
     expect(reply).toHaveTextContent(message.body);
     expect(reply.querySelector("time")).toHaveAttribute("datetime", message.createdAt);
   }
+  await userEvent.click(within(replies[0]!).getByRole("button", { name: "Read full document" }));
+  const reader = within(screen.getByRole("dialog", { name: "Style guide" }));
+  expect(reader.getByText("short titles", { selector: "strong" })).toBeVisible();
+  expect(reader.queryByRole("button", { name: /approve/i })).toBeNull();
 });
 
 it("keeps read requests in the action count and scopes it to the selected team", async () => {
@@ -321,6 +325,21 @@ it("offers publication for the current article and keeps its earlier version rea
   expect(current.getByText("Revised planting dates.")).toBeVisible();
   expect(current.getByRole("link", { name: "Open preview" })).toHaveAttribute("href", previewUrl);
   expect(current.getByRole("button", { name: "Approve for publishing" })).toBeEnabled();
+});
+
+it("opens a shared reference separately from the work being approved", async () => {
+  const current = cut(2, true);
+  const thread = { ...review(), messages: [{ ...current, sharedDocument: { title: "Editorial guide", body: "Prefer **short titles**." } }] };
+  mockFetch(routes(() => thread));
+  globalThis.__hosTestSearch = `item=${thread.id}`;
+  renderWithProviders(<MailboxPage />, { company: company() });
+  const heading = await screen.findByRole("heading", { name: "Editorial guide" });
+  await userEvent.click(within(heading.parentElement!).getByRole("button", { name: "Read full document" }));
+  const reference = within(screen.getByRole("dialog", { name: "Editorial guide" }));
+  expect(reference.getByText("short titles", { selector: "strong" })).toBeVisible();
+  expect(reference.queryByRole("button", { name: /approve/i })).toBeNull();
+  await userEvent.click(reference.getByRole("button", { name: "Close" }));
+  expect(screen.getByRole("button", { name: "Approve for publishing" })).toBeEnabled();
 });
 
 it("closes an outdated reader and approves the newly opened document snapshot", async () => {

@@ -1,3 +1,4 @@
+import { SharedMessageDocument } from "./request-message";
 import { ReviewOffer } from "./request-message";
 import { z } from "zod";
 import { CalendarDate } from "../domain/dates";
@@ -361,6 +362,7 @@ export const TaskComment = z
     taskId: Id,
     author: Actor.nullable(),
     body: CommentBody,
+    sharedDocument: SharedMessageDocument.optional(),
     createdAt: z.iso.datetime(),
     updatedAt: z.iso.datetime(),
     editedAt: z.iso.datetime().nullable(),
@@ -374,7 +376,7 @@ export type TaskComment = z.infer<typeof TaskComment>;
  * `clearsBlock` is for an agent that comments on a blocked task of another agent. Without it the comment wakes
  * nobody and the task stays blocked. A comment of a person wakes the agent of the task with or without it.
  */
-export const PrivateReply = z.object({ turnId: z.uuid(), deliveryKey: z.uuid(), intent: z.enum(["progress", "final"]) });
+export const PrivateReply = z.object({ document: SharedMessageDocument.optional(), turnId: z.uuid(), deliveryKey: z.uuid(), intent: z.enum(["progress", "final"]) });
 export const TaskCommentCreate = z.object({ privateReply: PrivateReply.optional(), body: CommentBody, clearsBlock: z.boolean().optional() }).meta({ id: "TaskCommentCreate" });
 export type TaskCommentCreate = z.infer<typeof TaskCommentCreate>;
 

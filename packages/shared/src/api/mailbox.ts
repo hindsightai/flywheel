@@ -1,3 +1,4 @@
+import { SharedMessageDocument } from "./request-message";
 import { ReviewPreviewUrl } from "./request-message";
 import { Capability } from "../domain/capabilities";
 import { TaskInteraction } from "./interactions";
@@ -126,6 +127,7 @@ export type DecisionReceipt = z.infer<typeof DecisionReceipt>;
 export const SavedInboxMessage = z.object({ threadId: z.uuid(), body: z.string() });
 
 export const RequestThreadMessage = z.object({
+  sharedDocument: SharedMessageDocument.optional(),
   id: z.uuid(),
   sender: RequestMessageSender,
   receipt: DecisionReceipt.nullable().optional(),

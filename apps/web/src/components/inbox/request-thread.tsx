@@ -19,7 +19,7 @@ import { InteractionCard } from "@/components/tasks/interaction-card";
 import { RequestSubject } from "@/components/tasks/request-subject";
 import { RequestFile } from "@/components/tasks/request-files";
 import { AttachmentPlayer } from "@/components/tasks/task-attachments";
-import { DocumentReader } from "./document-reader";
+import { DocumentReader, SharedDocumentCard } from "./document-reader";
 import { workProductPath } from "@/components/work-products/part-of-chip";
 import { Link } from "@/i18n/navigation";
 import { apiFetch, isApiError } from "@/lib/api/client";
@@ -260,6 +260,7 @@ function RequestReadingPane({ thread, rows, returnTo, access, feedback, embedded
               agentId={message.sender.id} team={message.sender.team} at={message.createdAt}>
               {message.receipt ? <p className="whitespace-pre-wrap break-words">{message.body}</p> :
                 <Markdown slug={company.slug} topHeading={3} className="max-w-[70ch] break-words text-[15px] leading-7">{message.body}</Markdown>}
+              {message.sharedDocument && <SharedDocumentCard document={message.sharedDocument} slug={company.slug} />}
               {files.filter((file) => !inline.some((example) => example.attachmentId === file.id)).map((file) => (
                 <ThreadFile key={file.id} file={file} label={message.examples?.find((example) => example.attachmentId === file.id)?.label || file.filename || t("attachment")} />
               ))}

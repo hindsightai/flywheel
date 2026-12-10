@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from "node:util";
 import { taskRequiresReview, withdrawReviewsForTask } from "../repos/request-reviews";
 import { agentWakeupRequests, decisions, workProductLookbacks, newId, runs, taskActivity, taskComments, tasks as taskRows, type Database, type Executor, type Tx } from "@hindsight-os/db";
 import { and, desc, eq, gte, isNull, inArray, notExists, notInArray, sql } from "drizzle-orm";
@@ -850,7 +851,7 @@ export function createTaskService(deps: TaskServiceDeps) {
         const [prior] = await tx.select().from(taskComments).where(eq(taskComments.id, addressed.deliveryKey));
         if (prior) {
           if (prior.taskId !== taskId || prior.companyId !== companyId || prior.authorId !== actor.id || prior.body !== input.body ||
-              prior.replyTo !== turn.id || prior.mailKind !== addressed.intent) throw new ConflictError("Message delivery key already used");
+              !isDeepStrictEqual(prior.sharedDocument, addressed.document ?? null) || prior.replyTo !== turn.id || prior.mailKind !== addressed.intent) throw new ConflictError("Message delivery key already used");
           return comments.toTaskComment(prior);
         }
         const [final] = await tx.select({ id: taskComments.id }).from(taskComments)
@@ -859,7 +860,7 @@ export function createTaskService(deps: TaskServiceDeps) {
         mailKind = addressed.intent;
       } else if (turn?.mailKind === "question") mailKind = "internal";
     }
-    const inserted = await comments.insertComment(tx, { mailKind: mailKind ?? null, replyTo: addressed?.turnId ?? null, id: addressed?.deliveryKey ?? options.deliveryId ?? newId(), companyId, taskId, authorKind: actor?.kind ?? null, authorId: actor?.id ?? null, body: input.body, ...(options.sourceTrust ? { sourceTrust: options.sourceTrust } : {}), ...(options.at ? { createdAt: options.at } : {}) });
+    const inserted = await comments.insertComment(tx, { sharedDocument: addressed?.document ?? null, mailKind: mailKind ?? null, replyTo: addressed?.turnId ?? null, id: addressed?.deliveryKey ?? options.deliveryId ?? newId(), companyId, taskId, authorKind: actor?.kind ?? null, authorId: actor?.id ?? null, body: input.body, ...(options.sourceTrust ? { sourceTrust: options.sourceTrust } : {}), ...(options.at ? { createdAt: options.at } : {}) });
     // Part 1: an agent's first comment on a function's work is the first finding the person sees.
     if (actor?.kind === "agent" && task.businessFunctionId) await reach(tx, log, companyId, task.businessFunctionId, "first_finding", { taskId, commentId: inserted.id, agentId: actor.id });
     // A quarantined comment wakes nobody: until the operator publishes it there is nothing anyone else may read.

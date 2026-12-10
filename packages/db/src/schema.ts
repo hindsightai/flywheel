@@ -1,4 +1,4 @@
-import type { EvidenceDefinition, MetricSourceDeclaration, MeasureMeaning, MetricCalculation, WorkMemoryPolicy, SubmitWorkMemory, FeedbackDecisionReport, StageReview, RequestReviewEvidence } from "@hindsight-os/shared";
+import type { SharedMessageDocument, EvidenceDefinition, MetricSourceDeclaration, MeasureMeaning, MetricCalculation, WorkMemoryPolicy, SubmitWorkMemory, FeedbackDecisionReport, StageReview, RequestReviewEvidence } from "@hindsight-os/shared";
 import type { DashboardDefinition, SolutionGettingStartedStep, SolutionInstantiated } from "@hindsight-os/shared";
 import { sql } from "drizzle-orm";
 import {
@@ -681,6 +681,7 @@ export const taskComments = hos.table(
     authorId: uuid("author_id"),
     mailKind: text("mail_kind").$type<"question" | "progress" | "final" | "internal">(),
     replyTo: uuid("reply_to"),
+    sharedDocument: jsonb("shared_document").$type<SharedMessageDocument>(),
     body: text("body").notNull(),
     sourceTrust: jsonb("source_trust").$type<SourceTrust>(),
     createdAt: createdAt(),
@@ -5882,6 +5883,7 @@ export const requestThreadMessages = hos.table(
     sequence: bigint("sequence", { mode: "number" }).generatedAlwaysAsIdentity(),
     sender: jsonb("sender").$type<RequestMessageSender>().notNull(),
     receipt: jsonb("receipt").$type<DecisionReceipt>(),
+    sharedDocument: jsonb("shared_document").$type<SharedMessageDocument>(),
     requestFingerprint: text("request_fingerprint"),
     body: text("body").notNull(),
     deliveryKey: uuid("delivery_key").notNull(),

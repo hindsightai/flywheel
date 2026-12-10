@@ -13,6 +13,7 @@ export function toTaskComment(row: CommentRow): TaskComment {
     taskId: row.taskId,
     author: toActor(row.authorKind, row.authorId),
     body: row.body,
+    ...(row.sharedDocument && { sharedDocument: row.sharedDocument }),
     sourceTrust: row.sourceTrust ?? null,
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),

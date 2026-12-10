@@ -146,11 +146,13 @@ describe("request conversations", () => {
     const run = await startRun(ctx, company.id, agent.id, thread.id);
     const author = { kind: "agent" as const, id: agent.id, runId: run.id };
     await ctx.services.tasks.addComment(company.id, thread.id, { body: "Internal check." }, author);
-    const reply = { body: "It moved to Friday.", privateReply: { intent: "final" as const, turnId: turn!.id, deliveryKey: newId() } };
+    const reply = { body: "It moved to Friday.", privateReply: { document: { title: "Schedule", body: "Friday at noon." }, intent: "final" as const, turnId: turn!.id, deliveryKey: newId() } };
     await ctx.services.tasks.addComment(company.id, thread.id, reply, author);
     await ctx.services.tasks.addComment(company.id, thread.id, reply, author);
     await expect(ctx.services.tasks.addComment(company.id, thread.id, { ...reply, privateReply: { ...reply.privateReply, deliveryKey: newId() } }, author)).rejects.toMatchObject({ status: 409 });
     const detail = await (await ctx.request("GET", base + "/conversations/" + thread.id)).json();
+    expect(detail.messages[1].sharedDocument).toEqual(reply.privateReply.document);
+    await expect(ctx.services.tasks.addComment(company.id, thread.id, { ...reply, privateReply: { ...reply.privateReply, document: { title: "Schedule", body: "Moved again." } } }, author)).rejects.toMatchObject({ status: 409 });
     expect(detail.messages.map((m: { body: string }) => m.body)).toEqual(["Did the date change?", "It moved to Friday."]);
   });
 
