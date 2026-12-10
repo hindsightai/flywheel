@@ -61,9 +61,10 @@ export function useVisibleReview(discovery: Discovery, scope: string, open: bool
   return { session, stale: !!session && session !== live, dismiss: () => setSaved(null) };
 }
 
-export function DocumentReviewSession({ session, slug, disabledReason, onDone }: {
+export function DocumentReviewSession({ session, slug, approvalLabel, disabledReason, onDone }: {
   session: Session;
   slug: string;
+  approvalLabel?: string | undefined;
   disabledReason?: string | undefined;
   onDone?: (outcome: DocumentReviewSubmit["outcome"]) => void;
 }) {
@@ -72,7 +73,7 @@ export function DocumentReviewSession({ session, slug, disabledReason, onDone }:
   const storageKey = `document-review:${companyId}:${userId}:${interactionId}:${target.documentId}`;
   return <InlineDocumentReview key={storageKey} storageKey={storageKey} companyId={companyId} documentId={target.documentId}
     snapshotKey={`${target.revisionId}:${target.attemptId ?? ""}`} slug={slug} revision={target.revisionNumber} body={target.body} previousBody={target.previousBody}
-    priorAnnotationIds={target.priorAnnotationIds} disabledReason={disabledReason} approvalAction={target.authorizationLabel ?? undefined}
+    priorAnnotationIds={target.priorAnnotationIds} disabledReason={disabledReason} approvalAction={approvalLabel ?? target.authorizationLabel}
     onSubmit={async (submission) => {
       try {
         await apiFetch(path, { method: "POST", schema: TaskInteraction,

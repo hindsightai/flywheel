@@ -233,6 +233,7 @@ export function ReviewDeliverablePage({ taskId, requestId }: { taskId: string; r
   }
 
   const type = workProduct.data ? types.get(workProduct.data.type.id) : undefined;
+  const sendOutLabel = parsedHold.data?.effect?.kind === "send_out" && type?.completedBy ? t("approveAnd", { act: type.completedBy }) : undefined;
   const versions: VersionLine[] = ownDocument
     ? ownDocument.revisions.map((revision) => ({ id: revision.id, number: revision.number, at: revision.createdAt }))
     : (revisions.data ?? []).map((revision) => ({ id: revision.id, number: revision.revisionNumber, at: revision.createdAt }));
@@ -272,7 +273,7 @@ export function ReviewDeliverablePage({ taskId, requestId }: { taskId: string; r
         <div className="flex min-w-0 flex-col gap-3">
           {session && !decided ? (
             <>
-              <DocumentReviewSession session={session} slug={company.slug} disabledReason={stale ? ti("conflict", { revision: session.target.revisionNumber }) : undefined} onDone={outcome =>
+              <DocumentReviewSession session={session} slug={company.slug} approvalLabel={sendOutLabel} disabledReason={stale ? ti("conflict", { revision: session.target.revisionNumber }) : undefined} onDone={outcome =>
                 after(session.interactionId, t(outcome === "approve" ? "approvedToast" : "changeToast", { title: stepTitle ?? session.target.title }))} />
               {stale && discovery.status === "error" && <ReviewDiscoveryStatus discovery={discovery} />}
               {stale && <Button variant="outline" onClick={dismiss}>{ti("closeDraft")}</Button>}
@@ -364,7 +365,7 @@ export function ReviewDeliverablePage({ taskId, requestId }: { taskId: string; r
         <DecisionBar
           key={step.id}
           title={stepTitle ?? step.title}
-          approveLabel={parsedHold.data?.effect?.kind === "send_out" && type?.completedBy ? t("approveAnd", { act: type.completedBy }) : t("approve")}
+          approveLabel={sendOutLabel ?? t("approve")}
           approveDisabled={unreadable || loading || missing}
           busy={busy}
           closed={outdatedAttempt ? <span role="status" className="rounded-md border border-border bg-background px-3 py-2 text-[13px] text-warning-text">{td("newReviewNeeded")}</span> : undefined}

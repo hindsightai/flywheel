@@ -96,7 +96,7 @@ test("P0 flow: company, settings, agents by role, org chart, project, task, thre
       await hire(page, { role: "Engineer", name: "Wren Ito" });
       const row = page.getByRole("link").filter({ has: page.getByText("Wren Ito", { exact: true }) });
       await expect(row).toContainText("Software Engineer · reports to CEO");
-      const res = await request.get(`${apiUrl}/api/v1/companies/${companyId}/agents`);
+      const res = await request.get(`${apiUrl}/api/v1/companies/${companyId}/agents`, { maxRetries: 1 });
       const agents = ((await res.json()) as { items: AgentJson[] }).items;
       const ceo = agents.find((a) => a.role === "ceo");
       const wren = agents.find((a) => a.name === "Wren Ito");

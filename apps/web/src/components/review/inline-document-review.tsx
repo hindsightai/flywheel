@@ -209,7 +209,7 @@ function ReviewSession({ storageKey, companyId, documentId, revision, snapshotKe
     <div className="sticky bottom-0 z-10 grid gap-2 border-t border-border bg-background py-3">
       {noteOpen || current.note ? <Textarea aria-label={t("generalNote")} rows={2} maxLength={10000} disabled={off} value={current.note} onChange={event => save({ note: event.target.value })} />
         : <Button variant="ghost" size="sm" className="justify-self-start" disabled={off} onClick={() => setNoteOpen(true)}>{t("addNote")}</Button>}
-      {approvalAction && <p className="text-sm font-medium">{approvalAction}</p>}
+      {edited && approvalAction && <p className="text-sm font-medium">{approvalAction}</p>}
       <p className="text-xs leading-5 text-muted-foreground">{t("approvalEffect")}</p>
       {storageError && <p role="alert" className="text-sm text-destructive">{t("storageError")}</p>}
       {(disabledReason || conflict || superseded) && <p role="alert" className="text-sm font-medium">{disabledReason || t("conflict", { revision: current.revision })}</p>}
@@ -220,7 +220,7 @@ function ReviewSession({ storageKey, companyId, documentId, revision, snapshotKe
         <Button variant="outline" disabled={toolsOff} onClick={() => {
           if (canRequest) void submit("request_revision"); else { setNoteOpen(true); setError(t("revisionNeedsNote")); }
         }}>{t("request")}</Button>
-        <Button disabled={toolsOff} onClick={() => void submit("approve")}>{t(edited ? "approveEdited" : "approve")}</Button>
+        <Button disabled={toolsOff} onClick={() => void submit("approve")}>{edited ? t("approveEdited") : approvalAction ?? t("approve")}</Button>
       </div>
     </div>
   </div>;

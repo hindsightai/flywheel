@@ -143,8 +143,9 @@ test("an article of the SEO entry goes from the schedule to out, and the person 
       const review = (await article()).tasks.items.find((task) => task.stageId === stages.find((stage) => stage.key === "review")!.id)!;
       const pending = (await json<{ items: { id: string; status: string }[] }>(request.get(at(`/tasks/${review.id}/interactions`)))).items.find((item) => item.status === "pending")!;
       await page.goto(`/c/${company.slug}/review/${review.identifier}?request=${pending.id}`);
-      await expect(page.getByTestId("deliverable")).toContainText("The page of the flow.");
-      await page.getByTestId("decision-bar").getByRole("button", { name: "Approve and publish", exact: true }).click();
+      await expect(page.getByText("The page of the flow.", { exact: true }).first()).toBeVisible();
+      await expect(page.getByRole("button", { name: "Edit", exact: true })).toBeEnabled();
+      await page.getByRole("button", { name: "Approve and publish", exact: true }).click();
 
       await expect.poll(async () => (await article()).sentOutAt, { timeout: 120_000, intervals: [2_000] }).not.toBeNull();
       const out = await article();
