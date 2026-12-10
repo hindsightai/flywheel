@@ -169,7 +169,8 @@ const snapshot = (page: Page, name: string) =>
     fullPage: true,
     animations: "disabled",
     threshold: 0,
-    maxDiffPixels: 0,
+    // Linux Chromium can round one background pixel differently between the two production builds.
+    maxDiffPixels: process.platform === "linux" ? 1 : 0,
   });
 for (const [size, width] of [
   ["desktop", 1280],
