@@ -1067,12 +1067,12 @@ export function createInteractionService(deps: InteractionServiceDeps) {
       return retryOnLockConflict(() => db.transaction(async (tx) => {
         const prior = await priorInteraction(tx, companyId, agentId, taskId, hooks.draft, { input, checkpoint: hooks.checkpoint });
         if (prior) return prior;
+        await hooks.before?.(tx);
         const task = await lockTask(tx, companyId, taskId);
         if (!task) throw new NotFoundError("Task not found", { taskId });
         if (task.status === "done" || task.status === "cancelled") {
           throw new ConflictError("This task has closed. If the answer still matters, ask on the active task that needs it.", { code: "task_closed", taskId });
         }
-        await hooks.before?.(tx);
         // The agent asks properly now, so the question its own block made on this task goes.
         const fromBlock = (input.payload as { fromBlock?: unknown }).fromBlock === true;
         if (fromBlock) {
