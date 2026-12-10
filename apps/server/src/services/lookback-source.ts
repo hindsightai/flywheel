@@ -1,7 +1,7 @@
 import { memoryContext } from "./work-product-memory-evidence";
 import { accountCitations, terminalReadings, currentAccount } from "./terminal-work-account";
 import {
-  documentRevisions, requestThreadMessages, skillFiles, skillVersions, taskActivity, taskComments, taskInteractions, tasks,
+  documentAnnotationComments, documentAnnotations, documentReviewSubmissions, documentRevisions, requestThreadMessages, skillFiles, skillVersions, taskActivity, taskComments, taskInteractions, tasks,
   workProducts, type Database,
 } from "@hindsight-os/db";
 import type { LookbackSource } from "@hindsight-os/shared";
@@ -70,6 +70,21 @@ export function readLookbackSource(db: Database, principal: AgentPrincipal & { r
       case "comment":
         [content] = await tx.select().from(taskComments).where(and(eq(taskComments.companyId, companyId), eq(taskComments.id, id)));
         break;
+      case "annotation": {
+        const [row] = await tx.select({ annotation: documentAnnotations, review: {
+          interactionId: documentReviewSubmissions.interactionId, originalRevisionId: documentReviewSubmissions.originalRevisionId,
+          reviewerRevisionId: documentReviewSubmissions.reviewerRevisionId, outcome: documentReviewSubmissions.outcome,
+          actorId: documentReviewSubmissions.actorId,
+        } }).from(documentAnnotations)
+          .innerJoin(documentReviewSubmissions, eq(documentReviewSubmissions.id, documentAnnotations.reviewSubmissionId))
+          .where(and(eq(documentAnnotations.companyId, companyId), eq(documentAnnotations.id, id)));
+        if (!row) throw missing();
+        const comments = await tx.select().from(documentAnnotationComments)
+          .where(and(eq(documentAnnotationComments.companyId, companyId), eq(documentAnnotationComments.annotationId, id)))
+          .orderBy(documentAnnotationComments.createdAt, documentAnnotationComments.id);
+        content = { ...row.annotation, review: row.review, comments };
+        break;
+      }
       case "revision":
         [content] = await tx.select().from(documentRevisions).where(and(eq(documentRevisions.companyId, companyId), eq(documentRevisions.id, id)));
         break;

@@ -49,6 +49,7 @@ const settings = {
 function routes(getThread: () => RequestThreadDetail, extra: MockRoute[] = []) {
   return [
     ...extra,
+    { path: /\/interactions\/[^/]+\/document-review$/, body: { target: null } },
     { path: `/api/v1/companies/${ids.company}/teams`, body: { items: [team({ slug: "video", name: "Video team" })] } },
     { path: root, body: { rows: [], needsActionCount: 0 } },
     { path: root + "/conversations", body: () => ({ items: [settings, getThread()], aliases: { [`question:${uid(32)}`]: uid(1) } }) },
@@ -391,6 +392,38 @@ it("opens the pinned task document in the reader and approves that revision", as
   expect(reader.getByText(/version 3/i)).toBeVisible();
   await userEvent.click(reader.getByRole("button", { name: /approve/i }));
   expect(calls.find(({ url }) => url.endsWith("/act"))?.body).toMatchObject({ input: { shownDocument: revisionId } });
+});
+
+it("submits the edited text and pinned attempt from the inbox reader", async () => {
+  const revisionId = uid(80);
+  const documentId = uid(81);
+  const document = { documentId, revisionId, revisionNumber: 3, title: "Style guide" };
+  const request = interaction({ kind: "approve", payload: { title: "Review the guide", reviewedDocument: document } });
+  const message = { ...cut(2, true), attachments: [], review: null, document: {
+    ...document, body: "Keep titles short.", previousBody: null, decisionVersion: revisionId,
+  } };
+  const thread = { ...review(), interaction: request, messages: [message] };
+  const calls = mockFetch(routes(() => thread, [{
+    path: `/api/v1/companies/${ids.company}/interactions/${request.id}/document-review`,
+    body: { target: { ...document, body: message.document.body, attemptId: thread.currentAttemptId, previousBody: null, previousReviewerRevisionId: null, priorAnnotationIds: [] } },
+  }, {
+    path: `/api/v1/companies/${ids.company}/interactions/${request.id}/document-review`,
+    method: "POST", body: { ...request, status: "accepted" },
+  }]));
+  globalThis.__hosTestSearch = `item=${thread.id}`;
+  renderWithProviders(<MailboxPage />, { company: company() });
+  await userEvent.click(await screen.findByRole("button", { name: "Read full document" }));
+  const reader = within(screen.getByRole("dialog", { name: document.title }));
+  const user = userEvent.setup();
+  await user.click(await reader.findByRole("button", { name: "Edit" }));
+  const input = reader.getByRole("textbox", { name: "Edit document text" });
+  await user.clear(input);
+  await user.type(input, "Keep the qualifier.");
+  expect(calls.some(call => call.method === "POST")).toBe(false);
+  await user.click(reader.getByRole("button", { name: "Approve edited version" }));
+  await waitFor(() => expect(calls.filter(call => call.method === "POST")).toMatchObject([{
+    body: { revisionId, attemptId: thread.currentAttemptId, body: "Keep the qualifier.", outcome: "approve", comments: [] },
+  }]));
 });
 
 it("closes an outdated reader and approves the newly opened document snapshot", async () => {

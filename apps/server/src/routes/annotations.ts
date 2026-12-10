@@ -1,14 +1,16 @@
 import { createRoute, OpenAPIHono, z } from "@hono/zod-openapi";
 import { AnnotationCommentCreate, DocumentAnnotation, DocumentAnnotationCreate, DocumentAnnotationList, DocumentAnnotationPatch } from "@hindsight-os/shared";
-import { requireUser, type CurrentActorResolver, type PrincipalResolver } from "../auth/current-actor";
+import type { CurrentActorResolver } from "../auth/current-actor";
+import type { Context } from "hono";
+import { actingMember, type CapabilityDeps } from "../auth/capabilities";
 import type { AppEnv } from "../env";
 import type { AnnotationService } from "../services/annotations";
 import { errorResponse } from "./responses";
 
 export interface AnnotationRouteDeps {
+  capabilities: CapabilityDeps;
   annotations: AnnotationService;
   currentActor: CurrentActorResolver;
-  principal: PrincipalResolver;
 }
 
 const tags = ["Documents"];
@@ -32,9 +34,14 @@ export function annotationRoutes(deps: AnnotationRouteDeps) {
   const app = new OpenAPIHono<AppEnv>();
   const { annotations } = deps;
 
+  async function viewer(c: Context<AppEnv>, companyId: string) {
+    const { user, role } = await actingMember(deps.capabilities, c, companyId);
+    return { companyId, userId: user.id, role };
+  }
+
   app.openapi(routes.list, async (c) => {
     const { companyId, id } = c.req.valid("param");
-    return c.json({ items: await annotations.list(companyId, id) }, 200);
+    return c.json({ items: await annotations.list(companyId, id, undefined, await viewer(c, companyId)) }, 200);
   });
   app.openapi(routes.create, async (c) => {
     const { companyId, id } = c.req.valid("param");
@@ -42,17 +49,17 @@ export function annotationRoutes(deps: AnnotationRouteDeps) {
   });
   app.openapi(routes.get, async (c) => {
     const { companyId, id, annotationId } = c.req.valid("param");
-    return c.json(await annotations.get(companyId, id, annotationId), 200);
+    return c.json(await annotations.get(companyId, id, annotationId, await viewer(c, companyId)), 200);
   });
   app.openapi(routes.comment, async (c) => {
     const { companyId, id, annotationId } = c.req.valid("param");
-    return c.json(await annotations.comment(companyId, id, annotationId, c.req.valid("json"), await deps.currentActor(c)), 201);
+    return c.json(await annotations.comment(companyId, id, annotationId, c.req.valid("json"), await deps.currentActor(c), await viewer(c, companyId)), 201);
   });
   app.openapi(routes.patch, async (c) => {
     const { companyId, id, annotationId } = c.req.valid("param");
     // Who resolved it is the operator, not an agent: resolving is a judgement that the thread is finished.
-    const user = await requireUser(deps.principal, c);
-    return c.json(await annotations.setResolved(companyId, id, annotationId, c.req.valid("json").resolved, user.id), 200);
+    const member = await viewer(c, companyId);
+    return c.json(await annotations.setResolved(companyId, id, annotationId, c.req.valid("json").resolved, member.userId, member), 200);
   });
   app.openapi(routes.remove, async (c) => {
     const { companyId, id, annotationId } = c.req.valid("param");

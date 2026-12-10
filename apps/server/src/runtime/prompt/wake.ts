@@ -180,6 +180,13 @@ export function sentBackSection(input: PromptInput): string[] {
     const identifier = String(sentBack.identifier ?? (again ? "your task" : "a deliverable"));
     if (again) lines.push("", "## The boss asked for a change", `The boss asked for a change to ${identifier}.`, `- The tool that asks again: ${again}.`);
     else lines.push("", "## The boss sent a deliverable back", `The boss asked for a change to ${identifier} before it goes out. Its work product is back in your stage.`);
+    const review = sentBack.documentReview as { reviewerRevisionId?: string } | undefined;
+    if (review?.reviewerRevisionId) lines.push(
+      `Call read_document_review with interactionId ${sentBack.interactionId}. Start from the reviewer's exact version ${review.reviewerRevisionId}.`,
+      "Preserve the reviewer's direction, factual claims, emphasis, voice and deliberate wording. Correct clear spelling and grammar when meaning stays intact. Make broader changes only when requested.",
+      "If wording is ambiguous or conflicts with a comment, preserve it and explain the specific decision needed. Reply to each open comment with respond_to_review_comment and link the revision that addresses it.",
+      "When you return the work, compare it with the reviewer's version and include copyedits. A correction for this work becomes a standing team preference only through the rule proposal and approval process.",
+    );
     if (typeof sentBack.note === "string" && sentBack.note.trim()) lines.push("The boss wrote:", fence(sentBack.note));
   }
   return lines;

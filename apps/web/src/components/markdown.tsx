@@ -1,6 +1,8 @@
 "use client";
 
-import ReactMarkdown from "react-markdown";
+import ReactMarkdown, { type ExtraProps } from "react-markdown";
+import type { ReactNode } from "react";
+import { reviewMarkdownPositions } from "@/lib/review-markdown";
 import remarkGfm from "remark-gfm";
 import { cn } from "@hindsight-os/ui";
 import { linkifyIdentifiers } from "@/lib/linkify-identifiers";
@@ -12,7 +14,7 @@ import { linkifyIdentifiers } from "@/lib/linkify-identifiers";
  * document never adds a second page h1; only http(s) links open in a new tab. `topHeading` is the level of a
  * document's `#`. A text under an h3 of the page gives 4, so the headings of the page stay in order.
  */
-export function Markdown({ children, className, slug, topHeading = 2 }: { children: string; className?: string | undefined; slug?: string | undefined; topHeading?: 2 | 3 | 4 | undefined }) {
+export function Markdown({ children, className, slug, topHeading = 2, reviewBlock, reviewHighlights }: { children: string; className?: string | undefined; slug?: string | undefined; topHeading?: 2 | 3 | 4 | undefined; reviewHighlights?: { start: number; end: number }[]; reviewBlock?: (start: number, end: number, content: ReactNode) => ReactNode }) {
   const heading = (depth: number, headingClassName: string) => {
     const Tag = `h${Math.min(6, topHeading + depth - 1)}` as "h2" | "h3" | "h4" | "h5" | "h6";
     const Heading = ({ node: _node, ...props }: React.ComponentProps<"h2"> & { node?: unknown }) => <Tag className={headingClassName} {...props} />;
@@ -25,8 +27,10 @@ export function Markdown({ children, className, slug, topHeading = 2 }: { childr
     <div className={cn("flex min-w-0 flex-col gap-3 break-words text-[13px] leading-[19px] text-foreground", className)}>
       <ReactMarkdown
         remarkPlugins={plugins}
+        rehypePlugins={reviewBlock ? [[reviewMarkdownPositions, reviewHighlights ?? []]] : []}
         skipHtml
         components={{
+          ...(reviewBlock ? { section: ({ node, children }: ExtraProps & { children?: ReactNode }) => reviewBlock(node?.position?.start.offset ?? 0, node?.position?.end.offset ?? 0, children) } : {}),
           h1: heading(1, "mt-2 text-[16px] font-semibold tracking-tight"),
           h2: heading(2, "mt-2 text-[13px] font-semibold"),
           h3: heading(3, "mt-1 text-[11px] font-semibold uppercase tracking-[1.045px] text-muted-foreground"),

@@ -5,7 +5,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { FileVideo } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { ApprovePayload, TaskIdentifier, type Actor, type Artifact, type TaskDetail, type TaskInteraction, type ThreadItem } from "@hindsight-os/shared";
-import { RelativeTime, SectionLabel, Skeleton } from "@hindsight-os/ui";
+import { Button, RelativeTime, SectionLabel, Skeleton } from "@hindsight-os/ui";
 import { Link } from "@/i18n/navigation";
 import { useDocument, useRevisions } from "@/lib/api/documents";
 import { useApiErrorMessage } from "@/lib/api/errors";
@@ -21,6 +21,7 @@ import { reviewsItsOutput } from "@/lib/traits";
 import { useActorLabel } from "@/components/actor-chip";
 import { PageContainer, PageHeader } from "@/components/app-shell";
 import { useCompany } from "@/components/company-context";
+import { DocumentReviewSession, ReviewDiscoveryStatus, useDocumentReviewSession, useVisibleReview } from "./document-review-session";
 import { DecisionBar } from "@/components/review/decision-bar";
 import { BlockedRequest } from "@/components/tasks/blocked-request";
 import { Deliverable, useDeliverableSource } from "@/components/work-products/work-product-deliverable";
@@ -156,6 +157,9 @@ export function ReviewDeliverablePage({ taskId, requestId }: { taskId: string; r
   const requests = useTaskInteractions(company.id, work?.id ?? "", { enabled: work !== undefined });
   const held = work ? heldRequest(requests.data ?? [], work.id, requestId) : null;
   const step = held?.status === "pending" ? held : null;
+  const discovery = useDocumentReviewSession(company.id, step);
+  const { session, stale, dismiss } = useVisibleReview(discovery, work?.id ?? taskId, true);
+  const ti = useTranslations("inlineReview");
   const asked = held?.status === "change_requested" ? held : null;
   // Who signed it off: the requests on this task a person or an agent already approved.
   const signedOff = (requests.data ?? []).filter((request) => request.kind === "approve" && request.status === "accepted" && request.id !== held?.id);
@@ -216,7 +220,7 @@ export function ReviewDeliverablePage({ taskId, requestId }: { taskId: string; r
       </PageContainer>
     );
   }
-  if (!reviewsItsOutput(fn) && !step) {
+  if (!reviewsItsOutput(fn) && !step && !session) {
     return (
       <PageContainer>
         <PageHeader title={t("title")} crumbs={[{ label: work.title }]} />
@@ -266,7 +270,14 @@ export function ReviewDeliverablePage({ taskId, requestId }: { taskId: string; r
       <div className={narrow ? "grid gap-6 lg:grid-cols-[minmax(0,420px)_minmax(0,1fr)]" : "grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,340px)]"}>
         {/* The deliverable itself, first and largest. Everything else on this screen is about it. */}
         <div className="flex min-w-0 flex-col gap-3">
-          {loading ? (
+          {session && !decided ? (
+            <>
+              <DocumentReviewSession session={session} slug={company.slug} disabledReason={stale ? ti("conflict", { revision: session.target.revisionNumber }) : undefined} onDone={outcome =>
+                after(session.interactionId, t(outcome === "approve" ? "approvedToast" : "changeToast", { title: stepTitle ?? session.target.title }))} />
+              {stale && discovery.status === "error" && <ReviewDiscoveryStatus discovery={discovery} />}
+              {stale && <Button variant="outline" onClick={dismiss}>{ti("closeDraft")}</Button>}
+            </>
+          ) : loading ? (
             <Skeleton data-testid="deliverable-loading" className="h-64 w-full" />
           ) : missing ? (
             <EmptyState icon={FileVideo} title={t("noDeliverable")} description={t("noDeliverableDetail", { title: work.title })} />
@@ -349,7 +360,7 @@ export function ReviewDeliverablePage({ taskId, requestId }: { taskId: string; r
 
       {decided ? (
         <DecidedBar decided={decided} />
-      ) : step ? (
+      ) : step && !session && discovery.status !== "ineligible" ? <ReviewDiscoveryStatus discovery={discovery} /> : step && !session ? (
         <DecisionBar
           key={step.id}
           title={stepTitle ?? step.title}

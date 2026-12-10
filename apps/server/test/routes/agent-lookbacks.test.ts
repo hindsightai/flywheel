@@ -1,7 +1,7 @@
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { createAgentMcpServer } from "@hindsight-os/agent-mcp";
-import { businessFunctions, newId, requestThreadMessages, requestThreadAttempts, requestThreads, skillVersions, skillFiles, skills, taskInteractions, tasks, teams, workProductLookbacks } from "@hindsight-os/db";
+import { businessFunctions, documentAnnotations, documentAnnotationComments, documentReviewSubmissions, documentRevisions, newId, requestThreadMessages, requestThreadAttempts, requestThreads, skillVersions, skillFiles, skills, taskInteractions, tasks, teams, users, workProductLookbacks } from "@hindsight-os/db";
 import { and, eq } from "drizzle-orm";
 import { dispatchPendingLookbacks } from "../../src/services/work-product-lookbacks";
 import { setUpArticleStages } from "../support/article-stages";
@@ -256,4 +256,51 @@ it("keeps a disabled team review skill disabled and leaves the next receipt avai
   } finally {
     await client.close();
   }
+});
+
+it("traces the reviewer version, anchored request, agent reply and acceptance to their authors", async () => {
+  const { client, headers, openedTask } = await review("Review evidence");
+  const taskId = openedTask!.id, companyId = t.companyId;
+  try {
+    const write = (body: string, agent: boolean) => t.ctx.db.transaction(tx => t.ctx.services.documents.upsertWithin(tx, companyId,
+      { ownerKind: "task", ownerId: taskId, key: "brief", title: "Brief", body },
+      agent ? { kind: "agent", id: t.writer.id } : t.by(), { taskId }));
+    const original = await write("One.", true);
+    const reviewer = await write("Might help.", false);
+    const followup = await write("Might help. Source added.", true);
+    // The revision link itself establishes provenance when an older writer omitted the task ID.
+    await t.ctx.db.update(documentRevisions).set({ taskId: null }).where(eq(documentRevisions.id, followup.row.currentRevisionId!));
+    const interactionId = newId(), reviewId = newId(), annotationId = newId();
+    await t.ctx.db.insert(taskInteractions).values({ id: interactionId, companyId, taskId, kind: "approve", title: "Review", payload: {} });
+    await t.ctx.db.insert(documentReviewSubmissions).values({ id: reviewId, companyId, taskId, interactionId,
+      documentId: reviewer.row.id, originalRevisionId: original.row.currentRevisionId!, reviewerRevisionId: reviewer.row.currentRevisionId!,
+      outcome: "request_revision", actorId: t.ctx.operator.id, fingerprint: "review" });
+    await t.ctx.db.insert(documentAnnotations).values({ id: annotationId, companyId, documentId: reviewer.row.id,
+      createdByKind: "user", createdById: t.ctx.operator.id, quote: "Might help.", revisionId: reviewer.row.currentRevisionId,
+      reviewSubmissionId: reviewId, resolvedAt: new Date(), resolvedByUserId: t.ctx.operator.id });
+    await t.ctx.db.insert(documentAnnotationComments).values([
+      { id: newId(), companyId, annotationId, body: "Give a source.", authorKind: "user", authorId: t.ctx.operator.id },
+      { id: newId(), companyId, annotationId, body: "Added the source.", authorKind: "agent", authorId: t.writer.id,
+        responseKind: "addressed", responseRevisionId: followup.row.currentRevisionId },
+    ]);
+    const res = await t.ctx.request("GET", "/api/v1/agents/me/lookback/source?sourceRef=annotation:" + annotationId, undefined, headers);
+    expect(res.status).toBe(200);
+    expect((await res.json()).content).toMatchObject({ quote: "Might help.", resolvedByUserId: t.ctx.operator.id,
+      review: { interactionId, originalRevisionId: original.row.currentRevisionId, reviewerRevisionId: reviewer.row.currentRevisionId },
+      comments: expect.arrayContaining([expect.objectContaining({ authorId: t.writer.id, responseRevisionId: followup.row.currentRevisionId })]) });
+
+    const followupSource = await t.ctx.request("GET", "/api/v1/agents/me/lookback/source?sourceRef=revision:" + followup.row.currentRevisionId, undefined, headers);
+    expect(followupSource.status).toBe(200);
+    expect((await followupSource.json()).content.body).toBe("Might help. Source added.");
+
+    const otherUser = newId(), privateThread = newId();
+    await t.ctx.db.insert(users).values({ id: otherUser, slug: "private-reviewer", displayName: "Reviewer", avatarSeed: "guest" });
+    await t.ctx.db.insert(requestThreads).values({ id: privateThread, companyId, subject: "Private review", readCapability: "company:read", recipientUserId: otherUser });
+    await t.ctx.db.update(documentReviewSubmissions).set({ threadId: privateThread }).where(eq(documentReviewSubmissions.id, reviewId));
+    const path = `/api/v1/companies/${companyId}/documents/${reviewer.row.id}/annotations`;
+    const visible = await t.ctx.request("GET", path);
+    expect((await visible.json()).items).toEqual([]);
+    expect((await t.ctx.request("GET", path + "/" + annotationId)).status).toBe(404);
+    expect((await t.ctx.request("GET", "/api/v1/agents/me/lookback/source?sourceRef=annotation:" + annotationId, undefined, headers)).status).toBe(404);
+  } finally { await client.close(); }
 });

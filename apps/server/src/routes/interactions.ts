@@ -1,5 +1,5 @@
 import { createRoute, OpenAPIHono } from "@hono/zod-openapi";
-import { AnswerOutcome, InteractionAccept, InteractionReject, InteractionRequestChange, InteractionRespond, InteractionVerdicts, TaskInteraction, TaskInteractionList } from "@hindsight-os/shared";
+import { DocumentReviewTargetResponse, DocumentReviewSubmit, AnswerOutcome, InteractionAccept, InteractionReject, InteractionRequestChange, InteractionRespond, InteractionVerdicts, TaskInteraction, TaskInteractionList } from "@hindsight-os/shared";
 import { requireCapability, type CapabilityDeps } from "../auth/capabilities";
 import type { CurrentActorResolver } from "../auth/current-actor";
 import type { AppEnv } from "../env";
@@ -80,6 +80,18 @@ const verdictsRoute = createRoute({
   responses: answered,
 });
 
+const documentReviewPath = "/api/v1/companies/{companyId}/interactions/{id}/document-review";
+const reviewTargetRoute = createRoute({
+  method: "get", path: documentReviewPath, tags, summary: "The editable text revision pinned to this review",
+  request: { params: CompanyScopedIdParam },
+  responses: { 200: { description: "Review target", content: { "application/json": { schema: DocumentReviewTargetResponse } } } },
+});
+const submitReviewRoute = createRoute({
+  method: "post", path: documentReviewPath, tags, summary: "Decide the review with edits and passage feedback",
+  request: { params: CompanyScopedIdParam, body: { required: true, content: { "application/json": { schema: DocumentReviewSubmit } } } },
+  responses: answered,
+});
+
 export interface InteractionRouteDeps {
   interactions: InteractionService;
   currentActor: CurrentActorResolver;
@@ -93,6 +105,16 @@ export interface InteractionRouteDeps {
  */
 export function interactionRoutes(deps: InteractionRouteDeps) {
   const app = new OpenAPIHono<AppEnv>();
+  app.openapi(reviewTargetRoute, async c => {
+    const { companyId, id } = c.req.valid("param");
+    const { user, role } = await requireCapability(deps.capabilities, c, companyId, "decisions:answer");
+    return c.json(await deps.interactions.documentReviewTarget({ companyId, userId: user.id, role }, id), 200);
+  });
+  app.openapi(submitReviewRoute, async c => {
+    const { companyId, id } = c.req.valid("param");
+    const { user, role } = await requireCapability(deps.capabilities, c, companyId, "decisions:answer");
+    return c.json(await deps.interactions.submitDocumentReview({ companyId, userId: user.id, role }, id, c.req.valid("json")), 200);
+  });
   app.openapi(listRoute, async (c) => {
     const { companyId, id } = c.req.valid("param");
     return c.json(await deps.interactions.list(companyId, id), 200);

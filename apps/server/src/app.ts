@@ -90,6 +90,7 @@ import { agentSkillRoutes } from "./routes/agent-skills";
 import { agentTeamSetupRoutes } from "./routes/agent-team-setup";
 import { dashboardLayoutRoutes } from "./routes/dashboard-layout";
 import { agentWorkDefinitionRoutes } from "./routes/agent-work-definitions";
+import { createDocumentReviewHandoff } from "./services/document-review-handoff";
 import { agentReviewRoutes } from "./routes/agent-reviews";
 import { taskSkillRoutes } from "./routes/task-skill";
 import { experimentRoutes } from "./routes/experiments";
@@ -1081,7 +1082,7 @@ export function createApp({ config, deps, services = createServices({ config, de
   app.route("/", similarWorkRoutes(deps.db, principal, trust, services.documents, services.similarWork, services.workMemorySettings, { tasks: services.tasks, stages: services.stageMoves }));
   app.route("/", feedbackDecisionRoutes(principal, trust, services.feedbackDecisions));
   app.route("/", agentLookbackRoutes({ principal, trust, lookbacks: services.lookbackReports, readSource: (p, ref) => readLookbackSource(deps.db, p, ref) }));
-  app.route("/", agentReviewRoutes({ principal, trust, reviews: services.reviews }));
+  app.route("/", agentReviewRoutes({ principal, trust, reviews: services.reviews, handoff: createDocumentReviewHandoff(deps.db, annotations) }));
   app.route("/", taskSkillRoutes({ principal, trust, taskSkill: services.taskSkill }));
   app.route("/", agentSkillRoutes({ skills: skillsService, principal }));
   app.route("/", agentTeamSetupRoutes({ teamSetup: services.teamSetup, principal }));
@@ -1109,7 +1110,7 @@ export function createApp({ config, deps, services = createServices({ config, de
   }));
   app.route("/", statusCardRoutes({ statusCards, currentActor }));
   app.route("/", routineRoutes({ routines, currentActor, fireLimit: routineFireLimit }));
-  app.route("/", annotationRoutes({ annotations, currentActor, principal }));
+  app.route("/", annotationRoutes({ annotations, currentActor, capabilities: { db: deps.db, principal, tenancy: slots.TENANCY } }));
   app.route("/", pipelineRoutes({ pipelines, currentActor, principal }));
   app.route("/", workProductRoutes({ workProducts, currentActor }));
   app.route("/", waitingRoutes({ waiting, principal }));

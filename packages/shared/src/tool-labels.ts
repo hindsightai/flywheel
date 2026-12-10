@@ -17,6 +17,8 @@ const COMPANY: Record<string, string> = {
   list_comments: "Read the comments",
   list_documents: "Listed the documents",
   get_document: "Read a document",
+  read_document_review: "Read a document review",
+  respond_to_review_comment: "Responded to a review comment",
   list_document_revisions: "Read a document's revisions",
   list_projects: "Listed the projects",
   get_project: "Read a project",

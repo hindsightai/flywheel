@@ -45,6 +45,7 @@ export const AGENT_ACTION_SENTENCES = Object.freeze({
   "POST /agents/me/tasks/{id}/checkout": "checkoutTask",
   "POST /agents/me/tasks/{id}/release": "releaseTask",
   "POST /companies/{id}/tasks/{id}/comments": "addComment",
+  "POST /agents/me/document-reviews/{id}/responses": "respondToReviewComment",
   "POST /agents/me/documents": "writeDocument",
   "POST /agents/me/documents/{id}/edit": "editDocument",
   "POST /agents/me/charter": "changeCharter",

@@ -50,7 +50,7 @@ export const PLAN_OVER_LIMIT = "The plan is too long. Keep it under 20,000 chara
  *
  * The document's own limit is 500,000 characters, and the column and the prompt keep only 20,000.
  */
-function assertWithinLimit(doc: CappedDocument, body: string, cap: { actor: RequestActor; before: number } | null = null): void {
+export function assertWithinLimit(doc: CappedDocument, body: string, cap: { actor: RequestActor; before: number } | null = null): void {
   if (isCharter(doc) && body.length > CHARTER_MAX_CHARS) throw new ValidationError(CHARTER_TOO_LONG, { fields: [{ path: "body", message: `at most ${CHARTER_MAX_CHARS} characters` }] });
   if (isPlan(doc) && body.length > PLAN_MAX_CHARS) throw new ValidationError(PLAN_OVER_LIMIT, { fields: [{ path: "body", message: `at most ${PLAN_MAX_CHARS} characters` }] });
   // The cap holds agents only: a person may write past it. A document already over its cap may still get shorter.

@@ -51,12 +51,55 @@ describe("a version-bound inbox review", () => {
       ownerKind: "work_product", ownerId: work.id, key: WORK_PRODUCT_DELIVERABLE_KEY,
       title: work.title, body, summary: "Updated the article",
     }, agent, { taskId: task.id }));
-    const ask = (path: string, threadId?: string, decisionKey?: string) => ctx.services.interactions.requestFromAgent(companyId, agent.id, task.id, null, {
+    const ask = (path: string | null, threadId?: string, decisionKey?: string) => ctx.services.interactions.requestFromAgent(companyId, agent.id, task.id, null, {
       title: "Review the article", ...(decisionKey ? { decisionKey } : {}), effect: { kind: "complete_task", taskId: task.id },
-    }, { draft: { deliveryKey: newId(), subject: "Article review", body: "Please review this draft.", threadId, previewUrl: `https://site.example.test/${path}/posts/article?draft=1` } });
+    }, { draft: { deliveryKey: newId(), subject: "Article review", body: "Please review this draft.", threadId, ...(path ? { previewUrl: `https://site.example.test/${path}/posts/article?draft=1` } : {}) } });
     const reads = createRequestThreadReads(ctx.db);
     return { stages, work, task, auth, write, ask, reads };
   }
+
+  it("approves the exact reviewer text, keeps the original message, and pins the decision receipt to the edited revision", async () => {
+    const { stages, work, auth, write, ask, reads } = await reviewFixture();
+    const original = await write("# Offer");
+    const first = await ask("optional-preview");
+    const path = `/api/v1/companies/${companyId}/interactions/${first.id}/document-review`;
+    const { target } = await (await ctx.request("GET", path)).json() as { target: { revisionId: string; attemptId: string } };
+    expect(target.revisionId).toBe(original.row.currentRevisionId);
+    await t.aWrittenTask(work.id, stages.get("review")!, t.editor.id);
+    const res = await ctx.request("POST", path, { revisionId: target.revisionId, attemptId: target.attemptId, submissionId: newId(),
+      outcome: "approve", body: "# Conditional offer", comments: [{ body: "Keep this heading", source: "draft", quote: "Conditional", start: 2, end: 13, prefix: "# ", suffix: " offer" }] });
+    expect(res.status, await res.clone().text()).toBe(200);
+    const product = await ctx.services.workProducts.get(companyId, work.id);
+    expect(product.deliverable?.body).toBe("# Conditional offer");
+    expect(product.approved?.revisionId).toBe(product.deliverable!.revisions[0]!.id);
+    expect((await reads.detail(auth, first.requestThreadId!))!.messages).toMatchObject([
+      { review: { markdown: "# Offer", revisionId: target.revisionId } },
+      { receipt: { revisionId: product.approved!.revisionId }, body: expect.stringContaining("revision 2"),
+        document: { revisionId: product.approved!.revisionId, revisionNumber: 2, body: "# Conditional offer", previousBody: "# Offer" } },
+    ]);
+  });
+
+  it("rolls back a reviewer edit when the approved action cannot advance the work", async () => {
+    const { work, write, ask } = await reviewFixture();
+    const original = await write("Original offer");
+    const first = await ask(null);
+    const path = `/api/v1/companies/${companyId}/interactions/${first.id}/document-review`;
+    const { target } = await (await ctx.request("GET", path)).json();
+    const result = await ctx.request("POST", path, { revisionId: target.revisionId, attemptId: target.attemptId, submissionId: newId(),
+      outcome: "approve", body: "Changed offer", comments: [] });
+    expect(result.status, await result.clone().text()).toBe(409);
+    const product = await ctx.services.workProducts.get(companyId, work.id);
+    expect(product.deliverable?.revisions.map(revision => revision.id)).toEqual([original.row.currentRevisionId]);
+    expect((await (await ctx.request("GET", path)).json()).target).toMatchObject({ revisionId: target.revisionId, attemptId: target.attemptId });
+  });
+
+  it("keeps review of a required final file out of the text approval flow", async () => {
+    const { write, ask } = await reviewFixture();
+    await ctx.db.update(deliverableTypes).set({ deliverableMedia: "video" }).where(eq(deliverableTypes.id, articleTypeId));
+    await write("# Working description");
+    const first = await ask(null);
+    expect(await (await ctx.request("GET", `/api/v1/companies/${companyId}/interactions/${first.id}/document-review`)).json()).toEqual({ target: null });
+  });
 
   it("keeps separate decisions on the same version distinct through retries", async () => {
     const { auth, write, ask, reads } = await reviewFixture();

@@ -143,6 +143,7 @@ export const ROUTE_CAPABILITIES: readonly (readonly [method: string, path: strin
   ["DELETE", "environments/{id}", "company:configure"],
   ["PATCH", "environments/{id}", "company:configure"],
   ["POST", "environments/{id}/probe", "company:configure"],
+  ["POST", "interactions/{id}/document-review", "decisions:answer"],
   ["POST", "interactions/{id}/accept", "decisions:answer"],
   ["POST", "interactions/{id}/reject", "decisions:answer"],
   ["POST", "interactions/{id}/request-change", "decisions:answer"],

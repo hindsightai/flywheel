@@ -1,13 +1,14 @@
 import { createHash } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import {
-  accessRequests, agents, artifacts, assets, browserIdentities, budgetIncidents, businessFunctions, companySecretProposals, documents, documentRevisions, newId, rules, runs, taskComments, requestThreadAttachments, requestThreadAttempts, requestThreadMessages,
+  accessRequests, agents, artifacts, assets, browserIdentities, budgetIncidents, businessFunctions, companySecretProposals, documents, documentRevisions, documentReviewSubmissions, newId, rules, runs, taskComments, requestThreadAttachments, requestThreadAttempts, requestThreadMessages,
   requestThreadReaders, requestThreadSources, requestThreads, taskActivity, taskAttachments, taskInboxArchives, taskInboxDismissals, taskInteractions, tasks, teams, type Database, type Executor, type Tx,
 } from "@hindsight-os/db";
 import {
   ApprovalSubject, ReviewedDocumentRevision, can, capabilitiesFor, CheckboxPayload, NEEDS_YOU_CODES, QuestionsPayload, RequestAttachments, type MemberRole, type RequestMessageSender, type RequestThreadAction,
   type RequestReviewEvidence, type RequestAttemptStatus, type RequestThreadAttachment, type RequestThreadDetail, type RequestThreadSummary,
 } from "@hindsight-os/shared";
+import { alias } from "drizzle-orm/pg-core";
 import { and, asc, desc, eq, inArray, isNull, or, sql } from "drizzle-orm";
 import { ConflictError, NotFoundError } from "../errors";
 import { isRuleNoticeLive } from "../services/rule-holds";
@@ -38,7 +39,7 @@ export type NewRequestThread = Pick<
   attempt?: { actions: RequestThreadAction[]; review?: RequestReviewEvidence | undefined };
 };
 
-function visible(actor: RequestThreadActor) {
+export function requestThreadVisibleTo(actor: RequestThreadActor) {
   return and(
     eq(requestThreads.companyId, actor.companyId),
     or(isNull(requestThreads.recipientUserId), eq(requestThreads.recipientUserId, actor.userId)),
@@ -55,7 +56,7 @@ function visible(actor: RequestThreadActor) {
 export function findRequestThread(tx: Executor, actor: RequestThreadActor, id: string): Promise<typeof requestThreads.$inferSelect>;
 export function findRequestThread(tx: Tx, actor: RequestThreadActor, id: string, options: { lock: boolean }): Promise<typeof requestThreads.$inferSelect>;
 export async function findRequestThread(tx: Executor, actor: RequestThreadActor, id: string, options: { lock?: boolean } = {}) {
-  const query = tx.select().from(requestThreads).where(and(eq(requestThreads.id, id), visible(actor)));
+  const query = tx.select().from(requestThreads).where(and(eq(requestThreads.id, id), requestThreadVisibleTo(actor)));
   const [thread] = await (options.lock ? query.for("update") : query);
   if (!thread) throw new NotFoundError("Conversation not found");
   return thread;
@@ -259,7 +260,7 @@ export async function requestSourceIsActive(tx: Executor, actor: RequestThreadAc
     active: sourceIsActive(actor), sourceKind: requestThreadAttempts.sourceKind, sourceId: requestThreadAttempts.sourceId,
   }).from(requestThreads).innerJoin(requestThreadAttempts, eq(requestThreadAttempts.threadId, requestThreads.id))
     .where(and(eq(requestThreads.id, threadId), eq(requestThreadAttempts.id, attemptId),
-      "agentId" in actor ? and(eq(requestThreads.companyId, actor.companyId), eq(requestThreads.ownerAgentId, actor.agentId)) : visible(actor)));
+      "agentId" in actor ? and(eq(requestThreads.companyId, actor.companyId), eq(requestThreads.ownerAgentId, actor.agentId)) : requestThreadVisibleTo(actor)));
   return !!row?.active && await ruleSourceIsActive(tx, actor.companyId, row.sourceKind, row.sourceId);
 }
 
@@ -287,7 +288,7 @@ async function summaries(tx: Executor, actor: RequestThreadActor, id?: string, f
     .leftJoin(agents, and(eq(agents.id, requestThreads.ownerAgentId), eq(agents.companyId, requestThreads.companyId)))
     .leftJoin(requestThreadReaders, and(eq(requestThreadReaders.threadId, requestThreads.id), eq(requestThreadReaders.userId, actor.userId)))
     .leftJoin(requestThreadAttempts, and(eq(requestThreadAttempts.threadId, requestThreads.id), eq(requestThreadAttempts.status, "open")))
-    .where(and(visible(actor), id ? eq(requestThreads.id, id) : undefined, functionId ? inArray(requestThreads.sourceTaskId,
+    .where(and(requestThreadVisibleTo(actor), id ? eq(requestThreads.id, id) : undefined, functionId ? inArray(requestThreads.sourceTaskId,
       tx.select({ id: tasks.id }).from(tasks).where(and(eq(tasks.companyId, actor.companyId), eq(tasks.businessFunctionId, functionId)))) : undefined))
     .orderBy(desc(latest.at), asc(requestThreads.id));
   return Promise.all(rows.map(async ({ at, incoming, read, actions, currentAttemptId, sourceKind, sourceId, sourceActive, latestIsAttempt, ...rest }) => {
@@ -329,7 +330,7 @@ function attachmentLinks(tx: Executor) {
 
 function attachmentsFor(tx: Executor, actor: RequestThreadActor, threadId: string, attachmentId?: string) {
   return attachmentLinks(tx)
-    .where(and(eq(requestThreads.id, threadId), visible(actor), attachmentId ? eq(requestThreadAttachments.id, attachmentId) : undefined))
+    .where(and(eq(requestThreads.id, threadId), requestThreadVisibleTo(actor), attachmentId ? eq(requestThreadAttachments.id, attachmentId) : undefined))
     .orderBy(asc(requestThreadAttachments.id));
 }
 
@@ -344,6 +345,24 @@ export function documentDecisionVersion(payload: Record<string, unknown>): strin
   return createHash("sha256").update(JSON.stringify(payload)).digest("hex");
 }
 
+/** The request stays on the submitted original. Its decision receipt opens the version the reviewer handed back. */
+async function receiptDocuments(tx: Tx, companyId: string, threadId: string, submissionIds: string[]) {
+  const original = alias(documentRevisions, "original_review_revision");
+  const rows = submissionIds.length ? await tx.select({
+    submissionId: documentReviewSubmissions.id, documentId: documents.id, title: documents.title,
+    revisionId: documentRevisions.id, revisionNumber: documentRevisions.revisionNumber,
+    body: documentRevisions.body, previousBody: original.body,
+  }).from(documentReviewSubmissions)
+    .innerJoin(documents, eq(documents.id, documentReviewSubmissions.documentId))
+    .innerJoin(documentRevisions, eq(documentRevisions.id, documentReviewSubmissions.reviewerRevisionId))
+    .innerJoin(original, eq(original.id, documentReviewSubmissions.originalRevisionId))
+    .where(and(eq(documentReviewSubmissions.companyId, companyId), eq(documentReviewSubmissions.threadId, threadId),
+      inArray(documentReviewSubmissions.id, submissionIds))) : [];
+  return new Map(rows.map(({ submissionId, ...doc }) => [submissionId, {
+    ...doc, previousBody: doc.body === doc.previousBody ? null : doc.previousBody,
+  }]));
+}
+
 export function createRequestThreadReads(db: Database) {
   return {
     async list(actor: RequestThreadActor) {
@@ -353,7 +372,7 @@ export function createRequestThreadReads(db: Database) {
       return db.select({ threadId: requestThreadSources.threadId, sourceKind: requestThreadSources.sourceKind, sourceId: requestThreadSources.sourceId })
         .from(requestThreadSources)
         .innerJoin(requestThreads, and(eq(requestThreads.companyId, requestThreadSources.companyId), eq(requestThreads.id, requestThreadSources.threadId)))
-        .where(visible(actor));
+        .where(requestThreadVisibleTo(actor));
     },
     async detail(actor: RequestThreadActor, id: string): Promise<RequestThreadDetail | null> {
       return db.transaction(async (tx) => {
@@ -376,6 +395,8 @@ export function createRequestThreadReads(db: Database) {
           .leftJoin(documents, and(eq(documents.companyId, requestThreadMessages.companyId), eq(documents.id, documentRevisions.documentId)))
           .where(and(eq(requestThreadMessages.companyId, actor.companyId), eq(requestThreadMessages.threadId, id)))
           .orderBy(asc(requestThreadMessages.sequence));
+        const receipts = await receiptDocuments(tx, actor.companyId, id,
+          messages.flatMap(message => message.receipt?.reviewSubmissionId ? [message.receipt.reviewSubmissionId] : []));
         const byMessage = new Map<string, RequestThreadAttachment[]>();
         for (const { messageId, ...value } of await attachmentsFor(tx, actor, id)) {
           const bucket = byMessage.get(messageId) ?? [];
@@ -402,7 +423,7 @@ export function createRequestThreadReads(db: Database) {
           messages: messages.map(({ sharedDocument, reviewedDocument, review, markdown, documentTitle, interaction: source, ...message }, index) => {
             const attachments = byMessage.get(message.id) ?? [];
             const subject = source?.kind === "approve" && !review ? ApprovalSubject.safeParse(source.payload.subject).data : null;
-            const document = reviewedDocument && markdown !== null
+            const document = message.receipt?.reviewSubmissionId ? receipts.get(message.receipt.reviewSubmissionId) : reviewedDocument && markdown !== null
               ? { ...reviewedDocument, body: markdown, previousBody: null, decisionVersion: reviewedDocument.revisionId }
               : source && (subject?.kind === "document" || subject?.kind === "plan")
               ? { title: subject.title, body: subject.body, previousBody: subject.previousBody, documentType: subject.kind === "document" ? subject.documentType : undefined, decisionVersion: documentDecisionVersion(source.payload) }
@@ -430,7 +451,7 @@ export function createRequestThreadReads(db: Database) {
     async message(actor: RequestThreadActor, id: string) {
       const [message] = await db.select({ threadId: requestThreadMessages.threadId, body: requestThreadMessages.body })
         .from(requestThreadMessages).innerJoin(requestThreads, eq(requestThreads.id, requestThreadMessages.threadId))
-        .where(and(eq(requestThreadMessages.id, id), visible(actor)));
+        .where(and(eq(requestThreadMessages.id, id), requestThreadVisibleTo(actor)));
       if (!message) throw new NotFoundError("Conversation message not found");
       return message;
     },
@@ -438,7 +459,7 @@ export function createRequestThreadReads(db: Database) {
       await db.transaction(async (tx) => {
         const [message] = await tx.select({ sequence: requestThreadMessages.sequence }).from(requestThreadMessages)
           .innerJoin(requestThreads, eq(requestThreads.id, requestThreadMessages.threadId))
-          .where(and(eq(requestThreadMessages.threadId, threadId), eq(requestThreadMessages.id, messageId), visible(actor)));
+          .where(and(eq(requestThreadMessages.threadId, threadId), eq(requestThreadMessages.id, messageId), requestThreadVisibleTo(actor)));
         if (!message) throw new NotFoundError("Conversation message not found");
         await tx.insert(requestThreadReaders).values({ threadId, userId: actor.userId, sequence: message.sequence })
           .onConflictDoUpdate({

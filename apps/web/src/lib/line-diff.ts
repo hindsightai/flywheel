@@ -1,20 +1,27 @@
+import diffSequence from "diff-sequences";
+
 /** One line of a body, marked as added, removed or the same as in the earlier body. */
 export interface DiffLine {
   text: string;
   change: "added" | "removed" | "same";
 }
 
-/**
- * The lines a revision adds or removes, marked in place. The removed lines come first, then the new body.
- *
- * A whole-document diff library would be a dependency for one view. The plan request and the plan history read this.
- */
+/** Keep repeated lines and their order when comparing the two revisions. */
 export function diffLines(body: string, previous: string): DiffLine[] {
   const before = previous.split("\n");
   const after = body.split("\n");
-  const kept = new Set(before.filter((line) => after.includes(line)));
-  return [
-    ...before.filter((line) => !kept.has(line)).map((text) => ({ text, change: "removed" as const })),
-    ...after.map((text) => ({ text, change: kept.has(text) ? ("same" as const) : ("added" as const) })),
-  ];
+  const lines: DiffLine[] = [];
+  let i = 0;
+  let j = 0;
+  function appendGap(beforeEnd: number, afterEnd: number) {
+    while (i < beforeEnd) lines.push({ text: before[i++]!, change: "removed" });
+    while (j < afterEnd) lines.push({ text: after[j++]!, change: "added" });
+  }
+  diffSequence(before.length, after.length, (a, b) => before[a] === after[b], (length, a, b) => {
+    appendGap(a, b);
+    for (let n = 0; n < length; n++) lines.push({ text: after[j++]!, change: "same" });
+    i += length;
+  });
+  appendGap(before.length, after.length);
+  return lines;
 }

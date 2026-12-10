@@ -14,6 +14,8 @@ import { useAcceptInteraction, useRejectInteraction, useRequestChange, useTaskIn
 import { formatDateTime, formatDay } from "@/lib/format";
 import { useTeamWork } from "@/lib/team-work";
 import { useAgentLabel } from "@/components/actor-chip";
+import { DocumentReader } from "@/components/inbox/document-reader";
+import { DocumentReviewSession, ReviewDiscoveryStatus, useDocumentReviewSession, useVisibleReview } from "@/components/review/document-review-session";
 import { InteractionCard } from "@/components/tasks/interaction-card";
 import { BlockedRequest } from "@/components/tasks/blocked-request";
 import { DeliverableMedia, DeliverableText } from "@/components/teams/deliverable-media";
@@ -43,7 +45,17 @@ export function DecisionBar({ item, companyId, slug, onScreenRevisionId = null }
   const label = useAgentLabel(companyId);
   const { types } = useTeamWork(companyId);
   const request = oldestPending(requests.data ?? []);
-  if (!task || !request) return null;
+  const discovery = useDocumentReviewSession(companyId, request);
+  const ti = useTranslations("inlineReview");
+  const [reviewOpen, setReviewOpen] = useState(false);
+  const { session, stale } = useVisibleReview(discovery, item.id, reviewOpen);
+  const reader = session && <DocumentReader title={session.target.title} body={session.target.body} version={session.target.revisionNumber}
+    slug={slug} open={reviewOpen} onOpenChange={setReviewOpen} footer={null} wide>
+    {discovery.status === "error" && <ReviewDiscoveryStatus discovery={discovery} />}
+    <DocumentReviewSession session={session} slug={slug} disabledReason={stale ? ti("conflict", { revision: session.target.revisionNumber }) : undefined}
+      onDone={() => setReviewOpen(false)} />
+  </DocumentReader>;
+  if (!task || !request) return reviewOpen ? reader : null;
 
   // The asking agent, by name. The task's agent stands in when the agent list has not loaded.
   const agentName = (request.requestedByAgentId ? label({ id: request.requestedByAgentId }) : null) ?? (task.assignee?.kind === "agent" ? task.assignee.name : null);
@@ -64,7 +76,7 @@ export function DecisionBar({ item, companyId, slug, onScreenRevisionId = null }
             </Link>
           </p>
         </div>
-        {request.kind === "approve" ? <ApproveActions request={request} companyId={companyId} act={act} newestRevisionId={item.deliverable?.revisions[0]?.id ?? null} onScreenRevisionId={onScreenRevisionId} /> : null}
+        {reader ?? (discovery.status !== "ineligible" ? <ReviewDiscoveryStatus discovery={discovery} /> : request.kind === "approve" ? <ApproveActions request={request} companyId={companyId} act={act} newestRevisionId={item.deliverable?.revisions[0]?.id ?? null} onScreenRevisionId={onScreenRevisionId} /> : null)}
       </div>
       {request.kind === "approve" ? null : <InteractionCard interaction={request} companyId={companyId} />}
     </section>

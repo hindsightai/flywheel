@@ -49,6 +49,16 @@ describe("the other texts of a wake", () => {
     expect(sectionNamed(run({ wakePayload: { sentBack: { identifier: "ACME-7", again: "request_review", note: "Add the source." } } }), "## The boss asked for a change").split("\n").slice(1, 4)).toEqual(["The boss asked for a change to ACME-7.", "- The tool that asks again: request_review.", "The boss wrote:"]);
   });
 
+  it("directs the reworker to the exact reviewer version and every comment", () => {
+    const prompt = run({ wakePayload: { sentBack: { interactionId: "review-1", documentReview: {
+      documentId: "doc", reviewerRevisionId: "reviewer-version", annotationIds: ["first", "second"],
+    } } } });
+    expect(prompt).toContain("read_document_review with interactionId review-1");
+    expect(prompt).toContain("reviewer-version");
+    expect(prompt).toContain("respond_to_review_comment");
+    expect(prompt).toContain("copyedits");
+  });
+
   it("a deliverable that the boss sent back states where the work product is", () => {
     expect(sectionNamed(run({ wakePayload: { sentBack: { identifier: "ACME-7", note: "Add the source." } } }), "## The boss sent a deliverable back").split("\n")[1]).toBe("The boss asked for a change to ACME-7 before it goes out. Its work product is back in your stage.");
   });

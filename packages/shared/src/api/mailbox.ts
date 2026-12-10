@@ -116,8 +116,9 @@ export const RequestReviewEvidence = z.object({
 export type RequestReviewEvidence = z.infer<typeof RequestReviewEvidence>;
 
 export const DecisionReceipt = z.object({
+  reviewSubmissionId: z.uuid().optional(),
   attemptId: z.uuid(),
-  kind: z.enum(["selection", "approval", "refusal"]),
+  kind: z.enum(["selection", "approval", "refusal", "revision_request"]),
   actionLabel: z.string().optional(),
   subject: z.string().optional(),
   revisionId: z.uuid().nullable(),

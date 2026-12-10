@@ -1,8 +1,9 @@
-import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useRouter } from "@/i18n/navigation";
 import type { Artifact, Task, TaskInteraction, WorkProductDetail } from "@hindsight-os/shared";
 import { activity, api, artifact, comment, company, documentDetail, documentRow, ids, me, revision, revisionSummary, taskDetail } from "@test/fixtures";
+import { queryKeys } from "@/lib/api/keys";
 import { formatDateTime } from "@/lib/format";
 import { mockFetch } from "@test/mock-fetch";
 import { renderWithProviders } from "@test/render";
@@ -29,6 +30,7 @@ const routes = (extra: Parameters<typeof teamRoutes>[0] = {}, task = held(), req
   ...(extra.artifacts ?? [videoArtifact()]).map((item) => ({ path: api(`/companies/${ids.company}/artifacts/${item.id}`), body: item })),
   // The tasks of the work product wrote no document, unless a test puts its own route first.
   { path: new RegExp(`^${api(`/companies/${ids.company}/documents`)}\\?ownerKind=task&`), body: { items: [] } },
+  { path: /\/interactions\/[^/]+\/document-review$/, body: { target: null } },
   { path: api("/me"), body: me() },
   { path: api(`/companies/${ids.company}/tasks/by-identifier/MEDA-387`), body: task },
   { path: api(`/companies/${ids.company}/tasks/${deliverableTaskId}`), body: task },
@@ -63,6 +65,47 @@ describe("ReviewDeliverablePage", () => {
     renderWithProviders(<ReviewDeliverablePage taskId="MEDA-387" requestId={broken.id} />, { company: company() });
     expect(await screen.findByText(/cannot read this request/)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /Approve/ })).toBeDisabled();
+  });
+
+  it("opens the versioned document editor on a custom team's work-product approval", async () => {
+    const doc = { documentId: ids.document, title: "Vendor terms", body: "Delivery usually takes a week.", format: "markdown" as const,
+      revisions: [{ id: ids.revision1, number: 1, createdAt: "2026-12-10T12:00:00.000Z", author: null, taskId: deliverableTaskId, note: null, mediaArtifactId: null, sameFileAs: null }] };
+    const target = { ...doc, revisionId: ids.revision1, revisionNumber: 1, attemptId: null, previousBody: null, previousReviewerRevisionId: null, priorAnnotationIds: [] };
+    const functionId = "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e9999";
+    const custom = workProductOf([], { deliverable: doc, function: { id: functionId, slug: "vendor-operations", name: "Vendor operations" } });
+    const request = sendOutRequest({ payload: { title: "Review terms", effect: { kind: "complete_task", taskId: deliverableTaskId }, revisionId: ids.revision1 } });
+    mockFetch([
+      { path: api(`/companies/${ids.company}/interactions/${request.id}/document-review`), body: { target } },
+      ...routes({ artifacts: [], workProductDetails: [{ ...custom, type: { ...custom.type, key: "vendor-agreement", label: "Vendor agreement", deliverableMedia: null } }] }, held({ businessFunctionId: functionId }), [request]),
+    ]);
+    const { client } = renderWithProviders(<ReviewDeliverablePage taskId="MEDA-387" requestId={request.id} />, { company: company() });
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("button", { name: /^edit( document)?$/i }));
+    const editor = screen.getByRole("textbox", { name: "Edit document text" });
+    fireEvent.change(editor, { target: { value: "Delivery may take a week." } });
+    await act(() => { client.setQueryData(queryKeys.interactions(ids.company, deliverableTaskId), [{ ...request, status: "accepted" }]); });
+    expect(await screen.findByText("This review changed. Your draft for version 1 is still here.")).toBeInTheDocument();
+    expect(editor).toHaveValue("Delivery may take a week.");
+    expect(screen.getByRole("button", { name: "Approve edited version" })).toBeDisabled();
+  });
+
+  it("withholds the ordinary decision until review discovery succeeds and allows retry", async () => {
+    const request = sendOutRequest({ payload: { title: "Review draft", effect: { kind: "send_out", taskId: deliverableTaskId }, revisionId: ids.revision1 } });
+    let fail!: (error: Error) => void;
+    const pending = new Promise((_, reject) => { fail = reject; });
+    let attempt = 0;
+    mockFetch([
+      { path: api(`/companies/${ids.company}/interactions/${request.id}/document-review`), body: () => ++attempt === 1 ? pending : { target: null } },
+      ...routes({}, held(), [request]),
+    ]);
+    renderWithProviders(<ReviewDeliverablePage taskId="MEDA-387" requestId={request.id} />, { company: company() });
+    expect(await screen.findByText("Opening your review…")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /approve/i })).toBeNull();
+    await act(() => { fail(new Error("Connection lost")); });
+    const retry = await screen.findByRole("button", { name: "Try again" });
+    expect(screen.queryByRole("button", { name: /approve/i })).toBeNull();
+    await userEvent.setup().click(retry);
+    expect(await screen.findByRole("button", { name: /approve/i })).toBeInTheDocument();
   });
 
   it("plays the task's own file when the task belongs to no work product", async () => {

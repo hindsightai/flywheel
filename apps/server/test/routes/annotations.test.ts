@@ -1,3 +1,5 @@
+import { documentAnnotations } from "@hindsight-os/db";
+import { eq } from "drizzle-orm";
 import { beforeAll, beforeEach, describe, expect, it } from "vitest";
 import type { DocumentAnnotation } from "@hindsight-os/shared";
 import { createCompany } from "../support/fixtures";
@@ -107,4 +109,18 @@ describe("a routine's own documents", () => {
     const res = await ctx.request("POST", `/api/v1/companies/${companyId}/documents`, { ownerKind: "routine", ownerId: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e4f99", key: "notes", title: "x", body: "y" });
     expect(res.status).toBe(404);
   });
+});
+
+it("keeps a removed duplicate passage stale even when the other occurrence retains identical context", async () => {
+  const duplicate = "Two copies. Same claim. Two copies. Same claim. Two copies.";
+  const source = await ctx.services.documents.revise(companyId, documentId, { body: duplicate }, { kind: "user", id: ctx.operator.id });
+  const thread = await json<DocumentAnnotation>("POST", "/annotations", { quote: "Same claim.", body: "Check the second occurrence." });
+  const start = duplicate.lastIndexOf(thread.quote);
+  await ctx.db.update(documentAnnotations).set({ anchor: {
+    start, end: start + thread.quote.length, prefix: "copies. ", suffix: " Two", source: "original", detached: false,
+  } }).where(eq(documentAnnotations.id, thread.id));
+  expect(source.currentRevisionId).toBeTruthy();
+  expect((await json<DocumentAnnotation>("GET", "/annotations/" + thread.id)).stale).toBe(false);
+  await ctx.services.documents.revise(companyId, documentId, { body: "Two copies. Same claim. Two copies." }, { kind: "user", id: ctx.operator.id });
+  expect((await json<DocumentAnnotation>("GET", "/annotations/" + thread.id)).stale).toBe(true);
 });

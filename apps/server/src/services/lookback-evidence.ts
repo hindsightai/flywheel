@@ -1,6 +1,9 @@
 import {
   businessFunctions,
   deliverableTypes,
+  documentAnnotationComments,
+  documentAnnotations,
+  documentReviewSubmissions,
   documentRevisions,
   documents,
   pipelines,
@@ -22,7 +25,7 @@ import {
   workProducts,
   type Executor,
 } from "@hindsight-os/db";
-import { and, desc, eq, inArray, isNull, ne, notInArray, or, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, isNotNull, isNull, ne, notInArray, or, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { mailRecipient } from "../repos/mail-recipient";
 import { lookbackThreadScope } from "./lookback-thread-scope";
@@ -101,11 +104,43 @@ export async function lookbackEvidence(
       interactionId: sql<string | null>`${taskActivity.data}->>'interactionId'`,
       note: sql<string | null>`left(${taskActivity.data}->>'note', 180)`,
       actor: taskActivity.actorKind,
+      submissionId: sql<string | null>`${taskActivity.data} #>> '{documentReview,submissionId}'`,
     })
     .from(taskActivity)
     .where(and(eq(taskActivity.companyId, companyId), inArray(taskActivity.taskId, taskIds), eq(taskActivity.kind, "approval_decided")))
     .orderBy(taskActivity.createdAt, taskActivity.id);
   const interactionIds = new Set(interactions.map((i) => i.id));
+  const originalRevision = alias(documentRevisions, "original_review_revision");
+  const reviewerRevision = alias(documentRevisions, "reviewer_review_revision");
+  const documentReviews = await tx.select({
+    id: documentReviewSubmissions.id, interactionId: documentReviewSubmissions.interactionId,
+    taskId: documentReviewSubmissions.taskId, documentId: documentReviewSubmissions.documentId, outcome: documentReviewSubmissions.outcome,
+    actorId: documentReviewSubmissions.actorId,
+    originalId: originalRevision.id, originalNumber: originalRevision.revisionNumber,
+    reviewerId: reviewerRevision.id, reviewerNumber: reviewerRevision.revisionNumber,
+  }).from(documentReviewSubmissions)
+    .innerJoin(originalRevision, eq(originalRevision.id, documentReviewSubmissions.originalRevisionId))
+    .innerJoin(reviewerRevision, eq(reviewerRevision.id, documentReviewSubmissions.reviewerRevisionId))
+    .where(and(eq(documentReviewSubmissions.companyId, companyId),
+      inArray(documentReviewSubmissions.interactionId, [...interactionIds]),
+      or(isNull(documentReviewSubmissions.threadId), inArray(documentReviewSubmissions.threadId, threadIds))))
+    .orderBy(documentReviewSubmissions.createdAt);
+  const passageThreads = await tx.select({
+    id: documentAnnotations.id, reviewId: documentAnnotations.reviewSubmissionId, documentId: documentAnnotations.documentId,
+    quote: sql<string>`left(${documentAnnotations.quote}, 120)`, resolvedAt: documentAnnotations.resolvedAt,
+  }).from(documentAnnotations).where(and(eq(documentAnnotations.companyId, companyId),
+    inArray(documentAnnotations.reviewSubmissionId, documentReviews.map(r => r.id)))).orderBy(documentAnnotations.createdAt);
+  const responses = await tx.select({
+    annotationId: documentAnnotations.id, documentId: documentAnnotations.documentId, authorId: documentAnnotationComments.authorId,
+    kind: documentAnnotationComments.responseKind, revisionId: documentRevisions.id, revisionNumber: documentRevisions.revisionNumber,
+    body: sql<string>`left(${documentAnnotationComments.body}, 120)`,
+  }).from(documentAnnotationComments)
+    .innerJoin(documentAnnotations, eq(documentAnnotations.id, documentAnnotationComments.annotationId))
+    .leftJoin(documentRevisions, and(eq(documentRevisions.id, documentAnnotationComments.responseRevisionId),
+      eq(documentRevisions.documentId, documentAnnotations.documentId), eq(documentRevisions.companyId, companyId)))
+    .where(and(eq(documentAnnotationComments.companyId, companyId), isNotNull(documentAnnotationComments.responseKind),
+      inArray(documentAnnotations.id, passageThreads.map(thread => thread.id))))
+    .orderBy(documentAnnotationComments.createdAt, documentAnnotationComments.id);
   const rounds = new Map<string, number>();
   const verdicts = verdictRows.flatMap((v) => {
     const round = (rounds.get(v.taskId) ?? 0) + 1;
@@ -193,6 +228,7 @@ export async function lookbackEvidence(
       documentId: documents.id,
       previousId: previousDocument.id,
       title: documents.title,
+      authorKind: documentRevisions.authorKind, authorId: documentRevisions.authorId,
       number: documentRevisions.revisionNumber,
       taskId: documentRevisions.taskId,
     })
@@ -345,6 +381,22 @@ export async function lookbackEvidence(
     "Approval history",
     verdicts.map((v) => `${ref("decision", v.id, `tasks/${v.taskId}/thread`)} ${v.actor} ${v.status ?? ""} ${summary(v.note)}`),
   );
+  const decisionBySubmission = new Map(verdicts.filter(v => v.submissionId).map(v => [v.submissionId, v.id]));
+  list("Inline document reviews", documentReviews.map(r => {
+    const id = decisionBySubmission.get(r.id);
+    const decision = id ? ref("decision", id, `tasks/${r.taskId}/thread`) : ref("interaction", r.interactionId, `tasks/${r.taskId}/interactions`);
+    return `${decision} ${r.outcome} by user ${r.actorId} · submitted ${ref("revision", r.originalId, `documents/${r.documentId}/revisions/${r.originalNumber}`)} · reviewer version ${ref("revision", r.reviewerId, `documents/${r.documentId}/revisions/${r.reviewerNumber}`)}`;
+  }));
+  const approvalNotes = new Set(documentReviews.filter(r => r.outcome === "approve").map(r => r.id));
+  list("Review passages and responses", passageThreads.map(a => {
+    const state = a.reviewId && approvalNotes.has(a.reviewId) ? "approval note" : a.resolvedAt ? "accepted" : "open";
+    return `${ref("annotation", a.id, `documents/${a.documentId}/annotations/${a.id}`)} ${state} “${summary(a.quote)}”`;
+  }));
+  list("Responses to review comments", responses.map(r => {
+    const thread = ref("annotation", r.annotationId, `documents/${r.documentId}/annotations/${r.annotationId}`);
+    const change = r.revisionId && r.revisionNumber ? " " + ref("revision", r.revisionId, `documents/${r.documentId}/revisions/${r.revisionNumber}`) : "";
+    return `${thread} agent ${r.authorId} ${r.kind}: ${summary(r.body)}${change}`;
+  }));
   list(
     "Request threads",
     threads.map((t) => `${ref("thread", t.id, `mailbox/conversations/${t.id}`)} ${summary(t.subject)}`),
@@ -379,7 +431,7 @@ export async function lookbackEvidence(
     "Document revisions",
     revisions.map(
       (r) =>
-        `${ref("revision", r.id, `documents/${r.documentId}/revisions/${r.number}`)} ${summary(r.title)} v${r.number} ${r.taskId ? "task:" + r.taskId : ""}${r.previousId ? " previous " + ref("revision", r.previousId, `documents/${r.documentId}/revisions/${r.number - 1}`) : ""}`,
+        `${ref("revision", r.id, `documents/${r.documentId}/revisions/${r.number}`)} ${summary(r.title)} v${r.number} ${r.authorKind ?? "unknown"} ${r.authorId ?? ""} ${r.taskId ? "task:" + r.taskId : ""}${r.previousId ? " previous " + ref("revision", r.previousId, `documents/${r.documentId}/revisions/${r.number - 1}`) : ""}`,
     ),
   );
   list(

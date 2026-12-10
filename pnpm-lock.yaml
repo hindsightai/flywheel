@@ -123,6 +123,9 @@ importers:
       '@tanstack/react-query':
         specifier: ^5.90.13
         version: 5.104.4(@types/react@19.3.0)(react@19.3.1)
+      diff-sequences:
+        specifier: 29.6.3
+        version: 29.6.3
       lucide-react:
         specifier: ^0.553.0
         version: 0.553.0(react@19.3.1)

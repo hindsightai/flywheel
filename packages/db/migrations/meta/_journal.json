@@ -1352,6 +1352,20 @@
       "when": 1796924857253,
       "tag": "0192_task_review_document_revision",
       "breakpoints": true
+    },
+    {
+      "idx": 193,
+      "version": "7",
+      "when": 1796924857254,
+      "tag": "0193_inline_document_review",
+      "breakpoints": true
+    },
+    {
+      "idx": 194,
+      "version": "7",
+      "when": 1796924857255,
+      "tag": "0194_document_review_responses",
+      "breakpoints": true
     }
   ]
 }

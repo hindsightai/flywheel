@@ -14,6 +14,7 @@ import {
 import { Button, Textarea } from "@hindsight-os/ui";
 import { useCompany } from "@/components/company-context";
 import { ErrorState } from "@/components/error-state";
+import { DocumentReviewSession, ReviewDiscoveryStatus, useDocumentReviewSession } from "@/components/review/document-review-session";
 import { Markdown } from "@/components/markdown";
 import { CardSkeleton } from "@/components/page-skeleton";
 import { InteractionCard } from "@/components/tasks/interaction-card";
@@ -189,6 +190,23 @@ function RequestReadingPane({ thread, rows, returnTo, access, feedback, embedded
   const payload = approval ? ApprovePayload.safeParse(approval.payload).data : undefined;
   // Older servers expose an embedded document only on the active interaction.
   const embedded = payload?.subject?.kind === "document" ? payload.subject : null;
+  const discovery = useDocumentReviewSession(company.id, approval);
+  const session = discovery.session;
+  const pinnedRevision = activeMessage?.review?.revisionId ?? activeMessage?.document?.revisionId;
+  const matchesText = session && (pinnedRevision
+    ? session.target.revisionId === pinnedRevision
+    : embedded?.documentId === session.target.documentId && embedded.body === session.target.body);
+  const currentReview = matchesText && activeMessage && session.target.attemptId === thread.currentAttemptId ? session : null;
+  // Keep an open review visible when a background refresh closes or replaces the attempt.
+  const [openedReview, setOpenedReview] = useState<{ key: string; session: NonNullable<typeof session> } | null>(null);
+  const activeKey = activeMessage ? readerKey(activeMessage) : null;
+  useEffect(() => {
+    if (!reader) {
+      setOpenedReview(null);
+    } else if (reader === activeKey && currentReview && openedReview?.key !== reader) {
+      setOpenedReview({ key: reader, session: currentReview });
+    }
+  }, [reader, activeKey, currentReview, openedReview]);
   const hasDocument = !!activeMessage && activeMessage.review?.material !== "preview" && !!(activeMessage.review?.markdown?.trim() || activeMessage.document?.revisionId || activeMessage.document?.body.trim() || embedded?.body.trim());
   const readerChanged = reader !== null && !thread.messages.some((message) => readerKey(message) === reader);
   const replyLabel = recipient ? t("replyToRole", { role: recipient }) : t("reply");
@@ -234,10 +252,14 @@ function RequestReadingPane({ thread, rows, returnTo, access, feedback, embedded
   const other = choiceQuestion && thread.ownerAgentId && canReply
     ? <Button type="button" variant="outline" disabled={busy} onClick={() => setComposing(true)}>{t("otherReply")}</Button>
     : null;
-  const decisionControls = (!optionalDocumentQuestion || choiceQuestion) && !sourceAction && live.length > 0 && <RequestChoices key={thread.currentAttemptId} thread={thread} actions={live} busy={busy || (hasDocument && readerChanged)} act={act} fileFor={fileFor} hideAccept={setup && (!task.data || !!slot)} documentReview={hasDocument} other={other} />;
+  const reviewNotice = session && !currentReview ? <p role="alert">{t("documentChanged")}</p>
+    : discovery.status !== "ineligible" && !currentReview ? <ReviewDiscoveryStatus discovery={discovery} /> : null;
+  const decisionControls = reviewNotice ?? ((!optionalDocumentQuestion || choiceQuestion) && !sourceAction && live.length > 0 && <RequestChoices key={thread.currentAttemptId} thread={thread} actions={live} busy={busy || (hasDocument && readerChanged)} act={act} fileFor={fileFor} hideAccept={setup && (!task.data || !!slot)} documentReview={hasDocument} other={other} />);
   const decisionError = (decision.error || dismiss.error) && <p role="alert">{(decision.error ?? dismiss.error)?.message}</p>;
   const questionControls = <><div hidden={writing} className={writing ? undefined : "grid gap-3"}>{decisionControls}</div>{writing && composer}</>;
-  const documentFooter = <div className="grid gap-2">
+  const documentFooter = currentReview && activeMessage ? <div className="flex flex-wrap items-center gap-2">
+    <Button onClick={() => setReader(readerKey(activeMessage))}>{t("reviewDocument")}</Button>{replyControl}
+  </div> : <div className="grid gap-2">
     {choiceQuestion ? questionControls : <div className="flex items-center gap-2 [&_form]:w-full">{!writing && decisionControls}{replyControl}</div>}
     {decisionError}
   </div>;
@@ -246,7 +268,7 @@ function RequestReadingPane({ thread, rows, returnTo, access, feedback, embedded
       {thread.currentAttemptId && !!live.length && (
         <div key={thread.currentAttemptId} className="grid gap-3">
           {sourceAction && ask && !ask.verifying && (!ask.expectedAttemptId || ask.expectedAttemptId === thread.currentAttemptId) && <BrowserRequest ask={{ ...ask, requestThreadId: thread.id, expectedAttemptId: thread.currentAttemptId }} returnTo={returnTo} />}
-          {approval && !activeMessage?.review && !(hasDocument && !payload?.effect) && <InteractionCard interaction={approval} companyId={company.id} hideDocumentSubject={hasDocument && !sourceAction} threadMode={sourceAction ? "native" : "details"} />}
+          {discovery.status === "ineligible" && approval && !activeMessage?.review && !(hasDocument && !payload?.effect) && <InteractionCard interaction={approval} companyId={company.id} hideDocumentSubject={hasDocument && !sourceAction} threadMode={sourceAction ? "native" : "details"} />}
           {slot && task.data && canAnswer && !ask && <MailConnection taskId={task.data.id} hideSkip={canSkipConnection} />}
           {sourceAction && !ask && !thread.interaction && row && <MailDecision row={row} inThread />}
           {!hasDocument && (choiceQuestion ? questionControls : decisionControls)}
@@ -273,6 +295,10 @@ function RequestReadingPane({ thread, rows, returnTo, access, feedback, embedded
       )}
       <ol className="min-w-0 rounded-md border border-border">
         {thread.messages.filter(m => !messageId || m.id === messageId).map((message) => {
+          const key = readerKey(message);
+          const editable = activeMessage?.id === message.id ? currentReview : null;
+          const snapshot = reader === key && openedReview?.key === key && canAnswer && openedReview.session.userId === boss ? openedReview.session : null;
+          const shownReview = editable ?? snapshot;
           const review = message.review;
           const document = message.document ?? (message.id === activeMessage?.id ? embedded : null);
           const text = review?.material === "preview" ? null : review?.markdown || document?.body;
@@ -307,9 +333,13 @@ function RequestReadingPane({ thread, rows, returnTo, access, feedback, embedded
               )}
               {(text || message.document?.revisionId) && <DocumentReader title={document?.title ?? review?.title ?? thread.subject} body={text ?? ""} preview={preview} version={review?.revisionNumber ?? message.document?.revisionNumber} documentType={document?.documentType} previousBody={document?.previousBody} slug={company.slug}
                 open={reader === readerKey(message)} onOpenChange={(open) => setReader(open ? readerKey(message) : null)}
-                footer={activeMessage?.id === message.id ? documentFooter : null}>
-                {activeMessage?.id === message.id && payload?.subject?.kind === "plan" &&
-                  <RequestSubject subject={payload.subject} tests={payload.effect?.kind === "accept_plan" ? payload.effect.tests : undefined} />}
+                wide={!!shownReview}
+                footer={!shownReview && activeMessage?.id === message.id ? documentFooter : null}>
+                {shownReview ? <>
+                  {discovery.status === "error" && <ReviewDiscoveryStatus discovery={discovery} />}
+                  <DocumentReviewSession session={shownReview} disabledReason={editable ? undefined : t("documentChanged")} slug={company.slug} onDone={() => setReader(null)} />
+                </> : (activeMessage?.id === message.id && payload?.subject?.kind === "plan" &&
+                  <RequestSubject subject={payload.subject} tests={payload.effect?.kind === "accept_plan" ? payload.effect.tests : undefined} />)}
               </DocumentReader>}
               {message.attempt && message.attempt.status !== "open" && !thread.messages.some(turn => turn.receipt?.attemptId === message.attempt?.id) && (
                 <p className="text-sm text-muted-foreground">{t("requestOutcome", { outcome: message.attempt.outcome ?? message.attempt.status, fallback: (message.attempt.outcome ?? message.attempt.status).replaceAll("_", " ") })}</p>

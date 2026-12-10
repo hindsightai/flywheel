@@ -17,6 +17,7 @@ const render = (detail: WorkProductDetail = workProductDetail(), extra: Paramete
     { path: detailPath, body: detail },
     { method: "POST", path: `${detailPath}/move`, status: 200, body: detail },
     ...extra,
+    { path: /\/interactions\/[^/]+\/document-review$/, body: { target: null } },
     ...teamRoutes(),
   ]);
   return { calls, ...renderWithProviders(<WorkProductPage workProductId={workProductIds.first} />, { company: company() }) };

@@ -1,0 +1,71 @@
+import { randomUUID } from "node:crypto";
+import { expect, test, type APIResponse } from "@playwright/test";
+import { endEveryRun, liveRunOf } from "./live-run";
+
+const apiUrl = `http://localhost:${process.env.HOS_E2E_SERVER_PORT ?? "4810"}`;
+async function json<T>(pending: Promise<APIResponse>): Promise<T> {
+  const response = await pending;
+  expect(response.ok(), await response.text()).toBe(true);
+  return response.json();
+}
+
+test("a reviewer edits and annotates the pinned task document in the inbox", async ({ page, request }) => {
+  const slug = "review-" + randomUUID().slice(0, 8);
+  const company = await json<{ id: string }>(request.post(apiUrl + "/api/v1/companies", { data: { name: slug, slug } }));
+  const base = `${apiUrl}/api/v1/companies/${company.id}`;
+  const agent = await json<{ id: string; apiKey: { token: string } }>(request.post(base + "/agents", { data: { role: "researcher", name: "Analyst" } }));
+  try {
+    const sleepMs = 180000;
+    await json(request.patch(base + "/agents/" + agent.id, { data: { harness: { kind: "fake", config: { sleepMs } } } }));
+    const run = await liveRunOf({ request, apiUrl, companyId: company.id, agentId: agent.id, sleepMs,
+      wake: () => json(request.post(base + "/tasks", { data: { title: "Review the estimates", assignee: { kind: "agent", id: agent.id } } })) });
+    const headers = { Authorization: `Bearer ${agent.apiKey.token}`, "x-hos-run-id": run };
+    const { taskId } = await json<{ taskId: string }>(request.get(apiUrl + "/api/v1/agents/me", { headers }));
+    const doc = await json<{ id: string }>(request.post(base + "/documents", { data: {
+      ownerKind: "task", ownerId: taskId, title: "Forecast", body: "The estimate is final.\n\nReview the assumptions.",
+    } }));
+    const { requestThreadId } = await json<{ requestThreadId: string }>(request.post(`${apiUrl}/api/v1/agents/me/tasks/${taskId}/request-review`, {
+      headers, data: { summary: "Ready for review.", draft: { subject: "Review the forecast", body: "The estimate is ready.", deliveryKey: randomUUID() } },
+    }));
+    await page.goto(`/c/${slug}/inbox?view=all&item=${requestThreadId}`);
+    await page.getByRole("button", { name: "Read full document" }).click();
+    const reader = page.getByRole("dialog", { name: "Forecast" });
+    await reader.getByRole("button", { name: "Edit", exact: true }).click();
+    const edited = "The estimate is provisional.\n\nReview the assumptions.";
+    await reader.getByRole("textbox", { name: "Edit document text" }).fill(edited);
+    await reader.getByRole("button", { name: "Read", exact: true }).click();
+    const passage = reader.getByText("Review the assumptions.", { exact: true }).filter({ visible: true });
+    await passage.evaluate(node => {
+      const range = document.createRange();
+      const text = node.firstChild!;
+      range.setStart(text, 11);
+      range.setEnd(text, 22);
+      document.getSelection()!.removeAllRanges();
+      document.getSelection()!.addRange(range);
+      node.dispatchEvent(new MouseEvent("mouseup", { bubbles: true }));
+    });
+    await reader.getByRole("button", { name: "Comment", exact: true }).click();
+    await reader.getByRole("textbox", { name: "Passage comment" }).fill("Which inputs are provisional?");
+    await reader.getByRole("button", { name: "Add comment" }).click();
+    await reader.getByRole("button", { name: "Close" }).click();
+    await page.getByRole("button", { name: "Read full document" }).click();
+    await expect(reader.getByRole("complementary", { name: "Comments on this passage" }).getByText("Which inputs are provisional?")).toBeVisible();
+    const submitted = page.waitForResponse(r => r.request().method() === "POST" && r.url().endsWith("/document-review"));
+    await reader.getByRole("button", { name: "Request revision" }).click();
+    const decision = await submitted;
+    expect(decision.status(), await decision.text()).toBe(200);
+    await expect(reader).toBeHidden();
+    const receipt = page.getByText(/Requested revision of .*revision 2/i);
+    await expect(receipt).toBeVisible();
+    await page.getByRole("button", { name: "Read full document" }).last().click();
+    await expect(reader.getByText("The estimate is provisional.", { exact: true }).filter({ visible: true })).toBeVisible();
+    await expect(reader.getByRole("button", { name: "Edit", exact: true })).toHaveCount(0);
+    const saved = await json<{ currentRevision: { body: string } }>(request.get(base + "/documents/" + doc.id));
+    expect(saved.currentRevision.body).toBe(edited);
+    const feedback = await json<{ items: unknown[] }>(request.get(base + "/documents/" + doc.id + "/annotations"));
+    expect(feedback.items).toMatchObject([{ quote: "assumptions", comments: [{ body: "Which inputs are provisional?" }] }]);
+  } finally {
+    await endEveryRun(request, apiUrl, company.id, [agent.id]);
+    expect([204, 404]).toContain((await request.delete(base + "?deleteBank=true")).status());
+  }
+});

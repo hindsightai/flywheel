@@ -78,6 +78,7 @@ export const TABLE_PORTABILITY: Readonly<Record<string, Portability>> = {
   deliverable_types: "exported",
   document_annotation_comments: "runtime",
   document_annotations: "runtime",
+  document_review_submissions: "runtime",
   document_revisions: "derived",
   documents: "exported",
   environment_leases: "runtime",

@@ -1,4 +1,4 @@
-import type { ReviewedDocumentRevision, SharedMessageDocument, EvidenceDefinition, MetricSourceDeclaration, MeasureMeaning, MetricCalculation, WorkMemoryPolicy, SubmitWorkMemory, FeedbackDecisionReport, StageReview, RequestReviewEvidence } from "@hindsight-os/shared";
+import type { TaskInteraction, ReviewedDocumentRevision, SharedMessageDocument, EvidenceDefinition, MetricSourceDeclaration, MeasureMeaning, MetricCalculation, WorkMemoryPolicy, SubmitWorkMemory, FeedbackDecisionReport, StageReview, RequestReviewEvidence } from "@hindsight-os/shared";
 import type { DashboardDefinition, SolutionGettingStartedStep, SolutionInstantiated } from "@hindsight-os/shared";
 import { sql } from "drizzle-orm";
 import {
@@ -4172,6 +4172,24 @@ export const routineRuns = hos.table(
   ],
 );
 
+/** A submitted review stays attributable when the interaction reopens for another revision. */
+export const documentReviewSubmissions = hos.table("document_review_submissions", {
+  id: uuid("id").primaryKey(),
+  companyId: companyId(),
+  interactionId: uuid("interaction_id").notNull().references(() => taskInteractions.id, { onDelete: "cascade" }),
+  taskId: uuid("task_id").notNull().references(() => tasks.id, { onDelete: "cascade" }),
+  threadId: uuid("thread_id"),
+  documentId: uuid("document_id").notNull().references(() => documents.id, { onDelete: "cascade" }),
+  originalRevisionId: uuid("original_revision_id").notNull().references(() => documentRevisions.id, { onDelete: "cascade" }),
+  reviewerRevisionId: uuid("reviewer_revision_id").notNull().references(() => documentRevisions.id, { onDelete: "cascade" }),
+  actorId: uuid("actor_id").notNull(),
+  outcome: text("outcome").$type<"approve" | "request_revision">().notNull(),
+  note: text("note"),
+  fingerprint: text("fingerprint").notNull(),
+  decision: jsonb("decision").$type<TaskInteraction>(),
+  createdAt: createdAt(),
+}, t => [index("document_review_history_idx").on(t.documentId, t.createdAt)]);
+
 /**
  * A comment anchored to a passage of a document.
  *
@@ -4191,6 +4209,8 @@ export const documentAnnotations = hos.table(
     revisionId: uuid("revision_id").references(() => documentRevisions.id, { onDelete: "set null" }),
     /** The passage itself, copied. An offset into a body that has since changed anchors nothing. */
     quote: text("quote").notNull(),
+    reviewSubmissionId: uuid("review_submission_id").references(() => documentReviewSubmissions.id, { onDelete: "cascade" }),
+    anchor: jsonb("anchor").$type<{ start: number; end: number; prefix: string; suffix: string; detached: boolean; source: "original" | "draft" }>(),
     resolvedAt: tz("resolved_at"),
     resolvedByUserId: uuid("resolved_by_user_id").references(() => users.id, { onDelete: "set null" }),
     createdByKind: actorKind("created_by_kind"),
@@ -4216,6 +4236,8 @@ export const documentAnnotationComments = hos.table(
       .notNull()
       .references(() => documentAnnotations.id, { onDelete: "cascade" }),
     body: text("body").notNull(),
+    responseKind: text("response_kind").$type<"addressed" | "needs_decision">(),
+    responseRevisionId: uuid("response_revision_id").references(() => documentRevisions.id),
     authorKind: actorKind("author_kind"),
     authorId: uuid("author_id"),
     createdAt: createdAt(),

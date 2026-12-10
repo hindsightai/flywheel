@@ -1,3 +1,6 @@
+import { discoverDocumentReview, pinApprovalSubject, submitDocumentReview, type SubmittedDocumentReview } from "./document-review";
+import type { DocumentReviewSubmit } from "@hindsight-os/shared";
+import type { RequestThreadActor } from "../repos/request-threads";
 import { requireAttachable, taskReviewDocuments } from "./attached-documents";
 import { refreshApprovalWorkMemoryWithin } from "./work-product-memory";
 import { isDeepStrictEqual } from "node:util";
@@ -206,6 +209,7 @@ const DELIVERABLE_CHANGED = "This work changed after you opened this request. Th
 type InteractionTransaction = {
   tx: Tx;
   afterCommit: Array<() => void | Promise<void>>;
+  documentReview?: SubmittedDocumentReview;
   preparation?: { effect: ApprovePayload["effect"]; prepared: PreparedAct | null } | undefined;
 };
 
@@ -330,7 +334,7 @@ export function createInteractionService(deps: InteractionServiceDeps) {
     }
   };
 
-  async function recordBossDecision(tx: Tx, row: repo.InteractionRow, by: Actor, status: string, result: Record<string, unknown>) {
+  async function recordBossDecision(tx: Tx, row: repo.InteractionRow, by: Actor, status: string, result: Record<string, unknown>, review?: SubmittedDocumentReview) {
     if (by.kind !== "user") return;
     const thread = await findRequestThreadBySource(tx, row.companyId, { kind: "interaction", id: row.id });
     if (!thread) return;
@@ -369,11 +373,13 @@ export function createInteractionService(deps: InteractionServiceDeps) {
     if (selections.length) {
       body = selections.map(({ prompt, answer }) => selections.length === 1 ? answer : `${prompt}\n${answer}`).join("\n\n");
     } else if (row.kind === "approve" && (approval || status === "rejected")) {
-      const revision = attempt.review ? ` (revision ${attempt.review.revisionNumber})` : "";
+      const revision = review ? ` (revision ${review.reviewerRevisionNumber})` : attempt.review ? ` (revision ${attempt.review.revisionNumber})` : "";
       const subject = attempt.review?.title || row.title;
       const effect = attempt.review?.authorizationLabel;
       body = `${approval ? "Approved" : "Declined"} ${subject}${revision}.`;
       if (effect && approval && !/^Approve revision \d+$/.test(effect)) body += `\n${effect}`;
+    } else if (review && status === "change_requested") {
+      body = `Requested revision of ${row.title} (revision ${review.reviewerRevisionNumber}).`;
     } else if (row.kind === "confirmation" || row.kind === "checkbox_confirmation") {
       const choice = approval ? str(row.payload.acceptLabel) || "Confirmed" : str(row.payload.rejectLabel) || "Declined";
       selections.push({ prompt: str(row.payload.prompt), answer: choice });
@@ -384,9 +390,10 @@ export function createInteractionService(deps: InteractionServiceDeps) {
     if (["approve", "confirmation", "checkbox_confirmation"].includes(row.kind) && note && body !== note) body += `\n\n${note}`;
     await appendRequestMessage(tx, row.companyId, thread.id, {
       deliveryKey: newId(), body, sender: { kind: "user", id: by.id, role: "Boss", team: null },
-      receipt: { attemptId: attempt.id, kind: selections.length || status === "answered" ? "selection" : approval ? "approval" : "refusal",
-        subject: attempt.review?.title ?? row.title, ...(attempt.review?.authorizationLabel ? { actionLabel: attempt.review.authorizationLabel } : {}),
-        revisionId: attempt.review?.revisionId ?? null, selections: selections.map(({ prompt, answer }) => ({ question: prompt, answer })) },
+      receipt: { attemptId: attempt.id, kind: status === "change_requested" ? "revision_request" : selections.length || status === "answered" ? "selection" : approval ? "approval" : "refusal",
+        subject: attempt.review?.title ?? row.title, ...(attempt.review?.authorizationLabel && !(review && /^Approve revision \d+$/.test(attempt.review.authorizationLabel)) ? { actionLabel: attempt.review.authorizationLabel } : {}),
+        ...(review ? { reviewSubmissionId: review.submissionId } : {}),
+        revisionId: review?.reviewerRevisionId ?? attempt.review?.revisionId ?? null, selections: selections.map(({ prompt, answer }) => ({ question: prompt, answer })) },
     });
   }
 
@@ -656,6 +663,7 @@ export function createInteractionService(deps: InteractionServiceDeps) {
       if (!row) throw new NotFoundError("Interaction not found", { interactionId: id });
       if (options.onlyIfPending && row.status !== "pending") return null;
       if (row.status !== "pending" && row.status !== "change_requested") throw new ConflictError(`This was already ${row.status}`, { status: row.status });
+      if (row.status === "change_requested" && row.result?.documentReview) throw new ConflictError("This review was already submitted. Wait for the next review request.");
       const payload = row.payload as unknown as ApprovePayload;
       if (row.status === "pending") await assertRequestAttemptOpenForSource(tx, companyId, { kind: "interaction", id });
       /*
@@ -699,9 +707,10 @@ export function createInteractionService(deps: InteractionServiceDeps) {
       const status = next === "approved" ? "accepted" : next === "rejected" ? "rejected" : "change_requested";
       // Some effects close their own task, which withdraws all other pending requests on it.
       // Record the winning decision before that cleanup. A failing effect rolls back both writes.
-      if (!options.releasedByRule) await recordBossDecision(tx, row, by, status, { note });
+      if (!options.releasedByRule) await recordBossDecision(tx, row, by, status, { note }, scope?.documentReview);
       await repo.updateInteraction(tx, id, { status });
       const settled = await deps.effects.settleRequestWithin(tx, companyId, { id, effect: payload.effect ?? null, ruleId: payload.ruleId ?? null, action: actionOf(payload), note: note || null, prepared: JSON.stringify(payload.effect) === JSON.stringify(held) ? prepared : null }, next, by);
+      if (scope?.documentReview && next === "approved" && settled.effectState === "failed") throw new ConflictError(settled.effectError ?? "The approval could not be applied.");
       // The version the person saw is the version the publish step uploads (MYORGA-818).
       if (approvedVersion && settled.effectState === "done") await tx.update(workProducts).set({ approvedRevisionId: approvedVersion.revisionId }).where(and(eq(workProducts.companyId, companyId), eq(workProducts.id, approvedVersion.workProductId)));
       if (review) {
@@ -709,7 +718,7 @@ export function createInteractionService(deps: InteractionServiceDeps) {
           : next === "approved" ? (settled.effectState === "done" ? "approved" : "ready") : "withdrawn");
       }
       afterAct = settled.after ?? null;
-      const result = { ...(note ? { note } : {}), effectState: settled.effectState, effectError: settled.effectError, ...("skillVersionId" in settled && settled.skillVersionId ? {skillVersionId:settled.skillVersionId} : {}) };
+      const result = { ...(scope?.documentReview ? { documentReview: scope.documentReview } : {}), ...(note ? { note } : {}), effectState: settled.effectState, effectError: settled.effectError, ...("skillVersionId" in settled && settled.skillVersionId ? {skillVersionId:settled.skillVersionId} : {}) };
       // A change asked waits on the agent. The wake below carries the note, so nothing is owed a delivery.
       const delivery = next !== "revision_requested" && row.requestedByAgentId ? await deliver(tx, row, by, { status, result }) : "not_applicable";
       const updated = (await repo.updateInteraction(tx, id, {
@@ -723,7 +732,7 @@ export function createInteractionService(deps: InteractionServiceDeps) {
         deliveryAttempts: delivery === "not_applicable" ? 0 : 1,
         ...(delivery === "pending" ? { deliveredAt: new Date() } : {}),
       }))!;
-      await insertActivity(tx, { id: newId(), companyId, taskId: row.taskId, actorKind: by.kind, actorId: by.id, kind: "approval_decided", data: { interactionId: id, status, ...(note ? { note } : {}), ...(options.releasedByRule ? { releasedByRule: true } : {}) } });
+      await insertActivity(tx, { id: newId(), companyId, taskId: row.taskId, actorKind: by.kind, actorId: by.id, kind: "approval_decided", data: { interactionId: id, status, ...(scope?.documentReview ? { documentReview: scope.documentReview } : {}), ...(note ? { note } : {}), ...(options.releasedByRule ? { releasedByRule: true } : {}) } });
       await refreshApprovalWorkMemoryWithin(tx, companyId, row.taskId);
       // Part 5: a round counts every decision on the task's approve requests. A request sent back and asked again is decided twice.
       after = { row, round: await countActivityOfKind(tx, companyId, row.taskId, "approval_decided") };
@@ -771,7 +780,7 @@ export function createInteractionService(deps: InteractionServiceDeps) {
           reason: "commented",
           detail: `revision:${id}:${newId()}`,
           requestedBy: by,
-          payload: { interactionId: id, sentBack: { interactionId: id, taskId: reworkTaskId ?? row.taskId, identifier: moved?.identifier ?? task?.identifier ?? null, note, ...(again ? { again } : {}) } },
+          payload: { interactionId: id, sentBack: { ...(scope?.documentReview ? { documentReview: scope.documentReview } : {}), interactionId: id, taskId: reworkTaskId ?? row.taskId, identifier: moved?.identifier ?? task?.identifier ?? null, note, ...(again ? { again } : {}) } },
         });
         /*
          * The note on the work of a stage changes the skill of that stage first. The lead's task opens here, on this
@@ -945,6 +954,17 @@ export function createInteractionService(deps: InteractionServiceDeps) {
   return {
     requestApprovalWithin,
     publishExistingReviewWithin: publishInteraction,
+    documentReviewTarget: (actor: RequestThreadActor, id: string) => db.transaction(tx => discoverDocumentReview(tx, actor, id)),
+    submitDocumentReview: (actor: RequestThreadActor, id: string, input: DocumentReviewSubmit) => retryOnLockConflict(async () => {
+      const afterCommit: InteractionTransaction["afterCommit"] = [];
+      const result = await db.transaction(tx => submitDocumentReview(tx, actor, id, input, async documentReview =>
+        (await decideApprove(actor.companyId, id, input.outcome === "approve" ? "approved" : "revision_requested",
+          input.note ?? "", { kind: "user", id: actor.userId },
+          { shownRevision: documentReview.reviewerRevisionId, shownAttemptId: input.attemptId ?? undefined },
+          { tx, afterCommit, documentReview }))!));
+      for (const callback of afterCommit) await callback();
+      return result;
+    }),
     reopenWithin,
     refreshApprovalWithin,
     requestOnNewTaskWithin,
@@ -1000,7 +1020,14 @@ export function createInteractionService(deps: InteractionServiceDeps) {
         if (kind === "send_out") await assertSignOffMediaWithin(tx, companyId, taskId);
         await assertRequestFilesWithin(tx, companyId, taskId, agentId, input);
         await hooks.before?.(tx);
-        if (!input.effect && hooks.draft) return authoredApproval(tx, companyId, agentId, taskId, runId, input, hooks.draft, hooks, command);
+        if (!input.effect && hooks.draft) {
+          const pin = await pinApprovalSubject(tx, companyId, taskId, input);
+          if (pin) {
+            await requireAttachable(tx, companyId, [pin.documentId], { kind: "agent", id: agentId });
+            input = { ...input, reviewedDocument: pin };
+          }
+          return authoredApproval(tx, companyId, agentId, taskId, runId, input, hooks.draft, hooks, command);
+        }
         if (isReview && revision && hooks.draft && !threadId) {
           const existing = await findPending();
           if (existing?.status === "pending" && existing.payload.revisionId === revision.revisionId) {

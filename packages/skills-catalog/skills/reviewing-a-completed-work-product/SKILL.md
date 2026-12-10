@@ -1,7 +1,7 @@
 ---
 name: reviewing-a-completed-work-product
 description: "Open this when you lead a function and receive a lookback task for a delivered, closed or stopped work product."
-version: 6
+version: 7
 tags: [doctrine, review]
 requires: [changing-how-the-team-works]
 ---
@@ -12,6 +12,7 @@ Review the whole product once. Start with its terminal event and the evidence in
 Call `read_lookback_source` with a source reference from the brief. Read each request thread through its last attempt. Compare the original wording and outcomes in order. For an instruction change, open the saved skill revision and read its files.
 Read the original tasks, the feedback through its resolution, and each replaced or withdrawn request.
 Check the saved revisions and the owner of any open follow-up. Trace the handoff where work had to be repeated.
+For an inline document review, open the original and reviewer revisions and read the passage threads. Compare the agent's follow-up with the reviewer's version, including copyedits. Attribute each edit to its author and distinguish the agent's response from the reviewer's acceptance. Keep a one-off correction specific to this work. A standing preference goes through the team's rule proposal and approval process.
 Attribute each decision to the boss or agent who made it. Separate their words from conclusions someone else drew.
 Compare what the boss wanted with what happened. Investigate significant failures, repeated handoffs and successes that took an expensive workaround. Find the first event that changed the outcome. Follow what the agents did afterward. Open the task assignment and the recorded tool outcomes when a call failed. Check where later assignments copied the workaround. Inspect the relevant stage overview and skill. If the evidence cannot establish the cause, say which source is missing.
 Use measured costs when available. Record uncertainty in the review task.

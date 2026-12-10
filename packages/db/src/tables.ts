@@ -15,7 +15,7 @@ export const EXPECTED_TABLES = [
  "chat_deliveries", "chat_endpoints", "chat_external_principals", "chat_identity_links", "chat_message_links", "commitment_slots", "commitments", "companies", "company_exports", "company_import_jobs", "company_notes", "company_secret_bindings", "company_secret_proposals", "company_secret_versions", "company_secrets",
  "connection_grant_delegations", "connection_grants", "connector_agent_off", "connector_app_snapshots", "connector_app_syncs", "connector_scope_teams", "connector_scopes", "cost_events",
  "decisions", "deliverable_types",
- "document_annotation_comments", "document_annotations",
+ "document_annotation_comments", "document_annotations", "document_review_submissions",
  "document_revisions", "documents", "environment_leases", "environments", "evidence_type_versions", "evidence_types", "experiments", "facts", "feedback_decision_revisions", "feedback_decisions", "final_stage_policies", "folder_items", "folders", "function_milestones", "function_path_steps", "goal_paces", "goals",
  "hypotheses", "inbox_feedback_receipts", "inbox_subjects", "instance_database_backups", "instance_settings",
  "kpis", "labels", "legacy_lookback_documents", "measures", "north_star_days", "north_star_measures", "north_stars",

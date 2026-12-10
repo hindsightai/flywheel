@@ -1,7 +1,8 @@
 import { createRoute, OpenAPIHono, z } from "@hono/zod-openapi";
-import { Id } from "@hindsight-os/shared";
+import { DocumentAnnotation, Id, ReviewCommentResponse } from "@hindsight-os/shared";
 import { requireAgentPrincipal, requireRun, type PrincipalResolver } from "../auth/current-actor";
 import type { AppEnv } from "../env";
+import type { createDocumentReviewHandoff } from "../services/document-review-handoff";
 import type { ReviewService } from "../services/reviews";
 import type { TrustService } from "../services/trust";
 import { IdParam } from "./params";
@@ -10,6 +11,7 @@ import { errorResponse } from "./responses";
 export interface AgentReviewRouteDeps {
   principal: PrincipalResolver;
   trust: Pick<TrustService, "assertInsideBoundary">;
+  handoff: ReturnType<typeof createDocumentReviewHandoff>;
   reviews: Pick<ReviewService, "record">;
 }
 
@@ -45,6 +47,29 @@ const recordReviewRoute = createRoute({
 
 export function agentReviewRoutes(deps: AgentReviewRouteDeps) {
   const app = new OpenAPIHono<AppEnv>();
+  app.openapi(createRoute({
+    method: "get", path: "/api/v1/agents/me/document-reviews/{id}", tags: ["Agent (document reviews)"],
+    request: { params: IdParam }, responses: {
+      200: { description: "Reviewer baseline and comments assigned to this task", content: { "application/json": { schema: z.object({
+        documentId: Id, originalRevisionId: Id, reviewerRevisionId: Id, revisionNumber: z.number(), body: z.string(),
+        note: z.string().nullable(), annotations: z.array(DocumentAnnotation),
+      }) } } }, 404: errorResponse("Review not assigned"),
+    },
+  }), async c => {
+    const p = requireRun(await requireAgentPrincipal(deps.principal, c));
+    await deps.trust.assertInsideBoundary(p, { taskId: p.taskId });
+    return c.json(await deps.handoff.read(p, c.req.valid("param").id), 200);
+  });
+  app.openapi(createRoute({
+    method: "post", path: "/api/v1/agents/me/document-reviews/{id}/responses", tags: ["Agent (document reviews)"],
+    request: { params: IdParam, body: { required: true, content: { "application/json": { schema: ReviewCommentResponse } } } },
+    responses: { 201: { description: "Recorded response", content: { "application/json": { schema: z.object({ id: Id }) } } },
+      404: errorResponse("Review or comment not assigned"), 409: errorResponse("Comment already accepted") },
+  }), async c => {
+    const p = requireRun(await requireAgentPrincipal(deps.principal, c));
+    await deps.trust.assertInsideBoundary(p, { taskId: p.taskId });
+    return c.json(await deps.handoff.respond(p, c.req.valid("param").id, c.req.valid("json")), 201);
+  });
   app.openapi(recordReviewRoute, async (c) => {
     const p = requireRun(await requireAgentPrincipal(deps.principal, c));
     await deps.trust.assertInsideBoundary(p, { taskId: p.taskId });
