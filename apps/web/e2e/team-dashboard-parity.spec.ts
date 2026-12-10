@@ -164,14 +164,16 @@ async function openChannel(page: Page, empty = false, report: FunctionProgress =
   await page.evaluate(() => document.fonts.ready.then(() => undefined));
 }
 
-const snapshot = (page: Page, name: string) =>
-  expect(page).toHaveScreenshot(name + ".png", {
-    fullPage: true,
-    animations: "disabled",
-    threshold: 0,
-    // Linux Chromium can round one background pixel differently between the two production builds.
-    maxDiffPixels: process.platform === "linux" ? 1 : 0,
-  });
+async function snapshot(page: Page, name: string) {
+  const file = name + ".png";
+  const capture = { fullPage: true, animations: "disabled" } as const;
+  const linux = process.platform === "linux";
+  // Linux Chromium occasionally changes isolated background pixels from #f3f5f9 to #f3f5ef.
+  // Bound both the number of affected pixels and their color distance against the same reference.
+  await expect(page).toHaveScreenshot(file, { ...capture, threshold: 0, maxDiffPixels: linux ? 8 : 0 });
+  if (linux) await expect(page).toHaveScreenshot(file, { ...capture, threshold: 0.015, maxDiffPixels: 0 });
+}
+
 for (const [size, width] of [
   ["desktop", 1280],
   ["mobile", 390],
