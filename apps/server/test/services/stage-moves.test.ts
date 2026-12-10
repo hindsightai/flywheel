@@ -210,6 +210,35 @@ describe("entering a stage starts its task", () => {
 });
 
 describe("a done task can move the work product", () => {
+  it.each(["completion", "supervisor"])("resumes a prepared handoff after a previous-stage prerequisite closes via %s", async (path) => {
+    const stages = await stagesFor(ticketTypeId, "custom-investigations", [
+      { key: "intake", name: "Intake", ownerAgentId: writer.id },
+      { key: "investigate", name: "Investigate", ownerAgentId: writer.id },
+      { key: "verify", name: "Verify", ownerAgentId: editor.id },
+      { key: "closed", name: "Closed", isTerminal: true },
+    ], [["intake", "investigate"], ["investigate", "verify"], ["verify", "closed"]]);
+    const { workProduct, openedTask } = await ctx.db.transaction(tx => ctx.services.workProducts.createWithin(tx, {
+      companyId, functionId, typeId: ticketTypeId, title: "Investigate a report", fields: {}, source: "person", by: by(), task: FIRST_TASK, scheduled: null,
+    }));
+    const investigation = await aWrittenTask(workProduct.id, stages.get("investigate")!, writer.id);
+    await moveTo(workProduct.id, "investigate");
+    const verification = await aWrittenTask(workProduct.id, stages.get("verify")!, editor.id);
+    expect(await doneWithNoNextTask(investigation.id)).toBeNull();
+    await ctx.runtime.supervisor.sweep();
+    expect(await wakesOf(verification.id)).toHaveLength(0);
+
+    if (path === "completion") {
+      await ctx.services.tasks.patch(companyId, openedTask!.id, TaskPatch.parse({ status: "done" }), by());
+    } else {
+      // Reproduce the persisted rows an older server leaves behind.
+      await ctx.db.update(tasksTable).set({ status: "done", completedAt: new Date() }).where(eq(tasksTable.id, openedTask!.id));
+      await ctx.runtime.supervisor.sweep();
+    }
+    expect((await tasksOf(workProduct.id)).find(task => task.id === verification.id)?.status).toBe("todo");
+    await ctx.runtime.supervisor.sweep();
+    expect(await wakesOf(verification.id)).toHaveLength(1);
+  });
+
   it("moves on along the single forward transition when the last open task is done", async () => {
     const stages = await articleStages();
     const { workProduct, openedTask } = await anArticle();

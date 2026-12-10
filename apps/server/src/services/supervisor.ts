@@ -1,5 +1,5 @@
-import { and, desc, eq, gte, inArray, isNull, lt, notInArray, sql } from "drizzle-orm";
-import { agents, businessFunctions, newId, requestReviewObligations, requestThreads, runs, supervisorActions, taskActivity, taskBlockers, tasks, teams, type Database, type Executor } from "@hindsight-os/db";
+import { and, desc, eq, gte, inArray, isNull, lt, ne, notExists, notInArray, sql } from "drizzle-orm";
+import { agents, businessFunctions, newId, requestReviewObligations, requestThreads, runs, supervisorActions, taskActivity, taskBlockers, tasks, teams, workProducts, type Database, type Executor } from "@hindsight-os/db";
 import { isRequestWait, NEEDS_YOU_CODES, type BlockedReasonCode, type BlockedReasonParams, type SupervisorActionKind } from "@hindsight-os/shared";
 import { retryOnLockConflict } from "../db/errors";
 import type { Logger } from "../log";
@@ -19,6 +19,7 @@ import type { Recovery } from "../runtime/recovery";
 import type { RunService } from "../runtime/runs";
 import type { AgentApiService } from "./agent-api";
 import type { BlockerService } from "./blockers";
+import type { StageMoves } from "./stage-moves";
 import type { TaskService } from "./tasks";
 import { repairStrandedBrowser } from "./browser-capacity";
 import { recoverPlanContinuations } from "./getting-started";
@@ -38,6 +39,7 @@ export interface SupervisorServiceDeps {
   blockers: BlockerService;
   runs: Pick<RunService, "retryNow">;
   tasks: Pick<TaskService, "repairReciprocalRevisions">;
+  stageMoves: Pick<StageMoves, "resumePreparedHandoff">;
   recovery: Pick<Recovery, "reconcileOrphans">;
   executor: Pick<RunExecutor, "isInflight">;
   agentApi: Pick<AgentApiService, "forceRelease">;
@@ -287,6 +289,16 @@ export function createSupervisorService(deps: SupervisorServiceDeps) {
       acted += await deps.tasks.repairReciprocalRevisions();
       acted += await recoverStalledReviews(now);
       acted += await recoverPlanContinuations(db, deps.wakes);
+      const waiting = await db.selectDistinct({ companyId: workProducts.companyId, id: workProducts.id })
+        .from(workProducts).innerJoin(tasks, eq(tasks.workProductId, workProducts.id))
+        .innerJoin(businessFunctions, eq(businessFunctions.id, workProducts.businessFunctionId))
+        .where(and(isNull(workProducts.sentOutAt), isNull(workProducts.closedAt),
+          ne(businessFunctions.status, "paused"), eq(tasks.waitsForStage, true), eq(tasks.status, "backlog"),
+          notExists(db.select({ id: tasks.id }).from(tasks).where(and(eq(tasks.workProductId, workProducts.id),
+            eq(tasks.waitsForStage, false), notInArray(tasks.status, ["done", "cancelled"]))))));
+      for (const work of waiting) {
+        if (await retryOnLockConflict(() => db.transaction(tx => deps.stageMoves.resumePreparedHandoff(tx, work.companyId, work.id)))) acted++;
+      }
       acted += await recoverFinalStageChecks(db, deps.wakes, deps.blockers, now);
       await this.pageLeads(now);
       return { acted, reservationsReleased };

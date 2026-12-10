@@ -5,7 +5,7 @@ import { withdrawReviewsForWorkProduct } from "../repos/request-reviews";
 import { tasks as taskTable, workProducts as workProductsTable, type Executor } from "@hindsight-os/db";
 import { pilotStoppedWithin, type GettingStartedService } from "./getting-started";
 import { SYSTEM_ACTOR, type Actor, type Task } from "@hindsight-os/shared";
-import { and, eq, inArray } from "drizzle-orm";
+import { and, desc, eq, gte, inArray } from "drizzle-orm";
 import type { RequestActor } from "../auth/current-actor";
 import { ConflictError, NotFoundError, ValidationError } from "../errors";
 import type { Logger } from "../log";
@@ -18,7 +18,7 @@ import { recountFunctionWithin } from "./facts";
 import type { RunService } from "../runtime/runs";
 import { reach } from "./milestones";
 import { putResultCheckWithin } from "./schedule";
-import { afterDone, changeGoesBackTo, graphOf, isOut, nextAfterDone, typeOf, waitsForStage, type Graph } from "./stage-graph";
+import { afterDone, changeGoesBackTo, graphOf, isOut, typeOf, waitsForStage, type Graph } from "./stage-graph";
 import { pinCurrentEvidencePolicy, currentCompletionEvidence } from "./work-evidence";
 import { noOpenTask, noTaskYet, finalDeliveryRefusal } from "./stage-refusals";
 import type { TaskService } from "./tasks";
@@ -390,22 +390,48 @@ export function createStageMoves(deps: StageMoveDeps) {
     return backward ? { ...outcome, sentBack: true } : outcome;
   }
 
+  /** A prerequisite may outlive its stage. Resume only a prepared handoff from this visit to the current stage. */
+  async function resumePreparedHandoff(tx: Executor, companyId: string, workProductId: string): Promise<WorkProductOutcome | null> {
+    const work = await repo.findWorkProduct(tx, companyId, workProductId, { lock: true });
+    if (!work || isOut(work) || !work.stageId || !work.enteredStageAt) return null;
+    const open = await repo.openTasksOf(tx, companyId, workProductId);
+    if (!open.length || open.some(task => !waitsForStage(task))) return null;
+    const [completed] = await tx.select({ id: taskTable.id }).from(taskTable).where(and(
+      eq(taskTable.companyId, companyId), eq(taskTable.workProductId, workProductId),
+      eq(taskTable.workProductStageId, work.stageId), eq(taskTable.status, "done"),
+      gte(taskTable.completedAt, work.enteredStageAt),
+    )).orderBy(desc(taskTable.completedAt), desc(taskTable.id)).limit(1);
+    if (!completed) return null;
+    const type = await typeOf(tx, companyId, work.typeId);
+    const graph = await graphOf(tx, type);
+    if (!graph) return null;
+    const forward = forwardOf(graph, work.stageId);
+    const next = forward[0];
+    // A deferred handoff cannot choose a branch or authorize sign-off on behalf of a reviewer.
+    if (forward.length !== 1 || !next || isTerminal(graph, next) || !open.some(task => task.workProductStageId === next.id)) return null;
+    return moveTo(tx, work, type, graph, next, false, null, "Resumed the queued stage task after the remaining work closed.", completed.id, null);
+  }
+
   /**
    * A task of the work product is done. With no other open task, and one forward transition from the
    * stage, the work product moves on. Answers null when it does not move.
    */
   async function afterTaskDoneWithin(tx: Executor, task: Pick<TaskRow, "id" | "companyId" | "workProductId"> & Partial<Pick<TaskRow, "workProductStageId">>, by: RequestActor | null): Promise<WorkProductOutcome | null> {
     const last = await afterDone(tx, task);
+    if (!last) {
+      if (!task.workProductId || !task.workProductStageId) return null;
+      return resumePreparedHandoff(tx, task.companyId, task.workProductId);
+    }
     // The last task of a last stage with an owner is done: the work product goes out.
-    if (last && last.forward.length === 0 && last.stage.ownerAgentId && isTerminal(last.graph, last.stage)) {
+    if (last.forward.length === 0 && last.stage.ownerAgentId && isTerminal(last.graph, last.stage)) {
       const outcome = await goOut(tx, last.workProduct, last.type, last.stage, by, task.id);
       await retireStageReminders(tx, task.companyId, task.id, now());
       await recountFunctionWithin(tx, log, task.companyId, last.workProduct.businessFunctionId);
       return outcome;
     }
-    const step = await nextAfterDone(tx, task);
-    if (!step) return null;
-    return moveTo(tx, step.workProduct, step.type, step.graph, step.next, false, by, null, task.id, null);
+    const next = last.forward[0];
+    if (last.forward.length !== 1 || !next) return null;
+    return moveTo(tx, last.workProduct, last.type, last.graph, next, false, by, null, task.id, null);
   }
 
   /**
@@ -446,7 +472,7 @@ export function createStageMoves(deps: StageMoveDeps) {
     if (graph && stage && !stage.ownerAgentId && isTerminal(graph, stage)) await goOut(tx, work, type, stage, actor, null);
   }
 
-  return { finishOwnerlessWithin, openGivenTask, enter, moveWithin, sendBackWithin, afterTaskDoneWithin, stopWithin, afterStop, askForNextTaskOfTaskWithin };
+  return { resumePreparedHandoff, finishOwnerlessWithin, openGivenTask, enter, moveWithin, sendBackWithin, afterTaskDoneWithin, stopWithin, afterStop, askForNextTaskOfTaskWithin };
 }
 
 export type StageMoves = ReturnType<typeof createStageMoves>;

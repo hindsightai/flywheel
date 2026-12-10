@@ -917,7 +917,7 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   runtime.registerPhase("browser-pools", { everyMs: 60_000, run: (now) => environments.ensureBrowserPools(now).then(() => undefined) });
   const learnings = createLearningsService({ db: deps.db });
   // Built after the runtime, because the job needs the recovery pass, the executor's map of live runs and the run service.
-  const supervisor = createSupervisorService({ db: deps.db, log: deps.log, blockers, tasks, runs, recovery: runtime.recovery, executor: runtime.executor, agentApi, wakes });
+  const supervisor = createSupervisorService({ db: deps.db, log: deps.log, blockers, tasks, stageMoves, runs, recovery: runtime.recovery, executor: runtime.executor, agentApi, wakes });
   runtime.attachSupervisor(supervisor);
   runtime.registerPhase("lookback-dispatch", { everyMs: 30_000, run: () => dispatchPendingLookbacks(deps.db, tasks, skillsService).then(() => undefined) });
   runtime.registerPhase("work-product-memory", { everyMs: 30_000, run: async now => workMemoryDelivery.startDelivery(now) });
