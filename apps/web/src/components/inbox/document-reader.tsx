@@ -40,8 +40,8 @@ export function DocumentReader({ title, body, documentType, previousBody, previe
           <p className="mb-3 text-xs font-medium text-muted-foreground">{t("documentContents")}</p>
           {headings.map((heading, index) => <button type="button" key={index} className="block w-full break-words rounded px-2 py-1.5 text-left text-sm text-muted-foreground hover:bg-muted hover:text-foreground" onClick={() => article.current?.querySelectorAll("h2,h3")[index]?.scrollIntoView({ block: "start" })}>{heading}</button>)}
         </nav>}
-        <div tabIndex={0} className="min-h-0 flex-1 overflow-auto overscroll-contain px-5 py-7 sm:px-10 sm:py-10">
-          <div ref={article} className="mx-auto max-w-[70ch]">
+        <div tabIndex={0} className="min-h-0 flex-1 overflow-auto overscroll-contain px-5 sm:px-10 [--plan-header-offset:0px]">
+          <div ref={article} className="mx-auto max-w-[70ch] py-7 sm:py-10">
             {customContent ? children : <Markdown slug={slug} className="gap-4 text-base leading-7 [&_h2]:mt-5 [&_h2]:text-xl [&_h3]:mt-4 [&_h3]:text-lg">{body}</Markdown>}
             {!children && previousBody != null && <details className="mt-8 border-t border-border pt-4"><summary className="cursor-pointer font-medium">{t("documentChanges")}</summary><LineDiffView body={body} previous={previousBody} /></details>}
           </div>

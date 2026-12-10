@@ -95,7 +95,7 @@ function PlanBody({ body }: { body: string }) {
   return (
     <div className="flex flex-col gap-4">
       {named.length >= 3 ? (
-        <nav aria-label={t("headingsIndex")} className="sticky top-12 z-10 border-y border-border bg-card/95 py-1.5 backdrop-blur">
+        <nav aria-label={t("headingsIndex")} className="sticky top-[var(--plan-header-offset,3rem)] z-10 border-y border-border bg-card py-1.5">
           {/* The fade at the right edge says the row scrolls when the headings do not fit. */}
           <ul className="flex gap-1 overflow-x-auto whitespace-nowrap [mask-image:linear-gradient(to_right,black_88%,transparent)] [scrollbar-width:none]">
             {named.map((section) => (
@@ -111,7 +111,7 @@ function PlanBody({ body }: { body: string }) {
       {headed.map((section) => (
         <section key={section.id} className="flex flex-col gap-2">
           {section.heading !== null ? (
-            <h4 id={section.id} className="scroll-mt-28 text-[13px] font-semibold text-foreground">
+            <h4 id={section.id} className="scroll-mt-[calc(var(--plan-header-offset,3rem)+4rem)] text-[13px] font-semibold text-foreground">
               {section.heading}
             </h4>
           ) : null}
