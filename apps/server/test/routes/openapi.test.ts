@@ -513,6 +513,7 @@ describe("OpenAPI document", () => {
       "/api/v1/solutions/installation",
       "/api/v1/solutions/preview",
       "/api/v1/solutions/preview-upgrade",
+      "/api/v1/solutions/retry-provisioning",
       "/api/v1/solutions/stage-upgrade",
       "/api/v1/solutions/{key}",
       // Pick it without naming an organization: the server finds the install's one, or makes it.

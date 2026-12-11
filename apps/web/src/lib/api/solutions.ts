@@ -21,7 +21,7 @@ export function useSolutions() {
 export function useSolution(key: string | null) {
   return useQuery({
     queryKey: queryKeys.solution(key ?? ""),
-    queryFn: ({ signal }) => apiFetch(`/solutions/${key}`, { schema: Solution, signal }),
+    queryFn: ({ signal }) => apiFetch(`/solutions/${encodeURIComponent(key!)}`, { schema: Solution, signal }),
     enabled: key !== null && key !== "",
     staleTime: Infinity,
   });
@@ -32,7 +32,7 @@ export function useSolutionsByKey(keys: readonly string[]) {
   return useQueries({
     queries: keys.map((key) => ({
       queryKey: queryKeys.solution(key),
-      queryFn: ({ signal }: { signal: AbortSignal }) => apiFetch(`/solutions/${key}`, { schema: Solution, signal }),
+      queryFn: ({ signal }: { signal: AbortSignal }) => apiFetch(`/solutions/${encodeURIComponent(key!)}`, { schema: Solution, signal }),
       staleTime: Infinity,
     })),
   });

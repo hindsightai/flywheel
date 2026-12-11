@@ -22,6 +22,7 @@ export type InstallPreview = z.infer<typeof InstallPreview>;
 export const InstalledPackage = z.object({
   releaseId: z.string(), availableReleaseId: z.string().optional(), revisionId: z.string(), teamId: z.string(),
   selection: z.object({ choices: z.record(z.string(), z.string()).optional(), components: z.record(z.string(), z.boolean()).optional() }),
+  provisioning: z.array(z.object({ artifactId: z.string(), targetId: z.string(), state: z.string() })).default([]),
   bindings: z.array(z.object({
     slot: z.string(), targetId: z.string(), scopes: z.array(z.string()), paid: z.boolean(),
     connectionId: z.string().nullable(), maxCostCents: z.number().int().positive().nullable(),
@@ -35,3 +36,12 @@ export const UpgradePreview = InstallPreview.extend({
   conflicts: z.array(z.object({ path: z.array(z.string()), base: z.unknown(), local: z.unknown(), incoming: z.unknown() })),
 });
 export const PackageRevisionResult = z.object({ revisionId: z.string() });
+
+const sourceIds = z.record(z.string(), z.string());
+export const PackageAdoption = z.object({
+  releaseId: z.string(),
+  sources: z.object({ documents: sourceIds, skills: sourceIds, routines: sourceIds, variables: sourceIds }),
+  applied: z.boolean(),
+  candidateRevisionId: z.uuid().optional(),
+  awaitingProbe: z.boolean().optional(),
+});

@@ -165,7 +165,7 @@ export function SolutionDetail({ organizationSlug, solutionKey }: { organization
           <p className="text-sm leading-relaxed text-muted-foreground">{t("leadIntro")}</p>
           <TeamChoice teams={teamOptions} defaultName={defaultTeamName(entry.identity.category)} value={team} onChange={setTeamChosen} />
           {preview.data && <PackageOptionsForm plan={preview.data} value={packageOptions} onChange={setPackageOptions} />}
-          {preview.error && <div role="alert">{preview.error.message} <button type="button" onClick={() => { setPackageOptions(defaultPackageOptions); void preview.refetch(); }}>{t("packages.retry")}</button></div>}
+          {preview.error && <div role="alert">{preview.error.message} <button type="button" onClick={() => void preview.refetch()}>{t("packages.retry")}</button></div>}
           <StartForm entry={entry} value={startChoice} onChange={setStartChoice} />
           <section className="border-y border-border py-3" aria-label={t("runsOn.label")}>
             <RunsOnLine companyId={organization?.id ?? ""} value={runsOn} onChange={setRunsOn} roleModels={entry.roles.flatMap((role) => role.models)} />

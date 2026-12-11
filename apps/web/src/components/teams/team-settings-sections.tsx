@@ -218,7 +218,7 @@ export function TeamFunctions({ functions, members, leadAgentId }: { functions: 
                 {fn.name}
               </Link>
               <p className="text-[12px] text-muted-foreground">{t(`status.${fn.status}`)}</p>
-              <FunctionPackageSettings companyId={company.id} functionId={fn.id} />
+              <FunctionPackageSettings companyId={company.id} functionId={fn.id} solutionKey={fn.solutionKey} />
             </div>
             <label className="flex items-center gap-2 text-[12px] text-muted-foreground">
               {t("testing")}
