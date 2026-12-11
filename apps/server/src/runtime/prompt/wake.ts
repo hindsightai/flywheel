@@ -139,6 +139,11 @@ export function wakeSection(input: PromptInput): string[] {
   for (const reply of replies) {
     lines.push("", "## Reply from the boss", `Request thread ${String(reply.threadId)}: ${JSON.stringify(reply.subject)}`);
     if (reply.sourceTaskId) lines.push(`Source task: ${String(reply.sourceTaskId)}`);
+    if (reply.keepApprovalOpen) {
+      if (typeof reply.body === "string") lines.push(fence(reply.body));
+      lines.push("The boss asked a question about a pending approval. Answer with reply_to_request in this thread. Keep the original document, task and approval open for the decision.");
+      continue;
+    }
     if (reply.attemptId) lines.push(`The boss's reply closed request attempt ${String(reply.attemptId)} and hands the turn to you. A written reply does not authorize the requested action.`);
     if (reply.revisionId) lines.push(`Version shown: ${String(reply.revisionId)}`);
     if (typeof reply.body === "string") lines.push(fence(reply.body));

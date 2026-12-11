@@ -189,6 +189,7 @@ export const ConversationDetail = z.discriminatedUnion("kind", [
 export const RequestThreadRead = z.object({ messageId: z.uuid() });
 
 export const RequestThreadReply = z.object({
+  keepApprovalOpen: z.literal(true).optional(),
   deliveryKey: z.uuid(),
   expectedAttemptId: z.uuid().nullable(),
   body: z.string().max(4000).refine((body) => body.trim().length > 0, "Reply cannot be blank"),

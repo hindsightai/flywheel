@@ -18,7 +18,7 @@ export function useDocumentReviewSession(companyId: string, request: TaskInterac
   const path = `/companies/${companyId}/interactions/${request?.id}/document-review`;
   const payload = request?.kind === "approve" ? ApprovePayload.safeParse(request.payload).data : null;
   const eligible = !!request && request.kind === "approve" && request.status === "pending" &&
-    !!(payload?.reviewedDocument || payload?.revisionId || (payload?.subject?.kind === "document" && payload.subject.documentId));
+    !!(payload?.reviewedDocument || payload?.revisionId || payload?.subject?.kind === "document");
   const query = useQuery({
     queryKey: [...queryKeys.company(companyId), "document-review", userId, request?.id, request?.updatedAt],
     queryFn: ({ signal }) => apiFetch(path, { signal, schema: DocumentReviewTargetResponse }),

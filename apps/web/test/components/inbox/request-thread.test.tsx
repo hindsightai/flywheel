@@ -394,16 +394,19 @@ it("opens the pinned task document in the reader and approves that revision", as
   expect(calls.find(({ url }) => url.endsWith("/act"))?.body).toMatchObject({ input: { shownDocument: revisionId } });
 });
 
-it("submits the edited text and pinned attempt from the inbox reader", async () => {
+it.each([true, false])("submits inbox edits with an explicit document pin (%s)", async (pinned) => {
   const revisionId = uid(80);
   const documentId = uid(81);
   const document = { documentId, revisionId, revisionNumber: 3, title: "Style guide" };
-  const request = interaction({ kind: "approve", payload: { title: "Review the guide", reviewedDocument: document } });
+  const snapshot = { title: document.title, body: "Keep titles short.", previousBody: null };
+  const request = interaction({ kind: "approve", payload: { title: "Review the guide", ...(pinned ? { reviewedDocument: document } : { subject: { ...snapshot, kind: "document" } }) } });
   const message = { ...cut(2, true), attachments: [], review: null, document: {
-    ...document, body: "Keep titles short.", previousBody: null, decisionVersion: revisionId,
+    ...(pinned ? document : {}), ...snapshot, decisionVersion: revisionId,
   } };
   const thread = { ...review(), interaction: request, messages: [message] };
   const calls = mockFetch(routes(() => thread, [{
+    path: path(thread.id) + "/reply", method: "POST", body: { messageId: uid(87), attemptId: thread.currentAttemptId, status: "open" },
+  }, {
     path: `/api/v1/companies/${ids.company}/interactions/${request.id}/document-review`,
     body: { target: { ...document, body: message.document.body, attemptId: thread.currentAttemptId, previousBody: null, previousReviewerRevisionId: null, priorAnnotationIds: [] } },
   }, {
@@ -412,6 +415,13 @@ it("submits the edited text and pinned attempt from the inbox reader", async () 
   }]));
   globalThis.__hosTestSearch = `item=${thread.id}`;
   renderWithProviders(<MailboxPage />, { company: company() });
+  await screen.findByRole("button", { name: "Review document" });
+  await userEvent.click(screen.getByRole("button", { name: "Ask a question" }));
+  await userEvent.type(screen.getByRole("textbox", { name: "Ask a question" }), "Where is the source?");
+  await userEvent.click(screen.getByRole("button", { name: "Send reply" }));
+  await waitFor(() => expect(calls.find(call => call.url.endsWith("/reply"))?.body).toMatchObject({
+    keepApprovalOpen: true, expectedAttemptId: thread.currentAttemptId,
+  }));
   await userEvent.click(await screen.findByRole("button", { name: "Read full document" }));
   const reader = within(screen.getByRole("dialog", { name: document.title }));
   const user = userEvent.setup();
@@ -419,9 +429,9 @@ it("submits the edited text and pinned attempt from the inbox reader", async () 
   const input = reader.getByRole("textbox", { name: "Edit document text" });
   await user.clear(input);
   await user.type(input, "Keep the qualifier.");
-  expect(calls.some(call => call.method === "POST")).toBe(false);
+  expect(calls.some(call => call.method === "POST" && call.url.endsWith("/document-review"))).toBe(false);
   await user.click(reader.getByRole("button", { name: "Approve edited version" }));
-  await waitFor(() => expect(calls.filter(call => call.method === "POST")).toMatchObject([{
+  await waitFor(() => expect(calls.filter(call => call.method === "POST" && call.url.endsWith("/document-review"))).toMatchObject([{
     body: { revisionId, attemptId: thread.currentAttemptId, body: "Keep the qualifier.", outcome: "approve", comments: [] },
   }]));
 });

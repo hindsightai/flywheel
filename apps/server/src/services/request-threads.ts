@@ -27,7 +27,7 @@ export function createRequestThreadService(
   notes: Pick<NoteRouter, "route">,
 ) {
   async function deliver(
-    tx: Tx, thread: Thread, messageId: string, attemptId: string | null, body: string, by: Actor, generation: number, fallback = false, revisionId?: string,
+    tx: Tx, thread: Thread, messageId: string, attemptId: string | null, body: string, by: Actor, generation: number, fallback = false, revisionId?: string, keepApprovalOpen?: true,
   ): Promise<string | null> {
     const owner = await resolveRequestOwner(tx, thread.companyId, thread.sourceTaskId, thread.ownerAgentId, thread);
     if (!owner) return null;
@@ -41,7 +41,7 @@ export function createRequestThreadService(
       companyId: thread.companyId, agentId: owner.id, taskId: owned ? task.id : null,
       reason: "question_answered", detail: `request-thread-reply:${messageId}:${generation}`, requestedBy: by,
       payload: {
-        requestThreadReplies: [{ threadId: thread.id, subject: thread.subject, messageId, attemptId, sourceTaskId: thread.sourceTaskId, body, revisionId }],
+        requestThreadReplies: [{ threadId: thread.id, subject: thread.subject, messageId, attemptId, sourceTaskId: thread.sourceTaskId, body, revisionId, ...(keepApprovalOpen && { keepApprovalOpen }) }],
         ...(owned && task.status === "done" ? { answeredAfterDone: true } : {}),
       },
     });
@@ -115,11 +115,12 @@ export function createRequestThreadService(
       if (input.kind === "reply") {
         if (attempt && !can(role, "decisions:answer")) throw new ForbiddenError("You cannot answer this request");
         if (!(await resolveRequestOwner(tx, companyId, thread.sourceTaskId, thread.ownerAgentId, thread))) throw new ConflictError("This conversation has no active agent who can receive a reply");
+        if (input.keepApprovalOpen && (!attempt || interaction?.kind !== "approve")) throw stale(attempt, actor);
         const message = await appendRequestMessage(tx, companyId, id, {
           body: input.body, deliveryKey: input.deliveryKey, sender: { kind: "user", id: userId, role, team: null },
         });
-        afterCommit.push(() => { void notes.route({ companyId, sourceId: `inbox:${message.id}` }); });
-        if (attempt) {
+        if (!input.keepApprovalOpen) afterCommit.push(() => { void notes.route({ companyId, sourceId: `inbox:${message.id}` }); });
+        if (attempt && !input.keepApprovalOpen) {
           const [closed] = await tx.update(requestThreadAttempts).set({ status: "answered", outcome: attempt.sourceKind === "access_request" ? "reply_received" : "answered", closedAt: new Date() })
             .where(and(eq(requestThreadAttempts.id, attempt.id), eq(requestThreadAttempts.status, "open")))
             .returning({ id: requestThreadAttempts.id });
@@ -128,9 +129,9 @@ export function createRequestThreadService(
         }
         const revisionId = attempt?.review?.revisionId ?? attempt?.reviewedDocument?.revisionId ?? interaction?.payload.revisionId;
         wakeId = await deliver(tx, thread, message.id, attempt?.id ?? null, input.body, by, 1, false,
-          typeof revisionId === "string" ? revisionId : undefined);
+          typeof revisionId === "string" ? revisionId : undefined, input.keepApprovalOpen);
         nextWakeAt = new Date(Date.now() + DELIVERY_RETRY_AFTER_MS);
-        outcome = { messageId: message.id, attemptId: attempt?.id ?? null, status: attempt ? "answered" : null };
+        outcome = { messageId: message.id, attemptId: attempt?.id ?? null, status: input.keepApprovalOpen ? "open" : attempt ? "answered" : null };
       } else {
         if (!attempt) throw stale(attempt, actor);
         const action = attempt.actions.find(({ key }) => key === input.action);
@@ -238,7 +239,7 @@ export function createRequestThreadService(
           const [attempt] = command.result.attemptId ? await tx.select({ review: requestThreadAttempts.review }).from(requestThreadAttempts)
             .where(eq(requestThreadAttempts.id, command.result.attemptId)) : [];
           const replacement = await deliver(tx, thread, command.result.messageId, command.result.attemptId, input.body,
-            { kind: "user", id: command.actorUserId }, wakeAttempts, true, attempt?.review?.revisionId);
+            { kind: "user", id: command.actorUserId }, wakeAttempts, true, attempt?.review?.revisionId, input.keepApprovalOpen);
           await tx.update(requestThreadCommands).set({ wakeId: replacement, wakeAttempts, nextWakeAt }).where(where);
         });
       }

@@ -58,6 +58,39 @@ describe("a version-bound inbox review", () => {
     return { stages, work, task, auth, write, ask, reads };
   }
 
+  it.each(["request_revision", "approve"])("submits %s against the original work product when the approval contains only its text", async outcome => {
+    const { work, task, write } = await reviewFixture();
+    const original = await write("Check the assumptions.");
+    const first = await ctx.services.interactions.requestFromAgent(companyId, t.writer.id, task.id, null, {
+      title: "Check the assumptions", subject: { kind: "document", documentId: null, title: work.title, body: "Check the assumptions.", previousBody: null },
+    }, { draft: { deliveryKey: newId(), subject: "Review", body: "Please review this version." } });
+    const path = `/api/v1/companies/${companyId}/interactions/${first.id}/document-review`;
+    const { target } = await (await ctx.request("GET", path)).json();
+    expect(target).toMatchObject({ documentId: original.row.id, revisionId: original.row.currentRevisionId });
+    const question = await ctx.request("POST", `/api/v1/companies/${companyId}/mailbox/conversations/${first.requestThreadId}/reply`, {
+      deliveryKey: newId(), expectedAttemptId: target.attemptId, keepApprovalOpen: true, body: "Where did the assumptions come from?",
+    });
+    expect(question.status, await question.clone().text()).toBe(200);
+    expect(await question.json()).toMatchObject({ attemptId: target.attemptId, status: "open" });
+    const result = await ctx.request("POST", path, { submissionId: newId(), revisionId: target.revisionId, attemptId: target.attemptId,
+      outcome, body: "Check both assumptions.", comments: [{ source: "draft", quote: "both", start: 6, end: 10, prefix: "Check ", suffix: " assumptions.", body: "Give evidence for each." }] });
+    expect(result.status, await result.clone().text()).toBe(200);
+    expect((await ctx.services.workProducts.get(companyId, work.id)).deliverable?.body).toBe("Check both assumptions.");
+    expect(await ctx.services.annotations.list(companyId, original.row.id)).toMatchObject([{ quote: "both" }]);
+  });
+
+  it("keeps an unlinked snapshot read-only if a matching revision first appears after the request", async () => {
+    const { task, work, write } = await reviewFixture();
+    await write("Earlier text.");
+    const first = await ctx.services.interactions.requestFromAgent(companyId, t.writer.id, task.id, null, {
+      title: "Approval", subject: { kind: "document", documentId: null, title: work.title, body: "Different text.", previousBody: null },
+    }, { draft: { deliveryKey: newId(), subject: "Review", body: "Read the snapshot." } });
+    const path = `/api/v1/companies/${companyId}/interactions/${first.id}/document-review`;
+    expect(await (await ctx.request("GET", path)).json()).toEqual({ target: null });
+    await write("Different text.");
+    expect(await (await ctx.request("GET", path)).json()).toEqual({ target: null });
+  });
+
   it("approves the exact reviewer text, keeps the original message, and pins the decision receipt to the edited revision", async () => {
     const { stages, work, auth, write, ask, reads } = await reviewFixture();
     const original = await write("# Offer");

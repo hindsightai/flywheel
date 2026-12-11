@@ -130,7 +130,7 @@ function RequestReadingPane({ thread, rows, returnTo, access, feedback, embedded
   };
   const reply = useMutation({
     mutationFn: () => apiFetch(base + "/reply", {
-      method: "POST", body: { body, deliveryKey, expectedAttemptId: draftAttempt }, schema: RequestThreadMutationResult,
+      method: "POST", body: { body, deliveryKey, expectedAttemptId: draftAttempt, ...(askAboutDocument && { keepApprovalOpen: true }) }, schema: RequestThreadMutationResult,
     }),
     onError: (error) => { if (isApiError(error, "conflict")) return refresh(); },
     onSuccess: () => {
@@ -195,7 +195,7 @@ function RequestReadingPane({ thread, rows, returnTo, access, feedback, embedded
   const pinnedRevision = activeMessage?.review?.revisionId ?? activeMessage?.document?.revisionId;
   const matchesText = session && (pinnedRevision
     ? session.target.revisionId === pinnedRevision
-    : embedded?.documentId === session.target.documentId && embedded.body === session.target.body);
+    : embedded && (!embedded.documentId || embedded.documentId === session.target.documentId) && embedded.body === session.target.body);
   const currentReview = matchesText && activeMessage && session.target.attemptId === thread.currentAttemptId ? session : null;
   // Keep an open review visible when a background refresh closes or replaces the attempt.
   const [openedReview, setOpenedReview] = useState<{ key: string; session: NonNullable<typeof session> } | null>(null);
@@ -209,7 +209,8 @@ function RequestReadingPane({ thread, rows, returnTo, access, feedback, embedded
   }, [reader, activeKey, currentReview, openedReview]);
   const hasDocument = !!activeMessage && activeMessage.review?.material !== "preview" && !!(activeMessage.review?.markdown?.trim() || activeMessage.document?.revisionId || activeMessage.document?.body.trim() || embedded?.body.trim());
   const readerChanged = reader !== null && !thread.messages.some((message) => readerKey(message) === reader);
-  const replyLabel = recipient ? t("replyToRole", { role: recipient }) : t("reply");
+  const askAboutDocument = !!approval && hasDocument && !!thread.currentAttemptId;
+  const replyLabel = askAboutDocument ? t("askAboutDocument") : recipient ? t("replyToRole", { role: recipient }) : t("reply");
   const choiceQuestion = !!options?.length && !sourceAction && live.some(action => action.key === "respond");
   const writing = !!thread.ownerAgentId && canReply && (composing || !!body);
   const composer = thread.ownerAgentId && canReply ? (

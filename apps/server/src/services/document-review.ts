@@ -29,15 +29,29 @@ async function reviewContext(tx: Tx, actor: RequestThreadActor, id: string) {
   return { row, thread, actor };
 }
 
-/** Resolve a document snapshot only when its declared source is attached to this task and the body is exact. */
+/** A plain approval can refer to an attached document or the deliverable of its own task. */
+export async function approvalDocument(tx: Tx, companyId: string, taskId: string, documentId?: string | null) {
+  if (documentId) {
+    const [attached] = await taskReviewDocuments(tx, companyId, taskId, documentId);
+    if (attached) return { pin: attached, attached: true };
+  }
+  const current = await currentDeliverableRevisionOfTask(tx, companyId, taskId, { lock: true });
+  if (!current || await deliverableMediaOf(tx, companyId, current.workProductId)) return null;
+  const [pin] = await tx.select({ documentId: documents.id, title: documents.title, revisionId: documentRevisions.id,
+    revisionNumber: documentRevisions.revisionNumber }).from(documentRevisions)
+    .innerJoin(documents, eq(documents.id, documentRevisions.documentId))
+    .where(and(eq(documentRevisions.id, current.revisionId), documentId ? eq(documents.id, documentId) : undefined));
+  return pin ? { pin, attached: false } : null;
+}
+
 export async function pinApprovalSubject(tx: Tx, companyId: string, taskId: string, payload: ApprovePayload, at?: Date) {
   const subject = payload.subject;
-  if (payload.effect || subject?.kind !== "document" || !subject.documentId) return null;
-  const [attached] = await taskReviewDocuments(tx, companyId, taskId, subject.documentId);
-  if (!attached) return null;
-  const version = await docs.findRevisionById(tx, companyId, attached.revisionId);
+  if (payload.effect || subject?.kind !== "document") return null;
+  const source = await approvalDocument(tx, companyId, taskId, subject.documentId);
+  if (!source) return null;
+  const version = await docs.findRevisionById(tx, companyId, source.pin.revisionId);
   if (!version || version.body !== subject.body || version.mediaArtifactId || (at && version.createdAt > at)) return null;
-  return attached;
+  return source;
 }
 
 type ReviewContext = Awaited<ReturnType<typeof reviewContext>>;
@@ -48,10 +62,10 @@ async function targetWithin(tx: Tx, { row, thread, actor }: ReviewContext) {
   if (row.kind !== "approve" || row.status !== "pending") return null;
   if (effect && ((effect.kind !== "complete_task" && effect.kind !== "send_out") || effect.taskId !== row.taskId)) return null;
   if (!effect && !payload.reviewedDocument) {
-    // Requests authored before source pinning kept the document ID and a copy of the text.
-    const pin = await pinApprovalSubject(tx, row.companyId, row.taskId, payload, row.pendingSince);
-    if (!pin) return null;
-    payload = { ...payload, reviewedDocument: pin };
+    // An older request may carry only the text visible when it was sent.
+    const source = await pinApprovalSubject(tx, row.companyId, row.taskId, payload, row.pendingSince);
+    if (!source) return null;
+    payload = { ...payload, reviewedDocument: source.pin };
   }
   const attempt = thread && await getOpenRequestAttempt(tx, thread.id);
   if (thread && (!attempt || attempt.sourceId !== row.id || attempt.sourceKind !== "interaction")) return null;
@@ -64,7 +78,7 @@ async function targetWithin(tx: Tx, { row, thread, actor }: ReviewContext) {
   if (payload.reviewedDocument) {
     if (review || payload.revisionId) return null;
     if (effect && await currentDeliverableRevisionOfTask(tx, row.companyId, row.taskId, { lock: true })) return null;
-    const [doc] = await taskReviewDocuments(tx, row.companyId, row.taskId, payload.reviewedDocument.documentId);
+    const doc = (await approvalDocument(tx, row.companyId, row.taskId, payload.reviewedDocument.documentId))?.pin;
     if (!doc || doc.revisionId !== payload.reviewedDocument.revisionId || (attempt?.reviewedDocument && attempt.reviewedDocument.revisionId !== doc.revisionId)) return null;
     revisionId = doc.revisionId;
   } else {

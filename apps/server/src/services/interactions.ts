@@ -1,4 +1,4 @@
-import { discoverDocumentReview, pinApprovalSubject, submitDocumentReview, type SubmittedDocumentReview } from "./document-review";
+import { approvalDocument, discoverDocumentReview, pinApprovalSubject, submitDocumentReview, type SubmittedDocumentReview } from "./document-review";
 import type { DocumentReviewSubmit } from "@hindsight-os/shared";
 import type { RequestThreadActor } from "../repos/request-threads";
 import { requireAttachable, taskReviewDocuments } from "./attached-documents";
@@ -674,8 +674,8 @@ export function createInteractionService(deps: InteractionServiceDeps) {
       const review = await reviewForInteraction(tx, companyId, id);
       const pinned = payload.reviewedDocument;
       if (pinned && next === "approved") {
-        const [attached] = await taskReviewDocuments(tx, companyId, row.taskId, pinned.documentId);
-        if (attached?.revisionId !== pinned.revisionId || (by.kind === "user" && options.shownRevision !== pinned.revisionId)) {
+        const source = await approvalDocument(tx, companyId, row.taskId, pinned.documentId);
+        if (source?.pin.revisionId !== pinned.revisionId || (by.kind === "user" && options.shownRevision !== pinned.revisionId)) {
           throw new ConflictError("The attached document changed. Request review of its current revision.", { code: "document_changed" });
         }
       }
@@ -1021,10 +1021,10 @@ export function createInteractionService(deps: InteractionServiceDeps) {
         await assertRequestFilesWithin(tx, companyId, taskId, agentId, input);
         await hooks.before?.(tx);
         if (!input.effect && hooks.draft) {
-          const pin = await pinApprovalSubject(tx, companyId, taskId, input);
-          if (pin) {
-            await requireAttachable(tx, companyId, [pin.documentId], { kind: "agent", id: agentId });
-            input = { ...input, reviewedDocument: pin };
+          const source = await pinApprovalSubject(tx, companyId, taskId, input);
+          if (source) {
+            if (source.attached) await requireAttachable(tx, companyId, [source.pin.documentId], { kind: "agent", id: agentId });
+            input = { ...input, reviewedDocument: source.pin };
           }
           return authoredApproval(tx, companyId, agentId, taskId, runId, input, hooks.draft, hooks, command);
         }

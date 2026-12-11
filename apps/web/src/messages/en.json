@@ -67,6 +67,7 @@
     "documentContents": "In this document",
     "readDocumentType": "Read full {type}",
     "approveDocumentType": "Approve {type}",
+    "askAboutDocument": "Ask a question",
     "reviewDocument": "Review document",
     "readDocument": "Read full document",
     "approveDocument": "Approve document",
