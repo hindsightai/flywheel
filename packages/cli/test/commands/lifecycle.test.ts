@@ -525,9 +525,9 @@ test("an external database refuses without --skip-backup", async () => {
   assert.deepEqual(listBackups(h.paths), []);
 });
 
-test("update sets up the browser and the media tools after the download and before the stop, and a failure stops nothing", async () => {
+test("update --media sets up the browser and the media tools after the download and before the stop, and a failure stops nothing", async () => {
   const h = upgradeHarness("browser-step");
-  const result = await runUpdate({ check: false, yes: true }, { ...h.deps, ensureBrowser: async (_paths, o) => {
+  const result = await runUpdate({ check: false, yes: true, media: true }, { ...h.deps, ensureBrowser: async (_paths, o) => {
     h.events.push("browser");
     o.say("Could not download Chrome for Testing: socket hang up.");
   }, ensureMedia: async () => void h.events.push("media") });
@@ -536,9 +536,9 @@ test("update sets up the browser and the media tools after the download and befo
   assert.ok(h.events.includes("start (shim 0.3.0)"));
 });
 
-test("update can defer optional media provisioning while completing the upgrade", async () => {
+test("a default update completes without a host media installation", async () => {
   const h = upgradeHarness("defer-media");
-  const result = await runUpdate({ check: false, yes: true, media: false }, {
+  const result = await runUpdate({ check: false, yes: true }, {
     ...h.deps, ensureMedia: async () => assert.fail("unexpected host media installation"),
   });
   assert.equal(result.installed, "0.3.0");

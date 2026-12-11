@@ -461,7 +461,7 @@ test("onboard sets up the browser after the config exists and before it starts, 
         say: (l) => said.push(l),
       },
     );
-    assert.deepEqual(events, ["browser, with a config", "media", "start"]);
+    assert.deepEqual(events, ["browser, with a config", "start"]);
     assert.match(said.join("\n"), /Could not download Chrome for Testing: socket hang up\./);
     assert.match(said.join("\n"), /hindsight-os browser install/);
   } finally {
@@ -506,7 +506,7 @@ test("onboard --dev does not set up a browser or the media tools", async () => {
   }
 });
 
-test("an interactive onboard asks about images after the media tools and before it starts, and --yes does not ask", async () => {
+test("an interactive onboard asks about images before it starts, and --yes does not ask", async () => {
   const { home: own, cleanup: done } = tempHome();
   const { home: quiet, cleanup: doneQuiet } = tempHome();
   try {
@@ -516,10 +516,10 @@ test("an interactive onboard asks about images after the media tools and before 
       { instanceId: "default", yes: false, service: false, browser: false, start: true, env: {} },
       { ...base, paths: instancePaths(own, "default"), interactive: true, chooseMemory: async () => ({ kind: "embedded" }), setUpHarnesses: async () => false, confirmAccessToken: async () => false },
     );
-    assert.deepEqual(events, ["media", "images", "start"]);
+    assert.deepEqual(events, ["images", "start"]);
     events.length = 0;
     await runOnboard({ instanceId: "default", yes: true, service: false, browser: false, start: true, env: {} }, { ...base, paths: instancePaths(quiet, "default") });
-    assert.deepEqual(events, ["media", "start"]);
+    assert.deepEqual(events, ["start"]);
   } finally {
     done();
     doneQuiet();

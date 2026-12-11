@@ -350,7 +350,7 @@ export async function runUpdate(options: UpdateOptions, given: UpdateDeps = {}):
   }
   // Before the restart, so the new server finds the browser when it starts. A browser that fails stops nothing.
   await (deps.ensureBrowser ?? ensureBrowser)(paths, { exec, say, interactive: !options.yes && Boolean(process.stdin.isTTY && process.stdout.isTTY), env: process.env });
-  if (options.media !== false) {
+  if (options.media === true) {
     await (deps.ensureMedia ?? ensureMedia)(paths, { exec, say, interactive: !options.yes && Boolean(process.stdin.isTTY && process.stdout.isTTY), env: process.env });
   }
   // The new value goes into config.json with the shim swap. The backup is taken before it, so a restore brings the
@@ -621,7 +621,8 @@ export function registerUpdateCommand(program: Command): void {
     .option("--check", "only say whether there is a new version", false)
     .addOption(new Option("--channel <channel>", "follow this channel from now on").choices(["latest", "next"]))
     .option("-y, --yes", "do not ask before the update", false)
-    .option("--no-media", "defer the optional media toolkit and model downloads")
+    .option("--media", "also install the standalone media toolkit on this host", false)
+    .option("--no-media", "leave software provisioning to installed catalog packages")
     .option("--no-wait", "stop without waiting for running work")
     .option("--wait-minutes <minutes>", "how long to wait for running work", positiveMinutes, 30)
     .option("--skip-backup", "take no backup (an external database needs this)", false)

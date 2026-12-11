@@ -307,6 +307,29 @@ async function verifyPackedTeamInstalls(port, cli, env) {
   say(teamReleases.length + " packed team releases installed, including a retried support-only CLI installation");
 }
 
+/** Materialize the packed catalog without dispatching external work or target downloads.
+ * Keep these installations out of the support instance whose upgrade and rollback we verify. */
+async function verifyCatalogOffline(workDir, cli, baseEnv) {
+  const env = { ...baseEnv, HOS_HOME: join(workDir, "catalog-instance"), HOS_RUNTIME: "off", HOS_HINDSIGHT_MODE: "fake" };
+  run(process.execPath, [cli, "onboard", "--yes", "--no-service", "--no-browser", "--no-start"], { env });
+  const config = JSON.parse(readFileSync(join(env.HOS_HOME, "default", "config.json"), "utf8"));
+  const child = spawn(process.execPath, [cli, "start", "--foreground"], {env,stdio:"inherit"});
+  try {
+    await waitUntil(async () => (await fetch(`http://127.0.0.1:${config.server.port}/api/v1/health`)).ok,
+      120_000, "the offline catalog API", () => child.exitCode === null ? null : "The catalog instance stopped");
+    await verifyPackedTeamInstalls(config.server.port, cli, env);
+  } finally { await stopChild(child); }
+}
+
+async function stopChild(child) {
+  if (child.exitCode !== null || child.signalCode !== null) return;
+  await new Promise(resolve => {
+    const force = setTimeout(() => child.kill("SIGKILL"), 30_000);
+    child.once("exit", () => { clearTimeout(force); resolve(); });
+    child.kill("SIGTERM");
+  });
+}
+
 async function main() {
   const args = parseArgs(process.argv.slice(2));
   const fake = args.harness === "fake";
@@ -345,10 +368,9 @@ async function main() {
   if (version.stdout.trim() !== expected) throw new Error(`the installed command reports version "${version.stdout.trim()}", not ${expected}`);
   say(`installed hindsight-os ${expected}`);
 
-  // Local rehearsals can leave host media packages alone. Release CI exercises provisioning by default.
-  const mediaOptions = env.HOS_VERIFY_SKIP_MEDIA === "1" ? ["--no-media"] : [];
   say(`onboard --yes into ${args.home}`);
-  run(process.execPath, [cli, "onboard", "--yes", "--no-service", "--no-browser", ...mediaOptions, "--no-start"], { env });
+  run(process.execPath, [cli, "onboard", "--yes", "--no-service", "--no-browser", "--no-start"], { env });
+  if (existsSync(join(args.home, "default", "media"))) throw new Error("Onboarding created a media installation before selecting a package");
   const config = JSON.parse(readFileSync(join(args.home, "default", "config.json"), "utf8"));
   if (fake && config.hindsight.mode !== "fake") throw new Error(`onboard wrote hindsight.mode "${config.hindsight.mode}" with HOS_HINDSIGHT_MODE=fake`);
   const port = config.server.port;
@@ -431,12 +453,12 @@ async function main() {
     // A catalog install reads the skills and solutions from disk, so this fails when the package does not carry them.
     say("a catalog entry, from the shipped files");
     const entries = await api(port, "GET", "/api/v1/solutions");
-    const entry = (entries.items ?? entries).find((item) => item.key === "automate-seo-strategy");
-    if (!entry) throw new Error("the catalog does not list automate-seo-strategy");
+    const entry = (entries.items ?? entries).find((item) => item.key === "answer-support-tickets");
+    if (!entry) throw new Error("the catalog does not list answer-support-tickets");
     const catalogOrganization = await api(port, "POST", "/api/v1/companies", { name: "Verify Catalog", slug: "verify-catalog" });
-    await api(port, "POST", `/api/v1/companies/${catalogOrganization.id}/solutions/automate-seo-strategy/instantiate`, { name: "Verify catalog entry", variables: {} });
+    await api(port, "POST", `/api/v1/companies/${catalogOrganization.id}/solutions/answer-support-tickets/instantiate`, { name: "Verify catalog entry", variables: {} });
     say("ok: a catalog entry installed");
-    await verifyPackedTeamInstalls(port, cli, env);
+    await verifyCatalogOffline(workDir, cli, env);
     // Exercise the offline migration CLI from the installed copy, where catalog assets and migrations are bundled.
     const inventory = spawnSync(command, [...(args.managed ? [] : [cli]), "--instance", "default", "work-model", "inventory",
       "--organization", catalogOrganization.id], { env, encoding: "utf8", maxBuffer: 8 * 1024 * 1024 });
@@ -448,24 +470,12 @@ async function main() {
 
     if (args.upgrade) {
       const runId = runs.find((r) => r.status === "completed").id;
-      await verifyUpgrade({ env, mediaOptions, workDir, tarball, shim: command, restart, port, dbPort: config.database.port, version: expected, kept: { companyId: company.id, taskId: task.id, runId } });
+      await verifyUpgrade({ env, workDir, tarball, shim: command, restart, port, dbPort: config.database.port, version: expected, kept: { companyId: company.id, taskId: task.id, runId } });
+      if (existsSync(join(instanceDir, "media")) || existsSync(join(instanceDir, "packages/environments"))) throw new Error("Support-only update installed media software");
     }
   } finally {
-    if (child) {
-      child.kill("SIGTERM");
-      await new Promise((resolve) => {
-        const force = setTimeout(() => {
-          child.kill("SIGKILL");
-          resolve();
-        }, 30_000);
-        child.once("exit", () => {
-          clearTimeout(force);
-          resolve();
-        });
-      });
-    } else {
-      await stopPid(pidFile);
-    }
+    if (child) await stopChild(child);
+    else await stopPid(pidFile);
     if (args.keep) say(`kept ${args.home} and ${workDir}`);
     else for (const dir of [args.home, workDir]) rmSync(dir, { recursive: true, force: true });
   }
@@ -523,7 +533,7 @@ async function verifyUpgrade(o) {
   const cli = (...args) => spawnSync(o.shim, [...args, "--yes", "--restart-command", o.restart], { stdio: "inherit", env: o.env }).status;
 
   say(`update from ${o.version} to ${good}`);
-  const updated = cli("update", ...o.mediaOptions, "--from-tarball", goodTarball);
+  const updated = cli("update", "--from-tarball", goodTarball);
   if (updated !== 0) throw new Error(`The update to ${good} exited ${updated}`);
   const info = await assertRunning(o, good);
   if (info.updated?.version !== good) throw new Error(`GET /api/v1/instance returns updated ${JSON.stringify(info.updated)}. It should name ${good}`);
@@ -534,7 +544,7 @@ async function verifyUpgrade(o) {
   say(`ok: ${good} runs, its migration applied, the organization, the task and the run remain, and the server says it was updated`);
 
   say(`update from ${good} to ${bad}, whose server exits at start`);
-  const failed = cli("update", ...o.mediaOptions, "--from-tarball", badTarball);
+  const failed = cli("update", "--from-tarball", badTarball);
   if (failed === 0) throw new Error(`The update to ${bad} exited 0, but its server cannot start`);
   await assertRunning(o, good);
   if (!(await upgradeTableExists(o.dbPort))) throw new Error(`The data of ${good} did not come back after the failed update`);
