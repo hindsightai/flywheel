@@ -175,7 +175,7 @@ You stay in charge. Anything your rules say needs approval waits for you in one 
 ## The catalog
 
 Each catalog entry is a business function, ready to install. It brings the roles, the plan template, the routines,
-the skills, the measures and the tools the team needs. You answer a few setup questions and connect your accounts.
+the skills, the measures and the tools the team needs. In the install preview, choose the components you want and where they run. Review their downloads, account permissions and paid resources before building the team. You can change those choices in team settings. [Package structure and authoring guide](packages/skills-catalog/entries/README.md)
 
 <table>
 <tr>
@@ -406,8 +406,8 @@ packages/
   cli/               hindsight-os onboard, configure, start, doctor, service, …
   db/                Drizzle schema and migrations
   hindsight-client/  A typed wrapper over the Hindsight client
-  shared/            Zod schemas and the catalog entries
-  skills-catalog/    The skills agents load: testing-a-strategy, review-protocol, …
+  shared/            Zod schemas, package compiler and browser catalog projections
+  skills-catalog/    Versioned catalog packages, shared methods and the package reader
   ui/                Shared React components
 ```
 
