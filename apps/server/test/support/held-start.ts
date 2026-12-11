@@ -1,3 +1,5 @@
+import { vi } from "vitest";
+import * as catalog from "@hindsight-os/skills-catalog";
 import { SOLUTIONS, Solution, findSolution } from "@hindsight-os/shared";
 
 /** The job that holds the start of an entry in a test. */
@@ -14,13 +16,25 @@ export const holdTheStart = (entry: Solution | string) => {
   return Solution.parse({ ...base, startingWork: { ...base.startingWork, jobs: [...base.startingWork.jobs, HOLDING_JOB] } });
 };
 
+const shippedPackage = catalog.shippedPackage;
+
+/** Install a synthetic legacy fixture through the compatibility reader. */
+export function useTestEntry(entry: Solution) {
+  const original = SOLUTIONS[entry.key]!;
+  const resolver = vi.spyOn(catalog, "shippedPackage").mockImplementation(key => key === entry.key ? undefined : shippedPackage(key));
+  SOLUTIONS[entry.key] = entry;
+  return () => {
+    SOLUTIONS[entry.key] = original;
+    resolver.mockRestore();
+  };
+}
+
 /** Runs the test body with the entry of the same key swapped for this version of it, and puts it back. */
 export async function withEntry<T>(entry: Solution, body: () => Promise<T>): Promise<T> {
-  const original = SOLUTIONS[entry.key]!;
-  SOLUTIONS[entry.key] = entry;
+  const restore = useTestEntry(entry);
   try {
     return await body();
   } finally {
-    SOLUTIONS[entry.key] = original;
+    restore();
   }
 }

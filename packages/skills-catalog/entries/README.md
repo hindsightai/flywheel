@@ -33,3 +33,22 @@ hindsight-os catalog apply hindsight/answer-support-tickets \
 ```
 
 For an existing team, pass `--team` to both commands. A team that asks what it should do accepts `--want`. Use `--choice renderer=implementation` for a declared alternative and `--target component=environment-id` for placement. Review and change an installed function's choices under **Team settings → Functions → Package settings**.
+
+Run `pnpm catalog:project` after changing the default definition of a shipped entry. This refreshes the browser-compatible TypeScript projections. The parity suite compares them with the compiled packages.
+
+## Configuring a worker
+
+For an external renderer, create an organization execution environment and declare its platform, architecture and GPU availability. Select that environment for the component in the install preview. The worker's operator provides a REST connection with an HTTPS URL and `packageProtocol` set to `jobs/v1`. Bind its token through the organization vault. In the function's package settings, grant the required scopes and a maximum charge per job in cents. An installation does not convey another team's permission to use an account.
+
+The worker implements these paths relative to the connection URL:
+
+| Request | Contract |
+|---|---|
+| GET `artifacts/{sha256}` | Readiness for the requested target and operation. Return the digest, target ID and ready flag, or 404. |
+| POST `artifacts` or PUT `artifacts/{sha256}` | Prepare a locked image or environment, fetch a locked external input, or receive the bytes of a bundled input. |
+| POST `quotes` | Return a maximum charge in cents and attest that the worker enforces the maximum and supports idempotent submission. |
+| POST `jobs` | Accept the target, component, release digest, artifact digests and spending limit. Return a job ID. Reusing the idempotency key must return the original job. |
+| GET `jobs/by-key/{key}` | Recover the job ID after an interrupted submission. Return 404 only when no such job was accepted. |
+| GET `jobs/{id}` and GET `jobs/{id}/output` | Return job status, then the completed output's filename, media type, byte count, SHA-256 and bytes. |
+
+For additional local download hosts, set `HOS_PACKAGE_DOWNLOAD_ORIGINS` to the approved comma-separated HTTPS origins on the instance. Redirect destinations must also be approved. A package can instead include locked files under its own directory.

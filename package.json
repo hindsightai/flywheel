@@ -9,6 +9,7 @@
   },
   "packageManager": "pnpm@10.16.0",
   "scripts": {
+    "catalog:project": "pnpm --dir apps/server exec tsx ../../scripts/project-catalog.ts",
     "dev": "node scripts/dev.mjs",
     "dev:server": "pnpm --filter @hindsight-os/server dev",
     "dev:web": "pnpm --filter @hindsight-os/web dev",

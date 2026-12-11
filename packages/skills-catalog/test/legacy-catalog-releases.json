@@ -1,0 +1,110 @@
+[
+  {
+    "alias": "answer-support-tickets",
+    "release": "hindsight/answer-support-tickets@1.0.0",
+    "releaseDigest": "5c2370e1afd96dcd451e9bd8729107285e20b99df7a83c6608af209f38c94830",
+    "legacyDefinitionDigest": "9b8fb32381400d951ed3e465134b43f921b6ad78705d078b0bd38cf0d675cd8e"
+  },
+  {
+    "alias": "automate-seo-strategy",
+    "release": "hindsight/automate-seo-strategy@1.0.0",
+    "releaseDigest": "72f88b9e4bb51b0373bb36a99ceb1fbbd1fcd89fa4268dd62cf5191de6cd71dc",
+    "legacyDefinitionDigest": "bcf03a0ee5e248e585346b5d23cd0cf3912ce061241908ae137333cf92d642bb"
+  },
+  {
+    "alias": "book-qualified-meetings",
+    "release": "hindsight/book-qualified-meetings@1.0.0",
+    "releaseDigest": "c795ef00da8f51eb10b1c4457f1d26cedf31fb8e8d9bd555ddb52c959b0b8e1b",
+    "legacyDefinitionDigest": "793342ec21eda147a6f2c10d151476f6a2d11f007e7c7186672aa04c3b3f8758"
+  },
+  {
+    "alias": "distribute-content-on-social",
+    "release": "hindsight/distribute-content-on-social@1.0.0",
+    "releaseDigest": "de3cab29987892dea5d3ba695e753e123516a766b54055b3c1b12cb2621d8f84",
+    "legacyDefinitionDigest": "7a280405b7bfda885c7e1338e703a863ead8ba499f456af1938d1e98847fe7f3"
+  },
+  {
+    "alias": "get-recommended-in-ai-tools",
+    "release": "hindsight/get-recommended-in-ai-tools@1.0.0",
+    "releaseDigest": "3f7e24b394f79f531e7c8112bb0e054dfc9a1a94530cc94a8c00c76c97573378",
+    "legacyDefinitionDigest": "4918c283da773b079d438c78f3ce16a07dadbf31b5eec5cb5adc1ba90af48655"
+  },
+  {
+    "alias": "keep-documentation-up-to-date",
+    "release": "hindsight/keep-documentation-up-to-date@1.0.0",
+    "releaseDigest": "82eb4586245930eec6aa601b42b5e51dc1e73e779261698ea52fc30e8a30bc75",
+    "legacyDefinitionDigest": "c6d7b7f08e5ce93fd893713aaa2ec9a436383be8d3c4463ba7e2255ac22972ee"
+  },
+  {
+    "alias": "look-for-investment-opportunities",
+    "release": "hindsight/look-for-investment-opportunities@1.0.0",
+    "releaseDigest": "d3ed788ad4da7f087bf3efcb4fde65b2ba3fa9cce3977b30ce7b72a43312612b",
+    "legacyDefinitionDigest": "11c6c01e608f4bdd41119bb69bc697b0072646430fc625ccfc1d45269f906a94"
+  },
+  {
+    "alias": "onboard-new-employees",
+    "release": "hindsight/onboard-new-employees@1.0.0",
+    "releaseDigest": "64c059ec275cb0da36e94f0818e7d103f052a90b009ed86f7c91ce16f5a99959",
+    "legacyDefinitionDigest": "ec1ec0a22512227e8267e46b8331ed959d0c8a35793ff932ad0fd0d979805932"
+  },
+  {
+    "alias": "order-to-cash",
+    "release": "hindsight/order-to-cash@1.0.0",
+    "releaseDigest": "fc15a4b7cea4c23e9ecdd66527ea1c7ef18db039999a236db72c57ed55355173",
+    "legacyDefinitionDigest": "f581a04f784badc74bbaebafe6ffbbb6048e353ffc782fe54ebb58e623776638"
+  },
+  {
+    "alias": "process-vendor-invoices",
+    "release": "hindsight/process-vendor-invoices@1.0.0",
+    "releaseDigest": "68ef80ee1f4b1e5468e0ed5d5800ebea6ce155fb9bfba03cddfba987441bb873",
+    "legacyDefinitionDigest": "735b7265b67edd5fed26f20f9b15694dad4e6a204d4c207e67cabefb96a320f7"
+  },
+  {
+    "alias": "publish-long-form-content",
+    "release": "hindsight/publish-long-form-content@1.0.0",
+    "releaseDigest": "1342d139d064f6fa54e6f675551dfe7c2ad3c5ad3bc798128ce0c64ba891e999",
+    "legacyDefinitionDigest": "b73a684baf4b801b358115ee35fd1cf195d69b55871fb3365f8f772f5e92e1f0"
+  },
+  {
+    "alias": "run-a-youtube-channel",
+    "release": "hindsight/run-a-youtube-channel@1.0.0",
+    "releaseDigest": "d8b48a39cd02f9d4f235568e20d1bc0ef73ef7563e7e4d6278d3da86d14738c3",
+    "legacyDefinitionDigest": "adc4e301a934e5cd9bf181ac92f39c7eea8f614b8dbb74819a7ee0d720d030bf"
+  },
+  {
+    "alias": "run-social-media",
+    "release": "hindsight/run-social-media@1.0.0",
+    "releaseDigest": "7881ae1c6d86318a3342d0c2bf28fc37e26267119219b469c623873649a98eaf",
+    "legacyDefinitionDigest": "4facb18d6df78d1d26b533d725d3bf1d212244667d930f05fc82c53b540a42b1"
+  },
+  {
+    "alias": "screen-and-schedule-job-applicants",
+    "release": "hindsight/screen-and-schedule-job-applicants@1.0.0",
+    "releaseDigest": "306302a7c15648da036dd4fc012101aee4778acedb4582182aea564f73b1132e",
+    "legacyDefinitionDigest": "3c164a5e623d1a2d321d52b63bd6fa82137f4a943480ea08e26b2abad44856b8"
+  },
+  {
+    "alias": "start-from-nothing",
+    "release": "hindsight/start-from-nothing@1.0.0",
+    "releaseDigest": "64524a15c942980216b54d81715fce1a3f9d2307007d633a4ce97e4a040daa41",
+    "legacyDefinitionDigest": "f8d9e7ba28ed0f1b46cc46e1a2931d11288847dd5a8aa3812d975596b795ca25"
+  },
+  {
+    "alias": "turn-visitors-into-customers",
+    "release": "hindsight/turn-visitors-into-customers@1.0.0",
+    "releaseDigest": "eedd99b23254356b4ce3a5d09c48e6f16a141d5915afd2b20fa0c3ecd15f2e24",
+    "legacyDefinitionDigest": "e8fdcdc4ffa671e672fb7a9ec185960094e68e079373d47c1fe9abee17d6964f"
+  },
+  {
+    "alias": "watch-competitors",
+    "release": "hindsight/watch-competitors@1.0.0",
+    "releaseDigest": "e727295d1f6162f08842d8205ca04795c31d162519a63172509b3dbf8335c8c3",
+    "legacyDefinitionDigest": "6b7c43955f4ab7060db85bfabf01e3802eb2cdaf7245c26c5e518102463eb051"
+  },
+  {
+    "alias": "write-and-send-the-newsletter",
+    "release": "hindsight/write-and-send-the-newsletter@1.0.0",
+    "releaseDigest": "cae118bab7e2ae58e3cc0b486eb26d33b034fb26d7593024ab9a420aef8260a7",
+    "legacyDefinitionDigest": "1e9f9b1154e3647e894ef047311c2b77740fbcdf8cc7f3d92e72c609e23773bd"
+  }
+]
