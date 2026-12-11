@@ -54,6 +54,7 @@ export function startWorker(db: Database, runtime: Runtime, log: Logger, ttlMs: 
   let stopped = false;
   let busy = false;
   let expires = 0;
+  let nextShellCheck = 0;
   async function poll() {
     if (stopped || busy) return;
     busy = true;
@@ -66,6 +67,11 @@ export function startWorker(db: Database, runtime: Runtime, log: Logger, ttlMs: 
           else runtime.executor.abortForLeaseLoss(current.runId);
           return;
         }
+      }
+      if (Date.now() >= nextShellCheck) {
+        nextShellCheck = Date.now() + 60_000;
+        await runtime.supervisor.recoverShellTasks(new Date(), owner);
+        if (stopped) return;
       }
       const started = performance.now();
       const claim = await claimQueuedRun(db, owner, ttlMs);

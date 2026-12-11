@@ -21,8 +21,9 @@ function renderResults(lines: string[], heading: string, results: TaskResults | 
   if (!results || results.shown.length === 0) return;
   lines.push("", heading, "Each task is done.");
   const shown = results.shown.slice(0, RESULTS_MAX_TASKS);
+  if (shown.some(r => r.id)) lines.push("read_task_file lists handoff files by source taskId and copies an attachment into your workspace.");
   for (const r of shown) {
-    lines.push(`- ${r.identifier}: ${JSON.stringify(r.title)}`, `  Summary: ${resultSummary(r.summary)}`);
+    lines.push(`- ${r.identifier}: ${JSON.stringify(r.title)}${r.id ? ` (taskId: ${r.id})` : ""}`, `  Summary: ${resultSummary(r.summary)}`);
     if (r.documents.length > 0) {
       const named = r.documents.slice(0, RESULT_DOCUMENTS_MAX).map((d) => `${JSON.stringify(d.title)} (key: ${d.key}, id: ${d.id})`);
       const more = r.documents.length - RESULT_DOCUMENTS_MAX;

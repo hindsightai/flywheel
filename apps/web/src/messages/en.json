@@ -324,6 +324,8 @@
     "apiHttp": "The health check returned HTTP {status}. This page will retry in 10 seconds.",
     "apiInvalid": "The health check returned an unexpected response. This page will retry in 10 seconds.",
     "apiDownHint": "The connection failed. This page will retry in 10 seconds.",
+    "shellUnavailable": "Work is waiting for a worker shell.",
+    "shellUnavailableHint": "Run hindsight-os doctor on the worker. Affected tasks resume after the shell check passes.",
     "runtimeDown": "Agents cannot save files on this server.",
     "runtimeDownHint": "Hindsight OS is retrying."
   },
@@ -556,6 +558,7 @@
     "upstream_error": "The model provider had a problem; the run retries at {retryAt}.",
     "environment_unavailable": "{environment} did not start for {agent}; the run retries at {retryAt}.",
     "browser_capacity": "Waiting for a browser. The team will retry automatically.",
+    "shell_unavailable": "{agent} is waiting for the Codex shell to start. Work resumes when the shell passes its health check.",
     "runtime_fault": "{agent} could not save files or run commands on this server. The server handles this and starts the task again.",
     "stopped_inactive": "{agent} was stopped after showing no activity; it will be retried.",
     "hire_pending_approval": "{agent} is waiting for your approval before it can start.",
@@ -3006,6 +3009,10 @@
       "handOver": {
         "done": "{agent} handed over a deliverable",
         "tried": "{agent} tried to hand over a deliverable"
+      },
+      "readTaskFile": {
+        "done": "{agent} read files attached to {task}",
+        "tried": "{agent} tried to read files attached to {task}"
       },
       "attachFile": {
         "done": "{agent} attached a file to {task}",

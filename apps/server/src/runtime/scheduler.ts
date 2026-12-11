@@ -5,6 +5,7 @@ import { utcDayWindow } from "../db/dates";
 import { pgErrorCode } from "../db/errors";
 import type { Logger } from "../log";
 import { findAgent, listTimerCandidates, updateAgent, type AgentRow } from "../repos/agents";
+import { undeliveredDocumentReview } from "../repos/request-reviews";
 import { findLiveCheckout } from "../repos/checkouts";
 import { countActiveForAgent, countRunsStartedInWindow, findRunningRunForTask, listDueRetries, listRecentRunsForTask } from "../repos/runs";
 import { listOpenBlockersForTask } from "../repos/task-relations";
@@ -151,6 +152,7 @@ export function createScheduler(deps: SchedulerDeps) {
         runningRunId: (await findRunningRunForTask(tx, wake.companyId, task.id))?.id ?? null,
         waitsForStage: waitsForStage(task),
         capacityWait: isAgentCapacityWait(task),
+        shellUnavailable: task.blockedReasonCode === "shell_unavailable",
       };
       const recent = await listRecentRunsForTask(tx, task.id);
       for (const run of recent) {
@@ -258,6 +260,13 @@ export function createScheduler(deps: SchedulerDeps) {
         const { evidenceVerification: _obsolete, ...remaining } = wake.payload;
         wake.payload = remaining;
         await updateWake(tx, wake.id, { payload: remaining });
+      }
+    }
+    if (wake.taskId && snap.task?.assigneeAgentId === agent.id && !wake.payload.sentBack) {
+      const sentBack = await undeliveredDocumentReview(tx, wake.companyId, wake.taskId, agent.id);
+      if (sentBack) {
+        wake.payload = { ...wake.payload, sentBack };
+        await updateWake(tx, wake.id, { payload: wake.payload });
       }
     }
     const payload = wake.payload as { retryOfRunId?: string; attempt?: number; forceFreshSession?: boolean };

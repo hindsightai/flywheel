@@ -52,12 +52,12 @@
     "sha256": "7c8d9eb2531081f04ca878479e28017c757c77ad0b46b76f0a91aac2e2e198b5"
   },
   "getting-stopped-work-moving-again": {
-    "version": "3",
-    "sha256": "2d64e10d81ce85fbb8208f22c78fd1a6d8602a0d86e50afb848fa445c404bfb6"
+    "version": "4",
+    "sha256": "6ce41907358f947466321ee5baa9bd3bc76bd9fe0a0bcca98daf3e07937527f1"
   },
   "handing-work-to-another-agent": {
-    "version": "30",
-    "sha256": "217e43a28444efc7573aa6c3ae9846319d1bd98cb232ffea880b2f425c78ae89"
+    "version": "31",
+    "sha256": "ad7f5562b864acaf5fc11b8f25aaaddd076e7909069e7a844d5383ca21bc1cfa"
   },
   "hiring-an-agent": {
     "version": "11",

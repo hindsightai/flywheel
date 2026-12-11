@@ -16,7 +16,12 @@ export async function claimQueuedRun(db: Database, owner: string, ttlMs: number)
   const [claim] = await db.execute<{ runId: string; generation: number }>(sql`
     with candidate as (
       select r.id from hindsight_os.runs r
-      where r.status = 'queued' and not exists (
+      where r.status = 'queued'
+      and not exists (
+        select 1 from hindsight_os.agent_wakeup_requests w where w.id = r.wake_id
+          and w.payload->>'shellRecoveryWorkerId' <> ${owner}::text
+          and r.created_at > clock_timestamp() - interval '1 minute'
+      ) and not exists (
         select 1 from hindsight_os.run_worker_leases l where l.run_id = r.id and l.expires_at > clock_timestamp()
       )
       order by r.created_at, r.id limit 1 for update of r skip locked

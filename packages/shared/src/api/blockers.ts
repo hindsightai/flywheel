@@ -91,6 +91,7 @@ export const BLOCKED_REASON_CODES = [
    * and the server shows the problem where it shows its own health.
    */
   "runtime_fault",
+  "shell_unavailable",
   "stopped_inactive",
   /** P1: the agent is a hire waiting in the operator's inbox, so nothing can run for it yet. */
   "hire_pending_approval",

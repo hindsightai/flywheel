@@ -5,6 +5,7 @@ import { printBanner } from "../banner";
 import { accessLink, generateAccessToken, readAccessToken, writeAccessToken } from "./access-token";
 import { openUrl } from "../browser";
 import { ensureBrowser } from "../browser-install";
+import { ensureCodexSandbox } from "../codex-sandbox";
 import { ensureMedia } from "../media-install";
 import { defaultConfig, HINDSIGHT_CLOUD_URL, normalizePublicUrl, readConfig, shownUrl, writeConfig, type HindsightLlmProvider, type InstanceConfig, type ManagedHindsight } from "../config";
 import { realExec, type Exec } from "../exec";
@@ -299,6 +300,7 @@ export async function runOnboard(options: OnboardOptions, deps: OnboardDeps = {}
     const started = readConfig(paths);
     const harnessChanged = started && interactive ? (await harnessStep(started)).changed : false;
     const imagesChanged = started && interactive && !options.dev ? await imageStep() : false;
+    if (!options.dev) await ensureCodexSandbox(exec, say);
     if (started && (harnessChanged || imagesChanged)) {
       const manager = await detectServiceManager({ instanceId: paths.instanceId, userHome: options.env.HOME ?? process.env.HOME ?? "", cli: paths.managedCli, hosHome: paths.home, logDir: paths.logs, exec });
       // The definition is written again first: a coding agent installed since then is on a PATH the old one lacks.
@@ -358,6 +360,8 @@ export async function runOnboard(options: OnboardOptions, deps: OnboardDeps = {}
   // The media tools agents make videos with. A failure stops nothing, and each missing part prints its command.
   if (!options.dev && options.media !== false) await (deps.ensureMedia ?? ensureMedia)(paths, { exec, say, interactive, env: options.env });
   if (!options.dev && interactive) await imageStep();
+
+  if (!options.dev) await ensureCodexSandbox(exec, say);
 
   // The service runs a managed copy, never an npx cache path.
   let manager: ServiceManager | null = null;

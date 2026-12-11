@@ -281,6 +281,12 @@ export async function listOpenTasksForAgent(db: Executor, companyId: string, age
     .orderBy(asc(tasks.id));
 }
 
+export async function hasOpenTaskWithBlocker(db: Executor, companyId: string, code: string): Promise<boolean> {
+  const [task] = await db.select({ id: tasks.id }).from(tasks)
+    .where(and(eq(tasks.companyId, companyId), eq(tasks.blockedReasonCode, code), notInArray(tasks.status, ["done", "cancelled"]))).limit(1);
+  return !!task;
+}
+
 /**
  * Every task the company stopped for one of these codes. The budget resume reads it to clear its own sentences:
  * raising a limit has to reach the task card, and nothing else knows which tasks a lifted budget covers.

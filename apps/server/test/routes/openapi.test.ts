@@ -74,6 +74,7 @@ describe("OpenAPI document", () => {
       "/api/v1/agents/me/tasks/{id}/checkout",
       "/api/v1/agents/me/tasks/{id}/dependencies",
       "/api/v1/agents/me/tasks/{id}/interactions",
+      "/api/v1/agents/me/tasks/{id}/read-file",
       "/api/v1/agents/me/tasks/{id}/reassign",
       "/api/v1/agents/me/tasks/{id}/release",
       "/api/v1/agents/me/tasks/{id}/request-changes",

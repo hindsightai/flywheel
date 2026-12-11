@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { Readable, Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { and, asc, eq, inArray, sql } from "drizzle-orm";
-import { assets, folderItems, folders, labels, newId, taskAttachments, taskLabels, tasks, type Database } from "@hindsight-os/db";
+import { assets, folderItems, folders, labels, newId, taskAttachments, taskLabels, tasks, type Executor, type Database } from "@hindsight-os/db";
 import { slugify, type Actor, type Asset, type Folder, type FolderCreate, type FolderKind, type FolderPatch, type Label, type LabelCreate, type TaskAttachment } from "@hindsight-os/shared";
 import { isUniqueViolation } from "../db/errors";
 import { ConflictError, NotFoundError, RangeNotSatisfiableError, ValidationError } from "../errors";
@@ -17,7 +17,7 @@ import { findCompanyById } from "../repos/companies";
  *
  * An allowlist, not a denylist. The attack this stops is an uploaded `.html` or `.svg` served from the
  * product's own origin: it would run script with the session cookie attached. SVG is the one that catches
- * people out — it is an image to a user and a script host to a browser — so it is not here.
+ * people out: a source SVG attachment is stored as an opaque download and never served as image/svg+xml.
  */
 const ALLOWED_CONTENT_TYPES = new Set([
   "image/png",
@@ -51,7 +51,7 @@ export const DELIVERABLE_CONTENT_TYPES = new Set([...ALLOWED_CONTENT_TYPES, "vid
 
 /** The deliverable kinds a file maps onto, by extension. Anything else is a `file`, which the gallery draws as its mark. */
 export const CONTENT_TYPE_BY_EXTENSION: Record<string, string> = {
-  pdf: "application/pdf", png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", gif: "image/gif", webp: "image/webp",
+  svg: "image/svg+xml", pdf: "application/pdf", png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", gif: "image/gif", webp: "image/webp",
   mp4: "video/mp4", webm: "video/webm", mov: "video/quicktime", mp3: "audio/mpeg", m4a: "audio/mp4", wav: "audio/wav",
   txt: "text/plain", csv: "text/csv", md: "text/markdown", json: "application/json", zip: "application/zip",
 };
@@ -124,7 +124,7 @@ export type UploadInput = {
   filename: string | null;
   contentType: string;
   by: Actor | null;
-  /** Which ceiling and which content type list. An attachment by default, so every existing caller keeps what it had. */
+  /** Selects the upload ceiling and allowed content types. Defaults to attachment. */
   as?: "attachment" | "deliverable";
   /** The deliverable type this file is for. Its own `maxBytes` narrows the ceiling. */
   deliverableTypeId?: string | null;
@@ -302,7 +302,11 @@ export function createAttachmentService(deps: AttachmentServiceDeps) {
       const deliverableTypeId = input.deliverableTypeId ?? null;
       const deliverable = input.as === "deliverable" || deliverableTypeId !== null;
       const allowed = deliverable ? DELIVERABLE_CONTENT_TYPES : ALLOWED_CONTENT_TYPES;
-      if (!allowed.has(input.contentType)) throw new ValidationError("That kind of file cannot be uploaded here", { field: "contentType", contentType: input.contentType });
+      // SVG is editable source. Store it as an opaque download so every serving path,
+      // including download tickets and request threads, gets the same safe MIME type.
+      const svgSource = !deliverable && input.contentType === "image/svg+xml" && input.filename?.toLowerCase().endsWith(".svg");
+      const contentType = svgSource ? "application/octet-stream" : input.contentType;
+      if (!svgSource && !allowed.has(contentType)) throw new ValidationError("That kind of file cannot be uploaded here", { field: "contentType", contentType: input.contentType });
       const maxBytes = await ceilingFor(companyId, deliverable, deliverableTypeId);
       const declared = "bytes" in input ? input.bytes.byteLength : input.byteSize;
       if (declared > maxBytes) throw new ValidationError("That file is too large", { field: "file", maxBytes });
@@ -317,7 +321,7 @@ export function createAttachmentService(deps: AttachmentServiceDeps) {
           companyId,
           objectKey,
           provider: writeProvider,
-          contentType: input.contentType,
+          contentType,
           byteSize: stored.byteSize,
           sha256: stored.sha256,
           // Kept as a label only. It is never joined into a path, here or anywhere.
@@ -328,6 +332,17 @@ export function createAttachmentService(deps: AttachmentServiceDeps) {
         .returning();
       if (!row) throw new Error("the asset vanished after insert");
       return toAsset(row);
+    },
+
+    /** The historic event ID makes replay idempotent and records which attempted handoff supplied the file. */
+    async restoreFile(tx: Executor, file: { companyId: string; sourceId: string; eventId: string; agentId: string; filename: string; sha256: string; bytes: Buffer }) {
+      const { companyId, sourceId, eventId, filename, sha256, bytes } = file;
+      const objectKey = `${companyId}/${eventId}`;
+      await mkdir(join(storageRoot(writeProvider), companyId), { recursive: true });
+      await writeFile(join(storageRoot(writeProvider), objectKey), bytes, { mode: 0o600 });
+      await tx.insert(assets).values({ id: eventId, companyId, provider: writeProvider, objectKey, originalFilename: filename,
+        byteSize: bytes.length, sha256, contentType: "application/octet-stream", createdByKind: "agent", createdById: file.agentId });
+      await tx.insert(taskAttachments).values({ id: eventId, companyId, taskId: sourceId, assetId: eventId });
     },
 
     async companyOfPublicAsset(assetId: string): Promise<string> {

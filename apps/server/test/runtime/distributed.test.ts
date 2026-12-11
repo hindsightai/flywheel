@@ -59,6 +59,25 @@ describe("distributed run ownership", () => {
     }
   }, 60_000);
 
+  it("gives a recovered task to the worker that passed its shell check, with takeover if that worker leaves", async () => {
+    const ctx = await createTestContext({ processRole: "api" }, { runtime: "manual" });
+    try {
+      await ctx.reset();
+      const companyId = (await createCompany(ctx)).id;
+      const agentId = (await hireAgent(ctx, companyId, { name: "Analyst", title: "Analyst", harness: { kind: "fake", config: {} } })).id;
+      const preferred = randomUUID();
+      const task = await createTask(ctx, companyId, { title: "Compute a forecast", assignee: { kind: "agent", id: agentId }, status: "todo" });
+      await ctx.db.execute(sql`update hindsight_os.agent_wakeup_requests set payload = jsonb_build_object('shellRecoveryWorkerId', ${preferred}::text) where task_id = ${task.id}`);
+      await ctx.runtime.tick();
+      expect(await claimQueuedRun(ctx.db, randomUUID(), 30_000)).toBeNull();
+      const first = await claimQueuedRun(ctx.db, preferred, 30_000);
+      expect(first).toBeTruthy();
+      await ctx.db.execute(sql`update hindsight_os.runs set created_at = clock_timestamp() - interval '2 minutes' where id = ${first!.runId}`);
+      await ctx.db.execute(sql`update hindsight_os.run_worker_leases set expires_at = clock_timestamp() - interval '1 second' where run_id = ${first!.runId}`);
+      expect(await claimQueuedRun(ctx.db, randomUUID(), 30_000)).toMatchObject({ runId: first!.runId });
+    } finally { await ctx.close(); }
+  }, 60_000);
+
   it("elects one claimant, rejects a stale owner and preserves uncertain effects for review", async () => {
     const ctx = await createTestContext({ processRole: "api" }, { runtime: "manual" });
     try {

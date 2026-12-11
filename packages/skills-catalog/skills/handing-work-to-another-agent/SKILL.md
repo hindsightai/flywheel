@@ -1,7 +1,7 @@
 ---
 name: handing-work-to-another-agent
 description: "Open this when you give work to another agent with `create_task`, when your task is a stage of a work product, or when another agent gives work to you. Read here when to hand work on, what the task must say, and how to order the steps."
-version: 30
+version: 31
 tags: [doctrine, delegation]
 builtIn: true
 requires: [starting-and-ending-a-task]
@@ -72,6 +72,10 @@ When you start work that nobody asked for, give the key of the measure that the 
 Write the steps of the task as a numbered list. Give the slug of each skill that the assignee needs.
 
 When several tasks serve 1 result, file 1 task for the result first. Give its id as `parentTaskId` of each task under it.
+
+## Working files for the next task
+
+Call `attach_file` on each working file the next task needs. Give the source task ID and the filenames in your handoff. On the receiving task, call `read_task_file` with that task ID to list its attachments, then with the attachment ID to get a local copy. Use the returned path in your own workspace.
 
 ## The documents of the task
 

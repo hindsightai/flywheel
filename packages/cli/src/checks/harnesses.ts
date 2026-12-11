@@ -1,4 +1,5 @@
 import type { DetectedHarness } from "@hindsight-os/shared";
+import { probeCodexSandbox, sandboxFailure } from "../codex-sandbox";
 import { SIGN_IN } from "./shared";
 import type { Check, CheckResult } from "./types";
 
@@ -35,11 +36,18 @@ function line(h: DetectedHarness): CheckResult | null {
  * One line per coding agent on this computer, plus — only when not one of them can run an agent — the single line
  * that says so. Two yellow lines and no red one would let `doctor` exit 0 on a machine where nothing can work.
  */
-export const harnessesCheck: Check = async (_ctx, state) => {
+export const harnessesCheck: Check = async (ctx, state) => {
   const list = await state.harnesses();
   // Harnesses with no binary (a command, a webhook, the test one) are not things on this machine to report on.
   const machine = list.items.filter((h) => h.binary !== null);
   const results = machine.map(line).filter((r): r is CheckResult => r !== null);
+  const codex = machine.find((h) => h.kind === "codex_local" && h.path && h.status !== "missing");
+  if (codex?.path && (ctx.platform ?? process.platform) === "linux") {
+    const sandbox = await probeCodexSandbox(ctx.exec, codex.path);
+    results.push(sandbox.code === 0
+      ? { name: "Codex sandbox", status: "pass", message: "Ran a command in the workspace sandbox" }
+      : { name: "Codex sandbox", status: "fail", message: sandboxFailure(sandbox), fix: "Run hindsight-os onboard to check sandbox prerequisites for this host." });
+  }
   const runnable = machine.filter((h) => h.adapter);
   if (runnable.some((h) => h.status === "ready" || h.status === "unknown")) return results;
   const installed = runnable.find((h) => h.status === "needs_login");

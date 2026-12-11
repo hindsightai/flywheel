@@ -94,7 +94,8 @@ export function createWakeService(deps: WakeServiceDeps) {
       const task = input.taskId ? await lockTask(tx, input.companyId, input.taskId) : null;
       // Keep incoming replies and comments on the normal queue. Claim skips the task until the hold ends.
       const capacityWait = isAgentCapacityWait(task);
-      const refusal = capacityWait ? null : refusalFor(agent, input.reason);
+      const shellWait = task?.blockedReasonCode === "shell_unavailable";
+      const refusal = capacityWait || shellWait ? null : refusalFor(agent, input.reason);
       if (refusal) return refuse(tx, input, agent, refusal.code, refusal.params);
       // A done task carries no sentence. Nothing on it waits, so a sentence there tells the person nothing true.
       const taskIsOpen = input.taskId ? !isClosed(task) : false;
@@ -102,7 +103,7 @@ export function createWakeService(deps: WakeServiceDeps) {
       // person owes an answer to: the page hides both, so a pending question read as nothing at all until the run ended.
       // The active run can still need a watchdog decision or a browser slot while the next wake waits.
       const cause = task?.blockedReasonCode;
-      const saysWhyItWaits = taskIsOpen && !capacityWait && cause !== "inactivity" && cause !== "browser_capacity" && !(cause && OPERATOR_OWED_CODES.includes(cause as BlockedReasonCode));
+      const saysWhyItWaits = taskIsOpen && !capacityWait && cause !== "inactivity" && cause !== "browser_capacity" && !shellWait && !(cause && OPERATOR_OWED_CODES.includes(cause as BlockedReasonCode));
 
       let booked: WakeRow[] = [];
       const replaced: WakeRow[] = [];

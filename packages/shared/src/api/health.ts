@@ -32,5 +32,5 @@ export type HealthResponse = z.infer<typeof HealthResponse>;
  * runtime fault that has no known fix. It closes when a later run of that agent ends without one. Only a member of the
  * organization reads it, so the public health check names no organization's faults.
  */
-export const RuntimeHealth = z.object({ ok: z.boolean(), problem: z.enum(["cannot_save_files"]).nullable() }).meta({ id: "RuntimeHealth" });
+export const RuntimeHealth = z.object({ ok: z.boolean(), problem: z.enum(["cannot_save_files", "shell_unavailable"]).nullable() }).meta({ id: "RuntimeHealth" });
 export type RuntimeHealth = z.infer<typeof RuntimeHealth>;

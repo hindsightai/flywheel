@@ -118,7 +118,7 @@ export async function updateWake(db: Executor, id: string, changes: Partial<Pick
 /** Keep the original wake and its payload while the task waits. It becomes claimable when capacity returns. */
 function dueWake(now: Date) {
   return and(eq(agentWakeupRequests.status, "pending"), or(isNull(agentWakeupRequests.notBefore), lte(agentWakeupRequests.notBefore, now)),
-    sql`not exists (select 1 from ${tasks} where ${tasks.id} = ${agentWakeupRequests.taskId} and not ${outsideAgentCapacityWait})`);
+    sql`not exists (select 1 from ${tasks} where ${tasks.id} = ${agentWakeupRequests.taskId} and (not ${outsideAgentCapacityWait} or ${tasks.blockedReasonCode} = 'shell_unavailable'))`);
 }
 
 /**

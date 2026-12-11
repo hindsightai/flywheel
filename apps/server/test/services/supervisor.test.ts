@@ -1,8 +1,9 @@
-import { newId, supervisorActions, taskBlockers } from "@hindsight-os/db";
+import { newId, runs, tasks, supervisorActions, taskBlockers } from "@hindsight-os/db";
 import { listOpenBlockersByCause } from "../../src/repos/task-blockers";
 import { desc, eq, sql } from "drizzle-orm";
-import { createCompany, createTask, createTeam, hireAgent, startRun, wakesFor } from "../support/fixtures";
-import { createTestContext, type TestContext } from "../support/harness";
+import { createCompany, createTask, createTeam, finishRun, hireAgent, startRun, wakesFor } from "../support/fixtures";
+import { createSupervisorService } from "../../src/services/supervisor";
+import { silentLog, createTestContext, type TestContext } from "../support/harness";
 
 let ctx: TestContext;
 beforeAll(async () => {
@@ -23,6 +24,61 @@ const actions = async (companyId: string) =>
   (await ctx.db.select().from(supervisorActions).where(eq(supervisorActions.companyId, companyId)).orderBy(desc(supervisorActions.createdAt), desc(supervisorActions.id))) as { cause: string; action: string; code: string; params: Record<string, unknown> }[];
 
 describe("the job", () => {
+  it("recovers a historical Codex shell stop on a custom team only when its execution environment works", async () => {
+    const { companyId, agentId, taskId } = await scene("Reconcile invoices");
+    await createTeam(ctx, companyId, { name: "Accounts", slug: "accounts", leadAgentId: agentId, agentIds: [agentId] });
+    const run = await startRun(ctx, companyId, agentId, taskId);
+    await finishRun(ctx, run.id, { outcome: "blocked" });
+    await ctx.db.update(runs).set({ harness: "codex_local" }).where(eq(runs.id, run.id));
+    await ctx.db.update(tasks).set({ status: "blocked" }).where(eq(tasks.id, taskId));
+    await ctx.runtime.blockers.block(null, { companyId, taskId, runId: run.id, cause: "agent_blocked",
+      params: { agent: "Writer", detail: "The shell failed with bwrap: setting up uid map: Permission denied" } });
+    let healthy = false;
+    const supervisor = createSupervisorService({ ...ctx.services, db: ctx.db, log: silentLog, recovery: ctx.runtime.recovery,
+      executor: ctx.runtime.executor, codexShellHealthy: async () => healthy });
+    const now = new Date(Date.now() + 60 * 60_000);
+    await supervisor.sweep(now);
+    expect((await blocked(companyId, taskId)).code).toBe("shell_unavailable");
+    await supervisor.sweep(new Date(+now + 60 * 60_000));
+    expect(await actions(companyId)).toHaveLength(0);
+    await ctx.services.wakes.enqueue(null, { companyId, agentId, taskId, reason: "manual", detail: "check", requestedBy: null });
+    await ctx.runtime.tick();
+    await ctx.runtime.drain();
+    expect(await ctx.db.select({ id: runs.id }).from(runs).where(eq(runs.taskId, taskId))).toHaveLength(1);
+    healthy = true;
+    await Promise.all([supervisor.sweep(now), supervisor.sweep(now)]);
+    expect(await blocked(companyId, taskId)).toBeNull();
+    const [task] = await ctx.db.select().from(tasks).where(eq(tasks.id, taskId));
+    expect(task?.status).toBe("todo");
+    expect(await actions(companyId)).toEqual([expect.objectContaining({ cause: "shell_unavailable", action: "released_and_rewoke" })]);
+    const pending = (await wakesFor(ctx, companyId, agentId)).filter(w => w.taskId === taskId && w.status === "pending");
+    expect(pending).toEqual([expect.objectContaining({ payload: expect.objectContaining({ shellRecovery: true, forceFreshSession: true }) })]);
+    await ctx.runtime.tick();
+    await ctx.runtime.drain();
+    const resumed = (await ctx.db.select().from(runs).where(eq(runs.taskId, taskId))).filter(row => row.id !== run.id);
+    expect(resumed).toEqual([expect.objectContaining({ forceFreshSession: true })]);
+  });
+
+  it("bounds shell probes per worker pass and checks later tasks during a prolonged outage", async () => {
+    const { companyId, agentId } = await scene();
+    const stopped = [];
+    for (let n = 0; n < 5; n++) {
+      const task = await createTask(ctx, companyId, { title: `Invoice ${n}`, assignee: { kind: "agent", id: agentId } });
+      const run = await startRun(ctx, companyId, agentId, task.id);
+      await finishRun(ctx, run.id, { outcome: "blocked" });
+      await ctx.db.update(runs).set({ harness: "codex_local" }).where(eq(runs.id, run.id));
+      await ctx.runtime.blockers.block(null, { companyId, taskId: task.id, runId: run.id, cause: "shell_unavailable", params: {} });
+      stopped.push(task.id);
+    }
+    const checked: string[] = [];
+    const supervisor = createSupervisorService({ ...ctx.services, db: ctx.db, log: silentLog, recovery: ctx.runtime.recovery, executor: ctx.runtime.executor,
+      codexShellHealthy: async (_company, _agent, taskId) => { checked.push(taskId); return false; } });
+    await supervisor.recoverShellTasks();
+    expect(checked).toHaveLength(4);
+    await supervisor.recoverShellTasks();
+    expect(new Set(checked)).toEqual(new Set(stopped));
+  });
+
   it("retries an exhausted run once after the cool-down and rewrites the sentence to what it did", async () => {
     const { companyId, agentId, taskId } = await scene();
     const run = await startRun(ctx, companyId, agentId, taskId);

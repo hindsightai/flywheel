@@ -38,9 +38,10 @@ describe("the task in the prompt", () => {
       expect(prompt).not.toContain("## What the tasks this task depends on produced");
     });
     it("renders each finished task this task depends on, so the agent does not fetch it", () => {
-      const { prompt } = buildRunPrompt({ ...base, task: { ...base.task, inputResults: { shown: [result(3, { summary: null })], total: 1 } } });
+      const { prompt } = buildRunPrompt({ ...base, task: { ...base.task, inputResults: { shown: [{ ...result(3, { summary: null }), id: "source-id" }], total: 1 } } });
       expect(prompt).toContain("## What the tasks this task depends on produced");
-      expect(prompt).toContain('- ACME-3: "Part 3"');
+      expect(prompt).toContain('- ACME-3: "Part 3" (taskId: source-id)');
+      expect(prompt).toContain("read_task_file");
       expect(prompt).toContain("  Summary: none");
       expect(prompt).toContain('  Documents: "Evidence 3" (key: evidence-3, id: doc-3)');
       expect(prompt).not.toContain("## What the finished subtasks produced");

@@ -161,6 +161,8 @@ export const FACTS: RegExp[] = [
   line(`${V}: ${V}`),
   line(`- ${V} \\(${STATUS}\\): ${V}`),
   fixed("Each task is done."),
+  fixed("read_task_file lists handoff files by source taskId and copies an attachment into your workspace."),
+  line(`- ${V}: ${V} \\(taskId: ${V}\\)`),
   line(`  Summary: (?:none|${V})`),
   line(`  Documents: ${V} \\(key: ${V}, id: ${V}\\)(?:; ${V} \\(key: ${V}, id: ${V}\\))*(?:; and \\d+ more)?`),
   line("\\d+ more (?:finished subtasks|finished tasks this task depends on) are not shown\\."),

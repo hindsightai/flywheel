@@ -411,7 +411,8 @@ export function createTaskService(deps: TaskServiceDeps) {
           eq(agentWakeupRequests.status, "refused"),
           eq(agentWakeupRequests.refusedCode, "dependency"),
           notExists(tx.select({ id: runs.id }).from(runs).where(and(eq(runs.companyId, companyId), eq(runs.taskId, taskId), gte(runs.startedAt, agentWakeupRequests.resolvedAt)))),
-          sql`${agentWakeupRequests.payload} ? 'sentBack'`,
+          // Admission restores inline document reviews after checking the exact submission.
+          sql`${agentWakeupRequests.payload} ? 'sentBack' and ${agentWakeupRequests.payload} #> '{sentBack,documentReview}' is null`,
         ),
       )
       .orderBy(desc(agentWakeupRequests.resolvedAt))
@@ -669,7 +670,7 @@ export function createTaskService(deps: TaskServiceDeps) {
     await record(tx, companyId, taskId, actor, { kind: "status_changed", data: { before: current.status, after: "blocked" } });
   }
 
-  async function unblockStatus(tx: Executor, companyId: string, taskId: string, actor: RequestActor): Promise<void> {
+  async function unblockStatus(tx: Executor, companyId: string, taskId: string, actor: RequestActor | null): Promise<void> {
     const current = await load(tx, companyId, taskId);
     if (current.status !== "blocked") return;
     await repo.updateTask(tx, companyId, taskId, { status: "todo" });

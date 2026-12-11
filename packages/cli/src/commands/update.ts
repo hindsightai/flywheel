@@ -6,6 +6,7 @@ import { InvalidArgumentError, Option, type Command } from "commander";
 import pc from "picocolors";
 import { browserImage, pullBrowserImage, relayToken, runBrowserContainer, seccompProfile } from "../browser-container";
 import { ensureBrowser } from "../browser-install";
+import { ensureCodexSandbox } from "../codex-sandbox";
 import { ensureMedia } from "../media-install";
 import { readConfig, writeConfig, type InstanceConfig } from "../config";
 import { realExec, type Exec } from "../exec";
@@ -348,6 +349,7 @@ export async function runUpdate(options: UpdateOptions, given: UpdateDeps = {}):
     say(`Downloading ${nextBrowser}`);
     await pullBrowserImage(exec, nextBrowser);
   }
+  await ensureCodexSandbox(exec, say);
   // Before the restart, so the new server finds the browser when it starts. A browser that fails stops nothing.
   await (deps.ensureBrowser ?? ensureBrowser)(paths, { exec, say, interactive: !options.yes && Boolean(process.stdin.isTTY && process.stdout.isTTY), env: process.env });
   if (options.media !== false) {

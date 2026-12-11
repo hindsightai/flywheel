@@ -241,6 +241,10 @@ import { createImprovementService } from "./services/improvements";
 import { createConnectionReachService } from "./services/connection-reach";
 import { createPendingConnectsService } from "./services/pending-connects";
 import { createSecretsService } from "./services/secrets";
+import { findAgent } from "./repos/agents";
+import { hasOpenTaskWithBlocker } from "./repos/tasks";
+import { probeCodexShellHealth } from "./adapters/codex-local/shell-health";
+import { agentWorkDir } from "./runtime/workdir";
 import { createSupervisorService } from "./services/supervisor";
 import { createTaskService, type ChannelPublishSeam, type TaskHoldSeam, type TaskService, type TaskSetupSeam, type TaskStageMoveSeam } from "./services/tasks";
 import { createStageMoves } from "./services/stage-moves";
@@ -917,7 +921,17 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   runtime.registerPhase("browser-pools", { everyMs: 60_000, run: (now) => environments.ensureBrowserPools(now).then(() => undefined) });
   const learnings = createLearningsService({ db: deps.db });
   // Built after the runtime, because the job needs the recovery pass, the executor's map of live runs and the run service.
-  const supervisor = createSupervisorService({ holds: holdsRef, db: deps.db, log: deps.log, blockers, tasks, stageMoves, runs, recovery: runtime.recovery, executor: runtime.executor, agentApi, wakes });
+  const supervisor = createSupervisorService({
+    ...(!distributed || config.processRole === "worker" ? {
+      async codexShellHealthy(companyId: string, agentId: string, taskId: string) {
+        const agent = await findAgent(deps.db, companyId, agentId);
+        if (agent?.harness?.kind !== "codex_local") return false;
+        const environment = await environments.resolveEnvironment(companyId, agentId);
+        if (environment.driver !== "local") return false;
+        return probeCodexShellHealth(agent.harness.config, agentWorkDir({ instanceDir: config.instanceDir, companyId, taskId }));
+      },
+    } : {}),
+    holds: holdsRef, db: deps.db, log: deps.log, blockers, tasks, stageMoves, runs, recovery: runtime.recovery, executor: runtime.executor, agentApi, wakes });
   runtime.attachSupervisor(supervisor);
   runtime.registerPhase("lookback-dispatch", { everyMs: 30_000, run: () => dispatchPendingLookbacks(deps.db, tasks, skillsService).then(() => undefined) });
   runtime.registerPhase("work-product-memory", { everyMs: 30_000, run: async now => workMemoryDelivery.startDelivery(now) });
@@ -1060,7 +1074,10 @@ export function createApp({ config, deps, services = createServices({ config, de
   app.use("/api/v1/companies/:companyId/*", companyCapabilityGuard({ db: deps.db, principal, tenancy: slots.TENANCY, isRegistered: (method, path) => registered.is?.(method, path) ?? false }));
   app.use("/api/v1/companies/:companyId/*",privateMailGuard(deps.db,currentActor));
 
-  app.route("/", healthRoutes(config, { ...deps, runtimeProblem: async (companyId) => ((await listOpenRuntimeFaults(deps.db, { companyId })).some((open) => failsTheRun(open.fault) && !open.fault.fix) ? "cannot_save_files" : null) }));
+  app.route("/", healthRoutes(config, { ...deps, runtimeProblem: async (companyId) => {
+    if (await hasOpenTaskWithBlocker(deps.db, companyId, "shell_unavailable")) return "shell_unavailable";
+    return (await listOpenRuntimeFaults(deps.db, { companyId })).some((open) => failsTheRun(open.fault) && !open.fault.fix) ? "cannot_save_files" : null;
+  } }));
   app.route("/", setupPageRoutes(config));
   app.route("/", instanceRoutes({ db: deps.db, instance, principal, provides, version: config.version, log: deps.log }));
   app.route("/", meRoutes({ db: deps.db, principal, tenancy: slots.TENANCY }));

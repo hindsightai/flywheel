@@ -21,6 +21,7 @@ import type { AgentApiService } from "./agent-api";
 import type { BlockerService } from "./blockers";
 import type { StageMoves } from "./stage-moves";
 import type { TaskHoldSeam, TaskService } from "./tasks";
+import { createCodexShellRecovery } from "./codex-shell-recovery";
 import { repairStrandedBrowser } from "./browser-capacity";
 import { recoverPlanContinuations } from "./getting-started";
 import { recoverFinalStageChecks } from "./final-stage-recovery";
@@ -39,13 +40,14 @@ export interface SupervisorServiceDeps {
   log: Logger;
   blockers: BlockerService;
   runs: Pick<RunService, "retryNow">;
-  tasks: Pick<TaskService, "repairReciprocalRevisions">;
+  tasks: Pick<TaskService, "repairReciprocalRevisions" | "unblockStatus">;
+  codexShellHealthy?(companyId: string, agentId: string, taskId: string): Promise<boolean>;
   stageMoves: Pick<StageMoves, "resumePreparedHandoff">;
   recovery: Pick<Recovery, "reconcileOrphans">;
   executor: Pick<RunExecutor, "isInflight">;
   agentApi: Pick<AgentApiService, "forceRelease">;
   /** The stranded release hands the task back and asks the agent to pick it up again; without the wake, "started again" would be a lie. */
-  wakes: Pick<WakeService, "enqueue" | "promoteDeferred">;
+  wakes: Pick<WakeService, "enqueue" | "promoteDeferred" | "refusalFor">;
 }
 
 /** Three finished runs in a row that moved nothing: the executor's two continuations, then one more. */
@@ -71,6 +73,7 @@ const HANDLED: readonly BlockedReasonCode[] = ["retry_exhausted", "restart_stopp
 
 export function createSupervisorService(deps: SupervisorServiceDeps) {
   const { db } = deps;
+  const recoverShellTasks = createCodexShellRecovery(deps);
 
   /** Of these tasks, the ones in the team: by the team of their business function, or by their assignee's when they have none. */
   async function tasksInTeam(companyId: string, teamId: string, taskIds: string[]): Promise<Set<string>> {
@@ -206,9 +209,10 @@ export function createSupervisorService(deps: SupervisorServiceDeps) {
   }
 
   return {
+    recoverShellTasks,
     /** Registered as a 60 s runtime phase. One pass over the open blockers it owns, plus the held-reservation drain. */
     async sweep(now = new Date()): Promise<{ acted: number; reservationsReleased: number }> {
-      let acted = 0;
+      let acted = await recoverShellTasks(now);
       for (const blocker of await listOpenBlockersByCause(db, HANDLED, 100)) {
         const { agentId, params } = await subject(blocker);
         const base = { companyId: blocker.companyId, taskId: blocker.taskId, runId: blocker.runId, agentId };

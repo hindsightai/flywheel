@@ -1,6 +1,6 @@
 import { requestThreadVisibleTo, type RequestThreadActor } from "./request-threads";
 import { mailRecipient } from "./mail-recipient";
-import { tasks, workProducts, requestThreads, requestReviewObligations, requestThreadAttempts, taskInteractions, type Executor } from "@hindsight-os/db";
+import { agentWakeupRequests, documentReviewSubmissions, requestThreadMessages, runs, tasks, workProducts, requestThreads, requestReviewObligations, requestThreadAttempts, taskInteractions, type Executor } from "@hindsight-os/db";
 import { and, eq, exists, inArray, ne, or, sql, type SQL } from "drizzle-orm";
 
 /** A visible open review of the exact deliverable, including one on a dependency-blocked task. */
@@ -114,4 +114,40 @@ export async function hasReissuedReview(db: Executor, threadId: string, interact
     .where(and(eq(requestThreadAttempts.threadId, threadId), eq(requestThreadAttempts.sourceKind, "interaction"),
       eq(requestThreadAttempts.sourceId, interactionId), sql`${requestThreadAttempts.review} is not null`)).limit(2);
   return attempts.length === 2;
+}
+
+/** A refused review wake delivered no prompt. Carry the exact submission to its next admitted assignment. */
+export async function undeliveredDocumentReview(db: Executor, companyId: string, taskId: string, agentId: string) {
+  const rows = await db.execute(sql`
+    select refused.payload->'sentBack' as "sentBack"
+    from ${agentWakeupRequests} refused
+    join ${documentReviewSubmissions} submission on submission.id::text = refused.payload #>> '{sentBack,documentReview,submissionId}'
+    join ${taskInteractions} interaction on interaction.id = submission.interaction_id and interaction.company_id = submission.company_id
+    left join ${requestReviewObligations} obligation on obligation.thread_id = submission.thread_id
+    where refused.company_id = ${companyId} and refused.task_id = ${taskId} and refused.agent_id = ${agentId}
+      and refused.status = 'refused' and refused.refused_code = 'dependency'
+      and submission.company_id = refused.company_id and submission.outcome = 'request_revision' and interaction.status = 'change_requested'
+      and interaction.id::text = refused.payload #>> '{sentBack,interactionId}'
+      and interaction.result->'documentReview' = refused.payload #> '{sentBack,documentReview}'
+      and (obligation.thread_id is null or (obligation.status = 'revising' and obligation.interaction_id = interaction.id
+        and obligation.task_id = refused.task_id and obligation.owner_agent_id = refused.agent_id))
+      and not exists (
+        select 1 from ${taskInteractions} newer
+        where newer.company_id = submission.company_id and newer.task_id = submission.task_id and newer.id <> interaction.id
+          and newer.created_at > submission.created_at and newer.kind = 'approve'
+          and newer.payload #>> '{reviewedDocument,documentId}' = submission.document_id::text
+      )
+      and not exists (
+        select 1 from ${requestThreadAttempts} a join ${requestThreadMessages} m on m.id = a.message_id
+        where a.thread_id = submission.thread_id and a.source_kind = 'interaction' and a.source_id <> interaction.id::text and m.created_at > submission.created_at
+      )
+      and not exists (
+        select 1 from ${agentWakeupRequests} delivered join ${runs} admitted on admitted.wake_id = delivered.id
+        where delivered.task_id = refused.task_id and delivered.agent_id = refused.agent_id and admitted.status = 'completed'
+          and delivered.claimed_at >= refused.resolved_at and admitted.outcome is distinct from 'blocked'
+          and delivered.payload #>> '{sentBack,documentReview,submissionId}' = submission.id::text
+      )
+    order by submission.created_at desc, refused.resolved_at desc, refused.id desc limit 1
+  `);
+  return (rows[0]?.sentBack as Record<string, unknown> | undefined) ?? null;
 }

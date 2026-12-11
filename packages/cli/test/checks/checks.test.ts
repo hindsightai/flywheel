@@ -52,6 +52,8 @@ test("a configured, running instance passes database, memory, service, and ports
   ensureSecretsKey(paths);
   const results = await runChecks(
     context({
+      platform: "linux",
+      exec: fakeExec({ '/bin/codex sandbox -c sandbox_mode="workspace-write" -c sandbox_workspace_write.network_access=true -- /bin/pwd': { code: 1, stderr: "bwrap: setting up uid map: Permission denied" } }),
       pgReady: async () => true,
       healthy: async () => true,
       isPortFree: async () => false,
@@ -72,6 +74,8 @@ test("a configured, running instance passes database, memory, service, and ports
   assert.equal(byName["Ports"]?.status, "pass", "ports in use by a running instance are fine");
   assert.equal(byName["Claude Code"]?.status, "pass");
   assert.match(byName["Claude Code"]!.message, /a@b\.c/);
+  assert.equal(byName["Codex sandbox"]?.status, "fail");
+  assert.match(byName["Codex sandbox"]!.message, /setting up uid map/);
   assert.equal(byName["Codex"]?.status, "warn");
   assert.match(byName["Codex"]!.fix!, /codex login/);
   assert.equal(byName["Secrets key"]?.status, "pass");

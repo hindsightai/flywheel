@@ -1,6 +1,8 @@
-import { mkdirSync } from "node:fs";
+import { constants, mkdirSync } from "node:fs";
+import { open, realpath, stat } from "node:fs/promises";
+import { ValidationError } from "../errors";
 import { homedir } from "node:os";
-import { isAbsolute, join, resolve, sep } from "node:path";
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 
 /**
  * Where an agent's run works when nothing has told it otherwise.
@@ -124,10 +126,9 @@ export function ensureAgentWorkDir(input: { instanceDir: string | undefined; com
  * The file an agent names when it hands something over, resolved against the only two roots it may read from:
  * the run's own working directory, and the company's shared directory.
  *
- * The agent supplies a path and the server reads bytes off disk, so this is the boundary. `resolve` collapses
+ * The lexical check rejects traversal before touching the filesystem. `resolve` collapses
  * `..` before the check, and the check is a prefix test against the root plus a separator, so `/_sharedother`
- * cannot pass as `/_shared`. A symlink inside the workspace is not followed here; the caller opens the resolved
- * path and a link out of the roots is the one hole this cannot close on its own.
+ * cannot pass as `/_shared`. readHandoverBytes checks the opened source before returning bytes.
  *
  * Returns null rather than throwing, so the route answers with its own words and never leaks a server path.
  */
@@ -139,4 +140,47 @@ export function resolveHandoverPath(input: { instanceDir: string | undefined; co
     if (full === root || full.startsWith(root + sep)) return full;
   }
   return null;
+}
+
+/** Verify the actual source and its opened inode before reading any bytes for a handoff. */
+export async function readHandoverBytes(instanceDir: string | undefined, scope: { companyId: string; taskId: string | null }, full: string, limits?: { attemptedAt?: Date; maxBytes: number }) {
+  const input = { ...scope, instanceDir };
+  const attemptedAt = limits?.attemptedAt;
+  const roots = attemptedAt ? [agentWorkDir(input)] : [agentWorkDir(input), companySharedDir(input)];
+  const root = roots.find(dir => full.startsWith(dir + sep));
+  const outside = () => new ValidationError("Choose a regular file inside this task's working directory or the shared directory.");
+  if (!root) throw outside();
+  // The instance may itself live under a symlink (for example macOS /var).
+  const rootParent = await realpath(dirname(root)).catch(() => null);
+  const actual = await realpath(full).catch(() => null);
+  if (!actual || !rootParent) return null;
+  const canonicalRoot = join(rootParent, basename(root));
+  if (!actual.startsWith(canonicalRoot + sep)) throw outside();
+  if (attemptedAt && actual !== join(canonicalRoot, relative(root, full))) throw outside();
+  const before = await stat(actual).catch(() => null);
+  if (!before?.isFile()) throw outside();
+  const handle = await open(actual, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK).catch(() => null);
+  if (!handle) return null;
+  try {
+    const opened = await handle.stat();
+    if (opened.dev !== before.dev || opened.ino !== before.ino || !opened.isFile()) throw outside();
+    if (process.platform === "linux") {
+      const openedPath = await realpath(`/proc/self/fd/${handle.fd}`);
+      if (!openedPath.startsWith(canonicalRoot + sep)) throw outside();
+    } else if (await realpath(actual) !== actual) throw outside();
+    if (!limits) return await handle.readFile();
+    if (opened.size > limits.maxBytes) throw new ValidationError("That file is too large", { field: "file", maxBytes: limits.maxBytes });
+    if (attemptedAt && (Math.floor(Math.max(opened.mtimeMs, opened.ctimeMs)) > attemptedAt.getTime() || opened.nlink !== 1)) return null;
+    const bytes = Buffer.alloc(opened.size);
+    let offset = 0;
+    while (offset < bytes.length) {
+      const chunk = await handle.read(bytes, offset, bytes.length - offset, offset);
+      if (!chunk.bytesRead) return null;
+      offset += chunk.bytesRead;
+    }
+    const after = await handle.stat();
+    return opened.size === after.size && opened.ctimeMs === after.ctimeMs ? bytes : null;
+  } finally {
+    await handle.close();
+  }
 }

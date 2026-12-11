@@ -41,6 +41,16 @@ describe("HindsightBanner", () => {
     expect(calls.some((call) => call.url === api(`/companies/${ids.company}/runtime-health`))).toBe(true);
   });
 
+  it("explains how to check a worker when shell startup has blocked a task", async () => {
+    mockFetch([
+      { path: api("/health"), body: health() },
+      { path: api(`/companies/by-slug/${company().slug}`), body: company() },
+      { path: api(`/companies/${ids.company}/runtime-health`), body: { ok: false, problem: "shell_unavailable" } },
+    ]);
+    renderWithProviders(<HindsightBanner slug={company().slug} />);
+    expect(await screen.findByRole("alert")).toHaveTextContent("Run hindsight-os doctor on the worker");
+  });
+
   it("asks for no organization's runtime outside an organization", async () => {
     const calls = mockFetch([{ path: api("/health"), body: health() }]);
     renderWithProviders(<HindsightBanner />);

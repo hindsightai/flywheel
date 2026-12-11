@@ -5,6 +5,7 @@ import type { Database } from "@hindsight-os/db";
 import { agentAbilities, ANSWERS_DOCUMENT, findSolution, interactionHoldsTask, PLAN_DOCUMENT, type AgentHarness, type BlockedReasonCode, type FailureCode, type RunEffects, type RunOutcome, type SourceTrust, type TaskComment, type WakeReason } from "@hindsight-os/shared";
 import type { AdapterExecutionResult } from "../adapters/contract";
 import { failed } from "../adapters/contract";
+import { probeCodexShellHealth } from "../adapters/codex-local/shell-health";
 import { agentMcpSpec } from "../adapters/mcp-config";
 import { signalProcessGroup } from "../adapters/spawn";
 import type { AdapterRegistry } from "../adapters/registry";
@@ -24,7 +25,7 @@ import { findRunById, listOpenRuntimeFaults, listPastDeadline, listRecentRunsFor
 import { deleteSession, findSession, lastSessionRecordOf, upsertSession } from "../repos/sessions";
 import { listCommentsForTask } from "../repos/task-comments";
 import { listDoneBlockersForTask, reviewsAwaitingRevision } from "../repos/task-relations";
-import { findRoutineOfRun, findTask, isAgentCapacityWait, listChildren, listTasksBlockedByCodes, openConnectTasksOf, type TaskRow } from "../repos/tasks";
+import { findRoutineOfRun, findTask, lockTask, isAgentCapacityWait, listChildren, listTasksBlockedByCodes, openConnectTasksOf, type TaskRow } from "../repos/tasks";
 import { findUserById } from "../repos/users";
 import { findPendingWakeForTask, findWake, listDeferredForTask } from "../repos/wakes";
 import { mediaEnv } from "./media-env";
@@ -261,6 +262,13 @@ export function createExecutor(deps: ExecutorDeps) {
         return;
       }
       const defaultCwd = ensureAgentWorkDir({ instanceDir: deps.config.instanceDir, companyId: run.companyId, taskId: run.taskId });
+      if (deps.config.processRole === "worker" && built.shellRecovery && harness.kind === "codex_local" &&
+          !(await probeCodexShellHealth(harness.config, defaultCwd))) {
+        const error = "The worker could not start the task’s sandbox during its recovery check.";
+        await asCurrentOwner(db, runId, () => recordRuntimeFault(db, runId, { kind: "shell_start", error, path: null, at: new Date().toISOString() }));
+        await finalize(runId, { ...failed("environment_unavailable", error), failureCode: "runtime_fault" }, false, false, environmentName);
+        return;
+      }
       const session = run.forceFreshSession || !run.taskId ? null : await findSession(db, agent.id, run.taskId);
       // Run six: a harness takes the charter only at a session's start. A resume carries it again when it changed.
       const systemPromptHash = createHash("sha256").update(built.systemPrompt).digest("hex");
@@ -537,7 +545,7 @@ export function createExecutor(deps: ExecutorDeps) {
           const latest = t.resolution ? null : (await listCommentsForTask(db, run.companyId, t.id)).at(-1);
           const summary = t.resolution ?? (latest ? deps.trust.bodyForAgent(latest.body, latest.sourceTrust ?? null, run.agentId) : null);
           const docs = await listDocumentsByOwner(db, run.companyId, "task", t.id);
-          return { identifier: t.identifier, title: t.title, summary, documents: docs.map((d) => ({ id: d.id, key: d.key, title: d.title })) };
+          return { id: t.id, identifier: t.identifier, title: t.title, summary, documents: docs.map((d) => ({ id: d.id, key: d.key, title: d.title })) };
         }),
       ),
     });
@@ -684,7 +692,7 @@ export function createExecutor(deps: ExecutorDeps) {
       teamRuntimeFaults: await teamRuntimeFaultsFor(run.companyId, agent.id),
     };
     // `skillsDir` is the directory of this run's skill files, or null when the prompt carries the bodies.
-    return { ...buildRunPrompt(input), input, task, wakeCommentId: payload.commentIds?.at(-1) ?? null, skillsDir, webTools };
+    return { ...buildRunPrompt(input), input, task, shellRecovery: wake?.payload.shellRecovery === true, wakeCommentId: payload.commentIds?.at(-1) ?? null, skillsDir, webTools };
   }
 
   async function finalize(runId: string, result: FinalizeResult, producedOutput: boolean, aborted: boolean, environmentName: string | null = null): Promise<void> {
@@ -781,6 +789,17 @@ export function createExecutor(deps: ExecutorDeps) {
       await deps.runs.finish(runId, { ...base, status: "failed", outcome: "failed", failureCode });
       // `lastError` is read back into the `agent_error` sentence, so only a readable line may be kept.
       await deps.agents.recordError(run.companyId, agent.id, operatorDetail(result.failureMessage) ?? "Sign-in required", "auth_required");
+    } else if (task && failureCode === "runtime_fault" && run.harness === "codex_local" && run.marks.runtimeFault?.kind === "shell_start" && !run.marks.runtimeFault.fix) {
+      const detail = run.marks.runtimeFault.error;
+      await db.transaction(async tx => {
+        const current = await lockTask(tx, run.companyId, task.id);
+        await deps.runs.finish(runId, { ...base, status: "failed", outcome: "failed", failureCode }, tx);
+        if (current?.assigneeId === agent.id && (!current.blockedReasonCode ||
+          ["runtime_fault", "agent_blocked", "shell_unavailable", "deferred", "coalesced"].includes(current.blockedReasonCode))) {
+          await deps.blockers.block(tx, { companyId: run.companyId, taskId: task.id, cause: "shell_unavailable", params: { agent: agent.name, detail }, runId });
+        }
+      });
+      await deps.runs.afterCommittedFinish(runId);
     } else if (failureCode === "runtime_fault" && run.marks.runtimeFault?.fix) {
       // Part E, Task E3b: a retry with the same setting fails the same way. The person gets the fix on one card.
       await deps.runs.finish(runId, { ...base, status: "failed", outcome: "failed", failureCode });

@@ -28,6 +28,13 @@ export interface CodexConfig {
   extraArgs?: string[];
 }
 
+/** A shell startup check shared by worker recovery and host setup. */
+export function codexSandboxProbeArgs(sandbox: "workspace-write" | "read-only", networkAccess: boolean): string[] {
+  const args = ["sandbox", "-c", `sandbox_mode=${JSON.stringify(sandbox)}`];
+  if (sandbox === "workspace-write") args.push("-c", `sandbox_workspace_write.network_access=${networkAccess}`);
+  return [...args, "--", "/bin/pwd"];
+}
+
 /** Resume only in the same cwd; the thread's files live there. Decides the argv and whether the charter leads the prompt. */
 export function shouldResumeCodex(session: AdapterExecutionContext["session"], cwd: string, forceFreshSession: boolean): boolean {
   return !forceFreshSession && session !== null && (session.cwd === null || session.cwd === cwd);

@@ -2,7 +2,7 @@ import { reviewsAwaitingRevision } from "../../src/repos/task-relations";
 import { taskSection } from "../../src/runtime/prompt/task";
 import type { PromptInput } from "../../src/runtime/prompt/types";
 import { eq } from "drizzle-orm";
-import { agentApiKeys, newId, taskActivity, taskRelations, tasks } from "@hindsight-os/db";
+import { agentApiKeys, newId, runs, taskActivity, taskRelations, tasks } from "@hindsight-os/db";
 import { BusinessFunctionCreate, InteractionCreate } from "@hindsight-os/shared";
 import { boundAgent, createCompany, createTask, finishRun, hireAgent, startRun, UNKNOWN_ID } from "../support/fixtures";
 import { createTestContext, type TestContext } from "../support/harness";
@@ -284,6 +284,14 @@ describe("agent action routes", () => {
       const team = await ctx.services.teams.create(companyId, { name: "Content", slug: "content", leadAgentId: editor.id, agentIds: [writer.id, editor.id] });
       const { id: fnId } = await ctx.db.transaction((tx) => ctx.services.businessFunctions.createWithin(tx, companyId, BusinessFunctionCreate.parse({ teamId: team.id, name: "Pages", slug: "pages", status: "running" }), { kind: "user", id: ctx.operator.id }, { leadAgentId: editor.id }));
       await ctx.db.update(tasks).set({ businessFunctionId: fnId }).where(eq(tasks.id, task.id));
+    });
+
+    it("keeps a Codex shell startup fault with the runtime even when the agent asks for help", async () => {
+      await ctx.db.update(runs).set({ harness: "codex_local" }).where(eq(runs.id, runId));
+      const res = await me(`/tasks/${task.id}/block`, { reason: "bwrap: setting up uid map: Permission denied", needsPerson: true });
+      expect(res.status).toBe(200);
+      expect(await getTask()).toMatchObject({ status: "blocked", blockedReason: { code: "shell_unavailable" } });
+      expect(await wakesOf(editor.id)).toEqual([]);
     });
 
     it("a comment of the lead leaves the task blocked with its sentence and wakes nobody, so the block wakes the lead 1 time", async () => {

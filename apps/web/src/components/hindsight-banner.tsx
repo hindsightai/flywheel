@@ -28,7 +28,8 @@ export function HindsightBanner({ slug }: { slug?: string | undefined } = {}) {
   // Part E, Task E2: a fault in the agents' own runtime is the server's problem, so it shows here and not as a card.
   const kind = error ? "api" : data && !data.hindsight.ok ? "memory" : runtime && !runtime.ok ? "runtime" : null;
   const reason = data && !data.hindsight.ok ? data.hindsight.error : "";
-  const key = kind === "api" || kind === "runtime" ? kind : kind ? `memory:${reason}` : null;
+  const shellUnavailable = runtime?.problem === "shell_unavailable";
+  const key = kind === "runtime" ? `runtime:${runtime?.problem}` : kind === "api" ? kind : kind ? `memory:${reason}` : null;
 
   useEffect(() => {
     if (key === null) setDismissed(null);
@@ -62,8 +63,8 @@ export function HindsightBanner({ slug }: { slug?: string | undefined } = {}) {
   return (
     <AnnouncementBanner
       tone="warning"
-      title={kind === "api" ? t("apiCheckFailed") : kind === "runtime" ? t("runtimeDown") : t("memoryDown")}
-      description={kind === "api" ? apiHint : kind === "runtime" ? t("runtimeDownHint") : t("memoryDownHint")}
+      title={kind === "api" ? t("apiCheckFailed") : kind === "runtime" ? t(shellUnavailable ? "shellUnavailable" : "runtimeDown") : t("memoryDown")}
+      description={kind === "api" ? apiHint : kind === "runtime" ? t(shellUnavailable ? "shellUnavailableHint" : "runtimeDownHint") : t("memoryDownHint")}
       onDismiss={() => setDismissed(key)}
     />
   );

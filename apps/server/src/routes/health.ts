@@ -13,7 +13,7 @@ export interface HealthDeps {
   pingPostgres: Ping;
   pingHindsight: Ping;
   /** Part E, Task E2: the runtime problem of one organization's agents with no known fix, or null. Absent in tests that do not need it. */
-  runtimeProblem?: (companyId: string) => Promise<"cannot_save_files" | null>;
+  runtimeProblem?: (companyId: string) => Promise<"cannot_save_files" | "shell_unavailable" | null>;
 }
 
 /**

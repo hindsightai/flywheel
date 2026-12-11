@@ -18,7 +18,7 @@ This task was assigned to you.
 - Asked by "Ada" at 2026-11-26T10:00:00.000Z.
 
 ## Runtime faults on your team
-The server recorded these faults in your teammates' own runtime. The server handles each one. When a fault has a fix, the server has asked the boss for that fix on one card. When a fault has no fix, the server retries and shows the problem where it shows its own health.
+The server recorded these faults in your teammates' runtime. A task waiting for the shell resumes after its worker passes a shell check. The run record shows whether a retry is scheduled.
 - Wren on ACME-7: the fix is the setting "Command" set to claude.
 ```
 spawn ENOENT
@@ -124,4 +124,4 @@ skill:9d5f701fad843c66
 comment:e447eec4af84a2b6
 document:30b448fe8c875bfd
 === metrics
-{"chars":4042,"sections":{"Rules":144,"Why you run":93,"Runtime faults on your team":459,"Your business function":785,"Your task":204,"Parent":28,"Subtasks":49,"What the finished subtasks produced":166,"The work product":414,"Your stage":217,"Plan":116,"Skills":429,"Tools you can reach":332,"This run":42,"Thread":81,"Documents":148},"comments":1,"documents":1,"skills":2,"skillSlugs":["starting-and-ending-a-task","writing-for-a-reader"],"leftOut":0}
+{"chars":3959,"sections":{"Rules":144,"Why you run":93,"Runtime faults on your team":376,"Your business function":785,"Your task":204,"Parent":28,"Subtasks":49,"What the finished subtasks produced":166,"The work product":414,"Your stage":217,"Plan":116,"Skills":429,"Tools you can reach":332,"This run":42,"Thread":81,"Documents":148},"comments":1,"documents":1,"skills":2,"skillSlugs":["starting-and-ending-a-task","writing-for-a-reader"],"leftOut":0}

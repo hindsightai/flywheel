@@ -1,3 +1,6 @@
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import { tmpdir } from "node:os";
 import { agentWakeupRequests } from "@hindsight-os/db";
 import { and, eq, sql } from "drizzle-orm";
 import { isNeedsYou } from "@hindsight-os/shared";
@@ -36,6 +39,33 @@ const WRITE_FAILED = { kind: "system" as const, data: { subtype: "write_failed",
 const SHELL_FAILED = { kind: "system" as const, data: { subtype: "sandbox_failed", id: "c2", message: "bwrap: loopback: Failed RTM_NEWADDR: Operation not permitted" } };
 
 describe("a fault in the agent's own runtime", () => {
+  it("waits for the worker shell and resumes the original task once when the shell becomes healthy", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "hos-recovery-"));
+    const command = join(dir, "codex");
+    const adapter = vi.spyOn(ctx.services.registry.get("codex_local")!, "execute").mockImplementation(ctx.fakeAdapter.execute);
+    try {
+      await writeFile(command, "#!/bin/sh\nexit 1\n", { mode: 0o700 });
+      const analyst = await hireAgent(ctx, companyId, { name: "Analyst", title: "Analyst", harness: { kind: "codex_local", config: { command, cwd: dir } } });
+      const t = await createTask(ctx, companyId, { title: "Generate forecast figures", assignee: { kind: "agent", id: analyst.id }, status: "todo" });
+      ctx.fakeAdapter.behave({ events: [{ kind: "system", data: { subtype: "sandbox_failed", message: "bwrap: setting up uid map: Permission denied" } }] });
+      await run();
+      expect((await runsOf(t.id))[0]).toMatchObject({ status: "failed", failureCode: "runtime_fault", retryAt: null });
+      expect((await task(t.id)).blockedReason.code).toBe("shell_unavailable");
+      expect(await health()).toEqual({ ok: false, problem: "shell_unavailable" });
+      await ctx.services.supervisor.recoverShellTasks();
+      expect(adapter).toHaveBeenCalledTimes(1);
+      await writeFile(command, '#!/bin/sh\n[ "$1" = sandbox ] && exec /bin/pwd\n');
+      ctx.fakeAdapter.behave({});
+      await Promise.all([ctx.services.supervisor.recoverShellTasks(), ctx.services.supervisor.recoverShellTasks()]);
+      await run();
+      expect(adapter).toHaveBeenCalledTimes(2);
+      expect((await runsOf(t.id))[0].status).toBe("completed");
+      expect(await health()).toEqual({ ok: true, problem: null });
+    } finally {
+      adapter.mockRestore();
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
   it("is recorded on the run, keeps the task off the person, and shows one problem in the server's health", async () => {
     const t = await createTask(ctx, companyId, { title: "Export the images", assignee: me(), status: "todo" });
     ctx.fakeAdapter.behave({ events: [WRITE_FAILED] });

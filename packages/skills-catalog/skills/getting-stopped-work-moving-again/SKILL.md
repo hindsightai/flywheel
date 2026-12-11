@@ -1,7 +1,7 @@
 ---
 name: getting-stopped-work-moving-again
 description: "Open this when your run has no task and your prompt lists the open tasks of your team, or when the server wakes you as the lead for tasks that nobody moves. Read here what a lead does with each stopped task, and what a member does."
-version: 3
+version: 4
 tags: [doctrine, delegation]
 builtIn: true
 requires: [starting-and-ending-a-task]
@@ -33,4 +33,4 @@ A teammate can stop because its own runtime failed: a file write, a shell, a san
 
 Read the fault first. Your prompt lists each runtime fault of your team, with its fix when one is known. Do not ask the boss for a different setup. Do not route the work to another agent to get around the fault. The server brings the fix to the boss on one card. It starts the task again when the fix is in.
 
-When no fix is known, the server retries and shows the problem where it shows its own health. Carry on with the work the fault does not touch.
+A task waiting for the shell resumes after its worker passes a shell check. Check the run record before saying a retry is scheduled. Carry on with the work the fault does not touch.

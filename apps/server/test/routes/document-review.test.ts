@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { eq } from "drizzle-orm";
 import { documentRevisions, taskInteractions } from "@hindsight-os/db";
-import { boundAgent, startRun, createCompany, createTask, hireAgent, wakesFor } from "../support/fixtures";
+import { boundAgent, startRun, finishRun, createCompany, createTask, hireAgent, wakesFor } from "../support/fixtures";
 import { createTestContext, type TestContext } from "../support/harness";
 
 let ctx: TestContext;
@@ -38,6 +38,47 @@ it("atomically submits the reviewer revision and its passage once across concurr
   expect(comments).toMatchObject([{ revisionNumber: 2, quote: "cautious", comments: [{ body: "Keep this qualifier." }] }]);
   expect((await wakesFor(ctx, company.id, agent.id)).filter(w => w.payload.sentBack && w.status !== "coalesced")).toMatchObject([{ payload: { sentBack: { documentReview: { reviewerRevisionId: versions[1]!.id, annotationIds: [comments[0]!.id] } } } }]);
   expect((await ctx.request("POST", path, { ...input, submissionId: randomUUID() })).status).toBe(409);
+});
+
+it.each([false, true])("delivers only the outstanding inline review after a dependency clears (withdrawn=%s)", async withdrawn => {
+  const { company, agent, task, doc, input, path } = await requested();
+  const blocker = await createTask(ctx, company.id, { title: "Collect figures" });
+  const by = { kind: "user" as const, id: ctx.operator.id };
+  await ctx.services.tasks.changeDependencies(company.id, task.id, [blocker.id], by, "add");
+  const submitted = await ctx.request("POST", path, input);
+  expect(submitted.status, await submitted.clone().text()).toBe(200);
+  const interaction = await submitted.json();
+  const revision = interaction.result.documentReview.reviewerRevisionId;
+  const annotation = (await ctx.services.annotations.list(company.id, doc.id))[0]!;
+  await ctx.runtime.tick();
+  await ctx.runtime.drain();
+  expect(await wakesFor(ctx, company.id, agent.id)).toContainEqual(expect.objectContaining({
+    status: "refused", refusedCode: "dependency", payload: expect.objectContaining({ sentBack: expect.objectContaining({ interactionId: interaction.id }) }),
+  }));
+  // An intervening run did not receive the refused wake. Its timestamp cannot acknowledge the review.
+  await finishRun(ctx, (await startRun(ctx, company.id, agent.id, task.id)).id, { outcome: "blocked" });
+  if (withdrawn) await ctx.db.update(taskInteractions).set({ status: "withdrawn" }).where(eq(taskInteractions.id, interaction.id));
+  const closed = await ctx.request("PATCH", `/api/v1/companies/${company.id}/tasks/${blocker.id}`, { status: "done", resolution: "Figures collected." });
+  expect(closed.status, await closed.clone().text()).toBe(200);
+  ctx.fakeAdapter.behave({ sleepMs: 60_000 });
+  await ctx.runtime.tick();
+  try {
+    const admitted = () => ctx.fakeAdapter.calls.find(call => call.env.HOS_TASK_ID === task.id);
+    await expect.poll(admitted).toBeDefined();
+    const run = admitted()!;
+    if (withdrawn) {
+      expect(run.prompt).not.toContain(`read_document_review with interactionId ${interaction.id}`);
+    } else {
+      expect(run.prompt).toContain(`read_document_review with interactionId ${interaction.id}`);
+      expect(run.prompt).toContain(revision);
+      const key = boundAgent(agent.apiKey.token, run.runId);
+      const review = await ctx.request("GET", `/api/v1/agents/me/document-reviews/${interaction.id}`, undefined, key);
+      expect(await review.json()).toMatchObject({ body: input.body, reviewerRevisionId: revision, annotations: [{ id: annotation.id }] });
+    }
+  } finally {
+    ctx.fakeAdapter.releaseAll();
+    await ctx.runtime.drain();
+  }
 });
 
 it("rejects stale submissions without creating a reviewer revision or feedback", async () => {

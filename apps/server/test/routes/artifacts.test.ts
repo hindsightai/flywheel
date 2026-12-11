@@ -1,10 +1,10 @@
-import { mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, mkdir, readFile, rename, rm, symlink, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { artifacts } from "@hindsight-os/db";
+import { artifacts, newId, runEvents, taskRelations } from "@hindsight-os/db";
 import { ArtifactCreate } from "@hindsight-os/shared";
-import { aWorkProduct, boundAgent, createBusinessFunction, createCompany, createTask, createTeam, hireAgent, startRun } from "../support/fixtures";
+import { aWorkProduct, boundAgent, createBusinessFunction, createCompany, createTask, createTeam, finishRun, hireAgent, startRun } from "../support/fixtures";
 import { createTestContext, type TestContext } from "../support/harness";
 import { agentWorkDir, companySharedDir } from "../../src/runtime/workdir";
 
@@ -133,6 +133,87 @@ describe("the artifact gallery", () => {
     expect(videos.map((artifact) => artifact.title)).toEqual(["draft-8.mp4", "Draft 3"]);
     // A file that is not a video or a picture stays on the task only.
     expect(detail.artifacts.some((artifact: { title: string }) => artifact.title === "notes.txt")).toBe(false);
+  });
+
+  it.each([["designer", "layer.svg", "application/octet-stream"], ["researcher", "measurements.csv", "text/csv"]] as const)(
+    "hands a %s's attached source to a dependent task without exposing private files",
+    async (role, filename, contentType) => {
+      const author = await hireAgent(ctx, companyId, { role, name: "Source author" });
+      const consumer = await hireAgent(ctx, companyId, { role: "researcher", name: "Verifier" });
+      const source = await createTask(ctx, companyId, { title: "Prepare the source" });
+      const target = await createTask(ctx, companyId, { title: "Verify the source", parentTaskId: source.id });
+      const other = await createTask(ctx, companyId, { title: "Unrelated work" });
+      const authorKey = boundAgent(author.apiKey.token, (await startRun(ctx, companyId, author.id, source.id)).id);
+      const readerKey = boundAgent(consumer.apiKey.token, (await startRun(ctx, companyId, consumer.id, target.id)).id);
+      const own = agentWorkDir({ instanceDir, companyId, taskId: source.id });
+      await mkdir(own, { recursive: true });
+      const bytes = filename.endsWith(".svg") ? "<svg xmlns='http://www.w3.org/2000/svg'/>" : "time,count\n1,7";
+      await writeFile(join(own, filename), bytes);
+      const response = await ctx.request("POST", `/api/v1/agents/me/tasks/${source.id}/attachments`, { path: filename }, authorKey);
+      expect(response.status, await response.clone().text()).toBe(201);
+      const attached = await response.json();
+      const download = await ctx.request("GET", attached.asset.url);
+      expect(download.headers.get("content-type")).toContain(contentType);
+      expect(download.headers.get("content-disposition")).toContain("attachment");
+      expect(download.headers.get("x-content-type-options")).toBe("nosniff");
+      expect(await download.text()).toBe(bytes);
+      const read = (taskId: string, attachmentId?: string) => ctx.request("POST", `/api/v1/agents/me/tasks/${taskId}/read-file`, { attachmentId }, readerKey);
+      expect(await (await read(source.id)).json()).toMatchObject({ items: [{ id: attached.id, asset: { filename } }] });
+      const result = await read(source.id, attached.id);
+      expect(result.status, await result.clone().text()).toBe(200);
+      const path = (await result.json()).path;
+      expect(dirname(path)).toBe(agentWorkDir({ instanceDir, companyId, taskId: target.id }));
+      expect(await readFile(path, "utf8")).toBe(bytes);
+      expect((await read(other.id)).status).toBe(403);
+      expect((await read(target.id, attached.id)).status).toBe(404);
+      const targetDir = dirname(path);
+      await symlink(join(own, filename), join(targetDir, filename));
+      expect((await ctx.request("POST", `/api/v1/agents/me/tasks/${target.id}/attachments`, { path: filename }, readerKey)).status).toBe(400);
+      await rename(targetDir, targetDir + "-original");
+      await symlink(own, targetDir);
+      expect((await read(source.id, attached.id)).status).toBe(403);
+    },
+  );
+
+  it("recovers only the producer's explicit MIME-refused attachments for a dependent on its team", async () => {
+    const author = await hireAgent(ctx, companyId, { role: "designer", name: "Mapper" });
+    const reader = await hireAgent(ctx, companyId, { role: "engineer", name: "Printer" });
+    await createTeam(ctx, companyId, { name: "Custom maps", slug: "custom-maps", agentIds: [author.id, reader.id] });
+    const source = await createTask(ctx, companyId, { title: "Map sources" });
+    const target = await createTask(ctx, companyId, { title: "Print maps" });
+    await ctx.db.insert(taskRelations).values({ id: newId(), companyId, taskId: source.id, relatedTaskId: target.id, kind: "blocks" });
+    const producer = await startRun(ctx, companyId, author.id, source.id);
+    const own = agentWorkDir({ instanceDir, companyId, taskId: source.id });
+    await mkdir(own, { recursive: true });
+    const denied = JSON.stringify({ error: { code: "validation_failed", message: "That kind of file cannot be uploaded here",
+      details: { field: "contentType", contentType: "application/octet-stream" } } });
+    const names = ["one.svg", "two.svg", "three.svg", "four.svg", "other-error.svg", "not-attempted.svg", "modified.svg", "link.svg"];
+    for (const name of names.slice(0, -1)) await writeFile(join(own, name), name);
+    await symlink(join(own, names[0]!), join(own, "link.svg"));
+    let seq = 100;
+    for (const name of names.filter(name => name !== "not-attempted.svg")) {
+      const id = newId();
+      await ctx.db.insert(runEvents).values([
+        { id: newId(), companyId, runId: producer.id, seq: ++seq, kind: "tool_use", ...(name === "modified.svg" ? { createdAt: new Date(1000) } : {}), data: { id, tool: "mcp__hindsight_os__hos_attach_file", input: { path: join(own, name) } } },
+        { id: newId(), companyId, runId: producer.id, seq: ++seq, kind: "tool_result", data: { id, isError: true, content: name === "other-error.svg" ? "Forbidden" : denied } },
+      ]);
+    }
+    await utimes(join(own, "modified.svg"), new Date(0), new Date(0));
+    await finishRun(ctx, producer.id);
+    const outsider = await hireAgent(ctx, companyId, { role: "researcher", name: "Other team" });
+    const otherRun = await startRun(ctx, companyId, outsider.id, target.id);
+    const endpoint = `/api/v1/agents/me/tasks/${source.id}/read-file`;
+    expect(await (await ctx.request("POST", endpoint, {}, boundAgent(outsider.apiKey.token, otherRun.id))).json()).toEqual({ items: [] });
+    await finishRun(ctx, otherRun.id);
+    const key = boundAgent(reader.apiKey.token, (await startRun(ctx, companyId, reader.id, target.id)).id);
+    const list = async () => (await (await ctx.request("POST", endpoint, {}, key)).json()).items as { id: string; asset: { filename: string } }[];
+    const [first, second] = await Promise.all([list(), list()]);
+    expect(first).toEqual(second);
+    expect(first.map(item => item.asset.filename).sort()).toEqual(names.slice(0, 4).sort());
+    for (const item of first) {
+      const copied = await (await ctx.request("POST", endpoint, { attachmentId: item.id }, key)).json();
+      expect(await readFile(copied.path, "utf8")).toBe(item.asset.filename);
+    }
   });
 
   it("attaches a sound from the shared directory to the task, under the comment that asks about it, where a person can play it", async () => {

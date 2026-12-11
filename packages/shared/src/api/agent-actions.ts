@@ -53,6 +53,7 @@ export const AGENT_ACTION_SENTENCES = Object.freeze({
   "POST /agents/me/plan/approval": "requestPlanApproval",
   "POST /agents/me/connection-suggestions": "suggestConnection",
   "POST /agents/me/artifacts": "handOver",
+  "POST /agents/me/tasks/{id}/read-file": "readTaskFile",
   "POST /agents/me/tasks/{id}/attachments": "attachFile",
   "POST /agents/me/tasks/{id}/interactions": "askPerson",
   "POST /agents/me/interactions/{id}/withdraw": "withdrawQuestion",

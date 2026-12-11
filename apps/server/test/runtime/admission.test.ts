@@ -16,6 +16,10 @@ const base: AdmissionSnapshot = {
 };
 
 describe("decideAdmission", () => {
+  it("preserves a pending comment while the task waits for the worker shell", () => {
+    expect(decideAdmission({ ...base, wake: { reason: "commented", taskId: "t" }, task: { ...base.task!, shellUnavailable: true } }))
+      .toMatchObject({ kind: "refuse", code: "shell_unavailable", keep: true, silent: true });
+  });
   it("admits a plain assignment", () => {
     expect(decideAdmission(base)).toEqual({ kind: "admit" });
   });

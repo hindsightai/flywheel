@@ -63,6 +63,7 @@ export interface WorkProductMoveNote {
  * nothing about what the other tasks produced.
  */
 export interface TaskResult {
+  id?: string;
   identifier: string;
   title: string;
   /** The task's resolution, else its latest comment. Null when it has neither. */

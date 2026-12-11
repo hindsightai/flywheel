@@ -50,6 +50,7 @@ const COMPANY: Record<string, string> = {
   read_deliverable: "Read the deliverable of a work product",
   write_deliverable: "Wrote a new version of the deliverable",
   hand_over: "Handed over a deliverable",
+  read_task_file: "Read a task file",
   attach_file: "Attached a file to the task",
   collect_source_readings: "Collected source readings",
   report_result_check: "Reported a result check",

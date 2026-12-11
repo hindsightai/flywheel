@@ -1,7 +1,7 @@
 import { unverifiedLegacyHandoff } from "../repos/unverified-handoffs";
 import { pinCurrentEvidencePolicy } from "./work-evidence";
 import { deliveryAuthorization } from "./rule-holds";
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { alias } from "drizzle-orm/pg-core";
 import type { RequestMessageDraft } from "@hindsight-os/shared";
 import { taskComments, agentWakeupRequests, artifacts, assets, runs, deliverableTypes, documentRevisions, documents, newId, workProductCommissions, workProducts, type Database, type Executor } from "@hindsight-os/db";
@@ -24,20 +24,23 @@ import { findOpenApproveForTaskEffect, findPendingForTask, lastReviewAcceptedAt 
 import { reviewForThread } from "../repos/request-reviews";
 import { deleteCheckout, findCheckout, isStaleCheckout, lockCheckout, toTaskCheckout, tryInsertCheckout, updateCheckoutRun } from "../repos/checkouts";
 import { discardQueued, insertQueuedComment, listQueuedForTask, markDelivered, nextPosition, queuedForDelivery, setPositions, toQueuedComment } from "../repos/queued-comments";
+import { CODEX_UID_MAP_ERROR } from "../runtime/runtime-faults";
 import { findRunById, findRunningRunForTask, mergeMarks } from "../repos/runs";
 import { insertActivity } from "../repos/task-activity";
 import { taskHasOtherWorkHold } from "../repos/task-work-holds";
 import { findOpenBlocker } from "../repos/task-blockers";
-import { listOpenBlockersForTask } from "../repos/task-relations";
+import { listOpenBlockersForTask, listRelationsForTask } from "../repos/task-relations";
 import { countOpenChildren, findTask, isAgentCapacityWait, lockTask, listChildren, listAssignedTasksForAgent, toTask, toTaskSummary, updateTask, type TaskChanges, type TaskRow } from "../repos/tasks";
 import { findWorkProduct, insertWorkProductActivity, isTerminal, openTasksOf, stagesOfPipeline as stagesOfType } from "../repos/work-products";
 import type { RunService } from "../runtime/runs";
-import { readFile } from "node:fs/promises";
-import { basename } from "node:path";
+import { open, realpath, rm } from "node:fs/promises";
+import { Readable } from "node:stream";
+import { basename, dirname, join } from "node:path";
 import type { Config } from "../config";
-import { resolveHandoverPath } from "../runtime/workdir";
+import { restoreFailedTaskFiles } from "./legacy-task-files";
+import { ensureAgentWorkDir, readHandoverBytes, resolveHandoverPath } from "../runtime/workdir";
 import type { ArtifactService } from "./artifacts";
-import { CONTENT_TYPE_BY_EXTENSION, type AttachmentService } from "./attachments";
+import { CONTENT_TYPE_BY_EXTENSION, MAX_ASSET_BYTES, MAX_DELIVERABLE_BYTES, type AttachmentService } from "./attachments";
 import type { BlockerService } from "./blockers";
 import { CHARTER_HAS_ITS_OWN_TOOL, CHARTER_NOT_YOURS, ensureCharter, isCharter } from "./charter";
 import { isPlan, type DocumentChange, type DocumentService, type DocumentWriteOptions } from "./documents";
@@ -71,7 +74,7 @@ export interface AgentApiServiceDeps {
   /** A reviewed agent's document is quarantined on the way in, like its comments. */
   trust: TrustService;
   /** Handing over a file: the bytes become an asset, the asset becomes the artifact. */
-  attachments: Pick<AttachmentService, "upload" | "attach">;
+  attachments: Pick<AttachmentService, "upload" | "attach" | "listAttachments" | "openContent" | "restoreFile">;
   artifacts: Pick<ArtifactService, "create" | "get">;
   /** `instanceDir` is how a path an agent names is resolved back to the directory its run was given. */
   config: Pick<Config, "instanceDir">;
@@ -397,7 +400,7 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
     if (input.path) {
       const file = resolveHandoverPath({ instanceDir: deps.config.instanceDir, companyId: p.companyId, taskId: p.taskId, path: input.path });
       if (!file) throw new ValidationError("Choose a file in this run's workspace.");
-      const bytes = await readFile(file).catch(() => null);
+      const bytes = await readHandoverBytes(deps.config.instanceDir, p, file);
       if (!bytes) throw new NotFoundError("There is no file at that path");
       checksum = createHash("sha256").update(bytes).digest("hex");
     }
@@ -457,7 +460,7 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
     await assertMay(p, workProduct, "hands over the file of its deliverable");
     const full = resolveHandoverPath({ instanceDir: deps.config.instanceDir, companyId: p.companyId, taskId: p.taskId, path: input.path });
     if (!full) throw new ValidationError("A file you hand over must be in your own working directory or the organization's shared directory", { fields: [{ path: "path", message: "outside the directories this run may read" }] });
-    const bytes = await readFile(full).catch(() => null);
+    const bytes = await readHandoverBytes(deps.config.instanceDir, p, full);
     if (!bytes) throw new NotFoundError("There is no file at that path", { path: input.path });
     const filename = basename(full);
     const extension = filename.includes(".") ? (filename.split(".").pop() ?? "").toLowerCase() : "";
@@ -786,7 +789,7 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
       const full = resolveHandoverPath({ instanceDir: deps.config.instanceDir, companyId: p.companyId, taskId: p.taskId, path: input.path ?? "" });
       // Its own words, never a server path: the agent learns the rule and not the filesystem.
       if (!full) throw new ValidationError("A file you hand over must be in your own working directory or the organization's shared directory", { fields: [{ path: "path", message: "outside the directories this run may read" }] });
-      const bytes = await readFile(full).catch(() => null);
+      const bytes = await readHandoverBytes(deps.config.instanceDir, p, full);
       if (!bytes) throw new NotFoundError("There is no file at that path", { path: input.path ?? "" });
       const filename = basename(full);
       const extension = filename.includes(".") ? (filename.split(".").pop() ?? "").toLowerCase() : "";
@@ -806,12 +809,13 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
       await deps.trust.assertInsideBoundary(p, { taskId });
       const full = resolveHandoverPath({ instanceDir: deps.config.instanceDir, companyId: p.companyId, taskId: p.taskId, path: input.path });
       if (!full) throw new ValidationError("A file you attach must be in your own working directory or the organization's shared directory", { fields: [{ path: "path", message: "outside the directories this run may read" }] });
-      const bytes = await readFile(full).catch(() => null);
-      if (!bytes) throw new NotFoundError("There is no file at that path", { path: input.path });
       const filename = basename(full);
       const extension = filename.includes(".") ? (filename.split(".").pop() ?? "").toLowerCase() : "";
       const contentType = CONTENT_TYPE_BY_EXTENSION[extension] ?? "application/octet-stream";
-      const asset = await deps.attachments.upload(p.companyId, { filename, contentType, bytes, by: { kind: "agent", id: p.agentId }, as: "deliverable" });
+      const as = contentType === "image/svg+xml" ? "attachment" : "deliverable";
+      const bytes = await readHandoverBytes(deps.config.instanceDir, p, full, { maxBytes: as === "attachment" ? MAX_ASSET_BYTES : MAX_DELIVERABLE_BYTES });
+      if (!bytes) throw new NotFoundError("There is no file at that path", { path: input.path });
+      const asset = await deps.attachments.upload(p.companyId, { filename, contentType, bytes, by: { kind: "agent", id: p.agentId }, as });
       const actor: RequestActor = { kind: "agent", id: p.agentId, runId: p.runId };
       const said = input.comment?.trim() ? await deps.tasks.addComment(p.companyId, taskId, { body: input.comment.trim() }, actor) : null;
       const attached = await deps.attachments.attach(p.companyId, taskId, asset.id, said?.id ?? null);
@@ -821,10 +825,51 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
        * handed over (MYORGA-658). The file also hangs on the work product, where a person finds it. It stays a working
        * file: only a hand-over with deliverable: true makes a file the deliverable's file (MYORGA-818).
        */
-      const kind = artifactKindFor(contentType);
+      const kind = artifactKindFor(asset.contentType);
       const workProductId = kind === "file" ? null : ((await findTask(db, p.companyId, taskId))?.workProductId ?? null);
       if (workProductId) await deps.artifacts.create(p.companyId, { kind, title: filename, assetId: asset.id, documentId: null, body: null, taskId, workProductId }, { runId: p.runId, agentId: p.agentId });
       return attached;
+    },
+
+    async readTaskFile(p: BoundAgent, sourceId: string, attachmentId?: string) {
+      if (!p.taskId) throw new ForbiddenError("Read task files from a run on a task.");
+      await deps.trust.assertInsideBoundary(p, { taskId: p.taskId });
+      await deps.trust.assertInsideBoundary(p, { taskId: sourceId });
+      const current = await findTask(db, p.companyId, p.taskId);
+      const source = sourceId === p.taskId ? current : await findTask(db, p.companyId, sourceId);
+      if (!source || !current) throw new NotFoundError("Task not found");
+      const related = source.id === current.id || current.parentTaskId === source.id || source.parentTaskId === current.id ||
+        (current.workProductId !== null && source.workProductId === current.workProductId);
+      if (!related) {
+        const edges = await listRelationsForTask(db, p.companyId, current.id);
+        if (!edges.some(edge => edge.kind === "blocks" && edge.taskId === source.id && edge.relatedTaskId === current.id))
+          throw new ForbiddenError("Choose a file attached to this task, its parent or child, its prerequisite, or a task of its work product.");
+      }
+      if (!attachmentId && current.id !== source.id) {
+        await restoreFailedTaskFiles(db, deps.attachments, { companyId: p.companyId, readerId: p.agentId, sourceId, targetId: current.id, instanceDir: deps.config.instanceDir });
+      }
+      const items = await deps.attachments.listAttachments(p.companyId, source.id);
+      if (!attachmentId) return { items };
+      const attachment = items.find(item => item.id === attachmentId);
+      if (!attachment) throw new NotFoundError("File not attached to that task");
+      const dir = ensureAgentWorkDir({ instanceDir: deps.config.instanceDir, companyId: p.companyId, taskId: p.taskId });
+      const canonicalDir = join(await realpath(dirname(dir)), basename(dir));
+      if (await realpath(dir) !== canonicalDir) throw new ForbiddenError("The task workspace must be a directory of its own.");
+      const name = basename(attachment.asset.filename ?? "file").replace(/[^a-zA-Z0-9_.-]/g, "_").slice(-160);
+      const path = join(dir, `handoff-${randomUUID()}-${name}`);
+      const output = await open(path, "wx", 0o600);
+      try {
+        const opened = process.platform === "linux" ? `/proc/self/fd/${output.fd}` : path;
+        if (await realpath(opened) !== join(canonicalDir, basename(path))) throw new ForbiddenError("The copy must stay in the current task workspace.");
+        const { stream } = await deps.attachments.openContent(attachment.asset.id);
+        await output.writeFile(Readable.fromWeb(stream as Parameters<typeof Readable.fromWeb>[0]));
+      } catch (err) {
+        await rm(path, { force: true });
+        throw err;
+      } finally {
+        await output.close();
+      }
+      return { path };
     },
 
     /**
@@ -1141,7 +1186,10 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
       // Only the ones still open hold this task up; a blocker that is already done is not a reason to wait.
       const open = blockedByTaskIds.length ? await listOpenBlockersForTask(db, p.companyId, taskId) : [];
       const who = agent?.name ?? "The agent";
-      const asks = needsPerson && open.length === 0;
+      const run = await findRunById(db, p.runId);
+      const shellStop = run?.harness === "codex_local" && run.taskId === taskId && !run.marks.runtimeFault?.fix &&
+        (run.marks.runtimeFault?.kind === "shell_start" || detail.toLowerCase().includes(CODEX_UID_MAP_ERROR));
+      const asks = needsPerson && !shellStop && open.length === 0;
       // One open request at a time on a task. An agent that blocks twice for the person asks once. The read counts only
       // requests that hold the task, so a question that does not stop the task does not count.
       const typedAccess = asks && await findAgentAccessRequestForTask(db, p.companyId, taskId, p.agentId);
@@ -1164,7 +1212,7 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
        * A lead that blocks its own work wakes nobody: the person sees that block, and the job pages the lead about it after 30 minutes.
        */
       const blocked = await findTask(db, p.companyId, taskId);
-      const leadId = !asks && open.length === 0 && blocked?.businessFunctionId ? await leadOfFunction(db, p.companyId, blocked.businessFunctionId) : null;
+      const leadId = !shellStop && !asks && open.length === 0 && blocked?.businessFunctionId ? await leadOfFunction(db, p.companyId, blocked.businessFunctionId) : null;
       const lead = leadId && leadId !== p.agentId ? await findAgent(db, p.companyId, leadId) : null;
       await db.transaction(async (tx) => {
         assertCapacityWaitEnded(await lockTask(tx, p.companyId, taskId));
@@ -1172,6 +1220,7 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
         await deleteCheckout(tx, taskId);
         const stall = open.length
           ? ({ cause: "dependency", params: { agent: who, blocker: open.map((b) => b.identifier).join(", ") } } as const)
+          : shellStop ? ({ cause: "shell_unavailable", params: { agent: who, detail } } as const)
           : ({ cause: "agent_blocked", params: { agent: who, detail, ...(lead ? { lead: lead.name } : {}) } } as const);
         if (!heldByRequest) await deps.blockers.block(tx, { companyId: p.companyId, taskId, ...stall, runId: p.runId });
         /*

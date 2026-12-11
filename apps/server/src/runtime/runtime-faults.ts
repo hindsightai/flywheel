@@ -12,6 +12,8 @@ import type { RuntimeFault, RuntimeFaultKind } from "@hindsight-os/shared";
  * content of a tool result is never read: a file or a page can hold any text. An assistant message that quotes an
  * error is the agent's words, and it is not a fault either.
  */
+export const CODEX_UID_MAP_ERROR = "bwrap: setting up uid map: permission denied";
+
 const PATTERNS: ReadonlyArray<{ kind: Extract<RuntimeFaultKind, "file_write" | "shell_start">; pattern: RegExp; path?: RegExp }> = [
   // The sandbox could not start the command at all, so no command of the run can work.
   { kind: "shell_start", pattern: /bwrap: [^\n]*(?:Operation not permitted|Permission denied|Failed RTM_NEWADDR|No permissions to create new namespace)/i },
