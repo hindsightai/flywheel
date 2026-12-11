@@ -2,9 +2,9 @@ import * as catalog from "@hindsight-os/skills-catalog";
 import { fileURLToPath } from "node:url";
 import { defaultBankId } from "../../src/slots/defaults";
 import { and, eq } from "drizzle-orm";
-import { accessRequests, agents, agentWakeupRequests, businessFunctions, deliverableTypes, documentRevisions, documents, measures, northStars, pipelineStages, pipelines, routines, rules, taskInteractions, tasks, teams } from "@hindsight-os/db";
+import { accessRequests, agents, agentWakeupRequests, packageProvisioningIntents, packageInstallations, businessFunctions, deliverableTypes, documentRevisions, documents, measures, northStars, pipelineStages, pipelines, routines, rules, taskInteractions, tasks, teams } from "@hindsight-os/db";
 import { MeasureDefine, RUN_A_YOUTUBE_CHANNEL, SOLUTIONS, STANDARD_GUARDRAILS } from "@hindsight-os/shared";
-import { createCompany, UNKNOWN_ID } from "../support/fixtures";
+import { aSandboxEnvironment, createCompany, createTeam, UNKNOWN_ID } from "../support/fixtures";
 import { createTestContext, type TestContext } from "../support/harness";
 import { purposeOfPlan } from "../../src/services/team-banks";
 import { openThePlan, seedPlan } from "../support/open-the-plan";
@@ -39,6 +39,33 @@ it("refuses a default install when the package requires a different execution ta
     expect(result.res.status).toBe(400);
     expect(result.body.error.message).toMatch(/requires kind=remote/);
     expect(await ctx.db.select().from(businessFunctions)).toHaveLength(0);
+  } finally {
+    resolver.mockRestore();
+  }
+});
+
+it.each([false, true])("installs an independent GPU package through preview and apply (attach=%s)", async attach => {
+  const path = fileURLToPath(new URL("../fixtures/catalog-packages/frameforge/scene-workshop", import.meta.url));
+  const release = await catalog.readPackage(path, 1);
+  const resolver = vi.spyOn(catalog, "shippedPackage").mockReturnValue(release);
+  try {
+    const worker = await aSandboxEnvironment(ctx, companyId, {config:{token:{secretKey:"FAKE_TOKEN"},gpu:true,arch:"x64",platform:"linux"}});
+    const team = attach ? await createTeam(ctx, companyId) : null;
+    const request = {companyId, releaseId:release.manifest.id, targets:{blender:worker.id}, ...(team ? {teamId:team.id} : {})};
+    const previewResponse = await ctx.request("POST", "/api/v1/solutions/preview", request);
+    const preview = await previewResponse.json();
+    expect(previewResponse.status, JSON.stringify(preview)).toBe(200);
+    expect(preview.blockingIssues).toEqual([]);
+    expect(preview.paidResources).toContain("worker-account");
+    expect(await ctx.db.select().from(packageInstallations)).toHaveLength(0);
+    const applied = await ctx.request("POST", "/api/v1/solutions/apply", {...request,previewDigest:preview.digest,requestKey:"scene-fixture",input:{name:"Studio",variables:{}}});
+    const result = await applied.json();
+    expect(applied.status, JSON.stringify(result)).toBe(201);
+    if (team) expect(result.teamId).toBe(team.id);
+    const intents = await ctx.db.select().from(packageProvisioningIntents);
+    expect(intents.map(row => row.artifactId).sort()).toEqual(["scene","worker"]);
+    expect(intents.every(row => row.targetId === worker.id)).toBe(true);
+    expect((await ctx.db.select().from(packageInstallations))[0]?.businessFunctionId).toBe(result.businessFunctionId);
   } finally {
     resolver.mockRestore();
   }
