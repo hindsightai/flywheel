@@ -113,3 +113,5 @@ export * from "./api/work-evidence";
 export * from "./api/function-dashboard";
 export { resolveDashboardPreset } from "./dashboard-preset";
 export * from "./api/document-review";
+export * from "./api/install-preview";
+export * from "./api/package-installs";

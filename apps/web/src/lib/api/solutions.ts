@@ -1,7 +1,7 @@
 "use client";
 
 import { useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Solution, SolutionInstantiated, SolutionSummaryList, type SolutionInstantiateInput } from "@hindsight-os/shared";
+import { InstallPreview, Solution, SolutionInstantiated, SolutionSummaryList, type SolutionInstantiateInput } from "@hindsight-os/shared";
 import { apiFetch } from "./client";
 import { useErrorToast } from "./errors";
 import { queryKeys } from "./keys";
@@ -51,11 +51,29 @@ export function useSolutionsByKey(keys: readonly string[]) {
  * The pick once went to `POST /solutions/{key}/start`, which names no organization and builds into the first
  * one the install has. With two organizations, a team built from the second one's catalog landed in the first.
  */
+export interface PreviewInput {
+  releaseId: string;
+  companyId?: string;
+  teamId?: string;
+  selection: { choices: Record<string, string>; components: Record<string, boolean> };
+  targets: Record<string, string>;
+}
+
+export function usePackagePreview(input: PreviewInput) {
+  return useQuery({
+    queryKey: ["catalog-package-preview", input],
+    queryFn: ({ signal }) => apiFetch("/solutions/preview", { method: "POST", body: input, signal, schema: InstallPreview }),
+    enabled: Boolean(input.releaseId),
+    retry: false,
+  });
+}
+
 export function useStartSolution() {
   const client = useQueryClient();
   const toastError = useErrorToast();
   return useMutation({
-    mutationFn: ({ organizationId, key, input }: { organizationId: string; key: string; input: SolutionInstantiateInput }) =>
+    mutationFn: ({ organizationId, key, input, plan }: { organizationId: string; key: string; input: SolutionInstantiateInput; plan?: PreviewInput & {previewDigest: string; requestKey: string} }) =>
+      plan ? apiFetch("/solutions/apply", { method: "POST", body: { ...plan, input }, schema: SolutionInstantiated }) :
       apiFetch(`/companies/${organizationId}/solutions/${encodeURIComponent(key)}/instantiate`, { method: "POST", body: input, schema: SolutionInstantiated }),
     // One call writes an organization, a team, a function, agents, routines and tasks, so everything is stale.
     onSuccess: () => client.clear(),

@@ -5159,6 +5159,15 @@
     "nobodyNamed": "Nobody named"
   },
   "catalog": {
+    "packages": {
+      "components": "Installation options",
+      "target": "Run {component} on",
+      "requirements": "Downloads and access",
+      "download": "{target} · {bytes, number} bytes",
+      "permission": "Access requested · {value}",
+      "paid": "Uses paid resources · {value}",
+      "retry": "Refresh installation preview"
+    },
     "title": "Catalog",
     "sub": "Pick one process. A team starts running it. It asks you only the questions a person must answer.",
     "filterByCategory": "Filter by category",

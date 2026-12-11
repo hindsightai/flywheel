@@ -671,6 +671,7 @@ export const Solution = z
   .object({
     /** Stable, and what the instantiate route takes in its path. */
     key: Slug,
+    catalogPackageId: z.string().optional(),
     identity: SolutionIdentity,
     dashboard: DashboardPreset.optional(),
     /** Suggested capture settings. Installation alone never enables export to a memory bank. */

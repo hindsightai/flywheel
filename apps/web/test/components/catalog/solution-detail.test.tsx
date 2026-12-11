@@ -60,6 +60,29 @@ const instantiateRoute = (answer: Partial<typeof made> = {}) => ({ method: "POST
 const marketingTeamId = "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3eac09";
 
 describe("SolutionDetail", () => {
+  it("applies the reviewed component selection and opens the team", async () => {
+    const entry = videoSolution({ catalogPackageId: "studio/daily" });
+    const { calls } = render(entry.key, { solutions: [entry] }, [
+      { method: "POST", path: api("/solutions/preview"), body: (body: unknown) => {
+        const selected = (body as { selection: { components: { narration?: boolean } } }).selection.components.narration ?? false;
+        return {
+          releaseId: "studio/daily", digest: selected ? "with-voice" : "silent", releaseDigest: "release",
+          components: [{ id: "narration", selected, optional: true, implied: false }],
+          choices: [], roles: [], stages: [], downloads: [], permissions: [], paidResources: [], setupGaps: [],
+        };
+      } },
+      { method: "POST", path: api("/solutions/apply"), body: made },
+    ]);
+    await userEvent.click(await screen.findByRole("checkbox", { name: "narration" }));
+    await waitFor(() => expect(screen.getByRole("checkbox", { name: "narration" })).toBeChecked());
+    await userEvent.click(screen.getByRole("button", { name: "Build this team" }));
+    await waitFor(() => expect(useRouter().push).toHaveBeenCalledWith("/c/acme/teams/video-production"));
+    expect(calls.find(call => call.url.endsWith("/solutions/apply"))?.body).toMatchObject({
+      releaseId: "studio/daily", previewDigest: "with-voice", companyId: ids.company,
+      requestKey: expect.any(String), selection: { components: { narration: true } },
+    });
+  });
+
   /**
    * The discovery screen: the name, the team, and what the team will improve.
    *

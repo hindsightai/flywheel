@@ -13,7 +13,7 @@ import { defaultTeamName, findKind, teamRolesOf, type Solution, type SolutionCon
 import { Button, cn } from "@hindsight-os/ui";
 import { Link, useRouter } from "@/i18n/navigation";
 import { useCompanies } from "@/lib/api/companies";
-import { useSolution, useStartSolution } from "@/lib/api/solutions";
+import { usePackagePreview, useSolution, useStartSolution } from "@/lib/api/solutions";
 import { useKindTools } from "@/lib/api/connector-ways";
 import { useBusinessFunctions, useTeams } from "@/lib/api/teams";
 import { EmptyState } from "@/components/empty-state";
@@ -23,6 +23,7 @@ import { catalogHref, functionHref, teamHref } from "@/components/nav-items";
 import { OrganizationBar } from "@/components/catalog/organization-bar";
 import { RunsOnLine, type RunsOnChoice } from "@/components/catalog/runs-on";
 import { defaultTeamChoice, TeamChoice } from "@/components/catalog/team-choice";
+import { PackageOptionsForm, defaultPackageOptions } from "./package-options";
 import { NO_CHOICE, StartForm, startInputOf, startReady, type StartChoice } from "@/components/catalog/start-form";
 import { ConnectorLogo } from "@/components/connectors/connector-logo";
 import { WaysList } from "@/components/connectors/ways-list";
@@ -56,6 +57,17 @@ export function SolutionDetail({ organizationSlug, solutionKey }: { organization
   const [teamChosen, setTeamChosen] = useState<SolutionTeamChoice | null>(null);
   // The answers of the Start form. Empty until the boss gives one.
   const [startChoice, setStartChoice] = useState<StartChoice>(NO_CHOICE);
+
+  const [packageOptions, setPackageOptions] = useState(defaultPackageOptions);
+  const effectiveTeam = teamChosen ?? (solution.data ? defaultTeamChoice(teams.data?.items ?? [], solution.data.identity.category) : null);
+  const previewInput = {
+    releaseId: solution.data?.catalogPackageId ?? "",
+    ...(organization && { companyId: organization.id }),
+    ...(effectiveTeam?.kind === "existing" && { teamId: effectiveTeam.teamId }),
+    ...packageOptions,
+  };
+  const preview = usePackagePreview(previewInput);
+  const packageReady = !previewInput.releaseId || Boolean(preview.data && !preview.data.blockingIssues.length && !preview.isFetching && !preview.error);
 
   if (solution.isPending)
     return (
@@ -103,16 +115,17 @@ export function SolutionDetail({ organizationSlug, solutionKey }: { organization
 
   // The button waits until the organization in the path is known, so the pick always names it.
   const start = () => {
-    if (!organization) return;
+    if (!organization || !packageReady) return;
     // Issue #16: after a build, nothing on screen said it worked or what happens next. The toast says both, on the
     // team page the build lands on, after every build. It stays long enough to read.
     const teamName = team.kind === "new" ? team.name.trim() : (teamOptions.find((row) => row.id === team.teamId)?.name ?? "");
     const firstStep = entry.gettingStarted[0];
-    const storageKey="catalog-start:"+organization.id+":"+entry.key+":"+JSON.stringify([runsOn,team,startChoice]);
+    const storageKey="catalog-start:"+organization.id+":"+entry.key+":"+JSON.stringify([runsOn,team,startChoice,previewInput.releaseId,packageOptions]);
     const deliveryKey=sessionStorage.getItem(storageKey)??crypto.randomUUID();sessionStorage.setItem(storageKey,deliveryKey);
     pick.mutate(
-      { organizationId: organization.id, key: entry.key, input: { deliveryKey,name: "", harness: runsOn, team: team.kind === "new" ? { kind: "new", name: team.name.trim() } : team, ...startInputOf(entry, startChoice) } },
+      { organizationId: organization.id, key: entry.key, ...(preview.data && { plan: { ...previewInput, previewDigest: preview.data.digest, requestKey: deliveryKey } }), input: { deliveryKey,name: "", harness: runsOn, team: team.kind === "new" ? { kind: "new", name: team.name.trim() } : team, ...startInputOf(entry, startChoice) } },
       {
+        onError: () => { if (previewInput.releaseId) void preview.refetch(); },
         onSuccess: (made) => {
           sessionStorage.removeItem(storageKey);
           toast.success(teamName ? t("built.title", { team: teamName }) : t("built.titlePlain"), {
@@ -151,6 +164,8 @@ export function SolutionDetail({ organizationSlug, solutionKey }: { organization
           <h2 id="build-team-heading" className={H2}>{t("buildHeading")}</h2>
           <p className="text-sm leading-relaxed text-muted-foreground">{t("leadIntro")}</p>
           <TeamChoice teams={teamOptions} defaultName={defaultTeamName(entry.identity.category)} value={team} onChange={setTeamChosen} />
+          {preview.data && <PackageOptionsForm plan={preview.data} value={packageOptions} onChange={setPackageOptions} />}
+          {preview.error && <div role="alert">{preview.error.message} <button type="button" onClick={() => { setPackageOptions(defaultPackageOptions); void preview.refetch(); }}>{t("packages.retry")}</button></div>}
           <StartForm entry={entry} value={startChoice} onChange={setStartChoice} />
           <section className="border-y border-border py-3" aria-label={t("runsOn.label")}>
             <RunsOnLine companyId={organization?.id ?? ""} value={runsOn} onChange={setRunsOn} roleModels={entry.roles.flatMap((role) => role.models)} />
@@ -162,7 +177,7 @@ export function SolutionDetail({ organizationSlug, solutionKey }: { organization
           {codeRoles.length > 0 && <p className="text-sm text-muted-foreground">{t("runsPrograms", { roles: new Intl.ListFormat(locale, { type: "conjunction" }).format(codeRoles), count: codeRoles.length })}</p>}
           {entry.firstOutputWithin && <p className="text-sm text-muted-foreground">{t("firstOutput", { when: entry.firstOutputWithin })}</p>}
           {pick.error && <p role="alert" className="text-sm text-destructive">{pick.error.message}</p>}
-          <Button className="h-11 w-full text-sm" disabled={!organization || !teamNamed || !ready || pick.isPending} onClick={start}>
+          <Button className="h-11 w-full text-sm" disabled={!organization || !teamNamed || !ready || !packageReady || pick.isPending} onClick={start}>
             {pick.isPending ? t("settingUp") : t("setUpThisProcess")}
           </Button>
           {asks === 0 && ready && <p className="text-center text-xs text-muted-foreground">{t("setupNeedsNothing")}</p>}
