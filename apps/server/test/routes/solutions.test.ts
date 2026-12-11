@@ -1,3 +1,5 @@
+import * as catalog from "@hindsight-os/skills-catalog";
+import { fileURLToPath } from "node:url";
 import { defaultBankId } from "../../src/slots/defaults";
 import { and, eq } from "drizzle-orm";
 import { accessRequests, agents, agentWakeupRequests, businessFunctions, deliverableTypes, documentRevisions, documents, measures, northStars, pipelineStages, pipelines, routines, rules, taskInteractions, tasks, teams } from "@hindsight-os/db";
@@ -27,6 +29,20 @@ const instantiate = async (body: Record<string, unknown> = {}, company = company
   const res = await ctx.request("POST", `/api/v1/companies/${company}/solutions/${key}/instantiate`, body);
   return { res, body: await res.json() };
 };
+
+it("refuses a default install when the package requires a different execution target", async () => {
+  const path = fileURLToPath(new URL("../fixtures/catalog-packages/frameforge/scene-workshop", import.meta.url));
+  const release = await catalog.readPackage(path, 1);
+  const resolver = vi.spyOn(catalog, "shippedPackage").mockReturnValue(release);
+  try {
+    const result = await instantiate({}, companyId, release.definition.key);
+    expect(result.res.status).toBe(400);
+    expect(result.body.error.message).toMatch(/requires kind=remote/);
+    expect(await ctx.db.select().from(businessFunctions)).toHaveLength(0);
+  } finally {
+    resolver.mockRestore();
+  }
+});
 
 describe("GET /api/v1/solutions", () => {
   /**

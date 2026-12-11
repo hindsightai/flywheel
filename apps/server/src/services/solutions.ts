@@ -1050,7 +1050,8 @@ export function createSolutionService(deps: SolutionServiceDeps) {
     const release = shippedPackage(key);
     if (!release) return instantiateWithin(tx, companyId, solution, input, actor, prepared.harness, prepared.known);
     const context = await readPlanContext(tx, { releaseId:key, companyId });
-    const plan = planPackage(context,release);
+    const plan = planPackage(context, release);
+    if (plan.preview.blockingIssues.length) throw new ValidationError(plan.preview.blockingIssues.join(". "));
     const result = await instantiateWithin(tx, companyId, plan.definition.solution, input, actor, prepared.harness, prepared.known, plan.definition);
     await recordInstallation(tx, companyId, result, release, {}, plan, input.variables);
     return result;
