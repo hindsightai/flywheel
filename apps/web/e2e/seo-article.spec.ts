@@ -34,6 +34,7 @@ interface Article {
   id: string;
   stage: { key: string; name: string } | null;
   sentOutAt: string | null;
+  outcome: { status: string; completedAt: string | null };
   flags: { waitingOnYou: boolean };
   tasks: { items: { id: string; identifier: string; status: string; stageId: string | null }[] };
 }
@@ -135,7 +136,7 @@ test("an article of the SEO entry goes from the schedule to out, and the person 
       expect(tasks.map((task) => stages.find((stage) => stage.id === task.stageId)?.key)).toEqual(STAGES);
       for (const task of tasks) expect((await json<{ createdBy: { kind: string } | null }>(request.get(at(`/tasks/${task.id}`)))).createdBy?.kind, task.identifier).toBe("agent");
       await page.goto(`/c/${company.slug}/work/${articleId}`);
-      await expect(page.getByTestId("now-box")).toContainText("It waits on you");
+      await expect(page.getByTestId("now-box")).toContainText("Awaiting your approval · Version 1");
     });
 
     await test.step("the person approves on the review page, and the article goes out", async () => {
@@ -152,7 +153,15 @@ test("an article of the SEO entry goes from the schedule to out, and the person 
       expect(out.stage?.key).toBe("published");
       expect(out.tasks.items.filter((task) => task.stageId !== null).map((task) => task.status)).toEqual(["done", "done", "done", "done", "done"]);
       await page.goto(`/c/${company.slug}/work/${articleId}`);
-      await expect(page.getByTestId("now-box")).toContainText("Out since");
+      await expect(page.getByTestId("now-box")).toContainText("Handed to you to publish");
+      expect(out.outcome.status).toBe("handed_over");
+      const published = async () => (await json<{ items: { id: string }[] }>(request.get(at("/work-products?published=true")))).items.map(item => item.id);
+      expect(await published()).not.toContain(articleId);
+      await page.getByLabel("Publication date and time (local time)").fill(new Date().toISOString().slice(0, 16));
+      await page.getByLabel("Publication link or reference (optional)").fill("https://example.com/vector-database-pricing");
+      await page.getByRole("button", { name: "Record receipt" }).click();
+      await expect.poll(published).toContain(articleId);
+      await expect(page.getByTestId("now-box")).toContainText("Published");
       await expect(page.getByTestId("work-properties")).toContainText("Published");
       // Nothing waits on the person.
       const waiting = await json<Waiting>(request.get(at("/waiting")));

@@ -17,7 +17,7 @@ import {
   teamRoutes,
   videoArtifact,
 } from "../src/components/teams/test-fixtures";
-import { workProductItem } from "../src/components/work-products/test-fixtures";
+import { publishedOutcome, workProductItem } from "../src/components/work-products/test-fixtures";
 
 // Reference screenshots captured from develop at 3319212d, before the dashboard renderer changed.
 const base = `/api/v1/companies/${ids.company}`;
@@ -96,6 +96,7 @@ async function openChannel(page: Page, empty = false, report: FunctionProgress =
       id: `00000000-0000-4000-8000-${String(n + 1).padStart(12, "0")}`,
       title: `Channel release ${11 - n}`,
       sentOutAt: `${date(30 - n)}T10:00:00Z`,
+      outcome: publishedOutcome(`${date(30 - n)}T10:00:00Z`),
       preview: n === 0 ? { title: "Latest release", by: null, text: "", mediaArtifactId: artifact.id } : null,
     }),
   );

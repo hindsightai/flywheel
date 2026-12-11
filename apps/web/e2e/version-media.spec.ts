@@ -157,8 +157,12 @@ test("the review page plays the file each version names, through drafts, a later
       await expect(box.getByTestId("deliverable-video")).toHaveAttribute("src", newer);
       await bar.getByRole("button", { name: "Approve", exact: true }).click();
       await expect.poll(async () => (await json<{ status: string }>(request.get(at(`/tasks/${runTask}`)))).status).toBe("done");
-      const approved = await json<{ approved: { number: number } | null }>(request.get(at(`/work-products/${workProduct.id}`)));
-      expect(approved.approved?.number).toBe(5);
+      const reviewed = await json<{ approved: unknown; deliverable: { revisions: { id: string; number: number }[] } }>(request.get(at(`/work-products/${workProduct.id}`)));
+      const newest = reviewed.deliverable.revisions[0]!;
+      expect(newest.number).toBe(5);
+      const decisions = await json<{ items: { status: string; payload: { revisionId?: string } }[] }>(request.get(at(`/tasks/${runTask}/interactions`)));
+      expect(decisions.items).toEqual(expect.arrayContaining([expect.objectContaining({ status: "accepted", payload: expect.objectContaining({ revisionId: newest.id }) })]));
+      expect(reviewed.approved).toBeNull();
     });
   } finally {
     if (companyId && editor) await endEveryRun(request, apiUrl, companyId, [editor.id]);
