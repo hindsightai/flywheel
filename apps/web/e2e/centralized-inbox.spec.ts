@@ -293,9 +293,23 @@ test("reviews a written proposal in the reader and replies from the inbox", asyn
       await reader.getByRole("button", { name: "Close", exact: true }).click();
     }
     await expect(page.getByRole("textbox")).toHaveValue("Who handles the second week?");
+    // Reopen the reader while the reply from the inbox is still in flight.
+    let releaseReply!: () => void;
+    const gate = new Promise<void>((resolve) => { releaseReply = resolve; });
+    await page.route("**/mailbox/conversations/*/reply", async (route) => {
+      await gate;
+      await route.continue();
+    });
+    const sending = page.waitForRequest((req) => req.method() === "POST" && req.url().endsWith("/reply"));
     await page.getByRole("button", { name: "Send reply" }).click();
-    await expect(page.getByRole("article", { name: "Inbox message" })).toContainText("Who handles the second week?");
-    await page.getByRole("button", { name: "Read full proposal" }).click();
+    await sending;
+    try {
+      await page.getByRole("button", { name: "Read full proposal" }).click();
+      await expect(page.getByRole("dialog", { name: "Support pilot" })).toBeVisible();
+    } finally {
+      releaseReply();
+    }
+    await expect(page.getByText("Who handles the second week?", { exact: true }).and(page.locator("p"))).toBeAttached();
     await expect(page.getByRole("dialog", { name: "Support pilot" }).getByRole("button", { name: "Approve proposal" })).toBeEnabled();
   } finally {
     await endEveryRun(request, apiUrl, id, [agent.id]);

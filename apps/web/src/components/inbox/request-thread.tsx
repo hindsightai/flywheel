@@ -95,7 +95,9 @@ function RequestReadingPane({ thread, rows, returnTo, access, feedback, embedded
   const canReply = !thread.expiredFeedback && (!nested || !!thread.currentAttemptId) && canWrite && (thread.currentAttemptId === null || canAnswer);
   const task = useTask(company.id, thread.sourceTaskId ?? "", { enabled: !!thread.sourceTaskId });
   const draftKey = boss ? `request-draft:${company.id}:${boss}:${thread.id}` : null;
-  const [reader, setReader] = useState<string | null>(null);
+  const [readerSession, setReaderSession] = useState<{ key: string } | null>(null);
+  const reader = readerSession?.key ?? null;
+  const setReader = (key: string | null) => setReaderSession(key === null ? null : { key });
   const [composing, setComposing] = useState(false);
   const [body, setBody] = useState("");
   const [draftAttempt, setDraftAttempt] = useState<string | null>(null);
@@ -133,8 +135,10 @@ function RequestReadingPane({ thread, rows, returnTo, access, feedback, embedded
       method: "POST", body: { body, deliveryKey, expectedAttemptId: draftAttempt, ...(askAboutDocument && { keepApprovalOpen: true }) }, schema: RequestThreadMutationResult,
     }),
     onError: (error) => { if (isApiError(error, "conflict")) return refresh(); },
-    onSuccess: () => {
-      setReader(null);
+    onMutate: () => readerSession,
+    onSuccess: (_result, _variables, submittingReader) => {
+      // A reply may finish after the user opens or reopens a document.
+      setReaderSession((current) => current === submittingReader ? null : current);
       setComposing(false);
       setBody("");
       setDeliveryKey(crypto.randomUUID());
