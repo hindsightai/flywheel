@@ -1436,6 +1436,13 @@
       "when": 1797021338309,
       "tag": "0204_pinned_package_inputs",
       "breakpoints": true
+    },
+    {
+      "idx": 205,
+      "version": "7",
+      "when": 1797021352925,
+      "tag": "0205_scoped_revision_accounts",
+      "breakpoints": true
     }
   ]
 }

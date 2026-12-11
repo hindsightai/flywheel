@@ -469,20 +469,28 @@ async function materializeOwned(
   return conflicts;
 }
 
-async function bindingStatus(tx: Executor, row: Installation, definition: EffectiveDefinition, targets: Record<string, string>) {
-  const requirements = new Map<string, { slot: string; targetId: string; paid: boolean; scopes: string[] }>();
+function bindingRequirements(definition: EffectiveDefinition, targets: Record<string, string>) {
+  const requirements = new Map<string, { slot: string; targetId: string; paid: boolean; scopes: string[]; protocol?:"jobs/v1" }>();
   for (const binding of definition.bindings) {
     const targetId = targets[binding.component] ?? "local";
     const key = JSON.stringify([binding.slot, targetId]);
     const previous = requirements.get(key);
+    const kind = definition.targetConstraints[binding.component]?.kind;
+    const sameComponent = definition.bindings.filter(b => b.component===binding.component);
+    const job = (kind === "remote" || kind === "hosted") && (sameComponent.find(b => b.paid) ?? sameComponent[0])?.slot === binding.slot;
     requirements.set(key, {
+      ...(job || previous?.protocol ? {protocol:"jobs/v1" as const} : {}),
       slot: binding.slot,
       targetId,
       paid: binding.paid || Boolean(previous?.paid),
       scopes: [...new Set([...(previous?.scopes ?? []), ...binding.scopes])].sort(),
     });
   }
-  const saved = await tx.select().from(packageAccountBindings).where(eq(packageAccountBindings.installationId, row.id));
+  return requirements;
+}
+async function bindingStatus(tx: Executor, row: Installation, revisionId: string, definition: EffectiveDefinition, targets: Record<string, string>) {
+  const requirements = bindingRequirements(definition, targets);
+  const saved = await tx.select().from(packageAccountBindings).where(eq(packageAccountBindings.revisionId, revisionId));
   const slots = new Set(definition.solution.startingWork.connections.filter((c) => c.level !== "suggested").map((c) => c.key));
   const completed = await tx
     .select({ slot: tasks.setupSlotKey, connection: tasks.setupConnection })
@@ -496,7 +504,8 @@ async function bindingStatus(tx: Executor, row: Installation, definition: Effect
     slots.delete(requirement.slot);
   }
   for (const binding of bindings) {
-    if (!(await authorizedBinding(tx, { ...binding, companyId: row.companyId, teamId: row.teamId, installationId: row.id }))) slots.add(binding.slot);
+    if (!(await authorizedBinding(tx, { ...binding, revisionId, companyId: row.companyId, teamId: row.teamId, installationId: row.id })))
+      slots.add(binding.slot);
   }
   return { bindings, setupGaps: [...slots].map((slot) => "Connect " + slot) };
 }
@@ -523,7 +532,7 @@ export function createPackageUpgradeService(deps: UpgradeDeps) {
     );
     const context = await readPlanContext(tx, { companyId: input.companyId, teamId: row.teamId, releaseId: input.release.manifest.id });
     const plan = planPackage(context, input.release, selection, targets);
-    const { setupGaps } = await bindingStatus(tx, row, plan.definition, plan.resolvedTargets);
+    const { setupGaps } = await bindingStatus(tx, row, base.id, plan.definition, plan.resolvedTargets);
     plan.preview.setupGaps = setupGaps;
     const conflicts = await materializeOwned(tx, deps, row, base.definition, plan.definition);
     const preview = {
@@ -578,25 +587,40 @@ export function createPackageUpgradeService(deps: UpgradeDeps) {
           notInArray(packageInstallationRevisions.id, livePackagePins(tx)),
         ),
       );
-    await tx
-      .update(packageProvisioningIntents)
-      .set({ state: "retired" })
-      .where(inArray(packageProvisioningIntents.revisionId, superseded));
+    await tx.update(packageProvisioningIntents).set({ state: "retired" }).where(inArray(packageProvisioningIntents.revisionId, superseded));
     return { revisionId: next.id, conflicts };
   }
   return {
     async bind(
       companyId: string,
       functionId: string,
-      input: { slot: string; targetId: string; connectionId: string | null; scopes: string[]; maxCostCents?: number | null | undefined },
+      input: {
+        revisionId?: string | undefined;
+        slot: string;
+        targetId: string;
+        connectionId: string | null;
+        scopes: string[];
+        maxCostCents?: number | null | undefined;
+      },
     ) {
       return db.transaction(async (tx) => {
         await lockCompany(tx, companyId);
-        const { row, base } = await loadInstallation(tx, companyId, functionId);
-        const matching = base.definition.bindings.filter((b) => b.slot === input.slot && base.targets[b.component] === input.targetId);
-        const required = [...new Set(matching.flatMap((b) => b.scopes))];
+        const [row] = await tx
+          .select()
+          .from(packageInstallations)
+          .where(and(eq(packageInstallations.businessFunctionId, functionId), eq(packageInstallations.companyId, companyId)));
+        const revisionId = input.revisionId ?? row?.activeRevisionId;
+        if (!row || !revisionId) throw new NotFoundError("Installation revision not found");
+        const [revision] = await tx
+          .select()
+          .from(packageInstallationRevisions)
+          .where(and(eq(packageInstallationRevisions.installationId, row.id), eq(packageInstallationRevisions.id, revisionId)));
+        if (!revision || (revision.id !== row.activeRevisionId && revision.baseRevisionId !== row.activeRevisionId))
+          throw new ConflictError("Select the current installation or one of its prepared changes");
+        const binding = bindingRequirements(revision.definition,revision.targets).get(JSON.stringify([input.slot,input.targetId]));
+        const required = binding?.scopes ?? [];
         const where = and(
-          eq(packageAccountBindings.installationId, row.id),
+          eq(packageAccountBindings.revisionId, revisionId),
           eq(packageAccountBindings.slot, input.slot),
           eq(packageAccountBindings.targetId, input.targetId),
         );
@@ -604,22 +628,32 @@ export function createPackageUpgradeService(deps: UpgradeDeps) {
           await tx.delete(packageAccountBindings).where(where);
           return;
         }
-        if (!matching.length || !equal([...input.scopes].sort(), required.sort()))
+        if (!binding || !equal([...input.scopes].sort(), required.sort()))
           throw new ValidationError("Authorize only the scopes declared for this target and slot");
         const [connection] = await tx
-          .select({ id: toolConnections.id })
+          .select({ id: toolConnections.id, transport:toolConnections.transport,config:toolConnections.config })
           .from(toolConnections)
           .where(and(eq(toolConnections.companyId, companyId), eq(toolConnections.id, input.connectionId)));
         if (!connection) throw new NotFoundError("Connection not found");
+        if (binding.protocol && (connection.transport!=="rest_api" || connection.config.packageProtocol!==binding.protocol)) throw new ValidationError("Choose a REST worker connection that supports jobs/v1");
         const values = { connectionId: input.connectionId, scopes: required, maxCostCents: input.maxCostCents ?? null };
         await tx
           .insert(packageAccountBindings)
-          .values({ ...values, installationId: row.id, slot: input.slot, targetId: input.targetId })
+          .values({ ...values, revisionId, installationId: row.id, slot: input.slot, targetId: input.targetId })
           .onConflictDoUpdate({
-            target: [packageAccountBindings.installationId, packageAccountBindings.slot, packageAccountBindings.targetId],
+            target: [packageAccountBindings.revisionId, packageAccountBindings.slot, packageAccountBindings.targetId],
             set: values,
           });
-        if (!(await authorizedBinding(tx, { ...input, paid: matching.some((b) => b.paid), companyId, teamId: row.teamId, installationId: row.id })))
+        if (
+          !(await authorizedBinding(tx, {
+            ...input,
+            revisionId,
+            paid: binding.paid,
+            companyId,
+            teamId: row.teamId,
+            installationId: row.id,
+          }))
+        )
           throw new ValidationError("The account grant or spending limit does not authorize this package operation");
       });
     },
@@ -627,7 +661,7 @@ export function createPackageUpgradeService(deps: UpgradeDeps) {
       const { row, base } = await loadInstallation(db, companyId, functionId);
       const [release] = await db.select().from(packageReleases).where(eq(packageReleases.id, base.releaseId));
       const [candidate] = await db
-        .select({ id: packageInstallationRevisions.id })
+        .select()
         .from(packageInstallationRevisions)
         .where(and(eq(packageInstallationRevisions.installationId, row.id), eq(packageInstallationRevisions.baseRevisionId, base.id)))
         .orderBy(desc(packageInstallationRevisions.createdAt), desc(packageInstallationRevisions.id))
@@ -652,7 +686,8 @@ export function createPackageUpgradeService(deps: UpgradeDeps) {
         available && available.manifest.version !== release!.version ? available.manifest.id + "@" + available.manifest.version : null;
       return {
         provisioning: [...provisioning.values()],
-        ...(await bindingStatus(db, row, base.definition, base.targets)),
+        ...(await bindingStatus(db, row, base.id, base.definition, base.targets)),
+        candidateBindings: candidate ? (await bindingStatus(db, row, candidate.id, candidate.definition, candidate.targets)).bindings : [],
         ...(availableReleaseId ? { availableReleaseId } : {}),
         releaseId: release!.packageId + "@" + release!.version,
         revisionId: base.id,
@@ -686,7 +721,16 @@ export function createPackageUpgradeService(deps: UpgradeDeps) {
             .where(and(eq(packageProvisioningIntents.revisionId, replay.revision.id), eq(packageProvisioningIntents.state, "retired")));
           return replay.revision.id;
         }
-        return recordRevision(tx, row.id, input.release, selection, plan, base.id);
+        const revisionId = await recordRevision(tx, row.id, input.release, selection, plan, base.id);
+        const saved = await tx.select().from(packageAccountBindings).where(eq(packageAccountBindings.revisionId, base.id));
+        const needs = bindingRequirements(plan.definition, plan.resolvedTargets);
+        for (const account of saved) {
+          const required = needs.get(JSON.stringify([account.slot, account.targetId]));
+          if (required && required.scopes.every((scope) => account.scopes.includes(scope)) && (!required.paid || account.maxCostCents)) {
+            await tx.insert(packageAccountBindings).values({ ...account, revisionId, scopes: required.scopes });
+          }
+        }
+        return revisionId;
       });
     },
     async activate(companyId: string, functionId: string, revisionId: string, expectedRevisionId: string, actor: RequestActor, revert = false) {
@@ -705,7 +749,12 @@ export function createPackageUpgradeService(deps: UpgradeDeps) {
         if (existing?.activeRevisionId) throw new ConflictError("Function already has an active installation");
         if (existing?.sources) {
           const [staged] = await tx
-            .select({ id: packageInstallationRevisions.id, digest: packageReleases.digest })
+            .select({
+              id: packageInstallationRevisions.id,
+              digest: packageReleases.digest,
+              definition: packageInstallationRevisions.definition,
+              targets: packageInstallationRevisions.targets,
+            })
             .from(packageInstallationRevisions)
             .innerJoin(packageReleases, eq(packageReleases.id, packageInstallationRevisions.releaseId))
             .where(eq(packageInstallationRevisions.installationId, existing.id));
@@ -716,7 +765,13 @@ export function createPackageUpgradeService(deps: UpgradeDeps) {
             await pinAdoptedSkills(tx, existing.sources, release);
             await tx.update(packageInstallations).set({ activeRevisionId: staged.id }).where(eq(packageInstallations.id, existing.id));
           }
-          return { sources: existing.sources, applied: apply && ready, candidateRevisionId: staged.id, awaitingProbe: !ready };
+          return {
+            sources: existing.sources,
+            candidateBindings: (await bindingStatus(tx, existing, staged.id, staged.definition, staged.targets)).bindings,
+            applied: apply && ready,
+            candidateRevisionId: staged.id,
+            awaitingProbe: !ready,
+          };
         }
         const plan = planPackage(await readPlanContext(tx, { companyId, teamId: fn.teamId, releaseId: release.manifest.id }), release);
         const stages = await tx.select().from(pipelineStages).where(eq(pipelineStages.pipelineId, fn.pipelineId));
@@ -786,11 +841,22 @@ export function createPackageUpgradeService(deps: UpgradeDeps) {
           const id = newId();
           await tx.insert(packageInstallations).values({ id, companyId, teamId: fn.teamId, businessFunctionId: fn.id, sources });
           const revisionId = await recordRevision(tx, id, release, {}, plan, null);
-          if (plan.intents.length) return { sources, applied: false, candidateRevisionId: revisionId, awaitingProbe: true };
+          if (plan.intents.length)
+            return {
+              sources,
+              candidateBindings: [...bindingRequirements(plan.definition, plan.resolvedTargets).values()].map((b) => ({
+                ...b,
+                connectionId: null,
+                maxCostCents: null,
+              })),
+              applied: false,
+              candidateRevisionId: revisionId,
+              awaitingProbe: true,
+            };
           await pinAdoptedSkills(tx, sources, release);
           await tx.update(packageInstallations).set({ activeRevisionId: revisionId }).where(eq(packageInstallations.id, id));
         }
-        return { sources, applied: apply };
+        return { sources, candidateBindings: [], applied: apply };
       });
     },
   };

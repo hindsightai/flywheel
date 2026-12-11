@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { compilePackage, stableStringify, type EffectiveDefinition, type InstallPreview, type PackagePreviewRequest, type PackageRelease } from "@hindsight-os/shared";
+import { componentDependencies, componentsForStage, compilePackage, stableStringify, type EffectiveDefinition, type InstallPreview, type PackagePreviewRequest, type PackageRelease } from "@hindsight-os/shared";
 import { type Executor } from "@hindsight-os/db";
 import { ValidationError, NotFoundError } from "../errors";
 import { findTeam } from "../repos/teams";
@@ -63,8 +63,21 @@ export function planPackage(context: Context, release: PackageRelease, selection
   for (const componentId of Object.keys(targets)) {
     if (!Object.hasOwn(release.components, componentId)) throw new ValidationError(`Unknown target component ${componentId}`);
   }
+  const inheritedTargets = new Map<string,Set<string>>();
+  for (const root of definition.selectedComponents) {
+    const target=targets[root];
+    if (!target) continue;
+    for(const component of componentDependencies(release,definition,[root])) {
+      if(component===root || targets[component]) continue;
+      const placements=inheritedTargets.get(component) ?? new Set<string>();
+      placements.add(target);
+      inheritedTargets.set(component,placements);
+    }
+  }
   for (const component of definition.selectedComponents) {
-    const targetId = targets[component] ?? "local";
+    const inherited=inheritedTargets.get(component);
+    if (inherited && inherited.size > 1) blockingIssues.push(`Choose a single target for shared dependency ${component}`);
+    const targetId = targets[component] ?? inherited?.values().next().value ?? "local";
     const target = context.targets.find(candidate => candidate.id === targetId);
     resolvedTargets[component] = targetId;
     if (!target) { blockingIssues.push(`Target ${targetId} is unavailable for ${component}`); continue; }
@@ -85,6 +98,28 @@ export function planPackage(context: Context, release: PackageRelease, selection
       intents.push({artifactId, targetId, lockDigest: variant.sha256, bytes: variant.bytes});
     }
   }
+  const jobProviders = definition.selectedComponents.filter(id => {
+    const component = release.components[id]!;
+    return ["hosted","remote"].includes(component.target?.kind ?? "") && component.bindings.length > 0;
+  });
+  const provisionable = new Set<string>();
+  for (const id of jobProviders) {
+    for (const dep of componentDependencies(release,definition,[id])) {
+      if (resolvedTargets[dep] === resolvedTargets[id]) provisionable.add(dep);
+    }
+  }
+  for (const stage of Object.keys(definition.stageRequirements)) {
+    const dependencies = componentsForStage(release,definition,stage);
+    if (new Set(dependencies.map(id => resolvedTargets[id])).size > 1) blockingIssues.push(`Select one execution target for the dependencies of stage ${stage}`);
+    const jobs = dependencies.filter(id => jobProviders.includes(id));
+    if(jobs.length > 1) blockingIssues.push(`Select one job provider for stage ${stage}`);
+    if (jobs.length === 1) for(const dep of dependencies) if(resolvedTargets[dep] === resolvedTargets[jobs[0]!]) provisionable.add(dep);
+  }
+  for (const id of definition.selectedComponents) {
+    const component = release.components[id]!;
+    if(component.target?.kind === "hosted" && !component.bindings.length) blockingIssues.push(`Hosted job ${id} requires a scoped worker account`);
+    if(resolvedTargets[id] !== "local" && component.artifacts.length && !provisionable.has(id)) blockingIssues.push(`Provisioning ${id} on ${resolvedTargets[id]} requires a scoped jobs/v1 worker on that target`);
+  }
   const sizes = new Map<string,number>();
   for (const intent of intents) sizes.set(intent.targetId,(sizes.get(intent.targetId) ?? 0) + intent.bytes);
   const preview: InstallPreview = {
@@ -93,7 +128,7 @@ export function planPackage(context: Context, release: PackageRelease, selection
     components: Object.entries(release.manifest.components).map(([id, component]) => ({
       id, label: release.components[id]!.label, description: release.components[id]!.description, artifacts: release.components[id]!.artifacts,
       selected: definition.selectedComponents.includes(id), implied: Object.hasOwn(definition.impliedComponents,id),
-      optional: component.optional, reason: definition.impliedComponents[id] ?? null, ...(resolvedTargets[id] && (release.components[id]!.target || release.components[id]!.artifacts.length) ? {targetId:resolvedTargets[id]} : {}),
+      optional: component.optional, reason: definition.impliedComponents[id] ?? null, ...(resolvedTargets[id] && (release.components[id]!.target || release.components[id]!.artifacts.length || release.components[id]!.bindings.length || inheritedTargets.has(id)) ? {targetId:resolvedTargets[id]} : {}),
     })),
     choices: release.manifest.choices, roles: definition.solution.roles.map(r => r.key), stages: definition.solution.steps.map(s => s.key),
     downloads: [...sizes].map(([target,bytes]) => ({target,bytes})), targets: context.targets.map(t => ({id:t.id,name:t.name ?? t.id})),

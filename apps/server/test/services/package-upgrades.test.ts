@@ -38,14 +38,15 @@ import {
   packageInstallationRevisions,
   packageProvisioningIntents,
   routines,
-  tasks,
+  tasks, toolConnections,
 } from "@hindsight-os/db";
 import { SYSTEM_ACTOR, PackageComponent } from "@hindsight-os/shared";
 import * as catalog from "@hindsight-os/skills-catalog";
 import { beforeAll, beforeEach, afterAll } from "vitest";
 import { createTestContext, type TestContext } from "../support/harness";
-import { createCompany } from "../support/fixtures";
+import { aConnection, aSandboxEnvironment, createCompany } from "../support/fixtures";
 import { readDashboardLayout } from "../../src/services/dashboard-layout";
+import { packageOperation } from "../../src/services/package-run";
 import { packageDigest } from "../../src/services/package-plans";
 
 describe("upgrade materialization", () => {
@@ -152,6 +153,65 @@ describe("upgrade materialization", () => {
     expect(topic?.body).toBe("Updated topic format");
     const changed = await upgrades.preview({ ...input, selection: { components: { "weekly-topic-review": false } } });
     expect(changed.components.find((item) => item.id === "review-support")?.selected).toBe(false);
+  });
+  it("authorizes a candidate GPU account and budget without changing active access", async () => {
+    const release = structuredClone(catalog.shippedPackage(releaseId)!);
+    const installed = await ctx.services.solutions.instantiate(companyId, releaseId, { name: "Case research", variables: {} }, SYSTEM_ACTOR);
+    const scope = { companyId, functionId: installed.businessFunctionId };
+    const upgrades = ctx.services.solutions.upgrades;
+    const { connection, agent } = await aConnection(ctx, { companyId, grantTo: "organization", transport: "rest_api" });
+    const worker = await aSandboxEnvironment(ctx, companyId, {
+      config: { token: { secretKey: "FAKE_TOKEN" }, gpu: true, arch: "x64", platform: "linux" },
+    });
+    const input = { ...scope, release };
+    release.manifest.version = "2.1.0";
+    release.components["email-support"]!.bindings = [{ slot: "email", scopes: ["read"], paid: true }];
+    release.digest = packageDigest(release);
+    const base = await upgrades.preview(input);
+    const active = await upgrades.stage(input, base.digest);
+    await upgrades.activate(companyId, scope.functionId, active, base.baseRevisionId, SYSTEM_ACTOR);
+    const email = { ...scope, slot: "email", targetId: "local", scopes: ["read"], connectionId: connection.id };
+    await post("bind-account", { ...email, revisionId: active, maxCostCents: 10 });
+    release.manifest.version = "2.2.0";
+    release.manifest.components["worker"] = { file: "components/worker.yaml", optional: false };
+    const capability = { id: "independent/analyze-case@1", input: "case/v1", output: "report/v1" };
+    const step = release.definition.steps[0]!.key;
+    release.manifest.stageRequirements[step] = [capability];
+    release.components.worker = PackageComponent.parse({
+      provides: [capability],
+      target: { kind: "remote", gpu: true },
+      bindings: [{ slot: "email", scopes: ["submit"], paid: true }],
+      artifacts: ["worker-tool"],
+    });
+    release.lock.artifacts["worker-tool"] = {
+      operation: "prerequisite",
+      variants: [{ platform: "any", arch: "any", url: "https://example.invalid/worker", bytes: 1, sha256: "1".repeat(64) }],
+    };
+    release.digest = packageDigest(release);
+    const change = { ...input, targets: { worker: worker.id } };
+    const preview = await upgrades.preview(change);
+    const candidate = await upgrades.stage(change, preview.digest);
+    const details = await post("installation", scope);
+    expect(details.bindings).toContainEqual(expect.objectContaining({ targetId: "local", maxCostCents: 10 }));
+    expect(details.candidateBindings).toContainEqual(expect.objectContaining({ targetId: worker.id, connectionId: null }));
+    await post("bind-account", { ...email, revisionId: candidate, maxCostCents: 40 });
+    const workerAccount = { ...email, revisionId: candidate, targetId: worker.id, scopes: ["submit"], maxCostCents: 20 };
+    await post("bind-account",workerAccount,400);
+    await ctx.db.update(toolConnections).set({config:{url:"https://worker.example",packageProtocol:"jobs/v1"}}).where(eq(toolConnections.id,connection.id));
+    await post("bind-account", workerAccount);
+    expect((await post("installation", scope)).bindings[0].maxCostCents).toBe(10);
+    const op = await packageOperation(ctx.db, { revisionId: candidate, stageKey: step }, agent.id);
+    expect(op.gap).toBeNull();
+    expect(op.job?.revisionId).toBe(candidate);
+    await expect(upgrades.activate(companyId, scope.functionId, candidate, active, SYSTEM_ACTOR)).rejects.toThrow(/probe/);
+    await ctx.db.update(packageProvisioningIntents).set({ state: "ready" }).where(eq(packageProvisioningIntents.revisionId, candidate));
+    await upgrades.activate(companyId, scope.functionId, candidate, active, SYSTEM_ACTOR);
+    expect((await post("installation", scope)).bindings).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ targetId: "local", maxCostCents: 40 }),
+        expect.objectContaining({ targetId: worker.id, maxCostCents: 20 }),
+      ]),
+    );
   });
   it("reconciles stable type, metric and dashboard declarations and retains local edits", async () => {
     const original = catalog.shippedPackage(releaseId)!;

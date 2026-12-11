@@ -53,6 +53,9 @@ function LegacyPackage({scope, solutionKey, refresh}: {
       })}</p>
       {preview.data?.downloads.map(d => <p key={d.target}>{t("download", {target:d.target, bytes:d.bytes})}</p>)}
       {preview.data?.blockingIssues.map(issue => <p role="alert" key={issue}>{issue}</p>)}
+      {review.data.awaitingProbe && review.data.candidateRevisionId && review.data.candidateBindings.map(binding =>
+        <PackageAccount key={JSON.stringify(binding)} scope={{...scope,revisionId:review.data.candidateRevisionId!}} binding={binding}
+          refresh={() => review.mutateAsync({releaseId:review.data.releaseId,apply:false}).then(() => {})}/>)}
       {review.data.awaitingProbe && <p role="status">{t("waitingForSoftware")}</p>}
       <Button size="sm" disabled={review.isPending || !preview.data || Boolean(preview.data.blockingIssues.length)} onClick={() => review.mutate({releaseId:review.data.releaseId,apply:true})}>
         {t(review.data.awaitingProbe ? "checkReadiness" : "adopt")}
@@ -95,7 +98,12 @@ function PackageEditor({installed, scope}: {installed: InstalledPackage; scope: 
       <option value={installed.availableReleaseId}>{installed.availableReleaseId}</option>
     </select></label> : <span>{installed.releaseId}</span>}
     {installed.bindings.map(binding => <PackageAccount key={[binding.slot,binding.targetId,binding.connectionId,binding.maxCostCents].join(":")}
-      scope={scope} binding={binding} refresh={() => client.invalidateQueries({queryKey})} />)}
+      scope={{...scope,revisionId:installed.revisionId}} binding={binding} refresh={() => client.invalidateQueries({queryKey})} />)}
+    {installed.candidateRevisionId && installed.candidateBindings.length > 0 && <section className="grid gap-2">
+      <strong>{t("preparedAccounts")}</strong>
+      {installed.candidateBindings.map(binding => <PackageAccount key={JSON.stringify([installed.candidateRevisionId,binding])}
+        scope={{...scope,revisionId:installed.candidateRevisionId!}} binding={binding} refresh={() => client.invalidateQueries({queryKey})}/>)}
+    </section>}
 
     {incomplete.length > 0 && <section aria-label={t("softwareSetup")} className="grid gap-1">
       <strong>{t("softwareSetup")}</strong>
@@ -118,7 +126,7 @@ function PackageEditor({installed, scope}: {installed: InstalledPackage; scope: 
 }
 
 function PackageAccount({scope, binding, refresh}: {
-  scope: {companyId:string; functionId:string};
+  scope: {companyId:string; functionId:string; revisionId:string};
   binding: InstalledPackage["bindings"][number];
   refresh: () => Promise<void>;
 }) {
@@ -136,10 +144,10 @@ function PackageAccount({scope, binding, refresh}: {
     onSuccess: refresh,
   });
   return <fieldset className="grid gap-2">
-    <legend>{t("bind", {slot:binding.slot})}</legend>
+    <legend>{t("bind", {slot:binding.slot})} · {binding.targetId}</legend>
     <label>{t("account")} <select value={account} onChange={e => setAccount(e.target.value)}>
       <option value="">{t("disconnected")}</option>
-      {connections.data?.filter(c => (c.enabled && c.status === "active") || c.id === binding.connectionId).map(c =>
+      {connections.data?.filter(c => (c.enabled && c.status === "active" && (!binding.protocol || (c.transport==="rest_api" && c.config.packageProtocol===binding.protocol))) || c.id === binding.connectionId).map(c =>
         <option key={c.id} value={c.id}>{c.name}</option>)}
     </select></label>
     {binding.scopes.length > 0 && <p>{t("permission", {value:binding.scopes.join(", ")})}</p>}

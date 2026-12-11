@@ -5175,6 +5175,7 @@
       "retrySoftware": "Retry software setup",
       "release": "Package version",
       "bind": "Account for {slot}",
+      "preparedAccounts": "Accounts for prepared changes",
       "account": "Connected account",
       "costLimit": "Maximum cost per job (USD cents)",
       "saveAccess": "Save account access",

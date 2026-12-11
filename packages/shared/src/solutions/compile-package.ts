@@ -18,6 +18,30 @@ function compatible(provided: PackageCapability, required: PackageCapability) {
     && (required.output === undefined || required.output === provided.output);
 }
 
+/** The compiler has established exactly one selected, compatible provider per required capability. */
+function selectedProvider(release:PackageRelease,definition:EffectiveDefinition, requirement:PackageCapability) {
+  const id = definition.selectedComponents.find(id => release.components[id]!.provides.some(cap => compatible(cap,requirement)));
+  if (!id) throw new Error("No selected provider for "+requirement.id);
+  return id;
+}
+
+export function componentDependencies(release:PackageRelease,definition:EffectiveDefinition,roots:readonly string[]) {
+  const result=new Set<string>();
+  function add(id:string) {
+    if (result.has(id)) return;
+    result.add(id);
+    const component=release.components[id]!;
+    for(const dep of component.dependsOn) add(dep);
+    for(const cap of component.requires) add(selectedProvider(release,definition,cap));
+  }
+  for(const root of roots) add(root);
+  return [...result];
+}
+export function componentsForStage(release:PackageRelease, definition:EffectiveDefinition, stageKey:string|null) {
+  const needs=stageKey ? definition.stageRequirements[stageKey] ?? [] : [];
+  return componentDependencies(release,definition,needs.map(cap => selectedProvider(release,definition,cap)));
+}
+
 function resolveComponents(release: PackageRelease, selection: PackageSelection) {
   const { components, manifest } = release;
   const selected = new Set<string>();
