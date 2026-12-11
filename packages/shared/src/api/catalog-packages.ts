@@ -9,23 +9,26 @@ export const PackageId = z.string().regex(new RegExp("^" + publisher + "/" + nam
 export const QualifiedResourceId = z.string().regex(new RegExp("^" + publisher + "/" + name + "@" + version + "#(?:skills|documents)/" + name + "$"));
 const capabilityId = z.string().regex(new RegExp("^" + publisher + "/" + name + "@[1-9][0-9]*$"));
 export const PackageResourcePath = z.string().min(1).refine(path =>
-  !/[\\:\u0000]/.test(path) && path.split("/").every(part => part !== "" && part !== "." && part !== ".."), "Expected a package-relative path");
+  !/[\\:]/.test(path) && !path.includes("\0") && path.split("/").every(part => part !== "" && part !== "." && part !== ".."), "Expected a package-relative path");
 export const PackageCapability = z.strictObject({ id: capabilityId, input: z.string().min(1).optional(), output: z.string().min(1).optional() });
 export type PackageCapability = z.infer<typeof PackageCapability>;
 const stageRequirements = z.record(local, z.array(PackageCapability)).default({});
 export const PackageChoice = z.strictObject({
   id: local, capability: capabilityId, select: z.literal("one"), default: local, options: z.array(local).min(1),
 }).refine(choice => choice.options.includes(choice.default) && new Set(choice.options).size === choice.options.length, "Expected distinct options including the default");
+const resource = z.union([PackageResourcePath, z.strictObject({ source: QualifiedResourceId, releaseDigest: z.string().regex(/^[a-f0-9]{64}$/) })]);
 export const PackageManifest = z.strictObject({
   apiVersion: z.literal("catalog.hindsight/v1"), id: PackageId, version: z.string().regex(new RegExp("^" + version + "$")),
   definition: PackageResourcePath, hostApi: z.strictObject({ min: z.int().positive(), max: z.int().positive().optional() }).optional(),
   choices: z.array(PackageChoice).default([]), components: z.record(local, z.strictObject({
     file: PackageResourcePath, optional: z.boolean().default(false), default: z.boolean().optional(),
   })).default({}),
-  skills: z.record(local, PackageResourcePath).default({}), documents: z.record(local, PackageResourcePath).default({}),
+  skills: z.record(local, resource).default({}), documents: z.record(local, resource).default({}),
   stageRequirements,
 });
 export type PackageManifest = z.infer<typeof PackageManifest>;
+export const PackageLibraryManifest = PackageManifest.pick({ apiVersion: true, id: true, version: true, hostApi: true, skills: true, documents: true });
+export type PackageLibraryManifest = z.infer<typeof PackageLibraryManifest>;
 export const PackageTargetConstraint = z.strictObject({
   kind: z.enum(["local", "remote", "hosted"]).optional(), gpu: z.boolean().optional(),
   platform: z.string().min(1).optional(), arch: z.string().min(1).optional(),

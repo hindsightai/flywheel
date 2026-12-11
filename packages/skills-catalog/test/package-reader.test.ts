@@ -67,3 +67,28 @@ it("validates local artifact bytes and rejects duplicate platform variants", asy
   writeFileSync(join(root, "asset"), "edited fixture");
   await expect(readPackage(root)).rejects.toThrow(/digest differs/);
 });
+it("resolves a publisher-qualified shared skill at its locked release", async () => {
+  const root = temp();
+  const owner = join(root, "z", "research"), consumer = join(root, "a", "review");
+  fixture(owner, "origin");
+  const original = await readPackage(owner);
+  const reference = { source: original.skills["quick-review"]!.sourceId, releaseDigest: original.digest };
+  fixture(consumer, "consumer", { skills: { "quick-review": reference } });
+  expect(indexPackageRoots(root).get("consumer/research@1.0.0")?.skills["quick-review"]).toEqual(original.skills["quick-review"]);
+  fixture(consumer, "consumer", { skills: { "quick-review": { ...reference, releaseDigest: "a".repeat(64) } } });
+  expect(() => indexPackageRoots(root)).toThrow(/digest/);
+});
+it("walks skill symlinks only within a package and detects directory cycles", async () => {
+  const root = temp();
+  fixture(root);
+  const skill = join(root, "skills/quick-review");
+  symlinkSync(join(root, "team.json"), join(skill, "example.json"));
+  expect((await readPackage(root)).skills["quick-review"]?.files.map(f => f.path)).toContain("example.json");
+  symlinkSync(skill, join(skill, "loop"));
+  await expect(readPackage(root)).rejects.toThrow(/cycle/);
+  rmSync(join(skill, "loop"));
+  const outside = join(temp(), "original");
+  writeFileSync(outside, "external content");
+  symlinkSync(outside, join(skill, "external"));
+  await expect(readPackage(root)).rejects.toThrow(/escapes package/);
+});

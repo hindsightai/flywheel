@@ -57,3 +57,9 @@ it("requires exactly one compatible provider and honors explicit choice", () => 
   expect(compilePackage(input).selectedComponents).toEqual(["alt", "review"]);
   expect(compilePackage(input, { choices: { method: "library" } }).selectedComponents).toEqual(["library", "review"]);
 });
+it("rejects a disabled mandatory dependency and a provider with another capability major", () => {
+  const input = release();
+  expect(() => compilePackage(input, { components: { library: false } })).toThrow(/required/);
+  input.components.library!.provides[0]!.id = "demo.studio/review@2";
+  expect(() => compilePackage(input)).toThrow(/Missing compatible provider/);
+});
