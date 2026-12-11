@@ -261,8 +261,9 @@ async function verifyPackedTeamInstalls(port, cli, env) {
   // Parse the packed manifests with the authoring workspace's YAML reader. The installed server
   // independently discovers and validates these same files, including their shared-library pins.
   const { parse } = createRequire(join(root, "packages/skills-catalog/package.json"))("yaml");
-  const manifests = (directory) => readdirSync(directory).flatMap(publisher =>
-    readdirSync(join(directory, publisher)).flatMap(entry => {
+  const directories = (path) => readdirSync(path, { withFileTypes: true }).filter(entry => entry.isDirectory()).map(entry => entry.name);
+  const manifests = (directory) => directories(directory).flatMap(publisher =>
+    directories(join(directory, publisher)).flatMap(entry => {
       const file = join(directory, publisher, entry, "catalog-entry.yaml");
       return existsSync(file) ? [parse(readFileSync(file, "utf8"))] : [];
     }));

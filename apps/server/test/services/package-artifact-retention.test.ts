@@ -23,8 +23,12 @@ afterAll(async () => { await ctx.close(); });
 
 it("keeps shared, staged, rollback and pinned assets until their last target-specific reference goes away", async () => {
   const company = await createCompany(ctx);
-  const make = (name: string) => ctx.services.solutions.instantiate(company.id, "answer-support-tickets", {name, variables:{}}, SYSTEM_ACTOR);
-  const first = await make("Front desk"), second = await make("Review desk");
+  const first = await ctx.services.solutions.instantiate(company.id, "answer-support-tickets", {name:"Front desk", variables:{}}, SYSTEM_ACTOR);
+  const request = { releaseId:"hindsight/order-to-cash", companyId:company.id };
+  const preview = await ctx.services.solutions.previewPackage(request);
+  const response = await ctx.request("POST", "/api/v1/solutions/apply", { ...request, previewDigest:preview.digest, requestKey:"orders" });
+  expect(response.status).toBe(201);
+  const second = await response.json();
   const [a] = await ctx.db.select().from(packageInstallations).where(eq(packageInstallations.businessFunctionId, first.businessFunctionId));
   const [b] = await ctx.db.select().from(packageInstallations).where(eq(packageInstallations.businessFunctionId, second.businessFunctionId));
   const [base] = await ctx.db.select().from(revisions).where(eq(revisions.id, a!.activeRevisionId!));
