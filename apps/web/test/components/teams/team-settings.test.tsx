@@ -96,7 +96,7 @@ describe("TeamSettings", () => {
     await userEvent.click(within(ask).getByRole("button", { name: "Keep it running" }));
     await waitFor(() => expect(screen.getByRole("button", { name: "Pause Example channel" })).toHaveFocus());
     await userEvent.click(screen.getByRole("button", { name: "Pause Example channel" }));
-    await userEvent.click(within(screen.getByRole("group")).getByRole("button", { name: "Pause" }));
+    await userEvent.click(within(screen.getByRole("group", { name: /^Pause Example channel/ })).getByRole("button", { name: "Pause" }));
     await waitFor(() => expect(calls.find((call) => call.method === "PATCH")?.body).toEqual({ status: "paused" }));
   });
 
