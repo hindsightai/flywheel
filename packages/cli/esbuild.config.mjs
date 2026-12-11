@@ -38,6 +38,7 @@ cpSync(join(root, "packages/db/migrations"), join(dist, "migrations"), { recursi
 // The skills catalog reads these from disk when a person installs a catalog entry, so the package must carry them.
 cpSync(join(root, "packages/skills-catalog/skills"), join(dist, "skills"), { recursive: true });
 cpSync(join(root, "packages/skills-catalog/solutions"), join(dist, "solutions"), { recursive: true });
+cpSync(join(root, "packages/skills-catalog/entries"), join(dist, "entries"), { recursive: true });
 // `hindsight-os browser start` passes this profile to `docker run`. Chromium's sandbox needs it.
 cpSync(join(root, "docker/browser/seccomp.json"), join(dist, "seccomp.json"));
 // `hindsight-os media install` copies the media toolkit into each instance. The package lists its links in

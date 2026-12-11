@@ -61,8 +61,9 @@ import type {
   TeamSkillWritten,
   TenancySlot,
 } from "@hindsight-os/shared";
-import { findSolution, START_FROM_NOTHING, type Solution } from "@hindsight-os/shared";
-import { builtInOf, parseSkillMarkdown, readSkillsRoot, solutionSkills, type CatalogSkill } from "@hindsight-os/skills-catalog";
+import { type EffectiveDefinition, findSolution, START_FROM_NOTHING, type Solution } from "@hindsight-os/shared";
+import { packageCatalogSkill, shippedSkillByRef, builtInOf, parseSkillMarkdown, readSkillsRoot, solutionSkills, type CatalogSkill } from "@hindsight-os/skills-catalog";
+import { activePackage } from "./package-installations";
 import { join } from "node:path";
 import type { RequestActor } from "../auth/current-actor";
 import { isUniqueViolation } from "../db/errors";
@@ -77,7 +78,7 @@ import type { InteractionService } from "./interactions";
 import { keptReasonColumnsOf, linkOf, NO_REASON_LINK, reasonColumnsOf, type ReasonColumns } from "./reason-links";
 import type { SkillGit } from "./skill-git";
 import { clearTaskBlockersWithin } from "./blockers";
-import { checkFiles, snapshot, writeSkillVersionWithin } from "./skill-versions";
+import { checkFiles, fileDigest, snapshot, writeSkillVersionWithin } from "./skill-versions";
 export { checkFiles, writeSkillVersionWithin } from "./skill-versions";
 import { acceptCatalogReview, acceptedBase, catalogUpdateAvailable, checkAgentCatalogReview, pendingReview, upgradeCatalogCopy } from "./skill-catalog-upgrades";
 import { compareParts } from "./skill-parts";
@@ -202,7 +203,7 @@ export function createSkillService(deps: SkillServiceDeps) {
   const now = deps.now ?? (() => new Date());
   const { catalog, solutionCatalog } = deps;
   /** Where a catalog skill came from: the general catalog first, then the skills of every solution. */
-  const upstreamEntry = (slug: string): CatalogSkill | undefined => catalog().find((entry) => entry.slug === slug) ?? solutionCatalog().find((entry) => entry.slug === slug);
+  const upstreamEntry = (slug: string): CatalogSkill | undefined => slug.includes("#skills/") ? shippedSkillByRef(slug) : catalog().find((entry) => entry.slug === slug) ?? solutionCatalog().find((entry) => entry.slug === slug);
 
   /** True for the organization's copy of a built-in skill. A team's copy of the slug is the team's own. */
   const isBuiltIn = (row: Pick<SkillRow, "teamId" | "slug">): boolean => row.teamId === null && isBuiltInSlug(catalog, row.slug);
@@ -442,8 +443,14 @@ export function createSkillService(deps: SkillServiceDeps) {
     const [existing] = await tx.select().from(skills).where(and(eq(skills.companyId, companyId), eq(skills.teamId, teamId), eq(skills.slug, entry.slug))).limit(1);
     const skillId = existing?.id ?? newId();
     if (!existing) {
-      await tx.insert(skills).values({ id: skillId, companyId, teamId, slug: entry.slug, name: meta.name, description: meta.description, origin: "catalog", originRef: entry.slug, sourceId: null, tags: meta.tags, license: meta.license, createdByKind: actor?.kind ?? null, createdById: actor?.id ?? null });
+      await tx.insert(skills).values({ id: skillId, companyId, teamId, slug: entry.slug, name: meta.name, description: meta.description, origin: "catalog", originRef: entry.sourceId ?? entry.slug, sourceId: null, tags: meta.tags, license: meta.license, createdByKind: actor?.kind ?? null, createdById: actor?.id ?? null });
       await writeVersion(tx, companyId, skillId, entry.files, meta, "Installed from catalog", actor, NO_REASON_LINK, null, snapshot(entry.files));
+    } else if (existing.originRef?.includes("#skills/") && existing.originRef !== entry.sourceId) {
+      // Two functions may share an identical team skill. Preserve its source if the new publisher differs.
+      const base = await acceptedBase(tx, existing.id);
+      if (!base || base.digest !== fileDigest(entry.files)) {
+        throw new ConflictError(`This team already has a different catalog skill called ${entry.slug}`);
+      }
     } else if (existing.origin === "catalog" && !(await editedNow(tx, existing.id))) {
       await upgradeCatalogCopy(tx, deps, companyId, existing.id, entry);
     }
@@ -457,10 +464,11 @@ export function createSkillService(deps: SkillServiceDeps) {
    * Each skill that the entry gives to the role goes to the agent, as the copy of the team. `installForAgentsWithin`
    * makes a copy that the team does not have, and the skill policy decides, as for an install.
    */
-  async function giveRoleSkillsWithin(tx: Executor, companyId: string, teamId: string, solution: Solution, roleKey: string, agentId: string): Promise<void> {
+  async function giveRoleSkillsWithin(tx: Executor, companyId: string, teamId: string, solution: Solution, roleKey: string, agentId: string, sources?: EffectiveDefinition["skills"]): Promise<void> {
     for (const declared of solution.skills) {
       if (!declared.roles.includes(roleKey)) continue;
-      const entry = service.entryFor(declared.slug, solution.key);
+      const source = sources?.[declared.slug];
+      const entry = source ? packageCatalogSkill(source) : service.entryFor(declared.slug, solution.key);
       if (!entry) throw new NotFoundError(`${solution.identity.name} declares a skill called ${declared.slug}, and nothing ships one`, { field: "skills", slug: declared.slug });
       await installForAgentsWithin(tx, companyId, teamId, entry, [agentId], null);
     }
@@ -477,11 +485,12 @@ export function createSkillService(deps: SkillServiceDeps) {
   async function giveLeadSkillsWithin(tx: Executor, companyId: string, teamId: string): Promise<void> {
     const [team] = await tx.select({ leadAgentId: teams.leadAgentId }).from(teams).where(and(eq(teams.companyId, companyId), eq(teams.id, teamId))).limit(1);
     if (!team?.leadAgentId || (await teamOfAgent(tx, companyId, team.leadAgentId)) !== teamId) return;
-    const fns = await tx.select({ solutionKey: businessFunctions.solutionKey }).from(businessFunctions).where(and(eq(businessFunctions.companyId, companyId), eq(businessFunctions.teamId, teamId))).orderBy(asc(businessFunctions.createdAt), asc(businessFunctions.id));
-    const entries = new Map(fns.map((fn) => (fn.solutionKey ? findSolution(fn.solutionKey) : null) ?? START_FROM_NOTHING).map((solution) => [solution.key, solution]));
-    for (const solution of entries.values()) {
-      const role = solution.roles.find((candidate) => candidate.lead);
-      if (role) await giveRoleSkillsWithin(tx, companyId, teamId, solution, role.key, team.leadAgentId);
+    const fns = await tx.select({ id: businessFunctions.id, solutionKey: businessFunctions.solutionKey }).from(businessFunctions).where(and(eq(businessFunctions.companyId, companyId), eq(businessFunctions.teamId, teamId))).orderBy(asc(businessFunctions.createdAt), asc(businessFunctions.id));
+    for (const fn of fns) {
+      const revision = await activePackage(tx, fn.id);
+      const solution = revision?.definition.solution ?? (fn.solutionKey ? findSolution(fn.solutionKey) : null) ?? START_FROM_NOTHING;
+      const role = solution.roles.find(candidate => candidate.lead);
+      if (role) await giveRoleSkillsWithin(tx, companyId, teamId, solution, role.key, team.leadAgentId, revision?.definition.skills);
     }
   }
 
@@ -493,8 +502,9 @@ export function createSkillService(deps: SkillServiceDeps) {
    * has a row in `stage_changes`. A stage whose key is on no step of the entry stays with no skill. A copy that the
    * team turned off goes to no stage. The step changes no other part of a stage.
    */
-  async function giveStageSkillsWithin(tx: Executor, fn: { companyId: string; teamId: string; pipelineId: string | null; solutionKey: string }): Promise<string[]> {
-    const solution = findSolution(fn.solutionKey);
+  async function giveStageSkillsWithin(tx: Executor, fn: { id: string; companyId: string; teamId: string; pipelineId: string | null; solutionKey: string }): Promise<string[]> {
+    const revision = await activePackage(tx, fn.id);
+    const solution = revision?.definition.solution ?? findSolution(fn.solutionKey);
     if (!solution || !fn.pipelineId) return [];
     const skillChanged = tx.select({ id: stageChanges.id }).from(stageChanges).where(and(eq(stageChanges.stageId, pipelineStages.id), eq(stageChanges.field, "skill")));
     const stages = await tx
@@ -506,7 +516,8 @@ export function createSkillService(deps: SkillServiceDeps) {
     for (const stage of stages) {
       const slug = solution.steps.find((step) => step.key === stage.key)?.skill;
       if (!slug) continue;
-      const entry = service.entryFor(slug, solution.key);
+      const source = revision?.definition.skills[slug];
+      const entry = source ? packageCatalogSkill(source) : service.entryFor(slug, solution.key);
       if (!entry) throw new NotFoundError(`${solution.identity.name} declares a skill called ${slug}, and nothing ships one`, { field: "skills", slug });
       const skillId = await installForAgentsWithin(tx, fn.companyId, fn.teamId, entry, [], null);
       const [copy] = await tx.select({ enabled: skills.enabled }).from(skills).where(eq(skills.id, skillId)).limit(1);
@@ -613,7 +624,7 @@ export function createSkillService(deps: SkillServiceDeps) {
     // PRD 4.11: the link was checked when the agent asked. A link deleted while the request waited is cleared on the yes.
     const { versionNumber, versionId } = await writeVersion(tx, companyId, skillId, write.files, meta, write.reason, author, await keptReasonColumnsOf(tx, companyId, linkOf(write)), task?.id ?? null);
     if (await acceptCatalogReview(tx, deps, companyId, skillId, versionId, author, task?.id ?? null)) {
-      const latest = upstreamEntry(write.slug);
+      const latest = upstreamEntry(base?.originRef ?? write.slug);
       if (latest) await upgradeCatalogCopy(tx, deps, companyId, skillId, latest);
     }
     if (write.agentIds !== null) {
@@ -646,6 +657,7 @@ export function createSkillService(deps: SkillServiceDeps) {
     if (slugs.length === 0) return;
     const copies = await db.select().from(skills).where(and(eq(skills.companyId, companyId), isNotNull(skills.teamId), inArray(skills.slug, slugs))).orderBy(asc(skills.slug), asc(skills.id));
     for (const copy of copies) {
+      if (copy.originRef?.includes("#skills/")) continue;
       const meta = { companyId, teamId: copy.teamId, skillId: copy.id, slug: copy.slug };
       const outcome = await db.transaction(async (tx) => {
         // `editedNow` locks the row, so a write that comes now waits for this delete.
@@ -1055,7 +1067,7 @@ export function createSkillService(deps: SkillServiceDeps) {
       await db.transaction(async (tx) => {
         const result = await writeVersion(tx, companyId, skillId, input.files, meta, input.summary ?? null, actor);
         if (await acceptCatalogReview(tx, deps, companyId, skillId, result.versionId, actor, null, input.resolveCatalogReview)) {
-          const latest = upstreamEntry(row.slug);
+          const latest = upstreamEntry(row.originRef ?? row.slug);
           if (latest) await upgradeCatalogCopy(tx, deps, companyId, skillId, latest);
         }
       });
