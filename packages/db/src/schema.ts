@@ -6193,3 +6193,15 @@ export const packageSubmissions = hos.table("package_submissions", {
   state: text("state").notNull(),
   createdAt: createdAt(),
 }, t => [uniqueIndex("package_submission_operation_uq").on(t.companyId,t.targetId,t.operationId)]);
+
+export const packageAccountBindings = hos.table("package_account_bindings", {
+  installationId: uuid("installation_id").notNull().references(() => packageInstallations.id, { onDelete: "cascade" }),
+  slot: text("slot").notNull(),
+  targetId: text("target_id").notNull(),
+  connectionId: uuid("connection_id").notNull().references(() => toolConnections.id, { onDelete: "cascade" }),
+  scopes: jsonb("scopes").$type<string[]>().notNull(),
+  maxCostCents: integer("max_cost_cents"),
+}, t => [
+  primaryKey({ columns: [t.installationId, t.slot, t.targetId] }),
+  check("package_binding_spend_positive", sql`${t.maxCostCents} is null or ${t.maxCostCents} > 0`),
+]);

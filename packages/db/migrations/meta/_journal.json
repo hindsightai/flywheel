@@ -1415,6 +1415,13 @@
       "when": 1797019403522,
       "tag": "0201_package_owned_sources",
       "breakpoints": true
+    },
+    {
+      "idx": 202,
+      "version": "7",
+      "when": 1797019664249,
+      "tag": "0202_package_account_bindings",
+      "breakpoints": true
     }
   ]
 }
