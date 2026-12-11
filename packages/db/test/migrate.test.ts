@@ -5,7 +5,7 @@ import { join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { sql as raw } from "drizzle-orm";
 import { AGENT_ROLES, AGGREGATOR_PROVIDERS, CHAT_PROVIDERS, MEASURE_UNITS, REPORT_SOURCES, RULE_EFFECTS, RULE_SOURCES, RULE_STATUSES, ACT_KINDS, TASK_STATUSES, TOOL_PERMISSIONS, WakeReason } from "@hindsight-os/shared";
-import { agents, companies, companySecrets, tasks, users } from "../src/schema";
+import { agents, companies, companySecrets, packageAccountBindings, tasks, users } from "../src/schema";
 import { migrate, MIGRATIONS_DIR, pendingMigrations } from "../src/migrate";
 import { seed, OPERATOR_DISPLAY_NAME } from "../src/seed";
 import { newId } from "../src/ids";
@@ -139,7 +139,9 @@ describe("migrate", () => {
           values(${installation},'worker','gpu',${connection},'["submit"]',12)`;
       });
       await migrate(old.db);
-      const rows=await old.sql`select revision_id,connection_id,max_cost_cents from hindsight_os.package_account_bindings`;
+      const previous = await old.db.select().from(packageAccountBindings);
+      expect(previous).toMatchObject([{connectionId:connection,maxCostCents:12}]);
+      const rows=await old.sql`select revision_id,connection_id,max_cost_cents from hindsight_os.package_revision_account_bindings`;
       expect(rows.map(r=>r.revision_id).sort()).toEqual([active,candidate].sort());
       expect(rows.every(r=>r.connection_id===connection && r.max_cost_cents===12)).toBe(true);
     } finally { await old.close(); await rm(dir,{force:true,recursive:true}); }

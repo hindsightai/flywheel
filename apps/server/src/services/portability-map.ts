@@ -119,6 +119,7 @@ export const TABLE_PORTABILITY: Readonly<Record<string, Portability>> = {
   pending_connects: "runtime",
   // Team content travels through its existing records. Target IDs, grants and deployment history are instance-local.
   package_account_bindings: "secret",
+  package_revision_account_bindings: "secret",
   package_apply_receipts: "runtime",
   package_installation_revisions: "runtime",
   package_installations: "runtime",

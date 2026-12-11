@@ -1,5 +1,5 @@
 {
-  "id": "a4d41cb4-712e-45fa-a970-8a9b9ed3eb68",
+  "id": "d6c95b2a-2edf-4db4-9b22-19f6bb61486f",
   "prevId": "f2325365-77e6-4fcb-a076-57126c7f4927",
   "version": "7",
   "dialect": "postgresql",
@@ -14057,12 +14057,6 @@
           "primaryKey": false,
           "notNull": true
         },
-        "revision_id": {
-          "name": "revision_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
         "slot": {
           "name": "slot",
           "type": "text",
@@ -14110,20 +14104,6 @@
           "onDelete": "cascade",
           "onUpdate": "no action"
         },
-        "package_account_bindings_revision_id_package_installation_revisions_id_fk": {
-          "name": "package_account_bindings_revision_id_package_installation_revisions_id_fk",
-          "tableFrom": "package_account_bindings",
-          "tableTo": "package_installation_revisions",
-          "schemaTo": "hindsight_os",
-          "columnsFrom": [
-            "revision_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
         "package_account_bindings_connection_id_tool_connections_id_fk": {
           "name": "package_account_bindings_connection_id_tool_connections_id_fk",
           "tableFrom": "package_account_bindings",
@@ -14140,10 +14120,10 @@
         }
       },
       "compositePrimaryKeys": {
-        "package_account_bindings_revision_id_slot_target_id_pk": {
-          "name": "package_account_bindings_revision_id_slot_target_id_pk",
+        "package_account_bindings_installation_id_slot_target_id_pk": {
+          "name": "package_account_bindings_installation_id_slot_target_id_pk",
           "columns": [
-            "revision_id",
+            "installation_id",
             "slot",
             "target_id"
           ]
@@ -14607,6 +14587,118 @@
       "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "hindsight_os.package_revision_account_bindings": {
+      "name": "package_revision_account_bindings",
+      "schema": "hindsight_os",
+      "columns": {
+        "installation_id": {
+          "name": "installation_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "revision_id": {
+          "name": "revision_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "slot": {
+          "name": "slot",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "target_id": {
+          "name": "target_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "connection_id": {
+          "name": "connection_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "scopes": {
+          "name": "scopes",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "max_cost_cents": {
+          "name": "max_cost_cents",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "package_revision_account_bindings_installation_id_package_installations_id_fk": {
+          "name": "package_revision_account_bindings_installation_id_package_installations_id_fk",
+          "tableFrom": "package_revision_account_bindings",
+          "tableTo": "package_installations",
+          "schemaTo": "hindsight_os",
+          "columnsFrom": [
+            "installation_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "package_revision_account_bindings_revision_id_package_installation_revisions_id_fk": {
+          "name": "package_revision_account_bindings_revision_id_package_installation_revisions_id_fk",
+          "tableFrom": "package_revision_account_bindings",
+          "tableTo": "package_installation_revisions",
+          "schemaTo": "hindsight_os",
+          "columnsFrom": [
+            "revision_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "package_revision_account_bindings_connection_id_tool_connections_id_fk": {
+          "name": "package_revision_account_bindings_connection_id_tool_connections_id_fk",
+          "tableFrom": "package_revision_account_bindings",
+          "tableTo": "tool_connections",
+          "schemaTo": "hindsight_os",
+          "columnsFrom": [
+            "connection_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "package_revision_account_bindings_revision_id_slot_target_id_pk": {
+          "name": "package_revision_account_bindings_revision_id_slot_target_id_pk",
+          "columns": [
+            "revision_id",
+            "slot",
+            "target_id"
+          ]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "package_revision_binding_spend_positive": {
+          "name": "package_revision_binding_spend_positive",
+          "value": "\"hindsight_os\".\"package_revision_account_bindings\".\"max_cost_cents\" is null or \"hindsight_os\".\"package_revision_account_bindings\".\"max_cost_cents\" > 0"
+        }
+      },
       "isRLSEnabled": false
     },
     "hindsight_os.package_run_revisions": {

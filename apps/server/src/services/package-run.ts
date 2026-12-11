@@ -5,7 +5,7 @@ import {
   connectorScopeTeams,
   connectionGrants,
   toolConnections,
-  packageAccountBindings as bindings,
+  packageRevisionAccountBindings as bindings,
   agents,
   packageInstallations,
   packageInstallationRevisions as revisions,

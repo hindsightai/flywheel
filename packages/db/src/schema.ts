@@ -6210,6 +6210,18 @@ export const packageSubmissions = hos.table("package_submissions", {
 
 export const packageAccountBindings = hos.table("package_account_bindings", {
   installationId: uuid("installation_id").notNull().references(() => packageInstallations.id, { onDelete: "cascade" }),
+  slot: text("slot").notNull(),
+  targetId: text("target_id").notNull(),
+  connectionId: uuid("connection_id").notNull().references(() => toolConnections.id, { onDelete: "cascade" }),
+  scopes: jsonb("scopes").$type<string[]>().notNull(),
+  maxCostCents: integer("max_cost_cents"),
+}, t => [
+  primaryKey({ columns: [t.installationId, t.slot, t.targetId] }),
+  check("package_binding_spend_positive", sql`${t.maxCostCents} is null or ${t.maxCostCents} > 0`),
+]);
+
+export const packageRevisionAccountBindings = hos.table("package_revision_account_bindings", {
+  installationId: uuid("installation_id").notNull().references(() => packageInstallations.id, { onDelete: "cascade" }),
   revisionId: uuid("revision_id").notNull().references(() => packageInstallationRevisions.id, { onDelete: "cascade" }),
   slot: text("slot").notNull(),
   targetId: text("target_id").notNull(),
@@ -6218,7 +6230,7 @@ export const packageAccountBindings = hos.table("package_account_bindings", {
   maxCostCents: integer("max_cost_cents"),
 }, t => [
   primaryKey({ columns: [t.revisionId, t.slot, t.targetId] }),
-  check("package_binding_spend_positive", sql`${t.maxCostCents} is null or ${t.maxCostCents} > 0`),
+  check("package_revision_binding_spend_positive", sql`${t.maxCostCents} is null or ${t.maxCostCents} > 0`),
 ]);
 
 /** Immutable vendored source bytes, independent of any worker's observed software cache. */

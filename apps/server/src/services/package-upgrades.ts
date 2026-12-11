@@ -8,7 +8,7 @@ import { nextDueAt } from "./routine-schedule";
 import { livePackagePins } from "./package-artifact-retention";
 import { and, desc, eq, inArray, ne, notInArray } from "drizzle-orm";
 import {
-  packageAccountBindings,
+  packageRevisionAccountBindings,
   toolConnections,
   agentSkills,
   agents,
@@ -490,7 +490,7 @@ function bindingRequirements(definition: EffectiveDefinition, targets: Record<st
 }
 async function bindingStatus(tx: Executor, row: Installation, revisionId: string, definition: EffectiveDefinition, targets: Record<string, string>) {
   const requirements = bindingRequirements(definition, targets);
-  const saved = await tx.select().from(packageAccountBindings).where(eq(packageAccountBindings.revisionId, revisionId));
+  const saved = await tx.select().from(packageRevisionAccountBindings).where(eq(packageRevisionAccountBindings.revisionId, revisionId));
   const slots = new Set(definition.solution.startingWork.connections.filter((c) => c.level !== "suggested").map((c) => c.key));
   const completed = await tx
     .select({ slot: tasks.setupSlotKey, connection: tasks.setupConnection })
@@ -620,12 +620,12 @@ export function createPackageUpgradeService(deps: UpgradeDeps) {
         const binding = bindingRequirements(revision.definition,revision.targets).get(JSON.stringify([input.slot,input.targetId]));
         const required = binding?.scopes ?? [];
         const where = and(
-          eq(packageAccountBindings.revisionId, revisionId),
-          eq(packageAccountBindings.slot, input.slot),
-          eq(packageAccountBindings.targetId, input.targetId),
+          eq(packageRevisionAccountBindings.revisionId, revisionId),
+          eq(packageRevisionAccountBindings.slot, input.slot),
+          eq(packageRevisionAccountBindings.targetId, input.targetId),
         );
         if (!input.connectionId) {
-          await tx.delete(packageAccountBindings).where(where);
+          await tx.delete(packageRevisionAccountBindings).where(where);
           return;
         }
         if (!binding || !equal([...input.scopes].sort(), required.sort()))
@@ -638,10 +638,10 @@ export function createPackageUpgradeService(deps: UpgradeDeps) {
         if (binding.protocol && (connection.transport!=="rest_api" || connection.config.packageProtocol!==binding.protocol)) throw new ValidationError("Choose a REST worker connection that supports jobs/v1");
         const values = { connectionId: input.connectionId, scopes: required, maxCostCents: input.maxCostCents ?? null };
         await tx
-          .insert(packageAccountBindings)
+          .insert(packageRevisionAccountBindings)
           .values({ ...values, revisionId, installationId: row.id, slot: input.slot, targetId: input.targetId })
           .onConflictDoUpdate({
-            target: [packageAccountBindings.revisionId, packageAccountBindings.slot, packageAccountBindings.targetId],
+            target: [packageRevisionAccountBindings.revisionId, packageRevisionAccountBindings.slot, packageRevisionAccountBindings.targetId],
             set: values,
           });
         if (
@@ -722,12 +722,12 @@ export function createPackageUpgradeService(deps: UpgradeDeps) {
           return replay.revision.id;
         }
         const revisionId = await recordRevision(tx, row.id, input.release, selection, plan, base.id);
-        const saved = await tx.select().from(packageAccountBindings).where(eq(packageAccountBindings.revisionId, base.id));
+        const saved = await tx.select().from(packageRevisionAccountBindings).where(eq(packageRevisionAccountBindings.revisionId, base.id));
         const needs = bindingRequirements(plan.definition, plan.resolvedTargets);
         for (const account of saved) {
           const required = needs.get(JSON.stringify([account.slot, account.targetId]));
           if (required && required.scopes.every((scope) => account.scopes.includes(scope)) && (!required.paid || account.maxCostCents)) {
-            await tx.insert(packageAccountBindings).values({ ...account, revisionId, scopes: required.scopes });
+            await tx.insert(packageRevisionAccountBindings).values({ ...account, revisionId, scopes: required.scopes });
           }
         }
         return revisionId;

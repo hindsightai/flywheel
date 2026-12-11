@@ -8,7 +8,7 @@ import {
   businessFunctions,
   environments,
   toolConnections,
-  packageAccountBindings,
+  packageRevisionAccountBindings,
   packageReleases,
   packageInstallations,
   packageInstallationRevisions,
@@ -208,7 +208,7 @@ it("retrieves a paid remote result after restart, rechecks grants on each execut
     expect((await operation()).gap).toMatch(/Authorize/);
     expect((await packageOperation(ctx.db, { ...pin, stageKey: "design" }, agent.id)).gap).toBeNull();
     await ctx.db
-      .insert(packageAccountBindings)
+      .insert(packageRevisionAccountBindings)
       .values({
         revisionId,
         installationId,

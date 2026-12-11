@@ -12,7 +12,7 @@ import {
   packageInstallationRevisions as revisions,
   packageTargetArtifacts as cache,
   packageProvisioningIntents as intents,
-  packageAccountBindings as bindings,
+  packageRevisionAccountBindings as bindings,
   packageSubmissions,
   tasks,
   toolConnections,
