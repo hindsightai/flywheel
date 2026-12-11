@@ -313,6 +313,9 @@ async function verifyCatalogOffline(workDir, cli, baseEnv) {
   const env = { ...baseEnv, HOS_HOME: join(workDir, "catalog-instance"), HOS_RUNTIME: "off", HOS_HINDSIGHT_MODE: "fake" };
   run(process.execPath, [cli, "onboard", "--yes", "--no-service", "--no-browser", "--no-start"], { env });
   const config = JSON.parse(readFileSync(join(env.HOS_HOME, "default", "config.json"), "utf8"));
+  // Onboard records the next free ports when the primary instance already occupies the hints.
+  // Clear the hints before start so childEnv uses those resolved config values.
+  for (const key of ["HOS_SERVER_PORT", "HOS_WEB_PORT", "HOS_PG_PORT", "HOS_HINDSIGHT_PORT"]) delete env[key];
   const child = spawn(process.execPath, [cli, "start", "--foreground"], {env,stdio:"inherit"});
   try {
     await waitUntil(async () => (await fetch(`http://127.0.0.1:${config.server.port}/api/v1/health`)).ok,
