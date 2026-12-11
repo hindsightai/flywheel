@@ -221,8 +221,10 @@ describe("a built-in skill of an organization", () => {
   });
 
   it("takes the shipped version of a team's unchanged copy of any shipped skill", async () => {
-    const made = await ctx.services.solutions.instantiate(companyId, "start-from-nothing", { name: "", variables: {}, want: "Sort the mail each morning.", team: { kind: "new", name: "A team" } }, actor());
-    const [copy] = await ctx.db.select().from(skills).where(and(eq(skills.companyId, companyId), eq(skills.teamId, made.teamId), eq(skills.slug, "changing-the-plan")));
+    const team = await ctx.services.teams.create(companyId,{name:"A team",slug:"a-team",leadAgentId:null,agentIds:[]});
+    const entry = catalog.find(s => s.slug === "changing-the-plan")!;
+    await ctx.db.transaction(tx => ctx.services.skills.installForAgentsWithin(tx,companyId,team.id,entry,[],actor()));
+    const [copy] = await ctx.db.select().from(skills).where(and(eq(skills.companyId,companyId),eq(skills.teamId,team.id),eq(skills.slug,entry.slug)));
     shipNext(copy!.slug);
     await ctx.services.skills.bringUpToShippedAll();
     expect(await ctx.services.skills.get(companyId, copy!.id, null)).toMatchObject({ currentVersion: 2, updateAvailable: false, edited: false });

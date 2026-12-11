@@ -25,6 +25,13 @@ describe("package upgrades", () => {
 
 import { eq } from "drizzle-orm";
 import {
+  businessFunctions,
+  deliverableTypes,
+  measures,
+  kpis,
+  newId,
+  workProducts,
+  workTypeVersions,
   documents,
   documentRevisions,
   packageInstallations,
@@ -33,11 +40,12 @@ import {
   routines,
   tasks,
 } from "@hindsight-os/db";
-import { SYSTEM_ACTOR } from "@hindsight-os/shared";
+import { SYSTEM_ACTOR, PackageComponent } from "@hindsight-os/shared";
 import * as catalog from "@hindsight-os/skills-catalog";
 import { beforeAll, beforeEach, afterAll } from "vitest";
 import { createTestContext, type TestContext } from "../support/harness";
 import { createCompany } from "../support/fixtures";
+import { readDashboardLayout } from "../../src/services/dashboard-layout";
 import { packageDigest } from "../../src/services/package-plans";
 
 describe("upgrade materialization", () => {
@@ -98,10 +106,13 @@ describe("upgrade materialization", () => {
     const slug = "what-is-normal-in-support";
     const main = candidate.skills[slug]!.files.find((f) => f.path === "SKILL.md")!;
     main.body += "\nUpstream support instructions";
+    candidate.manifest.components["review-support"] = { ...candidate.manifest.components["weekly-topic-review"]!, default: false };
+    candidate.components["review-support"] = PackageComponent.parse({});
+    candidate.components["weekly-topic-review"]!.dependsOn.push("review-support");
     candidate.components["weekly-topic-review"]!.artifacts.push("test-prerequisite");
     candidate.lock.artifacts["test-prerequisite"] = {
       operation: "prerequisite",
-      variants: [{ platform: "any", arch: "any", bytes: 4, sha256: "e".repeat(64), file: "fixture" }],
+      variants: [{ platform: "any", arch: "any", bytes: 4, sha256: "e".repeat(64), url: "https://example.invalid/fixture" }],
     };
     candidate.digest = packageDigest(candidate);
     const upgrades = ctx.services.solutions.upgrades;
@@ -139,6 +150,99 @@ describe("upgrade materialization", () => {
       .innerJoin(documentRevisions, eq(documentRevisions.id, documents.currentRevisionId))
       .where(eq(documents.key, "topic-record"));
     expect(topic?.body).toBe("Updated topic format");
+    const changed = await upgrades.preview({ ...input, selection: { components: { "weekly-topic-review": false } } });
+    expect(changed.components.find((item) => item.id === "review-support")?.selected).toBe(false);
+  });
+  it("reconciles stable type, metric and dashboard declarations and retains local edits", async () => {
+    const original = catalog.shippedPackage(releaseId)!;
+    const made = await ctx.services.solutions.instantiate(
+      companyId,
+      original.definition.key,
+      { name: "Custom helpdesk", variables: {} },
+      SYSTEM_ACTOR,
+    );
+    const [type] = await ctx.db.select().from(deliverableTypes).where(eq(deliverableTypes.businessFunctionId, made.businessFunctionId));
+    await ctx.db.update(deliverableTypes).set({ label: "Local case" }).where(eq(deliverableTypes.id, type!.id));
+    const layout = await readDashboardLayout(ctx.db, companyId, made.businessFunctionId);
+    await ctx.db
+      .update(businessFunctions)
+      .set({ dashboardDefinition: { ...layout.definition, width: "wide" } })
+      .where(eq(businessFunctions.id, made.businessFunctionId));
+    const itemId = newId();
+    await ctx.db.insert(workProducts).values({
+      id: itemId,
+      companyId,
+      businessFunctionId: made.businessFunctionId,
+      typeId: type!.id,
+      title: "Existing case",
+      source: "person",
+      fields: { summary: "In progress" },
+    });
+    const [metric] = await ctx.db.select().from(measures).where(eq(measures.key, "tickets-opened"));
+    const candidate = structuredClone(original);
+    candidate.manifest.version = "1.2.0";
+    candidate.definition.tracks!.label = "Case";
+    candidate.definition.tracks!.fields.push({ name: "escalation", kind: "boolean", required: true, identity: false, choice: false });
+    candidate.definition.reports[0] = { ...candidate.definition.reports[0]!, key: "tickets-opened", name: "Opened cases", windowDays: 14 };
+    candidate.definition.reports.push({ ...candidate.definition.reports[0]!, key: "customer-cases", name: "Customer cases" });
+    candidate.definition.dashboard = { kind: "common", order: "work-first" };
+    candidate.digest = packageDigest(candidate);
+    const input = { companyId, functionId: made.businessFunctionId, release: candidate };
+    const upgrades = ctx.services.solutions.upgrades;
+    const plan = await upgrades.preview(input);
+    const revision = await upgrades.stage(input, plan.digest);
+    const applied = await upgrades.activate(companyId, input.functionId, revision, plan.baseRevisionId, SYSTEM_ACTOR);
+    expect(applied.conflicts).toContainEqual(expect.objectContaining({ path: ["types", type!.key, "label"], local: "Local case" }));
+    const [changed] = await ctx.db.select().from(deliverableTypes).where(eq(deliverableTypes.id, type!.id));
+    expect(changed!.label).toBe("Local case");
+    expect((await ctx.db.select().from(workProducts).where(eq(workProducts.id, itemId)))[0]).toMatchObject({
+      definitionVersion: 1,
+      fields: { summary: "In progress" },
+    });
+    expect((await ctx.db.select().from(businessFunctions).where(eq(businessFunctions.id, input.functionId)))[0]?.dashboardDefinition?.width).toBe(
+      "wide",
+    );
+    expect(changed!.fields.some((f) => f.name === "escalation")).toBe(true);
+    expect(await ctx.db.select().from(workTypeVersions).where(eq(workTypeVersions.typeId, type!.id))).toHaveLength(2);
+    expect((await ctx.db.select().from(measures).where(eq(measures.id, metric!.id)))[0]?.name).toBe("Opened cases");
+    expect((await ctx.db.select().from(kpis).where(eq(kpis.key, "tickets-opened")))[0]?.windowDays).toBe(14);
+    expect(await ctx.db.select().from(kpis).where(eq(kpis.key, "customer-cases"))).toHaveLength(1);
+    expect(
+      (await ctx.db.select().from(businessFunctions).where(eq(businessFunctions.id, input.functionId)))[0]?.dashboardDefinition?.widgets[0]?.kind,
+    ).toBe("inventory");
+  });
+  it("reads saved package documents and restores the pinned skill after the shipped release disappears", async () => {
+    const release = catalog.shippedPackage(releaseId)!;
+    const installed = await ctx.services.solutions.instantiate(companyId, releaseId, { name: "Retained", variables: {} }, SYSTEM_ACTOR);
+    const [record] = await ctx.db
+      .select()
+      .from(packageInstallations)
+      .where(eq(packageInstallations.businessFunctionId, installed.businessFunctionId));
+    const slug = "what-is-normal-in-support";
+    const skillId = record!.sources!.skills[slug]!;
+    const source = release.skills[slug]!;
+    const absent = vi.spyOn(catalog, "shippedPackage").mockReturnValue(undefined);
+    try {
+      const exact = await ctx.services.solutions.previewPackage({ companyId, releaseId: releaseId + "@" + release.manifest.version });
+      expect(exact.releaseDigest).toBe(release.digest);
+      await ctx.services.skills.write(companyId, skillId, { files: source.files.map((f) => ({ ...f, body: f.body + "\nTeam edit" })) }, SYSTEM_ACTOR);
+      await ctx.services.skills.rename(companyId, skillId, "our-support-handbook", SYSTEM_ACTOR);
+      const restored = await ctx.services.skills.installUpdate(companyId, skillId, SYSTEM_ACTOR);
+      expect(restored.slug).toBe("our-support-handbook");
+      expect(restored.files.map(({ path, body }) => ({ path, body }))).toEqual(
+        source.files.map((file) =>
+          file.path === "SKILL.md" ? { ...file, body: file.body.replace("name: " + slug, "name: our-support-handbook") } : file,
+        ),
+      );
+      const [guide] = await ctx.db
+        .select({ body: documentRevisions.body })
+        .from(documents)
+        .innerJoin(documentRevisions, eq(documentRevisions.id, documents.currentRevisionId))
+        .where(eq(documents.id, record!.sources!.documents["answer-book"]!));
+      expect(guide!.body).toBe(release.documents["answer-book"]!.body);
+    } finally {
+      absent.mockRestore();
+    }
   });
   it("adopts a legacy video function in place after its local target is probed", async () => {
     const release = catalog.shippedPackage("hindsight/run-a-youtube-channel")!;

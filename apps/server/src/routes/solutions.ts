@@ -1,6 +1,8 @@
+import { retryPackageProvisioning } from "../services/package-provisioning";
 import { resolvePackageRelease } from "../services/package-installations";
 import { createRoute, OpenAPIHono, z } from "@hono/zod-openapi";
 import {
+  PackageAdoption,
   InstallPreview,
   InstalledPackage,
   UpgradePreview,
@@ -39,7 +41,7 @@ const installation = z.object({ companyId: z.uuid(), functionId: z.uuid() });
 const upgrade = PackagePreviewRequest.omit({ teamId: true }).extend(installation.shape);
 const digest = z.string().regex(/^[a-f0-9]{64}$/);
 const conflicts = UpgradePreview.shape.conflicts;
-const ids = z.record(z.string(), z.string());
+
 const upgradeRoute = <P extends string, I extends z.ZodType, O extends z.ZodType>(path: P, summary: string, input: I, output: O) =>
   createRoute({
     method: "post",
@@ -55,6 +57,12 @@ const upgradeRoute = <P extends string, I extends z.ZodType, O extends z.ZodType
     },
   });
 const r = {
+  retry: upgradeRoute(
+    "/api/v1/solutions/retry-provisioning",
+    "Retry failed package provisioning",
+    installation,
+    z.object({ retried: z.int().nonnegative() }),
+  ),
   bind: upgradeRoute(
     "/api/v1/solutions/bind-account",
     "Authorize an account for a package slot",
@@ -92,12 +100,7 @@ const r = {
       releaseId: z.string(),
       apply: z.boolean().default(false),
     }),
-    z.object({
-      sources: z.object({ documents: ids, skills: ids, routines: ids, variables: ids }),
-      applied: z.boolean(),
-      candidateRevisionId: z.uuid().optional(),
-      awaitingProbe: z.boolean().optional(),
-    }),
+    PackageAdoption,
   ),
   preview: createRoute({
     method: "post",
@@ -175,6 +178,11 @@ const r = {
 
 export function solutionRoutes(deps: SolutionRouteDeps) {
   const app = new OpenAPIHono<AppEnv>();
+  app.openapi(r.retry, async (c) => {
+    const { companyId, functionId } = c.req.valid("json");
+    await requireCapability(deps.capabilities, c, companyId, "agents:hire");
+    return c.json(await retryPackageProvisioning(deps.capabilities.db, companyId, functionId), 200);
+  });
   app.openapi(r.bind, async (c) => {
     const input = c.req.valid("json");
     await requireCapability(deps.capabilities, c, input.companyId, "connections:configure");
@@ -222,22 +230,16 @@ export function solutionRoutes(deps: SolutionRouteDeps) {
   app.openapi(r.adopt, async (c) => {
     const input = c.req.valid("json");
     await requireCapability(deps.capabilities, c, input.companyId, "agents:hire");
-    return c.json(
-      await deps.solutions.upgrades.adoption(
-        input.companyId,
-        input.functionId,
-        await resolvePackageRelease(deps.capabilities.db, input.releaseId),
-        input.apply,
-      ),
-      200,
-    );
+    const release = await resolvePackageRelease(deps.capabilities.db, input.releaseId);
+    const result = await deps.solutions.upgrades.adoption(input.companyId, input.functionId, release, input.apply);
+    return c.json({ ...result, releaseId: release.manifest.id + "@" + release.manifest.version }, 200);
   });
   app.openapi(r.preview, async (c) => {
     const request = c.req.valid("json");
-    const user = await requireUser(deps.capabilities.principal,c);
+    const user = await requireUser(deps.capabilities.principal, c);
     const companyId = request.companyId ?? (await deps.companies.list(user))[0]?.id;
-    if (companyId) await requireCapability(deps.capabilities,c,companyId,"agents:hire");
-    return c.json(await deps.solutions.previewPackage({...request,companyId}),200);
+    if (companyId) await requireCapability(deps.capabilities, c, companyId, "agents:hire");
+    return c.json(await deps.solutions.previewPackage({ ...request, companyId }), 200);
   });
   app.openapi(r.apply, async (c) => {
     const request = c.req.valid("json");
@@ -245,9 +247,9 @@ export function solutionRoutes(deps: SolutionRouteDeps) {
     const result = await deps.solutions.applyPackage(request, { kind: "user", id: user.id }, async (tx) => {
       if (request.companyId) {
         await requireCapability(deps.capabilities, c, request.companyId, "agents:hire");
-        return {id:request.companyId,created:false};
+        return { id: request.companyId, created: false };
       }
-      return deps.companies.firstWithin(tx,user);
+      return deps.companies.firstWithin(tx, user);
     });
     return c.json(result, 201);
   });

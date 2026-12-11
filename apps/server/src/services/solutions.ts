@@ -87,7 +87,7 @@ export interface SolutionServiceDeps {
   db: Database;
   log: Logger;
   teams: Pick<TeamService, "createWithin" | "setRosterWithin" | "addMembersWithin">;
-  businessFunctions: Pick<BusinessFunctionService, "createWithin">;
+  businessFunctions: Pick<BusinessFunctionService, "createWithin" | "addTypeWithin">;
   pipelines: Pick<PipelineService, "createPipelineWithin" | "putTransitionsWithin" | "setPipelineFunctionWithin">;
   /** Part 3: the lead's first getting-started steps, opened at install when the function asks the person nothing. */
   gettingStarted: Pick<GettingStartedService, "openReadyWithin">;

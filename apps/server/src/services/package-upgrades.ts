@@ -1,9 +1,11 @@
+import { legacyDeclarationSources, reconcilePackageDeclarations } from "./package-declarations";
+import type { SolutionServiceDeps } from "./solutions";
 import { authorizedBinding } from "./package-run";
 import { packageCatalogSkill, shippedPackage } from "@hindsight-os/skills-catalog";
 import type { SkillService } from "./skills";
 import type { RoutineService } from "./routines";
 import { nextDueAt } from "./routine-schedule";
-import { and, desc, eq, inArray } from "drizzle-orm";
+import { and, desc, eq, inArray, ne } from "drizzle-orm";
 import {
   packageAccountBindings,
   toolConnections,
@@ -31,6 +33,7 @@ import {
   finalStagePolicies,
   type Database,
   type Executor,
+  type Tx,
 } from "@hindsight-os/db";
 import {
   RoutineCreate,
@@ -66,6 +69,20 @@ export function mergeOwnedFields<T>(base: T, local: T, incoming: T) {
   function merge(a: unknown, b: unknown, c: unknown, path: string[]): unknown {
     if (equal(b, c) || equal(a, c)) return b;
     if (equal(a, b)) return c;
+    if (Array.isArray(a) && Array.isArray(b) && Array.isArray(c)) {
+      const key = ["id", "name"].find(
+        (k) =>
+          [...a, ...b, ...c].every((item) => object(item) && typeof item[k] === "string") &&
+          [a, b, c].every((arr) => new Set(arr.map((item) => item[k])).size === arr.length),
+      );
+      if (key) {
+        const map = (values: Record<string, string>[]) => Object.fromEntries(values.map((item) => [item[key]!, item]));
+        const updated = merge(map(a), map(b), map(c), path) as Record<string, unknown>;
+        const order = (values: Record<string, string>[]) => values.map((item) => item[key]);
+        const first = equal(order(a), order(b)) ? c : b;
+        return [...new Set([...first, ...b, ...c].map((item) => item[key]))].filter((id) => Object.hasOwn(updated, id)).map((id) => updated[id]);
+      }
+    }
     if (object(a) && object(b) && object(c)) {
       const fields = new Set([...Object.keys(a), ...Object.keys(b), ...Object.keys(c)]);
       const result = Object.create(null) as Record<string, unknown>;
@@ -95,7 +112,7 @@ export function adoptionSources(rows: { id: string; source: string; base: string
 type Installation = typeof packageInstallations.$inferSelect;
 type Revision = typeof packageInstallationRevisions.$inferSelect;
 type Owned = NonNullable<Installation["sources"]>;
-type UpgradeDeps = {
+type UpgradeDeps = Pick<SolutionServiceDeps, "businessFunctions" | "facts" | "kpis"> & {
   db: Database;
   reconcileConnections(tx: Executor, companyId: string, functionId: string, base: Solution, incoming: Solution, actor: RequestActor): Promise<void>;
   documents: Pick<DocumentService, "upsertWithin">;
@@ -121,8 +138,12 @@ function nextSelection(old: Revision, original: PackageRelease, release: Package
   }
   const components: Record<string, boolean> = {};
   for (const [key, decl] of Object.entries(release.manifest.components)) {
-    if (decl.optional && original.manifest.components[key]?.optional && !release.manifest.choices.some((c) => c.options.includes(key)))
-      components[key] = old.definition.selectedComponents.includes(key);
+    const previous = original.manifest.components[key];
+    if (!decl.optional || !previous?.optional || release.manifest.choices.some((c) => c.options.includes(key))) continue;
+    const explicit = old.selection.components?.[key];
+    if (explicit !== undefined) components[key] = explicit;
+    else if (Boolean(previous.default) !== Boolean(decl.default)) components[key] = Boolean(previous.default);
+    // The compiler recomputes implied dependencies from the new selections and stage requirements.
   }
   return { choices: { ...choices, ...input.choices }, components: { ...components, ...input.components } };
 }
@@ -140,7 +161,7 @@ async function loadInstallation(tx: Executor, companyId: string, functionId: str
 const fileMap = (files: { path: string; body: string }[]) => Object.fromEntries(files.map((f) => [f.path, f.body]));
 /** Only recorded sources are eligible for changes. Activation reads again under the same company lock as edits. */
 async function materializeOwned(
-  tx: Executor,
+  tx: Tx,
   deps: UpgradeDeps,
   row: Installation,
   base: EffectiveDefinition,
@@ -159,6 +180,7 @@ async function materializeOwned(
     conflicts.push(...merged.conflicts.map((c) => ({ ...c, path: [...path, ...c.path] })));
     return merged.value;
   }
+  await reconcilePackageDeclarations(tx, deps, fn, sources, base.solution, incoming.solution, values.timezone ?? "UTC", compare, actor);
   const roster = await tx
     .select({ id: agents.id, role: agents.solutionRoleKey, status: agents.status, title: agents.title, charter: agents.charter })
     .from(agents)
@@ -258,7 +280,7 @@ async function materializeOwned(
       .from(skillFiles)
       .where(eq(skillFiles.versionId, current.currentVersionId));
     const merged = compare(["skills", slug], fileMap(prior.files), fileMap(currentFiles), fileMap(source.files));
-    if (actor && !equal(merged, fileMap(currentFiles))) {
+    if (actor && (!equal(merged, fileMap(currentFiles)) || !equal(fileMap(prior.files), fileMap(source.files)))) {
       const files = Object.entries(merged).map(([path, body]) => ({ path, body }));
       await writeSkillVersionWithin(
         tx,
@@ -274,7 +296,7 @@ async function materializeOwned(
         snapshot(source.files),
       );
     }
-    if (actor && current.originRef === prior.sourceId) await tx.update(skills).set({ originRef: source.sourceId }).where(eq(skills.id, id));
+    if (actor && current.originRef !== source.sourceId) await tx.update(skills).set({ originRef: source.sourceId }).where(eq(skills.id, id));
   }
   for (const step of incoming.solution.steps) {
     const prior = base.solution.steps.find((s) => s.key === step.key);
@@ -478,9 +500,20 @@ async function bindingStatus(tx: Executor, row: Installation, definition: Effect
   return { bindings, setupGaps: [...slots].map((slot) => "Connect " + slot) };
 }
 
+async function pinAdoptedSkills(tx: Tx, sources: Owned, release: PackageRelease) {
+  for (const [slug, id] of Object.entries(sources.skills)) {
+    const source = release.skills[slug];
+    if (source)
+      await tx
+        .update(skills)
+        .set({ originRef: source.sourceId })
+        .where(and(eq(skills.id, id), eq(skills.originRef, slug)));
+  }
+}
+
 export function createPackageUpgradeService(deps: UpgradeDeps) {
   const { db } = deps;
-  async function previewWithin(tx: Executor, input: UpgradeInput) {
+  async function previewWithin(tx: Tx, input: UpgradeInput) {
     const { row, base } = await loadInstallation(tx, input.companyId, input.functionId);
     const [original] = await tx.select().from(packageReleases).where(eq(packageReleases.id, base.releaseId));
     const selection = nextSelection(base, original!.release, input.release, input.selection);
@@ -501,7 +534,7 @@ export function createPackageUpgradeService(deps: UpgradeDeps) {
     return { row, base, selection, plan, preview };
   }
   async function switchWithin(
-    tx: Executor,
+    tx: Tx,
     companyId: string,
     functionId: string,
     revisionId: string,
@@ -533,6 +566,20 @@ export function createPackageUpgradeService(deps: UpgradeDeps) {
     if (intents.some((i) => i.state !== "ready")) throw new ConflictError("The candidate target has not passed its probes");
     const conflicts = await materializeOwned(tx, deps, row, base.definition, next.definition, actor);
     await tx.update(packageInstallations).set({ activeRevisionId: next.id }).where(eq(packageInstallations.id, row.id));
+    const superseded = tx
+      .select({ id: packageInstallationRevisions.id })
+      .from(packageInstallationRevisions)
+      .where(
+        and(
+          eq(packageInstallationRevisions.installationId, row.id),
+          eq(packageInstallationRevisions.baseRevisionId, base.id),
+          ne(packageInstallationRevisions.id, next.id),
+        ),
+      );
+    await tx
+      .update(packageProvisioningIntents)
+      .set({ state: "retired" })
+      .where(and(inArray(packageProvisioningIntents.revisionId, superseded), inArray(packageProvisioningIntents.state, ["pending", "failed"])));
     return { revisionId: next.id, conflicts };
   }
   return {
@@ -583,10 +630,26 @@ export function createPackageUpgradeService(deps: UpgradeDeps) {
         .where(and(eq(packageInstallationRevisions.installationId, row.id), eq(packageInstallationRevisions.baseRevisionId, base.id)))
         .orderBy(desc(packageInstallationRevisions.createdAt), desc(packageInstallationRevisions.id))
         .limit(1);
+      const intents = await db
+        .select({
+          artifactId: packageProvisioningIntents.artifactId,
+          targetId: packageProvisioningIntents.targetId,
+          state: packageProvisioningIntents.state,
+        })
+        .from(packageProvisioningIntents)
+        .where(inArray(packageProvisioningIntents.revisionId, candidate ? [base.id, candidate.id] : [base.id]));
+      const provisioning = new Map<string, (typeof intents)[number]>();
+      for (const intent of intents) {
+        if (intent.state === "retired") continue;
+        const key = JSON.stringify([intent.targetId, intent.artifactId]);
+        const previous = provisioning.get(key);
+        if (!previous || previous.state === "ready" || intent.state === "failed") provisioning.set(key, intent);
+      }
       const available = shippedPackage(release!.packageId);
       const availableReleaseId =
         available && available.manifest.version !== release!.version ? available.manifest.id + "@" + available.manifest.version : null;
       return {
+        provisioning: [...provisioning.values()],
         ...(await bindingStatus(db, row, base.definition, base.targets)),
         ...(availableReleaseId ? { availableReleaseId } : {}),
         releaseId: release!.packageId + "@" + release!.version,
@@ -614,7 +677,14 @@ export function createPackageUpgradeService(deps: UpgradeDeps) {
         const replay = candidates.find(
           (c) => c.digest === input.release.digest && equal(c.revision.selection, selection) && equal(c.revision.targets, plan.resolvedTargets),
         );
-        return replay?.revision.id ?? recordRevision(tx, row.id, input.release, selection, plan, base.id);
+        if (replay) {
+          await tx
+            .update(packageProvisioningIntents)
+            .set({ state: "pending" })
+            .where(and(eq(packageProvisioningIntents.revisionId, replay.revision.id), eq(packageProvisioningIntents.state, "retired")));
+          return replay.revision.id;
+        }
+        return recordRevision(tx, row.id, input.release, selection, plan, base.id);
       });
     },
     async activate(companyId: string, functionId: string, revisionId: string, expectedRevisionId: string, actor: RequestActor, revert = false) {
@@ -640,8 +710,10 @@ export function createPackageUpgradeService(deps: UpgradeDeps) {
           if (!staged || staged.digest !== release.digest) throw new ConflictError("Another package adoption is staged");
           const intents = await tx.select().from(packageProvisioningIntents).where(eq(packageProvisioningIntents.revisionId, staged.id));
           const ready = intents.every((i) => i.state === "ready");
-          if (apply && ready)
+          if (apply && ready) {
+            await pinAdoptedSkills(tx, existing.sources, release);
             await tx.update(packageInstallations).set({ activeRevisionId: staged.id }).where(eq(packageInstallations.id, existing.id));
+          }
           return { sources: existing.sources, applied: apply && ready, candidateRevisionId: staged.id, awaitingProbe: !ready };
         }
         const plan = planPackage(await readPlanContext(tx, { companyId, teamId: fn.teamId, releaseId: release.manifest.id }), release);
@@ -701,12 +773,19 @@ export function createPackageUpgradeService(deps: UpgradeDeps) {
               .map((source) => ({ id: r.id, source: source.key, base: source.instruction })),
           ),
         );
-        const sources: Owned = { variables, documents: ids(documentSources), skills: ids(skillSources), routines: ids(routineSources) };
+        const sources: Owned = {
+          variables,
+          documents: ids(documentSources),
+          skills: ids(skillSources),
+          routines: ids(routineSources),
+          ...(known.length ? await legacyDeclarationSources(tx, companyId, functionId, plan.definition.solution, variables.timezone ?? "UTC") : {}),
+        };
         if (apply) {
           const id = newId();
           await tx.insert(packageInstallations).values({ id, companyId, teamId: fn.teamId, businessFunctionId: fn.id, sources });
           const revisionId = await recordRevision(tx, id, release, {}, plan, null);
           if (plan.intents.length) return { sources, applied: false, candidateRevisionId: revisionId, awaitingProbe: true };
+          await pinAdoptedSkills(tx, sources, release);
           await tx.update(packageInstallations).set({ activeRevisionId: revisionId }).where(eq(packageInstallations.id, id));
         }
         return { sources, applied: apply };

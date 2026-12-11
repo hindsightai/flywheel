@@ -6138,7 +6138,16 @@ export const packageInstallations = hos.table("package_installations", {
   id: uuid("id").primaryKey(), companyId: companyId(),
   teamId: uuid("team_id").notNull().references(() => teams.id, { onDelete: "cascade" }),
   businessFunctionId: uuid("business_function_id").notNull().unique().references(() => businessFunctions.id, { onDelete: "cascade" }),
-  sources: jsonb("sources").$type<{documents:Record<string,string>;skills:Record<string,string>;routines:Record<string,string>;variables:Record<string,string>}>(),
+  sources: jsonb("sources").$type<{
+    documents: Record<string, string>;
+    skills: Record<string, string>;
+    routines: Record<string, string>;
+    variables: Record<string, string>;
+    types?: Record<string, string>;
+    measures?: Record<string, string>;
+    kpis?: Record<string, string>;
+    dashboardBase?: DashboardDefinition | null;
+  }>(),
   activeRevisionId: uuid("active_revision_id"),
   createdAt: createdAt(),
 });

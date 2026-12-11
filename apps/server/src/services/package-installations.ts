@@ -1,6 +1,9 @@
 import { and, eq } from "drizzle-orm";
 import {
   businessFunctions,
+  deliverableTypes,
+  measures,
+  kpis,
   pipelineStages,
   newId,
   packageInstallations,
@@ -12,6 +15,7 @@ import {
 import type { PackageRelease, PackageSelection, SolutionInstantiated } from "@hindsight-os/shared";
 import { shippedPackage } from "@hindsight-os/skills-catalog";
 import { ConflictError, NotFoundError } from "../errors";
+import { archiveVendoredArtifacts } from "./package-vendored-artifacts";
 import type { planPackage } from "./package-plans";
 
 /** An exact release remains addressable after its directory is retired from the distribution. */
@@ -57,6 +61,7 @@ export async function recordRevision(
     .from(packageReleases)
     .where(and(eq(packageReleases.packageId, packageId), eq(packageReleases.version, version)));
   if (stored?.digest !== release.digest) throw new ConflictError(`Different bytes already installed for ${packageId}@${version}`);
+  await archiveVendoredArtifacts(tx, release);
   const id = newId();
   await tx
     .insert(packageInstallationRevisions)
@@ -84,14 +89,29 @@ export async function recordInstallation(
   variables: Record<string, string>,
 ) {
   const id = newId();
-  const [fn] = await tx.select({ name: businessFunctions.name }).from(businessFunctions).where(eq(businessFunctions.id, result.businessFunctionId));
+  const [fn] = await tx
+    .select({ name: businessFunctions.name, dashboard: businessFunctions.dashboardDefinition })
+    .from(businessFunctions)
+    .where(eq(businessFunctions.id, result.businessFunctionId));
   const [stage] = await tx
     .select({ overview: pipelineStages.catalogOverview })
     .from(pipelineStages)
     .where(eq(pipelineStages.pipelineId, result.pipelineId))
     .limit(1);
   const solution = plan.definition.solution;
+  const keyedIds = (rows: { key: string; id: string }[]) => Object.fromEntries(rows.map((r) => [r.key, r.id]));
   const sources = {
+    types: keyedIds(
+      await tx
+        .select({ key: deliverableTypes.key, id: deliverableTypes.id })
+        .from(deliverableTypes)
+        .where(eq(deliverableTypes.businessFunctionId, result.businessFunctionId)),
+    ),
+    measures: keyedIds(
+      await tx.select({ key: measures.key, id: measures.id }).from(measures).where(eq(measures.businessFunctionId, result.businessFunctionId)),
+    ),
+    kpis: keyedIds(await tx.select({ key: kpis.key, id: kpis.id }).from(kpis).where(eq(kpis.businessFunctionId, result.businessFunctionId))),
+    dashboardBase: fn!.dashboard,
     documents: Object.fromEntries(solution.documents.map((d, i) => [d.key, result.documentIds[i]!])),
     skills: Object.fromEntries(solution.skills.map((s, i) => [s.slug, result.skillIds[i]!])),
     routines: Object.fromEntries(solution.routines.map((r, i) => [r.key, result.routineIds[i]!])),
