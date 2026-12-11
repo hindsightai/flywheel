@@ -1,6 +1,7 @@
+import { sql } from "drizzle-orm";
 import { newId, type Database, type Executor } from "@hindsight-os/db";
 import type { OrganizationBanks } from "../slots/banks";
-import { BudgetPolicyUpsert, CompanyCreate, mergePacing, OrganizationPacingChange, deriveTaskKey, MANAGER_MONTHLY_BUDGET_CENTS, type Company, type CompanyPatch, type TenancySlot, type User } from "@hindsight-os/shared";
+import { can, BudgetPolicyUpsert, CompanyCreate, mergePacing, OrganizationPacingChange, deriveTaskKey, MANAGER_MONTHLY_BUDGET_CENTS, type Company, type CompanyPatch, type TenancySlot, type User } from "@hindsight-os/shared";
 import { isUniqueViolation, retryOnLockConflict } from "../db/errors";
 import { ConflictError, ForbiddenError, NotFoundError } from "../errors";
 import type { Logger } from "../log";
@@ -48,7 +49,44 @@ export function createCompanyService(deps: CompanyServiceDeps) {
 
   const slugTaken = (slug: string) => new ConflictError(`Organization slug "${slug}" is already in use`, { field: "slug" });
 
+  async function createWithin(tx: Executor, input: CompanyCreate, id: string) {
+    let inserted: repo.CompanyRow;
+    try {
+      inserted = await repo.insertCompany(tx, {
+        id,
+        slug: input.slug,
+        name: input.name,
+        description: input.description,
+        settings: input.settings,
+        taskKey: input.taskKey ?? deriveTaskKey(input.slug),
+        hindsightBankId: null,
+      });
+    } catch (err) {
+      // Lost a race with a concurrent create of the same slug; the pre-check above handles the common case.
+      if (isUniqueViolation(err)) throw slugTaken(input.slug);
+      throw err;
+    }
+    await deps.environments.ensureLocal(id, tx);
+    await deps.budgets.createWithin(tx, id, BudgetPolicyUpsert.parse({ scopeKind: "company", scopeId: id, windowKind: "month", amountCents: MANAGER_MONTHLY_BUDGET_CENTS, hardStopEnabled: true }));
+    await deps.skills.writeBuiltInWithin(tx, id);
+    return inserted;
+  }
+
   return {
+    async firstWithin(tx: Executor, user: User) {
+      await tx.execute(sql`select pg_advisory_xact_lock(hashtext('hindsight_os.first_organization'))`);
+      const rows = await repo.listCompanies(tx);
+      const visible = await deps.tenancy.organizations(user, rows);
+      const existing = rows.find(row => visible.some(org => org.id === row.id));
+      if (existing) {
+        const role = await deps.tenancy.role(user, existing);
+        if (!role || !can(role, "agents:hire")) throw new ForbiddenError("Your role cannot install a team");
+        return repo.toCompany(existing);
+      }
+      if (!await deps.tenancy.mayCreate(user)) throw new ForbiddenError("You may not create an organization");
+      const input = CompanyCreate.parse({ name: FIRST_ORGANIZATION_NAME, slug: FIRST_ORGANIZATION_SLUG });
+      return repo.toCompany(await createWithin(tx, input, newId()));
+    },
     async list(user: User): Promise<Company[]> {
       const every = await repo.listCompanies(db);
       const visible = new Set((await deps.tenancy.organizations(user, every)).map((organization) => organization.id));
@@ -87,26 +125,7 @@ export function createCompanyService(deps: CompanyServiceDeps) {
       // Part A: the organization keeps no bank. Each team gets its own bank when the team is made.
       const id = newId();
       const row = await db.transaction(async (tx) => {
-        let inserted: repo.CompanyRow;
-        try {
-          inserted = await repo.insertCompany(tx, {
-            id,
-            slug: input.slug,
-            name: input.name,
-            description: input.description,
-            settings: input.settings,
-            taskKey: input.taskKey ?? deriveTaskKey(input.slug),
-            hindsightBankId: null,
-          });
-        } catch (err) {
-          // Lost a race with a concurrent create of the same slug; the pre-check above handles the common case.
-          if (isUniqueViolation(err)) throw slugTaken(input.slug);
-          throw err;
-        }
-        await deps.environments.ensureLocal(id, tx);
-        await deps.budgets.createWithin(tx, id, BudgetPolicyUpsert.parse({ scopeKind: "company", scopeId: id, windowKind: "month", amountCents: MANAGER_MONTHLY_BUDGET_CENTS, hardStopEnabled: true }));
-        await deps.skills.writeBuiltInWithin(tx, id);
-        return inserted;
+        return createWithin(tx, input, id);
       });
       log.info("company created", { companyId: row.id, slug: row.slug });
       return repo.toCompany(row);

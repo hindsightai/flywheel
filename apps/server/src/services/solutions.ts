@@ -1,3 +1,8 @@
+import { compilePackage, SolutionInstantiate as parsePick, type PackageApplyRequest, type PackagePreviewRequest, type EffectiveDefinition } from "@hindsight-os/shared";
+import { parseSkillMarkdown, shippedPackage } from "@hindsight-os/skills-catalog";
+import { packageApplyReceipts } from "@hindsight-os/db";
+import { activePackage, recordInstallation } from "./package-installations";
+import { packageDigest, planPackage, readPlanContext } from "./package-plans";
 import { upgradeStageOverviews } from "./catalog-stage-overviews";
 import { initializeDashboardLayout } from "./dashboard-layout";
 import { installEvidencePolicy } from "./work-evidence";
@@ -415,7 +420,8 @@ export function createSolutionService(deps: SolutionServiceDeps) {
   const { db, log } = deps;
 
   function solutionOr404(key: string): Solution {
-    const solution = findSolution(key);
+    const release = shippedPackage(key);
+    const solution = release ? compilePackage(release).solution : findSolution(key);
     if (!solution) throw new NotFoundError("No solution with that key", { solutionKey: key });
     return solution;
   }
@@ -541,6 +547,7 @@ export function createSolutionService(deps: SolutionServiceDeps) {
     actor: RequestActor,
     harness: AgentHarness,
     known: HarnessModels,
+    packageDefinition?: EffectiveDefinition,
   ): Promise<SolutionInstantiated> {
     // Taken before anything is minted under it: `hireWithin` takes it too, and the agent slugs and the task
     // identifiers are all read and bumped under this one lock.
@@ -674,7 +681,8 @@ export function createSolutionService(deps: SolutionServiceDeps) {
     const skillIds: string[] = [];
     const skillIdOf = new Map<string, string>();
     for (const declared of solution.skills) {
-      const entry = deps.skills.entryFor(declared.slug, solution.key);
+      const source = packageDefinition?.skills[declared.slug];
+      const entry = source ? { ...source, frontmatter:parseSkillMarkdown(source.files.find(file => file.path === "SKILL.md")!.body).frontmatter } : deps.skills.entryFor(declared.slug, solution.key);
       if (!entry) throw new NotFoundError(`${solution.identity.name} declares a skill called ${declared.slug}, and nothing ships one`, { field: "skills", slug: declared.slug });
       const holders = declared.roles.flatMap((role) => agentsOfRole.get(role) ?? []);
       const skillId = await deps.skills.installForAgentsWithin(tx, companyId, teamId, entry, holders, actor);
@@ -954,7 +962,7 @@ export function createSolutionService(deps: SolutionServiceDeps) {
       .where(and(eq(functionRows.companyId, companyId), functionId ? eq(functionRows.id, functionId) : eq(functionRows.teamId, hirer.teamId!)));
     const suggested: string[] = [];
     for (const fn of fns) {
-      const solution = fn.solutionKey ? findSolution(fn.solutionKey) : null;
+      const solution = (await activePackage(db,fn.id))?.definition.solution ?? (fn.solutionKey ? findSolution(fn.solutionKey) : null);
       if (!solution) continue;
       suggested.push(...solution.roles.filter((role) => !role.lead).map((role) => role.key));
       const role = solution.roles.find((candidate) => candidate.key === roleKey);
@@ -999,12 +1007,13 @@ export function createSolutionService(deps: SolutionServiceDeps) {
 
   /** Task 9.4: inside the hire's transaction, the new agent takes the role's skills, stages, routines and delegation. */
   async function applyRoleHireWithin(tx: Executor, companyId: string, agentId: string, prepared: CatalogRoleHire): Promise<void> {
-    const solution = findSolution(prepared.solutionKey);
+    const installed = await activePackage(tx, prepared.businessFunctionId);
+    const solution = installed?.definition.solution ?? findSolution(prepared.solutionKey);
     const role = solution?.roles.find((candidate) => candidate.key === prepared.roleKey);
     if (!solution || !role) return;
     // The hire takes the copies of its team. An agent with no team takes no catalog skill.
     const [hired] = await tx.select({ teamId: agentRows.teamId }).from(agentRows).where(and(eq(agentRows.companyId, companyId), eq(agentRows.id, agentId))).limit(1);
-    if (hired?.teamId) await deps.skills.giveRoleSkillsWithin(tx, companyId, hired.teamId, solution, role.key, agentId);
+    if (hired?.teamId) await deps.skills.giveRoleSkillsWithin(tx, companyId, hired.teamId, solution, role.key, agentId, installed?.definition.skills);
     // The stages of the role that nobody owns yet. A stage the person or the lead gave to somebody stays theirs.
     const steps = solution.steps.filter((step) => step.ownerRole === role.key).map((step) => step.key);
     if (prepared.pipelineId && steps.length > 0) {
@@ -1029,6 +1038,22 @@ export function createSolutionService(deps: SolutionServiceDeps) {
     log.info("a hire took its role from the entry", { companyId, agentId, businessFunctionId: prepared.businessFunctionId, roleKey: role.key, steps: steps.length, routines: names.length });
   }
 
+  function releaseFor(key: string) {
+    const release = shippedPackage(key);
+    if (!release) throw new NotFoundError("Package release not found", {releaseId:key});
+    return release;
+  }
+
+  async function installDefaultWithin(tx: Executor, companyId: string, key: string, solution: Solution, input: PickInput, actor: RequestActor, prepared: PreparedPick) {
+    const release = shippedPackage(key);
+    if (!release) return instantiateWithin(tx, companyId, solution, input, actor, prepared.harness, prepared.known);
+    const context = await readPlanContext(tx, { releaseId:key, companyId });
+    const plan = planPackage(context,release);
+    const result = await instantiateWithin(tx, companyId, plan.definition.solution, input, actor, prepared.harness, prepared.known, plan.definition);
+    await recordInstallation(tx, companyId, result, release, {}, plan);
+    return result;
+  }
+
   return {
     upgradeMetrics: (companyId: string, functionId: string, options?: { dryRun?: boolean }) =>
       upgradeCatalogMetrics(deps, companyId, functionId, options?.dryRun),
@@ -1047,7 +1072,9 @@ export function createSolutionService(deps: SolutionServiceDeps) {
     },
 
     get(key: string): Solution {
-      return solutionOr404(key);
+      const solution = solutionOr404(key);
+      const release = shippedPackage(key);
+      return release ? { ...solution, catalogPackageId:release.manifest.id } : solution;
     },
 
     /**
@@ -1062,7 +1089,7 @@ export function createSolutionService(deps: SolutionServiceDeps) {
       let installed: SolutionInstantiated;
       try {
         installed = await db.transaction(async (tx) => {
-          if (!input.deliveryKey || actor.kind !== "user") return instantiateWithin(tx, companyId, solution, input, actor, prepared.harness, prepared.known);
+          if (!input.deliveryKey || actor.kind !== "user") return installDefaultWithin(tx, companyId, solutionKey, solution, input, actor, prepared);
           await lockCompany(tx, companyId);
           const inputHash = createHash("sha256")
             .update(stableStringify([solutionKey, input]))
@@ -1078,7 +1105,7 @@ export function createSolutionService(deps: SolutionServiceDeps) {
             replay = true;
             return receipt.result;
           }
-          const result = await instantiateWithin(tx, companyId, solution, input, actor, prepared.harness, prepared.known);
+          const result = await installDefaultWithin(tx, companyId, solutionKey, solution, input, actor, prepared);
           await tx.insert(catalogStartReceipts).values({ companyId, userId: actor.id, deliveryKey: input.deliveryKey, inputHash, result });
           return result;
         });
@@ -1088,6 +1115,39 @@ export function createSolutionService(deps: SolutionServiceDeps) {
       }
       if (!replay) await afterPick(companyId, solution, installed);
       return installed;
+    },
+
+    async previewPackage(input: PackagePreviewRequest) {
+      return planPackage(await readPlanContext(db,input),releaseFor(input.releaseId),input.selection,input.targets).preview;
+    },
+
+    async applyPackage(request: PackageApplyRequest, actor: RequestActor, companyWithin: (tx: Executor) => Promise<string>) {
+      const { previewDigest, requestKey, input, ...choices } = request;
+      if (input?.team?.kind === "existing" && choices.teamId !== input.team.teamId) throw new ValidationError("Preview this team before applying");
+      if (input?.team?.kind === "new" && choices.teamId) throw new ValidationError("Choose one destination team");
+      const pick = parsePick.parse({ ...input, ...(choices.teamId ? {team:{kind:"existing",teamId:choices.teamId}} : {}) });
+      const prepared = await prepare(pick);
+      const inputDigest = packageDigest(request);
+      const release = releaseFor(choices.releaseId);
+      const outcome = await db.transaction(async tx => {
+        const companyId = await companyWithin(tx);
+        if (!await lockCompany(tx,companyId)) throw new NotFoundError("Organization not found");
+        const [receipt] = await tx.select().from(packageApplyReceipts).where(and(eq(packageApplyReceipts.companyId,companyId),eq(packageApplyReceipts.requestKey,requestKey)));
+        if (receipt) {
+          if (receipt.actorId !== actor.id || receipt.inputDigest !== inputDigest) throw new ConflictError("This request key was used for a different installation");
+          return {result:receipt.result};
+        }
+        const plan = planPackage(await readPlanContext(tx,choices),release,choices.selection,choices.targets);
+        if (plan.preview.digest !== previewDigest) throw new ConflictError("The installation preview has changed. Refresh the preview.");
+        if (plan.preview.blockingIssues.length) throw new ValidationError(plan.preview.blockingIssues.join(". "));
+        const solution = plan.definition.solution;
+        const result = await instantiateWithin(tx,companyId,solution,pick,actor,prepared.harness,prepared.known,plan.definition);
+        await recordInstallation(tx,companyId,result,release,choices.selection ?? {},plan);
+        await tx.insert(packageApplyReceipts).values({companyId,requestKey,actorId:actor.id,inputDigest,result});
+        return {result,after:() => afterPick(companyId,solution,result)};
+      });
+      await outcome.after?.();
+      return outcome.result;
     },
 
     /** Part C5b: what the hires run on, read before the transaction of an install by an agent. */
@@ -1104,7 +1164,7 @@ export function createSolutionService(deps: SolutionServiceDeps) {
      */
     async installWithin(tx: Executor, companyId: string, solutionKey: string, input: PickInput, actor: RequestActor, prepared: PreparedPick): Promise<{ installed: SolutionInstantiated; after: () => Promise<void> }> {
       const solution = solutionOr404(solutionKey);
-      const installed = await instantiateWithin(tx, companyId, solution, input, actor, prepared.harness, prepared.known);
+      const installed = await installDefaultWithin(tx, companyId, solutionKey, solution, input, actor, prepared);
       return { installed, after: () => afterPick(companyId, solution, installed) };
     },
   };

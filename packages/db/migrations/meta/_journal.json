@@ -1394,6 +1394,20 @@
       "when": 1796924857259,
       "tag": "0198_historical_work_outcomes",
       "breakpoints": true
+    },
+    {
+      "idx": 199,
+      "version": "7",
+      "when": 1797019127717,
+      "tag": "0199_portable_package_installations",
+      "breakpoints": true
+    },
+    {
+      "idx": 200,
+      "version": "7",
+      "when": 1797019170378,
+      "tag": "0200_package_target_readiness",
+      "breakpoints": true
     }
   ]
 }

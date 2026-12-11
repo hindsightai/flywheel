@@ -1,6 +1,7 @@
 import { createRoute, OpenAPIHono, z } from "@hono/zod-openapi";
-import { Solution, SolutionInstantiate, SolutionInstantiated, SolutionSummaryList } from "@hindsight-os/shared";
-import type { CurrentActorResolver } from "../auth/current-actor";
+import { InstallPreview, PackageApplyRequest, PackagePreviewRequest, Solution, SolutionInstantiate, SolutionInstantiated, SolutionSummaryList } from "@hindsight-os/shared";
+import { requireCapability, type CapabilityDeps } from "../auth/capabilities";
+import { requireUser, type CurrentActorResolver } from "../auth/current-actor";
 import type { AppEnv } from "../env";
 import type { CompanyService } from "../services/companies";
 import type { SolutionService } from "../services/solutions";
@@ -10,6 +11,7 @@ import { errorResponse } from "./responses";
 
 export interface SolutionRouteDeps {
   solutions: SolutionService;
+  capabilities: CapabilityDeps;
   /** For `start`: the organization an install already has, or the one it makes now. */
   companies: CompanyService;
   currentActor: CurrentActorResolver;
@@ -23,6 +25,18 @@ const SolutionKeyParam = z.object({ key: z.string().min(2).max(64) });
 const CompanySolutionParam = z.object({ companyId: CompanyIdParam.shape.companyId, key: SolutionKeyParam.shape.key });
 
 const r = {
+  preview: createRoute({
+    method: "post", path: "/api/v1/solutions/preview", tags,
+    summary: "Preview package selections and execution targets",
+    request: { body: { required:true, content:{ "application/json": {schema:PackagePreviewRequest} } } },
+    responses: { 200:json("Package preview", InstallPreview), 400:errorResponse("Invalid selections"), 404:errorResponse("Release or team not found") },
+  }),
+  apply: createRoute({
+    method:"post", path:"/api/v1/solutions/apply", tags,
+    summary:"Apply a checked package preview",
+    request: { body: { required:true, content:{ "application/json": {schema:PackageApplyRequest} } } },
+    responses:{201:json("Installed team",SolutionInstantiated),400:errorResponse("Invalid selections"),409:errorResponse("Stale preview or request conflict")},
+  }),
   list: createRoute({
     method: "get",
     path: "/api/v1/solutions",
@@ -75,6 +89,24 @@ const r = {
 
 export function solutionRoutes(deps: SolutionRouteDeps) {
   const app = new OpenAPIHono<AppEnv>();
+  app.openapi(r.preview, async c => {
+    const request = c.req.valid("json");
+    if (request.companyId) await requireCapability(deps.capabilities,c,request.companyId,"agents:hire");
+    else await requireUser(deps.capabilities.principal,c);
+    return c.json(await deps.solutions.previewPackage(request),200);
+  });
+  app.openapi(r.apply, async c => {
+    const request = c.req.valid("json");
+    const user = await requireUser(deps.capabilities.principal,c);
+    const result = await deps.solutions.applyPackage(request,{kind:"user",id:user.id},async tx => {
+      if (request.companyId) {
+        await requireCapability(deps.capabilities,c,request.companyId,"agents:hire");
+        return request.companyId;
+      }
+      return (await deps.companies.firstWithin(tx,user)).id;
+    });
+    return c.json(result,201);
+  });
   app.openapi(r.list, async (c) => c.json({ items: deps.solutions.list() }, 200));
   app.openapi(r.get, async (c) => c.json(deps.solutions.get(c.req.valid("param").key), 200));
   app.openapi(r.instantiate, async (c) => {

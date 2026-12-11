@@ -6122,3 +6122,73 @@ export const workEvidenceClaims = hos.table("work_evidence_claims", {
   index("work_evidence_claims_product_idx").on(t.workProductId),
   check("work_evidence_claim_hash", sql`${t.identityHash} = encode(sha256(convert_to(${t.identity}::text,'UTF8')),'hex')`),
 ]);
+
+/** Release bytes and resolved installation revisions are retained across activation and rollback. */
+export const packageReleases = hos.table("package_releases", {
+  id: uuid("id").primaryKey(),
+  packageId: text("package_id").notNull(),
+  version: text("version").notNull(),
+  digest: text("digest").notNull(),
+  release: jsonb("release").$type<import("@hindsight-os/shared").PackageRelease>().notNull(),
+  createdAt: createdAt(),
+}, t => [uniqueIndex("package_release_identity_uq").on(t.packageId, t.version)]);
+
+export const packageInstallations = hos.table("package_installations", {
+  id: uuid("id").primaryKey(), companyId: companyId(),
+  teamId: uuid("team_id").notNull().references(() => teams.id, { onDelete: "cascade" }),
+  businessFunctionId: uuid("business_function_id").notNull().unique().references(() => businessFunctions.id, { onDelete: "cascade" }),
+  activeRevisionId: uuid("active_revision_id"),
+  createdAt: createdAt(),
+});
+
+export const packageInstallationRevisions = hos.table("package_installation_revisions", {
+  id: uuid("id").primaryKey(),
+  installationId: uuid("installation_id").notNull().references(() => packageInstallations.id, { onDelete: "cascade" }),
+  releaseId: uuid("release_id").notNull().references(() => packageReleases.id),
+  baseRevisionId: uuid("base_revision_id").references((): AnyPgColumn => packageInstallationRevisions.id),
+  selection: jsonb("selection").$type<import("@hindsight-os/shared").PackageSelection>().notNull(),
+  targets: jsonb("targets").$type<Record<string,string>>().notNull(),
+  definition: jsonb("definition").$type<import("@hindsight-os/shared").EffectiveDefinition>().notNull(),
+  createdAt: createdAt(),
+});
+
+export const packageApplyReceipts = hos.table("package_apply_receipts", {
+  companyId: companyId(), requestKey: text("request_key").notNull(),
+  actorId: uuid("actor_id").notNull(), inputDigest: text("input_digest").notNull(),
+  result: jsonb("result").$type<SolutionInstantiated>().notNull(),
+}, t => [primaryKey({ columns: [t.companyId, t.requestKey] })]);
+
+export const packageProvisioningIntents = hos.table("package_provisioning_intents", {
+  id: uuid("id").primaryKey(),
+  revisionId: uuid("revision_id").notNull().references(() => packageInstallationRevisions.id, { onDelete: "cascade" }),
+  targetId: text("target_id").notNull(), artifactId: text("artifact_id").notNull(), lockDigest: text("lock_digest").notNull(),
+  state: text("state").notNull().default("pending"), createdAt: createdAt(),
+}, t => [uniqueIndex("package_provision_intent_uq").on(t.revisionId,t.targetId,t.artifactId)]);
+
+export const packageTargetArtifacts = hos.table("package_target_artifacts", {
+  targetId: text("target_id").notNull(),
+  lockDigest: text("lock_digest").notNull(),
+  state: text("state").notNull(),
+  attempts: integer("attempts").notNull().default(0),
+  leaseId: uuid("lease_id"),
+  leaseUntil: tz("lease_until"),
+  failure: text("failure"),
+  probe: text("probe"),
+}, t => [primaryKey({ columns: [t.targetId, t.lockDigest] })]);
+
+export const packageRunRevisions = hos.table("package_run_revisions", {
+  runId: uuid("run_id").primaryKey().references(() => runs.id, { onDelete: "cascade" }),
+  revisionId: uuid("revision_id").notNull().references(() => packageInstallationRevisions.id),
+  stageKey: text("stage_key"),
+});
+
+export const packageSubmissions = hos.table("package_submissions", {
+  id: uuid("id").primaryKey(),
+  companyId: companyId(),
+  targetId: text("target_id").notNull(),
+  operationId: text("operation_id").notNull(),
+  inputDigest: text("input_digest").notNull(),
+  jobId: text("job_id"),
+  state: text("state").notNull(),
+  createdAt: createdAt(),
+}, t => [uniqueIndex("package_submission_operation_uq").on(t.companyId,t.targetId,t.operationId)]);

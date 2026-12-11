@@ -19,6 +19,7 @@ export const EXPECTED_TABLES = [
  "document_revisions", "documents", "environment_leases", "environments", "evidence_type_versions", "evidence_types", "experiments", "facts", "feedback_decision_revisions", "feedback_decisions", "final_stage_policies", "folder_items", "folders", "function_milestones", "function_path_steps", "goal_paces", "goals",
  "hypotheses", "inbox_feedback_receipts", "inbox_subjects", "instance_database_backups", "instance_settings",
  "kpis", "labels", "legacy_lookback_documents", "measures", "north_star_days", "north_star_measures", "north_stars",
+ "package_apply_receipts", "package_installation_revisions", "package_installations", "package_provisioning_intents", "package_releases", "package_run_revisions", "package_submissions", "package_target_artifacts",
  "pending_connects", "pipeline_stages", "pipeline_transitions", "pipelines",
  "plugin_company_settings", "plugin_config", "plugin_job_runs", "plugin_job_schedules", "plugin_lifecycle_acknowledgments",
  "plugin_logs", "plugin_managed_resources", "plugin_migrations", "plugin_state", "plugin_webhook_deliveries", "plugins",

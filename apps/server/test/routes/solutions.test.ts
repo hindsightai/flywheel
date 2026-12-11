@@ -446,3 +446,32 @@ describe("start from nothing", () => {
     expect(await ctx.db.select().from(agentWakeupRequests).where(eq(agentWakeupRequests.taskId, first[0]!.id))).toHaveLength(1);
   });
 });
+
+describe("portable package installation", () => {
+  const releaseId = "hindsight/answer-support-tickets";
+  const post = (path: string, body: unknown) => ctx.request("POST", "/api/v1/solutions/" + path, body);
+  it("previews without writing and replays concurrent apply requests to one installation", async () => {
+    const {packageInstallations, packageInstallationRevisions} = await import("@hindsight-os/db");
+    const input = {releaseId, companyId};
+    const preview = await post("preview", input);
+    expect(preview.status).toBe(200);
+    const {digest} = await preview.json();
+    expect(await ctx.db.select().from(teams)).toHaveLength(0);
+    const apply = {...input,previewDigest:digest,requestKey:"concurrent-install"};
+    const replies = await Promise.all([post("apply", apply),post("apply", apply)]);
+    expect(replies.map(res => res.status)).toEqual([201,201]);
+    const [first, second] = await Promise.all(replies.map(res => res.json()));
+    expect(first).toEqual(second);
+    expect(await ctx.db.select().from(packageInstallations)).toHaveLength(1);
+    expect(await ctx.db.select().from(packageInstallationRevisions)).toHaveLength(1);
+    expect((await post("apply",{...apply,input:{name:"conflicting"}})).status).toBe(409);
+  });
+  it("rejects a stale first-run preview without leaving an organization", async () => {
+    await ctx.reset();
+    const {companies} = await import("@hindsight-os/db");
+    expect((await post("preview",{releaseId})).status).toBe(200);
+    expect(await ctx.db.select().from(companies)).toHaveLength(0);
+    expect((await post("apply",{releaseId,requestKey:"stale",previewDigest:"a".repeat(64)})).status).toBe(409);
+    expect(await ctx.db.select().from(companies)).toHaveLength(0);
+  });
+});

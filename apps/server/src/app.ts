@@ -1093,7 +1093,7 @@ export function createApp({ config, deps, services = createServices({ config, de
   app.route("/", outcomeRoutes({ northStars, hypotheses, goals, heldActs, outcomeLoop, teamTests, principal }));
   app.route("/", kpiRoutes({ kpis, facts, currentActor, principal }));
   app.route("/", ruleRoutes({ rules, ruleHolds, principal, capabilities: { db: deps.db, principal, tenancy: slots.TENANCY } }));
-  app.route("/", solutionRoutes({ solutions, companies, currentActor }));
+  app.route("/", solutionRoutes({ solutions, companies, currentActor, capabilities:{db:deps.db,principal,tenancy:slots.TENANCY} }));
   app.route("/", taskRoutes({ tasks, currentActor, principal, agentApi, runs, bus, trust, db: deps.db }));
   app.route("/", runRoutes({ runs, bus, watchdog: runtime.watchdog, currentActor }));
   app.route("/", organizationEventRoutes({ bus: organizationEvents.bus, principal, db: deps.db, companies }));
