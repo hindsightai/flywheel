@@ -127,6 +127,7 @@ export const TABLE_PORTABILITY: Readonly<Record<string, Portability>> = {
   package_run_revisions: "runtime",
   package_submissions: "runtime",
   package_target_artifacts: "instance",
+  package_vendored_chunks: "instance",
   pipeline_stages: "exported",
   pipeline_transitions: "exported",
   pipelines: "exported",

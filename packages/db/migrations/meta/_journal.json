@@ -1422,6 +1422,13 @@
       "when": 1797019664249,
       "tag": "0202_package_account_bindings",
       "breakpoints": true
+    },
+    {
+      "idx": 203,
+      "version": "7",
+      "when": 1797020479105,
+      "tag": "0203_package_vendored_artifact_bytes",
+      "breakpoints": true
     }
   ]
 }

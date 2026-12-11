@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { createReadStream, closeSync, existsSync, lstatSync, openSync, readFileSync, readSync, readdirSync, realpathSync, statSync } from "node:fs";
+import { type ReadStream, createReadStream, closeSync, existsSync, lstatSync, openSync, readFileSync, readSync, readdirSync, realpathSync, statSync } from "node:fs";
 import { dirname, isAbsolute, join, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parse } from "yaml";
@@ -29,6 +29,8 @@ function verifyFile(path: string, variant: LockedVariant) {
     if (hash.digest("hex") !== variant.sha256) throw new Error("Artifact digest differs from lock: " + path);
   } finally { closeSync(fd); }
 }
+
+const packageDirectories = new WeakMap<PackageRelease, string>();
 
 type Resources = Pick<PackageRelease, "skills" | "documents" | "digest">;
 type Resolver = (identity: string) => Resources | undefined;
@@ -106,7 +108,9 @@ function readBundle(directory: string, hostApiVersion: number, resolve: Resolver
     for (const id of component.dependsOn) if (!Object.hasOwn(components, id)) throw new Error("Missing component " + id);
   }
   const resources = { skills, documents, digest: digestOfFiles() };
-  return { resources, release: { manifest: team, definition, components, lock, ...resources } };
+  const release = { manifest: team, definition, components, lock, ...resources };
+  packageDirectories.set(release, root);
+  return { resources, release };
 }
 
 export function readPackageSync(directory: string, hostApiVersion = 1): PackageRelease {
@@ -178,12 +182,18 @@ export function shippedPackageReleases(): ReadonlyMap<string, PackageRelease> { 
 export function shippedPackageResources(identity: string) { return shippedIndex(1).resources.get(identity); }
 
 /** Open only a file named by the requested immutable release lock. Callers verify streamed bytes before publication. */
-export function openShippedArtifact(identity: string, releaseDigest: string, file: string) {
+export function openShippedArtifact(identity: string, releaseDigest: string, file: string): ReadStream {
   const index = shippedIndex(1);
   const release = index.releases.get(identity);
-  const root = index.paths.get(identity)?.[0];
-  if (!release || !root || release.digest !== releaseDigest) throw new Error("Unknown package release digest");
+  if (!release || release.digest !== releaseDigest) throw new Error("Unknown package release digest");
+  return openPackageArtifact(release, file);
+}
+
+/** Only the reader can associate a release with a local directory. The association never enters its serialized metadata. */
+export function openPackageArtifact(release: PackageRelease, file: string): ReadStream {
+  const root = packageDirectories.get(release);
+  if (!root) return openShippedArtifact(release.manifest.id + "@" + release.manifest.version, release.digest, file);
   if (!Object.values(release.lock.artifacts).some(artifact => artifact.variants.some(v => v.file === file)))
     throw new Error("File is absent from package lock: " + file);
-  return createReadStream(contained(root, join(root, PackageResourcePath.parse(file))));
+  return createReadStream(contained(root, join(root, PackageResourcePath.parse(file))), { highWaterMark: 256 * 1024 });
 }

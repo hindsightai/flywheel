@@ -5,6 +5,7 @@ import {
   bigint,
   boolean,
   check,
+  customType,
   date,
   doublePrecision,
   foreignKey,
@@ -6205,3 +6206,11 @@ export const packageAccountBindings = hos.table("package_account_bindings", {
   primaryKey({ columns: [t.installationId, t.slot, t.targetId] }),
   check("package_binding_spend_positive", sql`${t.maxCostCents} is null or ${t.maxCostCents} > 0`),
 ]);
+
+/** Immutable vendored source bytes, independent of any worker's observed software cache. */
+const bytea = customType<{ data: Buffer; driverData: Buffer }>({ dataType: () => "bytea" });
+export const packageVendoredChunks = hos.table("package_vendored_chunks", {
+  digest: text("digest").notNull(),
+  ordinal: integer("ordinal").notNull(),
+  bytes: bytea("bytes").notNull(),
+}, table => [primaryKey({ columns: [table.digest, table.ordinal] })]);
