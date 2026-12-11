@@ -1,19 +1,32 @@
 import { createHash } from "node:crypto";
 import legacyReleases from "./legacy-catalog-releases.json";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { SOLUTIONS, compilePackage } from "@hindsight-os/shared";
 import { shippedPackage, shippedPackages } from "../src/shipped-packages";
+import * as packageReader from "../src/package-reader";
 import { solutionSkills } from "../src/catalog";
 
 describe("shipped package parity", () => {
   it("loads all current catalog aliases from release directories", () => {
     expect(shippedPackages().map(p => p.definition.key).sort()).toEqual(Object.keys(SOLUTIONS).sort());
   });
-  it("resolves verified aliases and keeps video behind the render parity gate", () => {
-    for (const { alias, release } of legacyReleases.filter(row => row.alias !== "run-a-youtube-channel")) {
+  it("resolves each existing alias to its verified release", () => {
+    for (const { alias, release } of legacyReleases) {
       expect(shippedPackage(alias)).toBe(shippedPackage(release));
     }
-    expect(shippedPackage("run-a-youtube-channel")).toBeUndefined();
+  });
+  it("keeps historical links and addresses a second publisher with the same local name", () => {
+    const builtin = shippedPackage("answer-support-tickets")!;
+    const independent = { ...builtin, manifest: { ...builtin.manifest, id: "independent/support" } };
+    const releases = new Map(packageReader.shippedPackageReleases());
+    releases.set("independent/support@1.0.0", independent);
+    const index = vi.spyOn(packageReader, "shippedPackageReleases").mockReturnValue(releases);
+    try {
+      expect(shippedPackage("answer-support-tickets")).toBe(builtin);
+      expect(shippedPackage("independent/support")).toBe(independent);
+    } finally {
+      index.mockRestore();
+    }
   });
   it.each(legacyReleases)("matches the migrated $alias release and its historical default definition", row => {
     const release = shippedPackage(row.release)!;

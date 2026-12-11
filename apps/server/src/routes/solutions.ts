@@ -34,7 +34,7 @@ const tags = ["Solutions"];
 const json = <T extends z.ZodType>(description: string, schema: T) => ({ description, content: { "application/json": { schema } } });
 
 /** The catalog key, as the path spells it. */
-const SolutionKeyParam = z.object({ key: z.string().min(2).max(64) });
+const SolutionKeyParam = z.object({ key: z.string().min(2).max(256) });
 const CompanySolutionParam = z.object({ companyId: CompanyIdParam.shape.companyId, key: SolutionKeyParam.shape.key });
 
 const installation = z.object({ companyId: z.uuid(), functionId: z.uuid() });
@@ -67,6 +67,7 @@ const r = {
     "/api/v1/solutions/bind-account",
     "Authorize an account for a package slot",
     installation.extend({
+      revisionId: z.uuid().optional(),
       slot: z.string(),
       targetId: z.string(),
       connectionId: z.uuid().nullable(),

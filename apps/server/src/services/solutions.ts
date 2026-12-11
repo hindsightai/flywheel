@@ -1089,7 +1089,10 @@ export function createSolutionService(deps: SolutionServiceDeps) {
         return release ? solutionSummary(compilePackage(release).solution) : entry;
       });
       for (const release of shippedPackages()) {
-        if (!findSolution(release.definition.key) && shippedPackage(release.definition.key)?.digest === release.digest) entries.push(solutionSummary(compilePackage(release).solution));
+        if (release.manifest.id === "hindsight/" + release.definition.key && findSolution(release.definition.key)) continue;
+        if (shippedPackage(release.manifest.id)?.digest === release.digest) {
+          entries.push({ ...solutionSummary(compilePackage(release).solution), catalogPackageId: release.manifest.id });
+        }
       }
       return entries;
     },

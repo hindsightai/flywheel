@@ -837,6 +837,7 @@ export type SolutionInput = z.input<typeof Solution>;
 export const SolutionSummary = z
   .object({
     key: Slug,
+    catalogPackageId: z.string().optional(),
     name: z.string(),
     oneLine: z.string(),
     category: SolutionCategory,

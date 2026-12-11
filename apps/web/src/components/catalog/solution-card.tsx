@@ -6,7 +6,7 @@ import { cn } from "@hindsight-os/ui";
 import { Link } from "@/i18n/navigation";
 
 /** One entry, inside the organization that would build it. */
-export const solutionHref = (organizationSlug: string, key: string): string => `/catalog/${organizationSlug}/${key}`;
+export const solutionHref = (organizationSlug: string, key: string): string => `/catalog/${organizationSlug}/${encodeURIComponent(key)}`;
 
 /**
  * The plate under every mark. It is light grey in light mode and white in dark mode, from `--brand-plate`. A
@@ -107,7 +107,7 @@ export function EntryCard({ summary, organizationSlug }: { summary: SolutionSumm
       <Marks summary={summary} />
       <h3 className="mt-3 text-sm leading-snug font-normal text-foreground">
         <Link
-          href={solutionHref(organizationSlug, summary.key)}
+          href={solutionHref(organizationSlug, summary.catalogPackageId ?? summary.key)}
           className="after:absolute after:inset-0 after:rounded-[14px] after:content-[''] focus-visible:outline-none focus-visible:after:outline-2 focus-visible:after:outline-offset-2 focus-visible:after:outline-ring"
         >
           {summary.name}

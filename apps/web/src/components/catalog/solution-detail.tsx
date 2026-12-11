@@ -89,7 +89,7 @@ export function SolutionDetail({ organizationSlug, solutionKey }: { organization
     );
 
   const entry: Solution = preview.data?.solution ?? solution.data;
-  const story = entryStories[entry.key];
+  const story = solutionKey.includes("/") ? undefined : entryStories[entry.key];
   // Every team this organization already built from this solution. It may build another.
   const running = functions.data?.items.filter((fn) => fn.solutionKey === entry.key) ?? [];
   // The install hires the lead only. The lead hires each other role when the work needs it.

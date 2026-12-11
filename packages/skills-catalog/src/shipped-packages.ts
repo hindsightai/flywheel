@@ -7,14 +7,13 @@ export function shippedPackages() {
   return [...shippedPackageReleases().values()];
 }
 
-// Only the catalog alias changes during rollout. Explicit release IDs always address the package.
-const pendingParity = new Set(["run-a-youtube-channel"]);
-
 export function shippedPackage(key: string) {
-  if (pendingParity.has(key)) return undefined;
   const releases = shippedPackageReleases();
   if (key.includes("@")) return releases.get(key);
-  const matches = [...releases.values()].filter(({ definition, manifest }) => definition.key === key || manifest.id === key);
+  const all = [...releases.values()];
+  // Historic links address their original publisher even if a second publisher uses the same local name.
+  const canonical = all.filter(({ manifest }) => manifest.id === (key.includes("/") ? key : "hindsight/" + key));
+  const matches = canonical.length ? canonical : all.filter(({ definition }) => definition.key === key);
   if (new Set(matches.map(release => release.manifest.id)).size > 1) throw new Error("Ambiguous catalog alias: " + key);
   return matches.sort((first, second) => second.manifest.version.localeCompare(first.manifest.version, "en", { numeric: true }))[0];
 }

@@ -9,7 +9,6 @@ for (const release of shippedPackages()) {
   if (release !== shippedPackage(release.manifest.id)) continue;
   const solution = compilePackage(release).solution;
   if (release.manifest.id !== "hindsight/" + solution.key) continue;
-  if (solution.key === "run-a-youtube-channel") continue; // Retain the original until render parity passes.
   const name = solution.key.toUpperCase().replaceAll("-", "_");
   const module = new URL("../packages/shared/src/solutions/" + solution.key + ".ts", import.meta.url);
   const source = [
