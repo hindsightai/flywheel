@@ -1,0 +1,28 @@
+{
+  "artifacts": {
+    "worker": {
+      "operation": "image",
+      "variants": [
+        {
+          "platform": "linux",
+          "arch": "x64",
+          "url": "docker.io/linuxserver/blender@sha256:240d60eab70a0a2fa446005324b53a10b7869e0eea4251d19d751a81b13ed6fa",
+          "sha256": "240d60eab70a0a2fa446005324b53a10b7869e0eea4251d19d751a81b13ed6fa",
+          "bytes": 1062083200
+        }
+      ]
+    },
+    "scene": {
+      "operation": "download",
+      "variants": [
+        {
+          "platform": "any",
+          "arch": "any",
+          "file": "checks/render.py",
+          "sha256": "db3ecae53cba786d137c437a0b78e5766ae7f93c348e4e8eca16cb6f0e029a9d",
+          "bytes": 825
+        }
+      ]
+    }
+  }
+}

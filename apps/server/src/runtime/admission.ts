@@ -6,6 +6,7 @@ export interface AdmissionSnapshot {
    * because it is the only gate that is not about this agent, this task, or this budget — and refusing an
    * agent for being paused while the whole instance is stopping would be the wrong sentence.
    */
+  packageGap?: string | null | undefined;
   instanceDraining?: boolean | undefined;
   agent: { id: string; name: string; status: string; pausedAt: Date | null; /** Why it is paused: the operator's hand, or a budget hard stop (which answers a different sentence). */ pauseReason: "manual" | "budget" | null; lastError: string | null; harness: AgentHarness | null; heartbeat: HeartbeatPolicy };
   /** `registry.get(kind)?.isConfigured(config)`: a harness that cannot run yet refuses with no_harness. */
@@ -104,6 +105,7 @@ export function decideAdmission(s: AdmissionSnapshot): AdmissionDecision {
     if (s.task.assigneeAgentId !== s.agent.id && !answeredOnAPersonsTask) return { kind: "drop", why: "task_reassigned" };
     // A timed wake (schedule_wake) is not deferred at enqueue; when it comes due while a run is still on the task it waits for
     // that run to end (the finalizer's kick claims it), without a sentence and without starting a second run on the same task.
+    if (s.packageGap) return { kind: "refuse", code: "environment_unavailable", params: { ...agentParams, environment: s.packageGap, detail: s.packageGap }, keep: true, notBefore: new Date(s.now.getTime() + 30_000) };
     if (s.task.runningRunId) return { kind: "refuse", code: "deferred", params: agentParams, keep: true, silent: true };
     if (s.task.checkout && s.task.checkout.agentId !== s.agent.id) return { kind: "refuse", code: "task_locked", params: { ...agentParams, other: s.task.checkout.agentName }, keep: false };
     if (s.task.openBlockers.length > 0) {

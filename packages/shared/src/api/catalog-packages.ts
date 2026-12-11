@@ -35,6 +35,10 @@ export const PackageTargetConstraint = z.strictObject({
 });
 const binding = z.strictObject({ slot: local, scopes: z.array(z.string().min(1)).default([]), paid: z.boolean().default(false) });
 export const PackageComponent = z.strictObject({
+  jobInputs: z.strictObject({
+    fields: z.array(z.string().min(1).max(120)).max(40).default([]),
+    attachments: z.array(z.string().min(1).max(200).refine(name => !/[/\\]/.test(name) && !name.includes("\0"))).max(20).default([]),
+  }).optional(),
   label: z.string().min(1).max(120).optional(), description: z.string().max(500).optional(),
   provides: z.array(PackageCapability).default([]), requires: z.array(PackageCapability).default([]),
   dependsOn: z.array(local).default([]), artifacts: z.array(local).default([]),

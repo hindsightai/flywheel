@@ -82,5 +82,18 @@
         }
       }
     }
-  ]
+  ],
+  "comparison": {
+    "videoFrames": 1123,
+    "videoSsim": 1.0,
+    "captionSha256Matches": true,
+    "decodedAudioSha256Matches": false,
+    "audioDifferenceRmsDbfs": -29.736547,
+    "audioDifferencePeakDbfs": -9.998942,
+    "rendererReports": [
+      "Both runs used the bundled calm score and local Kokoro narration.",
+      "Both motion checks flagged the same example.",
+      "Both speech checks reported colour/color spelling differences."
+    ]
+  }
 }
