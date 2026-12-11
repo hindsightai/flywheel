@@ -5161,12 +5161,26 @@
   "catalog": {
     "packages": {
       "components": "Installation options",
+      "libraries": "Libraries and assets for {component}",
       "target": "Run {component} on",
       "requirements": "Downloads and access",
       "download": "{target} · {bytes, number} bytes",
       "permission": "Access requested · {value}",
       "paid": "Uses paid resources · {value}",
-      "retry": "Refresh installation preview"
+      "retry": "Refresh installation preview",
+      "manage": "Package settings",
+      "release": "Package version",
+      "bind": "Account for {slot}",
+      "account": "Connected account",
+      "costLimit": "Maximum cost per job (USD cents)",
+      "saveAccess": "Save account access",
+      "disconnected": "No account connected",
+      "prepare": "Prepare changes",
+      "activate": "Activate prepared changes",
+      "revert": "Restore previous configuration",
+      "loading": "Loading installation…",
+      "legacy": "This function uses its original configuration.",
+      "keepEdit": "Your edit to {field} will be kept."
     },
     "title": "Catalog",
     "sub": "Pick one process. A team starts running it. It asks you only the questions a person must answer.",

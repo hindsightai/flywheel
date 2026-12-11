@@ -14,7 +14,7 @@ export const PackageCapability = z.strictObject({ id: capabilityId, input: z.str
 export type PackageCapability = z.infer<typeof PackageCapability>;
 const stageRequirements = z.record(local, z.array(PackageCapability)).default({});
 export const PackageChoice = z.strictObject({
-  id: local, capability: capabilityId, select: z.literal("one"), default: local, options: z.array(local).min(1),
+  id: local, label: z.string().min(1).max(120).optional(), capability: capabilityId, select: z.literal("one"), default: local, options: z.array(local).min(1),
 }).refine(choice => choice.options.includes(choice.default) && new Set(choice.options).size === choice.options.length, "Expected distinct options including the default");
 const resource = z.union([PackageResourcePath, z.strictObject({ source: QualifiedResourceId, releaseDigest: z.string().regex(/^[a-f0-9]{64}$/) })]);
 export const PackageManifest = z.strictObject({
@@ -35,6 +35,7 @@ export const PackageTargetConstraint = z.strictObject({
 });
 const binding = z.strictObject({ slot: local, scopes: z.array(z.string().min(1)).default([]), paid: z.boolean().default(false) });
 export const PackageComponent = z.strictObject({
+  label: z.string().min(1).max(120).optional(), description: z.string().max(500).optional(),
   provides: z.array(PackageCapability).default([]), requires: z.array(PackageCapability).default([]),
   dependsOn: z.array(local).default([]), artifacts: z.array(local).default([]),
   target: PackageTargetConstraint.optional(), bindings: z.array(binding).default([]), stageRequirements,

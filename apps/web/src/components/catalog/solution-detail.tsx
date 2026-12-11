@@ -88,7 +88,7 @@ export function SolutionDetail({ organizationSlug, solutionKey }: { organization
       </Shell>
     );
 
-  const entry: Solution = solution.data;
+  const entry: Solution = preview.data?.solution ?? solution.data;
   const story = entryStories[entry.key];
   // Every team this organization already built from this solution. It may build another.
   const running = functions.data?.items.filter((fn) => fn.solutionKey === entry.key) ?? [];

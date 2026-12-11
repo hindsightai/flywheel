@@ -1,0 +1,12 @@
+label: Email support
+description: Connect an email account to handle requests that arrive outside the help desk.
+contributes:
+  connections:
+    - key: email
+      label: Gmail
+      purpose: Answer the customers who write by email rather than through the help desk.
+      level: recommended
+      unlocks: The team answers the customers who write by email.
+      fallback: The team answers only the tickets in the help desk.
+      kind: email
+      suggested: gmail

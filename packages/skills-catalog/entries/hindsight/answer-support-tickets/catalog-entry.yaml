@@ -34,3 +34,12 @@ skills:
 documents:
   answer-book: documents/answer-book.md
   topic-record: documents/topic-record.md
+components:
+  weekly-topic-review:
+    file: components/weekly-topic-review.yaml
+    optional: true
+    default: true
+  email-support:
+    file: components/email-support.yaml
+    optional: true
+    default: true

@@ -15,3 +15,7 @@ test("invalid booleans and repeated decisions fail before connecting", () => {
   assert.throws(() => catalogRequest("preview", "pkg", {component: ["voice=no"]}), /true or false/);
   assert.throws(() => catalogRequest("preview", "pkg", {choice: ["renderer=a", "renderer=b"]}), /Duplicate/);
 });
+test("apply passes the goal and setup answers for a custom team", () => {
+  const body = catalogRequest("apply", "demo/support", {digest:"a",requestKey:"replay",want:"Answer tickets", answer:["language=Spanish"]});
+  assert.deepEqual("input" in body && body.input, {want:"Answer tickets",answers:{language:"Spanish"}});
+});

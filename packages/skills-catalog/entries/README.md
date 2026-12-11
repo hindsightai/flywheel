@@ -1,0 +1,35 @@
+# Author a catalog package
+
+The catalog indexes two directory levels, publisher and release directory. A team release contains `catalog-entry.yaml`. A shared resource release contains `catalog-library.yaml`. The manifest supplies its namespaced ID and version. Adding a team directory also makes its entry discoverable in the installed catalog.
+
+Start with [the support team](./hindsight/answer-support-tickets/catalog-entry.yaml). Its team definition declares roles, work, stages and metrics. Its documents are editable starting templates. Its skills teach the agents how to work. Email support and the weekly topic review are separate, default-on components. Disabling weekly review omits its schedule. Disabling email support omits its connection prompt.
+
+## Declare the package
+
+1. Give the release a stable `publisher/name`, a three-part version and `apiVersion: catalog.hindsight/v1`. Use unique solution keys for stable catalog URLs. Change the version whenever shipped contents change.
+2. Reference a definition using a path relative to the manifest directory. Map local skill IDs to directories with a matching `SKILL.md` and document keys to template files. A shared resource reference includes its fully qualified ID and the digest of its owning release. Ship the referenced library in the same catalog distribution. See the [shared skills library](./hindsight/shared-skills/catalog-library.yaml).
+3. Put selectable features under `components`. Each component references its descriptor. Use `label` and `description` in the descriptor for the installer, `contributes` for team resources, and `dependsOn` for component dependencies. A choice with `select: one` lists alternative implementations, their versioned capability and the author's default. Stages that need that capability name it under `stageRequirements`.
+4. For software, declare the execution target and artifact IDs on the consuming component. Put the immutable sources in `package.lock`. Each variant specifies platform, architecture, SHA-256, bytes and a bundled file or external source. Images also require a digest-pinned reference. List connection slots and required scopes. Credentials and spending authorization belong to the installation.
+5. Verify the complete release, each alternative, and a configuration with optional components disabled. Test missing accounts and incompatible workers. The integration suite compares default built-in releases with their existing catalog behavior.
+
+The [independent renderer fixture](../../../apps/server/test/fixtures/catalog-packages/frameforge/scene-workshop/catalog-entry.yaml) shows a stage consuming a versioned capability with a defined input and output. The component names its worker constraints separately from its account slot.
+
+## Preview and install
+
+Use the catalog entry's **Installation options**, or inspect the same plan from the CLI. The preview below chooses a support team without email support. Use the organization ID for the intended instance.
+
+```sh
+hindsight-os catalog preview hindsight/answer-support-tickets \
+  --organization "$ORG_ID" --component email-support=false
+```
+
+Apply the returned digest with the same choices and a request key. Reuse that key when retrying the same installation. Choose a new key for a second team.
+
+```sh
+hindsight-os catalog apply hindsight/answer-support-tickets \
+  --organization "$ORG_ID" --component email-support=false \
+  --digest "$PREVIEW_DIGEST" --request-key "$INSTALL_REQUEST_ID" \
+  --name "Customer support"
+```
+
+For an existing team, pass `--team` to both commands. A team that asks what it should do accepts `--want`. Use `--choice renderer=implementation` for a declared alternative and `--target component=environment-id` for placement. Review and change an installed function's choices under **Team settings → Functions → Package settings**.

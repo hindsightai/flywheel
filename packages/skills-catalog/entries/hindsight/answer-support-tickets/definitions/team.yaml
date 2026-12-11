@@ -292,14 +292,6 @@ routines:
     instruction: Read how many tickets the help desk opened and record it with record_reading. Name the busiest topic since yesterday.
     skills: []
     enabled: true
-  - key: weekly-topics
-    name: Weekly topics
-    cron: 0 15 * * 5
-    timezone: null
-    ownerRole: lead
-    instruction: Read the four numbers in your prompt, and write none of them into a document. In the topic record, name the topics that came back and the product change that would stop them. Name the answers to add to the answer book.
-    skills: []
-    enabled: true
 suggestedRoutines: []
 documents:
   - key: answer-book
@@ -337,14 +329,6 @@ startingWork:
       fallback: ""
       kind: help-desk
       suggested: intercom
-    - key: email
-      label: Gmail
-      purpose: Answer the customers who write by email rather than through the help desk.
-      level: recommended
-      unlocks: The team answers the customers who write by email.
-      fallback: The team answers only the tickets in the help desk.
-      kind: email
-      suggested: gmail
 northStar: null
 deliveries: []
 pacing: null

@@ -40,6 +40,27 @@ test.describe.serial("the Start form of a catalog entry", () => {
     expect.soft([204, 404]).toContain((await request.delete(`${apiUrl}/api/v1/companies/${companyId}?deleteBank=true`)).status());
   });
 
+  test("selects support components, then enables a deferred routine from team settings", async ({page, request}) => {
+    await page.goto(`/catalog/${company.slug}/answer-support-tickets`);
+    await page.getByRole("checkbox", {name: "Weekly topic review"}).uncheck();
+    await page.getByRole("checkbox", {name: "Email support"}).uncheck();
+    await page.getByRole("textbox", {name: "Team name"}).fill("Package support team");
+    await page.getByRole("button", {name: "Build this team"}).click();
+    await expect(page).toHaveURL(`/c/${company.slug}/teams/package-support-team`);
+    const companyApi = `${apiUrl}/api/v1/companies/${companyId}`;
+    const functions = await json<{items:{id:string; solutionKey:string}[]}>(request.get(companyApi+"/business-functions"));
+    const fn = functions.items.find(f => f.solutionKey === "answer-support-tickets")!;
+    const weekly = async () => (await json<{items:{businessFunctionId:string; name:string; enabled:boolean}[]}>(request.get(companyApi+"/routines")))
+      .items.filter(r => r.businessFunctionId === fn.id && r.name === "Weekly topics" && r.enabled);
+    expect(await weekly()).toHaveLength(0);
+    await page.goto(`/c/${company.slug}/teams/package-support-team/settings/functions`);
+    await page.getByText("Package settings", {exact:true}).click();
+    await page.getByRole("checkbox", {name:"Weekly topic review"}).check();
+    await page.getByRole("button", {name:"Prepare changes"}).click();
+    await page.getByRole("button", {name:"Activate prepared changes"}).click();
+    await expect.poll(weekly).toHaveLength(1);
+  });
+
   test("a handle and one pick, then Build: the lead's first task is the discovery, the answers hold the entry's name, the handle and what to do with it, and the team has no north star yet", async ({ page, request }) => {
     const api = `${apiUrl}/api/v1/companies/${companyId}`;
     await page.goto(`/catalog/${company.slug}/run-a-youtube-channel`);

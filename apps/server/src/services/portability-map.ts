@@ -117,6 +117,16 @@ export const TABLE_PORTABILITY: Readonly<Record<string, Portability>> = {
   north_stars: "exported",
   /** A connect that waits for its aggregator. An hour of state; it does not travel. */
   pending_connects: "runtime",
+  // Team content travels through its existing records. Target IDs, grants and deployment history are instance-local.
+  package_account_bindings: "secret",
+  package_apply_receipts: "runtime",
+  package_installation_revisions: "runtime",
+  package_installations: "runtime",
+  package_provisioning_intents: "runtime",
+  package_releases: "instance",
+  package_run_revisions: "runtime",
+  package_submissions: "runtime",
+  package_target_artifacts: "instance",
   pipeline_stages: "exported",
   pipeline_transitions: "exported",
   pipelines: "exported",

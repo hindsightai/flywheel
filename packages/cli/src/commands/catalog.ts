@@ -6,6 +6,9 @@ interface CatalogOptions {
   organization?: string;
   team?: string;
   name?: string;
+  want?: string;
+  answer?: string[];
+  instructions?: string;
   digest?: string;
   requestKey?: string;
   choice?: string[];
@@ -18,7 +21,8 @@ function pairs(values: string[] = []): Record<string, string> {
   for (const option of values) {
     const match = /^([a-z0-9][a-z0-9-]*)=(.+)$/.exec(option);
     if (!match) throw new Error(`Expected key=value, received ${option}`);
-    const [, key, value] = match as [string, string, string];
+    const key = match[1]!;
+    const value = match[2]!;
     if (entries.has(key)) throw new Error(`Duplicate setting for ${key}`);
     entries.set(key, value);
   }
@@ -42,7 +46,8 @@ export function catalogRequest(mode: "preview" | "apply", releaseId: string, opt
   if (options.team && options.name) throw new Error("Choose an existing team or a new team name");
   return {
     ...request, previewDigest: options.digest, requestKey: options.requestKey,
-    input: { ...(options.name && { team: {kind: "new", name: options.name} }),
+    input: { ...(options.want && {want: options.want}), ...(options.answer && {answers: pairs(options.answer)}),
+      ...(options.instructions && {additionalInstructions: options.instructions}), ...(options.name && { team: {kind: "new", name: options.name} }),
       ...(options.team && {team: {kind: "existing", teamId: options.team}}) },
   };
 }
@@ -58,7 +63,10 @@ export function registerCatalogCommand(program: Command) {
       .option("--target <pairs...>", "execution targets, e.g. local-render=local");
     if (mode === "apply") command.requiredOption("--digest <digest>", "reviewed preview digest")
       .requiredOption("--request-key <key>", "unique installation request key, reused on retry")
-      .option("--name <name>", "name of a new team");
+      .option("--name <name>", "name of a new team")
+      .option("--want <goal>", "what the team should do")
+      .option("--answer <pairs...>", "answers to the package setup questions")
+      .option("--instructions <text>", "additional team instructions");
     command.action(async (release: string, options: CatalogOptions) => {
       const body = catalogRequest(mode, release, options);
       const config = readConfig(currentPaths(program.opts<{instance?: string}>().instance));
