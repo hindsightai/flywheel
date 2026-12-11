@@ -257,6 +257,55 @@ async function waitUntil(check, ms, label, gone) {
   throw new Error(`Timed out waiting for ${label}`);
 }
 
+async function verifyPackedTeamInstalls(port, cli, env) {
+  // Parse the packed manifests with the authoring workspace's YAML reader. The installed server
+  // independently discovers and validates these same files, including their shared-library pins.
+  const { parse } = createRequire(join(root, "packages/skills-catalog/package.json"))("yaml");
+  const manifests = (directory) => readdirSync(directory).flatMap(publisher =>
+    readdirSync(join(directory, publisher)).flatMap(entry => {
+      const file = join(directory, publisher, entry, "catalog-entry.yaml");
+      return existsSync(file) ? [parse(readFileSync(file, "utf8"))] : [];
+    }));
+  const teamReleases = manifests(join(dirname(cli), "entries"));
+  const identities = (items) => items.map(release => release.id + "@" + release.version).sort();
+  const expected = identities(manifests(join(root, "packages/skills-catalog/entries")));
+  if (JSON.stringify(identities(teamReleases)) !== JSON.stringify(expected)) throw new Error("Published catalog releases differ from source");
+  const pilot = "hindsight/answer-support-tickets";
+  if (!teamReleases.some(release => release.id === pilot)) throw new Error("Support package is absent");
+  const catalogCli = (argv) => {
+    const result = spawnSync(process.execPath, [cli, "catalog", ...argv], { env, encoding: "utf8" });
+    if (result.status !== 0) throw new Error("Installed catalog CLI failed: " + result.stderr);
+    return JSON.parse(result.stdout);
+  };
+  for (const [index, release] of teamReleases.entries()) {
+    const releaseId = release.id + "@" + release.version;
+    const org = await api(port, "POST", "/api/v1/companies", { name: "Verify " + release.id, slug: "verify-packed-team-" + index });
+    const request = { releaseId, companyId: org.id };
+    const preview = await api(port, "POST", "/api/v1/solutions/preview", request);
+    let installed;
+    if (release.id === pilot) {
+      const args = [releaseId, "--organization", org.id];
+      const selected = catalogCli(["preview", ...args]);
+      if (selected.downloads.length) throw new Error("Support install requests software downloads");
+      const apply = ["apply", ...args, "--digest", selected.digest, "--request-key", "support-pilot"];
+      installed = catalogCli(apply);
+      if (catalogCli(apply).teamId !== installed.teamId) throw new Error("Lost-response retry created another team");
+      const scratch = await api(port, "POST", `/api/v1/companies/${org.id}/teams`, { name: "Review desk", slug: "review-desk" });
+      const attachArgs = [...args, "--team", scratch.id];
+      const attachPreview = catalogCli(["preview", ...attachArgs]);
+      const attached = catalogCli(["apply", ...attachArgs, "--digest", attachPreview.digest, "--request-key", "scratch-pilot"]);
+      if (attached.teamId !== scratch.id) throw new Error("Package attachment changed the existing team's ID");
+    } else {
+      installed = await api(port, "POST", "/api/v1/solutions/apply", {
+        ...request, previewDigest: preview.digest, requestKey: "packed-catalog-install",
+        input: { want: "Review incoming work and report what needs attention." },
+      });
+    }
+    if (!installed.teamId || !installed.businessFunctionId) throw new Error("Incomplete packaged install: " + releaseId);
+  }
+  say(teamReleases.length + " packed team releases installed, including a retried support-only CLI installation");
+}
+
 async function main() {
   const args = parseArgs(process.argv.slice(2));
   const fake = args.harness === "fake";
@@ -386,6 +435,7 @@ async function main() {
     const catalogOrganization = await api(port, "POST", "/api/v1/companies", { name: "Verify Catalog", slug: "verify-catalog" });
     await api(port, "POST", `/api/v1/companies/${catalogOrganization.id}/solutions/automate-seo-strategy/instantiate`, { name: "Verify catalog entry", variables: {} });
     say("ok: a catalog entry installed");
+    await verifyPackedTeamInstalls(port, cli, env);
     // Exercise the offline migration CLI from the installed copy, where catalog assets and migrations are bundled.
     const inventory = spawnSync(command, [...(args.managed ? [] : [cli]), "--instance", "default", "work-model", "inventory",
       "--organization", catalogOrganization.id], { env, encoding: "utf8", maxBuffer: 8 * 1024 * 1024 });
