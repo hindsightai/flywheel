@@ -459,7 +459,10 @@ async function main() {
     const entry = (entries.items ?? entries).find((item) => item.key === "answer-support-tickets");
     if (!entry) throw new Error("the catalog does not list answer-support-tickets");
     const catalogOrganization = await api(port, "POST", "/api/v1/companies", { name: "Verify Catalog", slug: "verify-catalog" });
-    await api(port, "POST", `/api/v1/companies/${catalogOrganization.id}/solutions/answer-support-tickets/instantiate`, { name: "Verify catalog entry", variables: {} });
+    const support = await api(port, "POST", `/api/v1/companies/${catalogOrganization.id}/solutions/answer-support-tickets/instantiate`, { name: "Verify catalog entry", variables: {} });
+    const scope = {companyId:catalogOrganization.id, functionId:support.businessFunctionId};
+    const installation = await api(port, "POST", "/api/v1/solutions/installation", scope);
+    if (!installation.revisionId || installation.teamId !== support.teamId) throw new Error("Support install has no active package revision");
     say("ok: a catalog entry installed");
     await verifyCatalogOffline(workDir, cli, env);
     // Exercise the offline migration CLI from the installed copy, where catalog assets and migrations are bundled.
@@ -473,7 +476,7 @@ async function main() {
 
     if (args.upgrade) {
       const runId = runs.find((r) => r.status === "completed").id;
-      await verifyUpgrade({ env, workDir, tarball, shim: command, restart, port, dbPort: config.database.port, version: expected, kept: { companyId: company.id, taskId: task.id, runId } });
+      await verifyUpgrade({ env, workDir, tarball, shim: command, restart, port, dbPort: config.database.port, version: expected, support: {scope, teamId:support.teamId, revisionId:installation.revisionId}, kept: { companyId: company.id, taskId: task.id, runId } });
       if (existsSync(join(instanceDir, "media")) || existsSync(join(instanceDir, "packages/environments"))) throw new Error("Support-only update installed media software");
     }
   } finally {
@@ -515,6 +518,9 @@ async function assertKept(o, when) {
     api(o.port, "GET", `/api/v1/companies/${companyId}/tasks/${taskId}/runs`).then((r) => r.items),
   ]);
   assertDataRemains({ company, tasks, runs }, o.kept, when);
+  const support = await api(o.port, "POST", "/api/v1/solutions/installation", o.support.scope);
+  if (support.teamId !== o.support.teamId || support.revisionId !== o.support.revisionId || support.provisioning.length)
+    throw new Error("The support team or its package installation changed " + when);
 }
 
 async function assertDrainEnded(o, when) {
