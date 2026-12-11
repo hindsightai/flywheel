@@ -6191,6 +6191,10 @@ export const packageRunRevisions = hos.table("package_run_revisions", {
   runId: uuid("run_id").primaryKey().references(() => runs.id, { onDelete: "cascade" }),
   revisionId: uuid("revision_id").notNull().references(() => packageInstallationRevisions.id),
   stageKey: text("stage_key"),
+  input: jsonb("input").$type<{
+    fields: Record<string, unknown>;
+    attachments: { id: string; name: string; sha256: string; bytes: number; contentType: string }[];
+  }>(),
 });
 
 export const packageSubmissions = hos.table("package_submissions", {

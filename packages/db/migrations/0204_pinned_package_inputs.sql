@@ -1,0 +1,1 @@
+ALTER TABLE "hindsight_os"."package_run_revisions" ADD COLUMN "input" jsonb;

@@ -1429,6 +1429,13 @@
       "when": 1797020479105,
       "tag": "0203_package_vendored_artifact_bytes",
       "breakpoints": true
+    },
+    {
+      "idx": 204,
+      "version": "7",
+      "when": 1797021338309,
+      "tag": "0204_pinned_package_inputs",
+      "breakpoints": true
     }
   ]
 }
