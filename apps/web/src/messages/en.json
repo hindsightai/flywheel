@@ -1,5 +1,6 @@
 {
   "inlineReview": {
+    "documentMode": "Document view",
     "discoveryError": "The review could not be loaded.",
     "retry": "Try again",
     "closeDraft": "Close saved draft",

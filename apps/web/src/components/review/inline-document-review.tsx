@@ -108,7 +108,7 @@ function ReviewSession({ storageKey, companyId, documentId, revision, snapshotKe
     const range = selection.current;
     if (!range) {
       setMode("select");
-      setError(t("selectHelp"));
+      setError("");
       requestAnimationFrame(() => textarea.current?.focus());
       return;
     }
@@ -177,26 +177,25 @@ function ReviewSession({ storageKey, companyId, documentId, revision, snapshotKe
         <blockquote className="text-muted-foreground">{comment.quote}</blockquote><p>{comment.body}</p>
       </div>)}{old.note && <p className="text-sm">{old.note}</p>}
     </details>)}
-    <div className="sticky top-0 z-10 flex flex-wrap items-center gap-2 bg-background py-2">
-      <Button variant="outline" size="sm" disabled={toolsOff} onClick={() => { setMode(mode === "edit" ? "read" : "edit"); selection.current = null; }}>
-        {mode === "edit" ? <BookOpen aria-hidden className="size-4" /> : <Pencil aria-hidden className="size-4" />}{t(mode === "edit" ? "read" : "edit")}
-      </Button>
-      <Button variant="outline" size="sm" aria-keyshortcuts="Alt+M" disabled={toolsOff}
-        onMouseDown={event => event.preventDefault()} onClick={startComment}><MessageSquare aria-hidden className="size-4" />{t("comment")}</Button>
-      {mode === "select" && <Button size="sm" variant="ghost" onClick={() => { setMode("read"); setError(""); }}>{t("cancel")}</Button>}
+    <div className="sticky top-0 z-10 grid gap-2 border-b border-border bg-background py-2">
+      <div className="flex flex-wrap items-center gap-3">
+        <div role="group" aria-label={t("documentMode")} className="inline-flex rounded-md bg-muted p-1">
+          {(["read", "edit"] as const).map(view => <Button key={view} variant="ghost" size="sm" aria-pressed={view === (mode === "select" ? "read" : mode)}
+            className="gap-2 aria-pressed:bg-background aria-pressed:shadow-sm" disabled={toolsOff}
+            onClick={() => { setMode(view); setError(""); selection.current = null; }}>
+            {view === "read" ? <BookOpen aria-hidden className="size-4" /> : <Pencil aria-hidden className="size-4" />}{t(view)}
+          </Button>)}
+        </div>
+        <Button variant="outline" size="sm" aria-keyshortcuts="Alt+M" disabled={toolsOff}
+          onMouseDown={event => event.preventDefault()} onClick={startComment}><MessageSquare aria-hidden className="size-4" />{t("comment")}</Button>
+        {mode === "select" && <Button size="sm" variant="ghost" onClick={() => { setMode("read"); setError(""); }}>{t("cancel")}</Button>}
+      </div>
+      {mode === "select" && <p role="status" className="text-sm text-muted-foreground">{t("selectHelp")}</p>}
     </div>
     {mode === "read" ? <div ref={article} onPointerUp={rememberSelection} onKeyUp={rememberSelection} onMouseUp={rememberSelection}>
-      <Markdown slug={slug} reviewBlock={renderBlock} reviewHighlights={current.comments.filter(c => !c.detached)} className="gap-4 text-base leading-7 [&_h2]:text-xl [&_h3]:text-lg">{current.body}</Markdown>
+      <Markdown slug={slug} reviewBlock={renderBlock} reviewHighlights={[...current.comments.filter(c => !c.detached), ...(current.composer ? [current.composer] : [])]} className="gap-4 text-base leading-7 [&_h2]:text-xl [&_h3]:text-lg">{current.body}</Markdown>
     </div> : <Textarea ref={textarea} aria-label={t(mode === "edit" ? "editBody" : "selectBody")} readOnly={mode === "select" || toolsOff} autoFocus rows={16} maxLength={500000}
       className="min-h-64 resize-y text-base leading-7" value={current.body} onSelect={rememberSelection} onChange={event => changeText(event.target.value, event.target.selectionEnd)} />}
-    {current.composer && <section className="grid gap-2 border-y border-border py-3">
-      <blockquote className="whitespace-pre-wrap break-words text-sm text-muted-foreground">{current.composer.quote}</blockquote>
-      <Textarea autoFocus aria-label={t("commentBody")} disabled={off} rows={2} maxLength={10000} value={current.composer.body}
-        onChange={event => save({ composer: { ...current.composer!, body: event.target.value } })} />
-      <div className="flex gap-2"><Button size="sm" variant="outline" disabled={off || !current.composer.body.trim()} onClick={() =>
-        save({ comments: [...current.comments, { ...current.composer!, body: current.composer!.body.trim() }], composer: null })}>{t("addComment")}</Button>
-        <Button size="sm" variant="ghost" disabled={off} onClick={() => save({ composer: null })}>{t("cancel")}</Button></div>
-    </section>}
     {current.comments.some(c => !c.detached) && <details className="text-sm">
       <summary className="cursor-pointer font-medium">{t("allComments", { count: current.comments.length - detached.length })}</summary>
       <div className="mt-2 grid gap-2">{current.comments.filter(c => !c.detached).map(commentCard)}</div>
@@ -206,22 +205,34 @@ function ReviewSession({ storageKey, companyId, documentId, revision, snapshotKe
     {edited && <ReviewComparison title={t("yourChanges")} previous={body} body={current.body} />}
     {!!priorAnnotationIds?.length && <ReviewFeedback companyId={companyId} documentId={documentId} ids={priorAnnotationIds} disabled={off} accepted={current.acceptedAnnotationIds}
       onChange={acceptedAnnotationIds => save({ acceptedAnnotationIds })} />}
-    <div className="sticky bottom-0 z-10 grid gap-2 border-t border-border bg-background py-3">
-      {noteOpen || current.note ? <Textarea aria-label={t("generalNote")} rows={2} maxLength={10000} disabled={off} value={current.note} onChange={event => save({ note: event.target.value })} />
-        : <Button variant="ghost" size="sm" className="justify-self-start" disabled={off} onClick={() => setNoteOpen(true)}>{t("addNote")}</Button>}
-      {edited && approvalAction && <p className="text-sm font-medium">{approvalAction}</p>}
-      <p className="text-xs leading-5 text-muted-foreground">{t("approvalEffect")}</p>
+    <div className="sticky bottom-0 z-10 grid max-h-[48dvh] gap-2 overflow-y-auto border-t border-border bg-background py-3">
+      {current.composer ? <section className="grid gap-2">
+        <label htmlFor={key + ":comment"} className="text-sm font-medium">{t("commentBody")}</label>
+        <blockquote className="max-h-14 overflow-y-auto whitespace-pre-wrap break-words border-l-2 border-primary/50 pl-3 text-sm text-muted-foreground">{current.composer.quote}</blockquote>
+        <Textarea autoFocus id={key + ":comment"} disabled={off} rows={2} maxLength={10000} value={current.composer.body}
+          onChange={event => save({ composer: { ...current.composer!, body: event.target.value } })} />
+        <div className="flex justify-end gap-2">
+          <Button size="sm" variant="ghost" disabled={off} onClick={() => save({ composer: null })}>{t("cancel")}</Button>
+          <Button size="sm" disabled={off || !current.composer.body.trim()} onClick={() =>
+            save({ comments: [...current.comments, { ...current.composer!, body: current.composer!.body.trim() }], composer: null })}>{t("addComment")}</Button>
+        </div>
+      </section> : <>
+        {(noteOpen || current.note) && <Textarea autoFocus={noteOpen} aria-label={t("generalNote")} placeholder={t("generalNote")} rows={2} maxLength={10000} disabled={off} value={current.note} onChange={event => save({ note: event.target.value })} />}
+        {edited && approvalAction && <p className="text-sm font-medium">{approvalAction}</p>}
+        {current.comments.length > 0 && <p className="text-xs leading-5 text-muted-foreground">{t("approvalEffect")}</p>}
+        <div className="flex flex-wrap items-center justify-end gap-2">
+          {!noteOpen && !current.note && <Button variant="ghost" size="sm" className="mr-auto" disabled={off} onClick={() => setNoteOpen(true)}>{t("addNote")}</Button>}
+          <Button variant="outline" disabled={toolsOff} onClick={() => {
+            if (canRequest) void submit("request_revision"); else { setNoteOpen(true); setError(t("revisionNeedsNote")); }
+          }}>{t("request")}</Button>
+          <Button disabled={toolsOff} onClick={() => void submit("approve")}>{edited ? t("approveEdited") : approvalAction ?? t("approve")}</Button>
+        </div>
+      </>}
       {storageError && <p role="alert" className="text-sm text-destructive">{t("storageError")}</p>}
       {(disabledReason || conflict || superseded) && <p role="alert" className="text-sm font-medium">{disabledReason || t("conflict", { revision: current.revision })}</p>}
       {superseded && <Button className="justify-self-start" variant="outline" size="sm" onClick={openCurrentRevision}>{t("openCurrent", { revision })}</Button>}
       {error && <p role="alert" className="text-sm">{error}</p>}
       {sent && <p role="status" className="text-sm">{t("submitted")}</p>}
-      <div className="flex flex-wrap justify-end gap-2">
-        <Button variant="outline" disabled={toolsOff} onClick={() => {
-          if (canRequest) void submit("request_revision"); else { setNoteOpen(true); setError(t("revisionNeedsNote")); }
-        }}>{t("request")}</Button>
-        <Button disabled={toolsOff} onClick={() => void submit("approve")}>{edited ? t("approveEdited") : approvalAction ?? t("approve")}</Button>
-      </div>
     </div>
   </div>;
 }

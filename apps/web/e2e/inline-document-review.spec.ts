@@ -31,7 +31,7 @@ test("a reviewer edits and annotates the pinned task document in the inbox", asy
     await page.getByRole("button", { name: "Read full document" }).click();
     const reader = page.getByRole("dialog", { name: "Forecast" });
     await reader.getByRole("button", { name: "Edit", exact: true }).click();
-    const edited = "The estimate is provisional.\n\nReview the assumptions.";
+    const edited = ["The estimate is provisional.", "Review the assumptions.", ...Array.from({ length: 45 }, (_, i) => "Forecast assumption " + (i + 1))].join("\n\n");
     await reader.getByRole("textbox", { name: "Edit document text" }).fill(edited);
     await reader.getByRole("button", { name: "Read", exact: true }).click();
     const passage = reader.getByText("Review the assumptions.", { exact: true }).filter({ visible: true });
@@ -45,7 +45,13 @@ test("a reviewer edits and annotates the pinned task document in the inbox", asy
       node.dispatchEvent(new MouseEvent("mouseup", { bubbles: true }));
     });
     await reader.getByRole("button", { name: "Comment", exact: true }).click();
-    await reader.getByRole("textbox", { name: "Passage comment" }).fill("Which inputs are provisional?");
+    const composer = reader.getByRole("textbox", { name: "Passage comment" });
+    await expect(composer).toBeInViewport();
+    await expect(reader.getByRole("button", { name: "Request revision" })).toHaveCount(0);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await expect(composer).toBeInViewport();
+    await expect(reader.getByRole("button", { name: "Add comment" })).toBeInViewport();
+    await composer.fill("Which inputs are provisional?");
     await reader.getByRole("button", { name: "Add comment" }).click();
     await reader.getByRole("button", { name: "Close" }).click();
     await page.getByRole("button", { name: "Read full document" }).click();
@@ -55,7 +61,7 @@ test("a reviewer edits and annotates the pinned task document in the inbox", asy
     const decision = await submitted;
     expect(decision.status(), await decision.text()).toBe(200);
     await expect(reader).toBeHidden();
-    const receipt = page.getByText(/Requested revision of .*revision 2/i);
+    const receipt = page.getByRole("article", { name: "You" }).getByText(/Requested revision of .*revision 2/i);
     await expect(receipt).toBeVisible();
     await page.getByRole("button", { name: "Read full document" }).last().click();
     await expect(reader.getByText("The estimate is provisional.", { exact: true }).filter({ visible: true })).toBeVisible();
