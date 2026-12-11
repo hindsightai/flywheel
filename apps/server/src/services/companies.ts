@@ -1,7 +1,7 @@
 import { newId, type Database, type Executor } from "@hindsight-os/db";
 import type { OrganizationBanks } from "../slots/banks";
 import { BudgetPolicyUpsert, CompanyCreate, mergePacing, OrganizationPacingChange, deriveTaskKey, MANAGER_MONTHLY_BUDGET_CENTS, type Company, type CompanyPatch, type TenancySlot, type User } from "@hindsight-os/shared";
-import { isUniqueViolation } from "../db/errors";
+import { isUniqueViolation, retryOnLockConflict } from "../db/errors";
 import { ConflictError, ForbiddenError, NotFoundError } from "../errors";
 import type { Logger } from "../log";
 import * as repo from "../repos/companies";
@@ -157,7 +157,7 @@ export function createCompanyService(deps: CompanyServiceDeps) {
       }
       // ON DELETE CASCADE removes members, agents, and every company-scoped row. A concurrent delete
       // may have won the race since load(); report that as 404 rather than a silent success.
-      if (!(await repo.deleteCompany(db, id))) throw new NotFoundError("Organization not found", { companyId: id });
+      if (!(await retryOnLockConflict(() => repo.deleteCompany(db, id)))) throw new NotFoundError("Organization not found", { companyId: id });
       log.info("company deleted", { companyId: id, banksDeleted: deleted.length });
     },
 

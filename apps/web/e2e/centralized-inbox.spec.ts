@@ -286,7 +286,7 @@ test("reviews a written proposal in the reader and replies from the inbox", asyn
       await expect(reader.getByRole("button", { name: "Approve proposal" })).toBeInViewport();
       await expect(reader.getByRole("button", { name: "Decline" })).toHaveCount(0);
       if (width === 390) {
-        await reader.getByRole("button", { name: /^Reply/ }).click();
+        await reader.getByRole("button", { name: "Ask a question" }).click();
         await reader.getByRole("textbox").fill("Who handles the second week?");
       }
       await reader.getByRole("button", { name: "Close", exact: true }).click();
@@ -294,7 +294,8 @@ test("reviews a written proposal in the reader and replies from the inbox", asyn
     await expect(page.getByRole("textbox")).toHaveValue("Who handles the second week?");
     await page.getByRole("button", { name: "Send reply" }).click();
     await expect(page.getByRole("article", { name: "Inbox message" })).toContainText("Who handles the second week?");
-    await expect(page.getByRole("button", { name: "Approve proposal" })).toHaveCount(0);
+    await page.getByRole("button", { name: "Read full proposal" }).click();
+    await expect(page.getByRole("dialog", { name: "Support pilot" }).getByRole("button", { name: "Approve proposal" })).toBeEnabled();
   } finally {
     await endEveryRun(request, apiUrl, id, [agent.id]);
   }
