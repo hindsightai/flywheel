@@ -466,6 +466,20 @@ describe("portable package installation", () => {
     expect(await ctx.db.select().from(packageInstallationRevisions)).toHaveLength(1);
     expect((await post("apply",{...apply,input:{name:"conflicting"}})).status).toBe(409);
   });
+  it("replays the original result after a first-run reply is lost and the client refreshes its preview", async () => {
+    await ctx.reset();
+    const initial = await (await post("preview",{releaseId})).json();
+    const request = {releaseId,requestKey:"lost-first-reply"};
+    const first = await post("apply",{...request,previewDigest:initial.digest});
+    expect(first.status).toBe(201);
+    const original = await first.json();
+    const refreshed = await (await post("preview",{releaseId})).json();
+    expect(refreshed.digest).not.toBe(initial.digest);
+    const replay = await post("apply",{...request,previewDigest:refreshed.digest});
+    expect(replay.status).toBe(201);
+    expect(await replay.json()).toEqual(original);
+    expect(await ctx.db.select().from(teams)).toHaveLength(1);
+  });
   it("rejects a stale first-run preview without leaving an organization", async () => {
     await ctx.reset();
     const {companies} = await import("@hindsight-os/db");

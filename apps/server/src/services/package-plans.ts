@@ -89,10 +89,11 @@ export function planPackage(context: Context, release: PackageRelease, selection
   for (const intent of intents) sizes.set(intent.targetId,(sizes.get(intent.targetId) ?? 0) + intent.bytes);
   const preview: InstallPreview = {
     digest: packageDigest([release.digest, selection, targets, context.companyId ?? null, context.teamId ?? null, context.teamRevision ?? null, context.targets]),
-    releaseId: release.manifest.id, releaseDigest: release.digest,
+    releaseId: release.manifest.id, releaseDigest: release.digest, solution: definition.solution,
     components: Object.entries(release.manifest.components).map(([id, component]) => ({
-      id, selected: definition.selectedComponents.includes(id), implied: Object.hasOwn(definition.impliedComponents,id),
-      optional: component.optional, reason: definition.impliedComponents[id] ?? null, ...(resolvedTargets[id] ? {targetId:resolvedTargets[id]} : {}),
+      id, label: release.components[id]!.label, description: release.components[id]!.description, artifacts: release.components[id]!.artifacts,
+      selected: definition.selectedComponents.includes(id), implied: Object.hasOwn(definition.impliedComponents,id),
+      optional: component.optional, reason: definition.impliedComponents[id] ?? null, ...(resolvedTargets[id] && (release.components[id]!.target || release.components[id]!.artifacts.length) ? {targetId:resolvedTargets[id]} : {}),
     })),
     choices: release.manifest.choices, roles: definition.solution.roles.map(r => r.key), stages: definition.solution.steps.map(s => s.key),
     downloads: [...sizes].map(([target,bytes]) => ({target,bytes})), targets: context.targets.map(t => ({id:t.id,name:t.name ?? t.id})),

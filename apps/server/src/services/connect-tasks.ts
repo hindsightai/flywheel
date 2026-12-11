@@ -1,3 +1,4 @@
+import { activePackage } from "./package-installations";
 import catalogue from "@hindsight-os/shared/connectors/catalogue.json" with { type: "json" };
 import { and, eq, isNotNull, notInArray } from "drizzle-orm";
 import { accessRequests, businessFunctions, tasks, type Executor } from "@hindsight-os/db";
@@ -92,7 +93,8 @@ export async function slotOfTask(executor: Executor, row: Pick<TaskRow, "company
   if (!row.setupSlotKey) return null;
   if (row.businessFunctionId) {
     const [fn] = await executor.select({ solutionKey: businessFunctions.solutionKey }).from(businessFunctions).where(and(eq(businessFunctions.id, row.businessFunctionId), eq(businessFunctions.companyId, row.companyId)));
-    const fromEntry = fn?.solutionKey ? findSolution(fn.solutionKey)?.startingWork.connections.find((connection) => connection.key === row.setupSlotKey) : undefined;
+    const definition = (await activePackage(executor,row.businessFunctionId))?.definition.solution ?? (fn?.solutionKey ? findSolution(fn.solutionKey) : undefined);
+    const fromEntry = definition?.startingWork.connections.find(connection => connection.key === row.setupSlotKey);
     // The lead may have named the tool the work needs. The stored slot keeps it.
     if (fromEntry) return row.setupSlot?.key === fromEntry.key && row.setupSlot.suggested ? { ...fromEntry, suggested: row.setupSlot.suggested } : fromEntry;
   }

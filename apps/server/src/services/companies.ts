@@ -81,11 +81,11 @@ export function createCompanyService(deps: CompanyServiceDeps) {
       if (existing) {
         const role = await deps.tenancy.role(user, existing);
         if (!role || !can(role, "agents:hire")) throw new ForbiddenError("Your role cannot install a team");
-        return repo.toCompany(existing);
+        return {id:existing.id,created:false};
       }
       if (!await deps.tenancy.mayCreate(user)) throw new ForbiddenError("You may not create an organization");
       const input = CompanyCreate.parse({ name: FIRST_ORGANIZATION_NAME, slug: FIRST_ORGANIZATION_SLUG });
-      return repo.toCompany(await createWithin(tx, input, newId()));
+      return {id:(await createWithin(tx,input,newId())).id,created:true};
     },
     async list(user: User): Promise<Company[]> {
       const every = await repo.listCompanies(db);
