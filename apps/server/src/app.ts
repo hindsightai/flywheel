@@ -883,7 +883,7 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   const portability = createPortabilityService({ db: deps.db, log: deps.log, registry, companies, agents, skills: skillsService, projects, tasks, routines, pipelines, documents, attachments, secrets: { keys: (companyId) => secrets.keys(companyId), bindings: (companyId) => secrets.bindings(companyId) } });
   const overview = createOverviewService({ db: deps.db, runs, waiting });
   const activity = createActivityService({ db: deps.db, costs });
-  const runtime = createRuntime({ db: deps.db, log: deps.log, config, registry, services: { blockers, governance, wakes, keys, agents, tasks, agentApi, secrets, trust, budgets, costs, environments, skills: skillsService, connections: connectionReach, interactions }, bus, runs, autoKick: deps.runtime?.autoKick, claimLockTimeoutMs: deps.runtime?.claimLockTimeoutMs, instanceDraining: async () => (await instance.drain()).draining, usage: slots.USAGE });
+  const runtime = createRuntime({ db: deps.db, log: deps.log, config, registry, services: { attachments, blockers, governance, wakes, keys, agents, tasks, agentApi, secrets, trust, budgets, costs, environments, skills: skillsService, connections: connectionReach, interactions }, bus, runs, autoKick: deps.runtime?.autoKick, claimLockTimeoutMs: deps.runtime?.claimLockTimeoutMs, instanceDraining: async () => (await instance.drain()).draining, usage: slots.USAGE });
   kicker.kick = runtime.kick;
   runtime.registerPhase("request-thread-reconciliation", { everyMs: 60_000, run: async () => {
     if ((await instance.drain()).draining) return;
@@ -1110,7 +1110,7 @@ export function createApp({ config, deps, services = createServices({ config, de
   app.route("/", outcomeRoutes({ northStars, hypotheses, goals, heldActs, outcomeLoop, teamTests, principal }));
   app.route("/", kpiRoutes({ kpis, facts, currentActor, principal }));
   app.route("/", ruleRoutes({ rules, ruleHolds, principal, capabilities: { db: deps.db, principal, tenancy: slots.TENANCY } }));
-  app.route("/", solutionRoutes({ solutions, companies, currentActor }));
+  app.route("/", solutionRoutes({ solutions, companies, currentActor, capabilities:{db:deps.db,principal,tenancy:slots.TENANCY} }));
   app.route("/", taskRoutes({ tasks, currentActor, principal, agentApi, runs, bus, trust, db: deps.db }));
   app.route("/", runRoutes({ runs, bus, watchdog: runtime.watchdog, currentActor }));
   app.route("/", organizationEventRoutes({ bus: organizationEvents.bus, principal, db: deps.db, companies }));

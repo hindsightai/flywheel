@@ -507,6 +507,15 @@ describe("OpenAPI document", () => {
       // The address of the setup page an assistant follows (`routes/setup-page.ts`).
       "/api/v1/setup-prompt",
       "/api/v1/solutions",
+      "/api/v1/solutions/activate-upgrade",
+      "/api/v1/solutions/adopt",
+      "/api/v1/solutions/apply",
+      "/api/v1/solutions/bind-account",
+      "/api/v1/solutions/installation",
+      "/api/v1/solutions/preview",
+      "/api/v1/solutions/preview-upgrade",
+      "/api/v1/solutions/retry-provisioning",
+      "/api/v1/solutions/stage-upgrade",
       "/api/v1/solutions/{key}",
       // Pick it without naming an organization: the server finds the install's one, or makes it.
       "/api/v1/solutions/{key}/start",

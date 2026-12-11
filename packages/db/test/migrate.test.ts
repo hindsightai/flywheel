@@ -5,7 +5,7 @@ import { join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { sql as raw } from "drizzle-orm";
 import { AGENT_ROLES, AGGREGATOR_PROVIDERS, CHAT_PROVIDERS, MEASURE_UNITS, REPORT_SOURCES, RULE_EFFECTS, RULE_SOURCES, RULE_STATUSES, ACT_KINDS, TASK_STATUSES, TOOL_PERMISSIONS, WakeReason } from "@hindsight-os/shared";
-import { agents, companies, companySecrets, tasks, users } from "../src/schema";
+import { agents, companies, companySecrets, packageAccountBindings, tasks, users } from "../src/schema";
 import { migrate, MIGRATIONS_DIR, pendingMigrations } from "../src/migrate";
 import { seed, OPERATOR_DISPLAY_NAME } from "../src/seed";
 import { newId } from "../src/ids";
@@ -119,6 +119,33 @@ afterAll(async () => {
 });
 
 describe("migrate", () => {
+  it("0205 preserves account access for the active revision and matching prepared revisions", async () => {
+    const dir = await migrationsThrough(204);
+    const old = await createTestDatabase({fresh:true,suffix:"before_revision_accounts",dir});
+    try {
+      const installation = newId(), active = newId(), candidate = newId(), unrelated = newId(), release = newId(), connection = newId();
+      // The account migration reads only the installation, its revisions, and the approved account.
+      await old.sql.begin(async tx => {
+        await tx.unsafe("set local session_replication_role=replica");
+        await tx`insert into hindsight_os.tool_connections(id,company_id,application_id,name,transport) values(${connection},${newId()},${newId()},'GPU provider','rest_api')`;
+        await tx`insert into hindsight_os.package_installations(id,company_id,team_id,business_function_id,active_revision_id)
+          values(${installation},${newId()},${newId()},${newId()},${active})`;
+        for (const id of [active,candidate,unrelated]) {
+          const target = id === unrelated ? "other" : "gpu";
+          await tx`insert into hindsight_os.package_installation_revisions(id,installation_id,release_id,selection,targets,definition)
+            values (${id},${installation},${release},'{}',${JSON.stringify({renderer:target})},${JSON.stringify({bindings:[{component:"renderer",slot:"worker"}]})})`;
+        }
+        await tx`insert into hindsight_os.package_account_bindings(installation_id,slot,target_id,connection_id,scopes,max_cost_cents)
+          values(${installation},'worker','gpu',${connection},'["submit"]',12)`;
+      });
+      await migrate(old.db);
+      const previous = await old.db.select().from(packageAccountBindings);
+      expect(previous).toMatchObject([{connectionId:connection,maxCostCents:12}]);
+      const rows=await old.sql`select revision_id,connection_id,max_cost_cents from hindsight_os.package_revision_account_bindings`;
+      expect(rows.map(r=>r.revision_id).sort()).toEqual([active,candidate].sort());
+      expect(rows.every(r=>r.connection_id===connection && r.max_cost_cents===12)).toBe(true);
+    } finally { await old.close(); await rm(dir,{force:true,recursive:true}); }
+  });
   it("0086 drops each current first-use guardrail as a person's drop does, keeps a rule the person wrote, and a second run writes nothing", async () => {
     const statement = await readFile(join(MIGRATIONS_DIR, "0086_first_use_guardrail_dropped.sql"), "utf8");
     const [company, fn, guardrail, own, other] = [newId(), newId(), newId(), newId(), newId()];

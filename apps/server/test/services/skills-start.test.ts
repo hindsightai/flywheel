@@ -197,6 +197,8 @@ describe("the start keeps each change of a skill", () => {
     const { agent, teamId } = await aTeam("Person-backed installation");
     const entry = shipped.find(skill => skill.slug === OTHER)!;
     const id = await ctx.db.transaction(tx => ctx.services.skills.installForAgentsWithin(tx, companyId, teamId, entry, [agent], person()));
+    // The historical catalog installer stored a bare slug, before exact package origins.
+    await ctx.db.update(skills).set({originRef:OTHER}).where(eq(skills.id,id));
     await ctx.db.update(skillVersions).set({ catalogBase: null, authorKind: "user", authorId: ctx.operator.id }).where(eq(skillVersions.skillId, id));
     shipNext(OTHER);
     await start();
@@ -209,6 +211,7 @@ describe("the start keeps each change of a skill", () => {
     const other = await aTeam("Unrelated");
     const entry = shipped.find(skill => skill.slug === OTHER)!;
     const copy = await ctx.db.transaction(tx => ctx.services.skills.installForAgentsWithin(tx, companyId, teamId, entry, [agent], null));
+    await ctx.db.update(skills).set({originRef:OTHER}).where(eq(skills.id,copy));
     const custom = entry.files.map(file => ({ ...file, body: withLine(file.body, "Keep the team's standard.") }));
     await ctx.services.skills.write(companyId, copy, { files: custom }, person());
     // Simulate a migrated copy with no surviving snapshot matching the release lock.

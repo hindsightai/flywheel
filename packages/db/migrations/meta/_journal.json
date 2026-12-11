@@ -1394,6 +1394,55 @@
       "when": 1796924857259,
       "tag": "0198_historical_work_outcomes",
       "breakpoints": true
+    },
+    {
+      "idx": 199,
+      "version": "7",
+      "when": 1797019127717,
+      "tag": "0199_portable_package_installations",
+      "breakpoints": true
+    },
+    {
+      "idx": 200,
+      "version": "7",
+      "when": 1797019170378,
+      "tag": "0200_package_target_readiness",
+      "breakpoints": true
+    },
+    {
+      "idx": 201,
+      "version": "7",
+      "when": 1797019403522,
+      "tag": "0201_package_owned_sources",
+      "breakpoints": true
+    },
+    {
+      "idx": 202,
+      "version": "7",
+      "when": 1797019664249,
+      "tag": "0202_package_account_bindings",
+      "breakpoints": true
+    },
+    {
+      "idx": 203,
+      "version": "7",
+      "when": 1797020479105,
+      "tag": "0203_package_vendored_artifact_bytes",
+      "breakpoints": true
+    },
+    {
+      "idx": 204,
+      "version": "7",
+      "when": 1797021338309,
+      "tag": "0204_pinned_package_inputs",
+      "breakpoints": true
+    },
+    {
+      "idx": 205,
+      "version": "7",
+      "when": 1797022233444,
+      "tag": "0205_scoped_revision_accounts",
+      "breakpoints": true
     }
   ]
 }

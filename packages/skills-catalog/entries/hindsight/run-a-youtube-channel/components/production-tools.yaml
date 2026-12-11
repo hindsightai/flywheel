@@ -1,0 +1,24 @@
+{
+  "provides": [
+    {
+      "id": "hindsight/local-media-toolkit@1"
+    }
+  ],
+  "target": {
+    "kind": "local"
+  },
+  "artifacts": [
+    "media-toolkit",
+    "python-lock",
+    "node-lock",
+    "asr-config",
+    "asr-model",
+    "asr-tokenizer",
+    "asr-vocabulary",
+    "narrator",
+    "voices",
+    "soundfont",
+    "soundfont-license",
+    "production-environment"
+  ]
+}

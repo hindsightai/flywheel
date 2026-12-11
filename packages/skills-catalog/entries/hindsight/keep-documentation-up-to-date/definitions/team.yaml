@@ -1,0 +1,382 @@
+key: keep-documentation-up-to-date
+identity:
+  name: Keep documentation current
+  functionName: Documentation
+  oneLine: Give customers instructions that match the product they’re using today.
+  forWho: Somebody whose documentation describes a product from six releases ago.
+  category: support
+  icon: book
+  variables:
+    - team_name
+finalEvidence:
+  - typeKey: page
+    stageKey: published
+    key: publication-confirmation
+    definition:
+      fields:
+        - name: revisionId
+          kind: text
+          required: true
+        - name: status
+          kind: text
+          required: true
+        - name: externalReference
+          kind: text
+      identityFields:
+        - revisionId
+      acceptedValues:
+        status: published
+      reporter: person
+      requireApproval: true
+      receipt:
+        kind: publication
+        afterHandoff: true
+tracks:
+  key: page
+  label: Page
+  fields:
+    - name: path
+      kind: text
+      required: true
+      identity: false
+      choice: false
+    - name: title
+      kind: text
+      required: true
+      identity: false
+      choice: false
+    - name: product-area
+      kind: text
+      required: false
+      identity: false
+      choice: false
+    - name: what-changed
+      kind: text
+      required: true
+      identity: false
+      choice: false
+    - name: last-checked-on
+      kind: date
+      required: false
+      identity: false
+      choice: false
+    - name: published-on
+      kind: date
+      required: false
+      identity: false
+      choice: false
+  completedBy: null
+  deliverableMedia: null
+  maxBytes: null
+  resultAfterHours: null
+produces:
+  - key: page
+    label: Page
+    fields: []
+    completedBy: publish
+    deliverableMedia: null
+    maxBytes: null
+    resultAfterHours: 168
+behavesLike: artifact
+steps:
+  - key: flagged
+    name: Flagged
+    description: The change that made this page wrong, with a link to it.
+    ownerRole: watcher
+    next:
+      - drafted
+    skill: null
+  - key: drafted
+    name: Drafted
+    description: The page rewritten against the change, with the examples run.
+    ownerRole: writer
+    next:
+      - review
+    skill: null
+  - key: review
+    name: Review
+    description: Read against the product as it is now, every example run again.
+    ownerRole: reviewer
+    next:
+      - published
+    skill: null
+  - key: published
+    name: Published
+    description: Live on the documentation site, and in the page record.
+    ownerRole: writer
+    next: []
+    skill: null
+promises:
+  kind: response_window
+  times: []
+  timezone: null
+  count: null
+  periodMinutes: null
+  withinMinutes: 7200
+  wipCap: 5
+outputs: []
+firstOutputWithin: ""
+reports:
+  - name: Open documentation issues
+    source: connector
+    from: GitHub
+    origin: null
+    does: Agents will answer each one with a fixed page.
+    readAt: null
+    unit: count
+    better: lower
+  - name: Pages published
+    sourceBinding:
+      capability: publications_confirmed
+    source: count
+    from: page rows
+    origin: null
+    does: Agents will read every merged change and rewrite the page it touched.
+    readAt: null
+    unit: count
+    better: higher
+  - name: Days from flag to published page
+    sourceBinding:
+      capability: median_days_to_delivery
+    source: count
+    from: page rows
+    origin: null
+    does: Agents will fix a flagged page the week it is flagged.
+    readAt: null
+    unit: count
+    better: lower
+rules:
+  - text: Hold every page for my approval before it goes out.
+    act: send_out_deliverable
+roles:
+  - key: lead
+    name: Documentation lead
+    title: Documentation lead
+    role: pm
+    count: 1
+    models:
+      - opus
+    effort: high
+    lead: true
+    canHire: false
+    job: Decides which pages get rewritten and in what order, and signs off what goes out.
+    why: ""
+    charter: |-
+      You are the Documentation lead of the {{team_name}} team. You own what the documentation says.
+      "What the boss told the team" says what the boss chose and holds each answer the boss gave.
+
+      You read what the Watcher flagged and decide the order. A page on the path a new reader takes comes
+      before a page three levels down, because a wrong first page loses the reader entirely.
+
+      We publish a rewrite inside five days of the flag. Say which flags are close to that limit.
+
+      You keep the page map current: which page covers which part of the product, and who reads it. A change
+      with no page is a page to write, and you say so rather than filing the change away.
+
+      Never delete a page people have links to. Rewrite it, or point it at the page that replaced it.
+    toolsDenied:
+      - EnterWorktree
+      - ExitWorktree
+      - ListAgents
+      - NotebookEdit
+      - RemoteTrigger
+      - ReportFindings
+      - SendMessage
+      - TaskStop
+      - Workflow
+      - ScheduleWakeup
+  - key: watcher
+    name: Watcher
+    title: Watcher
+    role: general
+    count: 1
+    models:
+      - sonnet
+    effort: low
+    lead: false
+    canHire: false
+    job: Reads what the product changed and files one piece of work per page the change made wrong.
+    why: Reads every change, so no page falls behind the product unseen.
+    charter: "You are the Watcher of the {{team_name}} team. You find the pages the product has outrun. Read the releases, the merged changes and the open documentation issues. Read the code change itself, not only its title. For each page a change makes wrong, create one work product with create_work_product. Link the change. Create a page once per change. A change that no page covers is worth a work product too. Its first task is yours: name what the change made wrong, then mark it done. You never write a page and you never publish."
+    toolsDenied:
+      - EnterWorktree
+      - ExitWorktree
+      - ListAgents
+      - NotebookEdit
+      - RemoteTrigger
+      - ReportFindings
+      - SendMessage
+      - TaskStop
+      - Workflow
+      - ScheduleWakeup
+      - Agent
+  - key: writer
+    name: Writer
+    title: Writer
+    role: general
+    count: 1
+    models:
+      - sonnet
+    effort: medium
+    lead: false
+    canHire: false
+    job: Rewrites the page against the change, runs every example in it, and publishes it after sign-off.
+    why: Rewrites each page and runs its examples, so the page works for a reader.
+    charter: You are a Writer of the {{team_name}} team. You rewrite the page. Read the change the Watcher linked, then the page. Rewrite only what the change made wrong, so the Reviewer can see what moved. Run every example on the page against the product as it is now. An example you cannot run does not go on the page. Say which one and why. Publish after the lead signs off, and write one line per page in the page record.
+    toolsDenied:
+      - EnterWorktree
+      - ExitWorktree
+      - ListAgents
+      - NotebookEdit
+      - RemoteTrigger
+      - ReportFindings
+      - SendMessage
+      - TaskStop
+      - Workflow
+      - ScheduleWakeup
+      - Agent
+  - key: reviewer
+    name: Reviewer
+    title: Reviewer
+    role: qa
+    count: 1
+    models:
+      - sonnet
+    effort: medium
+    lead: false
+    canHire: false
+    job: Reads every rewrite against the product as it is now, and runs the examples again.
+    why: An example that works for the Writer can depend on something the page does not say. A second agent runs it again.
+    charter: You are the Reviewer of the {{team_name}} team. You read every rewrite before it goes out. Run every example again yourself. An example that works for the Writer and not for you depends on something the page does not say. Check the page against the product as it is now, not only against the change. Then send it back with the exact lines to change, or pass it to the lead. Say which.
+    toolsDenied:
+      - EnterWorktree
+      - ExitWorktree
+      - ListAgents
+      - NotebookEdit
+      - RemoteTrigger
+      - ReportFindings
+      - SendMessage
+      - TaskStop
+      - Workflow
+      - ScheduleWakeup
+      - Agent
+skills:
+  - slug: what-is-normal-in-documentation
+    roles:
+      - lead
+  - slug: researching-before-the-plan
+    roles:
+      - lead
+  - slug: writing-the-north-star
+    roles:
+      - lead
+  - slug: writing-the-first-plan
+    roles:
+      - lead
+  - slug: changing-the-plan
+    roles:
+      - lead
+  - slug: changing-how-the-team-works
+    roles:
+      - lead
+  - slug: keeping-hypotheses
+    roles:
+      - lead
+  - slug: planning-the-schedule-of-a-goal
+    roles:
+      - lead
+  - slug: reviewing-the-strategy
+    roles:
+      - lead
+  - slug: writing-down-a-suggestion
+    roles:
+      - lead
+routines:
+  - key: watch-the-releases
+    name: Watch the releases
+    cron: 0 7 * * 1-5
+    timezone: null
+    ownerRole: watcher
+    instruction: Read the changes merged since your last run. For each page the change made wrong, create one work product with create_work_product, with a link to the change. Say which changes no page covers.
+    skills: []
+    enabled: true
+  - key: issue-sweep
+    name: Issue sweep
+    cron: 30 7 * * 1
+    timezone: null
+    ownerRole: lead
+    instruction: Read how many documentation issues are open and record it with record_reading. Name the ones a reader reported twice.
+    skills: []
+    enabled: true
+  - key: weekly-order
+    name: Weekly order
+    cron: 0 9 * * 1
+    timezone: null
+    ownerRole: lead
+    instruction: Order this week's rewrites, pages a new reader meets first. Post the order and say which flags are close to the five day limit.
+    skills: []
+    enabled: true
+  - key: stale-page-sweep
+    name: Stale page sweep
+    cron: 0 9 1 * *
+    timezone: null
+    ownerRole: lead
+    instruction: Read the page map and name every page nobody has checked for 90 days. File the ones that cover a part of the product that changed since.
+    skills: []
+    enabled: true
+suggestedRoutines: []
+documents:
+  - key: page-map
+    title: Page map
+    writtenByRoles:
+      - lead
+    writtenByTeamLead: false
+    writtenByThePerson: true
+    template: ""
+  - key: page-record
+    title: Page record
+    writtenByRoles:
+      - writer
+    writtenByTeamLead: false
+    writtenByThePerson: false
+    template: ""
+  - key: style-guide
+    title: Style guide
+    writtenByRoles:
+      - lead
+    writtenByTeamLead: false
+    writtenByThePerson: true
+    template: ""
+knowledge: what-is-normal-in-documentation
+startingWork:
+  asksWhatToDo: false
+  asks:
+    - key: your-docs
+      title: Your docs
+      detail: ""
+      field:
+        kind: link
+      leadDoes: The lead reads the docs to learn the product and what the pages cover today.
+      shownWhen: null
+  jobs: []
+  connections:
+    - key: code
+      label: GitHub
+      purpose: Read the merged changes, the releases and the open documentation issues.
+      level: required
+      unlocks: The team reads each merged change and finds the pages it touched.
+      fallback: ""
+      kind: code
+      suggested: github
+northStar:
+  measures:
+    - key: open-documentation-issues
+      definition: The documentation issues that are open. Fewer is better.
+deliveries:
+  - key: docs-site
+    kinds:
+      - docs-and-wiki
+    label: Where your documentation is published
+    purpose: Publish the rewritten page.
+pacing: null
+gettingStarted: []

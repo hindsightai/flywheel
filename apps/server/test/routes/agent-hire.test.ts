@@ -1,3 +1,4 @@
+import { withEntry } from "../support/held-start";
 import { eq } from "drizzle-orm";
 import { agents, goals, hypotheses, newId, rules, taskInteractions, tasks } from "@hindsight-os/db";
 import { findSolution } from "@hindsight-os/shared";
@@ -380,17 +381,12 @@ describe("a hire in a team with two functions", () => {
   });
 
   it("counts only the second function's writers to pick the model of the hire", async () => {
-    const { lead } = await twoFunctions();
-    const role = findSolution(SECOND)!.roles.find((candidate) => candidate.key === "writer")!;
-    const models = role.models;
-    // The first writer of this function runs the first model. The first function's writer does not count.
-    role.models = ["haiku", "sonnet"];
-    try {
+    const entry = findSolution(SECOND)!;
+    await withEntry({ ...entry, roles: entry.roles.map(role => role.key === "writer" ? { ...role, models: ["haiku", "sonnet"] } : role) }, async () => {
+      const { lead } = await twoFunctions();
       const writer = await hiredRow(await lead.hire({ roleKey: "writer", rationale: "Write the articles." }));
       expect(writer.harness?.config).toMatchObject({ model: "haiku" });
-    } finally {
-      role.models = models;
-    }
+    });
   });
 
   it("runs the hire on the second lead's harness", async () => {

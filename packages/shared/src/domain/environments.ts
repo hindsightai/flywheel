@@ -120,7 +120,15 @@ export const SSH_DEFAULT_PORT = 22;
  * operator-facing sentence lives in en.json": they are about the configuration, never about the operator's
  * situation, and they name no run, task, agent, company or time.
  */
+export const PACKAGE_TARGET_FIELDS: EnvironmentConfigField[] = [
+  { key: "platform", label: "Operating system", kind: "text", required: false, placeholder: "linux" },
+  { key: "arch", label: "CPU architecture", kind: "text", required: false, placeholder: "x64" },
+  { key: "gpu", label: "GPU available for package jobs", kind: "boolean", required: false },
+  { key: "kind", label: "Package execution mode", kind: "text", required: false, placeholder: "remote or hosted" },
+];
+
 export const SSH_CONFIG_FIELDS: EnvironmentConfigField[] = [
+  ...PACKAGE_TARGET_FIELDS,
   { key: "host", label: "Host", kind: "text", required: true, placeholder: "build.internal" },
   { key: "user", label: "User", kind: "text", required: true },
   { key: "port", label: "Port", kind: "number", required: false, default: SSH_DEFAULT_PORT },

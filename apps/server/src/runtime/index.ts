@@ -24,6 +24,9 @@ import { createRoleConnections } from "./role-harness";
 import { createExecutor } from "./executor";
 import { createRecovery } from "./recovery";
 import type { createRunService } from "./runs";
+import type { AttachmentService } from "../services/attachments";
+import { remotePackageWorker } from "../services/package-jobs";
+import { localPackageWorker } from "../services/package-local-target";
 import { createScheduler } from "./scheduler";
 import { createWatchdog } from "./watchdog";
 
@@ -32,7 +35,7 @@ export interface RuntimeDeps {
   log: Logger;
   config: Pick<Config, "processRole" | "runtime" | "runtimeTickMs" | "webUrl" | "publicUrl" | "agentApiUrl" | "agentMcpBin" | "instanceDir">;
   registry: AdapterRegistry;
-  services: { blockers: BlockerService; governance: Pick<GovernanceBlockers, "release">; wakes: WakeService; keys: AgentKeyService; agents: AgentService; tasks: TaskService; agentApi: AgentApiService; secrets: SecretsService; trust: TrustService; budgets: BudgetService; costs: CostService; environments: Pick<EnvironmentService, "resolveEnvironment" | "acquireForRun" | "releaseForRun">; connections?: Pick<ConnectionReachService, "listForAgent"> | undefined; skills?: { forAgent(companyId: string, agentId: string, run?: { routineId?: string | null; stageSkillId?: string | null }): Promise<PromptSkill[]> } | undefined; interactions?: Pick<InteractionService, "requestApprovalWithin"> | undefined };
+  services: { attachments?: AttachmentService; blockers: BlockerService; governance: Pick<GovernanceBlockers, "release">; wakes: WakeService; keys: AgentKeyService; agents: AgentService; tasks: TaskService; agentApi: AgentApiService; secrets: SecretsService; trust: TrustService; budgets: BudgetService; costs: CostService; environments: Pick<EnvironmentService, "resolveEnvironment" | "acquireForRun" | "releaseForRun">; connections?: Pick<ConnectionReachService, "listForAgent"> | undefined; skills?: { forAgent(companyId: string, agentId: string, run?: { routineId?: string | null; stageSkillId?: string | null }): Promise<PromptSkill[]> } | undefined; interactions?: Pick<InteractionService, "requestApprovalWithin"> | undefined };
   /** The bus and run service are created by the app before the services that need them; the runtime adopts them. */
   bus: RunEventBus;
   runs: ReturnType<typeof createRunService>;
@@ -56,8 +59,10 @@ export function createRuntime(deps: RuntimeDeps) {
     if (kicksEnabled) scheduler.kick();
   }
   const watchdog = createWatchdog({ db, log, runs, blockers: services.blockers });
-  const executor = createExecutor({ db, log, config, registry, watchdog, runs, wakes: services.wakes, blockers: services.blockers, governance: services.governance, keys: services.keys, agents: services.agents, agentApi: services.agentApi, tasks: services.tasks, secrets: services.secrets, trust: services.trust, environments: services.environments, skills: services.skills, connections: services.connections, interactions: services.interactions, roleConnections: createRoleConnections({ db, secrets: services.secrets }), kick });
-  const scheduler = createScheduler({ db, log, runs, wakes: services.wakes, blockers: services.blockers, governance: services.governance, budgets: services.budgets, costs: services.costs, tasks: services.tasks, executor: distributed ? { launch: async () => {}, drain: async () => {}, sweep: async (now) => { await watchdog.evaluate(now); } } : executor, harnessConfigured, tickMs: config.runtimeTickMs, claimLockTimeoutMs: deps.claimLockTimeoutMs, instanceDraining: deps.instanceDraining, usage: deps.usage });
+  const executor = createExecutor({ packageJobs: services.attachments ? { secrets: services.secrets, attachments: services.attachments } : undefined, db, log, config, registry, watchdog, runs, wakes: services.wakes, blockers: services.blockers, governance: services.governance, keys: services.keys, agents: services.agents, agentApi: services.agentApi, tasks: services.tasks, secrets: services.secrets, trust: services.trust, environments: services.environments, skills: services.skills, connections: services.connections, interactions: services.interactions, roleConnections: createRoleConnections({ db, secrets: services.secrets }), kick });
+  const provisionLocal = config.instanceDir ? localPackageWorker(db, config.instanceDir, error => log.warn("Package worker could not reconcile target", { error: String(error) })) : undefined;
+  const provisionRemote = remotePackageWorker(db, services.secrets, error => log.warn("Package worker could not reconcile remote target", { error: String(error) }));
+  const scheduler = createScheduler({ reconcilePackages: () => { if (!distributed) provisionLocal?.(); provisionRemote(); }, db, log, runs, wakes: services.wakes, blockers: services.blockers, governance: services.governance, budgets: services.budgets, costs: services.costs, tasks: services.tasks, executor: distributed ? { launch: async () => {}, drain: async () => {}, sweep: async (now) => { await watchdog.evaluate(now); } } : executor, harnessConfigured, tickMs: config.runtimeTickMs, claimLockTimeoutMs: deps.claimLockTimeoutMs, instanceDraining: deps.instanceDraining, usage: deps.usage });
   // Task 7.1: the end of each run goes to the USAGE slot, with what the ledger booked. After the commit, so the
   // ledger row exists. A throw is logged by the run service and does not change the run.
   const usage = deps.usage;

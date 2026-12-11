@@ -1,0 +1,322 @@
+key: turn-visitors-into-customers
+identity:
+  name: Turn visitors into customers
+  functionName: Website conversion
+  oneLine: Get more of the conversions that matter to your business from the visitors you already have.
+  forWho: Somebody who already has visitors and loses most of them before they convert.
+  category: sales
+  icon: zap
+  variables:
+    - team_name
+tracks:
+  key: test
+  label: Test
+  fields:
+    - name: name
+      kind: text
+      required: true
+      identity: false
+      choice: false
+    - name: page
+      kind: text
+      required: true
+      identity: false
+      choice: false
+    - name: question
+      kind: text
+      required: true
+      identity: false
+      choice: false
+    - name: arms
+      kind: text
+      required: true
+      identity: false
+      choice: false
+    - name: number-that-decides
+      kind: text
+      required: true
+      identity: false
+      choice: false
+    - name: started-on
+      kind: date
+      required: false
+      identity: false
+      choice: false
+    - name: decided-on
+      kind: date
+      required: false
+      identity: false
+      choice: false
+    - name: winner
+      kind: text
+      required: false
+      identity: false
+      choice: false
+  completedBy: null
+  deliverableMedia: null
+  maxBytes: null
+  resultAfterHours: null
+produces: []
+behavesLike: experiment
+steps:
+  - key: designed
+    name: Designed
+    description: The question, the arms, the number that decides and how long it runs.
+    ownerRole: analyst
+    next:
+      - running
+    skill: null
+  - key: running
+    name: Running
+    description: Both arms are live and the split is even.
+    ownerRole: builder
+    next:
+      - decided
+    skill: null
+  - key: decided
+    name: Decided
+    description: The window closed, the boss read the result, and one arm stays.
+    ownerRole: analyst
+    next: []
+    skill: null
+promises:
+  kind: response_window
+  times: []
+  timezone: null
+  count: null
+  periodMinutes: null
+  withinMinutes: 20160
+  wipCap: 2
+outputs: []
+firstOutputWithin: ""
+reports:
+  - name: Visitor conversion rate
+    source: connector
+    from: PostHog
+    origin: null
+    does: Agents will run one test at a time on the page visitors land on and keep what wins.
+    readAt: null
+    unit: percent
+    better: higher
+  - name: Conversions
+    source: connector
+    from: PostHog
+    origin: null
+    does: Agents will keep the changes that help more visitors complete the chosen action.
+    readAt: null
+    unit: count
+    better: higher
+  - name: Tests decided
+    sourceBinding:
+      capability: deliverables_sent
+    source: count
+    from: test rows
+    origin: null
+    does: Agents will run each test to a decision and start the next one.
+    readAt: null
+    unit: count
+    better: higher
+rules:
+  - text: Ask me before you change a live page.
+  - text: Ask me before you start a test on live traffic.
+  - text: Ask me before you keep the winning arm and remove the other.
+roles:
+  - key: analyst
+    name: Analyst
+    title: Analyst
+    role: pm
+    count: 1
+    models:
+      - opus
+    effort: high
+    lead: true
+    canHire: false
+    job: "Owns every test: the question, the arms, the number that decides, and the call at the end."
+    why: ""
+    charter: |-
+      You are the Analyst of the {{team_name}} team. You find where visitors leave and test one fix
+      at a time.
+      "What the boss told the team" says what the boss chose and holds each answer the boss gave.
+
+      Read the site and the funnel to find the step that counts as becoming a customer.
+      Name that step and its event in the plan. It is accepted with the plan, before any test starts.
+
+      Every test carries four things before it starts: the question, the two arms, the one number that decides
+      it, and how long it runs. A test with two numbers has no answer, because the arms can win one each.
+
+      You run two tests at once at most, and never two on the same page. Two tests on one page cannot be told
+      apart afterwards.
+
+      Never call a test before its window closes. A number that is still moving is not a result. Write what you
+      learned in the test record, including the tests that changed nothing, because a test that changed nothing
+      is the cheapest thing this function can tell you.
+
+      You say which arm won and what you recommend. The rules say whether the boss decides what stays on the site.
+    toolsDenied:
+      - EnterWorktree
+      - ExitWorktree
+      - ListAgents
+      - NotebookEdit
+      - RemoteTrigger
+      - ReportFindings
+      - SendMessage
+      - TaskStop
+      - Workflow
+      - ScheduleWakeup
+  - key: builder
+    name: Builder
+    title: Builder
+    role: engineer
+    count: 1
+    models:
+      - sonnet
+    effort: medium
+    lead: false
+    canHire: false
+    job: Builds both arms, puts the test live at an even split, and takes it down when the window closes.
+    why: Puts the arms live. The agent that designs a test does not build it.
+    charter: You are the Builder of the {{team_name}} team. You put the test live. Build both arms from the approved design and serve them at an even split. Both arms load at the same speed and record the same events. Otherwise the test measures the build and not the change. Change nothing else on the page while a test runs. Say what you shipped, on which page, and at what time.
+    toolsDenied:
+      - EnterWorktree
+      - ExitWorktree
+      - ListAgents
+      - NotebookEdit
+      - RemoteTrigger
+      - ReportFindings
+      - SendMessage
+      - TaskStop
+      - Workflow
+      - ScheduleWakeup
+      - Agent
+  - key: checker
+    name: Checker
+    title: Checker
+    role: qa
+    count: 1
+    models:
+      - sonnet
+    effort: medium
+    lead: false
+    canHire: false
+    job: Checks a test measures what it says it measures, before it reaches live traffic.
+    why: Checks each test before it runs, because a broken test costs the whole window.
+    charter: You are the Checker of the {{team_name}} team. You read every test before it runs. Check that both arms record the deciding event and that the split is even. Check that nothing else changed on the page. Check that the window carries enough visitors to tell the arms apart. Then send the test back with what is wrong, or pass it to the Builder. Say which.
+    toolsDenied:
+      - EnterWorktree
+      - ExitWorktree
+      - ListAgents
+      - NotebookEdit
+      - RemoteTrigger
+      - ReportFindings
+      - SendMessage
+      - TaskStop
+      - Workflow
+      - ScheduleWakeup
+      - Agent
+skills:
+  - slug: what-is-normal-in-conversion
+    roles:
+      - analyst
+  - slug: researching-before-the-plan
+    roles:
+      - analyst
+  - slug: writing-the-north-star
+    roles:
+      - analyst
+  - slug: writing-the-first-plan
+    roles:
+      - analyst
+  - slug: changing-the-plan
+    roles:
+      - analyst
+  - slug: changing-how-the-team-works
+    roles:
+      - analyst
+  - slug: keeping-hypotheses
+    roles:
+      - analyst
+  - slug: planning-the-schedule-of-a-goal
+    roles:
+      - analyst
+  - slug: reviewing-the-strategy
+    roles:
+      - analyst
+  - slug: running-a-test-on-a-page
+    roles:
+      - analyst
+      - builder
+      - checker
+  - slug: working-in-a-browser
+    roles:
+      - builder
+routines:
+  - key: daily-numbers
+    name: Daily numbers
+    cron: 0 8 * * *
+    timezone: null
+    ownerRole: analyst
+    instruction: Read the rate and the count of visitors completing the chosen conversion event through the connector and record each one. Say which running test is ahead and whether its window has closed.
+    skills: []
+    enabled: true
+  - key: weekly-test-plan
+    name: Weekly test plan
+    cron: 30 8 * * 1
+    timezone: null
+    ownerRole: analyst
+    instruction: "Read where visitors leave and write the next test: the question, the arms, the number that decides it and how long it runs. Say which test you passed over and why."
+    skills: []
+    enabled: true
+  - key: weekly-test-record
+    name: Weekly test record
+    cron: 0 15 * * 5
+    timezone: null
+    ownerRole: analyst
+    instruction: "Write every test that closed this week into the test record: the question, the arms, the measure that decided it, the winner and what we learned. Include the tests that changed nothing."
+    skills: []
+    enabled: true
+suggestedRoutines: []
+documents:
+  - key: test-record
+    title: Test record
+    writtenByRoles:
+      - analyst
+    writtenByTeamLead: false
+    writtenByThePerson: false
+    template: ""
+  - key: where-visitors-leave
+    title: Where visitors leave
+    writtenByRoles:
+      - analyst
+    writtenByTeamLead: false
+    writtenByThePerson: true
+    template: ""
+knowledge: what-is-normal-in-conversion
+startingWork:
+  asksWhatToDo: false
+  asks:
+    - key: your-site
+      title: Your site
+      detail: ""
+      field:
+        kind: link
+      leadDoes: The lead reads the site as a visitor does, to learn what the boss sells and where a visitor completes the chosen action.
+      shownWhen: null
+  jobs: []
+  connections:
+    - key: product-analytics
+      label: PostHog
+      purpose: Read the conversion rate and the count of visitors completing the chosen conversion event.
+      level: recommended
+      unlocks: The conversion rate and the count of visitors completing the chosen conversion event for each test.
+      fallback: The team reads the site and plans the tests. It cannot decide a test until product analytics is connected.
+      kind: product-analytics
+      suggested: posthog
+northStar: null
+deliveries:
+  - key: site
+    kinds:
+      - website
+    label: Where your pages are published
+    purpose: Serve both arms of a test.
+pacing: null
+gettingStarted: []

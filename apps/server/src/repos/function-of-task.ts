@@ -1,7 +1,8 @@
+import { functionDefinition } from "../repos/function-definition";
 import { workTypeVersions } from "@hindsight-os/db";
 import { and, asc, desc, eq, inArray, ne, or, sql } from "drizzle-orm";
 import { agents, businessFunctions, deliverableTypes, documentRevisions, documents, kpis, measures, pipelineStages, pipelineTransitions, pipelines, routineRuns, routines, skills, taskInteractions, tasks, teams, users, workProductActivity, workProducts, type Executor } from "@hindsight-os/db";
-import { declaredTypesOf, findSolution, WORK_PRODUCT_DELIVERABLE_KEY, type DeliverableField, type MeasureUnit, type Solution } from "@hindsight-os/shared";
+import { declaredTypesOf, WORK_PRODUCT_DELIVERABLE_KEY, type DeliverableField, type MeasureUnit, type Solution } from "@hindsight-os/shared";
 import { wipCapOfFunction } from "./business-functions";
 import { counterFor } from "./facts";
 import { listActiveRules } from "./rules";
@@ -146,7 +147,7 @@ export async function functionOfTask(db: Executor, companyId: string, taskId: st
     .from(deliverableTypes)
     .where(and(eq(deliverableTypes.companyId, companyId), eq(deliverableTypes.businessFunctionId, functionId)))
     .orderBy(desc(deliverableTypes.isDeliverable), asc(deliverableTypes.key));
-  const solution = findSolution(fn.solutionKey);
+  const solution = await functionDefinition(db, functionId, fn.solutionKey);
   const deliverables: FunctionDeliverable[] = [];
   for (const t of types) {
     // Spec 2026-11-03: only a type with stages makes work products an agent creates. A type with none is not listed.
@@ -410,12 +411,12 @@ async function countsOf(db: Executor, companyId: string, functionId: string): Pr
  */
 export async function solutionOfTask(db: Executor, companyId: string, taskId: string): Promise<{ key: string; name: string } | null> {
   const [row] = await db
-    .select({ solutionKey: businessFunctions.solutionKey })
+    .select({ id: businessFunctions.id, solutionKey: businessFunctions.solutionKey })
     .from(tasks)
     .innerJoin(businessFunctions, eq(businessFunctions.id, tasks.businessFunctionId))
     .where(and(eq(tasks.id, taskId), eq(tasks.companyId, companyId)))
     .limit(1);
-  const solution = row?.solutionKey ? findSolution(row.solutionKey) : null;
+  const solution = row ? await functionDefinition(db, row.id, row.solutionKey) : null;
   return solution ? { key: solution.key, name: solution.identity.name } : null;
 }
 

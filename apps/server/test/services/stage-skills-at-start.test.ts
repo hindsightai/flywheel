@@ -1,3 +1,4 @@
+import { withEntry } from "../support/held-start";
 import { and, eq, inArray } from "drizzle-orm";
 import { agentSkills, businessFunctions, newId, pipelineStages, skills, stageChanges, tasks } from "@hindsight-os/db";
 import { findSolution } from "@hindsight-os/shared";
@@ -19,7 +20,7 @@ afterAll(() => ctx.close());
 const person = () => ({ kind: "user" as const, id: ctx.operator.id });
 const ENTRY = findSolution("automate-seo-strategy")!;
 const STAGE_SKILLS = ENTRY.steps.map((step) => step.skill!);
-const install = () => ctx.services.solutions.instantiate(companyId, ENTRY.key, { name: "", variables: {} }, person());
+const install = () => withEntry(ENTRY, () => ctx.services.solutions.instantiate(companyId, ENTRY.key, { name: "", variables: {} }, person()));
 type Installed = Awaited<ReturnType<typeof install>>;
 const stageOf = async (made: Installed, key: string) => (await ctx.db.select().from(pipelineStages).where(and(eq(pipelineStages.pipelineId, made.pipelineId), eq(pipelineStages.key, key))))[0]!;
 const copiesOf = (made: Installed) => ctx.db.select().from(skills).where(and(eq(skills.companyId, companyId), eq(skills.teamId, made.teamId), inArray(skills.slug, STAGE_SKILLS)));
@@ -101,6 +102,14 @@ describe("catalog stage overview upgrades", () => {
   const step = ENTRY.steps[0]!;
   const original = step.description;
   afterEach(() => { step.description = original; delete step.overviewRevision; });
+
+  it("leaves a package-installed stage on its active revision when the legacy upgrader runs", async () => {
+    const made = await ctx.services.solutions.instantiate(companyId, ENTRY.key, { name: "", variables: {} }, person());
+    step.overviewRevision = 2;
+    step.description = "Instructions from another release.";
+    await ctx.services.solutions.upgradeStageOverviews();
+    expect((await stageOf(made, step.key)).description).toBe(original);
+  });
 
   it("skips releases and refuses an older replica even when the newer release restored the original wording", async () => {
     const made = await install();

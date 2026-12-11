@@ -358,7 +358,7 @@ export async function runOnboard(options: OnboardOptions, deps: OnboardDeps = {}
   // Agents need a browser, and the server looks for one when it starts. A developer stack uses the developer's own.
   if (!options.dev) await (deps.ensureBrowser ?? ensureBrowser)(paths, { exec, say, interactive, env: options.env });
   // The media tools agents make videos with. A failure stops nothing, and each missing part prints its command.
-  if (!options.dev && options.media !== false) await (deps.ensureMedia ?? ensureMedia)(paths, { exec, say, interactive, env: options.env });
+  if (!options.dev && options.media === true) await (deps.ensureMedia ?? ensureMedia)(paths, { exec, say, interactive, env: options.env });
   if (!options.dev && interactive) await imageStep();
 
   if (!options.dev) await ensureCodexSandbox(exec, say);
@@ -413,7 +413,8 @@ export function registerOnboardCommand(program: Command): void {
     .option("-y, --yes", "accept every default without asking", false)
     .option("--no-service", "do not install the login-start background service")
     .option("--no-browser", "do not open the browser")
-    .option("--no-media", "defer the optional media toolkit and model downloads")
+    .option("--media", "also install the standalone media toolkit on this host", false)
+    .option("--no-media", "leave software provisioning to installed catalog packages")
     .option("--no-start", "configure only; do not start")
     .option("--dev", "developer mode: workspace sources with hot reload, no service", false)
     .option("--public-url <url>", "the address people use to reach this instance, when a proxy serves it")

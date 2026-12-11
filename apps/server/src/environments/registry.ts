@@ -1,3 +1,4 @@
+import { PACKAGE_TARGET_FIELDS } from "@hindsight-os/shared";
 import type { SandboxProviderDeclaration, SandboxProviderKey } from "@hindsight-os/shared";
 import type { SandboxProviderModule } from "./contract";
 import { createFakeProviderModule } from "./providers/fake";
@@ -31,7 +32,7 @@ function toDeclaration(module: SandboxProviderModule): SandboxProviderDeclaratio
     displayName: module.displayName,
     description: module.description,
     capabilities: { ...module.capabilities },
-    configFields: module.configFields.map((field) => ({ ...field })),
+    configFields: [...module.configFields, ...PACKAGE_TARGET_FIELDS].map((field) => ({ ...field })),
   };
 }
 

@@ -1,7 +1,8 @@
+import { functionDefinition } from "../repos/function-definition";
 import catalogue from "@hindsight-os/shared/connectors/catalogue.json" with { type: "json" };
 import { and, eq, ne, sql } from "drizzle-orm";
 import { agents, browserSettings, businessFunctions, tasks, type Executor } from "@hindsight-os/db";
-import { findKind, findSolution } from "@hindsight-os/shared";
+import { findKind } from "@hindsight-os/shared";
 import { functionIdOfAgent, functionIdOfTask } from "./function-of-task";
 
 /** Null denotes an organization-level browser. Every function uses the profile of its owning team. */
@@ -66,9 +67,10 @@ const SIGN_IN_TOOLS = new Set((catalogue as { connectors: { identity: string; si
  */
 export async function signInToolsOfScope(db: Executor, companyId: string, scope: string | null): Promise<ReadonlySet<string>> {
   if (!scope) return new Set();
-  const functions = await db.select({ solutionKey: businessFunctions.solutionKey }).from(businessFunctions)
+  const functions = await db.select({ id: businessFunctions.id, solutionKey: businessFunctions.solutionKey }).from(businessFunctions)
     .where(and(eq(businessFunctions.companyId, companyId), eq(businessFunctions.teamId, scope), eq(businessFunctions.signsInApart, true)));
-  const connections = functions.flatMap((fn) => fn.solutionKey ? (findSolution(fn.solutionKey)?.startingWork.connections ?? []) : []);
+  const definitions = await Promise.all(functions.map(fn => functionDefinition(db, fn.id, fn.solutionKey)));
+  const connections = definitions.flatMap(solution => solution?.startingWork.connections ?? []);
   return new Set(connections.flatMap((slot) => (findKind(slot.kind)?.tools ?? []).map((tool) => tool.identity)).filter((identity) => SIGN_IN_TOOLS.has(identity)));
 }
 

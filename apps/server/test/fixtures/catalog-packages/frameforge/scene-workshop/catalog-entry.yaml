@@ -1,0 +1,20 @@
+{
+  "apiVersion": "catalog.hindsight/v1",
+  "id": "frameforge/scene-workshop",
+  "version": "1.0.0",
+  "definition": "team.yaml",
+  "components": {
+    "blender": {
+      "file": "components/blender.yaml"
+    }
+  },
+  "stageRequirements": {
+    "render": [
+      {
+        "id": "frameforge/render-scene@1",
+        "input": "scene/v1",
+        "output": "image/png"
+      }
+    ]
+  }
+}

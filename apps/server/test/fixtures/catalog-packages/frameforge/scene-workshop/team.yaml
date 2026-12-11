@@ -1,0 +1,52 @@
+{
+  "key": "scene-workshop",
+  "identity": {
+    "name": "Render a scene",
+    "functionName": "Scene workshop",
+    "oneLine": "Produce a reviewable image from a scene.",
+    "forWho": "A studio with a GPU worker.",
+    "category": "research"
+  },
+  "behavesLike": "artifact",
+  "tracks": {
+    "key": "scene",
+    "label": "Scene"
+  },
+  "roles": [
+    {
+      "key": "lead",
+      "name": "Director",
+      "title": "Director",
+      "models": [
+        "sonnet"
+      ],
+      "lead": true,
+      "job": "Design the scene.",
+      "charter": "Prepare the scene, render and deliver the resulting image."
+    }
+  ],
+  "steps": [
+    {
+      "key": "design",
+      "name": "Design",
+      "ownerRole": "lead",
+      "next": [
+        "render"
+      ]
+    },
+    {
+      "key": "render",
+      "name": "Render",
+      "ownerRole": "lead",
+      "next": [
+        "review"
+      ]
+    },
+    {
+      "key": "review",
+      "name": "Review",
+      "ownerRole": "lead"
+    }
+  ],
+  "startingWork": {}
+}

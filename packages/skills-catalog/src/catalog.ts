@@ -5,6 +5,8 @@ import { parseSkillMarkdown, type SkillFrontmatter } from "./frontmatter";
 
 /** One skill as the catalog holds it: its parsed frontmatter and every file under its directory. */
 export interface CatalogSkill {
+  /** Immutable package resource, when the entry belongs to a versioned release. */
+  sourceId?: string;
   slug: string;
   frontmatter: SkillFrontmatter;
   /** `SKILL.md` first, then the rest in path order. Paths are relative to the skill's directory. */

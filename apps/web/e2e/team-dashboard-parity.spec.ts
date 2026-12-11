@@ -1,8 +1,10 @@
 import { expect, test, type Page } from "@playwright/test";
 import path from "node:path";
+import { readFileSync } from "node:fs";
+import { parse } from "yaml";
 import {
   resolveDashboardPreset,
-  RUN_A_YOUTUBE_CHANNEL,
+  Solution,
   type DashboardAvailable,
   type FunctionProgress,
   type ProgressMeasure,
@@ -20,6 +22,9 @@ import {
 import { publishedOutcome, workProductItem } from "../src/components/work-products/test-fixtures";
 
 // Reference screenshots captured from develop at 3319212d, before the dashboard renderer changed.
+const packageRoot = path.resolve(__dirname, "../../../packages/skills-catalog/entries/hindsight/run-a-youtube-channel");
+const manifest = parse(readFileSync(path.join(packageRoot, "catalog-entry.yaml"), "utf8"));
+const packagedDashboard = Solution.parse(parse(readFileSync(path.join(packageRoot, manifest.definition), "utf8"))).dashboard;
 const base = `/api/v1/companies/${ids.company}`;
 const functionUrl = `${base}/business-functions/${functionIds.shorts}`;
 const date = (day: number) => `2026-11-${String(day).padStart(2, "0")}`;
@@ -146,7 +151,7 @@ async function openChannel(page: Page, empty = false, report: FunctionProgress =
       });
     if (url.pathname === functionUrl + "/dashboard-layout") {
       return route.fulfill({
-        json: { revision: 0, issues: [], available, definition: resolveDashboardPreset(available, RUN_A_YOUTUBE_CHANNEL.dashboard) },
+        json: { revision: 0, issues: [], available, definition: resolveDashboardPreset(available, packagedDashboard) },
       });
     }
     if (url.pathname === base + "/work-products" && url.searchParams.has("typeId")) {

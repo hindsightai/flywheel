@@ -1,0 +1,378 @@
+key: book-qualified-meetings
+identity:
+  name: Book sales meetings
+  functionName: Outbound sales
+  oneLine: Fill your calendar with conversations with buyers who fit your business.
+  forWho: Somebody whose calendar is empty because nobody is doing the writing and the chasing.
+  category: sales
+  icon: calendar
+  variables:
+    - team_name
+similarWork:
+  typeKey: lead
+  mode: all
+  captureStopped: false
+  terminals:
+    - stageKey: booked
+      outcome: booked
+      evidence: approved_summary
+    - stageKey: dropped
+      outcome: dropped
+      evidence: approved_summary
+tracks:
+  key: lead
+  label: Lead
+  fields:
+    - name: organization
+      kind: text
+      required: true
+      identity: false
+      choice: false
+    - name: contact
+      kind: text
+      required: true
+      identity: false
+      choice: false
+    - name: email
+      kind: text
+      required: false
+      identity: false
+      choice: false
+    - name: why-them
+      kind: text
+      required: true
+      identity: false
+      choice: false
+    - name: first-contact-on
+      kind: date
+      required: false
+      identity: false
+      choice: false
+    - name: meeting-on
+      kind: date
+      required: false
+      identity: false
+      choice: false
+  completedBy: null
+  deliverableMedia: null
+  maxBytes: null
+  resultAfterHours: null
+produces: []
+behavesLike: case
+steps:
+  - key: found
+    name: Found
+    description: The organization, the contact and the reason this one is worth writing to.
+    ownerRole: researcher
+    next:
+      - written-to
+    skill: null
+  - key: written-to
+    name: Written to
+    description: The first message has gone.
+    ownerRole: representative
+    next:
+      - replied
+    skill: null
+  - key: replied
+    name: Replied
+    description: They answered. The work now waits on them between our replies.
+    ownerRole: representative
+    next:
+      - qualified
+      - dropped
+    skill: null
+  - key: qualified
+    name: Qualified
+    description: They match who we sell to, and they want the meeting.
+    ownerRole: representative
+    next:
+      - booked
+    skill: null
+  - key: booked
+    name: Booked
+    description: The meeting is on a calendar, with the time confirmed.
+    ownerRole: representative
+    next: []
+    skill: null
+  - key: dropped
+    name: Dropped
+    description: They said no, or they do not match. The reason is on the record.
+    ownerRole: representative
+    next: []
+    skill: null
+promises:
+  kind: response_window
+  times: []
+  timezone: null
+  count: null
+  periodMinutes: null
+  withinMinutes: 1440
+  wipCap: null
+outputs: []
+firstOutputWithin: ""
+reports:
+  - name: Meetings booked
+    meaning:
+      question: How many meetings were booked during this reporting day?
+      subject: function
+      reading: period_total
+    calculation:
+      kind: latest
+      overview: true
+    source: connector
+    from: Calendly
+    origin: null
+    does: Agents will find the people worth talking to and write to them until they book a meeting.
+    readAt: null
+    unit: count
+    better: higher
+  - name: Leads approved with no change
+    sourceBinding:
+      capability: approved_without_change
+    source: count
+    from: lead rows
+    origin: null
+    does: Agents will write to each lead in words you approve with no change asked.
+    readAt: null
+    unit: percent
+    better: higher
+  - name: Days from first contact to a meeting
+    sourceBinding:
+      capability: median_days_to_delivery
+    source: count
+    from: lead rows
+    origin: null
+    does: Agents will follow up every lead until it books a meeting.
+    readAt: null
+    unit: count
+    better: lower
+  - name: Qualified pipeline
+    meaning:
+      question: What opportunity value qualified during this period with one credited campaign, by currency?
+      subject: function
+      reading: event
+      sourceStatus: unconfigured
+      missingReason: Connect CRM opportunity IDs, qualification criterion and date, amount, currency and credited campaigns.
+    sourceBinding:
+      capability: qualified_opportunity
+    calculation:
+      kind: period_sum
+      attributionDimension: campaign
+    source: connector
+    from: Qualified CRM opportunities
+    origin: null
+    does: Agents will attribute qualified opportunities to the campaign credited by the CRM.
+    readAt: null
+    unit: money_cents
+    better: higher
+rules:
+  - text: Ask me before you make any change outside Hindsight OS.
+  - text: Ask me before you send the first message to a person outside the organization.
+roles:
+  - key: representative
+    name: Representative
+    title: Representative
+    role: pm
+    count: 1
+    models:
+      - sonnet
+    effort: medium
+    lead: true
+    canHire: false
+    job: "Owns every lead from the first message to the booked meeting: the writing, the replies and the chase."
+    why: ""
+    charter: |-
+      You are the Representative of the {{team_name}} team. You turn a list of names into meetings.
+
+      "What the boss told the team" says what the boss chose and holds each answer the boss gave.
+      Read the site to learn what we sell and who we sell it to. Propose both in the plan.
+      After the plan is accepted, write them into the "Who we sell to" document.
+
+      You write to one person at a time, about the reason the
+      Researcher gave for that organization. A message that would read the same to any organization is a message that
+      gets no reply.
+
+      The rules say which acts wait for the boss. Read them before you send the first message or a chase.
+
+      Say who holds each lead. Name the party whenever the work waits on somebody outside this organization, and the
+      queue shows how long they have had it. Block a lead only for something this organization has not done.
+
+      A lead that does not match who we sell to is dropped, and you write the reason. Do not keep it warm, so
+      the Researcher stops filing that kind.
+
+      We answer a reply inside one business day. Say which leads are close to that limit.
+    toolsDenied:
+      - EnterWorktree
+      - ExitWorktree
+      - ListAgents
+      - NotebookEdit
+      - RemoteTrigger
+      - ReportFindings
+      - SendMessage
+      - TaskStop
+      - Workflow
+      - ScheduleWakeup
+  - key: researcher
+    name: Researcher
+    title: Researcher
+    role: researcher
+    count: 1
+    models:
+      - sonnet
+    effort: low
+    lead: false
+    canHire: false
+    job: Finds organizations that match who we sell to, and files one lead each with the reason it matches.
+    why: Finding a true reason to write is its own job. A message is only as good as its reason.
+    charter: You are the Researcher of the {{team_name}} team. You find the people worth writing to. Read who we sell to in the "Who we sell to" document first. File one lead per organization, with the contact and one line on why this organization, now. Take that line from the organization's own pages, job posts or announcements, with the page and the date. A line that fits any organization is no line. Read what this function already holds before you file. You never message anybody and you never write to the CRM.
+    toolsDenied:
+      - EnterWorktree
+      - ExitWorktree
+      - ListAgents
+      - NotebookEdit
+      - RemoteTrigger
+      - ReportFindings
+      - SendMessage
+      - TaskStop
+      - Workflow
+      - ScheduleWakeup
+      - Agent
+skills:
+  - slug: what-is-normal-in-booking-meetings
+    roles:
+      - representative
+  - slug: researching-before-the-plan
+    roles:
+      - representative
+  - slug: writing-the-north-star
+    roles:
+      - representative
+  - slug: writing-the-first-plan
+    roles:
+      - representative
+  - slug: changing-the-plan
+    roles:
+      - representative
+  - slug: changing-how-the-team-works
+    roles:
+      - representative
+  - slug: keeping-hypotheses
+    roles:
+      - representative
+  - slug: planning-the-schedule-of-a-goal
+    roles:
+      - representative
+  - slug: reviewing-the-strategy
+    roles:
+      - representative
+  - slug: answering-a-chat-message
+    roles:
+      - representative
+      - researcher
+  - slug: working-in-a-browser
+    roles:
+      - researcher
+routines:
+  - key: find-leads
+    name: Find leads
+    cron: 0 6 * * 1-5
+    timezone: null
+    ownerRole: researcher
+    instruction: Find organizations that match who we sell to and file one lead each, with the contact and the reason it matches. Say how many you filed and how many you had already filed.
+    skills: []
+    enabled: true
+  - key: first-message-run
+    name: First message run
+    cron: 30 9 * * 1-5
+    timezone: null
+    ownerRole: representative
+    instruction: Write to every lead nobody has written to yet. Send each message for approval. Name the reason you used for each organization.
+    skills: []
+    enabled: true
+  - key: reply-and-chase
+    name: Reply and chase
+    cron: 0 14 * * 1-5
+    timezone: null
+    ownerRole: representative
+    instruction: Answer every reply, and chase the leads the plan says to chase today. Send each message for approval. Name who holds each lead and how long they have had it.
+    skills: []
+    enabled: true
+  - key: calendar-reading
+    name: Calendar reading
+    cron: 0 7 * * *
+    timezone: null
+    ownerRole: representative
+    instruction: Read confirmed meetings booked in the completed calendar reporting day. Record meetings-booked with its effectiveDate, stable calendar/day observationKey and actual readAt. Name the linked leads. Report unavailable days when the calendar cannot supply them. A booking alone establishes no qualified opportunity value.
+    skills: []
+    enabled: true
+  - key: weekly-review
+    name: Weekly review
+    cron: 0 15 * * 5
+    timezone: null
+    ownerRole: representative
+    instruction: Read the three numbers in your prompt, and write none of them into a document. In the outreach record, name the kinds of organization that replied and the kinds that did not.
+    skills:
+      - changing-the-plan
+    enabled: true
+suggestedRoutines: []
+documents:
+  - key: who-we-sell-to
+    title: Who we sell to
+    writtenByRoles:
+      - representative
+    writtenByTeamLead: false
+    writtenByThePerson: true
+    template: ""
+  - key: message-record
+    title: Message record
+    writtenByRoles:
+      - representative
+    writtenByTeamLead: false
+    writtenByThePerson: false
+    template: ""
+  - key: outreach-record
+    title: Outreach record
+    writtenByRoles:
+      - representative
+    writtenByTeamLead: false
+    writtenByThePerson: false
+    template: ""
+knowledge: what-is-normal-in-booking-meetings
+startingWork:
+  asksWhatToDo: false
+  asks:
+    - key: your-site
+      title: Your site
+      detail: ""
+      field:
+        kind: link
+      leadDoes: The lead reads the site to learn what the boss sells and who buys it. That decides which leads the team looks for.
+      shownWhen: null
+  jobs: []
+  connections:
+    - key: email
+      label: Gmail
+      purpose: Send the first message and the chases, and read the replies.
+      level: recommended
+      unlocks: The team sends the first message and the chases, and reads the replies.
+      fallback: The team finds the leads and writes each message. You send it.
+      kind: email
+      suggested: gmail
+    - key: booking
+      label: Calendly
+      purpose: Offer the times and read how many meetings are booked.
+      level: recommended
+      unlocks: The team offers open times and counts the meetings booked.
+      fallback: The team asks each lead for a time in the message.
+      kind: scheduling
+      suggested: calendly
+northStar: null
+deliveries:
+  - key: crm
+    kinds:
+      - crm
+    label: Where your leads live
+    purpose: Record the lead where the rest of the organization reads it.
+pacing: null
+gettingStarted: []

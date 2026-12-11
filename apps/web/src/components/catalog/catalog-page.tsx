@@ -44,7 +44,7 @@ export function CatalogPage({ organizationSlug }: { organizationSlug: string }) 
   }));
   const filters = [
     { key: "all", label: t("everyCategory"), rows: items },
-    { key: "featured", label: t("featuredTeams"), rows: FEATURED_SOLUTION_KEYS.flatMap((key) => items.filter((item) => item.key === key)) },
+    { key: "featured", label: t("featuredTeams"), rows: FEATURED_SOLUTION_KEYS.flatMap((key) => items.filter((item) => !item.catalogPackageId && item.key === key)) },
     ...groups,
   ];
   const selected = filters.find((filter) => filter.key === search?.get("category")) ?? filters[0]!;
@@ -103,7 +103,7 @@ export function CatalogPage({ organizationSlug }: { organizationSlug: string }) 
               <span className="text-sm text-muted-foreground tabular-nums">{rows.length}</span>
             </div>
             <ul className={GRID}>
-              {rows.map((item) => <EntryCard key={item.key} summary={item} organizationSlug={organizationSlug} />)}
+              {rows.map((item) => <EntryCard key={item.catalogPackageId ?? item.key} summary={item} organizationSlug={organizationSlug} />)}
             </ul>
           </section>
         ))}

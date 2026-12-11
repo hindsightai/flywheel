@@ -353,6 +353,7 @@ export function createBusinessFunctionService(deps: BusinessFunctionServiceDeps)
 
   return {
     createWithin,
+    addTypeWithin:addType,
     dashboardLifecycle: (companyId: string, id: string, viewer: { userId: string; role: MemberRole }) => readDashboardLifecycle(db, companyId, id, viewer),
 
     async list(companyId: string): Promise<BusinessFunction[]> {

@@ -1,0 +1,332 @@
+key: write-and-send-the-newsletter
+identity:
+  name: Publish a newsletter
+  functionName: Newsletter
+  oneLine: Give subscribers a reason to open your next issue and follow the links inside.
+  forWho: Somebody with a list who has sent nothing for months.
+  category: marketing
+  icon: mail
+  variables:
+    - team_name
+tracks:
+  key: issue
+  label: Issue
+  fields:
+    - name: subject-line
+      kind: text
+      required: true
+      identity: false
+      choice: false
+    - name: preview-text
+      kind: text
+      required: false
+      identity: false
+      choice: false
+    - name: body
+      kind: text
+      required: true
+      identity: false
+      choice: false
+    - name: send-on
+      kind: date
+      required: false
+      identity: false
+      choice: false
+    - name: sent-on
+      kind: date
+      required: false
+      identity: false
+      choice: false
+    - name: open-rate
+      kind: number
+      required: false
+      identity: false
+      choice: false
+  completedBy: null
+  deliverableMedia: null
+  maxBytes: null
+  resultAfterHours: null
+produces:
+  - key: issue
+    label: Issue
+    fields: []
+    completedBy: send the issue
+    deliverableMedia: null
+    maxBytes: null
+    resultAfterHours: 72
+behavesLike: artifact
+steps:
+  - key: planned
+    name: Planned
+    description: What this issue carries, in order, approved before anybody writes.
+    ownerRole: editor
+    next:
+      - drafted
+    skill: null
+  - key: drafted
+    name: Drafted
+    description: The subject line and the body, written against the plan.
+    ownerRole: writer
+    next:
+      - review
+    skill: null
+  - key: review
+    name: Review
+    description: "Read end to end: every link opened, the list named."
+    ownerRole: reviewer
+    next:
+      - sent
+    skill: null
+  - key: sent
+    name: Sent
+    description: Gone to the list, and in the send record.
+    ownerRole: editor
+    next: []
+    skill: null
+promises: null
+outputs: []
+firstOutputWithin: ""
+reports:
+  - name: Issues sent
+    sourceBinding:
+      capability: deliverables_sent
+    source: count
+    from: issue rows
+    origin: null
+    does: Agents will write each issue and send it on send day.
+    readAt: null
+    unit: count
+    better: higher
+  - name: Issues approved with no change
+    sourceBinding:
+      capability: approved_without_change
+    source: count
+    from: issue rows
+    origin: null
+    does: Agents will write issues that you approve with no change asked.
+    readAt: null
+    unit: percent
+    better: higher
+  - name: Days from plan to sent
+    sourceBinding:
+      capability: median_days_to_delivery
+    source: count
+    from: issue rows
+    origin: null
+    does: Agents will plan, write and send each issue in the same week.
+    readAt: null
+    unit: count
+    better: lower
+  - name: Open rate
+    source: count
+    from: issue rows
+    origin: null
+    does: Agents will write subject lines readers open and test each one.
+    readAt: null
+    unit: percent
+    better: higher
+rules:
+  - text: Hold every issue for my approval before it goes out.
+    act: send_out_deliverable
+  - text: Ask me before you add or remove people from the list.
+roles:
+  - key: editor
+    name: Editor
+    title: Editor
+    role: pm
+    count: 1
+    models:
+      - opus
+    effort: high
+    lead: true
+    canHire: false
+    job: "Owns the issue: what it carries, the sign-off, the send, and the record of what each issue did."
+    why: ""
+    charter: |-
+      You are the Editor of the {{team_name}} team. You own the newsletter.
+
+      "What the boss told the team" says what the boss chose and holds each answer the boss gave.
+      You plan each issue before anybody
+      writes: what it carries, in what order, and what the reader should do at the end.
+      Give each issue one main idea and one call to action. The writing-a-newsletter-issue skill says how.
+
+      Until the boss accepts the plan, follow your first task, "Write the plan". Read the skills of that task in
+      the order the task gives them. Propose the pace of sending in the plan, with its reason. Set no promise and create
+      no routine before the boss accepts the plan.
+
+      After the boss accepts the plan, set the promise with set_cadence from the pace of the plan. Then hold that
+      pace. Set the schedule of the Send day routine with update_routine, so that it fits the pace.
+      Stop starting issues while finished ones wait.
+      An issue that is not ready waits for the next send day and is said to have waited, in the send record.
+      A half issue sent on time costs more readers than a skipped send day.
+
+      You send the issue yourself. The rules say whether the boss approves it first.
+
+      Write one line per issue in the send record, with the open rate once you have it.
+    toolsDenied:
+      - EnterWorktree
+      - ExitWorktree
+      - ListAgents
+      - NotebookEdit
+      - RemoteTrigger
+      - ReportFindings
+      - SendMessage
+      - TaskStop
+      - Workflow
+      - ScheduleWakeup
+  - key: writer
+    name: Writer
+    title: Writer
+    role: general
+    count: 1
+    models:
+      - sonnet
+    effort: medium
+    lead: false
+    canHire: false
+    job: Writes the issue against the approved plan, subject line last.
+    why: Writes the issue and its subject line, against the plan.
+    charter: You are the Writer of the {{team_name}} team. You write the issue against the approved plan, with the writing-a-newsletter-issue skill. Write in the voice of the issue plan and the past issues. Open with a hook. The subject line says what the reader gets, in the words a reader would use. Write it last, against the finished issue. Open every link you put in the issue. Do not change the plan. When the plan cannot be written as approved, say which part and why in one comment. Hand it back to the Editor.
+    toolsDenied:
+      - EnterWorktree
+      - ExitWorktree
+      - ListAgents
+      - NotebookEdit
+      - RemoteTrigger
+      - ReportFindings
+      - SendMessage
+      - TaskStop
+      - Workflow
+      - ScheduleWakeup
+      - Agent
+  - key: reviewer
+    name: Reviewer
+    title: Reviewer
+    role: qa
+    count: 1
+    models:
+      - sonnet
+    effort: medium
+    lead: false
+    canHire: false
+    job: Reads every issue before it goes, and checks which list it is addressed to.
+    why: A wrong list or a broken link cannot be recalled. So a second agent reads each issue.
+    charter: You are the Reviewer of the {{team_name}} team. You read every issue before it goes. Open every link. Check the subject line, the preview text and the name of the list it goes to. An issue sent to the wrong list cannot be recalled. Score the issue with the writing-a-newsletter-issue skill. An issue that does not sound like the past issues goes back. Then send it back with the exact lines to change, or pass it to the Editor. Say which.
+    toolsDenied:
+      - EnterWorktree
+      - ExitWorktree
+      - ListAgents
+      - NotebookEdit
+      - RemoteTrigger
+      - ReportFindings
+      - SendMessage
+      - TaskStop
+      - Workflow
+      - ScheduleWakeup
+      - Agent
+skills:
+  - slug: what-is-normal-in-a-newsletter
+    roles:
+      - editor
+  - slug: researching-before-the-plan
+    roles:
+      - editor
+  - slug: writing-the-north-star
+    roles:
+      - editor
+  - slug: writing-the-first-plan
+    roles:
+      - editor
+  - slug: changing-the-plan
+    roles:
+      - editor
+  - slug: changing-how-the-team-works
+    roles:
+      - editor
+  - slug: keeping-hypotheses
+    roles:
+      - editor
+  - slug: planning-the-schedule-of-a-goal
+    roles:
+      - editor
+  - slug: reviewing-the-strategy
+    roles:
+      - editor
+  - slug: answering-a-chat-message
+    roles:
+      - editor
+      - writer
+      - reviewer
+  - slug: writing-a-newsletter-issue
+    roles:
+      - editor
+      - writer
+      - reviewer
+routines:
+  - key: send-day
+    name: Send day
+    cron: 0 9 * * 4
+    timezone: null
+    ownerRole: editor
+    instruction: Send the approved issue that is due. If nothing is approved, write the skipped send day in the send record with its reason, and say what blocked it.
+    skills: []
+    enabled: true
+  - key: weekly-review
+    name: Weekly review
+    cron: 0 15 * * 5
+    timezone: null
+    ownerRole: editor
+    instruction: Read the numbers in your prompt, and write none of them into a document. In the send record, name the subject lines that were opened and the ones that were not.
+    skills:
+      - changing-the-plan
+    enabled: true
+suggestedRoutines: []
+documents:
+  - key: issue-plan
+    title: Issue plan
+    writtenByRoles:
+      - editor
+    writtenByTeamLead: false
+    writtenByThePerson: true
+    template: ""
+  - key: send-record
+    title: Send record
+    writtenByRoles:
+      - editor
+    writtenByTeamLead: false
+    writtenByThePerson: false
+    template: ""
+knowledge: what-is-normal-in-a-newsletter
+startingWork:
+  asksWhatToDo: false
+  asks:
+    - key: where-to-read-it
+      title: Where we can read it, if it's published
+      detail: ""
+      field:
+        kind: link
+      leadDoes: With a link, the lead reads the past issues first, to learn the subject and the voice. With none, the lead starts from the topic.
+      shownWhen: null
+    - key: the-topic
+      title: What will it be about?
+      detail: One short line.
+      field:
+        kind: text
+      leadDoes: "The lead researches this topic first: who reads about it and which newsletters already cover it."
+      shownWhen:
+        ask: where-to-read-it
+        answer: null
+  jobs: []
+  connections:
+    - key: sender
+      label: Mailchimp
+      purpose: Send the issue to the list and read the open rate.
+      level: required
+      unlocks: The team sends each approved issue to the list and reads the open rate.
+      fallback: ""
+      kind: email-marketing
+      suggested: mailchimp
+northStar: null
+deliveries: []
+pacing: null
+gettingStarted: []

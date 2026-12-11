@@ -1,0 +1,46 @@
+import { createHash } from "node:crypto";
+import legacyReleases from "./legacy-catalog-releases.json";
+import { describe, expect, it, vi } from "vitest";
+import { SOLUTIONS, compilePackage } from "@hindsight-os/shared";
+import { shippedPackage, shippedPackages } from "../src/shipped-packages";
+import * as packageReader from "../src/package-reader";
+import { solutionSkills } from "../src/catalog";
+
+describe("shipped package parity", () => {
+  it("loads all current catalog aliases from release directories", () => {
+    expect(shippedPackages().map(p => p.definition.key).sort()).toEqual(Object.keys(SOLUTIONS).sort());
+  });
+  it("resolves each existing alias to its verified release", () => {
+    for (const { alias, release } of legacyReleases) {
+      expect(shippedPackage(alias)).toBe(shippedPackage(release));
+    }
+  });
+  it("keeps historical links and addresses a second publisher with the same local name", () => {
+    const builtin = shippedPackage("answer-support-tickets")!;
+    const independent = { ...builtin, manifest: { ...builtin.manifest, id: "independent/support" } };
+    const releases = new Map(packageReader.shippedPackageReleases());
+    releases.set("independent/support@1.0.0", independent);
+    const index = vi.spyOn(packageReader, "shippedPackageReleases").mockReturnValue(releases);
+    try {
+      expect(shippedPackage("answer-support-tickets")).toBe(builtin);
+      expect(shippedPackage("independent/support")).toBe(independent);
+    } finally {
+      index.mockRestore();
+    }
+  });
+  it.each(legacyReleases)("matches the migrated $alias release and its historical default definition", row => {
+    const release = shippedPackage(row.release)!;
+    expect(release.digest).toBe(row.releaseDigest);
+    const definition = compilePackage(release).solution;
+    expect(createHash("sha256").update(JSON.stringify(definition)).digest("hex")).toBe(row.legacyDefinitionDigest);
+  });
+  it.each(Object.values(SOLUTIONS))("reproduces $key with default selections", solution => {
+    const release = shippedPackage("hindsight/" + solution.key)!;
+    expect(shippedPackage(release.manifest.id)).toBe(release);
+    const effective = compilePackage(release);
+    expect(effective.solution).toEqual(solution);
+    for (const skill of solutionSkills(solution.key)) {
+      expect(effective.skills[skill.slug]?.files).toEqual(skill.files);
+    }
+  });
+});

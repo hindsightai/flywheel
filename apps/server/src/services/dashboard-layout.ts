@@ -1,8 +1,8 @@
+import { functionDefinition } from "../repos/function-definition";
 import { and, asc, eq, inArray, isNull } from "drizzle-orm";
 import { businessFunctions, deliverableTypes, workProducts, type Executor } from "@hindsight-os/db";
 import {
   DashboardDefinition,
-  findSolution,
   resolveDashboardPreset,
   type DashboardAvailable,
   type DashboardIssue,
@@ -15,7 +15,7 @@ import { listMeasures, listKpis } from "../repos/facts";
 import { classified } from "./metric-series";
 
 const functionScope = (companyId: string, id: string) => and(eq(businessFunctions.companyId, companyId), eq(businessFunctions.id, id));
-async function bindings(db: Executor, companyId: string, id: string): Promise<DashboardAvailable> {
+export async function dashboardBindings(db: Executor, companyId: string, id: string): Promise<DashboardAvailable> {
   const [measures, kpis, types] = await Promise.all([
     listMeasures(db, companyId, id),
     listKpis(db, companyId, id),
@@ -151,7 +151,7 @@ async function inspect(
 
 /** Initialize an explicit suggestion once. A custom function's common suggestion follows its declarations until edited. */
 export async function initializeDashboardLayout(db: Executor, companyId: string, id: string, preset: DashboardPreset) {
-  const available = await bindings(db, companyId, id);
+  const available = await dashboardBindings(db, companyId, id);
   const definition = DashboardDefinition.parse(resolveDashboardPreset(available, preset));
   await db
     .update(businessFunctions)
@@ -170,8 +170,8 @@ export async function readDashboardLayout(db: Executor, companyId: string, id: s
     .from(businessFunctions)
     .where(scope);
   if (!fn) throw new NotFoundError("Business function not found.");
-  const available = await bindings(db, companyId, id);
-  const preset = fn.solutionKey ? findSolution(fn.solutionKey)?.dashboard : undefined;
+  const available = await dashboardBindings(db, companyId, id);
+  const preset = fn.definition ? undefined : (await functionDefinition(db, id, fn.solutionKey))?.dashboard;
   const definition = fn.definition ?? DashboardDefinition.parse(resolveDashboardPreset(available, preset));
   if (!fn.definition && preset) {
     const saved = await db
@@ -191,7 +191,7 @@ export async function replaceDashboardLayout(
   expectedRevision: number,
   definition: DashboardDefinition,
 ): Promise<DashboardLayout> {
-  const available = await bindings(db, companyId, id);
+  const available = await dashboardBindings(db, companyId, id);
   const issues = await inspect(db, companyId, id, definition, available);
   if (issues.length) throw new ValidationError(issues[0]!.message, { issues });
   const [updated] = await db

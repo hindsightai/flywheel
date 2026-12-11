@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import type { Database, Executor } from "@hindsight-os/db";
+import { packageRunRevisions, type Database, type Executor } from "@hindsight-os/db";
 import type { AgentHarness, UsageSlot, UsageVerdict, WakeReason } from "@hindsight-os/shared";
 import { utcDayWindow } from "../db/dates";
 import { pgErrorCode } from "../db/errors";
@@ -20,12 +20,16 @@ import type { TaskService } from "../services/tasks";
 import { planContinuationAdmission } from "../services/getting-started";
 import { waitsForStage } from "../services/stage-graph";
 import type { WakeService } from "../services/wakes";
+import { capturePackageInputs } from "../services/package-inputs";
+import { functionIdOfTask } from "../repos/function-of-task";
+import { activePackageRun, packageOperation, pinnedPackageRun } from "../services/package-run";
 import { decideAdmission, usageRefusal } from "./admission";
 import type { Executor as RunExecutor } from "./executor";
 import { isTimerDue, parseHeartbeatPolicy } from "./policy";
 import type { RunService } from "./runs";
 
 export interface SchedulerDeps {
+  reconcilePackages?: (() => void) | undefined;
   db: Database;
   log: Logger;
   runs: RunService;
@@ -143,6 +147,7 @@ export function createScheduler(deps: SchedulerDeps) {
         id: task.id,
         identifier: task.identifier,
         projectId: task.projectId,
+        functionId: task.businessFunctionId, stageId: task.workProductStageId,
         status: task.status,
         assigneeAgentId: task.assigneeKind === "agent" ? task.assigneeId : null,
         authorAgentId: task.createdByKind === "agent" ? task.createdById : null,
@@ -205,7 +210,9 @@ export function createScheduler(deps: SchedulerDeps) {
     const snap = await snapshot(tx, wake, agent, now);
     // Asked once per wake rather than once per tick: a drain started mid-tick stops the next wake, not the
     // one after. One indexed row, and only while there are wakes to admit at all.
-    const gates = decideAdmission({ ...snap, instanceDraining: (await deps.instanceDraining?.()) ?? false });
+    const pin = typeof wake.payload.retryOfRunId === "string" ? await pinnedPackageRun(tx, wake.payload.retryOfRunId) : await activePackageRun(tx, wake.companyId, snap.task?.functionId ?? (snap.task ? await functionIdOfTask(tx,wake.companyId,snap.task.id) : null) ?? agent.businessFunctionId, snap.task?.stageId ?? null);
+    const operation = pin ? await packageOperation(tx, pin, agent.id) : null;
+    const gates = decideAdmission({ ...snap, packageGap: operation?.gap, instanceDraining: (await deps.instanceDraining?.()) ?? false });
     if (gates.kind === "admit" && wake.payload.confirmedNorthStarId && wake.taskId) {
       const continuation = await planContinuationAdmission(tx, wake.taskId, wake.refusedCode, wake.coalescedCount > 0);
       if (continuation === "obsolete") {
@@ -281,6 +288,11 @@ export function createScheduler(deps: SchedulerDeps) {
       retryOfRunId: payload.retryOfRunId ?? null,
       forceFreshSession: payload.forceFreshSession,
     });
+    if (pin) {
+      const input = pin.input !== undefined ? pin.input : operation?.job && wake.taskId
+        ? await capturePackageInputs(tx, operation.job, wake.taskId) : null;
+      await tx.insert(packageRunRevisions).values({ runId:run.id, revisionId:pin.revisionId, stageKey:pin.stageKey, input });
+    }
     // The reservation exists before the process does, so two wakes admitted in the same tick cannot both fit in the last of the budget.
     await deps.budgets.hold(tx, run.id, { companyId: wake.companyId, agentId: agent.id, projectId: snap.task?.projectId ?? null });
     await updateWake(tx, wake.id, { status: "claimed", claimedAt: now, runId: run.id });
@@ -349,6 +361,7 @@ export function createScheduler(deps: SchedulerDeps) {
     ticking = (async () => {
       try {
         await checkLeader?.();
+        deps.reconcilePackages?.();
         result.timers = await fireTimers(now);
         await checkLeader?.();
         result.retriesPromoted = await promoteRetries(now);

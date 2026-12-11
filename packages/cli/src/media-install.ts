@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { accessSync, chmodSync, constants, cpSync, createWriteStream, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { accessSync, chmodSync, copyFileSync, constants, cpSync, createWriteStream, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, dirname, join, relative, sep } from "node:path";
 import { Readable } from "node:stream";
@@ -345,6 +345,8 @@ export const downloadVerified: DownloadVerified = async ({ url, path, sha256 }) 
 };
 
 export interface EnsureMediaDeps {
+  /** Package provisioning is confined to this instance. Locks have been verified by the worker. */
+  packageEnvironment?: { python: string; node: string; cache: string } | undefined;
   exec?: Exec | undefined;
   say?: ((line: string) => void) | undefined;
   env?: NodeJS.ProcessEnv | undefined;
@@ -538,7 +540,7 @@ export async function ensureMedia(paths: InstancePaths, deps: EnsureMediaDeps = 
 
     // An ffmpeg that is there but too old is no package to install: the static build below takes its place.
     const parts = SYSTEM_PARTS.filter((part) => missing.has(part.key) && !(part.key === "ffmpeg" && findProgram("ffmpeg", searchPath(media, env))));
-    if (parts.length > 0) await installSystemParts(parts, { exec, say, root, interactive, platform });
+    if (parts.length > 0 && !deps.packageEnvironment) await installSystemParts(parts, { exec, say, root, interactive, platform });
 
     if (missing.has("ffmpeg") && platform === "linux") await ensureStaticFfmpeg(media, { exec, say, env, platform, root, download: deps.download ?? downloadVerified });
 
@@ -551,7 +553,7 @@ export async function ensureMedia(paths: InstancePaths, deps: EnsureMediaDeps = 
         if (existsSync(media.venv) && (await exec(media.python, ["-c", "pass"], { timeoutMs: 60_000 })).code !== 0) rmSync(media.venv, { recursive: true, force: true });
         say(`Making the Python environment ${media.venv}.`);
         if (existsSync(media.venv) || (await step(exec, say, "make the Python environment", uv, ["venv", "--python", PYTHON_VERSION, media.venv], { env: uvEnv }))) {
-          await step(exec, say, "install the Python packages", uv, ["pip", "install", "--python", media.python, ...PYTHON_PACKAGES], { env: uvEnv });
+          await step(exec, say, "install the Python packages", uv, (deps.packageEnvironment ? ["pip", "sync", "--python", media.python, "--require-hashes", "--only-binary", ":all:", deps.packageEnvironment.python] : ["pip", "install", "--python", media.python, ...PYTHON_PACKAGES]), { env: uvEnv });
         }
       } catch (err) {
         say(pc.yellow(`Could not get uv: ${err instanceof Error ? err.message : String(err)}.`));
@@ -563,7 +565,11 @@ export async function ensureMedia(paths: InstancePaths, deps: EnsureMediaDeps = 
       const manifest = join(media.node, "package.json");
       if (!existsSync(manifest)) writeFileSync(manifest, `${JSON.stringify({ name: "hindsight-os-media", private: true }, null, 2)}\n`);
       say(`Installing Playwright ${PLAYWRIGHT_VERSION}.`);
-      await step(exec, say, "install Playwright", "npm", ["install", "--no-audit", "--no-fund", "--ignore-scripts", `playwright@${PLAYWRIGHT_VERSION}`], { cwd: media.node });
+      if (deps.packageEnvironment) {
+        copyFileSync(deps.packageEnvironment.node, join(media.node, "package-lock.json"));
+        writeFileSync(manifest, JSON.stringify({ name: "hindsight-os-media", private: true, dependencies: { playwright: PLAYWRIGHT_VERSION } }));
+        await step(exec, say, "install locked browser tools", "npm", ["ci", "--ignore-scripts", "--no-audit", "--no-fund"], { cwd: media.node });
+      } else await step(exec, say, "install Playwright", "npm", ["install", "--no-audit", "--no-fund", "--ignore-scripts", `playwright@${PLAYWRIGHT_VERSION}`], { cwd: media.node });
     }
     const browserEnv = { ...env, PLAYWRIGHT_BROWSERS_PATH: media.browsers };
     if (existsSync(playwrightCli(media))) {
@@ -572,7 +578,7 @@ export async function ensureMedia(paths: InstancePaths, deps: EnsureMediaDeps = 
         await step(exec, say, "download Playwright's Chromium", process.execPath, [playwrightCli(media), "install", "chromium"], { env: browserEnv });
       }
       const chromium = playwrightChromium(media, platform);
-      if (chromium && platform === "linux" && (await missingLibraries(exec, chromium)).length > 0) {
+      if (!deps.packageEnvironment && chromium && platform === "linux" && (await missingLibraries(exec, chromium)).length > 0) {
         const prefix = await rootPrefix({ exec, say, root, interactive }, "the libraries Chromium needs");
         if (!prefix) {
           say(pc.yellow(`Chromium needs libraries that this machine does not have. Installing them needs root. Run this command, then ${pc.cyan(MEDIA_INSTALL_COMMAND)}: ${pc.cyan(chromiumDepsCommand(media, root))}`));
@@ -586,6 +592,16 @@ export async function ensureMedia(paths: InstancePaths, deps: EnsureMediaDeps = 
 
     const downloads = mediaDownloads(media);
     for (const [key, label] of [["asr", "the Whisper small.en model"], ["voice", "the Kokoro voice"], ["soundfont", "the GeneralUser GS SoundFont"]] as const) {
+      if (deps.packageEnvironment) {
+        for (const asset of downloads[key]) {
+          const cached = join(deps.packageEnvironment.cache, asset.sha256);
+          if (!existsSync(cached)) throw new Error("Waiting for verified media asset " + asset.sha256);
+          mkdirSync(dirname(asset.path), { recursive: true });
+          const staging = asset.path + ".verified";
+          copyFileSync(cached, staging);
+          renameSync(staging, asset.path);
+        }
+      }
       const files = downloads[key].filter((d) => !existsSync(d.path));
       if (files.length === 0) continue;
       say(`Downloading ${label}.`);
@@ -617,6 +633,17 @@ export async function ensureMedia(paths: InstancePaths, deps: EnsureMediaDeps = 
 /** `hindsight-os media install`. It exits 1 when a part is still missing. */
 export function registerMediaCommand(program: Command): void {
   const media = program.command("media").description("The tools agents use to make videos: ffmpeg, fonts, Python packages, Chromium, models and a free voice");
+  media.command("check").option("--root <directory>").option("--toolkit <directory>").description("Probe the instance media environment").action(async (options: {root?: string; toolkit?: string}) => {
+    const paths = currentPaths(program.opts<{ instance?: string }>().instance);
+    const items = await findMedia(options.root ? { ...paths, root: options.root } : paths, { exec: realExec, env: process.env, platform: process.platform, root: false, toolkit: options.toolkit });
+    for (const item of items.filter(item => !item.present)) console.error(item.label);
+    if (items.some(item => !item.present)) process.exitCode = 1;
+  });
+  media.command("provision-locked <cache> <python> <node>").option("--root <directory>").option("--toolkit <directory>").description("Install the verified package environment inside this instance").action(async (cache: string, python: string, node: string, options: {root?: string; toolkit?: string}) => {
+    const paths = currentPaths(program.opts<{ instance?: string }>().instance);
+    const result = await ensureMedia(options.root ? { ...paths, root: options.root } : paths, { packageEnvironment: { cache, python, node }, toolkit: options.toolkit, root: false, interactive: false });
+    if (result.outcome === "incomplete") process.exitCode = 1;
+  });
   media
     .command("install")
     .description("Install the media tools that are missing")

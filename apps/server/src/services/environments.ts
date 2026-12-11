@@ -1,6 +1,6 @@
 import { newId, type Database, type Executor } from "@hindsight-os/db";
 import {
-  getEnvironmentCapabilities,
+  getEnvironmentCapabilities, PACKAGE_TARGET_FIELDS,
   type Environment,
   type EnvironmentLease,
   type EnvironmentLeaseStatus,
@@ -195,7 +195,7 @@ export function createEnvironmentService(deps: EnvironmentServiceDeps) {
     if (driver === "local") return { label: "Local", fields: [] };
     if (driver === "ssh") return { label: "SSH", fields: SSH_CONFIG_FIELDS };
     const module = requireProvider(provider);
-    return { label: module.displayName, fields: module.configFields };
+    return { label: module.displayName, fields: [...module.configFields, ...PACKAGE_TARGET_FIELDS] };
   }
 
   /** The module behind a key, or the 422 an operator gets for a provider this server does not have. */

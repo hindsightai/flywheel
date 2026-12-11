@@ -1,3 +1,4 @@
+import { registerCatalogCommand } from "./commands/catalog";
 import { registerWorkOutcomeCommand } from "./commands/work-outcomes";
 import { registerWorkMemoryCommand } from "./commands/work-memory";
 import { registerWorkModelCommand } from "./commands/work-model";
@@ -24,6 +25,7 @@ export function buildProgram(): Command {
     .version(VERSION)
     .option("-i, --instance <id>", "instance id (default: default, or HOS_INSTANCE)");
   registerOnboardCommand(program);
+  registerCatalogCommand(program);
   registerConfigureCommand(program);
   registerStartCommand(program);
   registerStopCommand(program);

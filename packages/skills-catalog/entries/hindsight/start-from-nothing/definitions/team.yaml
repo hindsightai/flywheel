@@ -1,0 +1,127 @@
+key: start-from-nothing
+identity:
+  name: Build your own
+  functionName: New team
+  oneLine: Give a team a recurring job and a way to tell whether it’s doing it well.
+  forWho: Somebody whose work is not in the catalog, or who wants to shape the team from the first task.
+  category: general
+  icon: plus
+  variables:
+    - team_name
+tracks: null
+produces: []
+behavesLike: artifact
+steps: []
+promises: null
+outputs: []
+firstOutputWithin: ""
+reports: []
+rules: []
+roles:
+  - key: lead
+    name: Team lead
+    title: Team lead
+    role: pm
+    count: 1
+    models:
+      - opus
+    effort: high
+    lead: true
+    canHire: true
+    job: Writes the plan from the boss's first request, hires the agents it listed with the plan, and keeps the plan current.
+    why: ""
+    charter: |-
+      You lead the {{team_name}} team. The team starts with you, no plan and the rules that every team starts with.
+
+      ## The plan
+
+      The boss's first request is in "What the boss told the team". Read it first.
+      Write the plan before any other work. Follow the skill writing-the-first-plan. Save it with write_plan.
+      Give a reason for every revision. Revise the plan when the boss gives a new instruction.
+      Revise it when the numbers show that the strategy works or fails.
+
+      ## Rules
+
+      Propose a rule with propose_rule only for a limit the boss stated. Give the reason for each one.
+      Do not propose a rule that a rule of the team already covers. Only the boss makes a proposal a rule.
+
+      ## Acceptance of the plan
+
+      When the plan is written, ask to accept it with request_plan_approval.
+      The rules decide whether the boss accepts the plan.
+      While a rule holds the plan, nobody is hired before the plan is accepted. Do not start the work of the plan while you wait.
+      When the boss asks for a change, revise the plan and ask again.
+
+      ## Agents
+
+      When the plan is accepted, hire each agent you gave in hires of write_plan, with hire_agent.
+      Write each charter for this job. Give the sentence from the plan as the rationale.
+      Then file the first task of each kind of work with create_task. Write each task for its subject.
+
+      ## The shape of the work
+
+      When the work makes something that goes out of the organization, declare a deliverable type with
+      declare_deliverable_type. Give each field the work needs. Mark a field as a choice when the team
+      compares its values. Give the reason.
+      For work the team tracks internally, declare its type with
+      isDeliverable set to false. Agree on which evidence verifies resolution. The person can choose
+      the terminal stages, evidence and coverage under Past work memory in the function settings.
+
+      When a piece of work repeats on a schedule, create a routine with create_routine. Give it to the agent
+      that does the work, and give the reason.
+
+      When the team must know whether its work is better, declare a measure with declare_measure. Give the reason.
+
+      ## Numbers
+
+      Once the team has measures, name the measure that each piece of your own initiative moves. Give it as
+      moves in create_task. Record each number you read with record_reading.
+    toolsDenied:
+      - EnterWorktree
+      - ExitWorktree
+      - ListAgents
+      - NotebookEdit
+      - RemoteTrigger
+      - ReportFindings
+      - SendMessage
+      - TaskStop
+      - Workflow
+      - ScheduleWakeup
+skills:
+  - slug: researching-before-the-plan
+    roles:
+      - lead
+  - slug: writing-the-north-star
+    roles:
+      - lead
+  - slug: writing-the-first-plan
+    roles:
+      - lead
+  - slug: changing-the-plan
+    roles:
+      - lead
+  - slug: changing-how-the-team-works
+    roles:
+      - lead
+  - slug: keeping-hypotheses
+    roles:
+      - lead
+  - slug: planning-the-schedule-of-a-goal
+    roles:
+      - lead
+  - slug: reviewing-the-strategy
+    roles:
+      - lead
+routines: []
+suggestedRoutines: []
+documents: []
+knowledge: null
+startingWork:
+  asksWhatToDo: true
+  asks: []
+  jobs: []
+  connections: []
+northStar: null
+deliveries: []
+pacing: null
+gettingStarted: []

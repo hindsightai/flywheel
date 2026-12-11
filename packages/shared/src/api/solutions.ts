@@ -671,6 +671,7 @@ export const Solution = z
   .object({
     /** Stable, and what the instantiate route takes in its path. */
     key: Slug,
+    catalogPackageId: z.string().optional(),
     identity: SolutionIdentity,
     dashboard: DashboardPreset.optional(),
     /** Suggested capture settings. Installation alone never enables export to a memory bank. */
@@ -836,6 +837,7 @@ export type SolutionInput = z.input<typeof Solution>;
 export const SolutionSummary = z
   .object({
     key: Slug,
+    catalogPackageId: z.string().optional(),
     name: z.string(),
     oneLine: z.string(),
     category: SolutionCategory,

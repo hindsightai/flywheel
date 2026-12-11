@@ -1,3 +1,9 @@
+import { createPackageUpgradeService } from "./package-upgrades";
+import { compilePackage, SolutionInstantiate as parsePick, type PackageApplyRequest, type PackagePreviewRequest, type EffectiveDefinition } from "@hindsight-os/shared";
+import { packageCatalogSkill, shippedPackage, shippedPackages } from "@hindsight-os/skills-catalog";
+import { packageApplyReceipts } from "@hindsight-os/db";
+import { activePackage, recordInstallation, resolvePackageRelease } from "./package-installations";
+import { packageDigest, planPackage, previewPackage, readPlanContext } from "./package-plans";
 import { upgradeStageOverviews } from "./catalog-stage-overviews";
 import { initializeDashboardLayout } from "./dashboard-layout";
 import { installEvidencePolicy } from "./work-evidence";
@@ -20,7 +26,7 @@ import {
   findKind,
   kindToolName,
   slugify,
-  solutionSummaries,
+  solutionSummaries, solutionSummary,
   traitsOfPreset,
   type AgentHarness,
   type AgentRole,
@@ -81,7 +87,7 @@ export interface SolutionServiceDeps {
   db: Database;
   log: Logger;
   teams: Pick<TeamService, "createWithin" | "setRosterWithin" | "addMembersWithin">;
-  businessFunctions: Pick<BusinessFunctionService, "createWithin">;
+  businessFunctions: Pick<BusinessFunctionService, "createWithin" | "addTypeWithin">;
   pipelines: Pick<PipelineService, "createPipelineWithin" | "putTransitionsWithin" | "setPipelineFunctionWithin">;
   /** Part 3: the lead's first getting-started steps, opened at install when the function asks the person nothing. */
   gettingStarted: Pick<GettingStartedService, "openReadyWithin">;
@@ -89,9 +95,9 @@ export interface SolutionServiceDeps {
   interactions: Pick<InteractionService, "raiseSetupWithin">;
   agents: Pick<AgentService, "hireWithin">;
   /** The setup tasks. */
-  tasks: Pick<TaskService, "createWithin" | "openTriggered">;
+  tasks: Pick<TaskService, "createWithin" | "openTriggered" | "cancelWithin">;
   routines: Pick<RoutineService, "createWithin">;
-  documents: Pick<DocumentService, "createWithin">;
+  documents: Pick<DocumentService, "createWithin" | "upsertWithin">;
   /** P2.5: the sign-in beside a connect task, which is what opens the browser at the sign-in page. */
   accessRequests: Pick<AccessRequestService, "raiseWithin">;
   /** P3: the measures a REPORTS line becomes, and the KPI that reads each one. */
@@ -415,7 +421,8 @@ export function createSolutionService(deps: SolutionServiceDeps) {
   const { db, log } = deps;
 
   function solutionOr404(key: string): Solution {
-    const solution = findSolution(key);
+    const release = shippedPackage(key);
+    const solution = release ? compilePackage(release).solution : findSolution(key);
     if (!solution) throw new NotFoundError("No solution with that key", { solutionKey: key });
     return solution;
   }
@@ -533,6 +540,31 @@ export function createSolutionService(deps: SolutionServiceDeps) {
     return (await listTeams(db, companyId)).find((row) => row.name === name) ?? null;
   }
 
+  async function writeStartingItems(tx:Executor,companyId:string,businessFunctionId:string,work:StartingItem[],actor:RequestActor) {
+    const taskIds:string[] = [];
+    for (const { title, description, ask, connection, optional } of work) {
+      // A setup task is owed to the person. Nobody is assigned: the request on it is what the person answers.
+      // P24: the task carries no priority. On the task scale 1 means urgent, and nobody chose that.
+      const task = await deps.tasks.createWithin(
+        tx,
+        companyId,
+        { title, description, status: "todo", priority: 0, assignee: null, parentTaskId: null, projectId: null, dueDate: null, businessFunctionId },
+        actor,
+        // B16: the entry wrote the title and the description. The person did not, so the system signs the task.
+        { silentAssign: false, createdBy: SYSTEM_ACTOR, setupOptional: optional, ...(connection ? { setupSlotKey: connection.key, setupSlot:connection } : {}) },
+      );
+      taskIds.push(task.id);
+      await deps.interactions.raiseSetupWithin(tx, companyId, task.id, setupRequestOf(title, description, ask), { optional });
+      // P2.5: the sign-in beside the connect task. It names the task, so saving the login closes it.
+      const origin = connection ? originOfSlot(connection) : null;
+      if (connection && origin) {
+        await deps.accessRequests.raiseWithin(tx, companyId, { account: connection.label, purpose: connection.purpose, origins: [origin] }, actor, { taskId: task.id });
+      }
+    }
+
+    return taskIds;
+  }
+
   async function instantiateWithin(
     tx: Executor,
     companyId: string,
@@ -541,6 +573,7 @@ export function createSolutionService(deps: SolutionServiceDeps) {
     actor: RequestActor,
     harness: AgentHarness,
     known: HarnessModels,
+    packageDefinition?: EffectiveDefinition,
   ): Promise<SolutionInstantiated> {
     // Taken before anything is minted under it: `hireWithin` takes it too, and the agent slugs and the task
     // identifiers are all read and bumped under this one lock.
@@ -674,7 +707,8 @@ export function createSolutionService(deps: SolutionServiceDeps) {
     const skillIds: string[] = [];
     const skillIdOf = new Map<string, string>();
     for (const declared of solution.skills) {
-      const entry = deps.skills.entryFor(declared.slug, solution.key);
+      const source = packageDefinition?.skills[declared.slug];
+      const entry = source ? packageCatalogSkill(source) : deps.skills.entryFor(declared.slug, solution.key);
       if (!entry) throw new NotFoundError(`${solution.identity.name} declares a skill called ${declared.slug}, and nothing ships one`, { field: "skills", slug: declared.slug });
       const holders = declared.roles.flatMap((role) => agentsOfRole.get(role) ?? []);
       const skillId = await deps.skills.installForAgentsWithin(tx, companyId, teamId, entry, holders, actor);
@@ -841,25 +875,7 @@ export function createSolutionService(deps: SolutionServiceDeps) {
     const work = startingWork(solution, values);
     // Part 1: only what blocks is owed. A recommended tool and an ask that does not block are asked, and hold nothing.
     const owesThePerson = work.some((item) => !item.optional);
-    for (const { title, description, ask, connection, optional } of work) {
-      // A setup task is owed to the person. Nobody is assigned: the request on it is what the person answers.
-      // P24: the task carries no priority. On the task scale 1 means urgent, and nobody chose that.
-      const task = await deps.tasks.createWithin(
-        tx,
-        companyId,
-        { title, description, status: "todo", priority: 0, assignee: null, parentTaskId: null, projectId: null, dueDate: null, businessFunctionId },
-        actor,
-        // B16: the entry wrote the title and the description. The person did not, so the system signs the task.
-        { silentAssign: false, createdBy: SYSTEM_ACTOR, setupOptional: optional, ...(connection ? { setupSlotKey: connection.key } : {}) },
-      );
-      taskIds.push(task.id);
-      await deps.interactions.raiseSetupWithin(tx, companyId, task.id, setupRequestOf(title, description, ask), { optional });
-      // P2.5: the sign-in beside the connect task. It names the task, so saving the login closes it.
-      const origin = connection ? originOfSlot(connection) : null;
-      if (connection && origin) {
-        await deps.accessRequests.raiseWithin(tx, companyId, { account: connection.label, purpose: connection.purpose, origins: [origin] }, actor, { taskId: task.id });
-      }
-    }
+    taskIds.push(...await writeStartingItems(tx,companyId,businessFunctionId,work,actor));
 
     // Task 2.5: with nothing that blocks, no answer comes to start the function. So it starts now, and the lead
     // starts on the getting-started steps now.
@@ -954,7 +970,7 @@ export function createSolutionService(deps: SolutionServiceDeps) {
       .where(and(eq(functionRows.companyId, companyId), functionId ? eq(functionRows.id, functionId) : eq(functionRows.teamId, hirer.teamId!)));
     const suggested: string[] = [];
     for (const fn of fns) {
-      const solution = fn.solutionKey ? findSolution(fn.solutionKey) : null;
+      const solution = (await activePackage(db,fn.id))?.definition.solution ?? (fn.solutionKey ? findSolution(fn.solutionKey) : null);
       if (!solution) continue;
       suggested.push(...solution.roles.filter((role) => !role.lead).map((role) => role.key));
       const role = solution.roles.find((candidate) => candidate.key === roleKey);
@@ -999,12 +1015,13 @@ export function createSolutionService(deps: SolutionServiceDeps) {
 
   /** Task 9.4: inside the hire's transaction, the new agent takes the role's skills, stages, routines and delegation. */
   async function applyRoleHireWithin(tx: Executor, companyId: string, agentId: string, prepared: CatalogRoleHire): Promise<void> {
-    const solution = findSolution(prepared.solutionKey);
+    const installed = await activePackage(tx, prepared.businessFunctionId);
+    const solution = installed?.definition.solution ?? findSolution(prepared.solutionKey);
     const role = solution?.roles.find((candidate) => candidate.key === prepared.roleKey);
     if (!solution || !role) return;
     // The hire takes the copies of its team. An agent with no team takes no catalog skill.
     const [hired] = await tx.select({ teamId: agentRows.teamId }).from(agentRows).where(and(eq(agentRows.companyId, companyId), eq(agentRows.id, agentId))).limit(1);
-    if (hired?.teamId) await deps.skills.giveRoleSkillsWithin(tx, companyId, hired.teamId, solution, role.key, agentId);
+    if (hired?.teamId) await deps.skills.giveRoleSkillsWithin(tx, companyId, hired.teamId, solution, role.key, agentId, installed?.definition.skills);
     // The stages of the role that nobody owns yet. A stage the person or the lead gave to somebody stays theirs.
     const steps = solution.steps.filter((step) => step.ownerRole === role.key).map((step) => step.key);
     if (prepared.pipelineId && steps.length > 0) {
@@ -1029,7 +1046,31 @@ export function createSolutionService(deps: SolutionServiceDeps) {
     log.info("a hire took its role from the entry", { companyId, agentId, businessFunctionId: prepared.businessFunctionId, roleKey: role.key, steps: steps.length, routines: names.length });
   }
 
+  async function installDefaultWithin(tx: Executor, companyId: string, key: string, solution: Solution, input: PickInput, actor: RequestActor, prepared: PreparedPick) {
+    const release = shippedPackage(key);
+    if (!release) return instantiateWithin(tx, companyId, solution, input, actor, prepared.harness, prepared.known);
+    const context = await readPlanContext(tx, { releaseId:key, companyId });
+    const plan = planPackage(context, release);
+    if (plan.preview.blockingIssues.length) throw new ValidationError(plan.preview.blockingIssues.join(". "));
+    const result = await instantiateWithin(tx, companyId, plan.definition.solution, input, actor, prepared.harness, prepared.known, plan.definition);
+    await recordInstallation(tx, companyId, result, release, {}, plan, input.variables);
+    return result;
+  }
+
   return {
+    upgrades:createPackageUpgradeService({...deps,
+      async reconcileConnections(tx,companyId,functionId,base,incoming,actor) {
+        const before = new Set(base.startingWork.connections.map(c => c.key));
+        const after = new Set(incoming.startingWork.connections.map(c => c.key));
+        const saved = await tx.select({id:taskRows.id,slot:taskRows.setupSlotKey,status:taskRows.status}).from(taskRows)
+          .where(and(eq(taskRows.companyId,companyId),eq(taskRows.businessFunctionId,functionId)));
+        for (const task of saved) if (task.slot && before.has(task.slot) && !after.has(task.slot) && task.status === "todo") {
+          await deps.tasks.cancelWithin(tx,companyId,task.id,actor,"Removed from the package selection");
+        }
+        const added = startingWork(incoming,{}).filter(i => i.connection && !before.has(i.connection.key) && !saved.some(t => t.slot === i.connection!.key && t.status !== "cancelled"));
+        await writeStartingItems(tx,companyId,functionId,added,actor);
+      },
+    }),
     upgradeMetrics: (companyId: string, functionId: string, options?: { dryRun?: boolean }) =>
       upgradeCatalogMetrics(deps, companyId, functionId, options?.dryRun),
     upgradeStageOverviews: () => upgradeStageOverviews(db, deps.tasks),
@@ -1043,26 +1084,41 @@ export function createSolutionService(deps: SolutionServiceDeps) {
 
     /** The catalog. One entry in P2. */
     list(): SolutionSummary[] {
-      return solutionSummaries();
+      const entries = solutionSummaries().map(entry => {
+        const release = shippedPackage(entry.key);
+        return release ? solutionSummary(compilePackage(release).solution) : entry;
+      });
+      for (const release of shippedPackages()) {
+        if (release.manifest.id === "hindsight/" + release.definition.key && findSolution(release.definition.key)) continue;
+        if (shippedPackage(release.manifest.id)?.digest === release.digest) {
+          entries.push({ ...solutionSummary(compilePackage(release).solution), catalogPackageId: release.manifest.id });
+        }
+      }
+      return entries;
     },
 
     get(key: string): Solution {
-      return solutionOr404(key);
+      const solution = solutionOr404(key);
+      const release = shippedPackage(key);
+      return release ? { ...solution, catalogPackageId:release.manifest.id } : solution;
     },
 
     /**
      * Picking a solution: a team, a function, its agents, its routines, its documents and its first work
      * items, on one transaction.
      */
-    async instantiate(companyId: string, solutionKey: string, input: PickInput, actor: RequestActor): Promise<SolutionInstantiated> {
+    async instantiate(organization: string | ((tx:Executor) => Promise<string>), solutionKey: string, input: PickInput, actor: RequestActor): Promise<SolutionInstantiated> {
       const solution = solutionOr404(solutionKey);
       // Read before the transaction opens: a probe inside it would hold the company lock while it ran.
       const prepared = await prepare(input);
       let replay = false;
+      let installedCompanyId:string | undefined;
       let installed: SolutionInstantiated;
       try {
         installed = await db.transaction(async (tx) => {
-          if (!input.deliveryKey || actor.kind !== "user") return instantiateWithin(tx, companyId, solution, input, actor, prepared.harness, prepared.known);
+          const companyId = typeof organization === "string" ? organization : await organization(tx);
+          installedCompanyId = companyId;
+          if (!input.deliveryKey || actor.kind !== "user") return installDefaultWithin(tx, companyId, solutionKey, solution, input, actor, prepared);
           await lockCompany(tx, companyId);
           const inputHash = createHash("sha256")
             .update(stableStringify([solutionKey, input]))
@@ -1078,7 +1134,7 @@ export function createSolutionService(deps: SolutionServiceDeps) {
             replay = true;
             return receipt.result;
           }
-          const result = await instantiateWithin(tx, companyId, solution, input, actor, prepared.harness, prepared.known);
+          const result = await installDefaultWithin(tx, companyId, solutionKey, solution, input, actor, prepared);
           await tx.insert(catalogStartReceipts).values({ companyId, userId: actor.id, deliveryKey: input.deliveryKey, inputHash, result });
           return result;
         });
@@ -1086,8 +1142,44 @@ export function createSolutionService(deps: SolutionServiceDeps) {
         if (err instanceof ConflictError) throw new ConflictError(`${err.message}. Nothing was created.`, err.details);
         throw err;
       }
-      if (!replay) await afterPick(companyId, solution, installed);
+      if (!replay && installedCompanyId) await afterPick(installedCompanyId, solution, installed);
       return installed;
+    },
+
+    async previewPackage(input: PackagePreviewRequest) {
+      return previewPackage(await readPlanContext(db,input),await resolvePackageRelease(db,input.releaseId),input.selection,input.targets);
+    },
+
+    async applyPackage(request: PackageApplyRequest, actor: RequestActor, companyWithin: (tx: Executor) => Promise<{id:string;created:boolean}>) {
+      const { previewDigest, requestKey, input, ...choices } = request;
+      if (input?.team?.kind === "existing" && choices.teamId !== input.team.teamId) throw new ValidationError("Preview this team before applying");
+      if (input?.team?.kind === "new" && choices.teamId) throw new ValidationError("Choose one destination team");
+      const pick = parsePick.parse({ ...input, ...(choices.teamId ? {team:{kind:"existing",teamId:choices.teamId}} : {}) });
+      const prepared = await prepare(pick);
+      // A fresh preview can see the team or organization this same request already created.
+      const inputDigest = packageDigest({ ...choices,input:pick });
+      const outcome = await db.transaction(async tx => {
+        const {id:companyId,created} = await companyWithin(tx);
+        if (choices.companyId && choices.companyId !== companyId) throw new ValidationError("Invalid organization");
+        if (!await lockCompany(tx,companyId)) throw new NotFoundError("Organization not found");
+        const [receipt] = await tx.select().from(packageApplyReceipts).where(and(eq(packageApplyReceipts.companyId,companyId),eq(packageApplyReceipts.requestKey,requestKey)));
+        if (receipt) {
+          if (receipt.actorId !== actor.id || receipt.inputDigest !== inputDigest) throw new ConflictError("This request key was used for a different installation");
+          return {result:receipt.result};
+        }
+        const release = await resolvePackageRelease(tx,choices.releaseId);
+        const context = await readPlanContext(tx,{...choices,companyId});
+        const plan = planPackage({...context,companyId:created ? undefined : companyId},release,choices.selection,choices.targets);
+        if (plan.preview.digest !== previewDigest) throw new ConflictError("The installation preview has changed. Refresh the preview.");
+        if (plan.preview.blockingIssues.length) throw new ValidationError(plan.preview.blockingIssues.join(". "));
+        const solution = plan.definition.solution;
+        const result = await instantiateWithin(tx,companyId,solution,pick,actor,prepared.harness,prepared.known,plan.definition);
+        await recordInstallation(tx,companyId,result,release,choices.selection ?? {},plan,pick.variables);
+        await tx.insert(packageApplyReceipts).values({companyId,requestKey,actorId:actor.id,inputDigest,result});
+        return {result,after:() => afterPick(companyId,solution,result)};
+      });
+      await outcome.after?.();
+      return outcome.result;
     },
 
     /** Part C5b: what the hires run on, read before the transaction of an install by an agent. */
@@ -1104,7 +1196,7 @@ export function createSolutionService(deps: SolutionServiceDeps) {
      */
     async installWithin(tx: Executor, companyId: string, solutionKey: string, input: PickInput, actor: RequestActor, prepared: PreparedPick): Promise<{ installed: SolutionInstantiated; after: () => Promise<void> }> {
       const solution = solutionOr404(solutionKey);
-      const installed = await instantiateWithin(tx, companyId, solution, input, actor, prepared.harness, prepared.known);
+      const installed = await installDefaultWithin(tx, companyId, solutionKey, solution, input, actor, prepared);
       return { installed, after: () => afterPick(companyId, solution, installed) };
     },
   };

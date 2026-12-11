@@ -1,8 +1,10 @@
+import * as catalog from "@hindsight-os/skills-catalog";
+import { fileURLToPath } from "node:url";
 import { defaultBankId } from "../../src/slots/defaults";
 import { and, eq } from "drizzle-orm";
-import { accessRequests, agents, agentWakeupRequests, businessFunctions, deliverableTypes, documentRevisions, documents, measures, northStars, pipelineStages, pipelines, routines, rules, taskInteractions, tasks, teams } from "@hindsight-os/db";
+import { accessRequests, agents, agentWakeupRequests, packageProvisioningIntents, packageInstallations, businessFunctions, deliverableTypes, documentRevisions, documents, measures, northStars, pipelineStages, pipelines, routines, rules, taskInteractions, tasks, teams } from "@hindsight-os/db";
 import { MeasureDefine, RUN_A_YOUTUBE_CHANNEL, SOLUTIONS, STANDARD_GUARDRAILS } from "@hindsight-os/shared";
-import { createCompany, UNKNOWN_ID } from "../support/fixtures";
+import { aSandboxEnvironment, createCompany, createTeam, UNKNOWN_ID } from "../support/fixtures";
 import { createTestContext, type TestContext } from "../support/harness";
 import { purposeOfPlan } from "../../src/services/team-banks";
 import { openThePlan, seedPlan } from "../support/open-the-plan";
@@ -28,6 +30,47 @@ const instantiate = async (body: Record<string, unknown> = {}, company = company
   return { res, body: await res.json() };
 };
 
+it("refuses a default install when the package requires a different execution target", async () => {
+  const path = fileURLToPath(new URL("../fixtures/catalog-packages/frameforge/scene-workshop", import.meta.url));
+  const release = await catalog.readPackage(path, 1);
+  const resolver = vi.spyOn(catalog, "shippedPackage").mockReturnValue(release);
+  try {
+    const result = await instantiate({}, companyId, release.definition.key);
+    expect(result.res.status).toBe(400);
+    expect(result.body.error.message).toMatch(/requires kind=remote/);
+    expect(await ctx.db.select().from(businessFunctions)).toHaveLength(0);
+  } finally {
+    resolver.mockRestore();
+  }
+});
+
+it.each([false, true])("installs an independent GPU package through preview and apply (attach=%s)", async attach => {
+  const path = fileURLToPath(new URL("../fixtures/catalog-packages/frameforge/scene-workshop", import.meta.url));
+  const release = await catalog.readPackage(path, 1);
+  const resolver = vi.spyOn(catalog, "shippedPackage").mockReturnValue(release);
+  try {
+    const worker = await aSandboxEnvironment(ctx, companyId, {config:{token:{secretKey:"FAKE_TOKEN"},gpu:true,arch:"x64",platform:"linux"}});
+    const team = attach ? await createTeam(ctx, companyId) : null;
+    const request = {companyId, releaseId:release.manifest.id, targets:{blender:worker.id}, ...(team ? {teamId:team.id} : {})};
+    const previewResponse = await ctx.request("POST", "/api/v1/solutions/preview", request);
+    const preview = await previewResponse.json();
+    expect(previewResponse.status, JSON.stringify(preview)).toBe(200);
+    expect(preview.blockingIssues).toEqual([]);
+    expect(preview.paidResources).toContain("worker-account");
+    expect(await ctx.db.select().from(packageInstallations)).toHaveLength(0);
+    const applied = await ctx.request("POST", "/api/v1/solutions/apply", {...request,previewDigest:preview.digest,requestKey:"scene-fixture",input:{name:"Studio",variables:{}}});
+    const result = await applied.json();
+    expect(applied.status, JSON.stringify(result)).toBe(201);
+    if (team) expect(result.teamId).toBe(team.id);
+    const intents = await ctx.db.select().from(packageProvisioningIntents);
+    expect(intents.map(row => row.artifactId).sort()).toEqual(["scene","worker"]);
+    expect(intents.every(row => row.targetId === worker.id)).toBe(true);
+    expect((await ctx.db.select().from(packageInstallations))[0]?.businessFunctionId).toBe(result.businessFunctionId);
+  } finally {
+    resolver.mockRestore();
+  }
+});
+
 describe("GET /api/v1/solutions", () => {
   /**
    * Eighteen cards, and every one carries the fields a card draws, with the names of the numbers it reports.
@@ -52,7 +95,8 @@ describe("GET /api/v1/solutions", () => {
     const res = await ctx.request("GET", "/api/v1/solutions/run-a-youtube-channel");
     expect(res.status).toBe(200);
     const solution = await res.json();
-    expect(Object.keys(solution).sort()).toEqual(["behavesLike", "dashboard", "deliveries", "documents", "finalEvidence", "firstOutputWithin", "gettingStarted", "identity", "key", "knowledge", "northStar", "outputs", "pacing", "produces", "promises", "reports", "roles", "routines", "rules", "similarWork", "skills", "startingWork", "steps", "suggestedRoutines", "tracks"]);
+    expect(solution.catalogPackageId).toBe("hindsight/run-a-youtube-channel");
+    expect(Object.keys(solution).sort()).toEqual(["behavesLike", "catalogPackageId", "dashboard", "deliveries", "documents", "finalEvidence", "firstOutputWithin", "gettingStarted", "identity", "key", "knowledge", "northStar", "outputs", "pacing", "produces", "promises", "reports", "roles", "routines", "rules", "similarWork", "skills", "startingWork", "steps", "suggestedRoutines", "tracks"]);
     expect(solution.finalEvidence).toMatchObject([{
       typeKey: "short-video", stageKey: "upload", key: "upload-check",
       definition: { reporter: "stage_owner", requireApproval: true, acceptedValues: { visibility: "public" } },
@@ -444,5 +488,48 @@ describe("start from nothing", () => {
     expect(first[0]).toMatchObject({ title: "Write the plan", assigneeId: body.agentIds[0], status: "todo" });
     expect(first[0]?.description).toContain(FIRST_TASK);
     expect(await ctx.db.select().from(agentWakeupRequests).where(eq(agentWakeupRequests.taskId, first[0]!.id))).toHaveLength(1);
+  });
+});
+
+describe("portable package installation", () => {
+  const releaseId = "hindsight/answer-support-tickets";
+  const post = (path: string, body: unknown) => ctx.request("POST", "/api/v1/solutions/" + path, body);
+  it("previews without writing and replays concurrent apply requests to one installation", async () => {
+    const {packageInstallations, packageInstallationRevisions} = await import("@hindsight-os/db");
+    const input = {releaseId, companyId};
+    const preview = await post("preview", input);
+    expect(preview.status).toBe(200);
+    const {digest} = await preview.json();
+    expect(await ctx.db.select().from(teams)).toHaveLength(0);
+    const apply = {...input,previewDigest:digest,requestKey:"concurrent-install"};
+    const replies = await Promise.all([post("apply", apply),post("apply", apply)]);
+    expect(replies.map(res => res.status)).toEqual([201,201]);
+    const [first, second] = await Promise.all(replies.map(res => res.json()));
+    expect(first).toEqual(second);
+    expect(await ctx.db.select().from(packageInstallations)).toHaveLength(1);
+    expect(await ctx.db.select().from(packageInstallationRevisions)).toHaveLength(1);
+    expect((await post("apply",{...apply,input:{name:"conflicting"}})).status).toBe(409);
+  });
+  it("replays the original result after a first-run reply is lost and the client refreshes its preview", async () => {
+    await ctx.reset();
+    const initial = await (await post("preview",{releaseId})).json();
+    const request = {releaseId,requestKey:"lost-first-reply"};
+    const first = await post("apply",{...request,previewDigest:initial.digest});
+    expect(first.status).toBe(201);
+    const original = await first.json();
+    const refreshed = await (await post("preview",{releaseId})).json();
+    expect(refreshed.digest).not.toBe(initial.digest);
+    const replay = await post("apply",{...request,previewDigest:refreshed.digest});
+    expect(replay.status).toBe(201);
+    expect(await replay.json()).toEqual(original);
+    expect(await ctx.db.select().from(teams)).toHaveLength(1);
+  });
+  it("rejects a stale first-run preview without leaving an organization", async () => {
+    await ctx.reset();
+    const {companies} = await import("@hindsight-os/db");
+    expect((await post("preview",{releaseId})).status).toBe(200);
+    expect(await ctx.db.select().from(companies)).toHaveLength(0);
+    expect((await post("apply",{releaseId,requestKey:"stale",previewDigest:"a".repeat(64)})).status).toBe(409);
+    expect(await ctx.db.select().from(companies)).toHaveLength(0);
   });
 });

@@ -1,0 +1,37 @@
+apiVersion: catalog.hindsight/v1
+id: hindsight/screen-and-schedule-job-applicants
+version: 1.0.0
+definition: definitions/team.yaml
+skills:
+  what-is-normal-in-hiring: skills/what-is-normal-in-hiring
+  researching-before-the-plan:
+    source: hindsight/shared-skills@1.0.0#skills/researching-before-the-plan
+    releaseDigest: a6cbdf2fd8ca414b6a95c2f56a89a588e464d3baac5a75c05e390e85b3b66379
+  writing-the-north-star:
+    source: hindsight/shared-skills@1.0.0#skills/writing-the-north-star
+    releaseDigest: a6cbdf2fd8ca414b6a95c2f56a89a588e464d3baac5a75c05e390e85b3b66379
+  writing-the-first-plan:
+    source: hindsight/shared-skills@1.0.0#skills/writing-the-first-plan
+    releaseDigest: a6cbdf2fd8ca414b6a95c2f56a89a588e464d3baac5a75c05e390e85b3b66379
+  changing-the-plan:
+    source: hindsight/shared-skills@1.0.0#skills/changing-the-plan
+    releaseDigest: a6cbdf2fd8ca414b6a95c2f56a89a588e464d3baac5a75c05e390e85b3b66379
+  changing-how-the-team-works:
+    source: hindsight/shared-skills@1.0.0#skills/changing-how-the-team-works
+    releaseDigest: a6cbdf2fd8ca414b6a95c2f56a89a588e464d3baac5a75c05e390e85b3b66379
+  keeping-hypotheses:
+    source: hindsight/shared-skills@1.0.0#skills/keeping-hypotheses
+    releaseDigest: a6cbdf2fd8ca414b6a95c2f56a89a588e464d3baac5a75c05e390e85b3b66379
+  planning-the-schedule-of-a-goal:
+    source: hindsight/shared-skills@1.0.0#skills/planning-the-schedule-of-a-goal
+    releaseDigest: a6cbdf2fd8ca414b6a95c2f56a89a588e464d3baac5a75c05e390e85b3b66379
+  reviewing-the-strategy:
+    source: hindsight/shared-skills@1.0.0#skills/reviewing-the-strategy
+    releaseDigest: a6cbdf2fd8ca414b6a95c2f56a89a588e464d3baac5a75c05e390e85b3b66379
+  answering-a-chat-message:
+    source: hindsight/shared-skills@1.0.0#skills/answering-a-chat-message
+    releaseDigest: a6cbdf2fd8ca414b6a95c2f56a89a588e464d3baac5a75c05e390e85b3b66379
+documents:
+  the-bar: documents/the-bar.md
+  screening-record: documents/screening-record.md
+  interview-record: documents/interview-record.md

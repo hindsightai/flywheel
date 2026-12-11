@@ -1,8 +1,9 @@
+import { join } from "node:path";
 import { asCurrentOwner, bindRunCredential, launchAsCurrentOwner } from "./run-leases";
 import { createHash } from "node:crypto";
 import { toolDefinitionChars } from "@hindsight-os/agent-mcp";
 import type { Database } from "@hindsight-os/db";
-import { agentAbilities, ANSWERS_DOCUMENT, findSolution, interactionHoldsTask, PLAN_DOCUMENT, type AgentHarness, type BlockedReasonCode, type FailureCode, type RunEffects, type RunOutcome, type SourceTrust, type TaskComment, type WakeReason } from "@hindsight-os/shared";
+import { agentAbilities, ANSWERS_DOCUMENT, interactionHoldsTask, PLAN_DOCUMENT, type AgentHarness, type BlockedReasonCode, type FailureCode, type RunEffects, type RunOutcome, type SourceTrust, type TaskComment, type WakeReason } from "@hindsight-os/shared";
 import type { AdapterExecutionResult } from "../adapters/contract";
 import { failed } from "../adapters/contract";
 import { probeCodexShellHealth } from "../adapters/codex-local/shell-health";
@@ -28,6 +29,13 @@ import { listDoneBlockersForTask, reviewsAwaitingRevision } from "../repos/task-
 import { findRoutineOfRun, findTask, lockTask, isAgentCapacityWait, listChildren, listTasksBlockedByCodes, openConnectTasksOf, type TaskRow } from "../repos/tasks";
 import { findUserById } from "../repos/users";
 import { findPendingWakeForTask, findWake, listDeferredForTask } from "../repos/wakes";
+import { provisionIntent } from "../services/package-provisioning";
+import { functionDefinition } from "../repos/function-definition";
+import { environmentDirectory, localTarget } from "../services/package-local-target";
+import { runPackageJob } from "../services/package-jobs";
+import type { AttachmentService } from "../services/attachments";
+import { packageOperation, packageRunDefinition, pinnedPackageRun } from "../services/package-run";
+import { findEnvironment, findLocalEnvironment } from "../repos/environments";
 import { mediaEnv } from "./media-env";
 import { readsSkillFiles, removeSkillFiles, writeSkillFiles } from "./skill-files";
 import { ensureAgentWorkDir, ensureCompanySharedDir, ensureFunctionDir, ensureHarnessHome, functionDir, runSkillsDir } from "./workdir";
@@ -74,6 +82,7 @@ export interface ExecutorDeps {
   agentApi: Pick<AgentApiService, "deliverQueued">;
   /** The company's own provider credentials, decrypted for the child that needs them (never logged, never in a run's record). */
   secrets: Pick<SecretsService, "readValue">;
+  packageJobs?: { secrets: Pick<SecretsService, "resolveForTool">; attachments: Pick<AttachmentService, "upload" | "openContent"> } | undefined;
   /**
    * Where a run runs. `resolveEnvironment` is read **before** the acquire so the stall sentence can name the place
    * even when the acquire is what failed; `releaseForRun` is called in the same `finally` as the key revoke and
@@ -244,12 +253,48 @@ export function createExecutor(deps: ExecutorDeps) {
       // cannot refuse for a provider reason, so the sentence can name the place even when the acquire is what
       // failed — and on that one path the placement is null by construction. It is read here rather than at the
       // top of the run because `buildContext` delivers queued comments, and nothing may move relative to that.
-      const environment = await deps.environments.resolveEnvironment(run.companyId, agent.id);
+      const pin = await pinnedPackageRun(db, runId);
+      const operation = pin ? await packageOperation(db, pin, agent.id) : null;
+      if (operation?.localIntents.length) {
+        const target = deps.config.instanceDir ? localTarget(deps.config.instanceDir, operation.release, db) : null;
+        for (const intent of operation.localIntents) {
+          if (!target || await provisionIntent(db, intent.id, target) !== "ready") {
+            await finalize(runId, failed("environment_unavailable", "Local worker lacks verified " + intent.artifactId), producedOutput, false);
+            return;
+          }
+        }
+      }
+      let providerArtifact: string | null = null;
+      if (operation?.job && !operation.gap) {
+        if (!deps.packageJobs || !run.taskId) throw new Error("No scoped job dispatcher for this operation");
+        try {
+          providerArtifact = await launchAsCurrentOwner(db, runId, () => runPackageJob(db, operation.job!, {
+            companyId: run.companyId, agentId: agent.id, runId, taskId: run.taskId!,
+          }, deps.packageJobs!, controller.signal));
+        } catch (error) {
+          await finalize(runId, failed("environment_unavailable", error instanceof Error ? error.message : "Worker unavailable"), producedOutput, false);
+          return;
+        }
+      }
+      // The provider ran this job already. The local agent consumes its retrievable output.
+      const chosen = providerArtifact ? "local" : operation?.targetId;
+      const environment = chosen
+        ? chosen === "local" ? await findLocalEnvironment(db, run.companyId) : await findEnvironment(db, run.companyId, chosen)
+        : await deps.environments.resolveEnvironment(run.companyId, agent.id);
+      if (operation?.gap || !environment) {
+        await finalize(runId, failed("environment_unavailable", operation?.gap ?? "Selected package target is unavailable"), producedOutput, false);
+        return;
+      }
       environmentName = environment.name;
       // Another machine cannot use this host's own address for the API.
       if (environment.driver !== "local") env.HOS_API_URL = deps.config.publicUrl;
       // The media tools are installed on this machine only: `hindsight-os media install`.
-      else Object.assign(env, mediaEnv(deps.config.instanceDir, process.env.PATH));
+      else if (!pin || operation?.localMedia) Object.assign(env, mediaEnv(operation?.localMedia && deps.config.instanceDir ? environmentDirectory(deps.config.instanceDir, operation.localMedia) : deps.config.instanceDir, process.env.PATH));
+      if (operation && environment.driver === "local" && deps.config.instanceDir) {
+        env.HOS_PACKAGE_ARTIFACTS = JSON.stringify(Object.fromEntries(operation.localIntents
+          .filter(intent => operation.release.lock.artifacts[intent.artifactId]?.operation === "download")
+          .map(intent => [intent.artifactId, join(deps.config.instanceDir!, "packages", "cache", intent.lockDigest)])));
+      }
       if (deps.config.processRole === "worker" && environment.driver === "local" && (harness.kind === "codex_local" || harness.kind === "claude_local")) {
         const home = ensureHarnessHome({ instanceDir: deps.config.instanceDir, companyId: run.companyId, agentId: agent.id, taskId: run.taskId });
         env[harness.kind === "codex_local" ? "CODEX_HOME" : "CLAUDE_CONFIG_DIR"] = home;
@@ -300,8 +345,8 @@ export function createExecutor(deps: ExecutorDeps) {
         companyId: run.companyId,
         agent: { id: agent.id, slug: agent.slug, name: agent.name, harness: harness.kind },
         task: built.task ? { id: built.task.id, identifier: built.task.identifier, title: built.task.title } : null,
-        prompt: built.prompt,
-        ...(resumeBuilt ? { resumePrompt: resumeBuilt.prompt } : {}),
+        prompt: providerArtifact ? built.prompt + "\nProvider output artifact: " + providerArtifact : built.prompt,
+        ...(resumeBuilt && !providerArtifact ? { resumePrompt: resumeBuilt.prompt } : {}),
         systemPrompt: built.systemPrompt,
         config: harness.config,
         env,
@@ -588,7 +633,9 @@ export function createExecutor(deps: ExecutorDeps) {
     // Each connection slot of the function that no reached tool fills. A function has the slots of its entry, and
     // the slot of each open connect task that its lead raised with suggest_connection.
     const reachedKinds = new Set((connections ?? []).flatMap((connection) => connection.tools.flatMap((tool) => tool.kinds)));
-    const slots = new Map((fn?.solutionKey ? (findSolution(fn.solutionKey)?.startingWork.connections ?? []) : []).map((slot) => [slot.key, slot]));
+    const pinned = await packageRunDefinition(db, run.id);
+    const definition = pinned ?? (fn ? await functionDefinition(db, fn.functionId, fn.solutionKey) : null);
+    const slots = new Map((definition?.startingWork.connections ?? []).map(slot => [slot.key, slot]));
     for (const row of fn ? await openConnectTasksOf(db, run.companyId, fn.functionId) : []) {
       const slot = await slotOfTask(db, row);
       if (slot && !slots.has(slot.key)) slots.set(slot.key, slot);
