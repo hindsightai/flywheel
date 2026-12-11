@@ -1,5 +1,5 @@
 import type { TaskInteraction, ReviewedDocumentRevision, SharedMessageDocument, EvidenceDefinition, MetricSourceDeclaration, MeasureMeaning, MetricCalculation, WorkMemoryPolicy, SubmitWorkMemory, FeedbackDecisionReport, StageReview, RequestReviewEvidence } from "@hindsight-os/shared";
-import type { DashboardDefinition, SolutionGettingStartedStep, SolutionInstantiated } from "@hindsight-os/shared";
+import type { PackageRelease, PackageSelection, EffectiveDefinition, DashboardDefinition, SolutionGettingStartedStep, SolutionInstantiated } from "@hindsight-os/shared";
 import { sql } from "drizzle-orm";
 import {
   bigint,
@@ -6129,7 +6129,7 @@ export const packageReleases = hos.table("package_releases", {
   packageId: text("package_id").notNull(),
   version: text("version").notNull(),
   digest: text("digest").notNull(),
-  release: jsonb("release").$type<import("@hindsight-os/shared").PackageRelease>().notNull(),
+  release: jsonb("release").$type<PackageRelease>().notNull(),
   createdAt: createdAt(),
 }, t => [uniqueIndex("package_release_identity_uq").on(t.packageId, t.version)]);
 
@@ -6137,6 +6137,7 @@ export const packageInstallations = hos.table("package_installations", {
   id: uuid("id").primaryKey(), companyId: companyId(),
   teamId: uuid("team_id").notNull().references(() => teams.id, { onDelete: "cascade" }),
   businessFunctionId: uuid("business_function_id").notNull().unique().references(() => businessFunctions.id, { onDelete: "cascade" }),
+  sources: jsonb("sources").$type<{documents:Record<string,string>;skills:Record<string,string>;routines:Record<string,string>;variables:Record<string,string>}>(),
   activeRevisionId: uuid("active_revision_id"),
   createdAt: createdAt(),
 });
@@ -6146,9 +6147,9 @@ export const packageInstallationRevisions = hos.table("package_installation_revi
   installationId: uuid("installation_id").notNull().references(() => packageInstallations.id, { onDelete: "cascade" }),
   releaseId: uuid("release_id").notNull().references(() => packageReleases.id),
   baseRevisionId: uuid("base_revision_id").references((): AnyPgColumn => packageInstallationRevisions.id),
-  selection: jsonb("selection").$type<import("@hindsight-os/shared").PackageSelection>().notNull(),
+  selection: jsonb("selection").$type<PackageSelection>().notNull(),
   targets: jsonb("targets").$type<Record<string,string>>().notNull(),
-  definition: jsonb("definition").$type<import("@hindsight-os/shared").EffectiveDefinition>().notNull(),
+  definition: jsonb("definition").$type<EffectiveDefinition>().notNull(),
   createdAt: createdAt(),
 });
 
