@@ -1,3 +1,4 @@
+import { functionDefinition } from "../repos/function-definition";
 import { and, desc, eq, inArray, isNull, ne, notInArray, or, sql } from "drizzle-orm";
 import { agents, agentWakeupRequests, businessFunctions, documentRevisions, documents, functionPathSteps, newId, northStars, runs, taskInteractions, tasks, workProducts, type Database, type Executor } from "@hindsight-os/db";
 import { ANSWERS_DOCUMENT, PLAN_DOCUMENT, SYSTEM_ACTOR, findSolution, type Actor, type Solution, type SolutionGettingStartedStep, type Task } from "@hindsight-os/shared";
@@ -488,7 +489,7 @@ export function createGettingStartedService(deps: GettingStartedDeps) {
       // Nobody gets the step tasks. The warning names the function, so the person can find the team.
       log.warn("no plan task and no step task: the function has no lead", { companyId, businessFunctionId, leadAgentId: null });
     }
-    const solution = fn.solutionKey ? findSolution(fn.solutionKey) : null;
+    const solution = await functionDefinition(tx, fn.id, fn.solutionKey);
     const path = installedPath(fn);
     const rows = await rowsOf(tx, companyId, businessFunctionId);
     const done = new Set(rows.filter((row) => row.status === "done").map((row) => row.stepKey));
@@ -532,7 +533,7 @@ export function createGettingStartedService(deps: GettingStartedDeps) {
     if (!row) return;
     const fn = await findFunction(tx, companyId, row.businessFunctionId);
     if (!fn) return;
-    const solution = fn.solutionKey ? findSolution(fn.solutionKey) : null;
+    const solution = await functionDefinition(tx, fn.id, fn.solutionKey);
     const path = installedPath(fn);
     const step = path.find((candidate) => candidate.key === row.stepKey);
     if (!step) {
@@ -585,7 +586,7 @@ export function createGettingStartedService(deps: GettingStartedDeps) {
       const fn = await findFunction(tx, companyId, id);
       const leadAgentId = await leadOfFunction(tx, companyId, id);
       if (!fn || !leadAgentId) continue;
-      const solution = fn.solutionKey ? findSolution(fn.solutionKey) : null;
+      const solution = await functionDefinition(tx, fn.id, fn.solutionKey);
       const path = installedPath(fn);
       for (const row of rows) {
         if (row.status !== "open") continue;

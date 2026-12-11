@@ -1,3 +1,4 @@
+import { packageInstallations } from "@hindsight-os/db";
 import { upgradePendingChecksWithin } from "./schedule";
 import { writeRoutineRevision } from "./routines";
 import { and, eq, isNull } from "drizzle-orm";
@@ -61,6 +62,8 @@ export async function upgradeCatalogMetrics(deps: Pick<SolutionServiceDeps, "db"
     const [fn] = await tx.select({ key: businessFunctions.solutionKey }).from(businessFunctions)
       .where(and(eq(businessFunctions.companyId, companyId), eq(businessFunctions.id, functionId))).for("update");
     if (!fn || !METRIC_SOLUTIONS.includes(fn.key)) return [];
+    const [installed] = await tx.select({ id: packageInstallations.id }).from(packageInstallations).where(eq(packageInstallations.businessFunctionId, functionId));
+    if (installed) return [];
     const solution = findSolution(fn.key)!;
     const existing = await listMeasures(tx, companyId, functionId);
     const metrics = await listKpis(tx, companyId, functionId);

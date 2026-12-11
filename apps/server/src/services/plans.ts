@@ -1,6 +1,7 @@
+import { functionDefinition } from "../repos/function-definition";
 import { and, desc, eq, isNotNull, lt, or, sql } from "drizzle-orm";
 import { businessFunctions, newId, taskInteractions, teams, type Database, type Executor } from "@hindsight-os/db";
-import { ANY_WORK_CATEGORY, PLAN_DOCUMENT, AGENT_ROLES, findSolution, defaultTeamName, PLAN_MAX_CHARS, type ApprovePayload, type BusinessFunctionPlan, type PlanAcceptedNow, type PlanApprovalCreate, type PlanHire, type PlanWrite, type PlanWritten, type RequestEffect, type TaskInteraction } from "@hindsight-os/shared";
+import { ANY_WORK_CATEGORY, PLAN_DOCUMENT, AGENT_ROLES, defaultTeamName, PLAN_MAX_CHARS, type SolutionRole, type ApprovePayload, type BusinessFunctionPlan, type PlanAcceptedNow, type PlanApprovalCreate, type PlanHire, type PlanWrite, type PlanWritten, type RequestEffect, type TaskInteraction } from "@hindsight-os/shared";
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from "../errors";
 import type { Logger } from "../log";
 import { reach } from "./milestones";
@@ -84,8 +85,7 @@ export async function assertPlanWrite(db: Executor, companyId: string, agentId: 
  * The agents the lead says it hires next, each with the name the card shows. A role is a role of the function's
  * catalog entry, or a kind of agent that hire_agent takes. Any other role is refused, and so is the lead's own.
  */
-function hiresOf(solutionKey: string, hires: readonly PlanHire[]): { role: string; name: string }[] {
-  const roles = findSolution(solutionKey)?.roles ?? [];
+function hiresOf(roles: readonly SolutionRole[], hires: readonly PlanHire[]): { role: string; name: string }[] {
   const keys = roles.filter((role) => !role.lead).map((role) => role.key);
   return hires.map((hire, index) => {
     const path = `hires.${index}.role`;
@@ -338,7 +338,7 @@ export function createPlanService(deps: PlanServiceDeps) {
       // No catalog entry sets testing. The lead of every function gives its choice with the first plan.
       // After the plan is accepted, change_testing changes the setting, under the rules.
       if (fn.planAcceptedAt && input.tests !== undefined && input.tests !== fn.hasArms) throw new ConflictError(TESTING_IS_SET, { code: "testing_set", businessFunctionId: fn.id });
-      const hires = input.hires === undefined ? undefined : hiresOf(fn.solutionKey, input.hires);
+      const hires = input.hires === undefined ? undefined : hiresOf((await functionDefinition(db, fn.id, fn.solutionKey))?.roles ?? [], input.hires);
       // PRD 4.11: a link to a hypothesis, goal or test of another organization is refused before the write.
       const reason = await reasonColumnsOf(db, p.companyId, linkOf(input));
       // The document write commits on its own, with the reason link on its revision. If the refresh below fails, the next write or the next ask repairs the card.

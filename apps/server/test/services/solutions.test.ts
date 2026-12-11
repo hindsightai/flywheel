@@ -11,7 +11,7 @@ import { createTestContext, silentLog, type TestContext } from "../support/harne
 import { confirmNorthStar, openThePlan, pilotApproved } from "../support/open-the-plan";
 import { answerSetupRequest, isConnectRequest, settleSetup, setupRequestsOf } from "../support/setup-requests";
 import { instantOf } from "../../src/services/routine-schedule";
-import { HOLDING_JOB, holdTheStart, useTestEntry, withEntry } from "../support/held-start";
+import { HOLDING_JOB, holdTheStart, overrideTestEntry, withEntry } from "../support/held-start";
 import { DEFAULT_DELIVERABLE_HOLD, hiresOf, measuresOf, slugFor, teamSlugFor, typesOf } from "../../src/services/solutions";
 
 let ctx: TestContext;
@@ -950,7 +950,7 @@ describe("the rules a pick writes", () => {
   /** Part 9, Task 9.6: an entry that sends a deliverable out with no rule on it holds each deliverable for the person. */
   it("writes the guardrails and a hold on each deliverable, for an entry that declares no rule", async () => {
     // The same entry with no rule. It keeps its key, because the skills it ships are found by the key.
-    const restore = useTestEntry(Solution.parse({ ...WATCH_COMPETITORS, rules: [] }));
+    const restore = overrideTestEntry(Solution.parse({ ...WATCH_COMPETITORS, rules: [] }));
     try {
       const made = await ctx.services.solutions.instantiate(companyId, WATCH_COMPETITORS.key, { name: "Battlecards", variables: {} }, { kind: "user", id: operatorId });
       const rules = (await ctx.services.rules.list(companyId, made.businessFunctionId)).filter((rule) => rule.businessFunctionId !== null);
@@ -967,7 +967,7 @@ describe("the rules a pick writes", () => {
   it("gives a stage the team's copy of the skill of its step, and gives that skill to no agent", async () => {
     const STEP_SKILL = "writing-down-a-suggestion";
     // The same entry with a skill on its first step. It keeps its key, because the skills it ships are found by the key.
-    const restore = useTestEntry(Solution.parse({
+    const restore = overrideTestEntry(Solution.parse({
       ...WATCH_COMPETITORS,
       steps: WATCH_COMPETITORS.steps.map((step, index) => (index === 0 ? { ...step, skill: STEP_SKILL } : step)),
       skills: [...WATCH_COMPETITORS.skills, { slug: STEP_SKILL, roles: [] }],
@@ -1490,7 +1490,7 @@ describe("work that reads the answers", () => {
   /** Nothing owed at the pick means no answer ever arrives. So the lead gets the plan task at once. */
   it("gives the lead the plan task at once when the function asks the boss nothing", async () => {
     // The same entry with nothing to ask. It keeps its key, because the skills it ships are found by the key.
-    const restore = useTestEntry(Solution.parse({ ...WATCH_COMPETITORS, startingWork: { ...WATCH_COMPETITORS.startingWork, asks: [], connections: [] } }));
+    const restore = overrideTestEntry(Solution.parse({ ...WATCH_COMPETITORS, startingWork: { ...WATCH_COMPETITORS.startingWork, asks: [], connections: [] } }));
     try {
       const made = await ctx.services.solutions.instantiate(companyId, WATCH_COMPETITORS.key, { name: "Battlecards", variables: {} }, actor());
       expect(await agentTasks(made)).toEqual([]);
@@ -1727,7 +1727,7 @@ describe("what a setup answer did", () => {
   // These read the job that holds the start, and a job that does not block.
   let restoreEntry: () => void;
   beforeEach(() => {
-    restoreEntry = useTestEntry(WATCH_WITH_JOB);
+    restoreEntry = overrideTestEntry(WATCH_WITH_JOB);
   });
   afterEach(() => {
     restoreEntry();
@@ -1767,7 +1767,7 @@ describe("what a setup answer did", () => {
 
   it("names the question the team waits for when the answer starts nothing", async () => {
     // The job blocks in this copy of the entry. It keeps its key, because its skills are found by the key.
-    const restore = useTestEntry(Solution.parse({ ...WATCH_WITH_JOB, startingWork: { ...WATCH_WITH_JOB.startingWork, jobs: WATCH_WITH_JOB.startingWork.jobs.map((job) => ({ ...job, blocks: true })) } }));
+    const restore = overrideTestEntry(Solution.parse({ ...WATCH_WITH_JOB, startingWork: { ...WATCH_WITH_JOB.startingWork, jobs: WATCH_WITH_JOB.startingWork.jobs.map((job) => ({ ...job, blocks: true })) } }));
     try {
       const made = await install();
       const owed = await setupRequestsOf(ctx, companyId, made.businessFunctionId);

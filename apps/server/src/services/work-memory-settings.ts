@@ -1,7 +1,8 @@
+import { functionDefinition } from "../repos/function-definition";
 import { workMemoryInventory } from "./work-memory-inventory";
 import { and, eq } from "drizzle-orm";
 import { businessFunctions, type Database, type Executor } from "@hindsight-os/db";
-import { findSolution, type WorkMemoryPolicy, type WorkMemorySettings } from "@hindsight-os/shared";
+import { type WorkMemoryPolicy, type WorkMemorySettings } from "@hindsight-os/shared";
 import { findCompanyById } from "../repos/companies";
 import type { TeamBanks } from "./team-banks";
 import { ConflictError, NotFoundError } from "../errors";
@@ -31,7 +32,7 @@ export function createWorkMemorySettings(
     const pipelineId = type.pipelineId;
     const graph = pipelineId ? await graphOfPipeline(db, pipelineId) : null;
     const terminalStages = graph?.stages.filter((stage) => isTerminal(graph, stage)).map(({ id, key, name }) => ({ id, key, name })) ?? [];
-    const template = fn.solutionKey ? findSolution(fn.solutionKey)?.similarWork : undefined;
+    const template = (await functionDefinition(db, functionId, fn.solutionKey))?.similarWork;
     let suggested: WorkMemoryPolicy | null = null;
     if (template && template.typeKey === type.key) {
       const terminals = template.terminals.flatMap(({ stageKey, ...mapping }) => {

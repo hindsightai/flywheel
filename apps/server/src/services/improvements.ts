@@ -1,7 +1,8 @@
+import { functionDefinition } from "../repos/function-definition";
 import { and, desc, eq, gte, isNotNull, notInArray, sql } from "drizzle-orm";
 import { browserScopeOfFunction } from "../repos/browser-scope";
 import { taskInteractions, tasks, type Database, type Executor } from "@hindsight-os/db";
-import { connectionWorkTitle, findKind, findSolution, type ConnectionSuggestion, type Improvement, type SolutionConnection, type TaskCreateArgs } from "@hindsight-os/shared";
+import { connectionWorkTitle, findKind, type ConnectionSuggestion, type Improvement, type SolutionConnection, type TaskCreateArgs } from "@hindsight-os/shared";
 import type { RequestActor } from "../auth/current-actor";
 import { ConflictError, NotFoundError, ValidationError } from "../errors";
 import type { Logger } from "../log";
@@ -90,8 +91,8 @@ export function createImprovementService(deps: ImprovementServiceDeps) {
    * The slot the lead asks for. A slot key names a slot of the entry. A kind takes the entry's slot of that kind
    * when it has one. Otherwise the slot is built from the kind, and the lead's reason says what it unlocks.
    */
-  function slotFor(solutionKey: string | null, input: ConnectionSuggestion): SolutionConnection {
-    const slot = slotOfSuggestion(solutionKey, input);
+  function slotFor(connections: readonly SolutionConnection[], input: ConnectionSuggestion): SolutionConnection {
+    const slot = slotOfSuggestion(connections, input);
     if (!input.tool) return slot;
     const tools = findKind(slot.kind)?.tools ?? [];
     if (!tools.some((tool) => tool.identity === input.tool)) {
@@ -101,8 +102,7 @@ export function createImprovementService(deps: ImprovementServiceDeps) {
   }
 
   /** The slot a suggestion names, before the lead's tool is applied. */
-  function slotOfSuggestion(solutionKey: string | null, input: ConnectionSuggestion): SolutionConnection {
-    const connections = solutionKey ? (findSolution(solutionKey)?.startingWork.connections ?? []) : [];
+  function slotOfSuggestion(connections: readonly SolutionConnection[], input: ConnectionSuggestion): SolutionConnection {
     if (input.slotKey) {
       const slot = connections.find((connection) => connection.key === input.slotKey);
       if (!slot) throw new ValidationError("This function's entry names no tool with that slot key. Give kind instead.", { field: "slotKey", slotKey: input.slotKey });
@@ -174,7 +174,8 @@ export function createImprovementService(deps: ImprovementServiceDeps) {
     async suggestConnection(companyId: string, agentId: string, input: ConnectionSuggestion): Promise<Improvement> {
       const fn = await findFunction(db, companyId, input.businessFunctionId);
       if (!fn) throw new NotFoundError("Business function not found", { businessFunctionId: input.businessFunctionId });
-      const slot = slotFor(fn.solutionKey, input);
+      const definition = await functionDefinition(db, fn.id, fn.solutionKey);
+      const slot = slotFor(definition?.startingWork.connections ?? [], input);
       const tools = await deps.waysToConnect.toolsOfKind(companyId, slot.kind, slot.suggested, await browserScopeOfFunction(db, companyId, fn.id));
       const connected = tools.tools.find((tool) => tool.connected);
       if (connected) throw new ConflictError(`The organization already has ${connected.name} connected. Use it with list_connections.`, { code: "already_connected", identity: connected.identity });

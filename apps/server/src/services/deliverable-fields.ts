@@ -1,5 +1,6 @@
+import { functionDefinition } from "../repos/function-definition";
 import type { Executor } from "@hindsight-os/db";
-import { declaredTypesOf, findSolution, type DeliverableField } from "@hindsight-os/shared";
+import { declaredTypesOf, type DeliverableField } from "@hindsight-os/shared";
 import { ValidationError } from "../errors";
 import { findFunction, type DeliverableTypeRow } from "../repos/business-functions";
 import { identityFieldIn } from "../repos/function-of-task";
@@ -50,7 +51,7 @@ export async function identityFieldOf(db: Executor, companyId: string, type: Del
   const flagged = identityFieldIn(fields, type.key, null);
   if (flagged) return flagged;
   const fn = await findFunction(db, companyId, type.businessFunctionId);
-  return identityFieldIn(fields, type.key, fn?.solutionKey ? findSolution(fn.solutionKey) : null);
+  return identityFieldIn(fields, type.key, fn ? await functionDefinition(db, fn.id, fn.solutionKey) : null);
 }
 
 /**
@@ -64,7 +65,7 @@ export async function choiceFieldsOf(db: Executor, companyId: string, type: Deli
   const flagged = declared.filter((field) => field.choice).map((field) => field.name);
   if (flagged.length > 0) return flagged;
   const fn = await findFunction(db, companyId, type.businessFunctionId);
-  const solution = fn?.solutionKey ? findSolution(fn.solutionKey) : null;
+  const solution = fn ? await functionDefinition(db, fn.id, fn.solutionKey) : null;
   if (!solution) return [];
   for (const declaredType of declaredTypesOf(solution)) {
     if (declaredType.key !== type.key) continue;

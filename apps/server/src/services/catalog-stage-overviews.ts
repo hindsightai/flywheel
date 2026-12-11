@@ -1,5 +1,5 @@
-import { and, eq, isNotNull } from "drizzle-orm";
-import { businessFunctions, newId, pipelineStages, stageChanges, tasks as taskRows, type Database } from "@hindsight-os/db";
+import { and, eq, isNotNull, isNull } from "drizzle-orm";
+import { businessFunctions, packageInstallations, newId, pipelineStages, stageChanges, tasks as taskRows, type Database } from "@hindsight-os/db";
 import { fillVariables, findSolution, PipelineStagePatch, SYSTEM_ACTOR } from "@hindsight-os/shared";
 import { leadOfFunction } from "../repos/function-of-task";
 import { mergeSkillFiles } from "./merge-skill-files";
@@ -23,7 +23,10 @@ function incomingOverview(base: Base) {
 
 export async function upgradeStageOverviews(db: Database, tasks: Pick<TaskService, "openTriggered">) {
   const stages = await db.select({ id: pipelineStages.id, base: pipelineStages.catalogOverview })
-    .from(pipelineStages).where(isNotNull(pipelineStages.catalogOverview));
+    .from(pipelineStages)
+    .leftJoin(businessFunctions, eq(businessFunctions.pipelineId, pipelineStages.pipelineId))
+    .leftJoin(packageInstallations, eq(packageInstallations.businessFunctionId, businessFunctions.id))
+    .where(and(isNotNull(pipelineStages.catalogOverview), isNull(packageInstallations.id)));
   for (const candidate of stages) {
     const base = candidate.base;
     if (!base) continue;
