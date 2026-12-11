@@ -35,6 +35,7 @@ export * from "./api/improvements";
 export * from "./api/held-acts";
 export * from "./api/solutions";
 export * from "./api/catalog-packages";
+export * from "./solutions/compile-package";
 export * from "./api/rules";
 export * from "./solutions";
 export * from "./api/skills";
