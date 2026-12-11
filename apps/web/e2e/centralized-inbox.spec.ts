@@ -163,7 +163,7 @@ test("a fresh review plays both cuts and approves the revised video from Inbox",
     const { requestThreadId } = await review("The original cut uses the studio recording for the opening voice.");
     const path = base + `/mailbox/conversations/${requestThreadId}`;
     const detail = () => successful<{
-      unread: boolean; currentAttemptId: string | null; messages: { attempt: { id: string } | null; review: { revisionId: string } | null }[];
+      unread: boolean; currentAttemptId: string | null; messages: { attempt: { id: string } | null; review: { revisionId: string } | null; receipt: { revisionId: string | null } | null }[];
     }>(request.get(path));
     expect((await detail()).unread).toBe(true);
     await page.locator("[data-sonner-toast]").filter({ hasText: subject }).getByRole("button", { name: "Open Inbox" }).click();
@@ -205,8 +205,9 @@ test("a fresh review plays both cuts and approves the revised video from Inbox",
     await expect(approve).toHaveCount(0);
     await expect.poll(async () => (await detail()).currentAttemptId).toBeNull();
     expect((await successful<{ status: string }>(request.get(base + `/tasks/${taskId}`))).status).toBe("done");
-    const approved = await successful<{ approved: { revisionId: string } | null }>(request.get(base + `/work-products/${product.id}`));
-    expect(approved.approved?.revisionId).toBe(revised);
+    expect((await detail()).messages.at(-1)?.receipt?.revisionId).toBe(revised);
+    const work = await successful<{ deliveryDecision: unknown }>(request.get(base + `/work-products/${product.id}`));
+    expect(work.deliveryDecision).toBeNull();
   } finally {
     await endEveryRun(request, apiUrl, companyId, [editor.id]);
   }
