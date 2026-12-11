@@ -1,8 +1,8 @@
 import { randomUUID } from "node:crypto";
 import { realpath, readdir, rename, rm } from "node:fs/promises";
 import { join } from "node:path";
-import { and, eq, gt, inArray, sql } from "drizzle-orm";
-import { packageProvisioningIntents as intents, packageTargetArtifacts as cache, type Database, type Executor } from "@hindsight-os/db";
+import { and, eq, gt, inArray, ne, or, sql } from "drizzle-orm";
+import { packageInstallations as installations, packageInstallationRevisions as revisions, packageRunRevisions as pins, runs, packageProvisioningIntents as intents, packageTargetArtifacts as cache, type Database, type Executor } from "@hindsight-os/db";
 
 import { pgErrorCode } from "../db/errors";
 
@@ -32,10 +32,28 @@ async function scan(instance: string, kind: "cache" | "environments") {
   return candidates;
 }
 
-/** Each selected variant in every retained revision has an intent, including ready variants.
- * Keeping them across switches protects shared installs, prepared and rollback revisions and pinned runs. */
+export function livePackagePins(db: Executor) {
+  return db.select({ id: pins.revisionId }).from(pins).innerJoin(runs, eq(runs.id, pins.runId))
+    .where(inArray(runs.status, ["queued", "running", "scheduled_retry"]));
+}
+
+/** Retired candidates may still have a pinned operation. The active revision and its ancestors
+ * retain their entire selection for rollback. Prepared children retain software until superseded. */
 async function retained(db: Executor) {
-  const rows = await db.selectDistinct({ digest: intents.lockDigest }).from(intents).where(eq(intents.targetId, "local"));
+  const ancestry = sql`with recursive lineage(id) as (
+    select ${installations.activeRevisionId} from ${installations} where ${installations.activeRevisionId} is not null
+    union
+    select ${revisions.baseRevisionId} from ${revisions} join lineage on ${revisions.id} = lineage.id
+    where ${revisions.baseRevisionId} is not null
+  ) select id from lineage`;
+  const rows = await db.selectDistinct({ digest: intents.lockDigest }).from(intents)
+    .innerJoin(revisions, eq(revisions.id, intents.revisionId))
+    .innerJoin(installations, eq(installations.id, revisions.installationId))
+    .where(and(eq(intents.targetId, "local"), or(
+      sql`${intents.revisionId} in (${ancestry})`,
+      inArray(intents.revisionId, livePackagePins(db)),
+      and(ne(intents.state, "retired"), sql`${revisions.baseRevisionId} is not distinct from ${installations.activeRevisionId}`),
+    )));
   return new Set(rows.map(row => row.digest));
 }
 
@@ -50,7 +68,7 @@ export async function collectLocalPackageArtifacts(db: Database, instanceDir: st
   await db.transaction(async tx => {
     // An apply can register a new consumer after the scan. Hold both tables only while
     // rechecking and detaching a bounded batch. Large environments are removed after commit.
-    await tx.execute(sql`lock table ${cache}, ${intents} in share row exclusive mode nowait`);
+    await tx.execute(sql`lock table ${cache}, ${intents}, ${installations}, ${pins} in share row exclusive mode nowait`);
     const [worker] = await tx.select({ digest: cache.lockDigest }).from(cache)
       .where(and(eq(cache.targetId, "local"), eq(cache.state, "working"), gt(cache.leaseUntil, sql`now()`))).limit(1);
     if (worker) return;
@@ -67,7 +85,13 @@ export async function collectLocalPackageArtifacts(db: Database, instanceDir: st
         if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
       }
     }
-    if (removed.size) await tx.delete(cache).where(and(eq(cache.targetId, "local"), inArray(cache.lockDigest, [...removed])));
+    if (removed.size) {
+      const digests = [...removed];
+      // A branch kept ready for an old run can be reclaimed after that run finishes.
+      // A future restage must probe those variants again.
+      await tx.update(intents).set({state:"retired"}).where(and(eq(intents.targetId, "local"), inArray(intents.lockDigest, digests), ne(intents.state,"retired")));
+      await tx.delete(cache).where(and(eq(cache.targetId, "local"), inArray(cache.lockDigest, digests)));
+    }
   }).catch(error => {
     // The installer and target worker take priority. A later sweep retries on contention.
     if (pgErrorCode(error) !== "55P03") throw error;

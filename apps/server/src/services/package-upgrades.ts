@@ -5,7 +5,8 @@ import { packageCatalogSkill, shippedPackage } from "@hindsight-os/skills-catalo
 import type { SkillService } from "./skills";
 import type { RoutineService } from "./routines";
 import { nextDueAt } from "./routine-schedule";
-import { and, desc, eq, inArray, ne } from "drizzle-orm";
+import { livePackagePins } from "./package-artifact-retention";
+import { and, desc, eq, inArray, ne, notInArray } from "drizzle-orm";
 import {
   packageAccountBindings,
   toolConnections,
@@ -574,12 +575,13 @@ export function createPackageUpgradeService(deps: UpgradeDeps) {
           eq(packageInstallationRevisions.installationId, row.id),
           eq(packageInstallationRevisions.baseRevisionId, base.id),
           ne(packageInstallationRevisions.id, next.id),
+          notInArray(packageInstallationRevisions.id, livePackagePins(tx)),
         ),
       );
     await tx
       .update(packageProvisioningIntents)
       .set({ state: "retired" })
-      .where(and(inArray(packageProvisioningIntents.revisionId, superseded), inArray(packageProvisioningIntents.state, ["pending", "failed"])));
+      .where(inArray(packageProvisioningIntents.revisionId, superseded));
     return { revisionId: next.id, conflicts };
   }
   return {

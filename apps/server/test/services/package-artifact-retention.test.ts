@@ -3,6 +3,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { eq, sql } from "drizzle-orm";
 import { newId, packageInstallations, packageInstallationRevisions as revisions, packageProvisioningIntents as intents, packageRunRevisions, packageTargetArtifacts, runs } from "@hindsight-os/db";
+import { shippedPackage } from "@hindsight-os/skills-catalog";
+import { packageDigest } from "../../src/services/package-plans";
 import { SYSTEM_ACTOR } from "@hindsight-os/shared";
 import { collectLocalPackageArtifacts } from "../../src/services/package-artifact-retention";
 import { createCompany } from "../support/fixtures";
@@ -34,6 +36,7 @@ it("keeps shared, staged, rollback and pinned assets until their last target-spe
   const [base] = await ctx.db.select().from(revisions).where(eq(revisions.id, a!.activeRevisionId!));
   const selected = newId(), prepared = newId(), detached = newId();
   await ctx.db.insert(revisions).values([selected, prepared, detached].map(id => ({...base!, id, baseRevisionId: base!.id})));
+  await ctx.db.update(revisions).set({ baseRevisionId:selected }).where(eq(revisions.id,prepared));
   await ctx.db.update(packageInstallations).set({ activeRevisionId: selected }).where(eq(packageInstallations.id, a!.id));
   const runId = newId();
   await ctx.db.insert(runs).values({id:runId,agentId:first.agentIds[0]!,companyId:company.id,scope:"company",invocationSource:"manual",status:"running",harness:"fake"});
@@ -41,8 +44,8 @@ it("keeps shared, staged, rollback and pinned assets until their last target-spe
   const shared = "a".repeat(64), rollback = "b".repeat(64), pending = "c".repeat(64), pinned = "d".repeat(64), orphan = "e".repeat(64);
   const intent = (revisionId: string, lockDigest: string, state: string, targetId = "local") =>
     ({ id:newId(), revisionId, lockDigest, state, targetId, artifactId:lockDigest });
-  await ctx.db.insert(intents).values([intent(selected,shared,"ready"), intent(b!.activeRevisionId!,shared,"ready"), intent(base!.id,rollback,"ready"),
-    intent(prepared,pending,"pending"), intent(detached,pinned,"ready"), intent(prepared,orphan,"ready","other-worker")]);
+  await ctx.db.insert(intents).values([intent(selected,shared,"ready"), intent(b!.activeRevisionId!,shared,"ready"), intent(base!.id,rollback,"retired"),
+    intent(prepared,pending,"pending"), intent(detached,pinned,"retired"), intent(prepared,orphan,"ready","other-worker")]);
   for (const digest of [shared, rollback, pending, pinned, orphan]) await writeFile(join(files, digest), digest);
   await ctx.db.insert(packageTargetArtifacts).values({targetId:"local",lockDigest:orphan,state:"ready"});
   await collectLocalPackageArtifacts(ctx.db, instance);
@@ -51,6 +54,9 @@ it("keeps shared, staged, rollback and pinned assets until their last target-spe
   await ctx.db.delete(packageInstallations).where(eq(packageInstallations.id, b!.id));
   await collectLocalPackageArtifacts(ctx.db, instance);
   expect(await readFile(join(files, shared), "utf8")).toBe(shared);
+  await ctx.db.update(runs).set({ status:"completed" }).where(eq(runs.id, runId));
+  await collectLocalPackageArtifacts(ctx.db, instance);
+  expect(await readdir(files)).not.toContain(pinned);
   await ctx.db.delete(packageRunRevisions).where(eq(packageRunRevisions.runId, runId));
   await ctx.db.delete(packageInstallations).where(eq(packageInstallations.id, a!.id));
   await collectLocalPackageArtifacts(ctx.db, instance);
@@ -97,4 +103,39 @@ it("defers collection while another transaction registers package work", async (
   });
   await collectLocalPackageArtifacts(ctx.db, instance);
   expect(await readdir(files)).toEqual([]);
+});
+
+it("collects partially provisioned superseded candidates and restores their intents when restaged", async () => {
+  const company = await createCompany(ctx);
+  const installed = await ctx.services.solutions.instantiate(company.id,"answer-support-tickets",{name:"Help desk",variables:{}},SYSTEM_ACTOR);
+  const scope = { companyId:company.id,functionId:installed.businessFunctionId };
+  const original = shippedPackage("hindsight/answer-support-tickets")!;
+  const candidate = structuredClone(original);
+  candidate.manifest.version = "3.0.0";
+  const ready = "a".repeat(64), waiting = "b".repeat(64);
+  for (const digest of [ready,waiting]) {
+    candidate.components["weekly-topic-review"]!.artifacts.push(digest);
+    candidate.lock.artifacts[digest] = {operation:"prerequisite", variants:[{platform:"any",arch:"any",sha256:digest,bytes:0,url:"https://example.invalid/prerequisite"}]};
+  }
+  candidate.digest = packageDigest(candidate);
+  const upgrades = ctx.services.solutions.upgrades;
+  const input = { ...scope, release:candidate };
+  const preview = await upgrades.preview(input);
+  const discarded = await upgrades.stage(input,preview.digest);
+  await ctx.db.update(intents).set({state:"ready"}).where(eq(intents.lockDigest, ready));
+  await writeFile(join(files,ready),"cached");
+  const alternative = {...scope,release:original,selection:{components:{"weekly-topic-review":false}}};
+  const selected = await upgrades.preview(alternative);
+  const selectedId = await upgrades.stage(alternative,selected.digest);
+  await upgrades.activate(company.id,scope.functionId,selectedId,selected.baseRevisionId,SYSTEM_ACTOR);
+  expect((await ctx.db.select().from(intents).where(eq(intents.revisionId,discarded))).map(i => i.state)).toEqual(["retired","retired"]);
+  await collectLocalPackageArtifacts(ctx.db,instance);
+  expect(await readdir(files)).toEqual([]);
+  await upgrades.activate(company.id,scope.functionId,selected.baseRevisionId,selectedId,SYSTEM_ACTOR,true);
+  const restored = await upgrades.preview(input);
+  expect(await upgrades.stage(input,restored.digest)).toBe(discarded);
+  expect((await ctx.db.select().from(intents).where(eq(intents.revisionId,discarded))).map(i => i.state)).toEqual(["pending","pending"]);
+  await writeFile(join(files,ready),"reprovisioned");
+  await collectLocalPackageArtifacts(ctx.db,instance);
+  expect(await readdir(files)).toEqual([ready]);
 });
