@@ -1,3 +1,4 @@
+import { manualPublicationEvidence } from "../api/work-evidence";
 import { Solution, type SolutionInput } from "../api/solutions";
 
 /**
@@ -46,6 +47,7 @@ const definition: SolutionInput = {
     ],
   },
   /** The same type as TRACKS: the function tracks a card and the card is what goes out to the sellers. */
+  finalEvidence: [{ typeKey: "battlecard", stageKey: "published", key: "publication-confirmation", definition: manualPublicationEvidence }],
   produces: [{ key: "battlecard", label: "Battlecard", completedBy: "publish", resultAfterHours: 168 }],
   behavesLike: "artifact",
   steps: [
@@ -57,7 +59,7 @@ const definition: SolutionInput = {
   /** No promise. The Analyst proposes the pace in the plan. After the boss accepts the plan, the Analyst sets the promise with set_cadence from it. */
   promises: null,
   reports: [
-    { name: "Battlecards published", does: "Agents will keep one current card per competitor and publish each change.", sourceBinding: { capability: "deliverables_sent" }, source: "count", from: "battlecard rows", unit: "count" },
+    { name: "Battlecards published", does: "Agents will keep one current card per competitor and publish each change.", sourceBinding: { capability: "publications_confirmed" }, source: "count", from: "battlecard rows", unit: "count" },
   ],
   /**
    * The rules this entry starts with. Every team also gets the standard rules.

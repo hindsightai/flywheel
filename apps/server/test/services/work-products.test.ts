@@ -98,17 +98,21 @@ describe("a version-bound inbox review", () => {
     const path = `/api/v1/companies/${companyId}/interactions/${first.id}/document-review`;
     const { target } = await (await ctx.request("GET", path)).json() as { target: { revisionId: string; attemptId: string } };
     expect(target.revisionId).toBe(original.row.currentRevisionId);
+    expect((await ctx.services.workProducts.get(companyId, work.id, auth)).pendingDocumentReview).toMatchObject({
+      threadId: first.requestThreadId, revisionId: target.revisionId, revisionNumber: 1,
+    });
     await t.aWrittenTask(work.id, stages.get("review")!, t.editor.id);
     const res = await ctx.request("POST", path, { revisionId: target.revisionId, attemptId: target.attemptId, submissionId: newId(),
       outcome: "approve", body: "# Conditional offer", comments: [{ body: "Keep this heading", source: "draft", quote: "Conditional", start: 2, end: 13, prefix: "# ", suffix: " offer" }] });
     expect(res.status, await res.clone().text()).toBe(200);
     const product = await ctx.services.workProducts.get(companyId, work.id);
     expect(product.deliverable?.body).toBe("# Conditional offer");
-    expect(product.approved?.revisionId).toBe(product.deliverable!.revisions[0]!.id);
+    const edited = product.deliverable!.revisions[0]!.id;
+    expect(product.deliveryDecision).toBeNull();
     expect((await reads.detail(auth, first.requestThreadId!))!.messages).toMatchObject([
       { review: { markdown: "# Offer", revisionId: target.revisionId } },
-      { receipt: { revisionId: product.approved!.revisionId }, body: expect.stringContaining("revision 2"),
-        document: { revisionId: product.approved!.revisionId, revisionNumber: 2, body: "# Conditional offer", previousBody: "# Offer" } },
+      { receipt: { revisionId: edited }, body: expect.stringContaining("revision 2"),
+        document: { revisionId: edited, revisionNumber: 2, body: "# Conditional offer", previousBody: "# Offer" } },
     ]);
   });
 
@@ -218,8 +222,8 @@ describe("a version-bound inbox review", () => {
     expect(await ctx.services.requestThreadMutations.actOnRequest(second.id, {
       action: "approve", deliveryKey: newId(), attemptId: second.currentAttemptId!,
     }, auth)).toMatchObject({ status: "accepted" });
-    expect((await ctx.services.workProducts.get(companyId, work.id)).approved).toMatchObject({
-      revisionId: b.row.currentRevisionId, mediaArtifactId: null, assetId: null,
-    });
+    const reviewed = await ctx.services.workProducts.get(companyId, work.id);
+    expect(reviewed.deliveryDecision).toBeNull();
+    expect(reviewed.deliverable?.revisions[0]?.id).toBe(b.row.currentRevisionId);
   });
 });

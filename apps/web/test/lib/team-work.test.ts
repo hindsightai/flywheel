@@ -1,6 +1,6 @@
 import { connectionWorkTitle, findSolution, type Task, type TaskListItem } from "@hindsight-os/shared";
 import { businessFunction, functionIds, oneOfEach, solution as videoSolution, team, teamIds, waitingGroup, waitingQuestion, workProduct } from "@/components/teams/test-fixtures";
-import { workProductItem } from "@/components/work-products/test-fixtures";
+import { publishedOutcome, workProductItem } from "@/components/work-products/test-fixtures";
 import { ids } from "@test/fixtures";
 import { boardTasks, connectionStates, isPublishedWork, markOptional, onBoard, platformOf, splitByTeam, waitingOnPerson } from "../../src/lib/team-work";
 
@@ -70,7 +70,8 @@ describe("the tasks the queue holds", () => {
 /** Spec 2026-11-03: Published is the work products of PRODUCES types that went out, and nothing else. */
 describe("published work", () => {
   it("holds a sent-out work product of a PRODUCES type, and leaves out an open one and a closed tracked one", () => {
-    expect(isPublishedWork(workProductItem({ sentOutAt: "2026-10-29T09:00:00.000Z" }))).toBe(true);
+    expect(isPublishedWork(workProductItem({ sentOutAt: "2026-10-29T09:00:00.000Z" }))).toBe(false);
+    expect(isPublishedWork(workProductItem({ outcome: publishedOutcome("2026-10-29T09:00:00.000Z") }))).toBe(true);
     expect(isPublishedWork(workProductItem())).toBe(false);
     expect(isPublishedWork(workProductItem({ closedAt: "2026-10-29T09:00:00.000Z", type: { id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e8f01", key: "ticket", label: "Ticket", isDeliverable: false, deliverableMedia: null } }))).toBe(false);
   });

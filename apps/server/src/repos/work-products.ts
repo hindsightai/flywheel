@@ -8,7 +8,7 @@ export type NewWorkProductRow = typeof workProducts.$inferInsert;
 export type WorkProductActivityRow = typeof workProductActivity.$inferSelect;
 export type StageRow = typeof pipelineStages.$inferSelect;
 
-export type WorkProductActivityKind = "created" | "moved" | "sent_back" | "sent_out" | "closed" | "fields_changed";
+export type WorkProductActivityKind = "created" | "moved" | "sent_back" | "sent_out" | "closed" | "fields_changed" | "outcome_corrected" | "outcome_confirmed";
 
 /** Built with conditional assignment so no key is ever explicitly undefined. */
 export interface WorkProductChanges {

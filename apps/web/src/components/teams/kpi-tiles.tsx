@@ -65,7 +65,7 @@ function withPublished(tiles: Tile[], published: number | undefined): Tile[] {
 }
 
 function countsAllPublished(measure: Measure | undefined) {
-  return measure?.sourceBinding?.capability === "deliverables_sent" && !measure.sourceBinding.typeKey;
+  return measure?.sourceBinding?.capability === "publications_confirmed" && !measure.sourceBinding.typeKey;
 }
 
 function tilesOf(readings: readonly KpiReading[], measures: readonly Measure[]): Tile[] {

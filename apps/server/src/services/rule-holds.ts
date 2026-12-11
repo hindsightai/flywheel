@@ -1,6 +1,7 @@
 import { and, desc, eq, exists, inArray, isNotNull, ne, or, sql } from "drizzle-orm";
 import { artifacts, businessFunctions, deliverableTypes, newId, pipelineStages, requestThreadAttempts, requestThreadMessages, taskInteractions, tasks, workProducts, type Database, type Executor } from "@hindsight-os/db";
-import { heldRequestTitle, pacingOf, SERVER_HELD_ACTS, SYSTEM_ACTOR, type ActKind, type Actor, type HoldDecision, type Rule, type RuleOffer, type ToolRiskLevel } from "@hindsight-os/shared";
+import { type RequestEffect, heldRequestTitle, pacingOf, SERVER_HELD_ACTS, SYSTEM_ACTOR, type ActKind, type Actor, type HoldDecision, type Rule, type RuleOffer, type ToolRiskLevel } from "@hindsight-os/shared";
+import { terminalStagePredicate } from "../repos/work-products";
 import { findRequestThreadBySource, getOpenRequestAttempt } from "../repos/request-threads";
 import type { ReviewOffer, ApprovePayload, TaskInteraction } from "@hindsight-os/shared";
 import type { RuleService } from "./rules";
@@ -12,13 +13,13 @@ import { scopeOfCall, type CallScope } from "../repos/function-of-task";
 import type { TaskRow } from "../repos/tasks";
 import { findAgent } from "../repos/agents";
 import { findCompanyById } from "../repos/companies";
-import { approvedSinceLastChange, findOpenApproveForTaskEffect, listOverdueRuleRequests, findInteraction, toTaskInteraction } from "../repos/interactions";
+import { findDeliveryApproval, newFileSinceApproval, findOpenApproveForTaskEffect, listOverdueRuleRequests, findInteraction, toTaskInteraction } from "../repos/interactions";
 import type { HireHoldSeam } from "./agents";
 import type { InteractionService } from "./interactions";
 import { existingReviewThread } from "../repos/request-reviews";
 import { nextStageOf, wouldSendOut } from "./stage-graph";
 import { assertChangedFile, assertSignOffMediaWithin } from "./version-media";
-import { currentDeliverableRevisionOfTask, deliverableMediaOf } from "../repos/work-product-reads";
+import { currentDeliverableRevisionId, currentDeliverableRevisionOfTask, deliverableMediaOf } from "../repos/work-product-reads";
 import { listRows as listPermissionRows, type ToolPermissionRow } from "../repos/tool-permissions";
 import { findConnection } from "../repos/tool-connections";
 import { insertAuditEvent } from "../repos/tool-audit-events";
@@ -110,6 +111,8 @@ export async function withLiveOffers(db: Executor, companyId: string, list: Rule
 }
 
 /** A deliverable task held at done: the sentence the agent reads, the rule, and the request the person decides. */
+export type DeliveryMove = NonNullable<Extract<RequestEffect, { kind: "send_out" }>["move"]>;
+
 export interface TaskHold {
   preparation?: { revisionId: string | null };
   refusal: string;
@@ -374,6 +377,25 @@ export async function taskHold(tx: Executor, companyId: string, task: { id: stri
   return (await decideFor(tx, companyId, rule, task)) === "wait" ? rule : null;
 }
 
+async function currentDeliveryDecision(tx: Executor, companyId: string, workProductId: string, revisionId: string | null, rule: repo.RuleRow | null) {
+  if (!revisionId) return null;
+  const receipt = await findDeliveryApproval(tx, companyId, workProductId, revisionId, true);
+  if (!receipt?.resolvedAt || await newFileSinceApproval(tx, companyId, workProductId, receipt.resolvedAt)) return null;
+  if (receipt.resolvedByKind === "system" && rule && receipt.payload.ruleId !== rule.id) return null;
+  return receipt;
+}
+
+/** Call inside the transaction holding the work product lock before exposing or sending its deliverable. */
+export async function deliveryAuthorization(tx: Executor, work: typeof workProducts.$inferSelect) {
+  const revision = await currentDeliverableRevisionId(tx, work.companyId, work.id);
+  const rule = strictestOf(await repo.listHoldingRules(tx, work.companyId, work.businessFunctionId, "send_out_deliverable"));
+  const receipt = await currentDeliveryDecision(tx, work.companyId, work.id, revision, rule);
+  if (!receipt && await decideFor(tx, work.companyId, rule, { id: work.id, businessFunctionId: work.businessFunctionId, workProductId: work.id }) === "wait")
+    throw new ConflictError("Review the current deliverable before delivery.", { code: "delivery_approval_required", revisionId: revision });
+  return { revisionId: revision, kind: receipt?.resolvedByKind === "user" ? "review" as const : "policy" as const,
+    interactionId: receipt?.id ?? null, ruleId: rule?.id ?? null };
+}
+
 /**
  * Of the rules that hold one act, the one that holds the most.
  *
@@ -493,7 +515,7 @@ const refusalOf = (sentence: string) => `${sentence} The task stays in review an
  * The hold a rule puts on a deliverable.
  *
  * A rule with the act `send_out_deliverable` holds the resolve of a deliverable. An agent that sends one out gets
- * a 409 and an approval a person decides. A person sending out their own deliverable is never held.
+ * a 409 and an approval a person decides. Owner actions use the same review as agent actions.
  *
  * The trust count lives on the rule row. A clean approval adds one. A change asked sets the count in a row back
  * to zero and adds one change. The product offers a sample when the count earns it, and a person accepts by
@@ -532,26 +554,25 @@ export function createRuleHoldService(deps: RuleHoldServiceDeps) {
    * Part 3, Task 3.3: the hold on done for a deliverable task, on the caller's transaction.
    *
    * The done of the last task before a terminal stage sends its work product out (spec 2026-11-03, rule 7). An
-   * active `send_out_deliverable` rule of its function holds that. A person's act is never held, because the person
-   * is already here. Null when nothing holds the task.
+   * active `send_out_deliverable` rule of its function holds that. This also checks the final delivery task. Null when nothing holds the task.
    *
    * Task 3.14: on a hold it opens an `approve` request on the task, carrying the act, or it uses the one already
    * open. A try after a change was asked sends the same request back to the person. The caller keeps the task open
    * and answers the refusal after its transaction commits.
    */
-  async function guardTaskWithin(tx: Executor, companyId: string, task: TaskRow, actor: RequestActor | null, offer?: ReviewOffer): Promise<TaskHold | null> {
-    if (actor?.kind !== "agent" || !task.workProductId) return null;
+  async function guardTaskWithin(tx: Executor, companyId: string, task: TaskRow, actor: RequestActor | null, offer?: ReviewOffer, move?: DeliveryMove, forDispatch = false): Promise<TaskHold | null> {
+    if (!task.workProductId) return null;
     // Only a done that sends a work product out is held. Other work stays inside the organization.
-    if (!(await wouldSendOut(tx, task))) return null;
+    if (!move && !forDispatch && !(await wouldSendOut(tx, task))) return null;
     const [type] = await tx
-      .select({ title: workProducts.title, label: deliverableTypes.label, fields: deliverableTypes.fields })
+      .select({ title: workProducts.title, functionId: workProducts.businessFunctionId, label: deliverableTypes.label, fields: deliverableTypes.fields, isDeliverable: deliverableTypes.isDeliverable })
       .from(workProducts)
       .innerJoin(deliverableTypes, eq(deliverableTypes.id, workProducts.typeId))
       .where(and(eq(workProducts.companyId, companyId), eq(workProducts.id, task.workProductId)))
       .limit(1);
     const label = type?.label ?? null;
-    if (!task.businessFunctionId) return null;
-    const rule = await holdOf(tx, companyId, task.businessFunctionId);
+    if (!type?.isDeliverable) return null;
+    const rule = await holdOf(tx, companyId, type.functionId);
     if (!rule) return null;
     /*
      * A person approves what they can see. On 2026-11-19 the Editor rendered a Short and never handed it over. The
@@ -574,13 +595,28 @@ export function createRuleHoldService(deps: RuleHoldServiceDeps) {
     // A second try waits for the request the first opened. Two requests for one act ask the person twice.
     // It is read before the sample, because later sends move the count and must not let a held task go.
     const open = await findOpenApproveForTaskEffect(tx, companyId, "send_out", task.id);
-    if (!open && (await approvedSinceLastChange(tx, companyId, task.workProductId!))) return null;
-    if (!open && (await decideFor(tx, companyId, rule, task)) !== "wait") return null;
+    const revision = await currentDeliverableRevisionOfTask(tx, companyId, task.id, { lock: true });
+    if (!open && revision) {
+      const [other] = await tx.select({ id: taskInteractions.id }).from(taskInteractions)
+        .innerJoin(tasks, eq(tasks.id, taskInteractions.taskId))
+        .where(and(eq(taskInteractions.companyId, companyId), eq(tasks.workProductId, task.workProductId),
+          eq(taskInteractions.kind, "approve"), eq(taskInteractions.status, "pending"),
+          sql`${taskInteractions.payload}->'effect'->>'kind' = 'send_out'`,
+          sql`${taskInteractions.payload}->>'revisionId' = ${revision.revisionId}`,
+          sql`coalesce(${taskInteractions.payload}->>'checkpoint', ${taskInteractions.payload}->>'reviewedDocument') is null`)).limit(1);
+      if (other) return { ruleId: rule.id, requestId: other.id, refusal: "The current revision is waiting for its delivery review." };
+    }
+    const approval = await currentDeliveryDecision(tx, companyId, task.workProductId, revision?.revisionId ?? null, rule);
+    if (!open && approval) return null;
+    if (!open && (await decideFor(tx, companyId, rule, { ...task, businessFunctionId: type.functionId })) !== "wait") return null;
 
+    if (!revision) return { ruleId: rule.id, preparation: { revisionId: null },
+      refusal: "Write the deliverable revision before asking the owner to authorize delivery." };
+    const authorId = actor?.kind === "agent" ? actor.id : task.assigneeKind === "agent" ? task.assigneeId : null;
+    if (!authorId && revision) throw new ConflictError("Assign an agent to prepare the delivery review.");
     const act = actWords(label);
     // The person reads what an approval starts: the stage it goes to and who works it there.
     const next = await nextStageOf(tx, task);
-    const revision = await currentDeliverableRevisionOfTask(tx, companyId, task.id, { lock: true });
     if (offer && (!revision || offer.revisionId !== revision.revisionId)) throw new ConflictError("The work changed. Read the current revision before asking for approval.");
     const existingThread = await existingReviewThread(tx, companyId, task.workProductId, task.id, "send_out");
     if (offer?.threadId && offer.threadId !== existingThread) throw new ConflictError("This review belongs to another conversation.");
@@ -591,7 +627,7 @@ export function createRuleHoldService(deps: RuleHoldServiceDeps) {
       throw new ConflictError("Answer the boss in this conversation. Retry completion with reviewOffer, the threadId and expectedAttemptId below.", { threadId: existingThread, expectedAttemptId: last.id, revisionId: revision?.revisionId });
     }
     if (offer?.expectedAttemptId && offer.expectedAttemptId !== last?.id && !open) throw new ConflictError("This review has changed. Read the latest reply.");
-    const [policy] = await tx.select({ review: pipelineStages.review }).from(workProducts)
+    const [policy] = await tx.select({ review: pipelineStages.review, final: terminalStagePredicate() }).from(workProducts)
       .innerJoin(pipelineStages, eq(pipelineStages.id, workProducts.stageId))
       .where(and(eq(workProducts.companyId, companyId), eq(workProducts.id, task.workProductId)));
     if (!open && policy?.review?.material === "preview" && (!offer?.previewUrl || !revision)) {
@@ -611,7 +647,7 @@ export function createRuleHoldService(deps: RuleHoldServiceDeps) {
       const thread = await findRequestThreadBySource(tx, companyId, source);
       const attempt = thread && await getOpenRequestAttempt(tx, thread.id);
       if (attempt?.sourceId === request.id) return;
-      await deps.requests.publishExistingReviewWithin(tx, companyId, actor.id, request, {
+      await deps.requests.publishExistingReviewWithin(tx, companyId, authorId!, request, {
         ...(offer ?? { subject: reviewSubject, body: reviewBody, deliveryKey: newId() }), ...(thread ? { threadId: thread.id } : {}),
       }, { ruleId: rule.id, requestId: request.id }, !offer);
     };
@@ -635,12 +671,12 @@ export function createRuleHoldService(deps: RuleHoldServiceDeps) {
       {
         title: reviewSubject,
         detail: reviewBody,
-        effect: { kind: "send_out", taskId: task.id },
+        effect: { kind: "send_out", taskId: task.id, ...(move ? { move } : (policy?.final || forDispatch) ? { resumeDelivery: true } : {}) },
         ruleId: rule.id,
         subject: { kind: "task_action", action: act, taskIdentifier: task.identifier, taskTitle: task.title, taskId: task.id },
       },
-      { kind: "agent", id: actor.id },
-      actor.runId ?? null,
+      authorId ? { kind: "agent", id: authorId } : null,
+      actor?.runId ?? null,
     );
     await offerReview(opened);
     log.info("a rule held a deliverable task", { companyId, taskId: task.id, businessFunctionId: task.businessFunctionId, ruleId: rule.id, requestId: opened.id });

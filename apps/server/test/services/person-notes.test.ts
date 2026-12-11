@@ -1,7 +1,7 @@
 import { eq } from "drizzle-orm";
 import { agents, businessFunctions, documentAnnotations, newId, taskComments, tasks } from "@hindsight-os/db";
 import { TaskCreate, WORK_PRODUCT_DELIVERABLE_KEY, type Task } from "@hindsight-os/shared";
-import { aWorkProduct, boundAgent, createBusinessFunction, createCompany, createTeam, hireAgent, stagesForType, startRun } from "../support/fixtures";
+import { aWorkProduct, writeTestDeliverable, boundAgent, createBusinessFunction, createCompany, createTeam, hireAgent, stagesForType, startRun } from "../support/fixtures";
 import { findDocumentByOwnerKey } from "../../src/repos/documents";
 import { createTestContext, type TestContext } from "../support/harness";
 
@@ -55,11 +55,14 @@ describe("a note of the person", () => {
 
   it("in a verdict is read with the note of the verdict", async () => {
     await ctx.services.rules.create(companyId, { businessFunctionId: functionId, text: "Hold every script for my approval before it goes out.", act: "send_out_deliverable" }, by());
-    const { task } = await aWorkProduct(ctx, companyId, { functionId, typeId, title: "Mem0 video" });
+    const { task, workProduct } = await aWorkProduct(ctx, companyId, { functionId, typeId, title: "Mem0 video" });
+    await writeTestDeliverable(ctx, companyId, workProduct.id);
     await ctx.db.update(tasks).set({ createdByKind: "agent", createdById: writer.id }).where(eq(tasks.id, task!.id));
     const asWriter = boundAgent(writer.apiKey.token, (await startRun(ctx, companyId, writer.id, task!.id)).id);
     const requestId = String((await (await ctx.request("PATCH", `${base()}/tasks/${task!.id}`, { status: "done" }, asWriter)).json()).error.details.requestId);
-    expect((await ctx.request("POST", `${base()}/interactions/${requestId}/request-change`, { note: "Name the price in each script." })).status).toBe(200);
+    const requests = await (await ctx.request("GET", `${base()}/tasks/${task!.id}/interactions`)).json();
+    const attemptId = requests.items.find((row: { id: string }) => row.id === requestId).payload.requestAttemptId;
+    expect((await ctx.request("POST", `${base()}/interactions/${requestId}/request-change`, { note: "Name the price in each script.", shownAttemptId: attemptId })).status).toBe(200);
     expect(await readNote(`verdict:${task!.id}:r1`)).toMatchObject({ taskId: task!.id, personId: ctx.operator.id, businessFunctionId: functionId, text: "Name the price in each script." });
     expect(await readNote(`verdict:${task!.id}:r2`)).toBeNull();
   });

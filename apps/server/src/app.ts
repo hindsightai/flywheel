@@ -487,8 +487,9 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   // Work products carry the stage. A given stage task goes through the task create path.
   // Part 3: the getting-started steps are built further down. A pilot that goes out ends its step through this.
   const gettingStartedRef: { current: GettingStartedService | null } = { current: null };
-  const stageMoves = createStageMoves({ log: deps.log, tasks, wakes, runs, gettingStarted: gettingStartedRef });
-  const workProducts = createWorkProductService({ db: deps.db, log: deps.log, moves: stageMoves });
+  const stageMoves = createStageMoves({ log: deps.log, holds: holdsRef, tasks, wakes, runs, gettingStarted: gettingStartedRef });
+  const documents = createDocumentService({ db: deps.db, log: deps.log, banks });
+  const workProducts = createWorkProductService({ db: deps.db, log: deps.log, moves: stageMoves, documents });
   Object.assign(stageMovesRef, { afterTaskDoneWithin: stageMoves.afterTaskDoneWithin, sendBackWithin: stageMoves.sendBackWithin, askForNextTaskOfTaskWithin: stageMoves.askForNextTaskOfTaskWithin });
   tasksRef.current = tasks;
   /**
@@ -509,7 +510,6 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   const requestEffectsRef: RequestEffectsSeam = { settleRequestWithin: notBuiltYet };
   // Task 3.16: a held tool call is decided by the tool layer, which is built further down.
   const heldCallsRef: HeldCallSeam = { decide: notBuiltYet };
-  const documents = createDocumentService({ db: deps.db, log: deps.log, banks });
   const lookbackReports = createLookbackReports({ db: deps.db, documents, teamBanks, tasks });
   // Every answer of the boss goes into "What the boss told the team": a setup answer, a connection, and the answer to a question of an agent.
   const recordAnswerWithin = createAnswerRecorder({ log: deps.log, documents });
@@ -543,7 +543,7 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   // a handover, so they are built here rather than further down.
   const attachments = createAttachmentService({ db: deps.db, sharedAssetDir: config.sharedAssetDir, dataDir: config.instanceDir ?? join(tmpdir(), "hindsight-os") });
   const artifacts = createArtifactService({ db: deps.db });
-  const agentApi = createAgentApiService({ db: deps.db, log: deps.log, tasks, runs, wakes, blockers, documents, trust, attachments, artifacts, config, requests: interactions, workProducts, moves: stageMoves, reviews });
+  const agentApi = createAgentApiService({ holds: holdsRef, db: deps.db, log: deps.log, tasks, runs, wakes, blockers, documents, trust, attachments, artifacts, config, requests: interactions, workProducts, moves: stageMoves, reviews });
   // The connector seam is chosen exactly once, here: everything downstream takes whatever this hands it. The
   // stub is the Playwright flow's, and `config.stubMcp` is only ever true when HOS_STUB_MCP=1 says so.
   const connector = deps.mcp ?? (config.stubMcp ? stubConnector : defaultConnector);
@@ -663,7 +663,7 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   // The point of the whole phase: the one place a tool call happens. It decides through `toolPolicies.decide` —
   // the same function the operator's "what would happen" page calls — resolves the credential server-side, calls
   // upstream, redacts, records, and answers. Nothing about a credential reaches an agent's process.
-  const toolInvocations = createToolInvocationsService({ db: deps.db, log: deps.log, toolPolicies, toolConnections, toolProfiles, secrets, approvals: toolApprovalRef });
+  const toolInvocations = createToolInvocationsService({ holds: holdsRef, db: deps.db, log: deps.log, toolPolicies, toolConnections, toolProfiles, secrets, approvals: toolApprovalRef });
   // A call the rulebook will not make on its own: it stops, the operator reads the call itself, and approving it
   // runs exactly what they read — verified by a signature over the arguments, which is why the request seals them.
   // Built here, between the invocation path and the inbox, because it needs the first and is read by the second.
@@ -811,7 +811,7 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   const hypothesesService = createHypothesisService({ db: deps.db, log: deps.log });
   const goalsService = createGoalService({ db: deps.db });
   const schedule = createScheduleService({ db: deps.db, log: deps.log, tasks, blockers });
-  const approvalEffects = createApprovalEffects({ log: deps.log, tasks, agents, plans, skills: skillsService, heldActs, wakes, gettingStarted });
+  const approvalEffects = createApprovalEffects({ log: deps.log, moves: stageMoves, tasks, agents, plans, skills: skillsService, heldActs, wakes, gettingStarted });
   requestEffectsRef.settleRequestWithin = approvalEffects.settleRequestWithin;
   requestEffectsRef.prepareBeforeDecision = approvalEffects.prepareBeforeDecision;
   const keptRoutines = createKeptRoutines({ db: deps.db, log: deps.log, routines, skills: skillsService });
@@ -917,7 +917,7 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   runtime.registerPhase("browser-pools", { everyMs: 60_000, run: (now) => environments.ensureBrowserPools(now).then(() => undefined) });
   const learnings = createLearningsService({ db: deps.db });
   // Built after the runtime, because the job needs the recovery pass, the executor's map of live runs and the run service.
-  const supervisor = createSupervisorService({ db: deps.db, log: deps.log, blockers, tasks, stageMoves, runs, recovery: runtime.recovery, executor: runtime.executor, agentApi, wakes });
+  const supervisor = createSupervisorService({ holds: holdsRef, db: deps.db, log: deps.log, blockers, tasks, stageMoves, runs, recovery: runtime.recovery, executor: runtime.executor, agentApi, wakes });
   runtime.attachSupervisor(supervisor);
   runtime.registerPhase("lookback-dispatch", { everyMs: 30_000, run: () => dispatchPendingLookbacks(deps.db, tasks, skillsService).then(() => undefined) });
   runtime.registerPhase("work-product-memory", { everyMs: 30_000, run: async now => workMemoryDelivery.startDelivery(now) });
@@ -1079,7 +1079,7 @@ export function createApp({ config, deps, services = createServices({ config, de
   app.route("/", factRoutes({ facts, currentActor, principal }));
   app.route("/", dashboardLayoutRoutes(deps.db, principal));
   app.route("/", agentWorkDefinitionRoutes({ db: deps.db, principal, tasks, trust }));
-  app.route("/", similarWorkRoutes(deps.db, principal, trust, services.documents, services.similarWork, services.workMemorySettings, { tasks: services.tasks, stages: services.stageMoves }));
+  app.route("/", similarWorkRoutes(deps.db, principal, trust, services.documents, services.similarWork, services.workMemorySettings, { tenancy: slots.TENANCY, tasks: services.tasks, stages: services.stageMoves }));
   app.route("/", feedbackDecisionRoutes(principal, trust, services.feedbackDecisions));
   app.route("/", agentLookbackRoutes({ principal, trust, lookbacks: services.lookbackReports, readSource: (p, ref) => readLookbackSource(deps.db, p, ref) }));
   app.route("/", agentReviewRoutes({ principal, trust, reviews: services.reviews, handoff: createDocumentReviewHandoff(deps.db, annotations) }));
@@ -1112,7 +1112,7 @@ export function createApp({ config, deps, services = createServices({ config, de
   app.route("/", routineRoutes({ routines, currentActor, fireLimit: routineFireLimit }));
   app.route("/", annotationRoutes({ annotations, currentActor, capabilities: { db: deps.db, principal, tenancy: slots.TENANCY } }));
   app.route("/", pipelineRoutes({ pipelines, currentActor, principal }));
-  app.route("/", workProductRoutes({ workProducts, currentActor }));
+  app.route("/", workProductRoutes({ workProducts, currentActor, capabilities: { db: deps.db, principal, tenancy: slots.TENANCY } }));
   app.route("/", waitingRoutes({ waiting, principal }));
   app.route("/", skillRoutes({ skills: skillsService, currentActor, principal }));
   app.route("/", setupChangeRoutes({ setupChanges: services.setupChanges }));

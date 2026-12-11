@@ -1,6 +1,23 @@
+import { requestThreadVisibleTo, type RequestThreadActor } from "./request-threads";
 import { mailRecipient } from "./mail-recipient";
 import { tasks, workProducts, requestThreads, requestReviewObligations, requestThreadAttempts, taskInteractions, type Executor } from "@hindsight-os/db";
 import { and, eq, exists, inArray, ne, or, sql, type SQL } from "drizzle-orm";
+
+/** A visible open review of the exact deliverable, including one on a dependency-blocked task. */
+export async function visibleDocumentReview(db: Executor, viewer: RequestThreadActor, workId: string, documentId: string, revisionId: string) {
+  const [row] = await db.select({ threadId: requestThreads.id, taskId: taskInteractions.taskId })
+    .from(requestThreadAttempts)
+    .innerJoin(requestThreads, eq(requestThreads.id, requestThreadAttempts.threadId))
+    .innerJoin(taskInteractions, and(eq(requestThreadAttempts.sourceKind, "interaction"), eq(requestThreadAttempts.sourceId, sql`${taskInteractions.id}::text`)))
+    .innerJoin(tasks, eq(tasks.id, taskInteractions.taskId))
+    .where(and(requestThreadVisibleTo(viewer), eq(tasks.companyId, viewer.companyId), eq(tasks.workProductId, workId),
+      eq(taskInteractions.companyId, viewer.companyId), eq(taskInteractions.kind, "approve"), eq(taskInteractions.status, "pending"),
+      eq(requestThreadAttempts.status, "open"),
+      or(and(sql`${requestThreadAttempts.reviewedDocument}->>'documentId' = ${documentId}`, sql`${requestThreadAttempts.reviewedDocument}->>'revisionId' = ${revisionId}`),
+        and(sql`${requestThreadAttempts.review}->>'workProductId' = ${workId}`, sql`${requestThreadAttempts.review}->>'revisionId' = ${revisionId}`))))
+    .orderBy(taskInteractions.pendingSince, taskInteractions.id).limit(1);
+  return row ?? null;
+}
 
 const active = inArray(requestReviewObligations.status, ["ready", "revising"]);
 

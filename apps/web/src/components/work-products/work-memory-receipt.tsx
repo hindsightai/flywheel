@@ -5,6 +5,8 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
 import { WorkMemoryAccountStatus, WorkMemorySettings, type WorkMemoryReceipt as Receipt, type WorkProductDetail } from "@hindsight-os/shared";
 import { Button, Input } from "@hindsight-os/ui";
+import { queryKeys } from "@/lib/api/keys";
+import { useMe } from "@/lib/api/me";
 import { apiFetch } from "@/lib/api/client";
 
 export function WorkMemoryReceipt(props: { item: WorkProductDetail; onScreen: string | null }) {
@@ -33,17 +35,27 @@ function AccountStatus({ item }: { item: WorkProductDetail }) {
 }
 
 function ReceiptControls({ item, onScreen }: { item: WorkProductDetail; onScreen: string | null }) {
-  const { companyId, stage, approved } = item;
+  const { companyId, stage } = item;
   const gate = item.completionEvidence;
   const source = gate?.definition.receipt;
   const paidOn = item.fields[source?.kind === "bank_settlement" ? source.settledOnField : "paid-on"];
   const payment = !item.type.isDeliverable && typeof paidOn === "string" && /^\d{4}-\d{2}-\d{2}$/.test(paidOn);
-  const publish = item.type.isDeliverable && approved && approved.revisionId === onScreen && approved.revisionId === item.deliverable?.revisions[0]?.id;
+  const version = item.deliverable?.revisions[0];
+  const canConfirm = useMe().data?.memberships.some(membership => membership.companyId === companyId && membership.role === "owner") === true;
+  const reviewingDelivery = canConfirm && !!version && version.id === onScreen && !item.stopReason && item.outcome?.status !== "published";
+  const authorized = reviewingDelivery && item.deliveryDecision?.revisionId === version.id;
+  const afterHandoff = reviewingDelivery && item.outcome?.canConfirmPublication && item.outcome.revisionId === version.id;
   const settings = useQuery({
     queryKey: ["company", companyId, "work-memory", item.function.id, item.type.id],
     queryFn: ({ signal }) => apiFetch(`/companies/${companyId}/business-functions/${item.function.id}/work-memory/${item.type.id}`, { schema: WorkMemorySettings, signal }),
-    enabled: !gate && !!stage && !item.stopReason && !!(payment || publish),
+    enabled: !gate && !!stage && !item.stopReason && (payment || (!!authorized && !!item.sentOutAt)),
   });
+  const mapping = settings.data?.policy.terminals.find(rule => rule.stageId === stage?.id);
+  const receiptConfigured = gate ? !gate.accepted && source?.kind === "publication" && !source.afterHandoff
+    : !!item.sentOutAt && settings.data?.policy.mode !== "disabled" && mapping?.outcome === "published" && mapping.evidence === "approved_summary";
+  if (version && (afterHandoff || (authorized && receiptConfigured))) {
+    return <ReceiptForm key={item.id + version.id} item={item} publication={{ revisionId: version.id, number: version.number, afterHandoff: !!afterHandoff }} />;
+  }
   if (gate) {
     if (!stage || item.stopReason || gate.accepted) return null;
     if (source?.kind === "bank_settlement" && (payment || paidOn == null)) {
@@ -51,7 +63,6 @@ function ReceiptControls({ item, onScreen }: { item: WorkProductDetail; onScreen
       if (typeof ledger !== "string" || !ledger) return null;
       return <ReceiptForm key={item.id} item={item} {...(typeof paidOn === "string" && { paidOn })} ledger={ledger} />;
     }
-    if (source?.kind === "publication" && publish) return <ReceiptForm key={item.id + approved.revisionId} item={item} approval={approved} />;
     return null;
   }
   const config = settings.data;
@@ -60,44 +71,52 @@ function ReceiptControls({ item, onScreen }: { item: WorkProductDetail; onScreen
   if (payment && terminal?.evidence === "bank_confirmation") {
     return <ReceiptForm key={item.id + paidOn} item={item} paidOn={paidOn} />;
   }
-  if (publish && terminal?.evidence === "approved_summary" && terminal.outcome === "published") {
-    return <ReceiptForm key={item.id + approved.revisionId} item={item} approval={approved} />;
-  }
   return null;
 }
 
-function ReceiptForm({ item, paidOn, approval, ledger }: { item: WorkProductDetail; ledger?: string; paidOn?: string; approval?: NonNullable<WorkProductDetail["approved"]> }) {
+function ReceiptForm({ item, paidOn, publication, ledger }: { item: WorkProductDetail; ledger?: string; paidOn?: string; publication?: { revisionId: string; number: number; afterHandoff: boolean } }) {
   const t = useTranslations("workProduct.receipt");
   const cache = useQueryClient();
   const [reference, setReference] = useState("");
   const [date, setDate] = useState("");
   const save = useMutation({
-    mutationFn: (body: Receipt) => apiFetch(`/companies/${item.companyId}/work-products/${item.id}/work-memory-receipt`, { method: "POST", body }),
-    onSuccess: () => { void cache.invalidateQueries({ queryKey: ["company", item.companyId, "work-products"] }); void cache.invalidateQueries({ queryKey: ["company", item.companyId, "work-memory", item.function.id, item.type.id] }); },
+    mutationFn: (body: Receipt) => {
+      const base = `/companies/${item.companyId}/work-products/${item.id}`;
+      if (body.kind === "publication" && publication?.afterHandoff) {
+        return apiFetch(base + "/confirm-publication", { method: "POST", body: {
+          revisionId: body.revisionId, publishedAt: body.publishedAt, ...(reference.trim() && { externalReference: reference.trim() }),
+        } });
+      }
+      return apiFetch(base + "/work-memory-receipt", { method: "POST", body });
+    },
+    onSuccess: () => { void cache.invalidateQueries({ queryKey: queryKeys.company(item.companyId) }); },
   });
   const observed = new Date(date);
   const today = new Date().toISOString().slice(0, 10);
-  const future = approval ? observed.getTime() > Date.now() : date > today;
+  const future = publication ? observed.getTime() > Date.now() : date > today;
   const mismatch = !!paidOn && !!date && date !== paidOn;
-  const ready = !approval ? !!reference.trim() && /^\d{4}-\d{2}-\d{2}$/.test(date) && !mismatch && !future : Number.isFinite(observed.getTime()) && !future;
+  const ready = !publication ? !!reference.trim() && /^\d{4}-\d{2}-\d{2}$/.test(date) && !mismatch && !future : Number.isFinite(observed.getTime()) && !future;
   return <section className="space-y-3 rounded-lg border border-border bg-card p-4">
-    <h3 className="font-semibold">{t(approval ? "publication" : "payment")}</h3>
+    <h3 className="font-semibold">{t(publication ? "publication" : "payment")}</h3>
     {save.isSuccess ? <p role="status">{t("saved")}</p> :
       <form className="grid max-w-md gap-3" onSubmit={event => {
         event.preventDefault();
-        if (ready && !save.isPending) save.mutate(approval
-          ? { kind: "publication", revisionId: approval.revisionId, publishedAt: observed.toISOString() }
+        if (ready && !save.isPending) save.mutate(publication
+          ? { kind: "publication", revisionId: publication.revisionId, publishedAt: observed.toISOString() }
           : { kind: "bank_settlement", bankTransactionId: reference.trim(), settledOn: date });
       }}>
-        <p className="text-sm text-muted-foreground">{approval ? t("publishedVersion", { number: approval.number }) : t("bankHelp")}</p>
-        {!approval && <label className="grid gap-1 text-sm">{ledger ? t("bankReferenceAt", {ledger}) : t("bankReference")}
+        <p className="text-sm text-muted-foreground">{publication ? t("publishedVersion", { number: publication.number }) : t("bankHelp")}</p>
+        {publication?.afterHandoff && <label className="grid gap-1 text-sm">{t("publicationReference")}
+          <Input maxLength={500} value={reference} onChange={event => setReference(event.target.value)} />
+        </label>}
+        {!publication && <label className="grid gap-1 text-sm">{ledger ? t("bankReferenceAt", {ledger}) : t("bankReference")}
           <Input required maxLength={200} value={reference} onChange={event => setReference(event.target.value)} />
         </label>}
-        <label className="grid gap-1 text-sm">{t(approval ? "publicationDate" : "settlementDate")}
-          <Input type={approval ? "datetime-local" : "date"} max={approval ? undefined : today} required value={date} onChange={event => setDate(event.target.value)} />
+        <label className="grid gap-1 text-sm">{t(publication ? "publicationDate" : "settlementDate")}
+          <Input type={publication ? "datetime-local" : "date"} max={publication ? undefined : today} required value={date} onChange={event => setDate(event.target.value)} />
         </label>
         {mismatch && <p role="alert">{t("dateMismatch", { date: paidOn })}</p>}
-        {future && <p role="alert">{t(approval ? "future" : "futurePayment")}</p>}
+        {future && <p role="alert">{t(publication ? "future" : "futurePayment")}</p>}
         {save.isError && <p role="alert">{save.error.message}</p>}
         <Button type="submit" size="sm" className="justify-self-start" disabled={!ready || save.isPending}>{t("save")}</Button>
       </form>}

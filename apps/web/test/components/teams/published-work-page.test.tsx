@@ -6,13 +6,13 @@ import { mockFetch } from "@test/mock-fetch";
 import { connectionWorkTitle } from "@hindsight-os/shared";
 import { renderWithProviders } from "@test/render";
 import { businessFunction, deliverable, deliverableType, solution, sreFunction, teamRoutes, typeIds, videoArtifact, withTrait, workProduct } from "@/components/teams/test-fixtures";
-import { inStage, workProductIds, workProductItem } from "@/components/work-products/test-fixtures";
+import { inStage, workProductIds, publishedOutcome, workProductItem } from "@/components/work-products/test-fixtures";
 import { galleryTabs, PublishedWorkPage } from "../../../src/components/teams/published-work-page";
 
 const longType = { id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f15", key: "long-video", label: "Long video", isDeliverable: true, deliverableMedia: null };
 
 /** A work product of the video function that went out on the day given. */
-const sent = (sentOutAt: string, overrides: Partial<WorkProductListItem> = {}) => workProductItem({ stage: inStage("done"), sentOutAt, ...overrides });
+const sent = (sentOutAt: string, overrides: Partial<WorkProductListItem> = {}) => workProductItem({ stage: inStage("done"), sentOutAt, outcome: publishedOutcome(sentOutAt), ...overrides });
 const ford = () =>
   sent("2026-10-29T09:00:00.000Z", {
     latestFacts: [{ id: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e8d01", measureId: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e8d02", measureKey: "views", measureName: "Video views", unit: "count", value: 1716, readAt: "2026-10-30T09:00:00.000Z", taskId: null, hoursAfterSentOut: null, early: false }],
@@ -53,11 +53,11 @@ describe("PublishedWorkPage", () => {
     const cards = await screen.findAllByTestId("sent-out-card");
     expect(cards).toHaveLength(1);
     expect(within(cards[0]!).getByText("Short video")).toBeInTheDocument();
-    expect(within(cards[0]!).getByText("Out since Oct 29, 2026")).toBeInTheDocument();
+    expect(within(cards[0]!).getByText("Published Oct 29, 2026")).toBeInTheDocument();
     expect(within(cards[0]!).getByText("Video views")).toBeInTheDocument();
     expect(within(cards[0]!).getByText("1,716")).toBeInTheDocument();
     expect(screen.queryByText("Still being made")).toBeNull();
-    expect(screen.getByRole("heading", { name: "1 work product went out" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "1 published work product" })).toBeInTheDocument();
   });
 
   /** The card draws the deliverable: a small page with its type, its title and its number, then its opening lines. */
@@ -167,9 +167,9 @@ describe("PublishedWorkPage", () => {
 });
 
 describe("PublishedWorkPage hand-overs", () => {
-  it("counts the documents handed over when nothing went out", async () => {
+  it("keeps draft attachments out of the published gallery", async () => {
     const doc = (n: number) => videoArtifact({ id: `019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f9${n}`, kind: "document", asset: null, title: `Brief ${n}`, producedByAgentId: ids.cmo, producedByAgentName: "Cleo", createdAt: `2026-10-2${n}T09:00:00.000Z` });
     render({ workProducts: [], artifacts: [doc(1), doc(2), doc(3)] });
-    expect(await screen.findByText("3 documents are handed over and not yet published.")).toBeInTheDocument();
+    expect(await screen.findByText("A piece appears here once its publication is confirmed.")).toBeInTheDocument();
   });
 });

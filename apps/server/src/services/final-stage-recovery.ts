@@ -5,6 +5,8 @@ import { retryOnLockConflict } from "../db/errors";
 import { finalStageWaits } from "../repos/final-stage-waits";
 import { isAgentCapacityWait, lockTask } from "../repos/tasks";
 import { listActiveForTask } from "../repos/runs";
+import { findWorkProduct } from "../repos/work-products";
+import type { TaskHoldSeam } from "./tasks";
 import type { WakeService } from "./wakes";
 import type { BlockerService } from "./blockers";
 
@@ -14,6 +16,7 @@ export async function recoverFinalStageChecks(
   queue: Pick<WakeService, "enqueue">,
   blockers: Pick<BlockerService, "block">,
   now: Date,
+  holds?: TaskHoldSeam,
 ) {
   let after: string | undefined;
   let count = 0;
@@ -23,7 +26,9 @@ export async function recoverFinalStageChecks(
       if (candidate.definition.reporter !== "stage_owner") continue;
       count += await retryOnLockConflict(() =>
         db.transaction(async (tx) => {
-          if (isAgentCapacityWait(await lockTask(tx, candidate.companyId, candidate.taskId))) return 0;
+          const work = await findWorkProduct(tx, candidate.companyId, candidate.workProductId, { lock: true });
+          const task = await lockTask(tx, candidate.companyId, candidate.taskId);
+          if (!work || !task || isAgentCapacityWait(task)) return 0;
           const [row] = await finalStageWaits(tx, { companyId: candidate.companyId, ids: [candidate.taskId] });
           if (!row) return 0;
           // Only retire dedicated server checks. A separate booking by the agent may act at that same time.
@@ -93,6 +98,7 @@ export async function recoverFinalStageChecks(
             });
             return 1;
           }
+          if (holds && await holds.guardTaskWithin(tx, companyId, task, null, undefined, undefined, true)) return 0;
           const result = await queue.enqueue(tx, {
             companyId,
             agentId,

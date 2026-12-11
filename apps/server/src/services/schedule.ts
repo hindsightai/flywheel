@@ -8,6 +8,7 @@ import { commitmentsOfFunctions, findFunction, rateOfFunction, wipCapOfFunction,
 import { leadOfFunction } from "../repos/function-of-task";
 import { insertActivity } from "../repos/task-activity";
 import { lockTask, type TaskRow } from "../repos/tasks";
+import { workOutcomeSql } from "../repos/work-outcomes";
 import { waitingToGoOut } from "../repos/work-product-reads";
 import type { BlockerService } from "./blockers";
 import { dayIn } from "./business-functions";
@@ -396,7 +397,7 @@ export const resultCheckTitle = (workProductTitle: string, offsetHours: number |
 
 /**
  * PRD 4.5 and Task G1: the work product went out, so its result checks go on the schedule. Each offset of the type gets
- * one check, which starts at `sentOutAt` plus the offset. Its reader is the function's `resultReaderAgentId` while that
+ * one check, which starts at the declared outcome time plus the offset. Its reader is the function's `resultReaderAgentId` while that
  * agent is on the team and not retired, else the lead. Its goal is the goal of the task that made the work product,
  * else the goal of the task that moved it out. A type with no offset and no wait gets no check. A work product gets
  * one check for each offset only: a second send-out adds none. A check made before offsets existed has no offset, and
@@ -407,12 +408,22 @@ export async function putResultCheckWithin(
   tx: Executor,
   taskService: Pick<TaskService, "openTriggered">,
   log: Logger,
-  workProduct: { id: string; companyId: string; businessFunctionId: string; title: string; sentOutAt: Date | null; createdByTaskId: string | null },
+  workProduct: { id: string; companyId: string; businessFunctionId: string; title: string; createdByTaskId: string | null },
   type: { key: string; resultAfterHours: number | null; resultReadsAtHours?: readonly number[] | null },
   movedByTaskId: string | null,
+  completedAt: Date,
+  published: boolean,
 ): Promise<Task[]> {
   const offsets = readOffsetsOf(type);
-  if (offsets.length === 0 || !workProduct.sentOutAt) return [];
+  if (offsets.length === 0) return [];
+  const anchor = published ? "publication" : "it went out";
+  if (published) {
+    // Earlier versions scheduled these from handoff. Preserve completed checks and later owner-selected times.
+    const offset = sql`coalesce(${tasks.resultOffsetHours}, ${type.resultAfterHours}::int, 0) * interval '1 hour'`;
+    const earliest = sql`${completedAt.toISOString()}::timestamptz + ${offset}`;
+    await tx.update(tasks).set({ startsAt: earliest }).where(and(eq(tasks.companyId, workProduct.companyId),
+      eq(tasks.resultOfWorkProductId, workProduct.id), eq(tasks.status, "scheduled"), sql`${tasks.startsAt} < ${earliest}`));
+  }
   const existing = await tx.select({ offset: tasks.resultOffsetHours }).from(tasks).where(and(eq(tasks.companyId, workProduct.companyId), eq(tasks.resultOfWorkProductId, workProduct.id)));
   if (existing.some((row) => row.offset === null)) return [];
   const missing = offsets.filter((offset) => !existing.some((row) => row.offset === offset));
@@ -433,12 +444,12 @@ export async function putResultCheckWithin(
       businessFunctionId: workProduct.businessFunctionId,
       agentId: reader,
       title: resultCheckTitle(workProduct.title, named),
-      start: { at: new Date(workProduct.sentOutAt.getTime() + offset * HOUR_MS) },
+      start: { at: new Date(completedAt.getTime() + offset * HOUR_MS) },
       facts: [
         ["Work product", JSON.stringify(workProduct.title)],
         ["workProductId", workProduct.id],
         ...(expected.length ? [["Expected measures", expected.map((measure) => measure.key).join(", ")] as [string, string]] : []),
-        ["Offset", `${offset} hours after it went out (${offsetWords(offset)})${type.resultAfterHours !== null && offset < type.resultAfterHours ? `. This reading is early. The result wait of this kind of work ends ${type.resultAfterHours} hours after it went out` : ""}`],
+        ["Offset", `${offset} hours after ${anchor} (${offsetWords(offset)})${type.resultAfterHours !== null && offset < type.resultAfterHours ? `. This reading is early. The result wait of this kind of work ends ${type.resultAfterHours} hours after ${anchor}` : ""}`],
       ],
       skill: "learning-from-results",
       links: { goalId, resultOfWorkProductId: workProduct.id, resultOffsetHours: offset },
@@ -523,10 +534,21 @@ export function createScheduleService(deps: ScheduleServiceDeps) {
      */
     async startDue(now: Date): Promise<number> {
       return db.transaction(async (tx) => {
+        // Legacy result checks may already be scheduled from a reported handoff. Recheck their declared publication window.
+        const resultReady = sql`case when ${tasks.resultOfWorkProductId} is null then true else (
+          select case when (o.value->>'publicationExpected')::boolean then
+            o.value->>'status' = 'published' and (o.value->>'completedAt')::timestamptz
+              + coalesce(${tasks.resultOffsetHours}, t.result_after_hours, 0) * interval '1 hour' <= ${now.toISOString()}::timestamptz
+            else true end
+          from hindsight_os.work_products candidate
+          join hindsight_os.deliverable_types t on t.id = candidate.type_id
+          cross join lateral (select ${workOutcomeSql(sql`candidate.id`)} as value) o
+          where candidate.id = ${tasks.resultOfWorkProductId}
+        ) end`;
         const due = await tx
           .select({ id: tasks.id, companyId: tasks.companyId, workProductId: tasks.workProductId, businessFunctionId: tasks.businessFunctionId, blockedReasonCode: tasks.blockedReasonCode, blockedReasonParams: tasks.blockedReasonParams })
           .from(tasks)
-          .where(and(eq(tasks.status, "scheduled"), lte(tasks.startsAt, now), or(isNull(tasks.goalId), notInArray(tasks.goalId, tx.select({ id: goals.id }).from(goals).where(eq(goals.status, "proposed"))))))
+          .where(and(eq(tasks.status, "scheduled"), lte(tasks.startsAt, now), resultReady, or(isNull(tasks.goalId), notInArray(tasks.goalId, tx.select({ id: goals.id }).from(goals).where(eq(goals.status, "proposed"))))))
           .orderBy(sql`(${tasks.blockedReasonCode} is not distinct from 'wip_cap')`, ...(failed.size > 0 ? [sql`array_position(array[${sql.join([...failed.keys()].map((id) => sql`${id}`), sql`, `)}]::uuid[], ${tasks.id}) nulls first`] : []), tasks.startsAt, tasks.id)
           .limit(startsPerTick)
           .for("update", { skipLocked: true });

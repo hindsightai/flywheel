@@ -1,5 +1,5 @@
 import type { WorkProductListItem } from "@hindsight-os/shared";
-import { isOpenWork } from "@/components/teams/work-board";
+import { completionDate, isOpenWork } from "@/components/teams/work-board";
 
 const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
 
@@ -30,7 +30,7 @@ export function lifecycleCounts(items: readonly WorkProductListItem[], now: numb
       if (item.flags.waitingOnYou) row.waitingOnYou += 1;
     } else {
       // A stopped work product ended without its result. It is not done.
-      const at = item.stopReason === null ? (item.sentOutAt ?? item.closedAt) : null;
+      const at = completionDate(item);
       if (at !== null && now - Date.parse(at) <= WEEK_MS) row.doneThisWeek += 1;
     }
     counts.set(item.type.id, row);

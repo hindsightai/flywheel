@@ -1,8 +1,10 @@
+import type { TaskHoldSeam } from "./tasks";
+import { claimDeliveryCall } from "./delivery-calls";
 import { newId, type Database } from "@hindsight-os/db";
 import type { AgentTool, PermissionSource, AgentToolResult, ToolAuditEvent, ToolInvocationDetail, ToolInvocationSummary, ToolEffect, ToolPermission, ToolPolicyDecision, ToolRiskLevel } from "@hindsight-os/shared";
-import { explainHoldInstruction } from "@hindsight-os/shared";
+import { explainHoldInstruction, toolEffect } from "@hindsight-os/shared";
 import { canonicalArgumentsHash } from "../crypto/tool-hashes";
-import { NotFoundError } from "../errors";
+import { ConflictError, NotFoundError } from "../errors";
 import type { Logger } from "../log";
 import type { McpSession } from "../mcp/client";
 import { insertActivity } from "../repos/task-activity";
@@ -69,6 +71,7 @@ export interface ToolApprovalSeam {
 }
 
 export interface ToolInvocationsDeps {
+  holds?: TaskHoldSeam;
   db: Database;
   log: Logger;
   /** The one decision, called with the counters this path read. There is no second rulebook reader. */
@@ -93,6 +96,7 @@ interface ExecutionTarget {
   invocationId: string;
   connectionId: string;
   /** The name the connector is actually called with. */
+  applicationKey: string;
   upstreamToolName: string;
   connectionName: string | null;
   riskLevel: ToolRiskLevel;
@@ -239,11 +243,11 @@ export function createToolInvocationsService(deps: ToolInvocationsDeps) {
 
     // 5. Upstream, with a deadline.
     const startedAt = new Date();
-    await updateInvocation(db, t.companyId, t.invocationId, { status: "executing", startedAt });
     await step("upstream_started", {});
     await audit({ companyId: t.companyId, type: "call_started", outcome: "pending", ...actor, connectionId: t.connectionId, toolName: t.name, invocationId: t.invocationId, details: {} });
     let session: McpSession | null = null;
     let result: unknown;
+    let delivery = false;
     try {
       // The caller travels with the session because a local connection's session is a child process started
       // with credentials on its environment, and a reviewed agent's boundary has to be the fence there too.
@@ -251,7 +255,32 @@ export function createToolInvocationsService(deps: ToolInvocationsDeps) {
         deps.toolConnections.openCallSession(t.companyId, t.connectionId, credentials.values, { agentId: t.agentId, runId: t.runId, taskId: t.taskId }),
         CALL_TIMEOUT_MS,
       );
-      const call = session.callTool(t.upstreamToolName, args);
+      let claim: Awaited<ReturnType<typeof claimDeliveryCall>> = null;
+      try {
+        if (t.taskId && t.riskLevel !== "read") {
+          const names = toolNamesAnAllowMustMatch(t.applicationKey, t.upstreamToolName, args);
+          const publishes = names.some(name => toolEffect({ name, composioSlug: t.applicationKey === "composio" }) === "publish");
+          claim = await db.transaction(tx => claimDeliveryCall(tx, t, args, deps.holds, publishes));
+        }
+      } catch (error) {
+        if (!(error instanceof ConflictError)) throw error;
+        await finish({ status: "denied", errorCode: error.code });
+        await step("denied", { reason: error.message });
+        return { status: "denied", message: error.message, result: error.details ?? null, invocationId: t.invocationId, retryAt: null };
+      }
+      if (claim && !claim.dispatch) {
+        if (claim.held) {
+          await finish({ status: "denied", reason: "delivery_review" });
+          return { status: claim.held.preparation ? "denied" : "awaiting_approval", message: claim.held.refusal, result: claim.held.preparation ?? { requestId: claim.held.requestId }, invocationId: t.invocationId, retryAt: null };
+        }
+        const status = claim.reconciled ? "ok" : "waiting";
+        if (claim.invocationId !== t.invocationId) await finish({ status: claim.reconciled ? "succeeded" : "failed", reason: "prior_delivery" });
+        return { status, message: claim.reconciled ? "This revision already reached the destination." : "Verify the previous delivery at the destination before retrying.",
+          result: { revisionId: claim.revisionId, invocationId: claim.invocationId }, invocationId: claim.invocationId, retryAt: null };
+      }
+      await updateInvocation(db, t.companyId, t.invocationId, { status: "executing", startedAt });
+      delivery = claim?.dispatch === true;
+      const call = session.callTool(t.upstreamToolName, claim?.dispatch ? claim.outgoing : args);
       result = session.ownsDeadline?.(t.upstreamToolName) ? await call : await withDeadline(call, CALL_TIMEOUT_MS);
     } catch (error) {
       if (error instanceof BrowserCapacityWait) {
@@ -281,6 +310,11 @@ export function createToolInvocationsService(deps: ToolInvocationsDeps) {
     //    the numbers in it, which prove where a reading the agent records next came from.
     const latencyMs = Date.now() - startedAt.getTime();
     const resultBytes = bytesOf(result);
+    if (delivery && result && typeof result === "object" && "isError" in result && result.isError === true) {
+      await finish({ status: "failed", errorCode: "upstream_error", resultBytes, latencyMs });
+      await step("failed", { errorCode: "upstream_error", latencyMs });
+      return { status: "failed", message: "The destination returned an error.", result, invocationId: t.invocationId, retryAt: null };
+    }
     const readingEvidence = evidenceOf({ toolName: t.upstreamToolName, connectionName: t.connectionName, args, result });
     await finish({ status: "succeeded", resultBytes, latencyMs, readingEvidence });
     await step("upstream_finished", { resultBytes, latencyMs });
@@ -574,6 +608,7 @@ export function createToolInvocationsService(deps: ToolInvocationsDeps) {
           runId: input.runId,
           taskId: input.taskId,
           name: input.name,
+          applicationKey: found.applicationKey,
           invocationId: invocation.id,
           connectionId: found.row.connectionId,
           upstreamToolName: found.row.toolName,
@@ -621,6 +656,7 @@ export function createToolInvocationsService(deps: ToolInvocationsDeps) {
           runId: view.row.runId,
           taskId: view.row.taskId,
           name: view.row.toolName,
+          applicationKey: applicationKey ?? "",
           invocationId,
           connectionId: view.row.connectionId,
           upstreamToolName,

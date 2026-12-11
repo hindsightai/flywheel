@@ -1,3 +1,4 @@
+import { workOutcomeSql } from "../repos/work-outcomes";
 import { currentAccount } from "./terminal-work-account";
 import {
   agents,
@@ -26,8 +27,12 @@ type Receipt = typeof workProductLookbacks.$inferSelect;
 
 /** Called only from a terminal transition, inside the transaction that writes the terminal activity. */
 export async function captureLookbackWithin(tx: Executor, work: WorkProductRow) {
-  const closedAt = work.sentOutAt ?? work.closedAt;
-  if (!closedAt) return;
+  const [row] = await tx.select({ outcome: workOutcomeSql() }).from(workProducts).where(eq(workProducts.id, work.id));
+  const result = row?.outcome;
+  const closedAt = work.stopReason ? work.closedAt : result?.completedAt ? new Date(result.completedAt) : null;
+  if (!result || !closedAt) return;
+  const terminalOutcome = work.stopReason ? "stopped" : result.status;
+  if (terminalOutcome === "scheduled" || terminalOutcome === "unverified") return;
   const [fn] = await tx
     .select({ teamId: businessFunctions.teamId, lookbacksEnabled: businessFunctions.lookbacksEnabled })
     .from(businessFunctions)
@@ -49,7 +54,6 @@ export async function captureLookbackWithin(tx: Executor, work: WorkProductRow) 
     known.add(id);
     stages.push({ id, name: "Former pipeline stage" });
   }
-  const terminalOutcome = work.sentOutAt ? "sent_out" : work.stopReason ? "stopped" : "closed";
   await tx
     .insert(workProductLookbacks)
     .values({
@@ -61,7 +65,14 @@ export async function captureLookbackWithin(tx: Executor, work: WorkProductRow) 
       closedAt,
       terminalOutcome,
     })
-    .onConflictDoNothing();
+    .onConflictDoUpdate({
+      target: [workProductLookbacks.companyId, workProductLookbacks.workProductId],
+      set: { closedAt, terminalOutcome, retiredReason: null },
+      setWhere: and(eq(workProductLookbacks.teamId, fn.teamId),
+        or(isNull(workProductLookbacks.retiredReason), eq(workProductLookbacks.retiredReason, "outcome_unverified")),
+        sql`(${workProductLookbacks.terminalOutcome}, ${workProductLookbacks.closedAt}, ${workProductLookbacks.retiredReason})
+          is distinct from (${terminalOutcome}::text, ${closedAt.toISOString()}::timestamptz, null::text)`)!,
+    });
 }
 
 type DispatchTasks = Pick<TaskService, "openTriggered" | "reassignWithin" | "cancelWithin">;
@@ -99,6 +110,7 @@ const leadId = sql<string>`coalesce(${businessFunctions.leadAgentId}, ${teams.le
 
 /** Prefilter paused and unstaffed teams so they never crowd eligible receipts out of the batch. */
 function dispatchCandidates(tx: Executor) {
+  const outcome = workOutcomeSql(workProductLookbacks.workProductId);
   return tx
     .select({ id: workProductLookbacks.workProductId })
     .from(workProductLookbacks)
@@ -114,6 +126,8 @@ function dispatchCandidates(tx: Executor) {
         ne(businessFunctions.teamId, workProductLookbacks.teamId),
         inArray(tasks.status, ["done", "cancelled"]),
         and(
+          // A pre-upgrade receipt can still describe an unverified handoff until reconciliation runs.
+          or(eq(workProductLookbacks.terminalOutcome, "stopped"), sql`${outcome}->>'completedAt' is not null`),
           ne(businessFunctions.status, "paused"),
           eq(agents.status, "active"),
           isNull(agents.pausedAt),

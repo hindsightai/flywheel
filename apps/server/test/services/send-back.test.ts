@@ -1,7 +1,7 @@
 import { and, eq } from "drizzle-orm";
 import { agentWakeupRequests, functionMilestones, taskInteractions, tasks as tasksTable, workProducts } from "@hindsight-os/db";
 import type { Task } from "@hindsight-os/shared";
-import { boundAgent, createBusinessFunction, createCompany, createTeam, finishRun, hireAgent, stagesForType, startRun, aWorkProduct, aWrittenTask } from "../support/fixtures";
+import { writeTestDeliverable, shownRevision, boundAgent, createBusinessFunction, createCompany, createTeam, finishRun, hireAgent, stagesForType, startRun, aWorkProduct, aWrittenTask } from "../support/fixtures";
 import { createTestContext, type TestContext } from "../support/harness";
 
 /**
@@ -64,6 +64,7 @@ async function doneBy(agent: { id: string; apiKey: { token: string } }, taskId: 
 /** A card the Writer drafted. It waits in Review on the Analyst's task. */
 async function aCardInReview(): Promise<{ workProductId: string; reviewTaskId: string }> {
   const { workProduct, task } = await aWorkProduct(ctx, companyId, { functionId, typeId: cardTypeId, title: "Mem0", fields: { competitor: "Mem0" } });
+  await writeTestDeliverable(ctx, companyId, workProduct.id);
   await aWrittenTask(ctx, companyId, workProduct.id, "review");
   const { res, runId } = await doneBy(writer, task!.id);
   expect(res.status, await res.clone().text()).toBe(200);
@@ -151,7 +152,7 @@ describe("the boss sends a held card back", () => {
     const second = (await openTaskIn(workProductId, "review"))!;
     expect(second.id).not.toBe(reviewTaskId);
     const again = await heldByTheAnalyst(second.id);
-    expect((await ctx.request("POST", `${base()}/interactions/${again.requestId}/accept`, {})).status).toBe(200);
+    expect((await ctx.request("POST", `${base()}/interactions/${again.requestId}/accept`, await shownRevision(ctx, again.requestId))).status).toBe(200);
 
     expect((await cardOf(workProductId)).sentOutAt).not.toBeNull();
   });
@@ -176,25 +177,25 @@ describe("the Analyst sends a held card back", () => {
     expect(request!.status).toBe("withdrawn");
     const waiting = (await (await ctx.request("GET", `${base()}/waiting`)).json()) as { groups: Array<{ questions: Array<{ id: string }>; rules: Array<{ id: string }> }> };
     expect(JSON.stringify(waiting)).not.toContain(requestId);
-    expect((await ctx.request("POST", `${base()}/interactions/${requestId}/accept`, {})).status).toBe(409);
+    expect((await ctx.request("POST", `${base()}/interactions/${requestId}/accept`, await shownRevision(ctx, requestId))).status).toBe(409);
     expect(await cardOf(workProductId)).toMatchObject({ stageId: stages.get("draft"), sentOutAt: null });
     expect(await openTaskIn(workProductId, "draft")).toMatchObject({ title: "Draft the Mem0 card again", assigneeId: writer.id, status: "todo" });
   });
 });
 
 describe("the boss approves a held card", () => {
-  it("marks the task done, sends the card out, reaches first_published, and wakes nobody with the answer", async () => {
+  it("marks the task done and sends the card out while publication still needs evidence", async () => {
     await holdEveryCard();
     const { workProductId, reviewTaskId } = await aCardInReview();
     const { requestId } = await heldByTheAnalyst(reviewTaskId);
-    const res = await ctx.request("POST", `${base()}/interactions/${requestId}/accept`, {});
+    const res = await ctx.request("POST", `${base()}/interactions/${requestId}/accept`, await shownRevision(ctx, requestId));
     expect(res.status).toBe(200);
     expect(await res.json()).toMatchObject({ status: "accepted", delivery: "not_applicable" });
     expect((await taskOf(reviewTaskId)).status).toBe("done");
     expect(await cardOf(workProductId)).toMatchObject({ stageId: stages.get("published") });
     expect((await cardOf(workProductId)).sentOutAt).not.toBeNull();
     const milestones = await ctx.db.select().from(functionMilestones).where(and(eq(functionMilestones.businessFunctionId, functionId), eq(functionMilestones.key, "first_published")));
-    expect(milestones).toHaveLength(1);
+    expect(milestones).toHaveLength(0);
     expect((await wakesOn(reviewTaskId)).filter((w) => w.reason === "question_answered")).toHaveLength(0);
 
     // Five sweeps, two minutes apart. None of them makes a wake.
@@ -206,7 +207,7 @@ describe("the boss approves a held card", () => {
     await holdEveryCard();
     const { reviewTaskId } = await aCardInReview();
     const { requestId } = await heldByTheAnalyst(reviewTaskId);
-    expect((await ctx.request("POST", `${base()}/interactions/${requestId}/accept`, {})).status).toBe(200);
+    expect((await ctx.request("POST", `${base()}/interactions/${requestId}/accept`, await shownRevision(ctx, requestId))).status).toBe(200);
     // The state the live walk left: delivery pending, one attempt, the task done.
     await ctx.db.update(taskInteractions).set({ delivery: "pending", deliveryAttempts: 1, updatedAt: new Date(Date.now() - 10 * 60_000) }).where(eq(taskInteractions.id, requestId));
 

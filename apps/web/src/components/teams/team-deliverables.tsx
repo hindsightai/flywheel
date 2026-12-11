@@ -4,6 +4,7 @@ import { useTranslations } from "next-intl";
 import type { WorkProductListItem } from "@hindsight-os/shared";
 import { cn, RelativeTime, SectionLabel } from "@hindsight-os/ui";
 import { Link } from "@/i18n/navigation";
+import { DeliveryStatus } from "@/components/work-products/delivery-status";
 import { usePreviewMedia } from "@/components/work-products/sent-out-card";
 import { DeliverableMedia } from "@/components/teams/deliverable-media";
 import { workProductPath } from "@/components/work-products/part-of-chip";
@@ -41,6 +42,7 @@ export function TeamDeliverables({ slug, companyId, items, allHref, title, field
 /** One card: the file the work product's newest version names, its title, and where it is. */
 function DeliverableCard({ slug, companyId, item, children }: { slug: string; companyId: string; item: WorkProductListItem; children?: React.ReactNode }) {
   const t = useTranslations("teams.deliverables");
+  const outcome = item.outcome;
   const artifact = usePreviewMedia(companyId, item.preview);
   return (
     <li data-testid="deliverable-card" className="flex min-w-0 flex-col gap-2">
@@ -56,9 +58,9 @@ function DeliverableCard({ slug, companyId, item, children }: { slug: string; co
       </Link>
       <p className="flex flex-wrap items-center gap-x-2 text-[12px] text-muted-foreground">
         <span className={cn(item.flags.waitingOnYou && "font-medium text-warning-text")}>
-          {item.flags.waitingOnYou ? t("waitsOnYou") : item.sentOutAt ? t("published") : (item.stage?.name ?? "")}
+          {item.flags.waitingOnYou ? t("waitsOnYou") : <DeliveryStatus item={item} fallback={item.stage?.name} />}
         </span>
-        <RelativeTime at={item.sentOutAt ?? item.updatedAt} ago />
+        <RelativeTime at={outcome?.completedAt ?? outcome?.scheduledFor ?? outcome?.handedOverAt ?? item.updatedAt} ago />
       </p>
       {children}
     </li>

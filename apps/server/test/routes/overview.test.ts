@@ -1,7 +1,7 @@
 import { videoObservations } from "../support/metric-observations";
 import { costEvents, newId } from "@hindsight-os/db";
 import type { Overview, WaitingQueue } from "@hindsight-os/shared";
-import { aWorkProduct, aWrittenNextTask, boundAgent, createBusinessFunction, createCompany, createTask, createTeam, hireAgent, startRun, UNKNOWN_ID } from "../support/fixtures";
+import { writeTestDeliverable, aWorkProduct, aWrittenNextTask, boundAgent, createBusinessFunction, createCompany, createTask, createTeam, hireAgent, startRun, UNKNOWN_ID } from "../support/fixtures";
 import { createTestContext, type TestContext } from "../support/harness";
 
 let ctx: TestContext;
@@ -227,6 +227,7 @@ describe("GET .../overview", () => {
     await ctx.services.rules.create(companyId, { businessFunctionId: made.businessFunctionId, text: "Hold every card for my approval.", act: "send_out_deliverable" }, actor);
     const stopAt = async (competitor: string) => {
       const { workProduct } = await aWorkProduct(ctx, companyId, { functionId: made.businessFunctionId, typeId: battlecard.id, title: `${competitor} battlecard`, fields: { competitor, "what-changed": "The first card." } });
+      await writeTestDeliverable(ctx, companyId, workProduct.id);
       let card = { id: "" };
       for (const toStageKey of ["drafted", "review"]) {
         await aWrittenNextTask(ctx, companyId, workProduct.id);

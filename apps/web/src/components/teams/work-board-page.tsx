@@ -1,5 +1,6 @@
 "use client";
 
+import { DeliveryStatus } from "@/components/work-products/delivery-status";
 import { useMemo, useState } from "react";
 import { LayoutGrid } from "lucide-react";
 import { useTranslations } from "next-intl";
@@ -245,6 +246,7 @@ function WorkProductCard({ item, slug, terminal, declared }: { item: WorkProduct
           </span>
         ) : null}
         <span className="line-clamp-2 text-[12.5px] font-medium leading-[1.35] text-foreground">{item.title}</span>
+        {terminal && item.outcome && <span className="text-xs text-muted-foreground"><DeliveryStatus item={item} fallback={null} /></span>}
         {line ? <span className="truncate text-[11.5px] text-muted-foreground">{line}</span> : null}
         {item.flags.blocked && item.flags.blockedReason ? (
           <span data-testid="card-blocked-reason" className="line-clamp-2 text-[11.5px] text-danger-text">

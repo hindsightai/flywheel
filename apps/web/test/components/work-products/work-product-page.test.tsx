@@ -28,7 +28,22 @@ describe("WorkProductPage", () => {
     render();
     expect(await screen.findByText("Short video · Example channel")).toBeInTheDocument();
     const bar = screen.getByTestId("stage-bar");
-    expect([...bar.querySelectorAll("[data-step]")].map((step) => step.getAttribute("data-step"))).toEqual(["done", "current", "later"]);
+    expect([...bar.querySelectorAll("[data-step]")].map((step) => step.getAttribute("data-step"))).toEqual(["done", "current"]);
+  });
+
+  it("retains visits outside the activity page and names eligible routes separately at a custom fork", async () => {
+    const base = workProductDetail();
+    const [intake, bench, inspection] = base.stages;
+    const alternate = { ...inspection!, id: ids.task3, name: "Replacement" };
+    render({ ...base, activity: [], stages: [intake!, bench!, inspection!, alternate],
+      stageVisits: [intake!, bench!, inspection!, bench!].map(stage => ({ stageId: stage.id, stageName: stage.name, enteredAt: null })),
+      transitions: [...base.transitions, { fromStageId: bench!.id, toStageId: alternate.id }] });
+    const bar = await screen.findByTestId("stage-bar");
+    expect(within(bar).getAllByText("Working")).toHaveLength(2);
+    expect(within(bar).queryByText("Replacement")).toBeNull();
+    const options = screen.getByRole("list", { name: "Possible next stages" });
+    expect(options).toHaveTextContent("Replacement");
+    expect(options).toHaveTextContent("Done");
   });
 
   it("says who works on it now", async () => {
@@ -165,7 +180,7 @@ describe("WorkProductPage", () => {
     expect(within(box).getByTestId("now-stop-reason")).toHaveTextContent("Our page already ranks 1.");
     expect(within(screen.getByTestId("work-history")).getByText("Dana stopped it in Working.")).toBeInTheDocument();
     const steps = [...screen.getByTestId("stage-bar").querySelectorAll("[data-step]")];
-    expect(steps.map((step) => step.getAttribute("data-step"))).toEqual(["done", "current", "later"]);
+    expect(steps.map((step) => step.getAttribute("data-step"))).toEqual(["done", "current"]);
     expect(steps[1]).toHaveTextContent("stopped here");
     expect(screen.queryByRole("button", { name: /Move to/ })).toBeNull();
   });
@@ -427,12 +442,23 @@ describe("WorkProductPage", () => {
       expect(within(deliverable).getByTestId("deliverable-title")).toHaveTextContent("Draft one");
     });
 
-    it("says since when a published work product is out", async () => {
+    it("keeps a past artifact’s handoff date distinct from publication", async () => {
       render(workProductDetail({ artifacts: [newer], sentOutAt: "2026-10-29T09:00:00.000Z" }), artifactRoutes);
       const deliverable = await screen.findByTestId("deliverable");
       expect(await within(deliverable).findByText(/The second draft says more/)).toBeInTheDocument();
-      expect(deliverable).toHaveTextContent(/Out since/);
+      expect(deliverable).toHaveTextContent(/handed it over on Oct 29/);
+      expect(deliverable).not.toHaveTextContent(/Published|Out since/);
       expect(within(deliverable).queryByTestId("deliverable-version")).toBeNull();
     });
   });
+});
+
+it("opens the existing editable review for the current version from a previously handed-over item", async () => {
+  render(workProductDetail({
+    sentOutAt: "2026-11-05T13:00:00.000Z",
+    pendingDocumentReview: { threadId: ids.task1, taskId: ids.task2, revisionId: ids.task3, revisionNumber: 15 },
+  }));
+  const review = await screen.findByRole("link", { name: "Review this version" });
+  expect(review).toHaveAttribute("href", `/c/acme/inbox?view=all&item=${ids.task1}`);
+  expect(review.parentElement).toHaveTextContent("Awaiting your approval · Version 15");
 });

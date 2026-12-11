@@ -147,6 +147,7 @@ export async function nextStageOf(tx: Executor, task: Pick<TaskRow, "id" | "comp
  * `send_out_deliverable` hold reads it.
  */
 export async function wouldSendOut(tx: Executor, task: Pick<TaskRow, "id" | "companyId" | "workProductId">): Promise<boolean> {
-  const step = await nextAfterDone(tx, task);
-  return step !== null && step.type.isDeliverable && isTerminal(step.graph, step.next);
+  const step = await afterDone(tx, task);
+  if (!step?.type.isDeliverable) return false;
+  return isTerminal(step.graph, step.stage) || (step.forward.length === 1 && isTerminal(step.graph, step.forward[0]!));
 }

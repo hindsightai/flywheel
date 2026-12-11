@@ -17,7 +17,7 @@ import {
   workProduct,
   layoutFixture, lifecycleFixture,
 } from "@/components/teams/test-fixtures";
-import { inStage, workProductIds, workProductItem } from "@/components/work-products/test-fixtures";
+import { inStage, workProductIds, publishedOutcome, workProductItem } from "@/components/work-products/test-fixtures";
 import type { Task, TaskListItem } from "@hindsight-os/shared";
 import { claudePlanWait } from "@/components/teams/why-nothing-runs";
 import { FunctionDashboardWidgets } from "@/components/teams/function-dashboard-widgets";
@@ -25,7 +25,7 @@ import { useRouter } from "next/navigation";
 import { TeamDashboard } from "../../../src/components/teams/team-dashboard";
 
 /** The Ford video went out yesterday. The published cards show it. */
-const sentFord = () => workProductItem({ stage: inStage("done"), sentOutAt: new Date(Date.now() - 86_400_000).toISOString() });
+const sentFord = () => workProductItem({ stage: inStage("done"), sentOutAt: new Date(Date.now() - 86_400_000).toISOString(), outcome: publishedOutcome(new Date(Date.now() - 86_400_000).toISOString()) });
 /** The LEGO video, in Working. */
 const openLego = (overrides: Parameters<typeof workProductItem>[0] = {}) => workProductItem({ id: workProductIds.second, title: "LEGO in 60 seconds", ...overrides });
 /** The Ford video's task, which names its work product, as the list read answers it. */

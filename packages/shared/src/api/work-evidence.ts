@@ -41,12 +41,18 @@ export const EvidenceDefinition = z
       .optional(),
     requiredBindings: z.array(fieldName).max(16).optional(),
     nextCheckField: fieldName.optional(),
+    /** The release time accepted by the destination for a scheduling observation. */
+    scheduledForField: fieldName.optional(),
     publicLink: EvidencePublicLink.optional(),
     browserOrigin: z.url({ protocol: /^https$/ }).optional(),
     requireApproval: z.boolean(),
+    /** Connector argument names for sending the selected document revision to this destination. */
+    deliveryTool: z.strictObject({
+      connectionId: Id, name: z.string().min(1).max(256), bodyArgument: fieldName.optional(), assetArgument: fieldName.optional(), operationKeyArgument: fieldName.optional(),
+    }).optional(),
     receipt: z
       .discriminatedUnion("kind", [
-        z.strictObject({ kind: z.literal("publication") }),
+        z.strictObject({ kind: z.literal("publication"), afterHandoff: z.literal(true).optional() }),
         z.strictObject({ kind: z.literal("bank_settlement"), settledOnField: fieldName }),
       ])
       .optional(),
@@ -54,6 +60,11 @@ export const EvidenceDefinition = z
   .superRefine((definition, ctx) => {
     const names = new Set(definition.fields.map((f) => f.name));
     const fail = (message: string) => ctx.addIssue({ code: "custom", message });
+    const binding = definition.deliveryTool;
+    if (binding && Boolean(binding.bodyArgument) === Boolean(binding.assetArgument))
+      fail("Choose one connector argument for the delivery body or asset.");
+    if (binding?.operationKeyArgument && [binding.bodyArgument, binding.assetArgument].includes(binding.operationKeyArgument))
+      fail("Use a separate argument for the delivery operation key.");
     if (names.size !== definition.fields.length || new Set(definition.identityFields).size !== definition.identityFields.length)
       fail("Declare each field once.");
     const exclusive = definition.exclusiveIdentity?.fields;
@@ -66,6 +77,7 @@ export const EvidenceDefinition = z
       ...definition.identityFields,
       ...(definition.requiredBindings ?? []),
       ...(definition.nextCheckField ? [definition.nextCheckField] : []),
+      ...(definition.scheduledForField ? [definition.scheduledForField] : []),
       ...(definition.requiredWhen ?? []).flatMap((rule) => [rule.field, rule.valueField]),
       ...Object.keys(definition.acceptedValues),
       ...Object.keys(definition.boundValues ?? {}),
@@ -84,6 +96,7 @@ export const EvidenceDefinition = z
       const accepted = definition.acceptedValues[f.name];
       const bound = definition.boundValues?.[f.name];
       if (accepted !== undefined && bound !== undefined && accepted !== bound) fail(`Conflicting constraint for ${f.name}`);
+      if (definition.scheduledForField === f.name && f.kind !== "datetime") fail("The scheduled release field must be a datetime.");
       if (definition.nextCheckField === f.name && f.kind !== "datetime") fail("The next check field must be a datetime.");
       const conditions = definition.requiredWhen?.filter((rule) => rule.field === f.name).map((rule) => rule.value) ?? [];
       for (const value of [accepted, bound, ...conditions, ...(f.choices ?? [])]) {
@@ -118,3 +131,21 @@ export const ConfigureEvidence = z.strictObject({
   migrateWorkProductIds: z.array(Id).max(100).optional(),
   reason: z.string().trim().min(1).max(1000),
 });
+
+/** Versioned evidence for a destination where the team hands the final copy to a person to publish. */
+export const manualPublicationEvidence: EvidenceDefinition = {
+  reporter: "person",
+  receipt: { kind: "publication", afterHandoff: true },
+  requireApproval: true,
+  fields: [
+    { name: "revisionId", kind: "text", required: true },
+    { name: "status", kind: "text", required: true },
+    { name: "externalReference", kind: "text" },
+  ],
+  identityFields: ["revisionId"],
+  acceptedValues: { status: "published" },
+};
+
+export function verifiesAfterHandoff(definition: EvidenceDefinition) {
+  return definition.receipt?.kind === "publication" && definition.receipt.afterHandoff === true;
+}

@@ -1,13 +1,22 @@
+import { readWorkOutcome } from "../repos/work-outcomes";
+import { recountFunctionWithin } from "./facts";
+import { lockCompany } from "../repos/companies";
+import { captureLookbackWithin } from "./work-product-lookbacks";
+import type { DocumentService } from "./documents";
 import { z } from "zod";
 import { effectiveDefinition, validatePatchVersion } from "./work-definitions";
 import { refreshWorkMemoryWithin } from "./work-product-memory";
-import { currentCompletionEvidence, pinCurrentEvidencePolicy } from "./work-evidence";
+import { currentCompletionEvidence, pinCurrentEvidencePolicy, recordPersonEvidenceWithin } from "./work-evidence";
 import { deliverableTypes, workProductEvidence, workProductCommissions, taskInteractions, newId, workProducts as workProductsTable, type Database, type Executor } from "@hindsight-os/db";
 import { and, desc, eq, isNull, sql } from "drizzle-orm";
-import { Id, WorkProductHistoryOutcome, WORK_PRODUCT_DELIVERABLE_KEY, type WorkProductHistoryQuery, type WorkProductHistoryPage, type Actor, type DeliverableField, type DeliverableMedia, type WorkProductCreate, type WorkProductDetail, type WorkProductFact, type WorkProductListItem, type WorkProductListQuery, type WorkProductMove, type WorkProductPatch, type WorkProductStop } from "@hindsight-os/shared";
+import { findDeliveryApproval } from "../repos/interactions";
+import { visibleDocumentReview } from "../repos/request-reviews";
+import type { RequestThreadActor } from "../repos/request-threads";
+import { stageVisits } from "./stage-visits";
+import { can, verifiesAfterHandoff, type ConfirmPublication, Id, WorkProductHistoryOutcome, WORK_PRODUCT_DELIVERABLE_KEY, type WorkProductHistoryQuery, type WorkProductHistoryPage, type Actor, type DeliverableField, type DeliverableMedia, type WorkProductCreate, type WorkProductDetail, type WorkProductFact, type WorkProductListItem, type WorkProductListQuery, type WorkProductMove, type WorkProductPatch, type WorkProductStop } from "@hindsight-os/shared";
 import type { RequestActor } from "../auth/current-actor";
 import { toBlockedReason } from "../db/blocked";
-import { ConflictError, NotFoundError, ValidationError } from "../errors";
+import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from "../errors";
 import type { Logger } from "../log";
 import { wipCapOfFunction, type DeliverableTypeRow } from "../repos/business-functions";
 import { findDocumentByOwnerKey, findRevisionById, listRevisions } from "../repos/documents";
@@ -15,7 +24,7 @@ import * as reads from "../repos/work-product-reads";
 import * as repo from "../repos/work-products";
 import { identityFieldOf, validateTaskFields } from "./deliverable-fields";
 import { hoursAfterSentOut, isEarly, type ReadingWorkProduct } from "./measure-value";
-import { graphOf, typeOf } from "./stage-graph";
+import { graphOf } from "./stage-graph";
 import { pilotGateWithin, recordPilotWithin } from "./getting-started";
 import { actorOf, type ScheduledStart, type StageMoves, type WorkProductOutcome, type WrittenStageTask } from "./stage-moves";
 
@@ -47,10 +56,11 @@ function historyPosition(companyId: string, query: WorkProductHistoryQuery) {
 }
 
 interface WorkProductServiceDeps {
+  documents: Pick<DocumentService, "upsertWithin">;
   db: Database;
   log: Logger;
   /** Each change of stage that a create, a move or a stop of this service makes. */
-  moves: Pick<StageMoves, "openGivenTask" | "enter" | "moveWithin" | "stopWithin" | "afterStop">;
+  moves: Pick<StageMoves, "openGivenTask" | "enter" | "moveWithin" | "stopWithin" | "afterStop" | "recordResultWithin">;
   now?: () => Date;
 }
 
@@ -140,6 +150,7 @@ export function createWorkProductService(deps: WorkProductServiceDeps) {
         function: row.fn,
         type: { id: row.type.id, key: row.type.key, label: row.type.label, isDeliverable: row.type.isDeliverable, deliverableMedia: (row.type.deliverableMedia as DeliverableMedia | null) ?? null },
         stage: row.stage,
+        outcome: row.outcome,
         enteredStageAt: iso(wp.enteredStageAt),
         sentOutAt: iso(wp.sentOutAt),
         closedAt: iso(wp.closedAt),
@@ -153,7 +164,7 @@ export function createWorkProductService(deps: WorkProductServiceDeps) {
             ? { agent: { id: run.agentId, name: run.agentName }, task: { id: runTask.id, identifier: runTask.identifier, title: runTask.title }, since: (run.startedAt ?? run.createdAt).toISOString() }
             : null,
         flags: {
-          waitingOnYou: open.some((task) => waiting.has(task.id)),
+          waitingOnYou: row.outcome.canConfirmPublication || open.some((task) => waiting.has(task.id)),
           blocked: open.some((task) => task.status === "blocked"),
           blockedReason: open.map(reasonOf).find((reason) => reason !== null) ?? null,
         },
@@ -176,7 +187,11 @@ export function createWorkProductService(deps: WorkProductServiceDeps) {
       : [[], null];
     const sameFileAs = await reads.sameFileAsByRevision(tx, companyId, id, deliverableRevisions.map((revision) => ({ id: revision.id, number: revision.revisionNumber, sameFile: revision.sameFile })));
     const stageIds = [...new Set(activityRows.flatMap((entry) => [entry.fromStageId, entry.toStageId]).filter((stageId): stageId is string => stageId !== null))];
+    const pin = row.workProduct.approvedRevisionId;
+    const approvalReceipt = pin ? await findDeliveryApproval(tx, companyId, id, pin, true) : null;
+    const authorized = pin && (approvalReceipt || row.workProduct.deliveryAuthorization?.revisionId === pin);
     const actors = [
+      ...(approvalReceipt?.resolvedByKind === "user" && approvalReceipt.resolvedById ? [{ kind: "user" as const, id: approvalReceipt.resolvedById }] : []),
       ...taskRows.flatMap((task) => (task.assigneeKind && task.assigneeId ? [{ kind: task.assigneeKind, id: task.assigneeId }] : [])),
       ...activityRows.flatMap((entry) => (entry.actorKind && entry.actorId ? [{ kind: entry.actorKind, id: entry.actorId }] : [])),
       ...deliverableRevisions.flatMap((revision) => (revision.authorKind && revision.authorId ? [{ kind: revision.authorKind, id: revision.authorId }] : [])),
@@ -201,6 +216,7 @@ export function createWorkProductService(deps: WorkProductServiceDeps) {
       definition: await effectiveDefinition(tx,companyId,row.workProduct.typeId,row.workProduct.definitionVersion),
       stages,
       transitions,
+      stageVisits: stageVisits(activityRows, row.workProduct.stageId, row.workProduct.enteredStageAt).map(visit => ({ ...visit, stageName: names.get(visit.stageId) ?? null })),
       tasks: {
         ...item.tasks,
         items: taskRows.map((task) => ({
@@ -251,7 +267,11 @@ export function createWorkProductService(deps: WorkProductServiceDeps) {
               })),
             }
           : null,
-      approved,
+      approved: authorized ? approved : null,
+      deliveryDecision: authorized && approved ? {
+        revisionId: approved.revisionId, number: approved.number, kind: approvalReceipt?.resolvedByKind === "user" ? "review" : "policy",
+        decidedAt: iso(approvalReceipt?.resolvedAt ?? null), reviewerName: people.get(`user:${approvalReceipt?.resolvedById}`) ?? null,
+      } : null,
       completionEvidence: completion && { policyId: completion.policyId, evidenceType: completion.evidenceType,
         definition: completion.definition, accepted: completion.accepted, observationId: completion.observation?.id ?? null },
       evidenceHistory: evidenceHistory.map(e => ({ id:e.id, policyId:e.policyId, revisionId:e.revisionId, taskId:e.taskId, reporter:e.reporter,
@@ -263,6 +283,53 @@ export function createWorkProductService(deps: WorkProductServiceDeps) {
   const sourceOf = (by: RequestActor): WorkProductSource => (by.kind === "agent" ? "agent" : by.kind === "system" ? "routine" : "person");
 
   const service = {
+    async confirmPublication(companyId: string, id: string, input: ConfirmPublication, actor: RequestActor) {
+      if (actor.kind !== "user") throw new ForbiddenError("A person must confirm publication.");
+      return deps.db.transaction(async tx => {
+        await lockCompany(tx, companyId);
+        const work = await repo.findWorkProduct(tx, companyId, id, { lock: true });
+        if (!work) throw new NotFoundError("Work product unavailable.");
+        const policy = await currentCompletionEvidence(tx, companyId, work);
+        const outcome = await readWorkOutcome(tx, companyId, id);
+        if (!policy || !verifiesAfterHandoff(policy.definition) || !outcome?.handedOverAt || work.stopReason ||
+            !work.approvedRevisionId || work.approvedRevisionId !== input.revisionId ||
+            work.deliveryAuthorization?.revisionId !== input.revisionId) {
+          throw new ConflictError("Confirm the revision handed over under this publication policy.");
+        }
+        const publishedAt = new Date(input.publishedAt);
+        if (publishedAt > now()) throw new ValidationError("Publication time is in the future.");
+        if (policy.observation && policy.accepted) {
+          const prior = policy.observation;
+          if (prior.revisionId !== input.revisionId || prior.observedAt.getTime() !== publishedAt.getTime() ||
+              prior.values.externalReference !== input.externalReference)
+            throw new ConflictError("Publication was already confirmed with different details.");
+          return detailWithin(tx, companyId, id);
+        }
+        const receipt = await deps.documents.upsertWithin(tx, companyId, {
+          ownerKind: "work_product", ownerId: id, key: "publication-receipt", title: "Confirmed publication",
+          body: JSON.stringify({ ...input, kind: "publication", workProductId: id }),
+        }, actor);
+        const observation = await recordPersonEvidenceWithin(tx, {
+          companyId, actorId: actor.id, workProductId: id, sourceDocumentRevisionId: receipt.row.currentRevisionId!,
+          input: {
+            evidenceType: policy.evidenceType, revisionId: input.revisionId, observedAt: input.publishedAt,
+            values: { ...policy.definition.boundValues, ...policy.definition.acceptedValues, revisionId: input.revisionId,
+              ...(input.externalReference && { externalReference: input.externalReference }) },
+            idempotencyKey: `publication:${work.finalPolicyId}:${input.revisionId}`,
+          },
+        });
+        await repo.insertWorkProductActivity(tx, {
+          companyId, workProductId: id, kind: "outcome_confirmed", actor, observationId: observation.observationId,
+          note: "Confirmed publication of the delivered revision.",
+        });
+        await recountFunctionWithin(tx, log, companyId, work.businessFunctionId);
+        await captureLookbackWithin(tx, work);
+        await refreshWorkMemoryWithin(tx, id);
+        await deps.moves.recordResultWithin(tx, work, null, { observationId: observation.observationId });
+        return detailWithin(tx, companyId, id);
+      });
+    },
+
     /** The Work page: work products with their type, stage, task counts, who works on one now, flags and newest facts. */
     async list(companyId: string, query: WorkProductListQuery): Promise<{ items: WorkProductListItem[] }> {
       return deps.db.transaction(
@@ -284,8 +351,17 @@ export function createWorkProductService(deps: WorkProductServiceDeps) {
     },
 
     /** The work product page: the list item, the type's stages, every task, what happened, artifacts and facts. */
-    async get(companyId: string, id: string): Promise<WorkProductDetail> {
-      return deps.db.transaction((tx) => detailWithin(tx, companyId, id), { isolationLevel: "repeatable read", accessMode: "read only" });
+    async get(companyId: string, id: string, viewer?: RequestThreadActor): Promise<WorkProductDetail> {
+      return deps.db.transaction(async tx => {
+        const detail = await detailWithin(tx, companyId, id);
+        const doc = detail.deliverable;
+        const revision = doc?.revisions[0];
+        if (viewer && can(viewer.role, "decisions:answer") && doc && revision) {
+          const pending = await visibleDocumentReview(tx, viewer, id, doc.documentId, revision.id);
+          if (pending) detail.pendingDocumentReview = { ...pending, revisionId: revision.id, revisionNumber: revision.number };
+        }
+        return detail;
+      }, { isolationLevel: "repeatable read", accessMode: "read only" });
     },
 
     /** A work product made through the company routes. It starts in its first stage. */
@@ -325,13 +401,15 @@ export function createWorkProductService(deps: WorkProductServiceDeps) {
 
     /** A move through the company routes. A move to a later stage needs a transition. */
     async move(companyId: string, id: string, input: WorkProductMove, by: RequestActor): Promise<WorkProductDetail> {
-      let asked: string | undefined;
+      let moveRefusal: ConflictError | undefined;
       const detail = await deps.db.transaction(async (tx) => {
-        asked = (await deps.moves.moveWithin(tx, { companyId, workProductId: id, ...(input.stageId ? { toStageId: input.stageId } : {}), ...(input.stageKey ? { toStageKey: input.stageKey } : {}), by, note: input.note ?? null })).asked;
+        const outcome = await deps.moves.moveWithin(tx, { companyId, workProductId: id, ...(input.stageId ? { toStageId: input.stageId } : {}), ...(input.stageKey ? { toStageKey: input.stageKey } : {}), by, note: input.note ?? null });
+        if (outcome.held) moveRefusal = new ConflictError(outcome.held.refusal, { ...(outcome.held.preparation ? { code: "review_material_required", ...outcome.held.preparation } : { code: "held", requestId: outcome.held.requestId }), ruleId: outcome.held.ruleId, workProductId: id });
+        else if (outcome.asked) moveRefusal = new ConflictError(outcome.asked, { code: "next_task_asked", workProductId: id });
         return detailWithin(tx, companyId, id);
       });
       // The comment and the wake are committed. The refusal comes after, so the throw does not undo them.
-      if (asked) throw new ConflictError(asked, { code: "next_task_asked", workProductId: id });
+      if (moveRefusal) throw moveRefusal;
       return detail;
     },
 

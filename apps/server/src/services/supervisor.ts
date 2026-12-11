@@ -20,7 +20,7 @@ import type { RunService } from "../runtime/runs";
 import type { AgentApiService } from "./agent-api";
 import type { BlockerService } from "./blockers";
 import type { StageMoves } from "./stage-moves";
-import type { TaskService } from "./tasks";
+import type { TaskHoldSeam, TaskService } from "./tasks";
 import { repairStrandedBrowser } from "./browser-capacity";
 import { recoverPlanContinuations } from "./getting-started";
 import { recoverFinalStageChecks } from "./final-stage-recovery";
@@ -34,6 +34,7 @@ export const MAX_RETRIES_PER_RUN = 1;
 export const MAX_RELEASES_PER_TASK = 1;
 
 export interface SupervisorServiceDeps {
+  holds?: TaskHoldSeam;
   db: Database;
   log: Logger;
   blockers: BlockerService;
@@ -299,7 +300,7 @@ export function createSupervisorService(deps: SupervisorServiceDeps) {
       for (const work of waiting) {
         if (await retryOnLockConflict(() => db.transaction(tx => deps.stageMoves.resumePreparedHandoff(tx, work.companyId, work.id)))) acted++;
       }
-      acted += await recoverFinalStageChecks(db, deps.wakes, deps.blockers, now);
+      acted += await recoverFinalStageChecks(db, deps.wakes, deps.blockers, now, deps.holds);
       await this.pageLeads(now);
       return { acted, reservationsReleased };
     },

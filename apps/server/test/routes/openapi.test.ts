@@ -464,6 +464,7 @@ describe("OpenAPI document", () => {
       "/api/v1/companies/{companyId}/work-products",
       "/api/v1/companies/{companyId}/work-products/history",
       "/api/v1/companies/{companyId}/work-products/{id}",
+      "/api/v1/companies/{companyId}/work-products/{id}/confirm-publication",
       "/api/v1/companies/{companyId}/work-products/{id}/move",
       "/api/v1/companies/{companyId}/work-products/{id}/stop",
       "/api/v1/companies/{companyId}/work-products/{id}/work-memory-receipt",

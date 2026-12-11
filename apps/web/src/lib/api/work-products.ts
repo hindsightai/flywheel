@@ -22,6 +22,7 @@ export interface WorkProductFilters {
   open?: boolean | undefined;
   /** True: the sent-out work products, newest sent out first. */
   sentOut?: boolean | undefined;
+  published?: boolean | undefined;
   limit?: number | undefined;
   offset?: number | undefined;
   order?: "dashboard" | undefined;
@@ -34,6 +35,7 @@ export function buildWorkProductSearch(filters: WorkProductFilters): string {
   if (filters.typeId) params.set("typeId", filters.typeId);
   if (filters.open !== undefined) params.set("open", String(filters.open));
   if (filters.sentOut !== undefined) params.set("sentOut", String(filters.sentOut));
+  if (filters.published !== undefined) params.set("published", String(filters.published));
   if (filters.limit !== undefined) params.set("limit", String(filters.limit));
   if (filters.offset !== undefined) params.set("offset", String(filters.offset));
   if (filters.order) params.set("order", filters.order);

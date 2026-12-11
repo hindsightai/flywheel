@@ -2,6 +2,8 @@ import { and, asc, count, desc, eq, gte, inArray, isNotNull, isNull, sql } from 
 import { deliverableTypes, facts, kpis, measures, workProductActivity, workProducts, type Executor } from "@hindsight-os/db";
 import { isConnectorMetricSource, type MetricSourceDeclaration, type Actor, type Fact, type Kpi, type Measure } from "@hindsight-os/shared";
 
+import { workOutcomeSql } from "./work-outcomes";
+
 export type MeasureRow = typeof measures.$inferSelect;
 export type NewMeasureRow = typeof measures.$inferInsert;
 export type FactRow = typeof facts.$inferSelect;
@@ -186,6 +188,30 @@ function sentOutOf(companyId: string, functionId: string, typeKey?: string) {
   );
 }
 
+/** One row per confirmed publication, including the date the destination or person reported. */
+function publishedWork(db: Executor, companyId: string, functionId: string, typeKey?: string) {
+  return db.select({ id: workProducts.id, outcome: workOutcomeSql().as("outcome") })
+    .from(workProducts)
+    .innerJoin(deliverableTypes, eq(deliverableTypes.id, workProducts.typeId))
+    .where(and(eq(workProducts.companyId, companyId), eq(workProducts.businessFunctionId, functionId),
+      eq(deliverableTypes.isDeliverable, true), typeKey ? eq(deliverableTypes.key, typeKey) : undefined))
+    .as("publication_candidates");
+}
+
+export async function publicationDates(db: Executor, companyId: string, functionId: string, typeKey?: string, workProductId?: string) {
+  const candidates = publishedWork(db, companyId, functionId, typeKey);
+  const at = sql<string>`${candidates.outcome}->>'completedAt'`;
+  const rows = await db.select({ at }).from(candidates).where(and(sql`${candidates.outcome}->>'status' = 'published'`,
+    workProductId ? eq(candidates.id, workProductId) : undefined)).orderBy(at, candidates.id);
+  return rows.map(row => new Date(row.at));
+}
+
+async function countConfirmedPublications(db: Executor, companyId: string, functionId: string, typeKey?: string) {
+  const candidates = publishedWork(db, companyId, functionId, typeKey);
+  const [row] = await db.select({ n: count() }).from(candidates).where(sql`${candidates.outcome}->>'status' = 'published'`);
+  return row?.n ?? 0;
+}
+
 /** The work products of one function that went out. */
 export async function countDoneDeliverables(db: Executor, companyId: string, functionId: string, typeKey?: string): Promise<number> {
   const [row] = await db.select({ n: count() }).from(workProducts).where(sentOutOf(companyId, functionId, typeKey));
@@ -238,6 +264,7 @@ async function medianDaysToCaseClosure(db: Executor, companyId: string, function
 export function counterFor(source: MetricSourceDeclaration | null) {
   if (!source || isConnectorMetricSource(source)) return undefined;
   const operations = {
+    publications_confirmed: countConfirmedPublications,
     deliverables_sent: countDoneDeliverables,
     approved_without_change: percentApprovedWithNoChange,
     median_days_to_delivery: medianDaysToDone,

@@ -1,3 +1,4 @@
+import { manualPublicationEvidence } from "../api/work-evidence";
 import { Solution, type SolutionInput } from "../api/solutions";
 
 /**
@@ -42,6 +43,7 @@ const definition: SolutionInput = {
     ],
   },
   /** The same type as TRACKS: the function tracks a page and the page is what leaves the organization. */
+  finalEvidence: [{ typeKey: "page", stageKey: "published", key: "publication-confirmation", definition: manualPublicationEvidence }],
   produces: [{ key: "page", label: "Page", completedBy: "publish", resultAfterHours: 168 }],
   behavesLike: "artifact",
   steps: [
@@ -54,7 +56,7 @@ const definition: SolutionInput = {
   promises: { kind: "response_window", withinMinutes: 7200, wipCap: 5 },
   reports: [
     { name: "Open documentation issues", does: "Agents will answer each one with a fixed page.", source: "connector", from: "GitHub", unit: "count", better: "lower" },
-    { name: "Pages published", does: "Agents will read every merged change and rewrite the page it touched.", sourceBinding: { capability: "deliverables_sent" }, source: "count", from: "page rows", unit: "count" },
+    { name: "Pages published", does: "Agents will read every merged change and rewrite the page it touched.", sourceBinding: { capability: "publications_confirmed" }, source: "count", from: "page rows", unit: "count" },
     { name: "Days from flag to published page", does: "Agents will fix a flagged page the week it is flagged.", sourceBinding: { capability: "median_days_to_delivery" }, source: "count", from: "page rows", unit: "count", better: "lower" },
   ],
   /**

@@ -10,11 +10,9 @@ import type {
   WorkProductListItem,
 } from "@hindsight-os/shared";
 import { cn } from "@hindsight-os/ui";
-import { useArtifacts } from "@/lib/api/artifacts";
 import { useWorkProducts } from "@/lib/api/work-products";
 import {
   isPublishedWork,
-  teamHandOvers,
   useReadsAPlatform,
   useTeamWork,
 } from "@/lib/team-work";
@@ -52,7 +50,7 @@ export function galleryTabs(
 ): GalleryTab[] {
   const out = items
     .filter(isPublishedWork)
-    .sort((a, b) => Date.parse(b.sentOutAt!) - Date.parse(a.sentOutAt!));
+    .sort((a, b) => Date.parse(b.outcome!.completedAt!) - Date.parse(a.outcome!.completedAt!));
   return functions
     .filter(showsGallery)
     .flatMap((fn) =>
@@ -66,17 +64,7 @@ export function galleryTabs(
     );
 }
 
-/**
- * Published work: the gallery. Spec 2026-11-03, section 4.
- *
- * The work products of PRODUCES types that went out, newest first, one tab per type. A card names the type, the
- * title, the day it went out and its newest readings, and opens the work product's page. It is the last stage of
- * each type on the Work page, so the two always agree.
- *
- * The page is reachable only when a function in the team reviews its output and declares a type that leaves
- * the organization. The rail drops the row in the same case, so a function that was never going to fill a gallery
- * renders no empty one. A function with hundreds of alike work products renders the list as a table.
- */
+/** Group verified publications by declared work type and show the most recently published first. */
 export function PublishedWorkPage({ teamSlug }: { teamSlug: string }) {
   const company = useCompany();
   const t = useTranslations("publishedWork");
@@ -89,10 +77,9 @@ export function PublishedWorkPage({ teamSlug }: { teamSlug: string }) {
   const scopedType = scopedFunctions.flatMap(fn => fn.deliverableTypes).find(type => type.id === requestedType && type.isDeliverable);
   const sent = useWorkProducts(
     company.id,
-    { teamId: team?.team.id, functionId: scopedFunctions.find(fn => fn.id === requestedFunction)?.id, typeId: scopedType?.id, sentOut: true, limit: GALLERY_LIMIT },
+    { teamId: team?.team.id, functionId: scopedFunctions.find(fn => fn.id === requestedFunction)?.id, typeId: scopedType?.id, published: true, limit: GALLERY_LIMIT },
     team !== undefined,
   );
-  const handed = useArtifacts(company.id, {});
   const [typeId, setTypeId] = useState<string | null>(null);
   const readsAPlatform = useReadsAPlatform(
     company.id,
@@ -143,7 +130,6 @@ export function PublishedWorkPage({ teamSlug }: { teamSlug: string }) {
     tabs.find((tab) => tab.items.length > 0) ??
     tabs[0] ??
     null;
-  const handedOver = teamHandOvers(team, handed.data?.items ?? []);
 
   return (
     <PageContainer>
@@ -199,11 +185,7 @@ export function PublishedWorkPage({ teamSlug }: { teamSlug: string }) {
           <EmptyState
             icon={Send}
             title={t("nothingPublished")}
-            description={
-              handedOver.length > 0
-                ? t("handedOverNotPublished", { count: handedOver.length })
-                : t("nothingPublishedDetail")
-            }
+            description={t("nothingPublishedDetail")}
           />
         ) : /* Hundreds, all alike, are one row each. A gallery of cards is for work a person looks at one at a time. */
         listsAsRows(chosen.fn) ? (
@@ -215,7 +197,7 @@ export function PublishedWorkPage({ teamSlug }: { teamSlug: string }) {
               functionName: item.function.name,
               state: item.type.label,
               waitingOn: null,
-              at: item.sentOutAt ?? item.updatedAt,
+              at: item.outcome!.completedAt!,
             }))}
           />
         ) : (

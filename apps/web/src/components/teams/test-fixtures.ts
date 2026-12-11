@@ -617,6 +617,7 @@ export function teamRoutes(
       const out = item.sentOutAt !== null || item.closedAt !== null;
       if (query.get("open") === "true" && out) return false;
       if (query.get("open") === "false" && !out) return false;
+      if (query.get("published") === "true" && item.outcome?.status !== "published") return false;
       if (query.get("sentOut") === "true" && item.sentOutAt === null) return false;
       if (query.has("teamId") && teamOf(item) !== query.get("teamId")) return false;
       if (query.has("functionId") && item.function.id !== query.get("functionId")) return false;

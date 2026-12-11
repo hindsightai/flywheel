@@ -1,3 +1,4 @@
+import { manualPublicationEvidence } from "../api/work-evidence";
 import { Solution, type SolutionInput } from "../api/solutions";
 
 /**
@@ -51,18 +52,19 @@ const definition: SolutionInput = {
    */
   produces: [{ key: "long-form-piece", label: "Long-form piece", completedBy: "publish", maxBytes: 262_144_000, resultAfterHours: 336 }],
   behavesLike: "artifact",
+  finalEvidence: [{ typeKey: "long-form-piece", stageKey: "published", key: "publication-confirmation", definition: manualPublicationEvidence }],
   steps: [
     { key: "topic-picked", name: "Topic picked", ownerRole: "content-lead", description: "The topic, the buyer question it answers, the search evidence and the format.", next: ["outline"] },
     { key: "outline", name: "Outline", ownerRole: "content-lead", description: "What the piece covers, in order, approved before anybody writes or builds.", next: ["draft", "video-cut"] },
     { key: "draft", name: "Draft", ownerRole: "writer", description: "The article written against the outline and the style guide.", next: ["review"] },
     { key: "video-cut", name: "Video cut", ownerRole: "video-producer", description: "The explainer video built from the outline and its article, rendered and watched end to end.", next: ["review"] },
     { key: "review", name: "Review", ownerRole: "content-lead", description: "Read or watched against the outline and the style guide.", next: ["published"] },
-    { key: "published", name: "Published", ownerRole: "content-lead", description: "Live on the site, or handed over to paste. In the publish record either way.", next: [] },
+    { key: "published", name: "Delivery", ownerRole: "content-lead", overviewRevision: 2, description: "Send the approved revision to the connected destination, or hand it to the owner to publish. Record when it goes live.", next: [] },
   ],
   /** No promise. The Content lead proposes the pace in the plan. After the boss accepts the plan, the Content lead sets the promise with set_cadence from it. */
   promises: null,
   reports: [
-    { name: "Long-form pieces published", does: "Agents will pick a topic, make the piece and publish it.", sourceBinding: { capability: "deliverables_sent" }, source: "count", from: "long-form piece rows", unit: "count" },
+    { name: "Long-form pieces published", does: "Agents will pick a topic, make the piece and publish it.", sourceBinding: { capability: "publications_confirmed" }, source: "count", from: "long-form piece rows", unit: "count" },
     { name: "Visits to long-form pages", does: "Agents will update the pieces that lose visits and write more on the topics that gain them.", source: "browser", from: "Google Analytics", origin: "https://analytics.google.com", readAt: "07:00", unit: "count" },
   ],
   /**

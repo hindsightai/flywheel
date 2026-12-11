@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo } from "react";
-import type { Artifact, BusinessFunction, DeliverableType, Solution, SolutionConnection, Task, TaskListItem, Team, WaitingGroup, WaitingQueue, WorkProductListItem } from "@hindsight-os/shared";
+import type { BusinessFunction, DeliverableType, Solution, SolutionConnection, Task, TaskListItem, Team, WaitingGroup, WaitingQueue, WorkProductListItem } from "@hindsight-os/shared";
 import { isSkippedResolution, kindToolName } from "@hindsight-os/shared";
 import { useNow } from "next-intl";
 import { futureDeliveryCheck, type AskVerb } from "@/components/teams/board-lanes";
@@ -20,8 +20,8 @@ export function indexTypes(functions: readonly BusinessFunction[]): TypeIndex {
   return index;
 }
 
-/** A work product of a PRODUCES type that went out. The gallery holds these and nothing else. */
-export const isPublishedWork = (item: Pick<WorkProductListItem, "sentOutAt" | "type">): boolean => item.sentOutAt !== null && item.type.isDeliverable;
+/** Publication requires a dated outcome verified by the server. */
+export const isPublishedWork = (item: Pick<WorkProductListItem, "outcome" | "type">): boolean => item.type.isDeliverable && item.outcome?.status === "published" && !!item.outcome.completedAt;
 
 /**
  * What one team is doing, counted from tasks.
@@ -291,14 +291,4 @@ export function useReadsAPlatform(companyId: string, functions: readonly Busines
     const solution = solutions[keys.indexOf(fn.solutionKey ?? "")]?.data;
     return platformOf(solution, fn.id, tasks.data ?? []) !== null;
   });
-}
-
-/**
- * The team's own hand-overs: the documents its agents made, newest first.
- * The gallery is organization-wide and has no page yet, so each page filters it here.
- */
-export function teamHandOvers(work: TeamWork, items: readonly Artifact[]): Artifact[] {
-  return items
-    .filter((item) => item.kind === "document" && item.producedByAgentId !== null && work.team.agentIds.includes(item.producedByAgentId))
-    .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt));
 }

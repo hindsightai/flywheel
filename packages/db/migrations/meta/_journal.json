@@ -1366,6 +1366,34 @@
       "when": 1796924857255,
       "tag": "0194_document_review_responses",
       "breakpoints": true
+    },
+    {
+      "idx": 195,
+      "version": "7",
+      "when": 1796924857256,
+      "tag": "0195_manual_publication_confirmation",
+      "breakpoints": true
+    },
+    {
+      "idx": 196,
+      "version": "7",
+      "when": 1796924857257,
+      "tag": "0196_verified_publication_measures",
+      "breakpoints": true
+    },
+    {
+      "idx": 197,
+      "version": "7",
+      "when": 1796924857258,
+      "tag": "0197_delivery_authorization",
+      "breakpoints": true
+    },
+    {
+      "idx": 198,
+      "version": "7",
+      "when": 1796924857259,
+      "tag": "0198_historical_work_outcomes",
+      "breakpoints": true
     }
   ]
 }

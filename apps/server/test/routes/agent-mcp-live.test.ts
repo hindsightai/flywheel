@@ -2,7 +2,7 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { getDefaultEnvironment, StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { newId } from "@hindsight-os/db";
 import { fileURLToPath } from "node:url";
-import { aGrantedCatalog, aWrittenNextTask, bind, createCompany, createTask, hireAgent, firstTaskOf } from "../support/fixtures";
+import { writeTestDeliverable, aGrantedCatalog, aWrittenNextTask, bind, createCompany, createTask, hireAgent, firstTaskOf } from "../support/fixtures";
 import { createTestContext, type TestContext } from "../support/harness";
 
 // The bin end to end: the app listens on a loopback port, `bin/hos-agent-mcp.mjs` is spawned the way the CLI adapters spawn it
@@ -159,6 +159,7 @@ describe("the stdio MCP server against a served app", () => {
       opened = (await ctx.db.transaction((tx) => ctx.services.stageMoves.moveWithin(tx, { companyId, workProductId: card.workProduct.id, toStageKey, by }))).openedTask;
     }
     const cardId = opened!.id;
+    await writeTestDeliverable(ctx, companyId, card.workProduct.id);
 
     const client = await spawnClient({ HOS_RUN_ID: runId, HOS_TASK_ID: task.id });
     try {

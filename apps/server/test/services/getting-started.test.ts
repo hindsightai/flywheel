@@ -10,7 +10,7 @@ import { graphOf, typeOf } from "../../src/services/stage-graph";
 import { PLAN_TASK_TITLE } from "../../src/services/setup";
 import { ROUTINE_WAITS_FOR_PILOT } from "../../src/services/routines";
 import { factOf } from "../../src/services/triggered-tasks";
-import { asAgent, boundAgent, createCompany, hireAgent, startRun } from "../support/fixtures";
+import { writeTestDeliverable, shownRevision, asAgent, boundAgent, createCompany, hireAgent, startRun } from "../support/fixtures";
 import { createTestContext, type TestContext } from "../support/harness";
 import { withEntry } from "../support/held-start";
 
@@ -424,6 +424,7 @@ describe("the getting-started steps of a function", () => {
         // The step's task is the review task of a work product, and a rule holds every one that goes out.
         const type = (await ctx.db.select().from(deliverableTypes).where(eq(deliverableTypes.businessFunctionId, made.businessFunctionId)))[0]!;
         const wp = await ctx.services.workProducts.create(companyId, { functionId: made.businessFunctionId, typeId: type.id, title: "Card: Zep", fields: { competitor: "Zep" } }, boss());
+        await writeTestDeliverable(ctx, companyId, wp.id);
         const graph = (await graphOf(ctx.db, await typeOf(ctx.db, companyId, type.id)))!;
         // The stage before the last: its done sends the card out.
         const review = graph.stages.find((stage) => stage.key === "review")!;
@@ -601,19 +602,20 @@ describe("the getting-started steps of a function", () => {
         const pilot = await card(made, { kind: "agent", id: await leadOf(made) });
         const pilotTask = (await stepRows(made)).pilot!.taskId!;
         // The entry comes with a rule that holds every card.
+        await writeTestDeliverable(ctx, companyId, pilot.id);
         const taskId = await atTheSendOut(made, pilot.id);
         const held = await leadDone(made, taskId);
         expect(held.status).toBe(409);
         const requestId = String(((await held.json()) as { error: { details: { requestId: string } } }).error.details.requestId);
         expect((await stepRows(made)).pilot!.status).toBe("open");
-        await ctx.services.interactions.accept(companyId, requestId, {}, boss());
+        await ctx.services.interactions.accept(companyId, requestId, await shownRevision(ctx, requestId), boss());
         const rows = await stepRows(made);
         expect(rows.pilot!.status).toBe("done");
         expect((await taskOf(pilotTask)).status).toBe("done");
         expect(rows["second-week"]).toMatchObject({ status: "open" });
         const opened = rows["second-week"]!.taskId!;
         // A second accept of the same request changes nothing.
-        await ctx.services.interactions.accept(companyId, requestId, {}, boss()).catch(() => undefined);
+        await ctx.services.interactions.accept(companyId, requestId, await shownRevision(ctx, requestId), boss()).catch(() => undefined);
         const again = await stepRows(made);
         expect(again.pilot!.doneAt).toEqual(rows.pilot!.doneAt);
         expect(again["second-week"]!.taskId).toBe(opened);

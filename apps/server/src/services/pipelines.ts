@@ -1,3 +1,4 @@
+import { openWorkSql } from "../repos/work-outcomes";
 import { acceptedStageOverview } from "./catalog-stage-overviews";
 import { and, asc, eq, inArray, isNotNull, isNull, or, sql } from "drizzle-orm";
 import { agents, newId, pipelineStages, pipelineTransitions, pipelines, skills, stageChanges, tasks, workProducts, type Database, type Executor, type StageChangeField } from "@hindsight-os/db";
@@ -68,7 +69,7 @@ export function createPipelineService(deps: PipelineServiceDeps) {
     const counts = await db
       .select({ stageId: workProducts.stageId, n: sql<number>`count(*)::int` })
       .from(workProducts)
-      .where(and(eq(workProducts.companyId, companyId), isNotNull(workProducts.stageId), stillOpen()))
+      .where(and(eq(workProducts.companyId, companyId), isNotNull(workProducts.stageId), openWorkSql()))
       .groupBy(workProducts.stageId);
     const openIn = new Map(counts.map((row) => [row.stageId, Number(row.n)]));
     const owners = await db.select({ id: agents.id, name: agents.name }).from(agents).where(eq(agents.companyId, companyId));
@@ -102,7 +103,7 @@ export function createPipelineService(deps: PipelineServiceDeps) {
       .select({ pipelineId: pipelineStages.pipelineId, n: sql<number>`count(*)::int` })
       .from(workProducts)
       .innerJoin(pipelineStages, eq(pipelineStages.id, workProducts.stageId))
-      .where(and(eq(workProducts.companyId, companyId), inArray(pipelineStages.pipelineId, ids), stillOpen()))
+      .where(and(eq(workProducts.companyId, companyId), inArray(pipelineStages.pipelineId, ids), openWorkSql()))
       .groupBy(pipelineStages.pipelineId);
     const openOf = new Map(openCounts.map((row) => [row.pipelineId, Number(row.n)]));
     return rows.map((row) => ({

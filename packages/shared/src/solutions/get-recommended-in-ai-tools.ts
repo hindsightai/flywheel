@@ -1,3 +1,4 @@
+import { manualPublicationEvidence } from "../api/work-evidence";
 import { Solution, type SolutionInput } from "../api/solutions";
 
 /**
@@ -41,6 +42,7 @@ const definition: SolutionInput = {
     ],
   },
   /** The same type as TRACKS: the function tracks a source page and the page is what leaves the organization. */
+  finalEvidence: [{ typeKey: "source-page", stageKey: "published", key: "publication-confirmation", definition: manualPublicationEvidence }],
   produces: [{ key: "source-page", label: "Source page", completedBy: "publish", resultAfterHours: 336 }],
   behavesLike: "artifact",
   steps: [
@@ -48,13 +50,13 @@ const definition: SolutionInput = {
     { key: "sources-read", name: "Sources read", ownerRole: "researcher", description: "Each source an AI tool cites for the question, what it says and what it leaves out.", next: ["draft"] },
     { key: "draft", name: "Draft", ownerRole: "writer", description: "The page written to answer the question, every fact with its source.", next: ["review"] },
     { key: "review", name: "Review", ownerRole: "ai-lead", description: "Read against the question and the cited sources.", next: ["published"] },
-    { key: "published", name: "Published", ownerRole: "ai-lead", description: "Live on the site, or handed over to paste. In the publish record either way.", next: [] },
+    { key: "published", name: "Published", ownerRole: "ai-lead", overviewRevision: 2, description: "Send the approved revision to the connected destination, or hand it to the owner to publish. Record when it goes live.", next: [] },
   ],
   /** No promise. The AI optimization lead proposes the pace in the plan. After the boss accepts the plan, the AI optimization lead sets the promise with set_cadence from it. */
   promises: null,
   reports: [
     { name: "Questions that cite us", does: "Agents will write a source page for each tracked question where no AI tool cites us.", source: "browser", from: "ChatGPT", origin: "https://chatgpt.com", readAt: "07:00", unit: "count" },
-    { name: "Source pages published", does: "Agents will pick a question, write the page and publish it.", sourceBinding: { capability: "deliverables_sent" }, source: "count", from: "source page rows", unit: "count" },
+    { name: "Source pages published", does: "Agents will pick a question, write the page and publish it.", sourceBinding: { capability: "publications_confirmed" }, source: "count", from: "source page rows", unit: "count" },
   ],
   /**
    * The rules this entry starts with. Every team also gets the standard rules.

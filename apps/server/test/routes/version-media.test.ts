@@ -105,6 +105,7 @@ async function aShort(options: { finalFile?: "file" | "audio"; stages?: boolean;
 const errorOf = async (res: Response) => ((await res.json()) as { error: { message: string; code?: string } }).error;
 
 interface Detail {
+  outcome: { revisionId: string | null };
   fields: Record<string, unknown>;
   preview: { mediaArtifactId: string | null } | null;
   deliverable: { body: string; revisions: Array<{ id: string; number: number; mediaArtifactId: string | null }> } | null;
@@ -149,7 +150,8 @@ describe("Studio publication evidence", () => {
     await short.final("approved.mp4", "Final");
     const upload = await writeNextTask(ctx, short.key, short.workProduct.id, "upload");
     await ctx.services.tasks.patch(companyId, short.task.id, { status: "done", resolution: "Final approved" }, { kind: "user", id: ctx.operator.id });
-    const revisionId = (await detailOf(short.workProduct.id)).approved!.revisionId;
+    const revisionId = (await detailOf(short.workProduct.id)).outcome.revisionId!;
+    expect(revisionId).toBeTruthy();
     const [stage] = await ctx.db.select().from(pipelineStages).where(and(eq(pipelineStages.companyId,companyId),eq(pipelineStages.key,"upload")));
     const [videoType] = await ctx.db.select().from(deliverableTypes).where(eq(deliverableTypes.businessFunctionId,short.functionId));
     await ctx.db.transaction(async tx => {
@@ -189,7 +191,7 @@ describe("Studio publication evidence", () => {
     const markDone = await ctx.request("PATCH", `${base()}/tasks/${upload.id}`, { status: "done", resolution: "Scheduled." }, reading);
     expect(markDone.status).toBe(409);
     expect(await ctx.db.select().from(workProductLookbacks)).toEqual([]);
-    expect(await detailOf(short.workProduct.id)).toMatchObject({ sentOutAt: null, completionEvidence: {accepted:false}, evidenceHistory:[{values:observed.values}] });
+    expect(await detailOf(short.workProduct.id)).toMatchObject({ sentOutAt: null, outcome: { status: "scheduled", revisionId, scheduledFor: observed.values.scheduledFor, completedAt: null }, completionEvidence: {accepted:false}, evidenceHistory:[{values:observed.values}] });
     expect((await post({ ...observed,idempotencyKey:"other-video", values:{...observed.values,videoId:"0123456789B"} })).status).toBe(403);
     expect((await post({ ...observed,idempotencyKey:"other-channel", values:{...observed.values,channelId:"UC"+"b".repeat(22)} })).status).toBe(409);
     const outside = await hireAgent(ctx, companyId, { role: "researcher", name: "Another team" });
@@ -212,7 +214,7 @@ describe("Studio publication evidence", () => {
     const {observationId} = await responses[0]!.json();
     expect(await memory()).toMatchObject({desiredOperation:"retain",outcome:"published",canonicalUrl:"https://www.youtube.com/watch?v="+videoId,
       receiptRefs:expect.arrayContaining([{kind:"observation",id:observationId,at:published.observedAt}])});
-    expect(await detailOf(short.workProduct.id)).toMatchObject({ sentOutAt: expect.any(String), completionEvidence:{accepted:true,observationId},
+    expect(await detailOf(short.workProduct.id)).toMatchObject({ sentOutAt: expect.any(String), outcome: { status: "published", revisionId, completedAt: published.observedAt }, completionEvidence:{accepted:true,observationId},
       evidenceHistory:[{taskId:routine.id,values:published.values},{taskId:upload.id,values:observed.values}] });
     expect(await ctx.services.tasks.getPlain(companyId, upload.id)).toMatchObject({ status: "done", resolution: expect.stringContaining(observationId) });
     expect((await ctx.services.tasks.getPlain(companyId, routine.id)).status).not.toBe("done");
@@ -220,7 +222,7 @@ describe("Studio publication evidence", () => {
     expect(reminders).toEqual([expect.objectContaining({ status: "refused", refusedCode: "task_closed" })]);
     const sent = await ctx.db.select().from(workProductActivity).where(and(eq(workProductActivity.workProductId, short.workProduct.id), eq(workProductActivity.kind, "sent_out")));
     expect(sent).toHaveLength(1);
-    expect(await ctx.db.select().from(workProductLookbacks)).toMatchObject([{ workProductId: short.workProduct.id, terminalOutcome: "sent_out" }]);
+    expect(await ctx.db.select().from(workProductLookbacks)).toMatchObject([{ workProductId: short.workProduct.id, terminalOutcome: "published" }]);
   });
 });
 
@@ -349,9 +351,9 @@ describe("the boss's approval of a version", () => {
   const accept = (id: string, body: Record<string, unknown> = {}) => ctx.request("POST", `${base()}/interactions/${id}/accept`, body);
 
   it.each([["file", "brief.pdf"], ["audio", "brief.mp3"]] as const)("approves the exact %s asset the boss reviewed", async (finalFile, filename) => {
-    const work = await aShort({ finalFile });
+    const work = await aShort({ finalFile, rule: true });
     const first = await work.final(filename);
-    expect((await work.review()).status).toBe(200);
+    expect((await ctx.request("PATCH", `${base()}/tasks/${work.task.id}`, { status: "done" }, work.key)).status).toBe(409);
     const request = await pendingOf(work.task.id);
     const newest = (await detailOf(work.workProduct.id)).deliverable!.revisions[0]!;
     expect((await accept(request.id, { shownRevision: newest.id })).status).toBe(200);
@@ -360,14 +362,14 @@ describe("the boss's approval of a version", () => {
     const caller = { agentId: work.editorId, taskId: work.task.id, runId: work.runId };
     const file = join(agentWorkDir({ instanceDir, companyId, taskId: work.task.id }), filename);
     expect(await guard(companyId, caller, { paths: [file] })).toEqual([file]);
-    await work.final("revised-" + filename);
+    await work.version("Revised deliverable description");
     await expect(guard(companyId, caller, { paths: [file] })).rejects.toThrow("not the file the boss approved");
   });
 
   it("names the version it shows, and records that version on approve", async () => {
-    const short = await aShort();
+    const short = await aShort({ rule: true });
     await short.final("final-v4.mp4", "Script v1");
-    expect((await short.review()).status).toBe(200);
+    expect((await ctx.request("PATCH", `${base()}/tasks/${short.task.id}`, { status: "done" }, short.key)).status).toBe(409);
     const newest = (await detailOf(short.workProduct.id)).deliverable!.revisions[0]!;
     const request = await pendingOf(short.task.id);
     expect(request.payload.revisionId).toBe(newest.id);
@@ -399,7 +401,8 @@ describe("the boss's approval of a version", () => {
     // The request now shows the newest version. A yes on what the person saw approves that version.
     expect((await pendingOf(short.task.id)).payload.revisionId).toBe(newest.id);
     expect((await accept(request.id, { shownRevision: newest.id })).status).toBe(200);
-    expect((await detailOf(short.workProduct.id)).approved?.revisionId).toBe(newest.id);
+    // This editorial review approves that version for the task. Delivery has its own decision.
+    expect((await detailOf(short.workProduct.id)).approved).toBeNull();
   });
 
   it("an approval and a new version at once never deadlock: the approval succeeds or names the newer version", async () => {

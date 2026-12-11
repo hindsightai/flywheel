@@ -1,4 +1,4 @@
-import type { BusinessFunction, DeliverableField, DeliverableType, Pipeline, PipelineStage, WorkProductActivity, WorkProductFact, WorkProductListItem, WorkProductTask } from "@hindsight-os/shared";
+import type { BusinessFunction, DeliverableField, DeliverableType, Pipeline, PipelineStage, WorkProductFact, WorkProductListItem, WorkProductTask } from "@hindsight-os/shared";
 
 /**
  * The pure parts of the Work page and the work product page. Spec 2026-11-03, section 4.
@@ -55,8 +55,12 @@ export function passesWork(item: WorkProductListItem, filter: WorkFilter): boole
   return true;
 }
 
-/** True while the work product is not sent out and not closed. */
-export const isOpenWork = (item: Pick<WorkProductListItem, "sentOutAt" | "closedAt">): boolean => item.sentOutAt === null && item.closedAt === null;
+/** Destination confirmation may still be outstanding after the owner receives the file. */
+export const isOpenWork = (item: Pick<WorkProductListItem, "outcome" | "sentOutAt" | "closedAt">): boolean =>
+  item.outcome?.open ?? (item.sentOutAt === null && item.closedAt === null);
+
+export const completionDate = (item: Pick<WorkProductListItem, "outcome" | "stopReason" | "sentOutAt" | "closedAt">): string | null =>
+  item.stopReason ? null : item.outcome ? item.outcome.completedAt : item.sentOutAt ?? item.closedAt;
 
 /**
  * One lane per stage of the type, in order, with the work products in each.
@@ -137,24 +141,6 @@ export function newestFacts(facts: readonly WorkProductFact[]): WorkProductFact[
 export function shownFacts(facts: readonly WorkProductFact[]): WorkProductFact[] {
   const byTime = [...facts].sort((a, b) => Date.parse(b.readAt) - Date.parse(a.readAt));
   return newestFacts(facts).flatMap((newest) => [newest, ...byTime.filter((fact) => fact.measureId === newest.measureId && fact.id !== newest.id && fact.early)]);
-}
-
-/** Where a stage of the stage bar stands: before the current stage, the current stage, or after it. */
-export type StageStep = "done" | "current" | "later";
-
-/**
- * The stage bar: each stage, where it stands, and when the work product last entered it.
- *
- * The activity is newest first. A `created`, `moved` or `sent_back` event names the stage it went into. A work
- * product with no stage has every stage later.
- */
-export function stageSteps(stages: readonly { id: string }[], currentId: string | null, activity: readonly WorkProductActivity[]): { id: string; step: StageStep; enteredAt: string | null }[] {
-  const index = stages.findIndex((stage) => stage.id === currentId);
-  return stages.map((stage, position) => {
-    const entered = activity.find((event) => event.toStage?.id === stage.id && event.kind !== "fields_changed");
-    const step: StageStep = index === -1 ? "later" : position < index ? "done" : position === index ? "current" : "later";
-    return { id: stage.id, step, enteredAt: entered?.createdAt ?? null };
-  });
 }
 
 /** A task that is not done and not cancelled. */
@@ -250,10 +236,11 @@ export function stripBoxes(stages: readonly PipelineStage[], items: readonly Wor
     .map((stage) => {
       if (stage.isTerminal) {
         const finished = items.filter((item) => {
-          const at = item.sentOutAt ?? item.closedAt;
+          const at = completionDate(item);
           return item.stage?.id === stage.id && at !== null && now - Date.parse(at) <= WEEK_MS;
         });
-        return { stage, terminal: true, count: finished.length, waiting: false, blocked: 0, working: 0 };
+        const waiting = items.some(item => item.stage?.id === stage.id && isOpenWork(item) && item.flags.waitingOnYou);
+        return { stage, terminal: true, count: finished.length, waiting, blocked: 0, working: 0 };
       }
       const open = items.filter((item) => item.stage?.id === stage.id && isOpenWork(item));
       return {

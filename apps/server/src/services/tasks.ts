@@ -60,7 +60,7 @@ import { validateTaskFields } from "./deliverable-fields";
 import { originOf } from "./task-origin";
 import type { BlockerService } from "./blockers";
 import { assertDoneAllowed, assertSendBackAnswered, isReviewer, writeCheckFailedHits } from "./reviews";
-import type { TaskHold } from "./rule-holds";
+import type { DeliveryMove, TaskHold } from "./rule-holds";
 import { RUN_RESOLVED_CODES, type GovernanceBlockers } from "./governance-blockers";
 import { declineUndecidedGoalsWithin } from "./goals";
 import type { PlanHook } from "./outcome-loop";
@@ -142,7 +142,7 @@ export interface TaskSetupSeam {
 
 /** The one thing the task service asks of the rule hold service: may this deliverable task go out now. */
 export interface TaskHoldSeam {
-  guardTaskWithin(tx: Executor, companyId: string, task: repo.TaskRow, actor: RequestActor | null, offer?: TaskPatch["reviewOffer"]): Promise<TaskHold | null>;
+  guardTaskWithin(tx: Executor, companyId: string, task: repo.TaskRow, actor: RequestActor | null, offer?: TaskPatch["reviewOffer"], move?: DeliveryMove, forDispatch?: boolean): Promise<TaskHold | null>;
 }
 
 /** The one thing the task service asks of the channel layer: this comment happened, put it where its people are. */
@@ -709,6 +709,13 @@ export function createTaskService(deps: TaskServiceDeps) {
     if (!current || isClosed(current.status)) return false;
     // A send-back finishes the task that sent the work back. That is not the end of a step, so no checkpoint is owed.
     if (!options.sentBack) await refuseUnansweredCheckpoint(tx, companyId, current, by);
+    if (!options.sentBack && deps.holds) {
+      const held = await deps.holds.guardTaskWithin(tx, companyId, current, by);
+      if (held) {
+        await repo.updateTask(tx, companyId, taskId, { status: "in_review" });
+        return true;
+      }
+    }
     const updated = await repo.updateTask(tx, companyId, taskId, { status: "done", completedAt: new Date(), resolution: current.resolution ?? resolution, waitingOn: null, waitingSince: null });
     if (!updated) return false;
     await record(tx, companyId, taskId, by, { kind: "status_changed", data: { before: current.status, after: "done" } });

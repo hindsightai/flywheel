@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
+import { DeliveryStatus } from "@/components/work-products/delivery-status";
 import { useTranslations } from "next-intl";
 import {
   type BusinessFunction,
@@ -109,7 +110,7 @@ function filtersFor(widget: Inventory, fn: BusinessFunction): WorkProductFilters
     functionId: fn.id,
     typeId: widget.typeId,
     open: widget.filter === "open" ? true : undefined,
-    sentOut: widget.filter === "published" ? true : undefined,
+    published: widget.filter === "published" ? true : undefined,
   };
 }
 
@@ -191,7 +192,7 @@ function RowPreview({ item }: { item: WorkProductListItem }) {
     <div className="mt-1 space-y-1 text-xs font-normal text-muted-foreground">
       {media && <DeliverableMedia artifact={media} autoPlayable={false} className="h-20 max-w-32" />}
       {excerpt && <p className="line-clamp-2">{excerpt}</p>}
-      {item.stage && <p>{item.stage.name}</p>}
+      {item.stage && <p><DeliveryStatus item={item} fallback={item.stage.name} /></p>}
     </div>
   );
 }

@@ -1,3 +1,4 @@
+import { openWorkSql, workOutcomeSql } from "./work-outcomes";
 import { and, asc, desc, eq, gt, inArray, isNotNull, isNull, or, sql, type SQL } from "drizzle-orm";
 import { finalStageWaits } from "./final-stage-waits";
 import { holdsTaskSql } from "./interactions";
@@ -22,12 +23,14 @@ export async function listWorkProductRows(db: Executor, companyId: string, filte
   if (filter.teamId) where.push(eq(businessFunctions.teamId, filter.teamId));
   if (filter.functionId) where.push(eq(workProducts.businessFunctionId, filter.functionId));
   if (filter.typeId) where.push(eq(workProducts.typeId, filter.typeId));
-  if (filter.open === true) where.push(isNull(workProducts.sentOutAt), isNull(workProducts.closedAt));
-  if (filter.open === false) where.push(or(isNotNull(workProducts.sentOutAt), isNotNull(workProducts.closedAt))!);
+  if (filter.open !== undefined) where.push(sql`${openWorkSql()} = ${filter.open}`);
   if (filter.sentOut === true) where.push(isNotNull(workProducts.sentOutAt));
   if (filter.sentOut === false) where.push(isNull(workProducts.sentOutAt));
-  // Published work reads the newest sent out first. Every other list reads the newest first.
+  const outcome = workOutcomeSql();
+  if (filter.published !== undefined) where.push(sql`(${outcome}->>'status' = 'published') = ${filter.published}`);
+  // A publication is sorted by its observed date, a handoff by its send time, and other work by creation.
   const order = filter.sentOut === true ? [desc(workProducts.sentOutAt), desc(workProducts.id)] : [desc(workProducts.createdAt), desc(workProducts.id)];
+  if (filter.published) order.unshift(desc(sql`(${outcome}->>'completedAt')::timestamptz`));
   if (filter.order === "dashboard") {
     where.push(isNull(workProducts.stopReason));
     // Use the same pending-request and current-revision rules as the card itself.
@@ -50,6 +53,7 @@ export async function listWorkProductRows(db: Executor, companyId: string, filte
   return db
     .select({
       workProduct: workProducts,
+      outcome,
       fn: { id: businessFunctions.id, name: businessFunctions.name, slug: businessFunctions.slug },
       type: { id: deliverableTypes.id, key: deliverableTypes.key, label: deliverableTypes.label, isDeliverable: deliverableTypes.isDeliverable, deliverableMedia: deliverableTypes.deliverableMedia, pipelineId: deliverableTypes.pipelineId, resultAfterHours: deliverableTypes.resultAfterHours },
       stage: { id: pipelineStages.id, key: pipelineStages.key, name: pipelineStages.name, position: pipelineStages.position, isTerminal: pipelineStages.isTerminal },
@@ -69,11 +73,17 @@ export async function workProductHistoryRows(
   db: Executor, companyId: string, query: WorkProductHistoryQuery,
   before?: Pick<WorkProductHistoryItem, "finishedAt" | "id">,
 ): Promise<WorkProductHistoryItem[]> {
-  const finish = sql`coalesce(${workProducts.sentOutAt}, ${workProducts.closedAt})`;
+  const result = sql`projected_outcome.value`;
+  const status = sql`${result}->>'status'`;
+  const finish = sql`case
+    when ${workProducts.stopReason} is not null then ${workProducts.closedAt}
+    when ${result}->>'completedAt' is null then null
+    when ${status} = 'published' then (${result}->>'completedAt')::timestamptz
+    else coalesce(${workProducts.sentOutAt}, ${workProducts.closedAt}) end`;
   // A normal close records its terminal destination. The activity retains that ID even if the stage is removed.
   const outcome = sql<WorkProductHistoryItem["outcome"]>`case
-    when ${workProducts.sentOutAt} is not null then 'completed'
     when nullif(${workProducts.stopReason}, '') is not null then 'stopped'
+    when ${status} in ('published','handed_over') then 'completed'
     when exists (
       select 1 from ${workProductActivity}
       where ${workProductActivity.companyId} = ${workProducts.companyId}
@@ -84,10 +94,11 @@ export async function workProductHistoryRows(
     id: workProducts.id, title: workProducts.title, stageName: pipelineStages.name, outcome,
     // Format in PostgreSQL so the cursor retains all six fractional digits.
     finishedAt: sql<string>`to_char(${finish} at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`,
-    stopReason: sql<string | null>`case when ${workProducts.sentOutAt} is null then nullif(${workProducts.stopReason}, '') end`,
+    stopReason: sql<string | null>`nullif(${workProducts.stopReason}, '')`,
   }).from(workProducts)
     .innerJoin(businessFunctions, eq(businessFunctions.id, workProducts.businessFunctionId))
     .leftJoin(pipelineStages, eq(pipelineStages.id, workProducts.stageId))
+    .crossJoin(sql`lateral (select ${workOutcomeSql()} as value) projected_outcome`)
     .where(and(
       eq(workProducts.companyId, companyId), eq(businessFunctions.teamId, query.teamId), eq(workProducts.typeId, query.typeId),
       isNotNull(finish),

@@ -90,6 +90,7 @@ export async function finalStageWaits(
     .where(
       and(
         terminalStagePredicate(),
+        sql`coalesce(${evidenceTypeVersions.definition}#>>'{receipt,afterHandoff}', 'false') <> 'true'`,
         inArray(tasks.status, ["todo", "in_progress"]),
         eq(tasks.assigneeKind, "agent"),
         eq(tasks.waitsForStage, false),

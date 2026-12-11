@@ -68,6 +68,6 @@ export async function currentCompletionEvidence(tx: Executor, companyId: string,
     accepted =
       !!observation?.revisionId &&
       observation.revisionId === product.approvedRevisionId &&
-      (await currentDeliverableRevisionId(tx, companyId, product.id)) === product.approvedRevisionId;
+      (!!product.sentOutAt || (await currentDeliverableRevisionId(tx, companyId, product.id)) === product.approvedRevisionId);
   return { ...policy, observation, accepted };
 }

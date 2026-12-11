@@ -70,6 +70,10 @@ describe("1 article of the SEO entry, from the schedule to out", () => {
     const article = async () => (await articles())[0]!;
     const tasksOfArticle = async () => ctx.db.select().from(tasks).where(eq(tasks.workProductId, (await article()).id)).orderBy(asc(tasks.createdAt), asc(tasks.identifier));
     expect(await articles()).toHaveLength(1);
+    const draft = await ctx.services.documents.create(companyId, {
+      ownerKind: "work_product", ownerId: (await article()).id, key: "deliverable", title: item.title,
+      body: "Vector database pricing depends on storage, queries, and indexing.",
+    }, { kind: "agent", id: writer });
     expect(await article()).toMatchObject({ title: "Vector database pricing", stageId: stageId("brief"), fields: { "search-term": "vector database pricing" } });
     expect((await tasksOfArticle()).map((task) => [task.id, task.status, task.assigneeId, task.createdByKind, task.createdById])).toEqual([[first!.id, "scheduled", researcher, "agent", editor]]);
 
@@ -87,20 +91,28 @@ describe("1 article of the SEO entry, from the schedule to out", () => {
     expect(waiting.map((task) => [task.status, task.waitsForStage, task.assigneeId])).toEqual([["backlog", true, editor]]);
 
     // The person approves. The article moves to Published, and the done of the Editor's task sends it out.
-    await ctx.services.interactions.accept(companyId, (await sendOuts())[0]!.id, {}, { kind: "user", id: ctx.operator.id });
+    await ctx.services.interactions.accept(companyId, (await sendOuts())[0]!.id, { shownRevision: draft.currentRevision.id }, { kind: "user", id: ctx.operator.id });
     for (let turn = 0; turn < 12 && (await article()).sentOutAt === null; turn++) {
       await ctx.runtime.tick();
       await ctx.runtime.drain();
     }
     expect((await article()).sentOutAt).not.toBeNull();
     expect((await article()).stageId).toBe(stageId("published"));
-    const checks = await ctx.db.select().from(tasks).where(and(eq(tasks.companyId, companyId), eq(tasks.resultOfWorkProductId, (await article()).id)));
-    expect(checks.map((task) => [task.status, task.resultOffsetHours]).sort((a, b) => Number(a[1]) - Number(b[1]))).toEqual([["scheduled", 168], ["scheduled", 336], ["scheduled", 672]]);
+    const transferred = await article();
+    expect((await ctx.services.workProducts.get(companyId, transferred.id)).outcome?.status).toBe("handed_over");
+    const pendingChecks = await ctx.db.select().from(tasks).where(eq(tasks.resultOfWorkProductId, transferred.id));
+    expect(pendingChecks).toHaveLength(0);
 
     // The stage moves, in order.
     const activity = await ctx.db.select().from(workProductActivity).where(eq(workProductActivity.workProductId, (await article()).id)).orderBy(asc(workProductActivity.createdAt), asc(workProductActivity.id));
     const keyOf = (id: string | null) => stages.find((stage) => stage.id === id)?.key ?? null;
     expect(activity.map((event) => [event.kind, keyOf(event.toStageId)])).toEqual([["created", "brief"], ["moved", "outline"], ["moved", "draft"], ["moved", "review"], ["moved", "published"], ["sent_out", "published"]]);
+
+    await ctx.services.workProducts.confirmPublication(companyId, transferred.id, {
+      revisionId: transferred.approvedRevisionId!, publishedAt: new Date().toISOString(),
+    }, { kind: "user", id: ctx.operator.id });
+    const checks = await ctx.db.select().from(tasks).where(and(eq(tasks.companyId, companyId), eq(tasks.resultOfWorkProductId, (await article()).id)));
+    expect(checks.map((task) => [task.status, task.resultOffsetHours]).sort((a, b) => Number(a[1]) - Number(b[1]))).toEqual([["scheduled", 168], ["scheduled", 336], ["scheduled", 672]]);
 
     // The owner of the stage before wrote each stage task. The Editor wrote the first one through the schedule.
     const all = await ctx.db.select().from(tasks).where(and(eq(tasks.companyId, companyId),isNull(tasks.conversationAgentId)));

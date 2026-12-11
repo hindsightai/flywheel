@@ -1,7 +1,7 @@
 import { mailVisibleTo } from "./mail-recipient";
 import { and, asc, desc, eq, exists, inArray, isNotNull, isNull, lt, ne, not, notInArray, or, sql } from "drizzle-orm";
-import { agents, requestThreads, artifacts, documentRevisions, documents, requestThreadSources, rules, runs, taskInteractions, tasks, type Executor, type Tx } from "@hindsight-os/db";
-import { interactionHoldsTask, WORK_PRODUCT_DELIVERABLE_KEY, type ApprovePayload, type DeliveryStatus, type InteractionKind, type InteractionStatus, type RequestEffect, type TaskInteraction } from "@hindsight-os/shared";
+import { agents, requestThreads, artifacts, requestThreadSources, rules, runs, taskInteractions, tasks, type Executor, type Tx } from "@hindsight-os/db";
+import { interactionHoldsTask, type ApprovePayload, type DeliveryStatus, type InteractionKind, type InteractionStatus, type RequestEffect, type TaskInteraction } from "@hindsight-os/shared";
 import { closeRequestAttemptForSource } from "./request-threads";
 import { toActor } from "../db/actors";
 
@@ -580,30 +580,28 @@ export async function findOpenHireRequest(db: Executor, companyId: string, agent
   return row ?? null;
 }
 
-/**
- * True when the person approved the send-out of this work product, on any of its tasks, and nobody handed over a
- * file or wrote a version after that approval. On 2026-11-19 the person approved Short 1 on "Review the final" at
- * 17:31. The "Sign off the final" task of the same stage then asked for the same approval at 17:31, with the same
- * file. A written work product has no file, so the time of its newest version counts too.
- */
-export async function approvedSinceLastChange(db: Executor, companyId: string, workProductId: string): Promise<boolean> {
+/** The successful decision authorizing this work product and revision for delivery. */
+export async function findDeliveryApproval(db: Executor, companyId: string, workProductId: string, revisionId: string | null, includePolicy = false, decidedBy?: Date) {
+  const [row] = await db.select({ receipt: taskInteractions }).from(taskInteractions)
+    .innerJoin(tasks, sql`${taskInteractions.payload}->'effect'->>'taskId' = ${tasks.id}::text`)
+    .where(and(eq(taskInteractions.companyId, companyId), eq(tasks.companyId, companyId), eq(tasks.workProductId, workProductId),
+      eq(taskInteractions.kind, "approve"), eq(taskInteractions.status, "accepted"),
+      decidedBy ? sql`${taskInteractions.resolvedAt} <= ${decidedBy.toISOString()}::timestamptz` : undefined,
+      includePolicy ? inArray(taskInteractions.resolvedByKind, ["user", "system"]) : eq(taskInteractions.resolvedByKind, "user"),
+      sql`${taskInteractions.payload}->'effect'->>'kind' = 'send_out'`,
+      sql`coalesce(${taskInteractions.payload}->>'checkpoint', ${taskInteractions.payload}->>'reviewedDocument') is null`,
+      sql`${taskInteractions.payload}->>'revisionId' is not distinct from ${revisionId}::text`,
+      sql`${taskInteractions.result}->>'effectState' = 'done'`))
+    .orderBy(desc(taskInteractions.resolvedAt), desc(taskInteractions.id)).limit(1);
+  return row?.receipt ?? null;
+}
+
+export async function newFileSinceApproval(db: Executor, companyId: string, workProductId: string, at: Date) {
   const ofWork = db.select({ id: tasks.id }).from(tasks).where(and(eq(tasks.companyId, companyId), eq(tasks.workProductId, workProductId)));
-  const [approved] = await db
-    .select({ at: sql<string | null>`max(${taskInteractions.resolvedAt})` })
-    .from(taskInteractions)
-    .where(and(eq(taskInteractions.companyId, companyId), eq(taskInteractions.kind, "approve"), eq(taskInteractions.status, "accepted"), sql`${taskInteractions.payload}->'effect'->>'kind' = 'send_out'`, inArray(sql`(${taskInteractions.payload}->'effect'->>'taskId')::uuid`, ofWork)));
-  if (!approved?.at) return false;
-  const [file] = await db
-    .select({ at: sql<string | null>`max(${artifacts.createdAt})` })
-    .from(artifacts)
-    .where(and(eq(artifacts.companyId, companyId), or(eq(artifacts.workProductId, workProductId), inArray(artifacts.taskId, ofWork))));
-  const [version] = await db
-    .select({ at: sql<string | null>`max(${documentRevisions.createdAt})` })
-    .from(documentRevisions)
-    .innerJoin(documents, eq(documents.id, documentRevisions.documentId))
-    .where(and(eq(documents.companyId, companyId), eq(documents.ownerKind, "work_product"), eq(documents.ownerId, workProductId), eq(documents.key, WORK_PRODUCT_DELIVERABLE_KEY)));
-  const approvedAt = new Date(approved.at).getTime();
-  return [file?.at, version?.at].every((at) => !at || new Date(at).getTime() <= approvedAt);
+  const [newer] = await db.select({ id: artifacts.id }).from(artifacts).where(and(eq(artifacts.companyId, companyId),
+    isNull(artifacts.deliveryRevisionId), sql`date_trunc('milliseconds', ${artifacts.createdAt}) > ${at.toISOString()}::timestamptz`,
+    or(eq(artifacts.workProductId, workProductId), inArray(artifacts.taskId, ofWork)))).limit(1);
+  return !!newer;
 }
 
 /**

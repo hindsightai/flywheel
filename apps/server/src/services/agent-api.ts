@@ -1,3 +1,7 @@
+import { unverifiedLegacyHandoff } from "../repos/unverified-handoffs";
+import { pinCurrentEvidencePolicy } from "./work-evidence";
+import { deliveryAuthorization } from "./rule-holds";
+import { createHash } from "node:crypto";
 import { alias } from "drizzle-orm/pg-core";
 import type { RequestMessageDraft } from "@hindsight-os/shared";
 import { taskComments, agentWakeupRequests, artifacts, assets, runs, deliverableTypes, documentRevisions, documents, newId, workProductCommissions, workProducts, type Database, type Executor } from "@hindsight-os/db";
@@ -26,7 +30,7 @@ import { taskHasOtherWorkHold } from "../repos/task-work-holds";
 import { findOpenBlocker } from "../repos/task-blockers";
 import { listOpenBlockersForTask } from "../repos/task-relations";
 import { countOpenChildren, findTask, isAgentCapacityWait, lockTask, listChildren, listAssignedTasksForAgent, toTask, toTaskSummary, updateTask, type TaskChanges, type TaskRow } from "../repos/tasks";
-import { findWorkProduct, openTasksOf, stagesOfPipeline as stagesOfType } from "../repos/work-products";
+import { findWorkProduct, insertWorkProductActivity, isTerminal, openTasksOf, stagesOfPipeline as stagesOfType } from "../repos/work-products";
 import type { RunService } from "../runtime/runs";
 import { readFile } from "node:fs/promises";
 import { basename } from "node:path";
@@ -42,10 +46,10 @@ import { assertFixWritten, assertSendBackAnswered, writeCheckFailedHits, type Re
 import { activeNorthStarOf } from "./north-stars";
 import { isPlanTask } from "./setup";
 import { identityFieldOf } from "./deliverable-fields";
-import { STARTS_AT_ITS_TIME, type TaskService } from "./tasks";
+import { type TaskHoldSeam, STARTS_AT_ITS_TIME, type TaskService } from "./tasks";
 import type { TrustService } from "./trust";
 import type { WakeService } from "./wakes";
-import { nextStageFor, waitsForStage, waitsForStageRefusal, wouldSendOut } from "./stage-graph";
+import { graphOf, nextStageFor, waitsForStage, waitsForStageRefusal, wouldSendOut } from "./stage-graph";
 import { nextTaskRefusal } from "./stage-refusals";
 import type { StageMoves, WrittenStageTask } from "./stage-moves";
 import { attachedCountOf } from "./attached-documents";
@@ -56,6 +60,7 @@ import { assertChangedFile, assertVersionMediaWithin } from "./version-media";
 export type BoundAgent = AgentPrincipal & { runId: string };
 
 export interface AgentApiServiceDeps {
+  holds?: TaskHoldSeam;
   db: Database;
   log: Logger;
   tasks: TaskService;
@@ -379,6 +384,61 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
     return { documentId: row.id, revised };
   }
 
+  /** Inside a delivery stage hand_over transfers an immutable copy. Earlier handovers supply material for review. */
+  async function handOverSelected(p: BoundAgent, input: HandOverInput, taskId: string | null, workProductId: string) {
+    const product = await findWorkProduct(db, p.companyId, workProductId);
+    if (!product) throw new NotFoundError("Work product not found");
+    const type = await findDeliverableType(db, p.companyId, product.typeId);
+    const graph = type?.isDeliverable && await graphOf(db, type);
+    const stage = graph && graph.stages.find(stage => stage.id === product.stageId);
+    if (!graph || !stage || !isTerminal(graph, stage)) return null;
+    await assertMay(p, product, "hands over the selected delivery revision");
+    let checksum: string | null = null;
+    if (input.path) {
+      const file = resolveHandoverPath({ instanceDir: deps.config.instanceDir, companyId: p.companyId, taskId: p.taskId, path: input.path });
+      if (!file) throw new ValidationError("Choose a file in this run's workspace.");
+      const bytes = await readFile(file).catch(() => null);
+      if (!bytes) throw new NotFoundError("There is no file at that path");
+      checksum = createHash("sha256").update(bytes).digest("hex");
+    }
+    const id = await db.transaction(async tx => {
+      const work = await findWorkProduct(tx, p.companyId, workProductId, { lock: true });
+      if (!work || work.stageId !== product.stageId || work.stopReason) throw new ConflictError("The delivery stage changed.");
+      const task = taskId ? await findTask(tx, p.companyId, taskId) : null;
+      const recovery = await unverifiedLegacyHandoff(tx, work);
+      if ((!work.sentOutAt || recovery) && task?.workProductId === work.id && deps.holds) {
+        const held = await deps.holds.guardTaskWithin(tx, p.companyId, task, { kind: "agent", id: p.agentId, runId: p.runId }, undefined, undefined, true);
+        if (held) return held;
+      }
+      const selected = await deliveryAuthorization(tx, work);
+      if (!selected.revisionId || (work.sentOutAt && !recovery && selected.revisionId !== work.approvedRevisionId)) throw new ConflictError("Choose the authorized delivery revision.");
+      const [source] = await tx.select({ revision: documentRevisions, artifact: artifacts, sha: assets.sha256 }).from(documentRevisions)
+        .leftJoin(artifacts, eq(artifacts.id, documentRevisions.mediaArtifactId)).leftJoin(assets, eq(assets.id, artifacts.assetId))
+        .where(eq(documentRevisions.id, selected.revisionId));
+      if (!source || (checksum ? checksum !== source.sha || (input.text !== undefined && input.text !== source.revision.body)
+        : source.artifact || (input.documentId ? input.documentId !== source.revision.documentId : input.body !== source.revision.body)))
+        throw new ConflictError("Hand over the exact file or text of the authorized revision.", { revisionId: selected.revisionId });
+      const [existing] = await tx.select({ id: artifacts.id }).from(artifacts).where(and(eq(artifacts.workProductId, work.id), eq(artifacts.deliveryRevisionId, selected.revisionId)));
+      if (existing) return existing.id;
+      if ((work.sentOutAt && !recovery) || work.closedAt) throw new ConflictError("This delivery is already closed.");
+      const id = newId();
+      await tx.insert(artifacts).values({ id, companyId: p.companyId, workProductId, deliveryRevisionId: selected.revisionId, taskId,
+        title: input.title, producedByAgentId: p.agentId, producedByRunId: p.runId, kind: source.artifact?.kind ?? "text",
+        assetId: source.artifact?.assetId ?? null, body: source.artifact ? null : source.revision.body });
+      await tx.update(workProducts).set({ approvedRevisionId: selected.revisionId, deliveryAuthorization: selected,
+        ...(recovery ? { sentOutAt: new Date() } : {}) }).where(eq(workProducts.id, work.id));
+      if (recovery) {
+        await pinCurrentEvidencePolicy(tx, p.companyId, { ...work, sentOutAt: null });
+        await insertWorkProductActivity(tx, { companyId: p.companyId, workProductId, kind: "sent_out", taskId,
+          toStageId: work.stageId, actor: { kind: "agent", id: p.agentId }, note: `Handed over revision ${source.revision.revisionNumber}.` });
+      }
+      return id;
+    });
+    if (typeof id !== "string") throw new ConflictError(id.refusal, id.preparation
+      ? { code: "review_material_required", ...id.preparation } : { code: "held", requestId: id.requestId });
+    return deps.artifacts.get(p.companyId, id);
+  }
+
   /**
    * `hand_over` with `deliverable: true`: the one way a file becomes the file of the deliverable.
    *
@@ -682,14 +742,22 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
      * company's shared one, and nothing else.
      */
     async handOver(p: BoundAgent, input: HandOverInput): Promise<Artifact> {
+      const named = [input.path, input.documentId, input.body].filter((v) => v !== undefined && v !== "");
+      if (named.length !== 1) throw new ValidationError("Hand over exactly one of a file path, a document, or a piece of text", { fields: [{ path: "path", message: "exactly one of path, documentId or body" }] });
+      if (input.deliverable && !input.path) throw new ValidationError("A deliverable file handover requires a path.", { field: "path" });
+      const linkedTask = input.taskId ?? p.taskId ?? null;
+      if (linkedTask) await deps.trust.assertInsideBoundary(p, { taskId: linkedTask });
+      const linkedWork = input.workProductId ?? (linkedTask && (await findTask(db, p.companyId, linkedTask))?.workProductId);
+      if (linkedWork) {
+        const handed = await handOverSelected(p, input, linkedTask, linkedWork);
+        if (handed) return handed;
+      }
       if (input.deliverable === true) {
         const taskId = input.taskId ?? p.taskId ?? null;
         if (taskId) await deps.trust.assertInsideBoundary(p, { taskId });
         const workProductId = input.workProductId ?? (taskId ? ((await findTask(db, p.companyId, taskId))?.workProductId ?? null) : null);
         return handOverDeliverableFile(p, input, taskId, workProductId);
       }
-      const named = [input.path, input.documentId, input.body].filter((v) => v !== undefined && v !== "");
-      if (named.length !== 1) throw new ValidationError("Hand over exactly one of a file path, a document, or a piece of text", { fields: [{ path: "path", message: "exactly one of path, documentId or body" }] });
       const taskId = input.taskId ?? p.taskId ?? null;
       if (taskId) await deps.trust.assertInsideBoundary(p, { taskId });
       const by = { runId: p.runId, agentId: p.agentId };
@@ -827,6 +895,7 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
         await writeCheckFailedHits(tx, p.companyId, workProduct.businessFunctionId, failed);
         return { moved: outcome, failed };
       });
+      if (moved.held) throw new ConflictError(moved.held.refusal, { ...(moved.held.preparation ? { code: "review_material_required", ...moved.held.preparation } : { code: "held", requestId: moved.held.requestId }), ruleId: moved.held.ruleId, workProductId: id });
       if (failed.length > 0) deps.reviews?.afterFailures(p.companyId, failed.map((answer) => answer.ruleKey));
       const detail = await deps.workProducts.get(p.companyId, id);
       return moved.openedTask ? { ...detail, attachedToTask: await attachedCountOf(db, p.companyId, moved.openedTask.id) } : detail;

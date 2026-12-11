@@ -1,7 +1,7 @@
 import { and, eq, inArray } from "drizzle-orm";
 import { agentWakeupRequests, businessFunctions, commitments, deliverableTypes, newId, rules, taskActivity, taskInteractions, tasks, workProducts } from "@hindsight-os/db";
 import { MeasureDefine, TaskPatch, type GoalList, type GoalSetResult, type ScheduleResult } from "@hindsight-os/shared";
-import { FIRST_TASK, aWrittenTask, boundAgent, createBusinessFunction, createCompany, createTeam, hireAgent, stagesForType, startRun } from "../support/fixtures";
+import { writeTestDeliverable, shownRevision, FIRST_TASK, aWrittenTask, boundAgent, createBusinessFunction, createCompany, createTeam, hireAgent, stagesForType, startRun } from "../support/fixtures";
 import { createTestContext, type TestContext } from "../support/harness";
 import type { Logger } from "../../src/log";
 import { resumeWorkCapacityWaiters } from "../../src/services/work-capacity";
@@ -54,7 +54,7 @@ const schedule = async (items: Record<string, unknown>[], agent = lead) => ctx.r
 const changeScheduled = async (taskId: string, body: Record<string, unknown>, agent = lead) => ctx.request("PATCH", `/api/v1/agents/me/schedule/${taskId}`, body, await on(agent));
 const taskRow = async (id: string) => (await ctx.db.select().from(tasks).where(eq(tasks.id, id)))[0]!;
 const pendingOf = async (kind: string) => (await ctx.db.select().from(taskInteractions).where(eq(taskInteractions.companyId, companyId))).filter((row) => (row.payload as { effect?: { kind: string } }).effect?.kind === kind && row.status === "pending");
-const accept = (id: string) => ctx.request("POST", `/api/v1/companies/${companyId}/interactions/${id}/accept`, {});
+const accept = async (id: string) => ctx.request("POST", `/api/v1/companies/${companyId}/interactions/${id}/accept`, await shownRevision(ctx, id));
 const dropGoalGuardrail = async () => {
   const [row] = await ctx.db.select().from(rules).where(and(eq(rules.businessFunctionId, functionId), eq(rules.act, "set_goal"), eq(rules.status, "active")));
   await ctx.services.rules.drop(companyId, row!.id, person());
@@ -248,6 +248,7 @@ const scheduledArticle = async (over: Record<string, unknown> = {}, term = "vect
 const anArticleHeldForThePerson = async (typeId: string, term = "agent memory") => {
   if ((await ctx.services.rules.list(companyId, functionId)).every((rule) => rule.act !== "send_out_deliverable")) await ctx.services.rules.create(companyId, { businessFunctionId: functionId, text: "Ask me before a page goes out.", act: "send_out_deliverable" }, person());
   const open = await anOpenArticle(typeId, { "search-term": term });
+  await writeTestDeliverable(ctx, companyId, open.id);
   const [draft] = await ctx.db.select().from(tasks).where(eq(tasks.workProductId, open.id));
   const review = await aWrittenTask(ctx, companyId, open.id, "review");
   await ctx.services.tasks.patch(companyId, draft!.id, TaskPatch.parse({ status: "done" }), { kind: "agent", id: writer.id });

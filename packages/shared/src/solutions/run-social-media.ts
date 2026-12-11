@@ -1,3 +1,4 @@
+import { manualPublicationEvidence } from "../api/work-evidence";
 import { Solution, type SolutionInput } from "../api/solutions";
 
 /**
@@ -47,6 +48,7 @@ const definition: SolutionInput = {
     ],
   },
   /** The same type as TRACKS: the function tracks a post and the post is what leaves the organization. */
+  finalEvidence: [{ typeKey: "post", stageKey: "scheduled", key: "publication-confirmation", definition: manualPublicationEvidence }],
   produces: [{ key: "post", label: "Post", completedBy: "publish", resultAfterHours: 48 }],
   behavesLike: "artifact",
   steps: [
@@ -67,7 +69,7 @@ const definition: SolutionInput = {
    * number once it has named its network.
    */
   reports: [
-    { name: "Posts published", does: "Agents will write each post and publish it at its slot.", sourceBinding: { capability: "deliverables_sent" }, source: "count", from: "post rows", unit: "count" },
+    { name: "Posts published", does: "Agents will write each post and publish it at its slot.", sourceBinding: { capability: "publications_confirmed" }, source: "count", from: "post rows", unit: "count" },
     { name: "Posts approved with no change", does: "Agents will write posts that you approve with no change asked.", sourceBinding: { capability: "approved_without_change" }, source: "count", from: "post rows", unit: "percent" },
     { name: "Days from idea to published post", does: "Agents will publish each idea as a post the same week.", sourceBinding: { capability: "median_days_to_delivery" }, source: "count", from: "post rows", unit: "count", better: "lower" },
   ],

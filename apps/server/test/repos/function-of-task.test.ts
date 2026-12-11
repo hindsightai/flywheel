@@ -87,7 +87,7 @@ describe("the function a task works for", () => {
    *
    * Three battlecards went out. The setup tasks of the install are not battlecards, so the count is three.
    */
-  it("carries the counts the server takes for the function", async () => {
+  it("excludes unverified handoffs from the function’s publication count", async () => {
     const operator = { kind: "user", id: ctx.operator.id } as const;
     const made = await ctx.services.solutions.instantiate(companyId, "watch-competitors", { name: "Watch competitors", variables: {} }, operator);
     const [fn] = await ctx.db.select().from(businessFunctions).where(eq(businessFunctions.id, made.businessFunctionId));
@@ -100,7 +100,7 @@ describe("the function a task works for", () => {
     }
     const again = await functionOfTask(ctx.db, companyId, (await firstTaskOf(made.businessFunctionId))!);
     // The entry reports one number.
-    expect(again?.counts).toEqual([{ name: "Battlecards published", value: 3, unit: "count" }]);
+    expect(again?.counts).toEqual([{ name: "Battlecards published", value: 0, unit: "count" }]);
   });
 
   it("carries each measure that an agent reads, with its key and its page, and no measure that the server counts", async () => {

@@ -940,7 +940,7 @@ describe("the level of each slot", () => {
     const lead = entry.roles.find((role) => role.lead)!;
     expect(lead.charter).toMatch(/When the organization connects no tool for the site, hand over the finished \w+ with hand_over\./);
     expect(lead.charter).toContain("Do not ask the boss which tool the boss uses.");
-    expect(entry.steps.find((step) => step.key === "published")!.description).toBe("Live on the site, or handed over to paste. In the publish record either way.");
+    expect(entry.steps.find((step) => step.key === "published")!.description).toBe("Send the approved revision to the connected destination, or hand it to the owner to publish. Record when it goes live.");
   });
 
   it("blocks the SEO entry on nothing, and the lead finds the site", () => {

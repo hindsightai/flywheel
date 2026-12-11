@@ -11,7 +11,7 @@ import { useArtifact } from "@/lib/api/artifacts";
 import { fetchDocuments, useDocument, useRevision } from "@/lib/api/documents";
 import { queryKeys } from "@/lib/api/keys";
 import { useAcceptInteraction, useRejectInteraction, useRequestChange, useTaskInteractions } from "@/lib/api/interactions";
-import { formatDateTime, formatDay } from "@/lib/format";
+import { formatDateTime } from "@/lib/format";
 import { useTeamWork } from "@/lib/team-work";
 import { useAgentLabel } from "@/components/actor-chip";
 import { DocumentReader } from "@/components/inbox/document-reader";
@@ -55,6 +55,13 @@ export function DecisionBar({ item, companyId, slug, onScreenRevisionId = null }
     <DocumentReviewSession session={session} slug={slug} disabledReason={stale ? ti("conflict", { revision: session.target.revisionNumber }) : undefined}
       onDone={() => setReviewOpen(false)} />
   </DocumentReader>;
+  if (!reviewOpen && item.pendingDocumentReview && (item.pendingDocumentReview.taskId !== task?.id || item.pendingDocumentReview.threadId !== request?.requestThreadId)) {
+    const review = item.pendingDocumentReview;
+    return <section className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-warning/40 bg-warning/5 p-4">
+      <p className="font-medium">{t("awaitingVersion", { version: review.revisionNumber })}</p>
+      <Link className="font-medium text-primary hover:underline" href={`/c/${slug}/inbox?view=all&item=${review.threadId}`}>{t("openReview")}</Link>
+    </section>;
+  }
   if (!task || !request) return reviewOpen ? reader : null;
 
   // The asking agent, by name. The task's agent stands in when the agent list has not loaded.
@@ -278,7 +285,6 @@ function DeliverableDocument({ item, deliverable, companyId, slug, onShown, init
           {shown ? (
             <p className="mt-0.5 text-[12.5px] text-muted-foreground">
               {by ? t("writtenBy", { name: by, date: formatDateTime(shown.createdAt) }) : t("written", { date: formatDateTime(shown.createdAt) })}
-              {item.sentOutAt ? ` ${t("out", { date: formatDay(item.sentOutAt) })}` : null}
               {task ? (
                 <>
                   {" "}
@@ -378,7 +384,6 @@ function GuessedDeliverable({ item, companyId, slug }: { item: WorkProductDetail
           </h3>
           <p className="mt-0.5 text-[12.5px] text-muted-foreground">
             {by ? t("handedOverBy", { name: by, date: formatDateTime(shown.at) }) : t("handedOver", { date: formatDateTime(shown.at) })}
-            {item.sentOutAt ? ` ${t("out", { date: formatDay(item.sentOutAt) })}` : null}
             {task ? (
               <>
                 {" "}

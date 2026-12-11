@@ -4716,18 +4716,17 @@
   },
   "publishedWork": {
     "title": "Published work",
-    "handedOverNotPublished": "{count, plural, one {1 document is} other {# documents are}} handed over and not yet published.",
-    "heading": "{count, plural, =0 {Nothing went out yet} one {1 work product went out} other {# work products went out}}",
+    "heading": "{count, plural, =0 {No published work} one {1 published work product} other {# published work products}}",
     "galleryNote": "Each card says which platform reported its numbers.",
     "noFunction": "No business function",
     "nothingPublished": "Nothing is published yet",
-    "nothingPublishedDetail": "A work product shows here when it reaches its last stage.",
+    "nothingPublishedDetail": "A piece appears here once its publication is confirmed.",
     "noDeliverableType": "This team produces no deliverable",
     "noDeliverableTypeDetail": "Its functions declare no deliverable type, so there is no gallery to fill.",
     "nothingToLookAt": "This team has no gallery",
     "nothingToLookAtDetail": "No function here reviews its output and sends it out. Open the board to see the team's work.",
     "publishedColumn": "Published",
-    "sentOutOn": "Out since {date}",
+    "sentOutOn": "Published {date}",
     "types": "Work product types"
   },
   "review": {
@@ -5348,11 +5347,21 @@
     "noTypes": "This team has no work product types",
     "noTypesDetail": "A business function names the types it delivers or works. Add a function to the team to get one."
   },
+  "deliveryStatus": {
+    "awaiting": "Awaiting your approval",
+    "published": "Published",
+    "scheduled": "Scheduled for publication",
+    "completed": "Completed",
+    "handed_over": "Handed over",
+    "toPublish": "Handed to you to publish",
+    "unverified": "Publication unconfirmed"
+  },
   "workProduct": {
     "receipt": {
       "payment": "Confirm bank settlement",
       "publication": "Confirm publication",
-      "publishedVersion": "Use the public release record for approved version {number}. Enter when that version was published.",
+      "publishedVersion": "Enter when version {number} appeared at its destination.",
+      "publicationReference": "Publication link or reference (optional)",
       "bankReferenceAt": "Transaction reference on {ledger}",
       "bankHelp": "Use the transaction reference and settlement date from the bank record for this work.",
       "bankReference": "Bank transaction reference",
@@ -5367,6 +5376,8 @@
     "work": "Work",
     "eyebrow": "{type} · {fn}",
     "rightNow": "now",
+    "possibleNextStages": "Possible next stages",
+    "formerStage": "Former stage",
     "stoppedHere": "stopped here",
     "notFound": "This work product is not here",
     "notFoundDetail": "Someone removed it, or it belongs to another organization.",
@@ -5391,6 +5402,8 @@
     },
     "decision": {
       "label": "Waiting on you",
+      "awaitingVersion": "Awaiting your approval · Version {version}",
+      "openReview": "Review this version",
       "newReviewNeeded": "This approval was for an earlier version. The team will send a new request when the updated work is ready.",
       "workChanged": "This work changed after the request. The page shows the newest version. Look at it before you approve.",
       "asks": "{name} asks",
@@ -5434,6 +5447,9 @@
     "event": {
       "created": "It was created.",
       "createdBy": "{name} created it.",
+      "publicationConfirmedBy": "{name} confirmed publication.",
+      "publicationConfirmed": "Publication confirmed.",
+      "outcomeCorrected": "Historical outcome corrected.",
       "createdByTask": "It was created from task {task}.",
       "createdOutside": "It came in from outside.",
       "createdByRoutine": "A routine created it.",
@@ -5463,6 +5479,11 @@
     "props": {
       "workProduct": "Work product",
       "stage": "Stage",
+      "releaseDecision": "Delivery authorization",
+      "approvedBy": "Version {version} approved by {name}",
+      "allowedByPolicy": "Version {version} authorized by team policy",
+      "reviewer": "reviewer",
+      "publicationReference": "Publication reference",
       "beingWorked": "Being worked",
       "noOne": "No one",
       "waitingOnYou": "Waiting on you",

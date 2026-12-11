@@ -6,7 +6,7 @@ import { renderWithProviders } from "@test/render";
 import { rememberRecentTask, resetRecentTasksCache } from "@/lib/recent-tasks";
 import { usePaletteOpen } from "@/lib/palette-store";
 import { businessFunction, deliverable, sreFunction, team, teamRoutes, waitingGroup, waitingQuestion, withTrait } from "@/components/teams/test-fixtures";
-import { workProductDetail, workProductIds, workProductItem } from "@/components/work-products/test-fixtures";
+import { workProductDetail, workProductIds, publishedOutcome, workProductItem } from "@/components/work-products/test-fixtures";
 import { ShellProvider } from "../../../src/components/shell/shell-context";
 import { Sidebar } from "../../../src/components/shell/sidebar";
 
@@ -353,7 +353,7 @@ describe("Sidebar, the rows under a team", () => {
 
   it("keeps the top rows inside a team: Search, Home and the team's queue", async () => {
     // The Published work row counts the team's sent-out work products of PRODUCES types.
-    renderSidebar("/c/acme/teams/video-production", { workProducts: [workProductItem({ sentOutAt: "2026-10-29T09:00:00.000Z" })] });
+    renderSidebar("/c/acme/teams/video-production", { workProducts: [workProductItem({ sentOutAt: "2026-10-29T09:00:00.000Z", outcome: publishedOutcome("2026-10-30T09:00:00.000Z") })] });
     await waitFor(() => expect(within(nav()).getByRole("link", { name: "Home" })).toHaveAttribute("aria-current", "page"));
     expect(within(nav()).getByRole("button", { name: "Search" })).toBeInTheDocument();
     expect(within(nav()).getByRole("link", { name: "Home" })).toHaveAttribute("href", "/c/acme/teams/video-production");

@@ -1,3 +1,10 @@
+import { readWorkOutcome } from "../repos/work-outcomes";
+import { roleIn } from "../auth/capabilities";
+import { captureLookbackWithin } from "../services/work-product-lookbacks";
+import { refreshWorkMemoryWithin } from "../services/work-product-memory";
+import { recountFunctionWithin } from "../services/facts";
+import type { TenancySlot } from "@hindsight-os/shared";
+import { findDeliveryApproval } from "../repos/interactions";
 import { createRoute, type OpenAPIHono, z } from "@hono/zod-openapi";
 import { and, eq } from "drizzle-orm";
 import { taskInteractions, type Database } from "@hindsight-os/db";
@@ -5,7 +12,7 @@ import { workMemoryInventory } from "../services/work-memory-inventory";
 import { WorkMemoryAccountStatus, WorkMemoryReceipt, WORK_PRODUCT_DELIVERABLE_KEY } from "@hindsight-os/shared";
 import { requireUser, type PrincipalResolver } from "../auth/current-actor";
 import type { AppEnv } from "../env";
-import { ConflictError, NotFoundError } from "../errors";
+import { ConflictError, ForbiddenError, NotFoundError } from "../errors";
 import { lockCompany } from "../repos/companies";
 import { findDocumentByOwnerKey, findRevisionById } from "../repos/documents";
 import { currentCompletionEvidence, recordPersonEvidenceWithin } from "../services/work-evidence";
@@ -17,7 +24,7 @@ import { getWorkMemoryPolicy } from "../services/work-product-memory";
 import { CompanyScopedIdParam } from "./params";
 import { errorResponse } from "./responses";
 
-export type WorkReceiptCompletion = { tasks: Pick<TaskService, "patch">; stages: Pick<StageMoves, "finishOwnerlessWithin"> };
+export type WorkReceiptCompletion = { tenancy: TenancySlot; tasks: Pick<TaskService, "patch">; stages: Pick<StageMoves, "finishOwnerlessWithin" | "recordResultWithin"> };
 
 export function registerWorkMemoryReceiptRoute(
   app: OpenAPIHono<AppEnv>,
@@ -64,6 +71,8 @@ export function registerWorkMemoryReceiptRoute(
       const by = await requireUser(principal, c);
       const { companyId, id } = c.req.valid("param");
       const input = c.req.valid("json");
+      if (input.kind === "publication" && await roleIn({ db, tenancy: completion.tenancy }, by, companyId) !== "owner")
+        throw new ForbiddenError("The organization owner confirms publication.");
       const receipt = await db.transaction(async (tx) => {
         await lockCompany(tx, companyId);
         const work = await findWorkProduct(tx, companyId, id, { lock: true });
@@ -87,6 +96,11 @@ export function registerWorkMemoryReceiptRoute(
           )
             throw new ConflictError("The date on the bank statement must match the work product's payment date.");
         } else {
+          if (configured?.kind === "publication" && configured.afterHandoff)
+            throw new ConflictError("Use Confirm publication after the recipient receives the revision.");
+          const authorized = work.deliveryAuthorization?.revisionId === input.revisionId ||
+            !!await findDeliveryApproval(tx, companyId, id, input.revisionId, true);
+          if (!authorized) throw new ConflictError("Verify the authorized delivery revision before confirming publication.");
           const current = await findDocumentByOwnerKey(tx, companyId, "work_product", id, WORK_PRODUCT_DELIVERABLE_KEY);
           if (
             (!configured && (mapping?.outcome !== "published" || mapping?.evidence !== "approved_summary")) ||
@@ -99,6 +113,16 @@ export function registerWorkMemoryReceiptRoute(
         }
         const key = bank ? "bank-confirmation" : "publication-receipt";
         const body = JSON.stringify({ ...input, workProductId: id, ...(bank ? { status: "settled" } : {}) });
+        if (!bank && !gate && !work.sentOutAt) throw new ConflictError("Hand over the selected revision before confirming publication.");
+        if (!bank && work.sentOutAt) {
+          const prior = await findDocumentByOwnerKey(tx, companyId, "work_product", id, key);
+          const version = prior?.currentRevisionId && await findRevisionById(tx, companyId, prior.currentRevisionId);
+          if (version && version.authorKind === "user") {
+            if (version.body === body) return { revisionId: version.id };
+            if ((await readWorkOutcome(tx, companyId, id))?.status === "published")
+              throw new ConflictError("An owner receipt already exists for this publication.");
+          }
+        }
         const saved = await service.upsertWithin(
           tx,
           companyId,
@@ -176,6 +200,12 @@ export function registerWorkMemoryReceiptRoute(
                 );
             } else if (!current.length) await completion.stages.finishOwnerlessWithin(tx, companyId, id, actor);
           }
+        }
+        if (!bank && work.sentOutAt) {
+          await captureLookbackWithin(tx, work);
+          await refreshWorkMemoryWithin(tx, id);
+          await recountFunctionWithin(tx, c.get("log"), companyId, work.businessFunctionId);
+          await completion.stages.recordResultWithin(tx, work, null, { revisionId: input.revisionId });
         }
         return { revisionId };
       });

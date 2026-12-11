@@ -1,6 +1,6 @@
 import { setUpArticleStages } from "../support/article-stages";
 import { eq } from "drizzle-orm";
-import { workProducts } from "@hindsight-os/db";
+import { deliverableTypes, workProducts } from "@hindsight-os/db";
 import { installEvidencePolicy } from "../../src/services/work-evidence";
 import { disposition, memoryContext } from "../../src/services/work-product-memory-evidence";
 import { boundAgent, startRun } from "../support/fixtures";
@@ -37,6 +37,7 @@ it("distinguishes a verified publication from a sent-only artifact in the team b
   ], []);
   const stageId = stages.get("release")!;
   const typeId = t.articleTypeId;
+  await t.ctx.db.update(deliverableTypes).set({ completedBy: "publish" }).where(eq(deliverableTypes.id, typeId));
   const mapping = { stageId, outcome: "published", evidence: "accepted_observation" as const };
   await t.ctx.db.transaction(tx => setWorkMemoryPolicyWithin(tx, t.companyId, typeId, { mode: "all", terminals: [mapping] }));
   const { workProduct: historic } = await t.anArticle("Historic delivery without a publication check");
@@ -52,11 +53,17 @@ it("distinguishes a verified publication from a sent-only artifact in the team b
     }, reason: "Verify that the article is available", expectedVersion: 0,
   }));
   const { workProduct, openedTask } = await t.anArticle("Verified new article");
+  const { row: doc } = await t.ctx.db.transaction(tx => t.ctx.services.documents.upsertWithin(tx, t.companyId, {
+    ownerKind: "work_product", ownerId: workProduct.id, key: "deliverable", title: workProduct.title, body: "Release text",
+  }, t.by()));
+  const revisionId = doc.currentRevisionId!;
+  await t.ctx.db.update(workProducts).set({ approvedRevisionId: revisionId,
+    deliveryAuthorization: { revisionId, kind: "policy", interactionId: null, ruleId: null } }).where(eq(workProducts.id, workProduct.id));
   const run = await startRun(t.ctx, t.companyId, t.writer.id, openedTask!.id);
   const writer = t.writer as { id: string; apiKey: { token: string } };
   const key = boundAgent(writer.apiKey.token, run.id);
   const observe = (released: boolean) => t.ctx.request("POST", `/api/v1/agents/me/work-products/${workProduct.id}/evidence`, {
-    evidenceType: "release-receipt", idempotencyKey: released ? "released" : "draft",
+    evidenceType: "release-receipt", revisionId, idempotencyKey: released ? "released" : "draft",
     observedAt: new Date().toISOString(), values: { page: "one&host=elsewhere", released },
   }, key);
   const draft = await observe(false);
@@ -74,7 +81,7 @@ it("distinguishes a verified publication from a sent-only artifact in the team b
   await t.ctx.services.workMemoryDelivery.deliverPending();
   const docs = [...t.ctx.hindsight.documents.values()].flatMap(bank => [...bank.values()]);
   expect(docs.find(doc => doc.documentId === `work_product:${workProduct.id}`)?.tags).toContain("outcome:published");
-  expect(docs.find(doc => doc.documentId === `work_product:${historic.id}`)?.tags).toContain("outcome:sent");
+  expect(docs.find(doc => doc.documentId === `work_product:${historic.id}`)?.tags).toContain("outcome:unverified");
   // A later change to the memory label cannot turn the original publication check into a payment.
   await t.ctx.db.transaction(tx => setWorkMemoryPolicyWithin(tx, t.companyId, typeId, {
     mode: "all", terminals: [{ stageId, outcome: "paid", evidence: "bank_confirmation" }],
@@ -83,5 +90,5 @@ it("distinguishes a verified publication from a sent-only artifact in the team b
   expect(await disposition(t.ctx.db, remapped!)).toMatchObject({ verified: false });
   await t.ctx.services.workMemoryDelivery.deliverPending();
   expect([...t.ctx.hindsight.documents.values()].flatMap(bank => [...bank.values()])
-    .find(doc => doc.documentId === `work_product:${workProduct.id}`)?.tags).toContain("outcome:sent");
+    .find(doc => doc.documentId === `work_product:${workProduct.id}`)?.tags).toContain("outcome:published");
 });

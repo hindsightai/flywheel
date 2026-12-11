@@ -101,7 +101,13 @@ export function seriesOf(readings: readonly Reading[], combine: MeasureCombine, 
 }
 
 /** The readings of one measure, each with its work product's send time and the result wait of its kind of work. */
-async function readingsOf(db: Executor, measureId: string): Promise<Reading[]> {
+async function readingsOf(db: Executor, measure: repo.MeasureRow): Promise<Reading[]> {
+  const measureId = measure.id;
+  if (measure.sourceBinding?.capability === "publications_confirmed") {
+    const dates = await repo.publicationDates(db, measure.companyId, measure.businessFunctionId, measure.sourceBinding.typeKey);
+    return [{ value: 0, readAt: new Date(Math.min(measure.createdAt.getTime(), dates[0]?.getTime() ?? Infinity) - 1), workProduct: null },
+      ...dates.map((readAt, index) => ({ value: index + 1, readAt, workProduct: null }))].sort((a, b) => a.readAt.getTime() - b.readAt.getTime());
+  }
   const rows = await db
     .select({ value: facts.value, currency: facts.currency, readAt: facts.readAt, workProductId: facts.workProductId, sentOutAt: workProducts.sentOutAt, resultAfterHours: deliverableTypes.resultAfterHours })
     .from(facts)
@@ -153,10 +159,10 @@ export async function measureValues(db: Executor, companyId: string, functionId:
   let denominator: MeasureCombine["denominator"];
   if (kpiOfMeasure?.combine === "ratio" && kpiOfMeasure.ratioDenominatorMeasureId) {
     const below = await repo.findMeasure(db, companyId, kpiOfMeasure.ratioDenominatorMeasureId);
-    if (below) denominator = { readings: await readingsOf(db, below.id), settleDays: below.settleDays };
+    if (below) denominator = { readings: await readingsOf(db, below), settleDays: below.settleDays };
   }
   return {
-    readings: await readingsOf(db, measure.id),
+    readings: await readingsOf(db, measure),
     combine: {
       combine: kpiOfMeasure?.combine ?? "latest",
       windowDays: kpiOfMeasure ? kpiOfMeasure.windowDays : null,

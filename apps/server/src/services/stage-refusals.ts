@@ -1,8 +1,8 @@
+import { verifiesAfterHandoff } from "@hindsight-os/shared";
 import { currentCompletionEvidence } from "../repos/completion-evidence";
 import { artifacts, tasks as taskTable, type Executor } from "@hindsight-os/db";
 import { and, eq, inArray, or } from "drizzle-orm";
 import type { RequestActor } from "../auth/current-actor";
-import { ConflictError } from "../errors";
 import { findAgent } from "../repos/agents";
 import { writtenTaskRefusal } from "../repos/function-of-task";
 import type { TaskRow } from "../repos/tasks";
@@ -47,7 +47,7 @@ export async function nextTaskRefusal(tx: Executor, task: Pick<TaskRow, "id" | "
 /** All final-stage task completions pass the same installed condition as a direct move. */
 export async function finalDeliveryRefusal(tx: Executor, workProduct: repo.WorkProductRow): Promise<string | null> {
   const check = await currentCompletionEvidence(tx, workProduct.companyId, workProduct);
-  return check && !check.accepted ? `Record ${check.evidenceType} for the current work product before completing this stage.` : null;
+  return check && !check.accepted && !verifiesAfterHandoff(check.definition) ? `Record ${check.evidenceType} for the current work product before completing this stage.` : null;
 }
 
 /**
@@ -63,11 +63,7 @@ export async function fileRefusal(tx: Executor, task: Pick<TaskRow, "id" | "comp
   const graph = await graphOf(tx, type);
   const stage = graph?.stages.find((candidate) => candidate.id === workProduct.stageId);
   if (!graph || !stage || stage.ownerAgentId !== task.assigneeId) return null;
-  if (isTerminal(graph, stage)) {
-    const refusal = await finalDeliveryRefusal(tx, workProduct);
-    if (refusal) throw new ConflictError(refusal, { taskId: task.id });
-    return null;
-  }
+  if (isTerminal(graph, stage)) return null;
   if (!type.fields.some((field) => field.kind === "file")) return null;
   if (!forwardOf(graph, stage.id).some((next) => isTerminal(graph, next))) return null;
   const [shown] = await tx

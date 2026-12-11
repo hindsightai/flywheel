@@ -1,3 +1,4 @@
+import { registerWorkOutcomeCommand } from "./commands/work-outcomes";
 import { registerWorkMemoryCommand } from "./commands/work-memory";
 import { registerWorkModelCommand } from "./commands/work-model";
 import { Command } from "commander";
@@ -33,6 +34,7 @@ export function buildProgram(): Command {
   registerDoctorCommand(program);
   registerWorkModelCommand(program);
   registerWorkMemoryCommand(program);
+  registerWorkOutcomeCommand(program);
   registerAccessTokenCommand(program);
   registerTestDriveCommand(program);
   registerUpdateCommand(program);

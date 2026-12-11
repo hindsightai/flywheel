@@ -321,7 +321,7 @@ describe("the agent drives it", () => {
     const clip = await file("loop-seam-sample-d14.mp4");
     const doc = await ctx.services.documents.create(companyId, { ownerKind: "work_product", ownerId: workProduct.id, key: "deliverable", title: "Short 6", body: "Script v4" }, { kind: "user", id: ctx.operator.id });
     const name = async (artifactId: string) => ctx.db.update(documentRevisions).set({ mediaArtifactId: artifactId }).where(eq(documentRevisions.id, doc.currentRevision.id));
-    const approve = async () => ctx.db.update(workProducts).set({ approvedRevisionId: doc.currentRevision.id }).where(eq(workProducts.id, workProduct.id));
+    const approve = async () => ctx.db.update(workProducts).set({ approvedRevisionId: doc.currentRevision.id, deliveryAuthorization: { revisionId: doc.currentRevision.id, kind: "policy", interactionId: null, ruleId: null } }).where(eq(workProducts.id, workProduct.id));
     return { workProduct, final, clip, name, approve };
   };
   const onDisk = async (filename: string, bytes: Buffer | string) => {
@@ -359,7 +359,7 @@ describe("the agent drives it", () => {
       await short.approve();
       const other = await call("browser_upload", { sessionId, ref: "e1", assetId: short.clip.assetId });
       expect(other.status).not.toBe("ok");
-      expect(other.message).toContain("That asset is not the file the boss approved. The boss approved version 1. Read approved.assetId with get_work_product");
+      expect(other.message).toContain("The selected delivery version is 1. Read approved.assetId with get_work_product");
       const approved = await call("browser_upload", { sessionId, ref: "e1", assetId: short.final.assetId });
       expect(approved.status, approved.message).toBe("ok");
       const put = (sent("DOM.setFileInputFiles").at(-1)!.params as { files: string[] }).files;
@@ -385,6 +385,16 @@ describe("the agent drives it", () => {
       const thumbnail = await call("browser_upload", { sessionId, ref: "e1", paths: [await onDisk("thumbnail.png", PNG)] });
       expect(thumbnail.status, thumbnail.message).toBe("ok");
     });
+  });
+
+  it("refuses an upload when a historical pin has no delivery authorization", async () => {
+    const short = await aShort();
+    await short.name(short.final.artifactId);
+    await short.approve();
+    await ctx.db.update(workProducts).set({ deliveryAuthorization: null }).where(eq(workProducts.id, short.workProduct.id));
+    await ctx.db.update(tasks).set({ workProductId: short.workProduct.id }).where(eq(tasks.id, task.id));
+    const guard = createPublishFileGuard({ db: ctx.db, attachments: ctx.services.attachments, instanceDir: undefined });
+    await expect(guard(companyId, { taskId: task.id, agentId: agent.id, runId: null }, { paths: [], assetId: short.final.assetId })).rejects.toThrow("not the file the boss approved");
   });
 
   it("stages only the approved asset stream on the browser owner", async () => {

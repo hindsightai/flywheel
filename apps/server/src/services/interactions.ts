@@ -1,3 +1,4 @@
+import { unverifiedLegacyHandoff } from "../repos/unverified-handoffs";
 import { approvalDocument, discoverDocumentReview, pinApprovalSubject, submitDocumentReview, type SubmittedDocumentReview } from "./document-review";
 import type { DocumentReviewSubmit } from "@hindsight-os/shared";
 import type { RequestThreadActor } from "../repos/request-threads";
@@ -657,7 +658,6 @@ export function createInteractionService(deps: InteractionServiceDeps) {
     let after: { row: repo.InteractionRow; round: number } | null = null;
     // Part C5b: work the act left for after the commit. A new team gets its bank, and so does the team of an install.
     let afterAct: (() => Promise<void>) | null = null;
-    let approvedVersion: { workProductId: string; revisionId: string } | null = null;
     const decideWithin = async (tx: Tx) => {
       const row = await repo.lockInteraction(tx, companyId, id);
       if (!row) throw new NotFoundError("Interaction not found", { interactionId: id });
@@ -702,17 +702,16 @@ export function createInteractionService(deps: InteractionServiceDeps) {
           throw new DeliverableChanged(current.revisionId);
         }
         if (review && !current) throw new ConflictError("The reviewed deliverable is unavailable");
-        if (current) approvedVersion = { workProductId: current.workProductId, revisionId: current.revisionId };
       }
       const status = next === "approved" ? "accepted" : next === "rejected" ? "rejected" : "change_requested";
       // Some effects close their own task, which withdraws all other pending requests on it.
       // Record the winning decision before that cleanup. A failing effect rolls back both writes.
       if (!options.releasedByRule) await recordBossDecision(tx, row, by, status, { note }, scope?.documentReview);
-      await repo.updateInteraction(tx, id, { status });
+      await repo.updateInteraction(tx, id, { status, ...(next === "approved" && payload.effect?.kind === "send_out" ? {
+        resolvedByKind: by.kind, resolvedById: by.id, resolvedAt: new Date(), result: { effectState: "done" },
+      } : {}) });
       const settled = await deps.effects.settleRequestWithin(tx, companyId, { id, effect: payload.effect ?? null, ruleId: payload.ruleId ?? null, action: actionOf(payload), note: note || null, prepared: JSON.stringify(payload.effect) === JSON.stringify(held) ? prepared : null }, next, by);
       if (scope?.documentReview && next === "approved" && settled.effectState === "failed") throw new ConflictError(settled.effectError ?? "The approval could not be applied.");
-      // The version the person saw is the version the publish step uploads (MYORGA-818).
-      if (approvedVersion && settled.effectState === "done") await tx.update(workProducts).set({ approvedRevisionId: approvedVersion.revisionId }).where(and(eq(workProducts.companyId, companyId), eq(workProducts.id, approvedVersion.workProductId)));
       if (review) {
         await settleReview(tx, companyId, id, next === "revision_requested" ? "revising"
           : next === "approved" ? (settled.effectState === "done" ? "approved" : "ready") : "withdrawn");
@@ -834,10 +833,10 @@ export function createInteractionService(deps: InteractionServiceDeps) {
     if (revision && effectKind === "complete_task") await assertVersionMediaWithin(tx, companyId, made.taskId);
     if (revision && effectKind === "send_out") await assertSignOffMediaWithin(tx, companyId, made.taskId);
     if (revision) {
-      const [product] = await tx.select({ closedAt: workProducts.closedAt, sentOutAt: workProducts.sentOutAt })
+      const [product] = await tx.select()
         .from(workProducts).where(and(eq(workProducts.companyId, companyId), eq(workProducts.id, revision.workProductId)));
       const task = await findTask(tx, companyId, made.taskId);
-      if (product?.closedAt || product?.sentOutAt || task?.status === "done" || task?.status === "cancelled") throw new ConflictError("The reviewed work was closed");
+      if (product?.closedAt || (product?.sentOutAt && !(await unverifiedLegacyHandoff(tx, product))) || task?.status === "done" || task?.status === "cancelled") throw new ConflictError("The reviewed work was closed");
     }
     const evidence = revision && await deliverableReviewEvidence(tx, companyId, revision.workProductId, revision.revisionId);
     if (revision && (revision.revisionId !== (made.payload as ApprovePayload).revisionId || !evidence)) {

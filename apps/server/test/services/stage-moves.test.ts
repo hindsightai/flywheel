@@ -490,7 +490,7 @@ describe("a send-back moves it back", () => {
 });
 
 describe("the last stage means it is out", () => {
-  it("sets sent_out_at for a PRODUCES type and reaches first_published", async () => {
+  it("records delivery independently of the first confirmed publication", async () => {
     const stages = await articleStages();
     const { workProduct, openedTask } = await anArticle();
     const review = (await done(openedTask!.id))!.openedTask!;
@@ -500,7 +500,7 @@ describe("the last stage means it is out", () => {
     expect(out!.openedTask).toBeNull();
     expect((await activityOf(workProduct.id)).map((row) => row.kind)).toEqual(["created", "moved", "moved", "sent_out"]);
     const milestones = await ctx.db.select().from(functionMilestones).where(and(eq(functionMilestones.businessFunctionId, functionId), eq(functionMilestones.key, "first_published")));
-    expect(milestones).toHaveLength(1);
+    expect(milestones).toHaveLength(0);
     await expect(moveTo(workProduct.id, "draft")).rejects.toThrow("finished");
   });
 
@@ -639,6 +639,43 @@ describe("the result check", () => {
     const review = (await done(firstTaskId))!.openedTask!;
     return (await done(review.id))!.workProduct;
   }
+
+  it("schedules publication reads from the confirmed publication and dates the first milestone by observation", async () => {
+    const { manualPublicationEvidence } = await import("@hindsight-os/shared");
+    const { installEvidencePolicy } = await import("../../src/services/work-evidence");
+    const stages = await stagesFor(articleTypeId, "bulletin", [{ key: "prepare" }, { key: "transfer", isTerminal: true }], [["prepare", "transfer"]]);
+    await ctx.db.update(deliverableTypes).set({ resultAfterHours: 72 }).where(eq(deliverableTypes.id, articleTypeId));
+    await ctx.db.update(businessFunctions).set({ leadAgentId: editor.id }).where(eq(businessFunctions.id, functionId));
+    await ctx.db.transaction(tx => installEvidencePolicy(tx, { companyId, businessFunctionId: functionId, typeId: articleTypeId,
+      stageId: stages.get("transfer")!, expectedVersion: 0, key: "owner-report", definition: manualPublicationEvidence, reason: "The recipient publishes the copy." }));
+    for (const hoursAgo of [2, 24]) {
+      const { workProduct } = await anArticle("Bulletin", null);
+      const { row: doc } = await ctx.db.transaction(tx => ctx.services.documents.upsertWithin(tx, companyId, {
+        ownerKind: "work_product", ownerId: workProduct.id, key: "deliverable", title: "Bulletin", body: "Final text",
+      }, by()));
+      await moveTo(workProduct.id, "transfer");
+      expect(await resultChecksOf(workProduct.id)).toEqual([]);
+      const handoff = new Date(Date.now() - 96 * HOUR_MS);
+      await ctx.db.update(workProducts).set({ sentOutAt: handoff }).where(eq(workProducts.id, workProduct.id));
+      if (hoursAgo === 2) {
+        const legacy = await ctx.services.tasks.create(companyId, { title: "Historical result check", description: "", status: "backlog", priority: 0,
+          assignee: { kind: "agent", id: editor.id }, parentTaskId: null, projectId: null, dueDate: null, businessFunctionId: functionId }, by());
+        await ctx.db.update(tasksTable).set({ status: "scheduled", startsAt: new Date(handoff.getTime() + 72 * HOUR_MS),
+          resultOffsetHours: 72, resultOfWorkProductId: workProduct.id }).where(eq(tasksTable.id, legacy.id));
+        expect(await ctx.services.schedule.startDue(new Date())).toBe(0);
+      }
+      const publishedAt = new Date(Date.now() - hoursAgo * HOUR_MS);
+      const path = `/api/v1/companies/${companyId}/work-products/${workProduct.id}/confirm-publication`;
+      for (let attempt = 0; attempt < 2; attempt++) {
+        const result = await ctx.request("POST", path, { revisionId: doc.currentRevisionId, publishedAt: publishedAt.toISOString() });
+        expect(result.status, await result.clone().text()).toBe(200);
+      }
+      expect((await resultChecksOf(workProduct.id)).map(check => check.startsAt?.getTime())).toEqual([publishedAt.getTime() + 72 * HOUR_MS]);
+      const [first] = await ctx.db.select().from(functionMilestones).where(and(eq(functionMilestones.businessFunctionId, functionId), eq(functionMilestones.key, "first_published")));
+      expect(first?.reachedAt).toEqual(publishedAt);
+      expect(first?.detail.workProductId).toBe(workProduct.id);
+    }
+  });
 
   it("a work product that goes out puts one result check on the schedule at sentOutAt plus resultAfterHours", async () => {
     await articleStages();

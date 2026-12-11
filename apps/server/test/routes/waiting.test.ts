@@ -1,5 +1,5 @@
 import type { Task, WaitingQueue } from "@hindsight-os/shared";
-import { aWorkProduct, asAgent, stagesForType, boundAgent, createBusinessFunction, createCompany, createTask, createTeam, hireAgent, startRun } from "../support/fixtures";
+import { writeTestDeliverable, aWorkProduct, asAgent, stagesForType, boundAgent, createBusinessFunction, createCompany, createTask, createTeam, hireAgent, startRun } from "../support/fixtures";
 import { eq } from "drizzle-orm";
 import { agents } from "@hindsight-os/db";
 import { createTestContext, type TestContext } from "../support/harness";
@@ -94,6 +94,7 @@ describe("waiting on you", () => {
     const { agent, key } = await anAgentOnATask(fn.id);
     await stagesForType(ctx, companyId, fn.deliverableTypes[0]!.id, [{ key: "draft", name: "Draft", ownerAgentId: agent.id }, { key: "published", name: "Published" }]);
     const card = (await aWorkProduct(ctx, companyId, { functionId: fn.id, typeId: fn.deliverableTypes[0]!.id, title: "Mem0 battlecard" })).task!;
+    await writeTestDeliverable(ctx, companyId, card.workProductId!);
     const held = await ctx.request("PATCH", `${base()}/tasks/${card.id}`, { status: "done" }, key);
     expect(held.status).toBe(409);
     const requestId = String((await held.json()).error.details.requestId);

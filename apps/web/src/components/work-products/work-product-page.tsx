@@ -42,10 +42,11 @@ import { ErrorState } from "@/components/error-state";
 import { CardSkeleton } from "@/components/page-skeleton";
 import { functionHref, teamHref } from "@/components/nav-items";
 import { PulseDot } from "@/components/teams/work-board-page";
+import { DeliveryStatus } from "./delivery-status";
 import { WorkMemoryReceipt } from "./work-memory-receipt";
 import { ReadingMark } from "@/components/work-products/reading-mark";
 import { Deliverable, DecisionBar } from "@/components/work-products/work-product-deliverable";
-import { fieldRows, isOpenTask, nextStep, shownFacts, stageSteps, tasksByStage, type NextStep } from "@/components/teams/work-board";
+import { fieldRows, isOpenTask, nextStep, shownFacts, tasksByStage, type NextStep } from "@/components/teams/work-board";
 import { AgentAvatar } from "@/components/agent-character/agent-avatar";
 
 const taskHref = (slug: string, identifier: string): string => `/c/${slug}/tasks/${identifier}`;
@@ -119,44 +120,51 @@ export function WorkProductPage({ workProductId, initialRevisionId }: { workProd
   );
 }
 
-/** The stages in order. A done stage has a check and when it was entered. The current stage stands out. A later stage is muted and names its owner. */
+/** Each row in stageVisits is one known visit, so a return appears again in chronological order. */
 function StageBar({ item }: { item: WorkProductDetail }) {
   const t = useTranslations("workProduct");
-  const steps = stageSteps(item.stages, item.stage?.id ?? null, item.activity);
-  if (item.stages.length === 0) return null;
-  const finished = item.sentOutAt !== null || item.closedAt !== null;
+  if (item.stageVisits.length === 0) return null;
+  const finished = item.closedAt !== null || (item.outcome?.publicationExpected ? item.outcome.status === "published" : item.sentOutAt !== null);
+  const byId = new Map(item.stages.map(stage => [stage.id, stage]));
+  const outgoing = new Set(item.transitions.filter(edge => edge.fromStageId === item.stage?.id).map(edge => edge.toStageId));
+  const options = finished || item.stage?.isTerminal ? [] : item.stages.filter(stage => outgoing.has(stage.id));
+
   return (
-    <ol data-testid="stage-bar" className="flex overflow-x-auto rounded-lg border border-border bg-card">
-      {item.stages.map((stage, index) => {
-        const step = steps[index]!;
-        // The last stage of a work product that went out is done, not current: nothing more happens to it. A stop ends
-        // the work in the stage it was in, and that stage is not done.
-        const stopped = item.stopReason !== null && step.step === "current";
-        const shown = finished && step.step === "current" && !stopped ? "done" : step.step;
-        return (
-          <li
-            key={stage.id}
-            data-step={shown}
-            aria-current={step.step === "current" ? "step" : undefined}
-            className={cn("min-w-[120px] flex-1 border-r border-border px-3 py-2.5 last:border-r-0", shown === "current" && !stopped && "bg-primary/10", (shown === "later" || stopped) && "opacity-60")}
-          >
-            <div className={cn("flex items-center gap-1 text-[12.5px] font-medium", shown === "current" && !stopped ? "text-primary" : "text-foreground")}>
-              {shown === "done" ? <Check className="size-3.5 shrink-0 text-success-text" aria-hidden /> : null}
-              <span className="truncate">{stage.name}</span>
-            </div>
-            <div className="mt-0.5 truncate text-[11px] text-muted-foreground">
-              {shown === "later" ? (stage.ownerAgentName ?? " ") : step.enteredAt ? [stage.ownerAgentName, formatDay(step.enteredAt)].filter(Boolean).join(" · ") : (stage.ownerAgentName ?? " ")}
-              {shown === "current" ? ` · ${stopped ? t("stoppedHere") : t("rightNow")}` : null}
-            </div>
-          </li>
-        );
-      })}
-    </ol>
+    <div>
+      <ol data-testid="stage-bar" className="flex overflow-x-auto rounded-lg border border-border bg-card">
+        {item.stageVisits.map((visit, index) => {
+          const stage = byId.get(visit.stageId);
+          const isLast = index === item.stageVisits.length - 1 && visit.stageId === item.stage?.id;
+          const stopped = isLast && item.stopReason !== null;
+          const current = isLast && (!finished || stopped);
+          const caption = [stage?.ownerAgentName, visit.enteredAt && formatDay(visit.enteredAt), current && (stopped ? t("stoppedHere") : t("rightNow"))].filter(Boolean).join(" · ");
+          return (
+            <li key={`${visit.stageId}-${index}`} data-step={current ? "current" : "done"} aria-current={current ? "step" : undefined}
+              className={cn("min-w-[120px] flex-1 border-r border-border px-3 py-2.5 last:border-r-0", current && !stopped && "bg-primary/10", stopped && "opacity-60")}>
+              <div className={cn("flex items-center gap-1 text-[12.5px] font-medium", current && !stopped ? "text-primary" : "text-foreground")}>
+                {!current && <Check className="size-3.5 shrink-0 text-success-text" aria-hidden />}
+                <span className="truncate">{isLast && stage?.isTerminal ? <DeliveryStatus item={item} fallback={stage.name} /> : stage?.name ?? visit.stageName ?? t("formerStage")}</span>
+              </div>
+              {caption && <div className="mt-0.5 truncate text-[11px] text-muted-foreground">{caption}</div>}
+            </li>
+          );
+        })}
+      </ol>
+      {options.length > 1 && (
+        <div className="mt-2 flex flex-wrap items-baseline gap-2 text-xs text-muted-foreground">
+          <span>{t("possibleNextStages")}</span>
+          <ul aria-label={t("possibleNextStages")} className="flex flex-wrap gap-2">
+            {options.map(stage => <li key={stage.id} className="rounded border border-border px-2 py-0.5">{stage.name}</li>)}
+          </ul>
+        </div>
+      )}
+    </div>
   );
 }
 
 /** Who works on it now. With no one on it, what it waits on: the person, a block, the stage owner's open task, or nothing, because it is out. */
 function NowBox({ item, slug }: { item: WorkProductDetail; slug: string }) {
+
   const t = useTranslations("workProduct");
   const open = item.tasks.items.filter(isOpenTask);
   const waiting = open.find((task) => task.waitsOnPerson) ?? null;
@@ -165,7 +173,11 @@ function NowBox({ item, slug }: { item: WorkProductDetail; slug: string }) {
 
   let line: React.ReactNode;
   let detail: React.ReactNode = null;
-  if (item.workingNow) {
+  if (item.pendingDocumentReview) {
+    const review = item.pendingDocumentReview;
+    line = t("decision.awaitingVersion", { version: review.revisionNumber });
+
+  } else if (item.workingNow) {
     line = t("now.working", { name: item.workingNow.agent.name, task: item.workingNow.task.title });
     detail = (
       <>
@@ -175,6 +187,14 @@ function NowBox({ item, slug }: { item: WorkProductDetail; slug: string }) {
         </Link>
       </>
     );
+  } else if (waiting && (item.sentOutAt || item.stage?.isTerminal)) {
+    line = t("now.waiting", { task: waiting.title });
+    detail = <TaskLink task={waiting} slug={slug} />;
+  } else if (item.outcome && (item.outcome.status === "published" || item.outcome.status === "scheduled" || item.outcome.status === "handed_over" || (item.sentOutAt && item.outcome.status === "unverified"))) {
+    const outcome = item.outcome;
+    line = <DeliveryStatus item={item} fallback={item.stage?.name} />;
+    const at = outcome.completedAt ?? outcome.scheduledFor ?? outcome.handedOverAt;
+    detail = at && formatDateTime(at);
   } else if (item.sentOutAt) {
     line = t("now.out", { date: formatDay(item.sentOutAt) });
   } else if (item.closedAt && item.stopReason !== null) {
@@ -269,7 +289,7 @@ function Tasks({ item, slug }: { item: WorkProductDetail; slug: string }) {
   const t = useTranslations("workProduct");
   const ts = useTranslations("tasks.status");
   const groups = useMemo(() => tasksByStage(item.stages, item.tasks.items), [item.stages, item.tasks.items]);
-  const entered = useMemo(() => new Map(stageSteps(item.stages, item.stage?.id ?? null, item.activity).map((step) => [step.id, step.enteredAt])), [item.stages, item.stage, item.activity]);
+  const entered = useMemo(() => new Map(item.stageVisits.map(visit => [visit.stageId, visit.enteredAt])), [item.stageVisits]);
   const workingTaskId = item.workingNow?.task.id ?? null;
 
   return (
@@ -400,6 +420,10 @@ function EventLine({ event, source }: { event: WorkProductActivity; source: Work
       // A stop closes it in the stage it was in, and it enters no stage. A close in a last stage enters that stage.
       if (event.toStage === null && event.fromStage !== null) return <>{who ? t("stoppedBy", { name: who, stage: event.fromStage.name }) : t("stopped", { stage: event.fromStage.name })}</>;
       return <>{t("closed")}</>;
+    case "outcome_confirmed":
+      return <>{who ? t("publicationConfirmedBy", { name: who }) : t("publicationConfirmed")}</>;
+    case "outcome_corrected":
+      return <>{t("outcomeCorrected")}</>;
     case "fields_changed":
       return <>{who ? t("changedBy", { name: who }) : t("changed")}</>;
   }
@@ -451,7 +475,14 @@ function Properties({ item, slug, declared }: { item: WorkProductDetail; slug: s
   return (
     <aside data-testid="work-properties" className="flex h-fit flex-col gap-3 rounded-lg border border-border bg-card p-4 text-[13px]">
       <PropertyBlock title={t("props.workProduct")}>
-        <Row label={t("props.stage")}>{item.stage?.name ?? t("noStage")}</Row>
+        <Row label={t("props.stage")}><DeliveryStatus item={item} fallback={item.stage?.name ?? t("noStage")} /></Row>
+        {item.deliveryDecision && <Row label={t("props.releaseDecision")}>
+          {item.deliveryDecision.kind === "review"
+            ? t("props.approvedBy", { version: item.deliveryDecision.number, name: item.deliveryDecision.reviewerName ?? t("props.reviewer") })
+            : t("props.allowedByPolicy", { version: item.deliveryDecision.number })}
+          {item.deliveryDecision.decidedAt && <> · {formatDateTime(item.deliveryDecision.decidedAt)}</>}
+        </Row>}
+        {item.outcome?.externalReference && <Row label={t("props.publicationReference")}><span className="break-all">{item.outcome.externalReference}</span></Row>}
         <Row label={t("props.beingWorked")}>
           {item.workingNow ? (
             <span className="flex items-center gap-1.5">

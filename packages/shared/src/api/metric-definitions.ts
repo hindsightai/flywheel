@@ -20,7 +20,7 @@ export const ConnectorMetricSource = z.object({
 }).strict();
 export const MetricSourceDeclaration = z.discriminatedUnion("capability", [
   z.object({
-    capability: z.enum(["deliverables_sent", "approved_without_change", "median_days_to_delivery", "median_days_to_closure"]),
+    capability: z.enum(["publications_confirmed", "deliverables_sent", "approved_without_change", "median_days_to_delivery", "median_days_to_closure"]),
     typeKey: Slug.optional(),
   }).strict(),
   ConnectorMetricSource,

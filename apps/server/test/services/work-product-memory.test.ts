@@ -107,7 +107,7 @@ it("validates exact case evidence, suppresses a restricted source immediately an
   const work = await setupCase("all", "resolved", "approved_summary");
   expect(await caseRow(work)).toBeUndefined();
   await t.moveTo(work, "resolved");
-  expect(await caseRow(work)).toMatchObject({ status: "queued", outcome: "closed", sourceRevisionId: null });
+  expect(await caseRow(work)).toMatchObject({ status: "queued", outcome: "completed", sourceRevisionId: null });
   const source = await caseDoc(work, "team-case-summary", body);
   await expect(submit(work, source.revisionId, { problem: "Another customer" })).rejects.toThrow(/Quote/);
   await expect(submit(work, source.revisionId, { details: "https://private.example/signed" })).rejects.toThrow(/without links/);
@@ -126,7 +126,7 @@ it("validates exact case evidence, suppresses a restricted source immediately an
     }),
   );
   expect(await isWorkMemoryCurrent(t.ctx.db, safe)).toBe(false);
-  expect(await caseRow(work)).toMatchObject({ desiredOperation: "retain", outcome: "closed", sourceRevisionId: null });
+  expect(await caseRow(work)).toMatchObject({ desiredOperation: "retain", outcome: "completed", sourceRevisionId: null });
   await t.ctx.db.delete(workProducts).where(eq(workProducts.id, work));
   await t.ctx.db.transaction((tx) => refreshWorkMemoryWithin(tx, work));
   expect(await caseRow(work)).toMatchObject({ id: safe.id, summary: null, desiredOperation: "remove" });
@@ -139,10 +139,10 @@ it("requires an exception nomination and a matched bank settlement before record
     .set({ fields: { "paid-on": "2026-02-04" } })
     .where(eq(workProducts.id, work));
   await t.moveTo(work, "paid");
-  expect(await caseRow(work)).toMatchObject({ outcome: "closed", sourceRevisionId: null });
+  expect(await caseRow(work)).toMatchObject({ outcome: "completed", sourceRevisionId: null });
   const source = await caseDoc(work, "team-case-summary", body);
   await submit(work, source.revisionId, { nominationReason: excerpts.details });
-  expect(await caseRow(work)).toMatchObject({ desiredOperation: "retain", outcome: "closed", sourceRevisionId: null });
+  expect(await caseRow(work)).toMatchObject({ desiredOperation: "retain", outcome: "completed", sourceRevisionId: null });
   const receipt = { kind: "bank_settlement", bankTransactionId: "statement-row-7", settledOn: "2026-02-04" };
   const path = `/api/v1/companies/${t.companyId}/work-products/${work}/work-memory-receipt`;
   expect((await t.ctx.request("POST", path, { ...receipt, settledOn: "2026-02-05" })).status).toBe(409);
@@ -155,7 +155,7 @@ it("requires an exception nomination and a matched bank settlement before record
   expect(settled).toMatchObject({ desiredOperation: "retain", outcome: "paid" });
   await t.ctx.db.transaction((tx) => deleteDocument(tx, t.companyId, document!.id));
   expect(await isWorkMemoryCurrent(t.ctx.db, settled)).toBe(false);
-  expect(await caseRow(work)).toMatchObject({ desiredOperation: "retain", outcome: "closed", sourceRevisionId: null });
+  expect(await caseRow(work)).toMatchObject({ desiredOperation: "retain", outcome: "completed", sourceRevisionId: null });
 });
 
 it.each(["before", "after"] as const)(
@@ -351,7 +351,7 @@ it("records a named approved release through the user receipt route with a dated
   const source = await caseDoc(workProduct.id, "deliverable", body);
   await t.moveTo(workProduct.id, "published");
   await submit(workProduct.id, source.revisionId);
-  expect(await caseRow(workProduct.id)).toMatchObject({ outcome: "sent", sourceRevisionId: source.revisionId, canonicalUrl: null, receiptRefs: [expect.objectContaining({ kind: "closure" })] });
+  expect(await caseRow(workProduct.id)).toMatchObject({ outcome: "handed_over", sourceRevisionId: source.revisionId, canonicalUrl: null, receiptRefs: [expect.objectContaining({ kind: "closure" })] });
   const path = `/api/v1/companies/${t.companyId}/work-products/${workProduct.id}/work-memory-receipt`;
   const input = { kind: "publication", publishedAt: new Date().toISOString(), revisionId: source.revisionId };
   expect((await t.ctx.request("POST", path, { ...input, revisionId: newId() })).status).toBe(409);

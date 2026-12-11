@@ -198,13 +198,14 @@ describe("GET /work-products/history", () => {
 
   it("classifies scoped terminal records from send-out, stop reason and closing activity", async () => {
     const last = (await stagesForType(ctx, companyId, ticketTypeId, [{ key: "resolved", name: "Resolved" }])).get("resolved")!;
-    const sent = row("Sent", { sentOutAt: new Date("2026-10-03T00:00:00Z"), stopReason: "Old reason" });
+    const sent = row("Sent", { sentOutAt: new Date("2026-10-03T00:00:00Z"), deliveryAuthorization: { kind: "policy", revisionId: null, ruleId: null, interactionId: null } });
     const closed = row("Resolved internally", { stageId: last });
     const stopped = row("Stopped", { stopReason: "Customer withdrew" });
     const legacy = row("Older closure");
     await ctx.db.insert(workProducts).values([sent, closed, stopped, legacy,
       row("Monitoring", { stageId: last, closedAt: null }), row("Other type", { typeId: articleTypeId })]);
     await ctx.db.insert(workProductActivity).values({ id: newId(), companyId, workProductId: closed.id, kind: "closed", toStageId: last });
+    await ctx.db.insert(workProductActivity).values({ id: newId(), companyId, workProductId: sent.id, kind: "sent_out" });
     const page = await history();
     expect(page.nextCursor).toBeNull();
     expect(page.items.map(item => item.title)).toEqual(["Sent", "Older closure", "Stopped", "Resolved internally"]);
@@ -276,6 +277,21 @@ describe("GET /work-products/history", () => {
 });
 
 describe("GET /work-products/{id}", () => {
+  it.each(["repair", "replace"])("retains the chosen %s branch and a later return on a custom ticket", async branch => {
+    await stagesForType(ctx, companyId, ticketTypeId, ["intake", "repair", "replace", "inspect", "archive"].map(key => ({ key })), [
+      ["intake", "replace"], ["repair", "inspect"],
+    ]);
+    const { workProduct } = await aWorkProduct(ctx, companyId, { functionId, typeId: ticketTypeId, title: "Broken latch" });
+    const path = `${base()}/work-products/${workProduct.id}/move`;
+    for (const [stageKey, note] of [[branch], ["inspect"], [branch, "Latch still sticks"]]) {
+      const response = await ctx.request("POST", path, { stageKey, note });
+      expect(response.status, await response.clone().text()).toBe(200);
+    }
+    const detail = await read<WorkProductDetail>(`/work-products/${workProduct.id}`);
+    expect(detail.stageVisits.map(visit => visit.stageName)).toEqual(["intake", branch, "inspect", branch]);
+    expect(detail.stage?.key).toBe(branch);
+  });
+
   it("answers the stages, the tasks with the stage each served, what happened, artifacts and facts", async () => {
     const { workProduct, task: draft } = await anArticle();
     await aWrittenTask(ctx, companyId, workProduct.id, "review", { title: "Review the draft of Agent memory", description: "Check each number." });
@@ -294,6 +310,7 @@ describe("GET /work-products/{id}", () => {
     expect(detail.transitions).toHaveLength(3);
     expect(detail.transitions).toEqual(expect.arrayContaining([edge("draft", "review"), edge("review", "published"), edge("review", "draft")]));
     expect(detail.stage?.key).toBe("review");
+    expect(detail.stageVisits.map(visit => visit.stageName)).toEqual(["Draft", "Review"]);
     expect(detail.tasks).toMatchObject({ done: 0, total: 2, open: 2 });
     expect(detail.tasks.items.map((task) => [task.title, task.stageId, task.assignee])).toEqual([
       [FIRST_TASK.title, stages.get("draft"), { kind: "agent", id: writer.id, name: "Writer" }],

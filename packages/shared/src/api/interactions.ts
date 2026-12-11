@@ -209,7 +209,7 @@ const ScheduleAsked = z.union([z.object({ agentId: Id, items: z.array(ScheduleIt
  */
 export const RequestEffect = z
   .discriminatedUnion("kind", [
-    z.object({ kind: z.literal("send_out"), taskId: Id }),
+    z.object({ kind: z.literal("send_out"), taskId: Id, resumeDelivery: z.literal(true).optional(), move: z.object({ workProductId: Id, fromStageId: Id, toStageId: Id, note: z.string().nullable(), task: z.object({ title: z.string(), description: z.string(), documentIds: z.array(Id).optional() }).nullable() }).optional() }),
     z.object({ kind: z.literal("complete_task"), taskId: Id }),
     z.object({ kind: z.literal("run_tool_call"), toolActionRequestId: Id }),
     z.object({ kind: z.literal("hire_agent"), agentId: Id }),

@@ -107,19 +107,19 @@ async function validAccount(tx: Executor, ctx: Context, account: Account, outcom
 
 // Every terminal transition can support a receipt. Additional claims require their own evidence.
 async function terminalAccount(tx: Executor, ctx: Context) {
-  const date = ctx.work.closedAt ?? ctx.work.sentOutAt;
+  const date = ctx.outcome.completedAt ? new Date(ctx.outcome.completedAt) : ctx.work.closedAt ?? ctx.work.sentOutAt;
   if (!date) return null;
   const candidate = !ctx.work.stopReason ? await disposition(tx, ctx) : null;
   const proof = candidate?.verified && candidate.receiptRefs.some(ref => ref.kind !== "closure") ? candidate : null;
-  const outcome = ctx.work.stopReason ? "stopped" : proof?.verified ? proof.outcome : ctx.work.sentOutAt ? "sent" : "closed";
+  const outcome = ctx.work.stopReason ? "stopped" : ctx.outcome.publicationExpected ? ctx.outcome.status : proof?.outcome ?? ctx.outcome.status;
   const title = (await publicAuthoringTask(tx, ctx, ctx.work.createdByTaskId, null)) ? ctx.work.title : ctx.type.label;
   const description = await terminalDescription(tx, ctx);
   const readings = await terminalReadings(tx, ctx);
   const reason = (!ctx.type.workMemoryPolicy || ctx.type.workMemoryPolicy.mode === "all") ? await shareableStopReason(tx, ctx) : null;
   const evidence = proof && "description" in proof ? proof.description : "";
   const datedStatus = ctx.work.stopReason ? "The team stopped this work"
-    : outcome === "sent" ? "The team handed over the finished work"
-    : outcome === "closed" ? "The team closed the work"
+    : outcome === "handed_over" ? "The team handed over the work"
+    : outcome === "completed" ? "The team completed the work"
     : "The team recorded the outcome as " + outcome;
   const status = datedStatus + " on " + date.toISOString().slice(0, 10) + ".";
   const observed = [status, reason, evidence, ...readings.map(r => r.text)].filter(Boolean).join("\n");

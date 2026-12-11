@@ -1783,6 +1783,8 @@ export const toolInvocations = hos.table(
     policyIds: jsonb("policy_ids").$type<string[]>().notNull().default([]),
     profileIds: jsonb("profile_ids").$type<string[]>().notNull().default([]),
     /** The canonical hash the approval signs over; also the idempotency anchor for a retried call. */
+    deliveryWorkProductId: uuid("delivery_work_product_id").references((): AnyPgColumn => workProducts.id, { onDelete: "cascade" }),
+    deliveryRevisionId: uuid("delivery_revision_id").references((): AnyPgColumn => documentRevisions.id),
     argumentsHash: text("arguments_hash").notNull(),
     /**
      * Keys and byte count. The arguments themselves are never stored. A Composio execute call also stores the tool
@@ -1805,6 +1807,7 @@ export const toolInvocations = hos.table(
     updatedAt: updatedAt(),
   },
   (t) => [
+    uniqueIndex("tool_invocations_delivery_idx").on(t.deliveryWorkProductId, t.connectionId, t.toolName).where(sql`${t.deliveryWorkProductId} is not null`),
     index("tool_invocations_company_created_idx").on(t.companyId, t.createdAt),
     index("tool_invocations_run_idx").on(t.companyId, t.runId),
     index("tool_invocations_connection_idx").on(t.companyId, t.connectionId, t.createdAt),
@@ -3172,6 +3175,7 @@ export const artifacts = hos.table(
     /** Set for `text`: the artifact *is* the text, and there is nothing else to point at. */
     body: text("body"),
     taskId: uuid("task_id").references(() => tasks.id, { onDelete: "set null" }),
+    deliveryRevisionId: uuid("delivery_revision_id").references((): AnyPgColumn => documentRevisions.id),
     producedByRunId: uuid("produced_by_run_id").references(() => runs.id, { onDelete: "set null" }),
     producedByAgentId: uuid("produced_by_agent_id").references(() => agents.id, { onDelete: "set null" }),
     /** The work product this artifact belongs to. Null for an artifact of no work product. */
@@ -3179,6 +3183,7 @@ export const artifacts = hos.table(
     createdAt: createdAt(),
   },
   (t) => [
+    uniqueIndex("artifacts_delivery_revision_idx").on(t.workProductId, t.deliveryRevisionId).where(sql`${t.deliveryRevisionId} is not null`),
     index("artifacts_company_created_idx").on(t.companyId, t.createdAt),
     index("artifacts_task_idx").on(t.companyId, t.taskId),
     /**
@@ -5004,7 +5009,8 @@ export const workProducts = hos.table(
     closedAt: tz("closed_at"),
     /** Why it was stopped before its last stage. Null for a work product that was not stopped. */
     stopReason: text("stop_reason"),
-    /** The deliverable revision the person approved last. The publish step uploads the file of this revision only. */
+    /** The revision selected for delivery. Legacy selections can predate an attributable authorization. */
+    deliveryAuthorization: jsonb("delivery_authorization").$type<{ revisionId: string | null; kind: "review" | "policy"; interactionId: string | null; ruleId: string | null }>(),
     approvedRevisionId: uuid("approved_revision_id").references((): AnyPgColumn => documentRevisions.id, { onDelete: "set null" }),
     source: text("source").notNull(),
     externalRef: text("external_ref"),
@@ -5097,13 +5103,13 @@ export const workProductLookbacks = hos.table(
     workProductId: uuid("work_product_id").notNull().references(() => workProducts.id, { onDelete: "cascade" }),
     teamId: uuid("team_id").notNull().references(() => teams.id, { onDelete: "cascade" }),
     businessFunctionId: uuid("business_function_id").notNull().references(() => businessFunctions.id, { onDelete: "cascade" }),
-    terminalOutcome: text("terminal_outcome").$type<"sent_out" | "closed" | "stopped">().notNull(),
+    terminalOutcome: text("terminal_outcome").$type<"sent_out" | "closed" | "stopped" | "handed_over" | "published" | "completed">().notNull(),
     closedAt: tz("closed_at").notNull(),
     stages: jsonb("stages").$type<{ id: string; name: string }[]>().notNull(),
     leadTaskId: uuid("lead_task_id").references(() => tasks.id),
     nextDispatchAt: tz("next_dispatch_at").notNull().defaultNow(),
     lastDispatchError: text("last_dispatch_error"),
-    retiredReason: text("retired_reason").$type<"team_transferred" | "task_cancelled" | "task_closed">(),
+    retiredReason: text("retired_reason").$type<"team_transferred" | "task_cancelled" | "task_closed" | "outcome_unverified">(),
     disposition: text("disposition").$type<"finding" | "no_finding">(),
     accountRevisionId: uuid("account_revision_id").references(() => documentRevisions.id),
     reportRevisionId: uuid("report_revision_id").references(() => documentRevisions.id),
@@ -5119,7 +5125,7 @@ export const workProductLookbacks = hos.table(
     index("work_product_lookbacks_dispatch_idx").on(t.closedAt).where(sql`${t.leadTaskId} is null`),
     index("work_product_lookbacks_next_dispatch_idx").on(t.nextDispatchAt).where(sql`${t.disposition} is null and ${t.retiredReason} is null`),
     index("work_product_lookbacks_delivery_idx").on(t.nextDeliveryAt).where(sql`${t.retentionStatus} = 'pending'`),
-    check("work_product_lookbacks_outcome", sql`${t.terminalOutcome} in ('sent_out', 'closed', 'stopped')`),
+    check("work_product_lookbacks_outcome", sql`${t.terminalOutcome} in ('sent_out', 'closed', 'stopped', 'handed_over', 'published', 'completed')`),
     check("work_product_lookbacks_disposition", sql`${t.disposition} in ('finding', 'no_finding')`),
     check("work_product_lookbacks_retention", sql`${t.retentionStatus} in ('none', 'pending', 'delivered')`),
   ],
@@ -5152,7 +5158,7 @@ export const workProductActivity = hos.table(
   },
   (t) => [
     index("work_product_activity_product_created_idx").on(t.workProductId, t.createdAt),
-    check("work_product_activity_kind", sql`${t.kind} in ('created', 'moved', 'sent_back', 'sent_out', 'closed', 'fields_changed')`),
+    check("work_product_activity_kind", sql`${t.kind} in ('created', 'moved', 'sent_back', 'sent_out', 'closed', 'fields_changed', 'outcome_corrected', 'outcome_confirmed')`),
     actorPair("work_product_activity_actor_pair", t.actorKind, t.actorId),
   ],
 );

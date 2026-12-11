@@ -51,7 +51,7 @@ async function stageWork() {
   return { workProduct, taskId, revisionId };
 }
 
-async function delivery() {
+async function delivery(connectionId?: string) {
   const context = await stageWork();
   const { workProduct, taskId, revisionId } = context;
   const stageId = workProduct.stageId!;
@@ -65,6 +65,7 @@ async function delivery() {
     expectedVersion: 0,
     reason: "Verify shipment delivery",
     definition: {
+      ...(connectionId ? { deliveryTool: { connectionId, name: "destination__publish", bodyArgument: "body", operationKeyArgument: "operationKey" } } : {}),
       fields: [
         { name: "tracking", kind: "text" },
         { name: "state", kind: "text" },
@@ -78,7 +79,7 @@ async function delivery() {
     },
   });
   await t.ctx.db.update(workProducts).set({ finalPolicyId: policyId }).where(eq(workProducts.id, workProduct.id));
-  const observed = async (checkAt: Date | null) => {
+  const observed = async (checkAt: Date | null, state = "in transit") => {
     const id = newId();
     await t.ctx.db
       .insert(workProductEvidence)
@@ -92,7 +93,7 @@ async function delivery() {
         actorId: t.writer.id,
         reporter: "stage_owner",
         observedAt: new Date(),
-        values: { tracking: "parcel-a", state: "in transit", ...(checkAt && { checkAt: checkAt.toISOString() }) },
+        values: { tracking: "parcel-a", state, ...(checkAt && { checkAt: checkAt.toISOString() }) },
         target: { tracking: "parcel-a" },
         idempotencyKey: id,
       });
@@ -109,6 +110,32 @@ async function delivery() {
     pending: async () => (await t.wakesOf(taskId)).filter((wake) => wake.status === "pending"),
   };
 }
+
+it("binds one outgoing call to its revision and reconciles a lost reply from evidence", async () => {
+  const { claimDeliveryCall } = await import("../../src/services/delivery-calls");
+  const { aConnection } = await import("../support/fixtures");
+  const { toolInvocations } = await import("@hindsight-os/db");
+  const { connection: { id: connectionId } } = await aConnection(t.ctx, { companyId: t.companyId });
+  const item = await delivery(connectionId);
+  const create = async () => {
+    const id = newId();
+    await t.ctx.db.insert(toolInvocations).values({ id, companyId: t.companyId, connectionId, taskId: item.taskId,
+      toolName: "destination__publish", argumentsHash: "same" });
+    return { invocationId: id, companyId: t.companyId, connectionId, taskId: item.taskId, name: "destination__publish" };
+  };
+  const first = await create();
+  const retry = await create();
+  await expect(t.ctx.db.transaction(tx => claimDeliveryCall(tx, first, { body: "wrong" }))).rejects.toThrow(/revision/);
+  expect(await t.ctx.db.transaction(tx => claimDeliveryCall(tx, first, { body: "Approved" }))).toMatchObject({ dispatch: true, revisionId: item.revisionId, outgoing: { body: "Approved", operationKey: expect.stringMatching(/^[a-f0-9]{64}$/) } });
+  const next = () => t.ctx.db.transaction(tx => claimDeliveryCall(tx, retry, { body: "Approved" }));
+  expect(await next()).toMatchObject({ dispatch: false, invocationId: first.invocationId, reconciled: false });
+  await expect(t.ctx.db.transaction(tx => claimDeliveryCall(tx, retry, { body: "Different text" }))).rejects.toThrow(/exact material/);
+  await item.observed(null, "delivered");
+  expect(await next()).toMatchObject({ dispatch: false, invocationId: first.invocationId, reconciled: true });
+  const work = await t.ctx.services.workProducts.get(t.companyId, item.workProduct.id);
+  await t.ctx.services.documents.revise(t.companyId, work.deliverable!.documentId, { body: "Updated" }, { kind: "user", id: t.ctx.operator.id });
+  await expect(t.ctx.db.transaction(tx => claimDeliveryCall(tx, retry, { body: "Updated" }))).rejects.toThrow(/different revision/);
+});
 
 it("shows a check only when booked for this revision, and retires it when approval changes", async () => {
   const item = await delivery();

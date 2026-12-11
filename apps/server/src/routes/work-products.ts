@@ -1,6 +1,8 @@
+import { ForbiddenError } from "../errors";
 import { createRoute, OpenAPIHono, type z } from "@hono/zod-openapi";
-import { WorkProductCreate, WorkProductDetail, WorkProductHistoryPage, WorkProductHistoryQuery, WorkProductList, WorkProductListQuery, WorkProductMove, WorkProductPatch, WorkProductStop } from "@hindsight-os/shared";
+import { ConfirmPublication, WorkProductCreate, WorkProductDetail, WorkProductHistoryPage, WorkProductHistoryQuery, WorkProductList, WorkProductListQuery, WorkProductMove, WorkProductPatch, WorkProductStop } from "@hindsight-os/shared";
 import type { CurrentActorResolver } from "../auth/current-actor";
+import { actingMember, type CapabilityDeps } from "../auth/capabilities";
 import type { AppEnv } from "../env";
 import type { WorkProductService } from "../services/work-products";
 import { CompanyIdParam, CompanyScopedIdParam } from "./params";
@@ -8,6 +10,7 @@ import { errorResponse } from "./responses";
 
 export interface WorkProductRouteDeps {
   workProducts: WorkProductService;
+  capabilities: CapabilityDeps;
   currentActor: CurrentActorResolver;
 }
 
@@ -71,6 +74,13 @@ const r = {
       409: errorResponse("The work product is finished, or already in that stage"),
     },
   }),
+  confirmPublication: createRoute({
+    method: "post",
+    path: "/api/v1/companies/{companyId}/work-products/{id}/confirm-publication",
+    tags, summary: "Confirm the publication of a revision handed to the owner",
+    request: { params: CompanyScopedIdParam, ...body(ConfirmPublication) },
+    responses: { 200: json("Updated work product", WorkProductDetail), 403: errorResponse("A person must confirm"), 409: errorResponse("Revision or policy mismatch") },
+  }),
   stop: createRoute({
     method: "post",
     path: "/api/v1/companies/{companyId}/work-products/{id}/stop",
@@ -88,7 +98,9 @@ export function workProductRoutes(deps: WorkProductRouteDeps) {
   app.openapi(r.history, async (c) => c.json(await workProducts.history(c.req.valid("param").companyId, c.req.valid("query")), 200));
   app.openapi(r.get, async (c) => {
     const { companyId, id } = c.req.valid("param");
-    return c.json(await workProducts.get(companyId, id), 200);
+    const actor = await deps.currentActor(c);
+    const member = actor.kind === "user" ? await actingMember(deps.capabilities, c, companyId) : null;
+    return c.json(await workProducts.get(companyId, id, member ? { companyId, userId: member.user.id, role: member.role } : undefined), 200);
   });
   app.openapi(r.create, async (c) => c.json(await workProducts.create(c.req.valid("param").companyId, c.req.valid("json"), await deps.currentActor(c)), 201));
   app.openapi(r.patch, async (c) => {
@@ -98,6 +110,12 @@ export function workProductRoutes(deps: WorkProductRouteDeps) {
   app.openapi(r.move, async (c) => {
     const { companyId, id } = c.req.valid("param");
     return c.json(await workProducts.move(companyId, id, c.req.valid("json"), await deps.currentActor(c)), 200);
+  });
+  app.openapi(r.confirmPublication, async (c) => {
+    const { companyId, id } = c.req.valid("param");
+    const member = await actingMember(deps.capabilities, c, companyId);
+    if (member.role !== "owner") throw new ForbiddenError("The organization owner confirms publication.");
+    return c.json(await workProducts.confirmPublication(companyId, id, c.req.valid("json"), { kind: "user", id: member.user.id }), 200);
   });
   app.openapi(r.stop, async (c) => {
     const { companyId, id } = c.req.valid("param");

@@ -1,3 +1,9 @@
+import type { StageMoves } from "./stage-moves";
+import { unverifiedLegacyHandoff } from "../repos/unverified-handoffs";
+import { tasks, workProducts } from "@hindsight-os/db";
+import { and, eq } from "drizzle-orm";
+import { deliveryAuthorization } from "./rule-holds";
+import { findWorkProduct } from "../repos/work-products";
 import type { Tx } from "@hindsight-os/db";
 import type { GettingStartedService } from "./getting-started";
 import type { Actor, RequestEffect, RequestEffectState } from "@hindsight-os/shared";
@@ -55,6 +61,7 @@ export interface RequestEffectsSeam {
 export const SETTING_CHANGED = "This setting changed since the card opened. Change it on the agent's page.";
 
 export interface ApprovalEffectsDeps {
+  moves?: Pick<StageMoves, "moveWithin">;
   log: Logger;
   /** Part 3: `send_out` marks the deliverable task done. Its done is what sends it out. `complete_task` closes a reviewed task. */
   tasks: Pick<TaskService, "sendOutWithin" | "doneWithin">;
@@ -153,6 +160,24 @@ export function createApprovalEffects(deps: ApprovalEffectsDeps) {
       await tx.transaction(async (inner) => {
         switch (effect.kind) {
           case "send_out":
+            if (effect.resumeDelivery) {
+              const [task] = await inner.select().from(tasks).where(and(eq(tasks.companyId, companyId), eq(tasks.id, effect.taskId))).for("update");
+              if (!task?.workProductId || ["done", "cancelled"].includes(task.status)) throw new Error("This delivery task is closed.");
+              const work = await findWorkProduct(inner, companyId, task.workProductId, { lock: true });
+              const recovery = work && await unverifiedLegacyHandoff(inner, work);
+              if (!work || work.closedAt || (work.sentOutAt && !recovery) || (task.workProductStageId && work.stageId !== task.workProductStageId)) throw new Error("The delivery stage changed.");
+              const selected = await deliveryAuthorization(inner, work);
+              if (!recovery) await inner.update(workProducts).set({ approvedRevisionId: selected.revisionId, deliveryAuthorization: selected }).where(eq(workProducts.id, work.id));
+              await inner.update(tasks).set({ status: "todo", waitingOn: null, waitingSince: null }).where(eq(tasks.id, task.id));
+              break;
+            }
+            if (effect.move) {
+              const { workProductId, fromStageId, toStageId, note, task } = effect.move;
+              const work = await findWorkProduct(inner, companyId, workProductId, { lock: true });
+              if (!work || work.stageId !== fromStageId || !deps.moves) throw new Error("The delivery stage changed after the review opened.");
+              const moved = await deps.moves.moveWithin(inner, { companyId, workProductId, toStageId, by, note, taskId: effect.taskId, task });
+              if (moved.held || moved.asked) throw new Error(moved.held?.refusal ?? moved.asked);
+            }
             await deps.tasks.sendOutWithin(inner, companyId, effect.taskId, resolutionOf(request.action, request.note, by), by, request.id);
             // Part 3: the boss's yes to the pilot's send-out ends the pilot step.
             await deps.gettingStarted?.pilotApprovedWithin(inner, companyId, effect.taskId, by);

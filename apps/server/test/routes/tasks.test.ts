@@ -701,6 +701,7 @@ describe("done on the last task of a deliverable", () => {
   /** The Draft task of a new card. Its done sends the card out. */
   const aCard = async () => {
     const { workProduct, task } = await aWorkProduct(ctx, companyId, { functionId, typeId: cardTypeId, title: "Mem0", fields: { competitor: "Mem0" } });
+    await ctx.services.documents.create(companyId, { ownerKind: "work_product", ownerId: workProduct.id, key: "deliverable", title: "Battlecard", body: "Final comparison" }, { kind: "user", id: ctx.operator.id });
     workProductId = workProduct.id;
     return task!;
   };
@@ -728,7 +729,8 @@ describe("done on the last task of a deliverable", () => {
     const key = boundAgent(writer.apiKey.token, (await startRun(ctx, companyId, writer.id, card.id)).id);
     const res = await ctx.request("PATCH", `${base()}/${card.id}`, { status: "done", resolution: "The Mem0 card is ready for the sales team." }, key);
     const requestId = String((await res.json()).error.details.requestId);
-    expect((await ctx.request("POST", `/api/v1/companies/${companyId}/interactions/${requestId}/accept`, { note: "Good." })).status).toBe(200);
+    const revisionId = (await ctx.services.workProducts.get(companyId, workProductId)).deliverable?.revisions[0]?.id;
+    expect((await ctx.request("POST", `/api/v1/companies/${companyId}/interactions/${requestId}/accept`, { note: "Good.", shownRevision: revisionId })).status).toBe(200);
     const after = await (await ctx.request("GET", `${base()}/${card.id}`)).json();
     expect(after).toMatchObject({ status: "done", resolution: "The Mem0 card is ready for the sales team." });
     expect(after.completedAt).not.toBeNull();
@@ -803,13 +805,13 @@ describe("done on the last task of a deliverable", () => {
     expect(requests.items).toEqual([expect.objectContaining({ id: request.id, status: "withdrawn" })]);
   });
 
-  it("the boss marking it done is never held", async () => {
+  it("owner completion waits for the configured delivery review", async () => {
     await holdEveryCard();
     const card = await aCard();
     const { res, body } = await patch(card.id, { status: "done" });
-    expect(res.status).toBe(200);
-    expect(body.status).toBe("done");
-    expect(await sentOutAt()).not.toBeNull();
+    expect(res.status).toBe(409);
+    expect(body.error.code).toBe("held");
+    expect(await sentOutAt()).toBeNull();
   });
 });
 

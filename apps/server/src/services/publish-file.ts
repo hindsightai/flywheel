@@ -1,10 +1,12 @@
+import { deliveryAuthorization } from "./rule-holds";
+import { findWorkProduct } from "../repos/work-products";
 import { createHash } from "node:crypto";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { basename, join } from "node:path";
 import type { Executor } from "@hindsight-os/db";
-import { ValidationError } from "../errors";
+import { ConflictError, ValidationError } from "../errors";
 import { findTask } from "../repos/tasks";
-import { approvedVersionOf, currentDeliverableRevisionId, deliverableMediaOf, workProductOfMedia } from "../repos/work-product-reads";
+import { approvedVersionOf, deliverableMediaOf, workProductOfMedia } from "../repos/work-product-reads";
 import { agentWorkDir } from "../runtime/workdir";
 import type { AttachmentService } from "./attachments";
 import type { SlotCaller } from "./tool-runtime";
@@ -51,11 +53,22 @@ export interface UploadRequest {
 export function createPublishFileGuard(deps: PublishFileDeps) {
   /** The approved file of a work product, and what the agent reads when another file is refused. */
   async function approvalOf(companyId: string, workProductId: string) {
-    const version = await approvedVersionOf(deps.db, companyId, workProductId);
-    const current = await currentDeliverableRevisionId(deps.db, companyId, workProductId);
-    const approved = version?.revisionId === current ? version : null;
+    const approved = await deps.db.transaction(async tx => {
+      const work = await findWorkProduct(tx, companyId, workProductId, { lock: true });
+      if (!work || work.stopReason) return null;
+      const version = await approvedVersionOf(tx, companyId, workProductId);
+      if (!version) return null;
+      try {
+        const authorization = await deliveryAuthorization(tx, work);
+        const selected = work.deliveryAuthorization?.revisionId === version.revisionId || authorization.interactionId !== null;
+        return selected && authorization.revisionId === version.revisionId ? version : null;
+      } catch (error) {
+        if (error instanceof ConflictError && error.code === "delivery_approval_required") return null;
+        throw error;
+      }
+    });
     const named = approved?.assetId
-      ? `The boss approved version ${approved.number}. Read approved.assetId with get_work_product, and give it as assetId.`
+      ? `The selected delivery version is ${approved.number}. Read approved.assetId with get_work_product, and give it as assetId.`
       : "The boss has not approved a version of this work product with a file. Do not upload it. Say so in a comment, and block the task for the agent that asked you.";
     return { approved, named };
   }

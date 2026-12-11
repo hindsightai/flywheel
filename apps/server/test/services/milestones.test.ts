@@ -79,7 +79,7 @@ describe("the milestones of a function", () => {
     expect(await keysOf(made.businessFunctionId)).toEqual(["installed"]);
   });
 
-  it("records the first deliverable that goes out", async () => {
+  it("waits for publication evidence when the first deliverable goes out", async () => {
     const teamId = (await createTeam(ctx, companyId)).id;
     const fn = await createBusinessFunction(ctx, companyId, {
       teamId,
@@ -91,10 +91,10 @@ describe("the milestones of a function", () => {
     const agent = (await hireAgent(ctx, companyId, { role: "designer", name: "Publisher" })) as { id: string; apiKey: { token: string } };
     // Spec 2026-11-03: the video goes Make, then Published. The done of the Make task sends it out.
     await stagesForType(ctx, companyId, fn.deliverableTypes[0]!.id, [{ key: "make", name: "Make", ownerAgentId: agent.id }, { key: "published", name: "Published" }]);
-    const { workProduct, task: video } = await aWorkProduct(ctx, companyId, { functionId: fn.id, typeId: fn.deliverableTypes[0]!.id, title: "Why bridges stand up" });
+    const { task: video } = await aWorkProduct(ctx, companyId, { functionId: fn.id, typeId: fn.deliverableTypes[0]!.id, title: "Why bridges stand up" });
     const done = await ctx.request("PATCH", `/api/v1/companies/${companyId}/tasks/${video!.id}`, { status: "done" }, asAgent(agent.apiKey.token));
     expect(done.status, await done.clone().text()).toBe(200);
     const published = (await rowsOf(fn.id)).find((row) => row.key === "first_published");
-    expect(published!.detail).toMatchObject({ workProductId: workProduct.id, taskId: video!.id });
+    expect(published).toBeUndefined();
   });
 });

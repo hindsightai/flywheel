@@ -17,6 +17,11 @@ const stageRef = (key: "triage" | "working" | "done") => {
   return { id: stage.id, key: stage.key, name: stage.name, position: stage.position, isTerminal: stage.isTerminal };
 };
 
+export const publishedOutcome = (date: string): NonNullable<WorkProductListItem["outcome"]> => ({
+  status: "published", open: false, publicationExpected: true, revisionId: ids.task2, handedOverAt: date, scheduledFor: null, completedAt: date,
+  confirmedAt: date, confirmedBy: null, externalReference: null, canConfirmPublication: false,
+});
+
 export const workProductItem = (overrides: Partial<WorkProductListItem> = {}): WorkProductListItem => ({
   id: workProductIds.first,
   companyId: ids.company,
@@ -64,6 +69,10 @@ export const workProductDetail = (overrides: Partial<WorkProductDetail> = {}): W
   return {
     ...item,
     stages: workStages(),
+    stageVisits: [
+      { stageId: stageIds.triage, stageName: "Triage", enteredAt: at },
+      { stageId: stageIds.working, stageName: "Working", enteredAt: "2026-10-28T10:00:00.000Z" },
+    ],
     transitions: pipeline().transitions.map((edge) => ({ fromStageId: edge.fromStageId, toStageId: edge.toStageId })),
     tasks: {
       done: 1,

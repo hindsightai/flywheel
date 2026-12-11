@@ -1,4 +1,5 @@
-import { and, asc, eq, inArray, isNotNull, isNull, ne, or, sql } from "drizzle-orm";
+import { openWorkSql } from "../repos/work-outcomes";
+import { and, asc, eq, inArray, isNotNull, ne, or, sql } from "drizzle-orm";
 import {
   agents,
   deliverableTypes,
@@ -215,8 +216,7 @@ export async function readDashboardLifecycle(db: Executor, companyId: string, id
       and(
         eq(workProducts.companyId, companyId),
         eq(workProducts.businessFunctionId, id),
-        isNull(workProducts.closedAt),
-        isNull(workProducts.sentOutAt),
+        openWorkSql(),
       ),
     )
     .orderBy(asc(workProducts.createdAt), asc(workProducts.id))

@@ -333,6 +333,7 @@ export const ROUTE_CAPABILITIES: readonly (readonly [method: string, path: strin
   ["PATCH", "work-products/{id}", "tasks:write"],
   ["POST", "work-products/{id}/move", "tasks:write"],
   ["POST", "work-products/{id}/stop", "tasks:write"],
+  ["POST", "work-products/{id}/confirm-publication", "approvals:decide"],
   ["POST", "work-products/{id}/work-memory-receipt", "tasks:write"],
   ["POST", "tool-action-requests/{id}/approve", "approvals:decide"],
   ["POST", "tool-action-requests/{id}/reject", "approvals:decide"],

@@ -1,3 +1,4 @@
+import { readWorkOutcome } from "../repos/work-outcomes";
 import {
   documents,
   documentRevisions,
@@ -16,7 +17,7 @@ import {
   type Executor,
   type Tx,
 } from "@hindsight-os/db";
-import { EvidenceDefinition, validEvidenceValue, type RecordWorkEvidence } from "@hindsight-os/shared";
+import { EvidenceDefinition, validEvidenceValue, verifiesAfterHandoff, type RecordWorkEvidence } from "@hindsight-os/shared";
 import { and, desc, eq, sql } from "drizzle-orm";
 import { isDeepStrictEqual } from "node:util";
 import type { AgentPrincipal } from "../auth/current-actor";
@@ -331,13 +332,18 @@ export async function recordPersonEvidenceWithin(
       ),
     );
   if (!doc || doc.trust) throw new ForbiddenError("Use your signed receipt for this work product.");
+  const afterHandoff = verifiesAfterHandoff(policy.definition);
+  const handedRevision = afterHandoff && wp.deliveryAuthorization?.revisionId === input.revisionId &&
+    !!(await readWorkOutcome(tx, companyId, workProductId))?.handedOverAt;
   if (
     policy.definition.requireApproval &&
     (!input.revisionId ||
       input.revisionId !== wp.approvedRevisionId ||
-      (await currentDeliverableRevisionId(tx, companyId, wp.id)) !== input.revisionId)
+      (!handedRevision && (await currentDeliverableRevisionId(tx, companyId, wp.id)) !== input.revisionId))
   )
     throw new ConflictError("The receipt must identify the current approved revision.");
+  if (afterHandoff && !handedRevision)
+    throw new ConflictError("Hand this revision to the recipient before confirming publication.");
   const target = validateEvidenceValues(policy.definition, input);
   const [prior] = await tx
     .select()

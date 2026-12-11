@@ -1,7 +1,7 @@
 import { pipeline, pipelineId, stageIds } from "@/components/pipelines/test-fixtures";
 import { businessFunction, deliverableType, typeIds, workProductType } from "@/components/teams/test-fixtures";
 import { inStage, workProductDetail, workProductItem, workTask } from "@/components/work-products/test-fixtures";
-import { cardLine, fieldLabel, fieldRows, newestFacts, nextStep, passesWork, shownFacts, stageSteps, stripBoxes, tasksByStage, whatDoneDoes, workLanes, workTabs } from "../../../src/components/teams/work-board";
+import { cardLine, fieldLabel, fieldRows, newestFacts, nextStep, passesWork, shownFacts, stripBoxes, tasksByStage, whatDoneDoes, workLanes, workTabs } from "../../../src/components/teams/work-board";
 
 const stages = pipeline().stages;
 const second = "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e8a02";
@@ -97,15 +97,6 @@ describe("the work product page", () => {
     const reading = (id: string, measureId: string, value: number, readAt: string, early: boolean) => ({ id, measureId, measureKey: measureId, measureName: measureId, unit: "count" as const, value, readAt, taskId: null, hoursAfterSentOut: null, early });
     const facts = [reading("a", "views", 300, "2026-10-02T09:00:00.000Z", true), reading("b", "views", 900, "2026-10-04T09:00:00.000Z", true), reading("c", "views", 1400, "2026-10-08T09:00:00.000Z", false), reading("d", "views", 1500, "2026-10-09T09:00:00.000Z", false), reading("e", "likes", 12, "2026-10-02T09:00:00.000Z", true)];
     expect(shownFacts(facts).map((row) => row.id)).toEqual(["d", "b", "a", "e"]);
-  });
-
-  it("marks the stages before the current one done, with when each was entered", () => {
-    const detail = workProductDetail();
-    const steps = stageSteps(detail.stages, inStage("working").id, detail.activity);
-    expect(steps.map((step) => step.step)).toEqual(["done", "current", "later"]);
-    expect(steps[0]!.enteredAt).toBe("2026-10-28T09:00:00.000Z");
-    expect(steps[1]!.enteredAt).toBe("2026-10-28T10:00:00.000Z");
-    expect(steps[2]!.enteredAt).toBeNull();
   });
 
   it("groups the tasks under the stage each one served, in stage order", () => {

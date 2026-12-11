@@ -27,7 +27,7 @@ export const WORK_PRODUCT_SOURCES = ["agent", "person", "routine", "external"] a
 export const WorkProductSource = z.enum(WORK_PRODUCT_SOURCES);
 export type WorkProductSource = z.infer<typeof WorkProductSource>;
 
-export const WORK_PRODUCT_ACTIVITY_KINDS = ["created", "moved", "sent_back", "sent_out", "closed", "fields_changed"] as const;
+export const WORK_PRODUCT_ACTIVITY_KINDS = ["created", "moved", "sent_back", "sent_out", "closed", "fields_changed", "outcome_corrected", "outcome_confirmed"] as const;
 export const WorkProductActivityKind = z.enum(WORK_PRODUCT_ACTIVITY_KINDS);
 export type WorkProductActivityKind = z.infer<typeof WorkProductActivityKind>;
 
@@ -63,6 +63,28 @@ export const WorkProductPreview = z
   .meta({ id: "WorkProductPreview" });
 export type WorkProductPreview = z.infer<typeof WorkProductPreview>;
 
+export const WorkOutcome = z.object({
+  status: z.enum(["unverified", "handed_over", "scheduled", "published", "completed"]),
+  revisionId: Id.nullable(),
+  handedOverAt: z.iso.datetime().nullable(),
+  scheduledFor: z.iso.datetime({ offset: true }).nullable(),
+  completedAt: z.iso.datetime().nullable(),
+  confirmedAt: z.iso.datetime().nullable(),
+  confirmedBy: Id.nullable(),
+  externalReference: z.string().nullable(),
+  canConfirmPublication: z.boolean(),
+  publicationExpected: z.boolean(),
+  open: z.boolean(),
+});
+export type WorkOutcome = z.infer<typeof WorkOutcome>;
+
+export const ConfirmPublication = z.strictObject({
+  revisionId: Id,
+  publishedAt: z.iso.datetime({ offset: true }),
+  externalReference: z.string().trim().min(1).max(2000).optional(),
+});
+export type ConfirmPublication = z.infer<typeof ConfirmPublication>;
+
 export const WorkProductListItem = z
   .object({
     id: Id,
@@ -74,6 +96,7 @@ export const WorkProductListItem = z
     type: z.object({ id: Id, key: z.string(), label: z.string(), isDeliverable: z.boolean(), deliverableMedia: DeliverableMedia.nullable() }),
     /** Null for a work product of a type with no stages. */
     stage: WorkProductStageRef.nullable(),
+    outcome: WorkOutcome.optional(),
     enteredStageAt: z.iso.datetime().nullable(),
     sentOutAt: z.iso.datetime().nullable(),
     closedAt: z.iso.datetime().nullable(),
@@ -137,10 +160,11 @@ export const WorkProductListQuery = z.object({
   teamId: Id.optional(),
   functionId: Id.optional(),
   typeId: Id.optional(),
-  /** true: only the work products not sent out and not closed. false: only those sent out or closed. */
+  /** Publication work stays open through confirmation. Stopped work is closed. */
   open: QueryFlag.optional(),
   /** true: only the sent-out work products, newest sent out first. false: only those not sent out. */
   sentOut: QueryFlag.optional(),
+  published: QueryFlag.optional(),
   limit: z.coerce.number().int().min(1).max(500).default(200),
   offset: z.coerce.number().int().min(0).max(2_147_483_647).optional(),
 });
@@ -216,6 +240,11 @@ export const WorkProductDeliverable = z
 export type WorkProductDeliverable = z.infer<typeof WorkProductDeliverable>;
 
 export const WorkProductDetail = WorkProductListItem.extend({
+  deliveryDecision: z.object({
+    revisionId: Id, number: z.number().int().positive(), kind: z.enum(["review", "policy"]),
+    decidedAt: z.iso.datetime().nullable(), reviewerName: z.string().nullable(),
+  }).nullable().optional(),
+  pendingDocumentReview: z.object({ threadId: Id, taskId: Id, revisionId: Id, revisionNumber: z.number().int().positive() }).nullable().optional(),
   definition:z.object({version:z.number().int().positive(),fields:DeliverableFields,reason:z.string()}).optional(),
   completionEvidence: z.object({
     policyId: Id, evidenceType: z.string(), definition: EvidenceDefinition,
@@ -230,6 +259,8 @@ export const WorkProductDetail = WorkProductListItem.extend({
   stages: z.array(WorkProductStage),
   /** The edges between the type's stages. A forward move needs one. Empty for a type with no stages. */
   transitions: z.array(z.object({ fromStageId: Id, toStageId: Id })),
+  /** Known visits in chronological order, including returns and the current stage. Independent of activity pagination. */
+  stageVisits: z.array(z.object({ stageId: Id, stageName: z.string().nullable(), enteredAt: z.iso.datetime().nullable() })),
   /** Every task of the work product, oldest first. */
   tasks: z.object({ done: z.number().int().nonnegative(), total: z.number().int().nonnegative(), open: z.number().int().nonnegative(), items: z.array(WorkProductTask) }),
   /** What happened, newest first. */

@@ -23,6 +23,7 @@ import {
 } from "@hindsight-os/db";
 import { ApprovePayload, EvidencePublicLink, memoryObservationRequirements, WORK_PRODUCT_DELIVERABLE_KEY, type EvidenceDefinition, type WorkMemoryPolicy } from "@hindsight-os/shared";
 import { and, desc, eq, inArray, isNull, or, sql } from "drizzle-orm";
+import { workOutcomeSql } from "../repos/work-outcomes";
 import { currentCompletionEvidence } from "../repos/completion-evidence";
 import { isTerminal } from "../repos/work-products";
 import { functionIdOfTask } from "../repos/function-of-task";
@@ -34,7 +35,7 @@ export const disabledPolicy: WorkMemoryPolicy = { mode: "disabled", terminals: [
 
 export async function memoryContext(tx: Executor, workId: string) {
   const [ctx] = await tx
-    .select({ work: workProducts, type: deliverableTypes, team: teams, lead: businessFunctions.leadAgentId })
+    .select({ work: workProducts, type: deliverableTypes, team: teams, lead: businessFunctions.leadAgentId, outcome: workOutcomeSql() })
     .from(workProducts)
     .innerJoin(deliverableTypes, eq(deliverableTypes.id, workProducts.typeId))
     .innerJoin(businessFunctions, eq(businessFunctions.id, workProducts.businessFunctionId))
@@ -234,10 +235,11 @@ export async function disposition(tx: Executor, ctx: Context) {
         .limit(1);
       const refs = [receiptRef("closure", work.id, (work.sentOutAt ?? work.closedAt)!)];
       // Imported observations attest the historical outcome without changing its original terminal event.
-      const imported = decision ? null : await currentCompletionEvidence(tx, work.companyId, work);
-      const proof = decision ?? (imported?.accepted && imported.observation?.reporter === "legacy_agent_observation"
-        ? { definition: imported.definition, observation: imported.observation } : null);
-      const verified = !!proof &&
+      const imported = decision && ctx.outcome.status !== "published" ? null : await currentCompletionEvidence(tx, work.companyId, work);
+      const proof = imported?.accepted && imported.observation &&
+        (ctx.outcome.status === "published" || imported.observation.reporter === "legacy_agent_observation")
+        ? { definition: imported.definition, observation: imported.observation } : decision;
+      const verified = !!proof && (terminal?.outcome !== "published" || ctx.outcome.status === "published") &&
         (!requirements?.receiptKind || (proof.definition.receipt?.kind === requirements.receiptKind &&
           proof.definition.reporter === "person" && proof.observation.reporter === "person" && !!proof.observation.sourceDocumentRevisionId)) &&
         (!requirements?.browserOrigin || proof.definition.browserOrigin === requirements.browserOrigin) &&
@@ -256,7 +258,7 @@ export async function disposition(tx: Executor, ctx: Context) {
             !proof.definition.identityFields.includes(key) && !Object.hasOwn(proof.definition.boundValues ?? {}, key) &&
             (typeof value !== "string" || /^[a-z0-9 _-]{1,60}$/i.test(value)))
           .map(([key,value]) => key + " = " + String(value)).join(", ") : "";
-      return { description, outcome: terminal?.outcome ?? (work.sentOutAt ? "sent" : "closed"), verified, url, receiptRefs: refs };
+      return { description, outcome: terminal?.outcome ?? ctx.outcome.status, verified, url, receiptRefs: refs };
     }
     if (!terminal) return null;
     const graph = await graphOf(tx, type);
@@ -275,7 +277,7 @@ export async function disposition(tx: Executor, ctx: Context) {
       const artifact = await currentDocument(tx, ctx, WORK_PRODUCT_DELIVERABLE_KEY);
       verified = !!artifact && artifact.rev.id === work.approvedRevisionId;
       if (verified && artifact) receiptRefs.push(receiptRef("document_revision", artifact.rev.id, artifact.rev.createdAt));
-    } else if (type.isDeliverable && work.sentOutAt) {
+    } else if (type.isDeliverable && ctx.outcome.status === "published") {
       // A non-video publisher records a dated, person-verified release against the exact artifact.
       const receipt = await currentDocument(tx, ctx, "publication-receipt");
       if (receipt?.rev.authorKind === "user") {

@@ -1,3 +1,4 @@
+import { manualPublicationEvidence } from "../api/work-evidence";
 import { Solution, type SolutionInput } from "../api/solutions";
 
 /**
@@ -52,6 +53,7 @@ const definition: SolutionInput = {
     ],
   },
   /** The same type as TRACKS: the function tracks an article and the article is what leaves the organization. */
+  finalEvidence: [{ typeKey: "article", stageKey: "published", key: "publication-confirmation", definition: manualPublicationEvidence }],
   produces: [{ key: "article", label: "Article", completedBy: "publish", resultAfterHours: 672, resultReadsAtHours: [168, 336, 672] }],
   behavesLike: "artifact",
   steps: [
@@ -59,7 +61,7 @@ const definition: SolutionInput = {
     { key: "outline", name: "Outline", ownerRole: "editor", description: "What the page answers, in order, approved before anybody writes.", next: ["draft"], skill: "outlining-a-search-page" },
     { key: "draft", name: "Draft", ownerRole: "writer", description: "The page written against the outline and the style guide.", next: ["review"], skill: "drafting-a-search-page" },
     { key: "review", name: "Review", ownerRole: "reviewer", description: "Read against the style guide and the outline.", next: ["published"], skill: "reviewing-a-search-page" },
-    { key: "published", name: "Published", ownerRole: "editor", description: "Live on the site, or handed over to paste. In the publish record either way.", next: [], skill: "publishing-a-search-page" },
+    { key: "published", name: "Published", ownerRole: "editor", overviewRevision: 2, description: "Send the approved revision to the connected destination, or hand it to the owner to publish. Record when it goes live.", next: [], skill: "publishing-a-search-page" },
   ],
   /** No promise. The Editor proposes the pace in the plan. After the boss accepts the plan, the Editor sets the promise with set_cadence from it. */
   promises: null,
@@ -67,7 +69,7 @@ const definition: SolutionInput = {
     { name: "Clicks from search", does: "Agents will write the pages people search for and fix the ones whose clicks fall.", source: "browser", from: "Search Console", origin: "https://search.google.com", readAt: "07:00", unit: "count" },
     { name: "Non-brand clicks from search", does: "Agents will read the clicks from searches that do not name the brand.", source: "browser", from: "Search Console", origin: "https://search.google.com", readAt: "07:00", unit: "count" },
     { name: "Average position in search", does: "Agents will read the position of each page in the calendar.", source: "browser", from: "Search Console", origin: "https://search.google.com", readAt: "07:00", unit: "count", better: "lower" },
-    { name: "Articles published", does: "Agents will pick a term, write the page and publish it.", sourceBinding: { capability: "deliverables_sent" }, source: "count", from: "article rows", unit: "count" },
+    { name: "Articles published", does: "Agents will pick a term, write the page and publish it.", sourceBinding: { capability: "publications_confirmed" }, source: "count", from: "article rows", unit: "count" },
   ],
   /**
    * The rules this entry starts with. Every team also gets the standard rules.

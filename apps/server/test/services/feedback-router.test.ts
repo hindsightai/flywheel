@@ -1,7 +1,7 @@
 import { and, eq } from "drizzle-orm";
 import { agents, decisions, feedbackDecisions, newId, pipelineStages, ruleHits, rules, taskComments, taskInteractions, taskRelations, tasks, teams, agentWakeupRequests } from "@hindsight-os/db";
 import { InteractionCreate, TaskCreate, type Task } from "@hindsight-os/shared";
-import { aWorkProduct, aWrittenTask, boundAgent, createBusinessFunction, createCompany, createTeam, finishRun, hireAgent, stagesForType, startRun } from "../support/fixtures";
+import { writeTestDeliverable, aWorkProduct, aWrittenTask, boundAgent, createBusinessFunction, createCompany, createTeam, finishRun, hireAgent, stagesForType, startRun } from "../support/fixtures";
 import { createTestContext, silentLog, type TestContext } from "../support/harness";
 import { createDecideService, HOSTED_DECIDE_URL, type DecideService, type ModelAnswer } from "../../src/services/decide";
 import type { HarnessAsk, HarnessDecider } from "../../src/services/decide-harness";
@@ -637,6 +637,7 @@ describe("a note that sends back the work of a stage", () => {
     const stages = await stagesForType(ctx, companyId, pieceTypeId, [{ key: "draft", name: "Draft", ownerAgentId: writer.id }, { key: "review", name: "Review", ownerAgentId: lead.id }, { key: "published", name: "Published" }]);
     await ctx.services.rules.create(companyId, { businessFunctionId: functionId, text: "Hold every piece before it goes out.", act: "send_out_deliverable" }, { kind: "user", id: ctx.operator.id });
     const { workProduct, task } = await aWorkProduct(ctx, companyId, { functionId, typeId: pieceTypeId, title: "Piece one" });
+    await writeTestDeliverable(ctx, companyId, workProduct.id);
     await aWrittenTask(ctx, companyId, workProduct.id, "review");
     const done = async (agent: { id: string; apiKey: { token: string } }, taskId: string) => {
       const run = await startRun(ctx, companyId, agent.id, taskId);

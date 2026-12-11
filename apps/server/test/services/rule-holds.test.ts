@@ -1,6 +1,6 @@
 import { and, eq } from "drizzle-orm";
 import { newId } from "@hindsight-os/db";
-import { agentWakeupRequests, artifacts, businessFunctions, companies, deliverableTypes, rules, taskActivity, taskComments, taskInteractions, toolPermissions } from "@hindsight-os/db";
+import { agents, requestThreadAttempts, workProducts, workProductActivity, agentWakeupRequests, artifacts, businessFunctions, companies, deliverableTypes, rules, taskActivity, taskComments, taskInteractions, toolPermissions } from "@hindsight-os/db";
 import { PACING_DEFAULTS, RULE_CANNOT_ALLOW_A_TOOL, SERVER_HELD_ACTS, type Rule, type RuleSetting, type Task } from "@hindsight-os/shared";
 import { aConnection, aWorkProduct, aWrittenTask, asAgent, boundAgent, createBusinessFunctionWithNoGuardrails, createCompany, createTeam, finishRun, hireAgent, stagesForType, startRun, writeNextTask } from "../support/fixtures";
 import { createTestContext, silentLog, type TestContext } from "../support/harness";
@@ -36,10 +36,10 @@ beforeEach(async () => {
 afterAll(() => ctx.close());
 
 const base = () => `/api/v1/companies/${companyId}`;
-const approveShown = async (requestId: string) => {
+const approveShown = async (requestId: string, body: Record<string, unknown> = {}) => {
   const [source] = await ctx.db.select({ payload: taskInteractions.payload }).from(taskInteractions).where(eq(taskInteractions.id, requestId));
   return ctx.request("POST", `${base()}/interactions/${requestId}/accept`, {
-    ...(source?.payload.revisionId ? { shownRevision: source.payload.revisionId } : {}),
+    ...body, ...(source?.payload.revisionId ? { shownRevision: source.payload.revisionId } : {}),
   });
 };
 
@@ -53,7 +53,7 @@ const SEND_OUT = "Send out the short video";
 const HOLD_EVERY_ONE = "Hold every short video for my approval before it goes out.";
 
 /** The agent that owns the Make stage of the channel `theChannel` made last. */
-let maker: { id: string };
+let maker: { id: string; apiKey: { token: string } };
 
 /**
  * The channel, with the one type a short video is. A short video is a deliverable.
@@ -70,7 +70,8 @@ async function theChannel(name = "Example channel", slug = "example-channel") {
     deliverableTypes: [{ key: "short-video", label: "Short video", completedBy: "publish", isDeliverable: true, fields: [] }],
   });
   const typeId = made.deliverableTypes[0]!.id;
-  maker = (await hireAgent(ctx, companyId, { role: "designer", name: "Maker" })) as { id: string };
+  maker = (await hireAgent(ctx, companyId, { role: "designer", name: "Maker" })) as typeof maker;
+  await ctx.db.update(agents).set({ teamId }).where(eq(agents.id, maker.id));
   await stagesForType(ctx, companyId, typeId, [{ key: "make", name: "Make", ownerAgentId: maker.id }, { key: "published", name: "Published" }]);
   return { functionId: made.id, typeId };
 }
@@ -79,6 +80,7 @@ async function theChannel(name = "Example channel", slug = "example-channel") {
 async function aVideo(functionId: string, typeId: string, title = "Why bridges stand up"): Promise<Task> {
   const { task } = await aWorkProduct(ctx, companyId, { functionId, typeId, title });
   if (!task) throw new Error("the Make stage opened no task");
+  await ctx.services.documents.create(companyId, { ownerKind: "work_product", ownerId: task.workProductId!, key: "deliverable", title, body: "Final copy" }, person());
   return task;
 }
 
@@ -536,7 +538,7 @@ describe("an agent marking a deliverable task done", () => {
   const taskOf = async (taskId: string) => (await (await ctx.request("GET", `${base()}/tasks/${taskId}`)).json()) as Task;
   const requestsOfCompany = () => ctx.db.select().from(taskInteractions).where(eq(taskInteractions.companyId, companyId));
   const requestOf = async (id: string) => (await requestsOfCompany()).find((row) => row.id === id);
-  const decide = (id: string, verb: "accept" | "reject" | "request-change", body: Record<string, unknown> = {}) => ctx.request("POST", `${base()}/interactions/${id}/${verb}`, body);
+  const decide = (id: string, verb: "accept" | "reject" | "request-change", body: Record<string, unknown> = {}) => verb === "accept" ? approveShown(id, body) : ctx.request("POST", `${base()}/interactions/${id}/${verb}`, body);
   /** The agent is refused, which is the only way a request that carries the act is opened. */
   const refused = async (typeId: string, key: Record<string, string>, title?: string) => {
     const video = await aVideoTask(typeId, title);
@@ -544,6 +546,28 @@ describe("an agent marking a deliverable task done", () => {
     expect(res.status).toBe(409);
     return { video, requestId: String((await res.json()).error.details.requestId) };
   };
+
+  const submitChanges = async (video: Task, requestId: string) => {
+    const [attempt] = await ctx.db.select().from(requestThreadAttempts).where(eq(requestThreadAttempts.sourceId, requestId));
+    const work = await ctx.services.workProducts.get(companyId, video.workProductId!);
+    const revised = await ctx.services.documents.revise(companyId, work.deliverable!.documentId, { body: "Updated final copy." }, { kind: "agent", id: maker.id });
+    return done(video.id, asAgent(maker.apiKey.token), { reviewOffer: {
+      threadId: attempt!.threadId, expectedAttemptId: attempt!.id, revisionId: revised.currentRevision.id,
+      deliveryKey: newId(), subject: "Revised final copy", body: "The requested change is ready for review.",
+    } });
+  };
+
+  it("requires a reviewable version before a held deliverable can enter delivery", async () => {
+    const { functionId, typeId } = await theChannel();
+    await writeHold(functionId);
+    const { task, workProduct } = await aWorkProduct(ctx, companyId, { functionId, typeId, title: "Unwritten draft" });
+    const response = await done(task!.id, asAgent(maker.apiKey.token));
+    expect(response.status).toBe(409);
+    expect(await response.json()).toMatchObject({ error: { details: { code: "review_material_required", revisionId: null } } });
+    expect(await requestsOfCompany()).toHaveLength(0);
+    const [stored] = await ctx.db.select().from(workProducts).where(eq(workProducts.id, workProduct.id));
+    expect(stored).toMatchObject({ approvedRevisionId: null, deliveryAuthorization: null, sentOutAt: null });
+  });
 
   it("with a hold rule, the task stays in review and a pending approve request to send it out appears on it", async () => {
     const { functionId, typeId } = await theChannel();
@@ -725,8 +749,8 @@ describe("an agent marking a deliverable task done", () => {
     await ctx.db.update(taskInteractions).set({ pendingSince: longAgo }).where(eq(taskInteractions.id, requestId));
     expect((await decide(requestId, "request-change", { note: "Shorter, please." })).status).toBe(200);
 
-    const again = await done(video.id, key);
-    expect(again.status).toBe(409);
+    const again = await submitChanges(video, requestId);
+    expect(again.status, await again.clone().text()).toBe(409);
     expect((await again.json()).error.details.requestId).toBe(requestId);
     const rows = await requestsOfCompany();
     expect(rows).toHaveLength(1);
@@ -773,14 +797,13 @@ describe("an agent marking a deliverable task done", () => {
     expect(await requestsOfCompany()).toEqual([]);
   });
 
-  it("the boss marking a deliverable task done is never held", async () => {
+  it("owner completion opens the same delivery review as agent completion", async () => {
     const { functionId, typeId } = await theChannel();
     await writeHold(functionId);
     const video = await aVideoTask(typeId);
     const res = await ctx.request("PATCH", `${base()}/tasks/${video.id}`, { status: "done" });
-    expect(res.status).toBe(200);
-    expect(((await res.json()) as Task).status).toBe("done");
-    expect(await requestsOfCompany()).toEqual([]);
+    expect(res.status).toBe(409);
+    expect(await requestsOfCompany()).toMatchObject([{ status: "pending", payload: { effect: { kind: "send_out", taskId: video.id } } }]);
   });
 
   it("a task with no deliverable type is not held", async () => {
@@ -884,7 +907,7 @@ describe("an agent marking a deliverable task done", () => {
       const { video, requestId } = await refused(typeId, key);
       await age(requestId, HOURS_24 + 1);
       expect((await decide(requestId, "request-change", { note: "Cut it." })).status).toBe(200);
-      expect((await done(video.id, key)).status).toBe(409);
+      expect((await submitChanges(video, requestId)).status).toBe(409);
       expect(await ctx.services.ruleHolds.sendOutOverdue(new Date())).toBe(0);
       expect(await requestOf(requestId)).toMatchObject({ status: "pending" });
       expect(await ctx.services.ruleHolds.sendOutOverdue(new Date(Date.now() + (HOURS_24 + 1) * 60 * 60 * 1000))).toBe(1);
@@ -928,6 +951,51 @@ describe("an approval covers the version that the boss saw", () => {
     expect((await work(writer, draft!.id, "review", version("Version 1"))).status).toBe(200);
     return { workProduct, writer, reviewer, publisher, functionId: made.id, detail, openTaskOf, work, version };
   }
+
+  it("holds a direct terminal move and owner completion on the same editable delivery review", async () => {
+    const { workProduct, reviewer, detail, openTaskOf } = await aPageInReview();
+    const task = await openTaskOf(reviewer);
+    await aWrittenTask(ctx, companyId, workProduct.id, "published");
+    const move = () => ctx.services.workProducts.move(companyId, workProduct.id, { stageKey: "published" }, person());
+    await expect(move()).rejects.toMatchObject({ code: "held" });
+    expect((await detail()).stage?.key).toBe("review");
+    await expect(move()).rejects.toMatchObject({ code: "held" });
+    expect((await ctx.request("PATCH", `${base()}/tasks/${task.id}`, { status: "done" })).status).toBe(409);
+    const pending = (await requestsOfCompany()).filter(row => row.status === "pending");
+    expect(pending).toHaveLength(1);
+    expect((await approveShown(pending[0]!.id)).status).toBe(200);
+    expect((await detail()).stage?.key).toBe("published");
+  });
+
+  it("resumes an unverified historical handoff only after approval and an explicit transfer of the newer revision", async () => {
+    const { workProduct, publisher, detail, openTaskOf } = await aPageInReview();
+    const written = await aWrittenTask(ctx, companyId, workProduct.id, "published");
+    const stages = (await detail()).stages;
+    const terminal = stages.find(stage => stage.key === "published")!;
+    const first = (await detail()).deliverable!.revisions[0]!;
+    const reportedAt = new Date(Date.now() - 60_000);
+    await ctx.db.update(workProducts).set({ stageId: terminal.id, sentOutAt: reportedAt, approvedRevisionId: first.id }).where(eq(workProducts.id, workProduct.id));
+    await ctx.db.insert(workProductActivity).values({ id: newId(), companyId, workProductId: workProduct.id, kind: "sent_out", createdAt: reportedAt });
+    await ctx.db.transaction(tx => ctx.services.tasks.startWrittenWithin(tx, companyId, written.id, { assigneeAgentId: publisher.id }, person()));
+    const task = await openTaskOf(publisher);
+    const run = await startRun(ctx, companyId, publisher.id, task.id);
+    const key = boundAgent(publisher.apiKey.token, run.id);
+    const body = "The current copy after the reported handoff.";
+    expect((await ctx.request("PUT", "/api/v1/agents/me/deliverable", { body, note: "Edited copy" }, key)).status).toBe(200);
+    const transfer = () => ctx.request("POST", "/api/v1/agents/me/artifacts", { title: "Final copy", body }, key);
+    const held = await transfer();
+    expect(held.status, await held.clone().text()).toBe(409);
+    const request = (await held.json()).error.details.requestId;
+    expect((await (await transfer()).json()).error.details.requestId).toBe(request);
+    expect((await approveShown(request)).status).toBe(200);
+    expect((await detail()).sentOutAt).toBe(reportedAt.toISOString());
+    const sent = await transfer();
+    expect(sent.status, await sent.clone().text()).toBe(201);
+    expect((await (await transfer()).json()).id).toBe((await sent.json()).id);
+    const events = await ctx.db.select().from(workProductActivity).where(and(eq(workProductActivity.workProductId, workProduct.id), eq(workProductActivity.kind, "sent_out")));
+    expect(events).toHaveLength(2);
+    expect((await detail()).outcome?.status).toBe("handed_over");
+  });
 
   it("holds the done of a version that was written after the approval of an earlier version", async () => {
     const { workProduct, writer, reviewer, publisher, detail, openTaskOf, work, version } = await aPageInReview();
@@ -1408,7 +1476,7 @@ describe("a video with an Upload stage", () => {
       deliverableTypes: [{ key: "short-video", label: "Video", completedBy: "publish", deliverableMedia: "video", isDeliverable: true, fields: [{ kind: "file", name: "file", required: false, choice: false, identity: false }] }],
     });
     const typeId = made.deliverableTypes[0]!.id;
-    maker = (await hireAgent(ctx, companyId, { role: "designer", name: "Maker" })) as { id: string };
+    maker = (await hireAgent(ctx, companyId, { role: "designer", name: "Maker" })) as typeof maker;
     const uploader = (await hireAgent(ctx, companyId, { role: "designer", name: "Uploader" })) as { id: string };
     await stagesForType(ctx, companyId, typeId, [{ key: "build", name: "Build", ownerAgentId: maker.id }, { key: "upload", name: "Upload", ownerAgentId: uploader.id, description: "Uploaded and scheduled for its slot." }]);
     return { functionId: made.id, typeId, uploader };
@@ -1479,7 +1547,7 @@ describe("a video with an Upload stage", () => {
     await approveShown(held.error.details.requestId);
     await ctx.db.insert(artifacts).values({ id: newId(), companyId, kind: "text", title: "Short 1", body: "the new render", workProductId: workProduct.id, createdAt: new Date(Date.now() + 60_000) });
     const again = await done(second.id, key, { resolution: "Rendered again." });
-    expect(again.status).toBe(409);
+    expect(again.status, await again.clone().text()).toBe(409);
     expect((await again.json()).error.code).toBe("held");
   });
 

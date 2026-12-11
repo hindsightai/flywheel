@@ -16,7 +16,7 @@ import {
 import { requireOnTeam } from "./team-lead";
 import { ForbiddenError, NotFoundError, ValidationError } from "../errors";
 import { findFunction } from "../repos/business-functions";
-import { listKpis, listMeasures } from "../repos/facts";
+import { listKpis, listMeasures, publicationDates } from "../repos/facts";
 import { classified, metricSeries } from "./metric-series";
 import { isEarly } from "./measure-value";
 import { UPSTREAM_SUMMARIES } from "./skills";
@@ -256,7 +256,7 @@ export function createProgressService(deps: ProgressServiceDeps) {
       function sourceDetails(measure: typeof measureRows[number]) {
         const previous = measure.predecessorMeasureId && measureRows.find(row => row.id === measure.predecessorMeasureId);
         return {
-          countsAllPublished: measure.sourceBinding?.capability === "deliverables_sent" && !measure.sourceBinding.typeKey,
+          countsAllPublished: measure.sourceBinding?.capability === "publications_confirmed" && !measure.sourceBinding.typeKey,
           ...(previous && { seriesChange: { version: measure.definitionVersion, previousName: previous.name, effectiveFrom: measure.createdAt.toISOString() } }),
         };
       }
@@ -271,9 +271,14 @@ export function createProgressService(deps: ProgressServiceDeps) {
           .where(and(eq(facts.companyId, companyId), eq(facts.businessFunctionId, functionId), inArray(facts.measureId, legacyRows.map(m => m.id)), query.workProductId ? eq(facts.workProductId, query.workProductId) : undefined, gte(facts.readAt, start), lt(facts.readAt, end)))
       ).filter((row) => !isEarly(row.workProductId ? { sentOutAt: row.sentOutAt, resultAfterHours: row.resultAfterHours } : null, row.readAt));
 
-      const measures: FunctionProgress["measures"] = legacyRows.filter(row => !query.metricKey || query.metricKey === row.key).map((measure) => {
+      const measures: FunctionProgress["measures"] = await Promise.all(legacyRows.filter(row => !query.metricKey || query.metricKey === row.key).map(async (measure) => {
         const kpi = kpiRows.find((row) => row.measureId === measure.id);
-        const readings: ProgressReading[] = factRows
+        const binding = measure.sourceBinding;
+        const publicationTimes = binding?.capability === "publications_confirmed"
+          ? (await publicationDates(db, companyId, functionId, binding.typeKey, query.workProductId)).filter(at => at < end) : null;
+        const readings: ProgressReading[] = publicationTimes ? publicationTimes.map((readAt, index) => ({
+          taskId: null, value: index + 1, readAt, dimensions: {},
+        })) : factRows
           .filter((row) => row.measureId === measure.id)
           .map((row) => ({ taskId: row.taskId, workProductId: row.workProductId, value: Number(row.value), readAt: row.readAt, dimensions: row.dimensions }));
         const byDay = new Map<string, ProgressReading[]>();
@@ -282,7 +287,12 @@ export function createProgressService(deps: ProgressServiceDeps) {
           if (ofDay) ofDay.push(reading);
           else byDay.set(dayOf(reading.readAt), [reading]);
         }
+        let publicationCount = 0;
         const points: ProgressPoint[] = days.map((day) => {
+          if (publicationTimes) {
+            while (publicationTimes[publicationCount] && dayOf(publicationTimes[publicationCount]!) <= day) publicationCount++;
+            return { day, value: publicationCount, readings: byDay.get(day)?.length ?? 0 };
+          }
           const ofDay = byDay.get(day) ?? [];
           // The readings the value is over: a deliverable read twice in the day is one.
           return { day, value: dayValue(measure.unit, ofDay), readings: newestPerDeliverable(ofDay).length };
@@ -302,7 +312,7 @@ export function createProgressService(deps: ProgressServiceDeps) {
           baseline: kpi?.baseline == null ? null : Number(kpi.baseline),
           baselineAt: kpi?.baselineAt ?? null,
         };
-      });
+      }));
 
       for (const kpi of kpiRows) {
         const measure = measureRows.find(m => m.id === kpi.measureId);

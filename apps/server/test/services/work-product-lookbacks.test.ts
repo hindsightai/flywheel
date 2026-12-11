@@ -52,7 +52,7 @@ it("opens one receipt at payment reconciliation, including on concurrent close",
   expect(await receipts()).toMatchObject([
     {
       workProductId: work.id,
-      terminalOutcome: "closed",
+      terminalOutcome: "completed",
       leadTaskId: null,
       stages: expect.arrayContaining([expect.objectContaining({ id: stages.get("opened") })]),
     },
@@ -68,7 +68,7 @@ it("captures delivery and leaves disabled products out", async () => {
   await enable();
   const enabled = await t.anArticle("Enabled", null);
   await t.moveTo(enabled.workProduct.id, "published");
-  expect(await receipts()).toMatchObject([{ terminalOutcome: "sent_out", workProductId: enabled.workProduct.id }]);
+  expect(await receipts()).toMatchObject([{ terminalOutcome: "handed_over", workProductId: enabled.workProduct.id }]);
 });
 
 it.each(["user", "agent"] as const)("captures a %s stop once after commit", async (kind) => {

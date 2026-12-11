@@ -1,4 +1,4 @@
-import { asc, inArray } from "drizzle-orm";
+import { asc, inArray, gt } from "drizzle-orm";
 import { functionMilestones, type Executor } from "@hindsight-os/db";
 import { MILESTONE_KEYS, type FunctionMilestone, type MilestoneKey } from "@hindsight-os/shared";
 import type { Logger } from "../log";
@@ -22,6 +22,17 @@ export async function reach(executor: Executor, log: Logger, companyId: string, 
     log.warn("milestone not recorded", { companyId, businessFunctionId, key, error: err instanceof Error ? err.message : String(err) });
     return false;
   }
+}
+
+/** A late confirmation can establish an earlier first publication. Concurrent confirmations keep the earliest observed time. */
+export async function recordFirstPublicationWithin(tx: Executor, work: { id: string; companyId: string; businessFunctionId: string }, at: Date, source: Record<string, unknown>) {
+  const detail = { ...source, workProductId: work.id };
+  await tx.insert(functionMilestones).values({ companyId: work.companyId, businessFunctionId: work.businessFunctionId,
+    key: "first_published", reachedAt: at, detail }).onConflictDoUpdate({
+      target: [functionMilestones.businessFunctionId, functionMilestones.key],
+      set: { reachedAt: at, detail },
+      setWhere: gt(functionMilestones.reachedAt, at),
+    });
 }
 
 /** The milestones of each function, oldest first. */

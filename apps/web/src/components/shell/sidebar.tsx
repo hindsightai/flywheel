@@ -51,7 +51,7 @@ export function Sidebar({ slug, runningCount = 0, drawer = false }: { slug: stri
   // The Work row of each team counts its open work products. One request for the organization, split by function.
   const openWork = useWorkProducts(company?.id ?? "", { open: true, limit: 500 }, company !== null);
   // The Published work row counts the work products of PRODUCES types that went out, split the same way.
-  const sentOut = useWorkProducts(company?.id ?? "", { sentOut: true, limit: 500 }, company !== null);
+  const sentOut = useWorkProducts(company?.id ?? "", { published: true, limit: 500 }, company !== null);
   const teamOfFunction = useMemo(() => new Map(work.flatMap((entry) => entry.functions.map((fn) => [fn.id, entry.team.id] as const))), [work]);
   const workCounts = useMemo(() => countByTeam(openWork.data?.items ?? [], teamOfFunction), [openWork.data, teamOfFunction]);
   const publishedCounts = useMemo(() => countByTeam((sentOut.data?.items ?? []).filter(isPublishedWork), teamOfFunction), [sentOut.data, teamOfFunction]);

@@ -1,4 +1,4 @@
-import { connectionGrants, deliverableTypes, newId, pipelineStages, rules, toolApplications, toolConnections, workProducts } from "@hindsight-os/db";
+import { connectionGrants, deliverableTypes, newId, taskInteractions, pipelineStages, rules, toolApplications, toolConnections, workProducts } from "@hindsight-os/db";
 import { and, eq, isNull, or } from "drizzle-orm";
 import type { Run, RunOutcome, RunUsage, Task, WakeReason, WakeupRequest } from "@hindsight-os/shared";
 import { RUN_ID_HEADER } from "../../src/auth/current-actor";
@@ -619,4 +619,12 @@ export async function skillAsAnAgentReadsIt(ctx: TestContext, companyId: string,
   const read = await ctx.services.skills.readForAgent(companyId, agentId, slug);
   const others = await Promise.all(read.otherFiles.map(async ({ path }) => (await ctx.services.skills.readFileForAgent(companyId, agentId, slug, path)).file));
   return { id: read.id, currentVersion: read.currentVersion, files: [read.file, ...others] };
+}
+
+export const writeTestDeliverable = (ctx: TestContext, companyId: string, workProductId: string) =>
+  ctx.services.documents.create(companyId, { ownerKind: "work_product", ownerId: workProductId, key: "deliverable", title: "Final version", body: "Finished copy." }, { kind: "user", id: ctx.operator.id });
+
+export async function shownRevision(ctx: TestContext, id: string) {
+  const [request] = await ctx.db.select({ payload: taskInteractions.payload }).from(taskInteractions).where(eq(taskInteractions.id, id));
+  return typeof request?.payload.revisionId === "string" ? { shownRevision: request.payload.revisionId } : {};
 }

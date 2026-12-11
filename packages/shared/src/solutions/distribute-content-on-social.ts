@@ -1,3 +1,4 @@
+import { manualPublicationEvidence } from "../api/work-evidence";
 import { Solution, type SolutionInput } from "../api/solutions";
 
 /**
@@ -55,6 +56,7 @@ const definition: SolutionInput = {
     ],
   },
   /** The same type as TRACKS: the function tracks a social post and the post is what leaves the organization. */
+  finalEvidence: [{ typeKey: "social-post", stageKey: "posted", key: "publication-confirmation", definition: manualPublicationEvidence }],
   produces: [{ key: "social-post", label: "Social post", completedBy: "publish", resultAfterHours: 48 }],
   behavesLike: "artifact",
   steps: [
@@ -67,7 +69,7 @@ const definition: SolutionInput = {
   /** No promise. The Distribution lead proposes the pace in the plan. After the boss accepts the plan, the Distribution lead sets the promise with set_cadence from it. */
   promises: null,
   reports: [
-    { name: "Social posts published", does: "Agents will make a channel version of each published piece and post it.", sourceBinding: { capability: "deliverables_sent" }, source: "count", from: "social post rows", unit: "count" },
+    { name: "Social posts published", does: "Agents will make a channel version of each published piece and post it.", sourceBinding: { capability: "publications_confirmed" }, source: "count", from: "social post rows", unit: "count" },
   ],
   /**
    * The rules this entry starts with. Every team also gets the standard rules.
