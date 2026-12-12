@@ -225,10 +225,10 @@ describe("the page as the agent reads it", () => {
    * youtube.com then showed a Sign in button. A page with no Sign in button was read as signed in.
    */
   it("reads a page as signed in only when it shows an account", () => {
-    expect(judge("about:blank", "")).toMatchObject({ status: "needs_sign_in" });
-    expect(judge("https://studio.youtube.com/", '- RootWebArea ""')).toMatchObject({ status: "needs_sign_in", detail: "The page shows nothing of an account" });
-    expect(judge("https://www.youtube.com/", '- RootWebArea "YouTube"\n  - button "Create" [ref=e1]\n  - link "Profile" [ref=e2]')).toMatchObject({ status: "needs_sign_in" });
-    expect(judge("https://www.youtube.com/", '- RootWebArea "YouTube"\n  - link "How to log out of YouTube" [ref=e1]')).toMatchObject({ status: "needs_sign_in" });
+    expect(judge("about:blank", "")).toMatchObject({ status: "unknown" });
+    expect(judge("https://studio.youtube.com/", '- RootWebArea ""')).toMatchObject({ status: "unknown", detail: "The page shows nothing of an account" });
+    expect(judge("https://www.youtube.com/", '- RootWebArea "YouTube"\n  - button "Create" [ref=e1]\n  - link "Profile" [ref=e2]')).toMatchObject({ status: "unknown" });
+    expect(judge("https://www.youtube.com/", '- RootWebArea "YouTube"\n  - link "How to log out of YouTube" [ref=e1]')).toMatchObject({ status: "unknown" });
     expect(judge("https://www.youtube.com/", '- RootWebArea "YouTube"\n  - button "Sign in" [ref=e1]')).toMatchObject({ status: "needs_sign_in", detail: "The page offers a sign-in and nothing of an account" });
     expect(judge("https://accounts.google.com/v3/signin/identifier", '- button "Account menu" [ref=e1]')).toMatchObject({ status: "needs_sign_in", detail: "Landed on a sign-in page: accounts.google.com" });
     for (const evidence of ['button "Account menu"', 'link "Google Account: Chris (chris@example.com)"', 'menuitem "Sign out"', 'link "Log out"', 'button "Your account"', 'img "Avatar image"', 'button "Account"'])
@@ -857,6 +857,9 @@ describe("saved logins", () => {
     chromium.state.account = true;
     const ok = await (await ctx.request("POST", `/api/v1/companies/${companyId}/tool-connections/${connection.id}/browser-identities/${identity.id}/check`)).json();
     expect(ok).toMatchObject({ status: "signed_in" });
+    chromium.state.account = false;
+    const uncertain = await (await ctx.request("POST", `/api/v1/companies/${companyId}/tool-connections/${connection.id}/browser-identities/${identity.id}/check`)).json();
+    expect(uncertain).toMatchObject({ status: "unknown", hasState: true });
     chromium.state.loginWall = true;
     chromium.state.url = "about:blank";
     const lapsed = await (await ctx.request("POST", `/api/v1/companies/${companyId}/tool-connections/${connection.id}/browser-identities/${identity.id}/check`)).json();

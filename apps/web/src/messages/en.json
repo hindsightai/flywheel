@@ -5497,6 +5497,8 @@
       "movedBy": "{name} moved it to {stage}.",
       "sentBack": "It went back to {stage}.",
       "sentBackBy": "{name} sent it back to {stage}.",
+      "deliveryStage": "delivery",
+      "handoffRecorded": "The workflow recorded a handoff.",
       "sentOut": "It went out.",
       "closed": "It closed.",
       "stopped": "It stopped in {stage}.",

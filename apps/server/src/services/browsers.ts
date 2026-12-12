@@ -199,11 +199,11 @@ function asksToSignIn(url: string, tree: string): boolean {
  * "Create" button. A blank page, a page still loading and a page with its Sign in button further down show no
  * account, so none of them is signed in now.
  */
-export function judge(url: string, tree: string): { status: "signed_in" | "needs_sign_in"; detail: string } {
+export function judge(url: string, tree: string): { status: "signed_in" | "needs_sign_in" | "unknown"; detail: string } {
   if (SIGN_IN_URL_PATTERNS.some((p) => p.test(url))) return { status: "needs_sign_in", detail: `Landed on a sign-in page: ${new URL(url).hostname}` };
   if (ACCOUNT_SHOWN.test(tree.split("\n").slice(0, 80).join("\n"))) return { status: "signed_in", detail: "The page shows an account" };
   if (asksToSignIn(url, tree)) return { status: "needs_sign_in", detail: "The page offers a sign-in and nothing of an account" };
-  return { status: "needs_sign_in", detail: "The page shows nothing of an account" };
+  return { status: "unknown", detail: "The page shows nothing of an account" };
 }
 /** The last two labels of a host: studio.youtube.com and www.youtube.com are one site. */
 const siteOf = (host: string) => host.split(".").slice(-2).join(".");
@@ -1624,7 +1624,7 @@ export function createBrowserService(deps: BrowserServiceDeps) {
             await noteSignedInSeen(session, handle, page.url);
             return pageOf(session, page, url);
           }
-          return pageOf(session, page, url, identity!.name);
+          return pageOf(session, page, url, asksToSignInFor(page.url, page.tree, identity!.origins) ? identity!.name : undefined);
         }
         case "browser_status": {
           const { s, handle } = await liveHandle(SessionArgs.parse(raw).sessionId);
@@ -2152,7 +2152,7 @@ export function createBrowserService(deps: BrowserServiceDeps) {
       const profileId = await profileIdFor(companyId, connectionId, row, row.teamId);
 
       const warmProfile = (await local.profiles()).includes(profileId);
-      type Verdict = { status: "signed_in" | "needs_sign_in"; detail: string };
+      type Verdict = ReturnType<typeof judge>;
       const verdict = await throwaway(companyId, "check", { ...DEFAULT_VIEWPORT, identity: await identityInput(row), cookies: await readJar(companyId, connectionId, row.teamId, row), profileId, warmProfile }, async (handle): Promise<Verdict> => {
         let page: PageSnapshot;
         try {

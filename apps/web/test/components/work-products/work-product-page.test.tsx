@@ -39,11 +39,28 @@ describe("WorkProductPage", () => {
       stageVisits: [intake!, bench!, inspection!, bench!].map(stage => ({ stageId: stage.id, stageName: stage.name, enteredAt: null })),
       transitions: [...base.transitions, { fromStageId: bench!.id, toStageId: alternate.id }] });
     const bar = await screen.findByTestId("stage-bar");
-    expect(within(bar).getAllByText("Working")).toHaveLength(2);
+    expect(within(bar).getAllByText("Working")).toHaveLength(1);
+    expect(bar.querySelector('[aria-current="step"]')).toHaveTextContent("Working");
     expect(within(bar).queryByText("Replacement")).toBeNull();
     const options = screen.getByRole("list", { name: "Possible next stages" });
     expect(options).toHaveTextContent("Replacement");
     expect(options).toHaveTextContent("Done");
+  });
+
+  it("keeps a terminal stage named Published separate from confirmation on a custom workflow", async () => {
+    const base = workProductDetail();
+    const terminal = { ...base.stages.find(stage => stage.isTerminal)!, name: "Published" };
+    render({ ...base, stage: terminal, stages: [terminal],
+      stageVisits: [{ stageId: terminal.id, stageName: terminal.name, enteredAt: null }],
+      activity: [{ ...base.activity[0]!, toStage: terminal }],
+      tasks: { ...base.tasks, items: [workTask({ stageId: terminal.id })] },
+      outcome: { open: true, status: "unverified", revisionId: null, completedAt: null,
+        confirmedAt: null, confirmedBy: null, handedOverAt: null, scheduledFor: null,
+        externalReference: null, publicationExpected: true, canConfirmPublication: false },
+    });
+    expect(await screen.findByTestId("stage-bar")).toHaveTextContent("Publication unconfirmed");
+    expect(screen.getByTestId("task-groups")).toHaveTextContent("Publication unconfirmed");
+    expect(screen.queryByText(/\bPublished\b/i)).toBeNull();
   });
 
   it("says who works on it now", async () => {

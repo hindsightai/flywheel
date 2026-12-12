@@ -120,30 +120,32 @@ export function WorkProductPage({ workProductId, initialRevisionId }: { workProd
   );
 }
 
-/** Each row in stageVisits is one known visit, so a return appears again in chronological order. */
+/** Summarize visits by stage. Activity keeps the individual transitions and their reasons. */
 function StageBar({ item }: { item: WorkProductDetail }) {
   const t = useTranslations("workProduct");
   if (item.stageVisits.length === 0) return null;
   const finished = item.closedAt !== null || (item.outcome?.publicationExpected ? item.outcome.status === "published" : item.sentOutAt !== null);
   const byId = new Map(item.stages.map(stage => [stage.id, stage]));
+  const visits = new Map<string, (typeof item.stageVisits)[number]>();
+  for (const visit of item.stageVisits) visits.set(visit.stageId, visit);
   const outgoing = new Set(item.transitions.filter(edge => edge.fromStageId === item.stage?.id).map(edge => edge.toStageId));
   const options = finished || item.stage?.isTerminal ? [] : item.stages.filter(stage => outgoing.has(stage.id));
 
   return (
     <div>
       <ol data-testid="stage-bar" className="flex overflow-x-auto rounded-lg border border-border bg-card">
-        {item.stageVisits.map((visit, index) => {
+        {Array.from(visits.values()).map(visit => {
           const stage = byId.get(visit.stageId);
-          const isLast = index === item.stageVisits.length - 1 && visit.stageId === item.stage?.id;
-          const stopped = isLast && item.stopReason !== null;
-          const current = isLast && (!finished || stopped);
+          const atCurrentStage = visit.stageId === item.stage?.id;
+          const stopped = atCurrentStage && item.stopReason !== null;
+          const current = atCurrentStage && (!finished || stopped);
           const caption = [stage?.ownerAgentName, visit.enteredAt && formatDay(visit.enteredAt), current && (stopped ? t("stoppedHere") : t("rightNow"))].filter(Boolean).join(" · ");
           return (
-            <li key={`${visit.stageId}-${index}`} data-step={current ? "current" : "done"} aria-current={current ? "step" : undefined}
+            <li key={visit.stageId} data-step={current ? "current" : "done"} aria-current={current ? "step" : undefined}
               className={cn("min-w-[120px] flex-1 border-r border-border px-3 py-2.5 last:border-r-0", current && !stopped && "bg-primary/10", stopped && "opacity-60")}>
               <div className={cn("flex items-center gap-1 text-[12.5px] font-medium", current && !stopped ? "text-primary" : "text-foreground")}>
                 {!current && <Check className="size-3.5 shrink-0 text-success-text" aria-hidden />}
-                <span className="truncate">{isLast && stage?.isTerminal ? <DeliveryStatus item={item} fallback={stage.name} /> : stage?.name ?? visit.stageName ?? t("formerStage")}</span>
+                <span className="truncate">{atCurrentStage && stage?.isTerminal ? <DeliveryStatus item={item} fallback={stage.name} /> : stage?.name ?? visit.stageName ?? t("formerStage")}</span>
               </div>
               {caption && <div className="mt-0.5 truncate text-[11px] text-muted-foreground">{caption}</div>}
             </li>
@@ -307,7 +309,7 @@ function Tasks({ item, slug }: { item: WorkProductDetail; slug: string }) {
             return (
               <div key={group.stage?.id ?? "none"} data-stage-group={group.stage?.id ?? "none"}>
                 <div className="flex items-center gap-2 px-4 pb-1 pt-3 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
-                  {group.stage?.name ?? t("noStage")}
+                  {group.stage?.id === item.stage?.id && item.stage?.isTerminal ? <DeliveryStatus item={item} fallback={group.stage?.name} /> : group.stage?.name ?? t("noStage")}
                   {at ? <span className="font-normal normal-case tracking-normal">{formatDay(at)}</span> : null}
                 </div>
                 <ul>
@@ -379,7 +381,7 @@ function WhatHappened({ item, slug }: { item: WorkProductDetail; slug: string })
               <span className="text-[12px] tabular-nums text-muted-foreground">{formatDateTime(event.createdAt)}</span>
               <div className="min-w-0">
                 <p className="text-foreground">
-                  <EventLine event={event} source={item.source} />
+                  <EventLine event={event} item={item} />
                   {event.task && event.kind !== "created" ? (
                     <>
                       {" "}
@@ -400,10 +402,12 @@ function WhatHappened({ item, slug }: { item: WorkProductDetail; slug: string })
   );
 }
 
-function EventLine({ event, source }: { event: WorkProductActivity; source: WorkProductDetail["source"] }) {
+function EventLine({ event, item }: { event: WorkProductActivity; item: WorkProductDetail }) {
   const t = useTranslations("workProduct.event");
   const who = event.actor?.name ?? null;
-  const stage = event.toStage?.name ?? "";
+  const { source } = item;
+  const deliveryStage = item.outcome?.publicationExpected && item.stages.some(stage => stage.id === event.toStage?.id && stage.isTerminal);
+  const stage = deliveryStage ? t("deliveryStage") : event.toStage?.name ?? "";
   switch (event.kind) {
     case "created":
       if (event.task) return <>{t("createdByTask", { task: event.task.identifier })}</>;
@@ -415,7 +419,7 @@ function EventLine({ event, source }: { event: WorkProductActivity; source: Work
     case "sent_back":
       return <>{who ? t("sentBackBy", { name: who, stage }) : t("sentBack", { stage })}</>;
     case "sent_out":
-      return <>{t("sentOut")}</>;
+      return <>{item.outcome?.publicationExpected ? t("handoffRecorded") : t("sentOut")}</>;
     case "closed":
       // A stop closes it in the stage it was in, and it enters no stage. A close in a last stage enters that stage.
       if (event.toStage === null && event.fromStage !== null) return <>{who ? t("stoppedBy", { name: who, stage: event.fromStage.name }) : t("stopped", { stage: event.fromStage.name })}</>;
