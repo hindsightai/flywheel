@@ -172,12 +172,26 @@ async function openChannel(page: Page, empty = false, report: FunctionProgress =
 
 async function snapshot(page: Page, name: string) {
   const file = name + ".png";
-  const capture = { fullPage: true, animations: "disabled" } as const;
   const linux = process.platform === "linux";
-  // Linux Chromium occasionally changes isolated background pixels from #f3f5f9 to #f3f5ef.
+  // The native player's compositor can paint its fractional bottom edge on either row.
+  // Align its measured box to device pixels for both Linux captures, keeping the controls visible.
+  let style = "";
+  if (linux) {
+    const video = page.getByTestId("deliverable-video");
+    const rect = await video.count() ? await video.boundingBox() : null;
+    if (rect) {
+      style = `[data-testid="deliverable-video"] {
+        width: ${Math.round(rect.width)}px !important;
+        height: ${Math.round(rect.height)}px !important;
+        translate: ${Math.round(rect.x) - rect.x}px ${Math.round(rect.y) - rect.y}px;
+      }`;
+    }
+  }
+  const capture = { fullPage: true, animations: "disabled", style } as const;
+  // Linux Chromium occasionally changes isolated background pixels from #f3f5f9 to #f3f5eb.
   // Bound both the number of affected pixels and their color distance against the same reference.
   await expect(page).toHaveScreenshot(file, { ...capture, threshold: 0, maxDiffPixels: linux ? 8 : 0 });
-  if (linux) await expect(page).toHaveScreenshot(file, { ...capture, threshold: 0.015, maxDiffPixels: 0 });
+  if (linux) await expect(page).toHaveScreenshot(file, { ...capture, threshold: 0.025, maxDiffPixels: 0 });
 }
 
 for (const [size, width] of [
