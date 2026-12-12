@@ -61,7 +61,7 @@ export function HarnessSection({ agent }: { agent: Agent }) {
             {selected.detailCode === "probe_timeout" ? <span> {t("probeTimeoutNext")}</span> : null}
           </p>
         ) : null}
-        {selected ? <HarnessForm fields={selected.fields} value={config} onChange={setConfig} disabled={patch.isPending} /> : null}
+        {selected ? <HarnessForm key={kind} fields={selected.fields} value={config} onChange={setConfig} disabled={patch.isPending} /> : null}
         <div className="flex items-center justify-end gap-2">
           <Button variant="ghost" disabled={!agent.harness || test.isPending} onClick={() => test.mutate()}>
             {test.isPending ? t("testing") : t("test")}

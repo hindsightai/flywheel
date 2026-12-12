@@ -147,7 +147,7 @@ export interface AdapterModule {
   detect(): Promise<AdapterDetection>;
   /** Can this agent run with this config at all? False refuses its wakes with no_harness instead of failing a run. */
   isConfigured(config: Record<string, unknown>): boolean;
-  getConfigSchema(): HarnessConfigField[];
+  getConfigSchema(models?: HarnessModel[]): HarnessConfigField[];
   detectModel(config: Record<string, unknown>): Promise<string | null>;
   listModels?(config: Record<string, unknown>): Promise<HarnessModel[]>;
   /** The model this harness recommends. The registry reports it rather than guessing from the list's order. */

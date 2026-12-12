@@ -6,7 +6,7 @@ import { failed, probeTimedOut, summarizeChecks } from "../contract";
 import { resolveOnPath } from "../process";
 import { childEnvironment, spawnWithStreams, type SpawnResult } from "../spawn";
 import { buildCodexArgs, shouldResumeCodex, type CodexConfig } from "./args";
-import { CODEX_DEFAULT_MODEL, CODEX_MODELS } from "./models";
+import { CODEX_DEFAULT_MODEL, CODEX_MODELS, codexModels } from "./models";
 import { createCodexStreamParser, type CodexParseResult } from "./parse";
 import { withChangedCharter } from "../charter";
 import { codexHomeOf, createRolloutReader } from "./rollout";
@@ -175,11 +175,11 @@ export function createCodexLocalAdapter(options: { probeTimeoutMs?: number | und
     },
     defaultModel: CODEX_DEFAULT_MODEL,
     async listModels() {
-      return CODEX_MODELS;
+      return codexModels();
     },
-    getConfigSchema() {
+    getConfigSchema(models = CODEX_MODELS) {
       return [
-        { key: "model", label: "Model", type: "text", hint: "Empty uses the CLI's default." },
+        { key: "model", label: "Model", type: "select", options: models.map(model => ({ label: model.id, value: model.id })) },
         { key: "sandbox", label: "Sandbox", type: "select", options: ["read-only", "workspace-write", "danger-full-access"].map((v) => ({ label: v, value: v })), default: "workspace-write" },
         { key: "networkAccess", label: "Let this agent's shell reach the network", type: "toggle", default: true, hint: "On by default. Turn it off to cut the shell off from the network. Some servers cannot start a shell with the network off." },
         { key: "bypassApprovalsAndSandbox", label: "Bypass approvals and the sandbox", type: "toggle", default: false, hint: "Only inside an environment that is sandboxed some other way." },

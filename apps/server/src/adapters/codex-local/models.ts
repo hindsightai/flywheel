@@ -1,3 +1,7 @@
+import { readFile } from "node:fs/promises";
+import { join } from "node:path";
+import { codexHomeOf } from "./rollout";
+
 /**
  * The models Codex 0.166.0 offers, in the order its picker lists them. The ids and the order come from
  * `~/.codex/models_cache.json`, which the CLI fills from the server. The cache also holds hidden models; this list
@@ -26,3 +30,20 @@ export const CODEX_DEFAULT_MODEL = "gpt-6-astra";
  * value is sent on every run so a change on the server does not change the run.
  */
 export const CODEX_DEFAULT_REASONING_EFFORT: Readonly<Record<string, "low" | "medium" | "high">> = { "gpt-6-astra": "medium" };
+
+/** The installed CLI refreshes this list for its account. Keep the bundled choices for a fresh install. */
+export async function codexModels(home = codexHomeOf(process.env)): Promise<typeof CODEX_MODELS> {
+  try {
+    const cache = JSON.parse(await readFile(join(home, "models_cache.json"), "utf8"));
+    const visible = new Map<string, string>();
+    for (const model of cache.models) {
+      if (model?.visibility === "list" && typeof model.slug === "string" && model.slug.trim() && model.slug.length <= 80) {
+        visible.set(model.slug, typeof model.description === "string" ? model.description.slice(0, 200) : "");
+      }
+    }
+    if (visible.size) return Array.from(visible, ([id, detail]) => ({ id, detail }));
+  } catch {
+    // The cache may be absent or still being written.
+  }
+  return CODEX_MODELS;
+}

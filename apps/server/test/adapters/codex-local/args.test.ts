@@ -1,3 +1,6 @@
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { buildCodexArgs, shouldResumeCodex } from "../../../src/adapters/codex-local/args";
 import { createCodexLocalAdapter } from "../../../src/adapters/codex-local/index";
 import { CODEX_DEFAULT_MODEL, CODEX_MODELS } from "../../../src/adapters/codex-local/models";
@@ -162,7 +165,23 @@ describe("the model list", () => {
   it("reaches the adapter's listModels and defaultModel", async () => {
     const adapter = createCodexLocalAdapter();
     expect(adapter.defaultModel).toBe("gpt-6-astra");
-    expect((await adapter.listModels!({})).map((m) => m.id)).toContain("gpt-6-astra");
+    const home = await mkdtemp(join(tmpdir(), "hos-model-picker-"));
+    vi.stubEnv("CODEX_HOME", home);
+    try {
+      expect(await adapter.listModels!({})).toEqual(CODEX_MODELS);
+      await writeFile(join(home, "models_cache.json"), JSON.stringify({ models: [
+        { slug: "new-model", visibility: "list", description: "From the installed CLI" },
+        { slug: "hidden-model", visibility: "hide" },
+      ] }));
+      const models = await adapter.listModels!({});
+      expect(models).toEqual([{ id: "new-model", detail: "From the installed CLI" }]);
+      expect(adapter.getConfigSchema(models).find(f => f.key === "model")).toMatchObject({
+        type: "select", options: [{ label: "new-model", value: "new-model" }],
+      });
+    } finally {
+      vi.unstubAllEnvs();
+      await rm(home, { recursive: true, force: true });
+    }
   });
 });
 
