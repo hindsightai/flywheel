@@ -61,7 +61,11 @@ function decisionLines(reason: WakeReason, payload: Record<string, unknown>): st
     if (text(payload.note)) lines.push(payload.byRule === true ? "The reason:" : "The boss wrote:", fence(text(payload.note)));
   }
   if (typeof payload.secretProposalId === "string" && text(payload.key)) lines.push(`- ${payload.status === "approved" ? "Approved" : "Refused"}: the secret ${JSON.stringify(text(payload.key))}.`);
-  if (reason === "scheduled" && text(payload.note)) lines.push("Your note:", fence(text(payload.note)));
+  if (reason === "scheduled") {
+    if (Array.isArray(payload.circularWaitTasks) && payload.circularWaitTasks.length) {
+      lines.push(`Your earlier reminder waits on ${payload.circularWaitTasks.join(", ")}. Those tasks depend on your current task. Continue the current assignment so they can resume.`);
+    } else if (text(payload.note)) lines.push("Your note:", fence(text(payload.note)));
+  }
   return lines;
 }
 

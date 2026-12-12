@@ -1,7 +1,7 @@
 ---
 name: starting-and-ending-a-task
 description: "Open this when you start work on a task, before you do the work. Read here what to read first, how to write the steps of the task, which choices you make yourself, which choices only the boss makes, and what to write before your run ends."
-version: 29
+version: 30
 tags: [doctrine]
 builtIn: true
 ---
@@ -113,6 +113,7 @@ Send the whole text with `upsert_document` only for a new document, or when you 
 
 - When a next step is left and nothing blocks it, do it in this run. Or book the next run with `schedule_wake`.
 - When the task is finished, mark it done with `update_task`. Give `resolution`: 1 sentence on what you did and what the reader now has.
+- When another task must finish first, call `block_task` with its ID in `blockedByTaskIds`. Completion wakes the waiting task. Use `schedule_wake` for a time or an external event.
 - When the task cannot go on, call `block_task` with one sentence that someone can act on.
 - Otherwise, post one comment that a colleague can read with no other context: which steps you did, what changed, and which step is next. Link the documents and the tasks.
 - Post one comment per step. Do not restate a comment you just posted.

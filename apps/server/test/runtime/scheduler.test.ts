@@ -23,6 +23,20 @@ const oneRunAtATime = async (agentId: string) => {
 };
 
 describe("scheduler tick", () => {
+  it("resumes the runnable task when a legacy reminder points back to a task it blocks", async () => {
+    const agent = await hireAgent(ctx, companyId, { name: "Coordinator", title: "Coordinator" });
+    const current = await createTask(ctx, companyId, { title: "Draw the diagrams", assignee: { kind: "agent", id: agent.id } });
+    const review = await createTask(ctx, companyId, { title: "Review the article", parentTaskId: null });
+    await ctx.services.tasks.addRelation(companyId, current.id, { kind: "blocks", relatedTaskId: review.id }, { kind: "user", id: ctx.operator.id });
+    await ctx.db.delete(agentWakeupRequests).where(eq(agentWakeupRequests.taskId, current.id));
+    const outcome = await ctx.runtime.wakes.enqueue(null, { companyId, agentId: agent.id, taskId: current.id, reason: "scheduled",
+      detail: "legacy", requestedBy: { kind: "agent", id: agent.id }, notBefore: new Date(Date.now() - 1), payload: { note: `Check ${review.identifier} for the feedback.` } });
+    expect(outcome.kind).toBe("enqueued");
+    ctx.fakeAdapter.behave({ sleepMs: 60_000 });
+    expect((await ctx.runtime.tick()).admitted).toBe(1);
+    const [wake] = await ctx.db.select().from(agentWakeupRequests).where(eq(agentWakeupRequests.taskId, current.id));
+    expect(wake).toMatchObject({ status: "claimed", payload: { circularWaitTasks: [review.identifier] } });
+  });
   /**
    * UX fixes, Task 10: each agent ran one task at a time, and work waited 33 to 52 minutes for a busy agent. A new
    * agent runs several tasks at once. It never runs two on the same task.

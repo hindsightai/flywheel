@@ -8,7 +8,7 @@ import { findAgent, listTimerCandidates, updateAgent, type AgentRow } from "../r
 import { undeliveredDocumentReview } from "../repos/request-reviews";
 import { findLiveCheckout } from "../repos/checkouts";
 import { countActiveForAgent, countRunsStartedInWindow, findRunningRunForTask, listDueRetries, listRecentRunsForTask } from "../repos/runs";
-import { listOpenBlockersForTask } from "../repos/task-relations";
+import { hasBlockingPath, listOpenBlockersForTask, referencedOpenTasks } from "../repos/task-relations";
 import { countActionableTasksForAgent, countOpenChildren, isAgentCapacityWait, lockTask } from "../repos/tasks";
 import { finalStageWaits } from "../repos/final-stage-waits";
 import { claimDueWakes, claimDueWakesById, findWake, refuseWake, updateWake, type WakeRow } from "../repos/wakes";
@@ -267,6 +267,20 @@ export function createScheduler(deps: SchedulerDeps) {
         const { evidenceVerification: _obsolete, ...remaining } = wake.payload;
         wake.payload = remaining;
         await updateWake(tx, wake.id, { payload: remaining });
+      }
+    }
+    // Timers saved before task targets were recorded can already form a loop. Let the runnable side
+    // proceed, but keep the obsolete instruction out of its prompt. Preserve the original note for audit.
+    if (wake.taskId && wake.reason === "scheduled" && wake.requestedByKind === "agent" &&
+      !Array.isArray(wake.payload.waitForTaskIds) && typeof wake.payload.note === "string") {
+      const targets = await referencedOpenTasks(tx, wake.companyId, wake.taskId, wake.payload.note);
+      const circularWaitTasks: string[] = [];
+      for (const target of targets) {
+        if (await hasBlockingPath(tx, wake.companyId, wake.taskId, target.id)) circularWaitTasks.push(target.identifier);
+      }
+      if (circularWaitTasks.length) {
+        wake.payload = { ...wake.payload, circularWaitTasks };
+        await updateWake(tx, wake.id, { payload: wake.payload });
       }
     }
     if (wake.taskId && snap.task?.assigneeAgentId === agent.id && !wake.payload.sentBack) {

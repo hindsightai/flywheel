@@ -128,8 +128,8 @@
     "sha256": "bc84e9a0e49ca077aa3af5f4fe9fc6837da61ddad875ef2f3ceff1f13e25f632"
   },
   "starting-and-ending-a-task": {
-    "version": "29",
-    "sha256": "063d34ada03705e6afe460d7d53e290118986a638f73f40bcbdfb75dc6724a3c"
+    "version": "30",
+    "sha256": "a7e065cd243878290ec98bf05251e8d8225a7272f249ed75ebb65aedb81227e8"
   },
   "testing-two-values-of-a-choice": {
     "version": "9",

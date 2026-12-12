@@ -133,7 +133,7 @@ const ReviewResult = Task.extend({ requestThreadId: Id.optional() });
 /** `needsPerson`: only the person can unblock it. The reason becomes a request to answer in Waiting on you. */
 const BlockBody = z.object({ draft: RequestMessageDraft.optional(), reason: z.string().trim().min(1).max(2000), blockedByTaskIds: z.array(Id).max(200).default([]), needsPerson: z.boolean().default(false) });
 const DependenciesBody = z.object({ blockedByTaskIds: z.array(Id).max(200) });
-const ScheduleWakeBody = z.object({ delaySec: z.number().int().min(1).max(7 * 24 * 3600), note: z.string().max(500).nullable().default(null) });
+const ScheduleWakeBody = z.object({ waitForTaskIds: z.array(Id).max(200).optional(), delaySec: z.number().int().min(1).max(7 * 24 * 3600), note: z.string().max(500).nullable().default(null) });
 const ReassignBody = z.object({ assigneeAgentId: Id, reason: z.string().trim().min(1).max(20000) });
 
 const createTaskRoute = createRoute({ method: "post", path: "/api/v1/agents/me/tasks", tags, summary: "Delegate: create a task (a subtask of the bound task by default) and wake its assignee", request: { body: { required: true, content: { "application/json": { schema: CreateTaskBody } } } }, responses: { 201: { description: "Created", content: { "application/json": { schema: TaskWritten } } }, 400: errorResponse("Validation failed, a deliverable type or a stage, or a root task that names no number it moves"), 401: errorResponse("No agent key or no run"), 403: errorResponse("Missing claim, or the task is outside the agent's boundary"), 404: errorResponse("Assignee, parent, project, function or work product not found"), 422: errorResponse("A document that the task cannot take as attached") } });
@@ -335,7 +335,7 @@ export function agentMeRoutes(deps: AgentMeRouteDeps) {
     const p = requireRun(await requireAgentPrincipal(deps.principal, c));
     await deps.trust.assertInsideBoundary(p, { taskId: c.req.valid("param").id });
     const body = c.req.valid("json");
-    return c.json(await deps.agentApi.scheduleWake(p, c.req.valid("param").id, body.delaySec, body.note), 202);
+    return c.json(await deps.agentApi.scheduleWake(p, c.req.valid("param").id, body.delaySec, body.note, body.waitForTaskIds), 202);
   });
   app.openapi(reassignRoute, async (c) => {
     const p = requireRun(await requireAgentPrincipal(deps.principal, c));

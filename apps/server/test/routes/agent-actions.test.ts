@@ -386,6 +386,62 @@ describe("agent action routes", () => {
     const after = await (await me(`/tasks/${task.id}/dependencies`, { blockedByTaskIds: [b.id] }, "PUT")).json();
     expect(after.relations.map((r: { taskId: string }) => r.taskId)).toEqual([b.id]);
   });
+  it.each([1, 3])("refuses a timer or a prose-only block waiting on a task %i hops downstream", async hops => {
+    await ctx.services.teams.create(companyId, { name: "Warehouse operations", slug: "warehouse", leadAgentId: editor.id, agentIds: [writer.id, editor.id] });
+    let downstream = task;
+    for (let i = 0; i < hops; i++) {
+      const next = await createTask(ctx, companyId, { title: "Process the next batch" });
+      await ctx.services.tasks.addRelation(companyId, downstream.id, { relatedTaskId: next.id, kind: "blocks" }, { kind: "user", id: ctx.operator.id });
+      downstream = next;
+    }
+    for (const [action, body] of [
+      ["schedule-wake", { delaySec: 3600, note: `Check ${downstream.identifier} for the missing input.` }],
+      ["schedule-wake", { delaySec: 300, waitForTaskIds: [downstream.identifier] }],
+      ["block", { reason: `Waiting on ${downstream.id} for that input.` }],
+    ] as const) {
+      const res = await me(`/tasks/${task.id}/${action}`, body);
+      expect(res.status).toBe(409);
+      expect((await res.json()).error.details).toMatchObject({ code: "dependency_cycle", blockedTaskId: task.id, blockerTaskId: downstream.id });
+    }
+    const external = await ctx.request("PATCH", `/api/v1/companies/${companyId}/tasks/${task.id}`, { waitingOn: downstream.identifier });
+    expect(external.status).toBe(409);
+    expect((await external.json()).error.details.code).toBe("dependency_cycle");
+    expect((await ctx.runtime.wakes.list(companyId, writer.id)).items.some(w => w.reason === "scheduled")).toBe(false);
+    expect((await getTask()).status).toBe("in_progress");
+  });
+
+  it("rejects a child waiting on its ancestor through a prerequisite and rolls back creation", async () => {
+    const other = await createTask(ctx, companyId, { title: "Inventory check" });
+    const actor = { kind: "user" as const, id: ctx.operator.id };
+    await ctx.services.tasks.addRelation(companyId, task.id, { relatedTaskId: other.id, kind: "blocks" }, actor);
+    const res = await me("/tasks", { title: "Verify the input", blockedByTaskIds: [other.id] });
+    expect(res.status).toBe(409);
+    expect((await res.json()).error.details.code).toBe("dependency_cycle");
+    expect((await getTask()).children).toEqual([]);
+    const reparent = await ctx.request("PATCH", `/api/v1/companies/${companyId}/tasks/${other.id}`, { parentTaskId: task.id });
+    expect(reparent.status).toBe(409);
+    expect((await getTask(other.id)).parent).toBeNull();
+  });
+  it("includes an existing timed wait when a later dependency would close a loop", async () => {
+    const audit = await createTask(ctx, companyId, { title: "Audit the inventory" });
+    const timer = await me(`/tasks/${task.id}/schedule-wake`, { delaySec: 600, note: `Check ${audit.identifier} for fresh counts.` });
+    expect(timer.status).toBe(202);
+    const reverse = await ctx.request("POST", `/api/v1/companies/${companyId}/tasks/${task.id}/relations`, { relatedTaskId: audit.id, kind: "blocks" });
+    expect(reverse.status).toBe(409);
+    expect((await reverse.json()).error.details.code).toBe("dependency_cycle");
+  });
+
+  it("serializes a timed wait racing the reverse dependency", async () => {
+    const audit = await createTask(ctx, companyId, { title: "Audit the inventory" });
+    const responses = await Promise.all([
+      me(`/tasks/${task.id}/schedule-wake`, { delaySec: 600, waitForTaskIds: [audit.id] }),
+      ctx.request("POST", `/api/v1/companies/${companyId}/tasks/${task.id}/relations`, { relatedTaskId: audit.id, kind: "blocks" }),
+    ]);
+    expect(responses.filter(response => response.ok)).toHaveLength(1);
+    const refused = responses.find(response => !response.ok)!;
+    expect(refused.status).toBe(409);
+    expect((await refused.json()).error.details.code).toBe("dependency_cycle");
+  });
   it("schedule_wake enqueues a scheduled wake not before the delay and marks the run", async () => {
     const res = await me(`/tasks/${task.id}/schedule-wake`, { delaySec: 600, note: "wait for the data" });
     expect(res.status).toBe(202);

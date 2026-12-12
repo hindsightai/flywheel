@@ -29,7 +29,7 @@ import { findRunById, findRunningRunForTask, mergeMarks } from "../repos/runs";
 import { insertActivity } from "../repos/task-activity";
 import { taskHasOtherWorkHold } from "../repos/task-work-holds";
 import { findOpenBlocker } from "../repos/task-blockers";
-import { listOpenBlockersForTask, listRelationsForTask } from "../repos/task-relations";
+import { listOpenBlockersForTask, listRelationsForTask, referencedOpenTasks } from "../repos/task-relations";
 import { countOpenChildren, findTask, isAgentCapacityWait, lockTask, listChildren, listAssignedTasksForAgent, toTask, toTaskSummary, updateTask, type TaskChanges, type TaskRow } from "../repos/tasks";
 import { findWorkProduct, insertWorkProductActivity, isTerminal, openTasksOf, stagesOfPipeline as stagesOfType } from "../repos/work-products";
 import type { RunService } from "../runtime/runs";
@@ -693,7 +693,7 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
          * wake. The check and the insert share one transaction, and `nextStageFor` locks the work product in it.
          * The stage's skill goes onto the task when the work product enters the stage.
          */
-        const written = await db.transaction(async (tx) => {
+        return db.transaction(async (tx) => {
           const next = await nextStageFor(tx, p.companyId, workProductId, stageKey);
           return deps.tasks.createWithin(
             tx,
@@ -711,13 +711,11 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
               documentIds: input.documentIds,
             },
             actor,
-            { workProduct: { id: next.workProduct.id, stageId: next.stage.id }, silentAssign: true, waitsForStage: true, ...(moves ? { movesMeasureId: moves.measureId } : {}) },
+            { workProduct: { id: next.workProduct.id, stageId: next.stage.id }, silentAssign: true, waitsForStage: true, blockedByTaskIds: input.blockedByTaskIds, ...(moves ? { movesMeasureId: moves.measureId } : {}) },
           );
         });
-        for (const blockerId of input.blockedByTaskIds) await deps.tasks.addRelation(p.companyId, blockerId, { relatedTaskId: written.id, kind: "blocks" }, actor);
-        return written;
       }
-      const created = await deps.tasks.create(p.companyId, {
+      return deps.tasks.create(p.companyId, {
         title: input.title,
         description: input.description,
         status: "todo",
@@ -729,9 +727,7 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
         businessFunctionId: input.businessFunctionId ?? moves?.businessFunctionId ?? null,
         workProductId: input.workProductId ?? null,
         documentIds: input.documentIds,
-      }, actor, moves ? { movesMeasureId: moves.measureId } : {});
-      for (const blockerId of input.blockedByTaskIds) await deps.tasks.addRelation(p.companyId, blockerId, { relatedTaskId: created.id, kind: "blocks" }, actor);
-      return created;
+      }, actor, { blockedByTaskIds: input.blockedByTaskIds, ...(moves && { movesMeasureId: moves.measureId }) });
     },
     /**
      * The company hands something over: this is the only way an artifact is born from an agent.
@@ -1181,6 +1177,7 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
       const actor: RequestActor = { kind: "agent", id: p.agentId, runId: p.runId };
       const agent = await findAgent(db, p.companyId, p.agentId);
       const detail = reason.trim().replace(/[.!?]+$/, "");
+      if (!blockedByTaskIds.length && !needsPerson) await deps.tasks.assertExternalWait(db, p.companyId, taskId, reason);
       if (blockedByTaskIds.length) await deps.tasks.changeDependencies(p.companyId, taskId, blockedByTaskIds, actor, "add");
       const said = await deps.tasks.addComment(p.companyId, taskId, { body: `Blocked: ${reason.trim()}` }, actor, { silent: true });
       // Only the ones still open hold this task up; a blocker that is already done is not a reason to wait.
@@ -1241,13 +1238,20 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
       await deps.tasks.changeDependencies(p.companyId, taskId, blockedByTaskIds, actor, "replace");
       return deps.tasks.get(p.companyId, taskId);
     },
-    async scheduleWake(p: BoundAgent, taskId: string, delaySec: number, note: string | null): Promise<WakeupResult> {
-      const outcome = await db.transaction(async tx => {
+    async scheduleWake(p: BoundAgent, taskId: string, delaySec: number, note: string | null, waitForTaskIds?: string[]): Promise<WakeupResult> {
+      const mentioned = note ? await referencedOpenTasks(db, p.companyId, taskId, note) : [];
+      const targets = [...new Set([...(waitForTaskIds ?? []), ...mentioned.map(target => target.id)])];
+      for (const target of targets) await deps.trust.assertInsideBoundary(p, { taskId: target });
+      const outcome = await retryOnLockConflict(() => db.transaction(async tx => {
         const task = await lockTask(tx, p.companyId, taskId);
         if (!task) throw new NotFoundError("Task not found", { taskId });
         assertCapacityWaitEnded(task);
-        return deps.wakes.enqueue(tx, { companyId: p.companyId, agentId: p.agentId, taskId, reason: "scheduled", detail: p.runId, requestedBy: { kind: "agent", id: p.agentId }, payload: { note }, notBefore: new Date(Date.now() + delaySec * 1000) });
-      });
+        for (const target of targets) {
+          if (!await findTask(tx, p.companyId, target)) throw new NotFoundError("Prerequisite task not found", { taskId: target });
+          await deps.tasks.assertNoDependencyCycle(tx, p.companyId, target, taskId);
+        }
+        return deps.wakes.enqueue(tx, { companyId: p.companyId, agentId: p.agentId, taskId, reason: "scheduled", detail: p.runId, requestedBy: { kind: "agent", id: p.agentId }, payload: { note, waitForTaskIds: targets }, notBefore: new Date(Date.now() + delaySec * 1000) });
+      }, { isolationLevel: "serializable" }));
       // The wake is keyed on its minute: asking again for the same minute is answered, not swallowed (the MCP tool shows the body to the model).
       if (outcome.kind === "duplicate") throw new ConflictError("A wake for this task at that time is already scheduled", { code: "duplicate", taskId });
       await mergeMarks(db, p.runId, { wakeScheduled: true });

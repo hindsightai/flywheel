@@ -285,6 +285,7 @@ export function createTaskService(deps: TaskServiceDeps) {
       if (wouldCreateCycle(taskId, parentId, rows)) {
         throw new ConflictError("This parent would make the task its own ancestor", { field: "parentTaskId", parentTaskId: parentId });
       }
+      await assertNoDependencyCycle(tx, companyId, taskId, parentId);
     }
   }
 
@@ -454,6 +455,14 @@ export function createTaskService(deps: TaskServiceDeps) {
       ? "Your reviewer is waiting for this revision. Finish the requested changes, then mark your task done with update_task and a resolution. That wakes the reviewer."
       : "This dependency would create a cycle. The proposed blocker already depends on the task.",
     { code: "dependency_cycle", blockerTaskId: blocker, blockedTaskId: blocked });
+  }
+
+  async function assertExternalWait(tx: Executor, companyId: string, taskId: string, reason: string) {
+    const referenced = await relations.referencedOpenTasks(tx, companyId, taskId, reason);
+    if (!referenced.length) return;
+    for (const target of referenced) await assertNoDependencyCycle(tx, companyId, target.id, taskId);
+    throw new ConflictError("Record task prerequisites as dependencies so their completion can resume this task.",
+      { code: "task_dependency_required", taskId, referencedTaskIds: referenced.map(target => target.id) });
   }
 
   /**
@@ -1021,7 +1030,7 @@ export function createTaskService(deps: TaskServiceDeps) {
    *
    * `extra.waitsForStage` marks a task that an agent wrote for the next stage of its work product.
    */
-  async function createWithin(tx: Executor, companyId: string, input: TaskCreateArgs, actor: RequestActor | null, extra: { mailSubject?:boolean; routineRunId?: string; plannedRoutineId?: string; silentAssign?: boolean; createdBy?: Actor; movesMeasureId?: string; setupSlotKey?: string; setupSlot?: SolutionConnection; setupOptional?: boolean; workProduct?: { id: string; stageId: string | null };   startsAt?: Date; goalId?: string | null; resultOfWorkProductId?: string; resultOffsetHours?: number; openedWith?: WakeReason; fromPerson?: boolean; noteSourceId?: string; ruleId?: string; waitsForStage?: boolean } = {}): Promise<Task & { reused?: true }> {
+  async function createWithin(tx: Executor, companyId: string, input: TaskCreateArgs, actor: RequestActor | null, extra: { blockedByTaskIds?: string[]; mailSubject?:boolean; routineRunId?: string; plannedRoutineId?: string; silentAssign?: boolean; createdBy?: Actor; movesMeasureId?: string; setupSlotKey?: string; setupSlot?: SolutionConnection; setupOptional?: boolean; workProduct?: { id: string; stageId: string | null };   startsAt?: Date; goalId?: string | null; resultOfWorkProductId?: string; resultOffsetHours?: number; openedWith?: WakeReason; fromPerson?: boolean; noteSourceId?: string; ruleId?: string; waitsForStage?: boolean } = {}): Promise<Task & { reused?: true }> {
     // Spec 2026-11-03: a task has no type. The work product carries the type, the fields and the stage.
     if (input.deliverableTypeId) {
       throw new ValidationError("A task has no deliverable type. Create the deliverable with create_work_product.", { field: "deliverableTypeId" });
@@ -1090,6 +1099,10 @@ export function createTaskService(deps: TaskServiceDeps) {
       data: { identifier, status: input.status, priority: input.priority, assignee: assigneeActor, projectId: input.projectId,
         ...(extra.plannedRoutineId ? { plannedRoutineId: extra.plannedRoutineId } : {}), ...(linked ? { workProductId: linked.id, workProductStageId: linked.stageId } : {}) },
     });
+    for (const blockerId of new Set(extra.blockedByTaskIds)) {
+      await load(tx, companyId, blockerId);
+      await addBlockerWithin(tx, companyId, blockerId, id, actor);
+    }
     // A scheduled task wakes nobody now. The start wakes its assignee.
     if (assigneeActor?.kind === "agent" && !isClosed(input.status) && input.status !== "scheduled" && !extra.silentAssign) {
       await deps.wakes.enqueue(tx, { companyId, agentId: assigneeActor.id, taskId: id, reason: "assigned", detail: id, requestedBy: actor, payload: { mutation: "create" } });
@@ -1132,10 +1145,13 @@ export function createTaskService(deps: TaskServiceDeps) {
      * `fromPerson` is true only when the person wrote the task. A task that the server writes for the person, such as
      * a chat, a sign-in or an import, leaves it unset.
      */
-    async create(companyId: string, input: TaskCreateArgs, actor: RequestActor, options: { movesMeasureId?: string; fromPerson?: boolean } = {}): Promise<Task & { reused?: true }> {
+    async create(companyId: string, input: TaskCreateArgs, actor: RequestActor, options: { blockedByTaskIds?: string[]; movesMeasureId?: string; fromPerson?: boolean } = {}): Promise<Task & { reused?: true }> {
       await requireCompany(companyId);
       const { fromPerson, ...rest } = options;
-      const task = await db.transaction((tx) => createWithin(tx, companyId, input, actor, { ...rest, ...(fromPerson && actor.kind === "user" ? { fromPerson: true } : {}) }));
+      const write = (tx: Tx) => createWithin(tx, companyId, input, actor, { ...rest, ...(fromPerson && actor.kind === "user" ? { fromPerson: true } : {}) });
+      const task = options.blockedByTaskIds?.length
+        ? await retryOnLockConflict(() => db.transaction(write, { isolationLevel: "serializable" }))
+        : await db.transaction(write);
       if (fromPerson && actor.kind === "user") {
         if (deps.notes) void deps.notes.route({ companyId, sourceId: `brief:${task.id}` });
       }
@@ -1307,6 +1323,7 @@ export function createTaskService(deps: TaskServiceDeps) {
           throw new ValidationError(SCHEDULED_NEEDS_START, { field: "startsAt" });
         }
         if (patch.waitingOn !== undefined && patch.waitingOn !== current.waitingOn) {
+          if (patch.waitingOn) await assertExternalWait(tx, companyId, id, patch.waitingOn);
           changes.waitingOn = patch.waitingOn;
           changes.waitingSince = patch.waitingOn === null ? null : new Date();
         }
@@ -1377,7 +1394,8 @@ export function createTaskService(deps: TaskServiceDeps) {
         }
         return (await repo.findTask(tx, companyId, id)) ?? updated;
       };
-      const row = options.transaction ? await write(options.transaction) : await db.transaction(write);
+      const row = options.transaction ? await write(options.transaction) : patch.parentTaskId !== undefined
+        ? await retryOnLockConflict(() => db.transaction(write, { isolationLevel: "serializable" })) : await db.transaction(write);
       if (held) {
         const hold: TaskHold = held;
         if (hold.preparation) throw new ConflictError(hold.refusal, { code: "review_material_required", ...hold.preparation, taskId: id });
@@ -1399,6 +1417,8 @@ export function createTaskService(deps: TaskServiceDeps) {
     reworkWithin,
     sendBackWithin,
     reworkerOf,
+    assertExternalWait,
+    assertNoDependencyCycle,
     addBlockerWithin,
 
     /** A review can release only the author task its own open task directly blocks. */

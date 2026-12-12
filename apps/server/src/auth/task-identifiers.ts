@@ -24,7 +24,7 @@ const TASK_SEGMENTS: readonly (readonly string[])[] = [
 
 /** The body and query fields that hold one task. `ownerId` holds one only beside `ownerKind: "task"`. */
 const TASK_FIELDS = ["taskId", "parentTaskId", "relatedTaskId", "blockerTaskId"] as const;
-const TASK_LISTS = ["blockedByTaskIds", "taskIds"] as const;
+const TASK_LISTS = ["blockedByTaskIds", "waitForTaskIds", "taskIds"] as const;
 
 export function taskIdentifierResolver(db: Database, principal: PrincipalResolver, dispatch: (request: Request) => Promise<Response>): MiddlewareHandler<AppEnv> {
   return async (c, next) => {

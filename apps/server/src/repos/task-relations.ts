@@ -1,5 +1,5 @@
-import { and, asc, eq, inArray, notInArray, or, sql } from "drizzle-orm";
-import { runs, taskActivity, taskRelations, tasks, type Executor } from "@hindsight-os/db";
+import { and, asc, eq, inArray, ne, notInArray, or, sql } from "drizzle-orm";
+import { agentWakeupRequests, runs, taskActivity, taskRelations, tasks, type Executor } from "@hindsight-os/db";
 import type { TaskRelation } from "@hindsight-os/shared";
 import type { TaskRow } from "./tasks";
 
@@ -45,14 +45,44 @@ export async function listBlockedByTask(db: Executor, companyId: string, blocker
   return rows.map((row) => row.task);
 }
 
-/** Include closed tasks: a task can reopen while its dependency edges still exist. */
+const taskReference = "(?:[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}|[a-z][a-z0-9]*-[1-9][0-9]*)";
+
+/** Resolve concrete task references from older free-text wait requests within their own organization. */
+export async function referencedOpenTasks(db: Executor, companyId: string, currentId: string, text: string) {
+  const refs = text.match(new RegExp(`\\b${taskReference}\\b`, "gi"));
+  if (!refs) return [];
+  return db.select({ id: tasks.id, identifier: tasks.identifier }).from(tasks).where(and(
+    eq(tasks.companyId, companyId), ne(tasks.id, currentId), notInArray(tasks.status, ["done", "cancelled"]),
+    or(inArray(tasks.identifier, refs.map(ref => ref.toUpperCase())), inArray(tasks.id, refs.filter(ref => ref.length === 36 && ref.split("-").length === 5))),
+  ));
+}
+
+/** Durable dependencies survive reopening. Timed checks contribute edges only while the wake and target are pending. */
 export async function hasBlockingPath(db: Executor, companyId: string, from: string, to: string): Promise<boolean> {
   const rows = await db.execute(sql`
-    with recursive blocked(id) as (
+    with recursive timers as (
+      select task_id, payload from ${agentWakeupRequests}
+      where company_id = ${companyId} and reason = 'scheduled' and status = 'pending'
+        and requested_by_kind = 'agent' and task_id is not null
+    ), edges(blocker, blocked) as (
+      select task_id, related_task_id from ${taskRelations} where company_id = ${companyId} and kind = 'blocks'
+      union all
+      select id, parent_task_id from ${tasks} where company_id = ${companyId} and parent_task_id is not null
+      union all
+      select target.id, wake.task_id from timers wake
+      cross join lateral jsonb_array_elements_text(wake.payload->'waitForTaskIds') ref(id)
+      join ${tasks} target on target.id = ref.id::uuid and target.company_id = ${companyId}
+        and target.status not in ('done', 'cancelled')
+      union all
+      select target.id, wake.task_id from timers wake
+      cross join lateral regexp_matches(wake.payload->>'note', ${`\\m${taskReference}\\M`}, 'gi') ref(parts)
+      join ${tasks} target on target.company_id = ${companyId} and target.status not in ('done', 'cancelled')
+        and (target.identifier = upper(ref.parts[1]) or target.id::text = lower(ref.parts[1]))
+      where not (wake.payload ? 'waitForTaskIds') and target.id <> wake.task_id
+    ), blocked(id) as (
       values (${from}::uuid)
       union
-      select r.related_task_id from blocked b
-      join ${taskRelations} r on r.company_id = ${companyId} and r.task_id = b.id and r.kind = 'blocks'
+      select edges.blocked from blocked b join edges on edges.blocker = b.id
     )
     select 1 from blocked where id = ${to}
   `);
