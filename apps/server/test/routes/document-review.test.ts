@@ -61,23 +61,27 @@ it.each([false, true])("delivers only the outstanding inline review after a depe
   const closed = await ctx.request("PATCH", `/api/v1/companies/${company.id}/tasks/${blocker.id}`, { status: "done", resolution: "Figures collected." });
   expect(closed.status, await closed.clone().text()).toBe(200);
   ctx.fakeAdapter.behave({ sleepMs: 60_000 });
-  await ctx.runtime.tick();
   try {
-    const admitted = () => ctx.fakeAdapter.calls.find(call => call.env.HOS_TASK_ID === task.id);
-    await expect.poll(admitted).toBeDefined();
-    const run = admitted()!;
-    if (withdrawn) {
-      expect(run.prompt).not.toContain(`read_document_review with interactionId ${interaction.id}`);
-    } else {
-      expect(run.prompt).toContain(`read_document_review with interactionId ${interaction.id}`);
-      expect(run.prompt).toContain(revision);
-      const key = boundAgent(agent.apiKey.token, run.runId);
+    expect((await ctx.runtime.tick()).admitted).toBe(1);
+    const admitted = (await wakesFor(ctx, company.id, agent.id)).find(wake =>
+      wake.taskId === task.id && wake.reason === "dependency_cleared" && wake.status === "claimed");
+    expect(admitted?.runId).toBeTruthy();
+    if (!withdrawn) {
+      const key = boundAgent(agent.apiKey.token, admitted!.runId!);
       const review = await ctx.request("GET", `/api/v1/agents/me/document-reviews/${interaction.id}`, undefined, key);
       expect(await review.json()).toMatchObject({ body: input.body, reviewerRevisionId: revision, annotations: [{ id: annotation.id }] });
     }
   } finally {
-    ctx.fakeAdapter.releaseAll();
+    await ctx.fakeAdapter.releaseAll();
     await ctx.runtime.drain();
+  }
+  const call = ctx.fakeAdapter.calls.find(call => call.env.HOS_TASK_ID === task.id);
+  expect(call).toBeDefined();
+  if (withdrawn) {
+    expect(call!.prompt).not.toContain(`read_document_review with interactionId ${interaction.id}`);
+  } else {
+    expect(call!.prompt).toContain(`read_document_review with interactionId ${interaction.id}`);
+    expect(call!.prompt).toContain(revision);
   }
 });
 
