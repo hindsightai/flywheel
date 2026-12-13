@@ -239,8 +239,9 @@ it("resumes a review handoff after an acknowledgment and task completion without
   const company = await createCompany(ctx);
   const agent = await hireAgent(ctx, company.id, { role: "engineer", name: "Researcher" });
   const task = await createTask(ctx, company.id, { title: "Review the proposal", assignee: { kind: "agent", id: agent.id } });
+  const revisionId = newId();
   const request = await ctx.services.interactions.requestFromAgent(company.id, agent.id, task.id, null, {
-    title: "Approve the proposal", decisionKey: "proposal",
+    title: "Approve the proposal", decisionKey: "proposal", revisionId,
   }, { draft: { subject: "Review the proposal", body: "Is this acceptable?", deliveryKey: newId() } });
   const threadId = request.requestThreadId!;
   const path = `/api/v1/companies/${company.id}/mailbox/conversations/${threadId}`;
@@ -260,7 +261,7 @@ it("resumes a review handoff after an acknowledgment and task completion without
   const recovered = await ctx.db.select().from(agentWakeupRequests).where(and(eq(agentWakeupRequests.agentId, agent.id),
     sql`${agentWakeupRequests.idempotencyKey} like '%review-handoff:%'`));
   expect(recovered).toHaveLength(1);
-  expect(recovered[0]).toMatchObject({ taskId: null, payload: { requestThreadReplies: [{ threadId, attemptId, messageId, intent: "question" }] } });
+  expect(recovered[0]).toMatchObject({ taskId: null, payload: { requestThreadReplies: [{ threadId, attemptId, messageId, revisionId, intent: "question" }] } });
   expect(await detail()).toMatchObject({ currentAttemptId: null, needsAction: false });
   await ctx.services.interactions.withdraw(company.id, request.id, agent.id, "This proposal was withdrawn.");
   const closed = await detail();

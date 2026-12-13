@@ -278,7 +278,9 @@ describe("POST /agents/me/north-star/changes", () => {
       },
     });
     expect((held[0]!.payload as { effect: { asks: unknown[] } }).effect.asks).toHaveLength(1);
-    expect((await ctx.request("POST", `/api/v1/companies/${companyId}/interactions/${request!.id}/accept`, {})).status).toBe(200);
+    const accept = `/api/v1/companies/${companyId}/interactions/${request!.id}/accept`;
+    expect((await ctx.request("POST", accept, { shownAttemptId: originalAttempt })).status).toBe(409);
+    expect((await ctx.request("POST", accept, { shownAttemptId: detail.currentAttemptId })).status).toBe(200);
     expect(await active()).toMatchObject({ statement: "More readers who sign up", body: "For people who buy.", measureKey: "readers", confirmedByUserId: ctx.operator.id });
   });
 
