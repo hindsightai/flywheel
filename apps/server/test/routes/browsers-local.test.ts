@@ -2225,8 +2225,11 @@ it("guards a configured delivery form in a conversation browser while allowing r
   const identityId = newId(), origin = "https://example.com";
   await ctx.db.insert(browserIdentities).values({ id: identityId, companyId, teamId: team.id, connectionId: connection.id, origins: [origin],
     name: "Client portal", checkUrl: origin, status: "signed_in", hasState: true, device: { userAgent: "Chrome", width: 1280, height: 720, timezone: "UTC", locale: "en" } });
-  await ctx.db.insert(browserSettings).values({ companyId, connectionId: connection.id, allowedProfileIds: [identityId] })
-    .onConflictDoUpdate({ target: browserSettings.connectionId, set: { allowedProfileIds: [identityId] } });
+  const alias = newId();
+  await ctx.db.insert(browserIdentities).values({ id: alias, companyId, teamId: team.id, connectionId: connection.id, origins: [origin],
+    name: "Same team browser profile", checkUrl: origin, status: "signed_in", hasState: true, device: { userAgent: "Chrome", width: 1280, height: 720, timezone: "UTC", locale: "en" } });
+  await ctx.db.insert(browserSettings).values({ companyId, connectionId: connection.id, allowedProfileIds: [identityId, alias] })
+    .onConflictDoUpdate({ target: browserSettings.connectionId, set: { allowedProfileIds: [identityId, alias] } });
   await installEvidencePolicy(ctx.db, { companyId, businessFunctionId: fn.id, typeId, stageId: stage!.id, expectedVersion: 0,
     reason: "Only the approved report may be sent to the portal.", key: "client-receipt", definition: {
       fields: [{ name: "status", kind: "text" }], identityFields: ["status"], acceptedValues: { status: "draft" }, reporter: "stage_owner", requireApproval: true,
@@ -2234,7 +2237,7 @@ it("guards a configured delivery form in a conversation browser while allowing r
         bodyField: "Body", submitButton: "Save draft", accountMarker: "74", statusMarker: "draft", receiptPathPrefix: "/drafts/",
         accountSelector: "#account", statusSelector: "#status", savedBodySelector: "#body" } },
     } });
-  for (const args of [{ identityId }, {}]) {
+  for (const args of [{ identityId }, { identityId: alias }, {}]) {
     const opened = await call("browser_start", { url: origin + "/reports/new", ...args });
     expect(opened.status, opened.message).toBe("ok");
     const sessionId = opened.result!.sessionId;

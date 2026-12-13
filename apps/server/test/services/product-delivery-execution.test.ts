@@ -12,7 +12,7 @@ it("rejects an unbound conversation delivery before dispatch", async () => {
 
 import { createHash } from "node:crypto";
 import { and, eq, isNotNull } from "drizzle-orm";
-import { artifacts, assets, connectionGrants, browserIdentities, browserSettings, businessFunctions, documentRevisions, documents, pipelineStages,
+import { artifacts, assets, connectionGrants, browserSessions, browserIdentities, browserSettings, businessFunctions, documentRevisions, documents, pipelineStages,
   toolCatalogEntries, toolConnections, toolInvocations, workProducts } from "@hindsight-os/db";
 import { aConnection, aProfile, startRun, createTask } from "../support/fixtures";
 import { installEvidencePolicy } from "../../src/services/work-evidence";
@@ -20,7 +20,7 @@ import { deliveryScopeForProduct, resolvePlanDelivery, assertDeliveryMaterial } 
 import { resolveDeliveryExecutionTask, verifyDeliveryResult } from "../../src/services/delivery-calls";
 import { browserDelivery } from "../../src/services/browser-delivery";
 
-async function setup(minimumEmbeddedAssets?: number) {
+async function setup(minimumEmbeddedAssets?: number, browserOnly = false) {
   const { db } = t.ctx;
   const { companyId } = t;
   const [fn] = await db.select().from(businessFunctions).where(eq(businessFunctions.id, t.functionId));
@@ -37,14 +37,19 @@ async function setup(minimumEmbeddedAssets?: number) {
     origins: [origin], name: "Portal account", checkUrl: origin, status: "signed_in", hasState: true,
     device: { userAgent: "browser", width: 1280, height: 720, timezone: "UTC", locale: "en" } });
   await db.insert(browserSettings).values({ companyId, connectionId: connection.id, allowedProfileIds: [identityId] });
-  const form = { identityId, formUrl: origin + "/new", lookupUrl: origin + "/find", bodyField: "Report body", operationKeyField: "Reference",
+  if (browserOnly) {
+    await db.update(toolCatalogEntries).set({ status: "disabled" }).where(eq(toolCatalogEntries.name, name));
+    await db.update(toolConnections).set({ config: { url: "hindsight://browser" } }).where(eq(toolConnections.id, connection.id));
+  }
+  const form = { identityId, formUrl: origin + "/new", lookupUrl: origin + "/find", bodyField: "Report body", ...(browserOnly ? { recordIdField: "term" } : { operationKeyField: "Reference" }),
+    evidenceFields: { state: "statusMarker" as const, object: "remoteId" as const },
     submitButton: "Save draft", accountSelector: "#account", statusSelector: "#status", savedBodySelector: "#report", savedKeySelector: "#reference", receiptPathPrefix: "/drafts/", accountMarker: "Client account 74", statusMarker: "Saved draft" };
   const definition = {
     delivery: { operation: "upload_draft" as const, ...(minimumEmbeddedAssets ? { minimumEmbeddedAssets } : {}), destination: origin, account: "account-74", browser: form },
     deliveryTool: { connectionId: connection.id, name, bodyArgument: "body", operationKeyArgument: "requestKey", accountArgument: "account",
       destinationArgument: "site", lookupTool: "portal__find_draft" },
     reporter: "connector" as const, requireApproval: false, fields: [{ name: "state", kind: "text" as const }, { name: "object", kind: "text" as const }],
-    acceptedValues: { state: "draft" }, identityFields: ["object"],
+    acceptedValues: { state: browserOnly ? "Saved draft" : "draft" }, identityFields: ["object"],
   };
   const { policyId } = await installEvidencePolicy(db, { companyId, businessFunctionId: t.functionId, typeId: t.articleTypeId, stageId: work.stageId!,
     expectedVersion: 0, reason: "Upload assigned client reports as drafts.", key: "portal-receipt", definition });
@@ -57,7 +62,7 @@ async function setup(minimumEmbeddedAssets?: number) {
   await db.insert(documents).values({ id: documentId, companyId, ownerKind: "work_product", ownerId: work.id, key: "deliverable", title: "Client report" });
   await db.insert(documentRevisions).values({ id: revisionId, companyId, documentId, revisionNumber: 1, body });
   await db.update(documents).set({ currentRevisionId: revisionId }).where(eq(documents.id, documentId));
-  const [product] = await db.update(workProducts).set({ finalPolicyId: policyId }).where(eq(workProducts.id, work.id)).returning();
+  const [product] = await db.update(workProducts).set({ finalPolicyId: policyId, ...(browserOnly ? { fields: { term: "client-report-17" } } : {}) }).where(eq(workProducts.id, work.id)).returning();
   async function target() {
     const invocationId = newId();
     await db.insert(toolInvocations).values({ id: invocationId, companyId, agentId: t.writer.id, taskId, connectionId: connection.id, toolName: name, argumentsHash: "same" });
@@ -133,7 +138,7 @@ it("reconciles a browser draft by account, stable identity and saved content wit
   expect(await browserDelivery(fake, input, true)).toBeNull();
   account = f.form.accountMarker;
   for (let n = 0; n < 2; n++) expect(await browserDelivery(fake, input, true)).toMatchObject({ remoteReference: remoteUrl, operationKey: key });
-  const { operationKeyField: _unused, ...noKey } = f.form;
+  const noKey = { ...f.form, operationKeyField: undefined };
   expect(await browserDelivery(fake, { ...input, form: noKey }, true)).toBeNull();
   expect(await browserDelivery(fake, { ...input, form: noKey, knownRemoteUrl: remoteUrl }, true)).toMatchObject({ remoteReference: remoteUrl });
   expect(writes).toBe(1);
@@ -216,4 +221,38 @@ it("restores a missing execution task only for the authorized stage owner", asyn
   const [a,b] = await Promise.all([resolve(t.writer.id), resolve(t.writer.id)]);
   expect(a).toBe(b);
   expect(a).not.toBe(f.taskId);
+});
+
+it("reopens the original browser record after a lost reply without a provider key", async () => {
+  const f = await setup(undefined, true);
+  expect(f.scopes[0]).toMatchObject({ method: "browser", identityId: f.identityId });
+  const sessionId = newId();
+  await f.db.insert(browserSessions).values({ id: sessionId, companyId: t.companyId, taskId: f.taskId, agentId: t.writer.id,
+    connectionId: f.connection.id, identityId: f.identityId, teamId: f.fn.teamId, provider: "self_hosted", status: "running" });
+  const call = async () => {
+    const target = await f.target();
+    return f.db.transaction(tx => claimDeliveryCall(tx, { ...target, name: "browser__browser_deliver_revision", upstreamToolName: "browser_deliver_revision" }, { sessionId }));
+  };
+  const first = await call();
+  if (!first?.dispatch || !first.browserDelivery) throw new Error("The browser did not claim this delivery.");
+  const remoteUrl = first.browserDelivery.knownRemoteUrl!;
+  let writes = 0, body = "";
+  const page = (url: string) => ({ url, title: "Client report", tree: '- textbox "Report body" [ref=e1]\n- button "Save draft" [ref=e2]' });
+  const browser = {
+    navigate: async (url: string) => page(url),
+    type: async (value: string) => { body = value; return page(f.form.formUrl); },
+    click: async () => { writes++; return page(remoteUrl); },
+    readField: async (selector: string) => ({ "#account": f.form.accountMarker, "#status": f.form.statusMarker, "#report": body })[selector] ?? null,
+  };
+  await browserDelivery(browser, first.browserDelivery, false); // worker stops before writing the receipt
+  for (const alreadyVerified of [false, true]) {
+    const retry = await call();
+    if (!retry || retry.dispatch || !retry.browserDelivery || !retry.proof) throw new Error("A retry attempted to send again");
+    expect(retry.reconciled).toBe(alreadyVerified);
+    const result = await browserDelivery(browser, retry.browserDelivery, true);
+    const proof = retry.proof;
+    expect(await f.db.transaction(tx => verifyDeliveryResult(tx, proof, result, true))).toBe(true);
+  }
+  expect(writes).toBe(1);
+  expect((await t.ctx.services.workProducts.get(t.companyId, f.work.id)).outcome).toMatchObject({ status: "draft_uploaded", externalReference: remoteUrl });
 });

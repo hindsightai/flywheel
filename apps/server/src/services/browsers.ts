@@ -1599,13 +1599,21 @@ export function createBrowserService(deps: BrowserServiceDeps) {
             .innerJoin(businessFunctions, eq(businessFunctions.id, deliverableTypes.businessFunctionId))
             .where(and(eq(finalStagePolicies.companyId, connection.companyId), s.teamId ? eq(businessFunctions.teamId, s.teamId) : undefined))
             .orderBy(finalStagePolicies.typeId, finalStagePolicies.stageId, desc(finalStagePolicies.version));
-          const forms = routes.map(r => r.definition.delivery?.browser).filter(f => !!f && (!s.identityId || f.identityId === s.identityId));
+          const forms = routes.flatMap(r => r.definition.delivery?.browser ? [r.definition.delivery.browser] : []);
           if (forms.length) {
             const page = URL.parse((await handle.snapshot()).url);
-            if (page && forms.some(f => {
-              const form = new URL(f!.formUrl);
-              return form.origin === page.origin && (form.pathname === page.pathname || page.pathname.startsWith(f!.receiptPathPrefix));
-            })) throw new ConflictError("Use browser_deliver_revision to change a configured delivery form or its saved object.");
+            const matching = forms.filter(f => {
+              const form = new URL(f.formUrl);
+              return page && form.origin === page.origin && (form.pathname === page.pathname || page.pathname.startsWith(f.receiptPathPrefix));
+            });
+            for (const form of matching) {
+              // Team identities can share the same cookie jar. Different identity labels alone do not separate accounts.
+              const [identity] = await db.select({ id: browserIdentities.id, hasProxy: browserIdentities.hasProxy }).from(browserIdentities)
+                .where(and(eq(browserIdentities.companyId, connection.companyId), eq(browserIdentities.id, form.identityId)));
+              const profile = identity && await resolveBrowserProfile(db, connection.companyId, connection.id, identity, s.teamId);
+              if (!s.identityId || form.identityId === s.identityId || (profile && profile.profileId === s.processProfileId))
+                throw new ConflictError("Use browser_deliver_revision to change a configured delivery form or its saved object.");
+            }
           }
         }
         await touchLocal(s);
