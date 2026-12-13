@@ -418,8 +418,10 @@ for (const width of [1280, 390]) {
     await last.click();
     const reader = page.getByRole("article", { name: "Inbox message", exact: true });
     await expect(reader.getByRole("heading", { name: "Report 50", exact: true })).toBeInViewport();
-    await reader.getByText("Finding 50.", { exact: true }).scrollIntoViewIfNeeded();
-    expect(await reader.evaluate(el => el.scrollTop)).toBeGreaterThan(0);
+    await expect(reader.getByText("Finding 50.", { exact: true })).toBeAttached();
+    await reader.hover();
+    await page.mouse.wheel(0, 600);
+    await expect.poll(() => reader.evaluate(el => el.scrollTop)).toBeGreaterThan(0);
     if (width < 768) await reader.getByRole("button", { name: /Back to inbox/i }).click();
     await expect(last).toBeInViewport();
     expect(await list.evaluate(el => el.scrollTop)).toBeGreaterThan(0);
