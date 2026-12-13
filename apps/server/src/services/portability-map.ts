@@ -80,6 +80,7 @@ export const TABLE_PORTABILITY: Readonly<Record<string, Portability>> = {
   document_annotations: "runtime",
   document_review_submissions: "runtime",
   document_revisions: "derived",
+  document_write_operations: "runtime",
   documents: "exported",
   environment_leases: "runtime",
   environments: "runtime",
