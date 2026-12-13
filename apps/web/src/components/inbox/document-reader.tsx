@@ -8,14 +8,15 @@ import { Markdown } from "@/components/markdown";
 import { LineDiffView } from "@/components/documents/line-diff-view";
 
 /** Reading material belongs to this message and carries no decision actions. */
-export function SharedDocumentCard({ document, slug }: { document: { title: string; body: string }; slug: string }) {
+export function SharedDocumentCard({ document, slug, reference = false }: { document: { title: string; body: string }; slug: string; reference?: boolean }) {
   const [open, setOpen] = useState(false);
-  return <DocumentReader title={document.title} body={document.body} slug={slug} open={open} onOpenChange={setOpen} footer={null} />;
+  const t = useTranslations("mailbox");
+  return <DocumentReader documentType={reference ? t("referenceDocument") : undefined} title={document.title} body={document.body} slug={slug} open={open} onOpenChange={setOpen} footer={null} />;
 }
 
-export function DocumentReader({ title, body, documentType, previousBody, preview, version, slug, open, onOpenChange, footer, children, wide }: {
+export function DocumentReader({ title, body, documentType, previousBody, preview, version, slug, open, onOpenChange, footer, children, wide, reviewVersion, reviewContext }: {
   title: string; body: string; documentType?: string | undefined; previousBody?: string | null | undefined; slug: string;
-  preview?: string | undefined; version?: number | undefined;
+  preview?: string | undefined; version?: number | undefined; reviewVersion?: number | undefined; reviewContext?: string | undefined;
   open: boolean; onOpenChange: (open: boolean) => void; footer: ReactNode; children?: ReactNode; wide?: boolean;
 }) {
   const t = useTranslations("mailbox");
@@ -31,7 +32,8 @@ export function DocumentReader({ title, body, documentType, previousBody, previe
     <div className="grid min-w-0 gap-3 rounded-lg border border-border bg-muted/35 p-5">
       <h3 className="break-words text-lg font-semibold">{title}</h3>
       <p className="line-clamp-3 max-w-[68ch] break-words text-sm leading-6 text-muted-foreground">{opening.replace(/^#{1,6}\s+/gm, "").replace(/\*\*/g, "")}{body.trim().length > opening.length && "…"}</p>
-      <DialogTrigger asChild><Button variant="outline" size="sm" className="justify-self-start"><Expand aria-hidden className="size-4" />{documentType ? t("readDocumentType", { type: documentType }) : t("readDocument")}</Button></DialogTrigger>
+      {reviewContext && <p className="text-sm text-muted-foreground">{reviewContext}</p>}
+      <DialogTrigger asChild><Button variant={reviewVersion ? "default" : "outline"} size="sm" className="justify-self-start">{!reviewVersion && <Expand aria-hidden className="size-4" />}{reviewVersion ? t("reviewVersion", { version: reviewVersion }) : documentType ? t("readDocumentType", { type: documentType }) : t("readDocument")}</Button></DialogTrigger>
     </div>
     <DialogContent aria-describedby={undefined} className="flex h-dvh max-h-dvh w-screen max-w-none flex-col gap-0 overflow-hidden rounded-none p-0 sm:h-[94dvh] sm:w-[94vw] sm:max-w-6xl sm:rounded-lg">
       <div className="shrink-0 border-b border-border px-5 py-3 pr-14">

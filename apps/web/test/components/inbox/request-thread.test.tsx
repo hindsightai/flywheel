@@ -411,7 +411,7 @@ it("opens a shared reference separately from the work being approved", async () 
   globalThis.__hosTestSearch = `item=${thread.id}`;
   renderWithProviders(<MailboxPage />, { company: company() });
   const heading = await screen.findByRole("heading", { name: "Editorial guide" });
-  await userEvent.click(within(heading.parentElement!).getByRole("button", { name: "Read full document" }));
+  await userEvent.click(within(heading.parentElement!).getByRole("button", { name: "Read full reference document" }));
   const reference = within(screen.getByRole("dialog", { name: "Editorial guide" }));
   expect(reference.getByText("short titles", { selector: "strong" })).toBeVisible();
   expect(reference.queryByRole("button", { name: /approve/i })).toBeNull();
@@ -446,7 +446,7 @@ it.each([true, false])("submits inbox edits with an explicit document pin (%s)",
   const request = interaction({ kind: "approve", payload: { title: "Review the guide", ...(pinned ? { reviewedDocument: document } : { subject: { ...snapshot, kind: "document" } }) } });
   const message = { ...cut(2, true), attachments: [], review: null, document: {
     ...(pinned ? document : {}), ...snapshot, decisionVersion: revisionId,
-  } };
+  }, sharedDocument: { title: snapshot.title, body: snapshot.body } };
   const thread = { ...review(), interaction: request, messages: [message] };
   const calls = mockFetch(routes(() => thread, [{
     path: path(thread.id) + "/reply", method: "POST", body: { messageId: uid(87), attemptId: thread.currentAttemptId, status: "open" },
@@ -459,14 +459,18 @@ it.each([true, false])("submits inbox edits with an explicit document pin (%s)",
   }]));
   globalThis.__hosTestSearch = `item=${thread.id}`;
   renderWithProviders(<MailboxPage />, { company: company() });
-  await userEvent.click(await screen.findByRole("button", { name: "Review document" }));
+  const reviewButton = await screen.findByRole("button", { name: "Review version 3" });
+  expect(screen.queryByRole("button", { name: "Read full document" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Request changes" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Ask a question" })).toBeNull();
+  await userEvent.click(reviewButton);
   await userEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Ask a question" }));
   await userEvent.type(screen.getByRole("textbox", { name: "Ask a question" }), "Where is the source?");
   await userEvent.click(screen.getByRole("button", { name: "Send reply" }));
   await waitFor(() => expect(calls.find(call => call.url.endsWith("/reply"))?.body).toMatchObject({
     intent: "question", expectedAttemptId: thread.currentAttemptId,
   }));
-  await userEvent.click(await screen.findByRole("button", { name: "Read full document" }));
+  await userEvent.click(await screen.findByRole("button", { name: "Review version 3" }));
   const reader = within(screen.getByRole("dialog", { name: document.title }));
   const user = userEvent.setup();
   await user.click(await reader.findByRole("button", { name: "Edit" }));

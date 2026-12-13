@@ -40,7 +40,7 @@ test("a reviewer edits and annotates the pinned task document in the inbox", asy
     expect(clarified.requestThreadId).toBe(requestThreadId);
     expect(await json(request.get(path))).toMatchObject({ needsAction: true });
     await page.goto(`/c/${slug}/inbox?view=all&item=${requestThreadId}`);
-    await page.getByRole("button", { name: "Read full document" }).last().click();
+    await page.getByRole("button", { name: "Review version 1", exact: true }).click();
     const reader = page.getByRole("dialog", { name: "Forecast" });
     await reader.getByRole("button", { name: "Edit", exact: true }).click();
     const edited = ["The estimate is provisional.", "Review the assumptions.", ...Array.from({ length: 45 }, (_, i) => "Forecast assumption " + (i + 1))].join("\n\n");
@@ -66,7 +66,7 @@ test("a reviewer edits and annotates the pinned task document in the inbox", asy
     await composer.fill("Which inputs are provisional?");
     await reader.getByRole("button", { name: "Add comment" }).click();
     await reader.getByRole("button", { name: "Close" }).click();
-    await page.getByRole("button", { name: "Read full document" }).last().click();
+    await page.getByRole("button", { name: "Review version 1", exact: true }).click();
     await expect(reader.getByRole("complementary", { name: "Comments on this passage" }).getByText("Which inputs are provisional?")).toBeVisible();
     const submitted = page.waitForResponse(r => r.request().method() === "POST" && r.url().endsWith("/document-review"));
     await reader.getByRole("button", { name: "Request revision" }).click();

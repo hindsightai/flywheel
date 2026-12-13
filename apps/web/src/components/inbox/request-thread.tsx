@@ -268,7 +268,7 @@ function RequestReadingPane({ thread, rows, returnTo, access, feedback, embedded
   };
   const replyControl = (hasDocument || reviewing) && thread.ownerAgentId && canReply && !composing && !body
     ? <div className="flex flex-wrap items-center gap-2">
-        {reviewing && <><Button variant="outline" disabled={busy} onClick={() => startReply("request_changes")}>{labelFor("request_changes")}</Button>
+        {reviewing && !currentReview && <><Button variant="outline" disabled={busy} onClick={() => startReply("request_changes")}>{labelFor("request_changes")}</Button>
           <Button variant="outline" disabled={busy} onClick={() => startReply("question")}>{labelFor("question")}</Button></>}
         <Button type="button" variant="ghost" disabled={busy} onClick={() => startReply("reply")}><CornerUpLeft aria-hidden className="size-4" />{ordinaryLabel}</Button>
       </div>
@@ -282,15 +282,13 @@ function RequestReadingPane({ thread, rows, returnTo, access, feedback, embedded
   const decisionControls = reviewNotice ?? ((!optionalDocumentQuestion || choiceQuestion) && !sourceAction && live.length > 0 && <RequestChoices key={thread.currentAttemptId} thread={thread} actions={live} busy={busy || (hasDocument && readerChanged)} act={act} fileFor={fileFor} hideAccept={setup && (!task.data || !!slot)} documentReview={hasDocument} other={other} />);
   const decisionError = (decision.error || dismiss.error) && <p role="alert">{(decision.error ?? dismiss.error)?.message}</p>;
   const questionControls = <><div hidden={writing} className={writing ? undefined : "grid gap-3"}>{decisionControls}</div>{writing && composer}</>;
-  const documentFooter = currentReview && activeMessage ? <div className="flex flex-wrap items-center gap-2">
-    <Button onClick={() => setReader(readerKey(activeMessage))}>{t("reviewDocument")}</Button>{replyControl}
-  </div> : <div className="grid gap-2">
+  const documentFooter = currentReview && activeMessage ? replyControl : <div className="grid gap-2">
     {choiceQuestion ? questionControls : <div className="flex flex-wrap items-center gap-2 [&_form]:w-full">{!writing && decisionControls}{replyControl}</div>}
     {decisionError}
   </div>;
   const controls = (!messageId || messageId === last) && <>
       {thread.waitingReason && <p role="status" className="text-sm font-medium">{t(thread.waitingReason === "request_changes" ? "waitingForChanges" : "waitingForReply", { role: recipient || t("agentSender") })}</p>}
-      {thread.currentAttemptId && (nested || decisionLabel) && <h3 className="font-medium">{heading}</h3>}
+      {thread.currentAttemptId && !currentReview && (nested || decisionLabel) && <h3 className="font-medium">{heading}</h3>}
       {thread.currentAttemptId && !!live.length && (
         <div key={thread.currentAttemptId} className="grid gap-3">
           {sourceAction && ask && !ask.verifying && (!ask.expectedAttemptId || ask.expectedAttemptId === thread.currentAttemptId) && <BrowserRequest ask={{ ...ask, requestThreadId: thread.id, expectedAttemptId: thread.currentAttemptId }} returnTo={returnTo} />}
@@ -328,6 +326,9 @@ function RequestReadingPane({ thread, rows, returnTo, access, feedback, embedded
           const review = message.review;
           const document = message.document ?? (message.id === activeMessage?.id ? embedded : null);
           const text = review?.material === "preview" ? null : review?.markdown || document?.body;
+          const title = document?.title ?? review?.title ?? thread.subject;
+          const shared = message.sharedDocument;
+          const sameDocument = shared && text?.trim() && shared.title.trim() === title.trim() && shared.body.trim() === text.trim();
           const preview = ReviewPreviewUrl.safeParse(review?.previewUrl).data;
           const files = (review?.material === "preview" ? [] : message.attachments).map(scope);
           const inline = message.id === activeMessage?.id && !sourceAction && !!live.length
@@ -338,7 +339,7 @@ function RequestReadingPane({ thread, rows, returnTo, access, feedback, embedded
               agentId={message.sender.id} team={message.sender.team} at={message.createdAt}>
               {message.receipt ? <p className="whitespace-pre-wrap break-words">{message.body}</p> :
                 <Markdown slug={company.slug} topHeading={3} className="max-w-[70ch] break-words text-[15px] leading-7">{message.body}</Markdown>}
-              {message.sharedDocument && <SharedDocumentCard document={message.sharedDocument} slug={company.slug} />}
+              {shared && !sameDocument && <SharedDocumentCard document={shared} slug={company.slug} reference={!!review || !!document} />}
               {files.filter((file) => !inline.some((example) => example.attachmentId === file.id)).map((file) => (
                 <ThreadFile key={file.id} file={file} label={message.examples?.find((example) => example.attachmentId === file.id)?.label || file.filename || t("attachment")} />
               ))}
@@ -357,7 +358,7 @@ function RequestReadingPane({ thread, rows, returnTo, access, feedback, embedded
                   )}
                 </div>
               )}
-              {(text || message.document?.revisionId) && <DocumentReader title={document?.title ?? review?.title ?? thread.subject} body={text ?? ""} preview={preview} version={review?.revisionNumber ?? message.document?.revisionNumber} documentType={document?.documentType} previousBody={document?.previousBody} slug={company.slug}
+              {(text || message.document?.revisionId) && <DocumentReader title={title} reviewVersion={editable?.target.revisionNumber} reviewContext={editable && decisionLabel ? [decisionLabel, destination && `${destination.destination} (${destination.account})`].filter(Boolean).join(" · ") : undefined} body={text ?? ""} preview={preview} version={review?.revisionNumber ?? message.document?.revisionNumber} documentType={document?.documentType} previousBody={document?.previousBody} slug={company.slug}
                 open={reader === readerKey(message)} onOpenChange={(open) => setReader(open ? readerKey(message) : null)}
                 wide={!!shownReview}
                 footer={!shownReview && activeMessage?.id === message.id ? documentFooter : null}>
