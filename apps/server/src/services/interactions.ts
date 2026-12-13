@@ -1099,9 +1099,7 @@ export function createInteractionService(deps: InteractionServiceDeps) {
         if ((target?.handoff && (threadId !== targetThreadId || hooks.draft?.expectedAttemptId !== target.handoff.attemptId ||
           hooks.draft.expectedOwnerMessageId !== target.handoff.ownerMessageId)) ||
           (hooks.draft?.expectedOwnerMessageId && !target?.handoff)) {
-          throw new ConflictError("Read the latest owner message before returning this decision.", {
-            threadId: targetThreadId, expectedAttemptId: target?.handoff?.attemptId, expectedOwnerMessageId: target?.handoff?.ownerMessageId,
-          });
+          throw new ConflictError("Read the latest owner message before returning this decision.");
         }
         if (isReview && hooks.command?.kind === "review" && !revision) {
           const attached = await taskReviewDocuments(tx, companyId, taskId);

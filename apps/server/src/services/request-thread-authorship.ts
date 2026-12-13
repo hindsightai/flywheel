@@ -3,7 +3,7 @@ import { isDeepStrictEqual } from "node:util";
 import { createHash } from "node:crypto";
 import { agents, documentRevisions, requestThreadAttachments, requestThreadAttempts, requestThreadMessages, requestThreadSources, requestThreads, tasks, teams, type Executor, type Tx } from "@hindsight-os/db";
 import type { ApprovePayload, AccessRequest, RequestMessageDraft, RequestMessageSender, RequestReviewEvidence, RequestThreadAction, TaskInteraction } from "@hindsight-os/shared";
-import { and, desc, eq } from "drizzle-orm";
+import { and, desc, eq, lt } from "drizzle-orm";
 import { ConflictError, NotFoundError } from "../errors";
 import { lockCompany } from "../repos/companies";
 import { leadOfFunction } from "../repos/function-of-task";
@@ -166,8 +166,9 @@ export async function publishAuthoredRequest(tx: Tx, author: RequestAuthor, draf
     const thread = await ownedThread(tx, author, threadId, request?.review, request?.decision);
     if (request && thread.handoff) {
       const { handoff } = thread;
+      if (thread.ownerAgentId !== writer.id || (thread.teamId && thread.teamId !== writer.teamId)) throw new NotFoundError("Conversation not found");
       if (request.systemNotice || draft.threadId !== thread.id || draft.expectedAttemptId !== handoff.attemptId ||
-        draft.expectedOwnerMessageId !== handoff.ownerMessageId || thread.ownerAgentId !== writer.id) {
+        draft.expectedOwnerMessageId !== handoff.ownerMessageId) {
         throw new ConflictError("Read the latest owner message and return the decision in this conversation.", {
           threadId, expectedAttemptId: handoff.attemptId, expectedOwnerMessageId: handoff.ownerMessageId,
         });
@@ -188,8 +189,9 @@ export async function publishAuthoredRequest(tx: Tx, author: RequestAuthor, draf
           .where(and(eq(documentRevisions.companyId, companyId), eq(documentRevisions.id, request.review.revisionId)));
         if (current && (!document.documentId || document.documentId === current.documentId)) {
           const [baseline] = await tx.select({ id: documentRevisions.id }).from(documentRevisions).where(and(
-            eq(documentRevisions.documentId, current.documentId), eq(documentRevisions.body, document.body))).limit(1);
-          linkedCheckpoint = !!baseline && (handoff.intent !== "request_changes" || baseline.id !== request.review.revisionId);
+            eq(documentRevisions.documentId, current.documentId), eq(documentRevisions.body, document.body),
+            handoff.intent === "request_changes" ? lt(documentRevisions.revisionNumber, request.review.revisionNumber) : undefined)).limit(1);
+          linkedCheckpoint = !!baseline;
         }
       }
       const sameCheckpoint = !previous?.reviewScope && next.reviewScope?.kind === "product_checkpoint" &&

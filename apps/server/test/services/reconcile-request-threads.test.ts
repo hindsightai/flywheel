@@ -262,4 +262,8 @@ it("resumes a review handoff after an acknowledgment and task completion without
   expect(recovered).toHaveLength(1);
   expect(recovered[0]).toMatchObject({ taskId: null, payload: { requestThreadReplies: [{ threadId, attemptId, messageId, intent: "question" }] } });
   expect(await detail()).toMatchObject({ currentAttemptId: null, needsAction: false });
+  await ctx.services.interactions.withdraw(company.id, request.id, agent.id, "This proposal was withdrawn.");
+  const closed = await detail();
+  expect(closed.waitingReason).toBeFalsy();
+  expect(closed.messages.at(-1)?.body).toBe("This proposal was withdrawn.");
 });
