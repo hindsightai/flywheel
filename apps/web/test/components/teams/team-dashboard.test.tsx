@@ -20,6 +20,8 @@ import {
 import { inStage, workProductIds, publishedOutcome, workProductItem } from "@/components/work-products/test-fixtures";
 import type { Task, TaskListItem } from "@hindsight-os/shared";
 import { claudePlanWait } from "@/components/teams/why-nothing-runs";
+import { TeamDeliverables } from "@/components/teams/team-deliverables";
+import { workProductDetail } from "@/components/work-products/test-fixtures";
 import { FunctionDashboardWidgets } from "@/components/teams/function-dashboard-widgets";
 import { useRouter } from "next/navigation";
 import { TeamDashboard } from "../../../src/components/teams/team-dashboard";
@@ -635,6 +637,27 @@ describe("TeamDashboard with a gallery in the saved layout", () => {
     const lego = cards.find((card) => card.textContent?.includes("LEGO in 60 seconds"))!;
     expect(within(lego).queryByTestId("deliverable-video")).toBeNull();
     expect(lego).toHaveTextContent("Nothing to watch yet.");
+  });
+
+  it("links a script awaiting approval to the visible review of its exact revision", async () => {
+    const item = openLego({ flags: { waitingOnYou: true, blocked: false, blockedReason: null },
+      preview: { title: "Deliverable", by: null, mediaArtifactId: null, text: "# Tower crane script v12\n\n" + "Internal revision notes. ".repeat(120) } });
+    const review = { taskId: ids.task1, threadId: ids.task2, revisionId: ids.task3, revisionNumber: 18 };
+    mockFetch([{ path: api(`/companies/${ids.company}/work-products/${item.id}`), body: workProductDetail({ id: item.id, pendingDocumentReview: review }) }]);
+    renderWithProviders(<TeamDeliverables companyId={ids.company} slug="acme" items={[item]} allHref="/all" />, { company: company() });
+    const link = await screen.findByRole("link", { name: /Tower crane script v12.*Review this version/ });
+    expect(link).toHaveAttribute("href", `/c/acme/inbox?view=all&item=${review.threadId}`);
+    expect(screen.getByText("Awaiting your approval · Version 18")).toBeVisible();
+    expect(screen.queryByText(/Internal revision notes/)).toBeNull();
+  });
+
+  it("shows a custom team's current document before it has a cover or a review", () => {
+    const item = workProductItem({ title: "Quarterly report", function: { id: functionIds.shorts, slug: "research", name: "Research" },
+      type: { ...openLego().type, key: "report", label: "Report", deliverableMedia: "file" },
+      preview: { title: "Forecast draft", text: "These are the opening words of the forecast.", mediaArtifactId: null, by: null } });
+    renderWithProviders(<TeamDeliverables companyId={ids.company} slug="acme" items={[item]} allHref="/all" />, { company: company() });
+    expect(screen.getByRole("link", { name: /Working Forecast draft/ })).toHaveAttribute("href", `/c/acme/work/${item.id}`);
+    expect(screen.queryByText("Review this version")).toBeNull();
   });
 
   /** 2026-11-22, Short 6, MYORGA-818: a 10 s working clip, attached after the final, played as the work. */

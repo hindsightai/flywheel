@@ -76,7 +76,7 @@ const progress: FunctionProgress = {
   nextStartsAt: null,
 };
 
-async function openChannel(page: Page, empty = false, report: FunctionProgress = progress) {
+async function openChannel(page: Page, empty = false, report: FunctionProgress = progress, draft?: ReturnType<typeof workProductItem>) {
   const available: DashboardAvailable = {
     types: [{ ...deliverableType(), fields: [] }],
     metrics: report.measures.map((m) => ({
@@ -105,6 +105,7 @@ async function openChannel(page: Page, empty = false, report: FunctionProgress =
       preview: n === 0 ? { title: "Latest release", by: null, text: "", mediaArtifactId: artifact.id } : null,
     }),
   );
+  if (draft) items.unshift(draft);
   const routes = [
     { path: "/api/v1/companies/by-slug/acme", body: company() },
     { path: "/api/v1/companies", body: { items: [company()] } },
@@ -226,6 +227,16 @@ for (const [size, width] of [
       await expect(page.getByRole("cell", { name: "3,098" })).toHaveCount(1);
       await expect(page.getByRole("button", { name: "Next" })).toBeDisabled();
       await snapshot(page, size + "-last-page");
+    });
+    test("a long script before rendering stays within the portrait preview", async ({ page }) => {
+      const draft = workProductItem({ preview: { title: "Draft", text: "# Crane script v12\n\n" + "Internal revision notes. ".repeat(90), by: null, mediaArtifactId: null } });
+      await openChannel(page, false, progress, draft);
+      const tile = page.getByRole("link", { name: /Working Crane script v12/ });
+      await expect(tile).toBeVisible();
+      const bounds = await tile.boundingBox();
+      expect(bounds).not.toBeNull();
+      expect(Math.abs(bounds!.height - bounds!.width * 16 / 9)).toBeLessThan(2);
+      await expect(tile).not.toContainText("Internal revision notes");
     });
     test("deliverable gallery and page footer", async ({ page }) => {
       await openChannel(page);

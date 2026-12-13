@@ -1,5 +1,8 @@
 "use client";
 
+import { FileText } from "lucide-react";
+import { useWorkProduct } from "@/lib/api/work-products";
+import { summaryOf } from "./deliverable-card";
 import { useTranslations } from "next-intl";
 import type { WorkProductListItem } from "@hindsight-os/shared";
 import { cn, RelativeTime, SectionLabel } from "@hindsight-os/ui";
@@ -44,21 +47,38 @@ function DeliverableCard({ slug, companyId, item, children }: { slug: string; co
   const t = useTranslations("teams.deliverables");
   const outcome = item.outcome;
   const artifact = usePreviewMedia(companyId, item.preview);
+  const preview = item.preview;
+  const documentTile = Boolean(preview?.text.trim() || preview?.title || item.flags.waitingOnYou);
+  const detail = useWorkProduct(companyId, !artifact && item.flags.waitingOnYou ? item.id : "");
+  const review = detail.data?.pendingDocumentReview;
+  const decision = useTranslations("workProduct.decision");
+  const workHref = workProductPath(slug, item.id);
+  const heading = preview?.text.trimStart().match(/^#{1,6}[ \t]+([^\n]+)/)?.[1]?.trim();
   return (
     <li data-testid="deliverable-card" className="flex min-w-0 flex-col gap-2">
       {artifact ? (
         <DeliverableMedia artifact={artifact} className="aspect-[9/16] bg-black" />
+      ) : documentTile ? (
+        <Link href={review ? `/c/${slug}/inbox?view=all&item=${review.threadId}` : workHref}
+          className="relative block aspect-[9/16] w-full overflow-hidden rounded-lg border border-border bg-muted/40 hover:border-primary">
+          <span className="absolute inset-0 flex min-w-0 flex-col items-start justify-center gap-2 overflow-hidden p-3 sm:p-4">
+            <FileText aria-hidden className="size-5 shrink-0 text-muted-foreground" />
+            <span className="line-clamp-1 text-xs text-muted-foreground">{item.stage?.name ?? item.type.label}</span>
+            <span className="line-clamp-3 break-words text-sm font-medium leading-snug">{heading || preview?.title || summaryOf(preview?.text ?? "") || item.title}</span>
+            {review && <span className="text-xs font-medium text-primary">{decision("openReview")}</span>}
+          </span>
+        </Link>
       ) : (
-        <Link href={workProductPath(slug, item.id)} className="flex aspect-[9/16] w-full items-center justify-center rounded-lg border border-dashed border-border bg-muted/40 p-3 text-center text-[12px] text-muted-foreground hover:bg-muted">
-          {item.preview?.text || (item.stage ? t("inStage", { stage: item.stage.name }) : t("noFile"))}
+        <Link href={workHref} className="flex aspect-[9/16] w-full items-center justify-center rounded-lg border border-dashed border-border bg-muted/40 p-3 text-center text-[12px] text-muted-foreground hover:bg-muted">
+          {item.stage ? t("inStage", { stage: item.stage.name }) : t("noFile")}
         </Link>
       )}
-      <Link href={workProductPath(slug, item.id)} title={item.title} className="line-clamp-2 text-[13px] font-medium leading-snug text-foreground hover:underline">
+      <Link href={workHref} title={item.title} className="line-clamp-2 text-[13px] font-medium leading-snug text-foreground hover:underline">
         {item.title}
       </Link>
       <p className="flex flex-wrap items-center gap-x-2 text-[12px] text-muted-foreground">
         <span className={cn(item.flags.waitingOnYou && "font-medium text-warning-text")}>
-          {item.flags.waitingOnYou ? t("waitsOnYou") : <DeliveryStatus item={item} fallback={item.stage?.name} />}
+          {review ? decision("awaitingVersion", { version: review.revisionNumber }) : item.flags.waitingOnYou ? t("waitsOnYou") : <DeliveryStatus item={item} fallback={item.stage?.name} />}
         </span>
         <RelativeTime at={outcome?.completedAt ?? outcome?.scheduledFor ?? outcome?.handedOverAt ?? item.updatedAt} ago />
       </p>
