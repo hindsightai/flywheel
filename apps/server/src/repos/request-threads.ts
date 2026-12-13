@@ -16,6 +16,7 @@ import { lockCompany } from "./companies";
 import { requestFeedbackState } from "./request-feedback";
 import { findRule } from "./rules";
 import { toTaskInteraction } from "./interactions";
+import { needsGenericTaskReview } from "./inbox";
 import { mailRecipient, mailVisibleTo } from "./mail-recipient";
 
 export type RequestThreadActor = { companyId: string; userId: string; role: MemberRole };
@@ -234,7 +235,7 @@ function sourceIsActive(actor: { userId: string | null }) {
               and ${requestThreadSources.sourceId} = (${id} || ':' || coalesce((select ${taskActivity.id}::text from ${taskActivity}
                 where ${taskActivity.companyId} = ${companyId} and ${taskActivity.taskId} = ${tasks.id} and ${taskActivity.kind} = 'assigned'
                 order by ${taskActivity.createdAt} desc, ${taskActivity.id} desc limit 1), 'initial'))))
-        else ((${tasks.status} = 'in_review' and ${tasks.conversationAgentId} is null and not exists (
+        else ((${tasks.status} = 'in_review' and ${needsGenericTaskReview} and ${tasks.conversationAgentId} is null and not exists (
           select 1 from ${agents} where ${agents.companyId} = ${companyId} and ${tasks.assigneeKind} = 'agent'
           and ${agents.id} = ${tasks.assigneeId} and ${agents.reportsToAgentId} is not null))
           or ${inArray(tasks.blockedReasonCode, [...NEEDS_YOU_CODES])}
@@ -278,6 +279,7 @@ async function summaries(tx: Executor, actor: RequestThreadActor, id?: string, f
     privateHomeId: sql<string | null>`(select ${tasks.id} from ${tasks} where ${tasks.id} = ${requestThreads.sourceTaskId}
       and ${tasks.companyId} = ${requestThreads.companyId} and ${tasks.conversationAgentId} = ${requestThreads.ownerAgentId}
       and ${mailRecipient} = ${actor.userId} and ${requestThreads.teamId} is not distinct from ${agents.teamId})`,
+    waitingReason: sql<RequestThreadSummary["waitingReason"]>`${requestThreads.handoff}->>'intent'`,
     ownerRole: agents.title, teamSlug: teams.slug, sourceTaskId: requestThreads.sourceTaskId, sender: latest.sender, preview: latest.body, at: latest.at,
     incoming: incoming.sequence, read: requestThreadReaders.sequence, currentAttemptId: requestThreadAttempts.id,
     latestIsAttempt: sql<boolean>`${latest.messageId} = ${requestThreadAttempts.messageId}`, sourceActive: sourceIsActive(actor), actions: requestThreadAttempts.actions, sourceKind: requestThreadAttempts.sourceKind, sourceId: requestThreadAttempts.sourceId,

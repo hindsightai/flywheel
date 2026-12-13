@@ -50,6 +50,22 @@ const render = (extra: Parameters<typeof teamRoutes>[0] = {}, key = "MEDA-387") 
 };
 
 describe("ReviewDeliverablePage", () => {
+  it("keeps a retired request link read-only when another decision is pending", async () => {
+    mockFetch(routes());
+    renderWithProviders(<ReviewDeliverablePage taskId="MEDA-387" requestId={ids.revision1} />, { company: company() });
+    await screen.findByTestId("deliverable-video");
+    expect(screen.queryByRole("button", { name: /Approve/ })).toBeNull();
+  });
+
+  it("keeps a non-document approval read-only for a viewer", async () => {
+    const viewer = me();
+    viewer.memberships = viewer.memberships.map(membership => ({ ...membership, role: "viewer" }));
+    mockFetch([{ path: api("/me"), body: viewer }, ...routes()]);
+    renderWithProviders(<ReviewDeliverablePage taskId="MEDA-387" />, { company: company() });
+    await screen.findByTestId("deliverable-video");
+    expect(screen.queryByRole("button", { name: /Approve/ })).toBeNull();
+  });
+
   it("makes the deliverable the object on the screen: the video plays and can seek", async () => {
     render();
     const player = await screen.findByTestId("deliverable-video");

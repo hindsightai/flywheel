@@ -47,8 +47,7 @@ const effectOf = (request: TaskInteraction) => ApprovePayload.safeParse(request.
 function heldRequest(requests: readonly TaskInteraction[], taskId: string, requestId: string | undefined): TaskInteraction | null {
   const open = requests.filter((request) => request.kind === "approve" && (request.status === "pending" || request.status === "change_requested"));
   // A link from Waiting on you names the request the person pressed.
-  const named = open.find((request) => request.id === requestId);
-  if (named) return named;
+  if (requestId) return open.find((request) => request.id === requestId) ?? null;
   const sendsThisOut = (request: TaskInteraction) => {
     const effect = effectOf(request);
     return effect?.kind === "send_out" && effect.taskId === taskId;
@@ -244,6 +243,7 @@ export function ReviewDeliverablePage({ taskId, requestId }: { taskId: string; r
     sentBack: (actor, note) => (note ? t("sentBackWith", { name: nameOf(actor), note }) : t("sentBackBy", { name: nameOf(actor) })),
     note: (actor, note) => t("noteFrom", { name: nameOf(actor), note }),
   });
+  const decisionStep = discovery.canAnswer && !session ? step : null;
   const busy = approve.isPending || revise.isPending;
   const played = artifact && isMedia(artifact) ? artifact : null;
   // The whole text: the document's current version, else the artifact's own words. The task's description is the
@@ -363,25 +363,28 @@ export function ReviewDeliverablePage({ taskId, requestId }: { taskId: string; r
 
       {decided ? (
         <DecidedBar decided={decided} />
-      ) : step && !session && discovery.status !== "ineligible" ? <ReviewDiscoveryStatus discovery={discovery} /> : step && !session ? (
+      ) : decisionStep && discovery.status !== "ineligible" ? <ReviewDiscoveryStatus discovery={discovery} /> : decisionStep ? (
         <DecisionBar
-          key={step.id}
-          title={stepTitle ?? step.title}
+          key={decisionStep.id}
+          title={stepTitle ?? decisionStep.title}
           approveLabel={sendOutLabel ?? t("approve")}
           approveDisabled={unreadable || loading || missing}
           busy={busy}
           closed={outdatedAttempt ? <span role="status" className="rounded-md border border-border bg-background px-3 py-2 text-[13px] text-warning-text">{td("newReviewNeeded")}</span> : undefined}
           onApprove={() =>
             approve.mutate(
-              { interactionId: step.id, body: { ...shownRevision, ...shownAttempt } },
+              { interactionId: decisionStep.id, body: { ...shownRevision, ...shownAttempt } },
               {
-                onSuccess: () => after(step.id, t("approvedToast", { title: stepTitle ?? step.title })),
+                onSuccess: () => after(decisionStep.id, t("approvedToast", { title: stepTitle ?? decisionStep.title })),
                 // A refusal, such as a newer version, reads the work product and the request again, so the page shows the newest.
                 onError: () => void client.invalidateQueries({ queryKey: queryKeys.company(company.id) }),
               },
             )
           }
-          onAskForAChange={(note) => revise.mutate({ interactionId: step.id, body: { note, ...shownAttempt } }, { onSuccess: () => after(step.id, t("changeToast", { title: stepTitle ?? step.title })) })}
+          onAskForAChange={(note) => revise.mutate({ interactionId: decisionStep.id, body: { note, ...shownAttempt } }, {
+            onSuccess: () => after(decisionStep.id, t("changeToast", { title: stepTitle ?? decisionStep.title })),
+            onError: () => void client.invalidateQueries({ queryKey: queryKeys.company(company.id) }),
+          })}
         >
           {missing ? (
             <p role="status" className="text-[12px] text-danger-text">
@@ -393,9 +396,9 @@ export function ReviewDeliverablePage({ taskId, requestId }: { taskId: string; r
               {td("workChanged")}
             </p>
           ) : null}
-          {approve.error ? (
+          {approve.error || revise.error ? (
             <p role="alert" className="text-[12px] text-danger-text">
-              {errorMessage(approve.error)}
+              {errorMessage(approve.error ?? revise.error)}
             </p>
           ) : null}
         </DecisionBar>

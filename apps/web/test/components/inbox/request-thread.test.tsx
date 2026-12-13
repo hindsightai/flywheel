@@ -220,6 +220,50 @@ it("keeps read requests in the action count and scopes it to the selected team",
   expect(screen.getByRole("button", { name: "Needs action · 0" })).toBeVisible();
 });
 
+it.each([
+  ["Request changes", "request_changes", "Changes requested · Waiting on Publisher"],
+  ["Ask a question", "question", "Waiting on Publisher"],
+  ["Reply to Publisher", "reply", "Waiting on Publisher"],
+] as const)("hands the turn back with %s and counts each actionable or unread thread once", async (label, intent, waiting) => {
+  const initial = { ...review(), unread: false, interaction: interaction({ kind: "approve", payload: { title: "Approve checklist" } }) };
+  let thread: RequestThreadDetail = initial;
+  const calls = mockFetch(routes(() => thread, [
+    { path: root + "/conversations", body: () => ({ items: [thread] }) },
+    { path: path(thread.id) + "/reply", method: "POST", body: () => {
+      thread = { ...thread, waitingReason: intent, currentAttemptId: null, interaction: null, actions: [], hasOpenAttempt: false, needsAction: false };
+      return { messageId: uid(44), attemptId: initial.currentAttemptId, status: "answered" };
+    } },
+    { path: path(thread.id) + "/read", method: "PUT", status: 204, body: () => { thread = { ...thread, unread: false }; } },
+  ]));
+  globalThis.__hosTestPathname = "/c/acme/inbox";
+  globalThis.__hosTestSearch = `item=${thread.id}`;
+  const inbox = () => <ShellProvider><Sidebar slug="acme" /><MailboxPage /></ShellProvider>;
+  const { client, rerender } = renderWithProviders(inbox(), { company: company() });
+  const user = userEvent.setup();
+  await user.click(await screen.findByRole("button", { name: label }));
+  await user.type(screen.getByRole("textbox", { name: label }), "Please check the totals.");
+  await user.click(screen.getByRole("button", { name: "Send reply" }));
+  expect(calls.find(call => call.url.endsWith("/reply"))?.body).toMatchObject({ body: "Please check the totals.", expectedAttemptId: initial.currentAttemptId, intent });
+  expect(await screen.findByText(waiting, { selector: '[role="status"]' })).toBeVisible();
+  expect(screen.queryByRole("button", { name: "Approve for publishing" })).toBeNull();
+  expect(await screen.findByRole("link", { name: "Inbox" })).toBeVisible();
+  globalThis.__hosTestSearch = "";
+  rerender(inbox());
+  thread = { ...thread, unread: true, preview: "Checking the totals." };
+  const reload = () => act(async () => { await client.invalidateQueries({ queryKey: ["company", ids.company, "mail-conversations"] }); });
+  await reload();
+  expect(await screen.findByRole("link", { name: "Inbox, 1 unread or action-required message" })).toBeVisible();
+  expect(screen.getByRole("button", { name: "Needs action · 0" })).toBeVisible();
+  thread = { ...initial, unread: true };
+  await reload();
+  expect(screen.getByRole("link", { name: "Inbox, 1 unread or action-required message" })).toBeVisible();
+  expect(await screen.findByRole("button", { name: "Needs action · 1" })).toBeVisible();
+  globalThis.__hosTestSearch = `item=${thread.id}`;
+  rerender(inbox());
+  await waitFor(() => expect(thread.unread).toBe(false));
+  expect(await screen.findByRole("button", { name: "Needs action · 1" })).toBeVisible();
+});
+
 it("puts an older read request ahead of a newer unread update and labels only the request", async () => {
   const update = { ...settings, needsAction: false, hasOpenAttempt: false };
   mockFetch(routes(review, [
@@ -249,7 +293,7 @@ it("opens on the current team and lets the boss switch teams or see all teams in
   const filter = screen.getByRole("combobox", { name: "Team" });
   expect(filter).toHaveTextContent("Support");
   expect(screen.queryByRole("button", { name: /Review the Gopher trailer/ })).toBeNull();
-  expect(screen.getByRole("button", { name: "Needs action · 1" })).toBeVisible();
+  expect(await screen.findByRole("button", { name: "Needs action · 1" })).toBeVisible();
 
   globalThis.__hosTestSearch = "view=required&team=support";
   rerender(<MailboxPage />);
@@ -415,12 +459,12 @@ it.each([true, false])("submits inbox edits with an explicit document pin (%s)",
   }]));
   globalThis.__hosTestSearch = `item=${thread.id}`;
   renderWithProviders(<MailboxPage />, { company: company() });
-  await screen.findByRole("button", { name: "Review document" });
-  await userEvent.click(screen.getByRole("button", { name: "Ask a question" }));
+  await userEvent.click(await screen.findByRole("button", { name: "Review document" }));
+  await userEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Ask a question" }));
   await userEvent.type(screen.getByRole("textbox", { name: "Ask a question" }), "Where is the source?");
   await userEvent.click(screen.getByRole("button", { name: "Send reply" }));
   await waitFor(() => expect(calls.find(call => call.url.endsWith("/reply"))?.body).toMatchObject({
-    keepApprovalOpen: true, expectedAttemptId: thread.currentAttemptId,
+    intent: "question", expectedAttemptId: thread.currentAttemptId,
   }));
   await userEvent.click(await screen.findByRole("button", { name: "Read full document" }));
   const reader = within(screen.getByRole("dialog", { name: document.title }));

@@ -1,5 +1,5 @@
 import { and, desc, eq, inArray, isNotNull, isNull, lt, max, ne, notExists, notInArray, or, sql } from "drizzle-orm";
-import { agents, taskActivity, taskInboxArchives, taskInboxDismissals, taskReadStates, taskRelations, tasks, type Executor } from "@hindsight-os/db";
+import { agents, requestThreads, taskInteractions, taskActivity, taskInboxArchives, taskInboxDismissals, taskReadStates, taskRelations, tasks, type Executor } from "@hindsight-os/db";
 import { NEEDS_YOU_CODES } from "@hindsight-os/shared";
 import type { TaskRow } from "./tasks";
 
@@ -68,6 +68,16 @@ const waitingSinceAt = (userId: string) => sql<Date | string | null>`(
       '-infinity'::timestamptz)
 )`;
 
+/** Only surface a generic task review when its inbox decision is neither actionable nor with its agent. */
+export const needsGenericTaskReview = sql`(not exists (select 1 from ${requestThreads} waiting_thread
+  where waiting_thread.company_id = ${tasks.companyId} and waiting_thread.source_task_id = ${tasks.id}
+    and waiting_thread.handoff is not null)
+  and not exists (select 1 from ${taskInteractions}
+    where ${taskInteractions.companyId} = ${tasks.companyId} and ${taskInteractions.taskId} = ${tasks.id}
+      and ${taskInteractions.status} = 'pending' and ${taskInteractions.kind} = 'approve'
+      and ${taskInteractions.payload} #>> '{effect,kind}' in ('complete_task', 'send_out')
+      and ${taskInteractions.payload} #>> '{effect,taskId}' = ${tasks.id}::text))`;
+
 /**
  * Spec §6 inbox: open tasks assigned to the user plus every in_review task, plus (P2) every open task with a blocked reason, newest first. Roadmap P0 adds the user's
  * read mark and dismissal, both compared against the task's newest activity row (every task has at least `created`;
@@ -111,6 +121,7 @@ export async function listInboxRows(db: Executor, companyId: string, userId: str
           and(
             eq(tasks.status, "in_review"),
             isNull(tasks.conversationAgentId),
+            needsGenericTaskReview,
             or(ne(tasks.assigneeKind, "agent"), isNull(tasks.assigneeId), notExists(db.select({ one: sql`1` }).from(agents).where(and(eq(agents.id, tasks.assigneeId), isNotNull(agents.reportsToAgentId))))),
           ),
           /*

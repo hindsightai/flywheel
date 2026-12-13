@@ -23,6 +23,50 @@ describe("request conversations", () => {
   afterAll(() => ctx?.close());
   beforeEach(() => ctx.reset());
 
+  it("projects the responsible turn and counts the same request once across read and delivery transitions", async () => {
+    const company = await createCompany(ctx);
+    const agent = await hireAgent(ctx, company.id, { role: "engineer", name: "Inspector" });
+    await ctx.db.update(agents).set({ title: "Inspector" }).where(eq(agents.id, agent.id));
+    const task = await createTask(ctx, company.id, { title: "Safety checklist", assignee: { kind: "agent", id: agent.id } });
+    const team = await createTeam(ctx, company.id, { name: "Inspections", slug: "inspections" });
+    await ctx.db.update(agents).set({ teamId: team.id }).where(eq(agents.id, agent.id));
+    const run = await startRun(ctx, company.id, agent.id, task.id);
+    const auth = boundAgent(agent.apiKey.token, run.id);
+    const review = async (body: string, binding = {}) => {
+      const response = await ctx.request("POST", `/api/v1/agents/me/tasks/${task.id}/request-review`, {
+        summary: "Inspect the checklist.", draft: { deliveryKey: newId(), subject: "Inspection", body, ...binding },
+      }, auth);
+      expect(response.status, await response.clone().text()).toBe(200);
+      return (await response.json()).requestThreadId as string;
+    };
+    const threadId = await review("Ready for inspection.");
+    const base = `/api/v1/companies/${company.id}/mailbox`;
+    const path = `${base}/conversations/${threadId}`;
+    const read = async () => {
+      const detail = await (await ctx.request("GET", path)).json();
+      expect((await ctx.request("PUT", path + "/read", { messageId: detail.messages.at(-1).id })).status).toBe(204);
+      return detail;
+    };
+    async function expectTurn(unread: boolean, needsAction: boolean, waitingReason?: string) {
+      const list = await (await ctx.request("GET", base + "/conversations")).json();
+      expect(list.items).toMatchObject([{ id: threadId, unread, needsAction, waitingReason: waitingReason ?? null, ownerRole: "Inspector" }]);
+      const mailbox = await (await ctx.request("GET", base)).json();
+      expect(mailbox).toMatchObject({ needsActionCount: Number(needsAction) });
+    }
+    const initial = await read();
+    await expectTurn(false, true);
+    const answer = await ctx.request("POST", path + "/reply", { expectedAttemptId: initial.currentAttemptId, deliveryKey: newId(),
+      body: "Which checklist applies?", intent: "question" });
+    expect(answer.status).toBe(200);
+    await expectTurn(false, false, "question");
+    expect((await ctx.request("POST", `/api/v1/agents/me/request-threads/${threadId}/messages`, { subject: "Inspection", body: "Checking.", deliveryKey: newId() }, auth)).status).toBe(201);
+    await expectTurn(true, false, "question");
+    expect(await review("The annual checklist applies.", { threadId, expectedAttemptId: initial.currentAttemptId, expectedOwnerMessageId: (await answer.json()).messageId })).toBe(threadId);
+    await expectTurn(true, true);
+    await read();
+    await expectTurn(false, true);
+  });
+
   it("deduplicates source retries, advances read cursors, and scopes detail and attachments", async () => {
     const company = await createCompany(ctx);
     const other = await createCompany(ctx, { name: "Other", slug: "other" });

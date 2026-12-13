@@ -9,7 +9,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import {
   reviewDecisionLabel, ApprovePayload, CheckboxPayload, ConfirmationPayload, ItemVerdictsPayload, QuestionsPayload, SuggestedTasksPayload,
   RequestThreadMutationResult, ReviewPreviewUrl,
-  type AccessRequest, type FeedbackItem, type MailboxRow, type RequestThreadAction, type RequestThreadAttachment, type RequestThreadDetail, type RequestThreadMessage,
+  type AccessRequest, type FeedbackItem, type MailboxRow, type RequestThreadAction, type RequestThreadAttachment, type RequestThreadDetail, type RequestThreadMessage, type RequestReplyIntent,
 } from "@hindsight-os/shared";
 import { Button, Textarea } from "@hindsight-os/ui";
 import { useCompany } from "@/components/company-context";
@@ -92,12 +92,14 @@ function RequestReadingPane({ thread, rows, returnTo, access, feedback, embedded
   const boss = viewer.data?.user.id;
   const canWrite = useCan(company.id, "tasks:write");
   const canAnswer = useCan(company.id, "decisions:answer");
-  const canReply = !thread.expiredFeedback && (!nested || !!thread.currentAttemptId) && canWrite && (thread.currentAttemptId === null || canAnswer);
+  const decisionThread = !!(thread.currentAttemptId || thread.waitingReason);
+  const canReply = !thread.expiredFeedback && canWrite && (!nested || decisionThread) && (!decisionThread || canAnswer);
   const task = useTask(company.id, thread.sourceTaskId ?? "", { enabled: !!thread.sourceTaskId });
   const draftKey = boss ? `request-draft:${company.id}:${boss}:${thread.id}` : null;
   const [readerSession, setReaderSession] = useState<{ key: string } | null>(null);
   const reader = readerSession?.key ?? null;
   const setReader = (key: string | null) => setReaderSession(key === null ? null : { key });
+  const [intent, setIntent] = useState<RequestReplyIntent>("reply");
   const [composing, setComposing] = useState(false);
   const [body, setBody] = useState("");
   const [draftAttempt, setDraftAttempt] = useState<string | null>(null);
@@ -116,8 +118,9 @@ function RequestReadingPane({ thread, rows, returnTo, access, feedback, embedded
     const stored = sessionStorage.getItem(draftKey);
     if (!stored) return;
     try {
-      const draft = JSON.parse(stored) as { body: string; attempt: string | null; key: ReturnType<typeof crypto.randomUUID> };
+      const draft = JSON.parse(stored) as { body: string; intent?: RequestReplyIntent; attempt: string | null; key: ReturnType<typeof crypto.randomUUID> };
       setBody(draft.body);
+      setIntent(draft.intent ?? "reply");
       setDraftAttempt(draft.attempt);
       setDeliveryKey(draft.key);
     } catch {
@@ -128,11 +131,11 @@ function RequestReadingPane({ thread, rows, returnTo, access, feedback, embedded
     setBody(value);
     setDraftAttempt(attempt);
     setDeliveryKey(key);
-    if (draftKey) sessionStorage.setItem(draftKey, JSON.stringify({ body: value, attempt, key }));
+    if (draftKey) sessionStorage.setItem(draftKey, JSON.stringify({ body: value, intent, attempt, key }));
   };
   const reply = useMutation({
     mutationFn: () => apiFetch(base + "/reply", {
-      method: "POST", body: { body, deliveryKey, expectedAttemptId: draftAttempt, ...(askAboutDocument && { keepApprovalOpen: true }) }, schema: RequestThreadMutationResult,
+      method: "POST", body: { body, deliveryKey, expectedAttemptId: draftAttempt, intent }, schema: RequestThreadMutationResult,
     }),
     onError: (error) => { if (isApiError(error, "conflict")) return refresh(); },
     onMutate: () => readerSession,
@@ -140,6 +143,7 @@ function RequestReadingPane({ thread, rows, returnTo, access, feedback, embedded
       // A reply may finish after the user opens or reopens a document.
       setReaderSession((current) => current === submittingReader ? null : current);
       setComposing(false);
+      setIntent("reply");
       setBody("");
       setDeliveryKey(crypto.randomUUID());
       if (draftKey) sessionStorage.removeItem(draftKey);
@@ -213,8 +217,10 @@ function RequestReadingPane({ thread, rows, returnTo, access, feedback, embedded
   }, [reader, activeKey, currentReview, openedReview]);
   const hasDocument = !!activeMessage && activeMessage.review?.material !== "preview" && !!(activeMessage.review?.markdown?.trim() || activeMessage.document?.revisionId || activeMessage.document?.body.trim() || embedded?.body.trim());
   const readerChanged = reader !== null && !thread.messages.some((message) => readerKey(message) === reader);
-  const askAboutDocument = !!approval && hasDocument && !!thread.currentAttemptId;
-  const replyLabel = askAboutDocument ? t("askAboutDocument") : recipient ? t("replyToRole", { role: recipient }) : t("reply");
+  const reviewing = (approval || activeMessage?.review) && !setup && payload?.effect?.kind !== "run_tool_call" && !sourceAction && live.some(action => action.key === "approve" || (approval && action.key === "accept"));
+  const ordinaryLabel = recipient ? t("replyToRole", { role: recipient }) : t("reply");
+  const labelFor = (mode: RequestReplyIntent) => mode === "request_changes" ? t("requestChanges") : mode === "question" ? t("askAboutDocument") : ordinaryLabel;
+  const replyLabel = labelFor(intent);
   const choiceQuestion = !!options?.length && !sourceAction && live.some(action => action.key === "respond");
   const writing = !!thread.ownerAgentId && canReply && (composing || !!body);
   const decisionLabel = payload && reviewDecisionLabel(payload);
@@ -244,8 +250,9 @@ function RequestReadingPane({ thread, rows, returnTo, access, feedback, embedded
         </div>
       )}
       <div className="flex items-center justify-end gap-2">
-        {(hasDocument || choiceQuestion) && <Button type="button" variant="ghost" size="sm" disabled={busy} onClick={() => {
+        {(hasDocument || reviewing || choiceQuestion) && <Button type="button" variant="ghost" size="sm" disabled={busy} onClick={() => {
           setComposing(false);
+          setIntent("reply");
           setBody("");
           setDeliveryKey(crypto.randomUUID());
           if (draftKey) sessionStorage.removeItem(draftKey);
@@ -255,8 +262,16 @@ function RequestReadingPane({ thread, rows, returnTo, access, feedback, embedded
       </div>
     </form>
   ) : !nested && !viewer.isPending && <p className="text-sm text-muted-foreground">{t(thread.ownerAgentId ? "replyPermissionRequired" : "replyUnavailable")}</p>;
-  const replyControl = hasDocument && thread.ownerAgentId && canReply && !composing && !body
-    ? <Button type="button" variant="ghost" className="justify-self-start" onClick={() => setComposing(true)}><CornerUpLeft aria-hidden className="size-4" />{replyLabel}</Button>
+  const startReply = (mode: RequestReplyIntent) => {
+    setIntent(mode);
+    setComposing(true);
+  };
+  const replyControl = (hasDocument || reviewing) && thread.ownerAgentId && canReply && !composing && !body
+    ? <div className="flex flex-wrap items-center gap-2">
+        {reviewing && <><Button variant="outline" disabled={busy} onClick={() => startReply("request_changes")}>{labelFor("request_changes")}</Button>
+          <Button variant="outline" disabled={busy} onClick={() => startReply("question")}>{labelFor("question")}</Button></>}
+        <Button type="button" variant="ghost" disabled={busy} onClick={() => startReply("reply")}><CornerUpLeft aria-hidden className="size-4" />{ordinaryLabel}</Button>
+      </div>
     : composer;
   const optionalDocumentQuestion = hasDocument && thread.interaction?.kind === "questions" && live.some((action) => action.key === "respond" && action.optional);
   const other = choiceQuestion && thread.ownerAgentId && canReply
@@ -270,10 +285,11 @@ function RequestReadingPane({ thread, rows, returnTo, access, feedback, embedded
   const documentFooter = currentReview && activeMessage ? <div className="flex flex-wrap items-center gap-2">
     <Button onClick={() => setReader(readerKey(activeMessage))}>{t("reviewDocument")}</Button>{replyControl}
   </div> : <div className="grid gap-2">
-    {choiceQuestion ? questionControls : <div className="flex items-center gap-2 [&_form]:w-full">{!writing && decisionControls}{replyControl}</div>}
+    {choiceQuestion ? questionControls : <div className="flex flex-wrap items-center gap-2 [&_form]:w-full">{!writing && decisionControls}{replyControl}</div>}
     {decisionError}
   </div>;
   const controls = (!messageId || messageId === last) && <>
+      {thread.waitingReason && <p role="status" className="text-sm font-medium">{t(thread.waitingReason === "request_changes" ? "waitingForChanges" : "waitingForReply", { role: recipient || t("agentSender") })}</p>}
       {thread.currentAttemptId && (nested || decisionLabel) && <h3 className="font-medium">{heading}</h3>}
       {thread.currentAttemptId && !!live.length && (
         <div key={thread.currentAttemptId} className="grid gap-3">
@@ -346,6 +362,10 @@ function RequestReadingPane({ thread, rows, returnTo, access, feedback, embedded
                 wide={!!shownReview}
                 footer={!shownReview && activeMessage?.id === message.id ? documentFooter : null}>
                 {shownReview ? <>
+                  {editable && reviewing && canReply && !body && <Button type="button" variant="outline" disabled={busy} className="mb-3" onClick={() => {
+                    setReader(null);
+                    startReply("question");
+                  }}>{labelFor("question")}</Button>}
                   {discovery.status === "error" && <ReviewDiscoveryStatus discovery={discovery} />}
                   <DocumentReviewSession session={shownReview} disabledReason={editable ? undefined : t("documentChanged")} slug={company.slug} onDone={() => setReader(null)} />
                 </> : (activeMessage?.id === message.id && payload?.subject?.kind === "plan" &&

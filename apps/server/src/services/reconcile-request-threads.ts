@@ -12,6 +12,7 @@ import { findAgent } from "../repos/agents";
 import { lockCompany } from "../repos/companies";
 import { lockInteraction, toTaskInteraction } from "../repos/interactions";
 import { isRequestFeedbackOpen } from "../repos/request-feedback";
+import { needsGenericTaskReview } from "../repos/inbox";
 import { mailVisibleTo } from "../repos/mail-recipient";
 import { getOpenRequestAttempt, findRequestThreadBySource, type RequestThreadActor } from "../repos/request-threads";
 import { findRun } from "../repos/runs";
@@ -42,7 +43,8 @@ async function liveSystemSource(tx: Tx, actor: RequestThreadActor, row: MailboxR
   const { source } = row;
   if (source.kind === "task") {
     const [task] = await tx.select().from(tasks)
-      .where(and(eq(tasks.companyId, companyId), eq(tasks.id, source.item.task.id), mailVisibleTo(userId))).for("update");
+      .where(and(eq(tasks.companyId, companyId), eq(tasks.id, source.item.task.id), mailVisibleTo(userId),
+        source.item.reason === "awaiting_review" ? needsGenericTaskReview : undefined)).for("update");
     return !!task && inboxReason(toTask(task), userId) === source.item.reason;
   }
   if (source.kind === "login") return (await tx.select({ id: browserIdentities.id }).from(browserIdentities)

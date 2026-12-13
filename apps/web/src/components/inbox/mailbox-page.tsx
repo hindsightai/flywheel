@@ -8,7 +8,7 @@ import { useMe } from "@/lib/api/me";
 import { useEffect, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { FeedbackList, MailReceipts, type FeedbackItem } from "@hindsight-os/shared";
+import { FeedbackList, MailReceipts, type FeedbackItem, type RequestThreadSummary } from "@hindsight-os/shared";
 import { Button, Textarea, cn, RelativeTime, Select, SelectContent, SelectItem, SelectSeparator, SelectTrigger, SelectValue } from "@hindsight-os/ui";
 import { useRouter } from "@/i18n/navigation";
 import { useShell } from "@/components/shell/shell-context";
@@ -173,8 +173,8 @@ export function MailboxPage() {
     if (filter === "required") return isRequired(item);
     if (filter === "browser") return isBrowser(item.id);
     if (filter === "feedback") return isFeedback(item.id);
-    if (item.kind === "private") return !!item.decisions?.length && item.decisions.every(d => !d.hasOpenAttempt && accessByThread.get(d.id)?.status !== "pending");
-    return !(item.hasOpenAttempt ?? isRequired(item)) && !isFeedback(item.id) && accessByThread.get(item.id)?.status !== "pending";
+    if (item.kind === "private") return !!item.decisions?.length && item.decisions.every(d => !d.hasOpenAttempt && !d.waitingReason && accessByThread.get(d.id)?.status !== "pending");
+    return !item.waitingReason && !(item.hasOpenAttempt ?? isRequired(item)) && !isFeedback(item.id) && accessByThread.get(item.id)?.status !== "pending";
   };
   // A notification opened from Needs action can close while the boss is reading it.
   const resolvedHref = selectedThread?.kind === "request" && (view === "required" || (selectedThread.expiredFeedback && (view === "all" || view === "feedback"))) &&
@@ -190,17 +190,20 @@ export function MailboxPage() {
   const legacy = teamRows.filter((row) => !mapped(row));
   const needsActionCount = required.size;
   const unreadCount = teamItems.filter((item) => item.unread).length;
+  const waitingLabel = (thread: RequestThreadSummary | undefined) => thread?.waitingReason
+    ? t(thread.waitingReason === "request_changes" ? "waitingForChanges" : "waitingForReply", { role: thread.ownerRole || t("agentSender") })
+    : null;
   const list = teamItems.map((item) => ({
     id: item.id,
     subject: item.subject,
-    by: item.kind === "private" ? [item.role, item.team].filter(Boolean).join(" · ") : [item.sender.role, item.sender.team].filter(Boolean).join(" · "),
+    by: waitingLabel(item.kind === "request" ? item : item.decisions?.find(d => d.waitingReason)) ?? (item.kind === "private" ? [item.role, item.team].filter(Boolean).join(" · ") : [item.sender.role, item.sender.team].filter(Boolean).join(" · ")),
     preview: item.kind === "request" && item.expiredFeedback ? feedback.data?.items.find(invite => aliases[invite.id] === item.id)?.outcome ?? t("feedbackEnded") : messagePreview(item.preview),
     time: item.updatedAt,
     unread: item.unread,
     visible: matches(item),
     detail: item.kind === "private" ? (
       <>
-        <MailConversation companyId={company.id} thread={item} showComposer={!item.decisions?.some(d => d.hasOpenAttempt)} onSent={(id) => go(view, id)}
+        <MailConversation companyId={company.id} thread={item} showComposer={!item.decisions?.some(d => d.hasOpenAttempt || d.waitingReason)} onSent={(id) => go(view, id)}
           decisions={item.decisions ?? []} renderDecision={(id, messageId, controlsHost) =>
             <RequestThread id={id} embedded controlsHost={controlsHost} feedbackItems={feedback.data?.items} messageId={messageId} rows={rows} access={accessByThread.get(id)} returnTo={href(view, item.id)} />} />
         {item.introductionFor && teamRows
