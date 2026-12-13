@@ -1,3 +1,5 @@
+import { isDeepStrictEqual } from "node:util";
+import { resolvePlanDelivery } from "./delivery-scope";
 import { functionDefinition } from "../repos/function-definition";
 import { and, desc, eq, isNotNull, lt, or, sql } from "drizzle-orm";
 import { businessFunctions, newId, taskInteractions, teams, type Database, type Executor } from "@hindsight-os/db";
@@ -243,13 +245,18 @@ export function createPlanService(deps: PlanServiceDeps) {
     if (!doc || !revision || !planHasText(revision.body)) throw new ValidationError(WRITE_THE_PLAN_FIRST, { field: "body" });
     const previous = await decidedRevisionOf(companyId, fn.id, doc.id, revision.revisionNumber, ex);
     const star = await activeNorthStarOf(ex, companyId, fn.id);
-    const effect: RequestEffect = { kind: "accept_plan", businessFunctionId: fn.id, documentId: doc.id, revisionId: revision.id, ...(fn.testsAsked === null ? {} : { tests: fn.testsAsked }) };
+    const deliveryScopes = await resolvePlanDelivery(ex, fn, revision.id);
+    const deliveryDetail = deliveryScopes.map(scope => {
+      const action = { manual_handoff: "Hand the work to the owner", upload_draft: "Upload a draft", publish: "Publish the approved revision" }[scope.operation];
+      return `${action}. Destination: ${scope.destination}. Account: ${scope.account}. ${scope.blocker ?? `Method: ${scope.method}.`}`;
+    }).join("\n");
+    const effect: RequestEffect = { kind: "accept_plan", deliveryScopes, businessFunctionId: fn.id, documentId: doc.id, revisionId: revision.id, ...(fn.testsAsked === null ? {} : { tests: fn.testsAsked }) };
     return {
       // The speed check of 2026-11-02, F3: the person accepts the name in the plan, so the request uses it.
       title: `Accept the plan of ${fn.planName ?? fn.name}`,
-      detail: rule
+      detail: (rule
         ? `${previous ? `Revision ${revision.revisionNumber}. ` : ""}Nobody is hired before you accept it, because a rule holds the plan. Ask for a change to send it back to the team lead with your note.\n\nThe rule says: ${rule.text}`
-        : `Revision ${revision.revisionNumber}.`,
+        : `Revision ${revision.revisionNumber}.`) + (deliveryDetail ? "\n\n" + deliveryDetail : ""),
       effect,
       ...(rule ? { ruleId: rule.id } : {}),
       subject: { kind: "plan", businessFunctionId: fn.id, documentId: doc.id, revisionNumber: revision.revisionNumber, title: doc.title, body: revision.body, previousBody: previous?.body ?? null, previousRevisionNumber: previous?.revisionNumber ?? null, northStar: star ? await northStarShown(ex, fn.id, star) : null, hires: fn.planHires ?? [] },
@@ -290,7 +297,11 @@ export function createPlanService(deps: PlanServiceDeps) {
      * name, such as "Marketing team", keeps it. A team with two functions keeps its name too.
      */
     const name = fn.planName && fn.planName !== fn.name ? fn.planName : fn.name;
-    await tx.update(businessFunctions).set({ name, planAcceptedAt: new Date(), planAcceptedRevisionId: effect.revisionId, ...(fn.testsAsked === null ? {} : { hasArms: fn.testsAsked }), updatedAt: new Date() }).where(and(eq(businessFunctions.companyId, companyId), eq(businessFunctions.id, fn.id)));
+    const currentScopes = await resolvePlanDelivery(tx, fn, effect.revisionId);
+    if (effect.deliveryScopes && !isDeepStrictEqual(effect.deliveryScopes, currentScopes))
+      throw new ConflictError("The delivery destination or access changed. Refresh the plan approval before accepting it.");
+    const planDeliveryScopes = effect.deliveryScopes ?? currentScopes.filter(scope => scope.operation === "manual_handoff");
+    await tx.update(businessFunctions).set({ name, planDeliveryScopes, planAcceptedAt: new Date(), planAcceptedRevisionId: effect.revisionId, ...(fn.testsAsked === null ? {} : { hasArms: fn.testsAsked }), updatedAt: new Date() }).where(and(eq(businessFunctions.companyId, companyId), eq(businessFunctions.id, fn.id)));
     await reach(tx, log, companyId, fn.id, "plan_accepted", { revisionId: effect.revisionId });
     if (name !== fn.name) {
       /*

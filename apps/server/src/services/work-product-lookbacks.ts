@@ -1,4 +1,4 @@
-import { workOutcomeSql } from "../repos/work-outcomes";
+import { completedOutcome, workOutcomeSql } from "../repos/work-outcomes";
 import { currentAccount } from "./terminal-work-account";
 import {
   agents,
@@ -31,8 +31,8 @@ export async function captureLookbackWithin(tx: Executor, work: WorkProductRow) 
   const result = row?.outcome;
   const closedAt = work.stopReason ? work.closedAt : result?.completedAt ? new Date(result.completedAt) : null;
   if (!result || !closedAt) return;
-  const terminalOutcome = work.stopReason ? "stopped" : result.status;
-  if (terminalOutcome === "scheduled" || terminalOutcome === "unverified") return;
+  const terminalOutcome = work.stopReason ? "stopped" : completedOutcome(result);
+  if (!terminalOutcome) return;
   const [fn] = await tx
     .select({ teamId: businessFunctions.teamId, lookbacksEnabled: businessFunctions.lookbacksEnabled })
     .from(businessFunctions)

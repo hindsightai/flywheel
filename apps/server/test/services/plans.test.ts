@@ -994,3 +994,14 @@ describe("the lead decides in the plan whether the team tests", () => {
     expect((await plan()).request.payload).toMatchObject({ effect: { kind: "accept_plan", tests: false } });
   });
 });
+
+it("pins the declared owner handoff with the accepted plan revision", async () => {
+  const team = await aTeamFromNothing("publish-long-form-content", "Write a guide for our buyers.");
+  await team.writePlan({ body: aPlan(), reason: "The owner takes the completed copy." });
+  const request = await team.requestApproval();
+  await ctx.services.interactions.accept(companyId, (await request.json()).id, {}, by());
+  const [fn] = await ctx.db.select().from(businessFunctions).where(eq(businessFunctions.id, team.made.businessFunctionId));
+  expect(fn?.planDeliveryScopes).toEqual([expect.objectContaining({
+    operation: "manual_handoff", method: "manual", actor: "owner", planRevisionId: fn!.planAcceptedRevisionId,
+  })]);
+});

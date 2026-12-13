@@ -6,6 +6,9 @@ export function DeliveryStatus({ item, fallback }: { item: WorkProductListItem; 
   const t = useTranslations("deliveryStatus");
   const outcome = item.outcome;
   if (!outcome || item.stopReason) return fallback;
+  if (outcome.status === "authorized" && outcome.delivery) {
+    return t(outcome.delivery.operation);
+  }
   if (outcome.status === "unverified") {
     return outcome.publicationExpected && (item.stage?.isTerminal || item.sentOutAt) ? t("unverified") : fallback;
   }

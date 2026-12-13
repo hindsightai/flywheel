@@ -1,6 +1,6 @@
 import { and, eq } from "drizzle-orm";
-import { ruleHits } from "@hindsight-os/db";
-import type { Pipeline, Task, WorkProductDetail } from "@hindsight-os/shared";
+import { artifacts, businessFunctions, evidenceTypes, evidenceTypeVersions, finalStagePolicies, requestReviewObligations, ruleHits, tasks } from "@hindsight-os/db";
+import { manualPublicationEvidence, type Pipeline, type Task, type WorkProductDetail } from "@hindsight-os/shared";
 import { FIRST_TASK, aWrittenTask, boundAgent, createBusinessFunction, createCompany, createTask, createTeam, hireAgent, stagesForType, startRun, writeNextTask } from "../support/fixtures";
 import { createTestContext, type TestContext } from "../support/harness";
 
@@ -95,7 +95,7 @@ async function aCardInReview(): Promise<{ card: WorkProductDetail; review: Task;
   expect((await ctx.request("PATCH", `${base()}/tasks/${watching.id}`, { status: "done", resolution: "Watched." })).status).toBe(200);
   const drafting = (await detailOf(card.id)).tasks.items.find((task) => task.status === "todo" && task.assignee?.id === writer.id)!;
   const writerKey = await keyOn(writer, drafting.id);
-  expect((await ctx.request("PUT", "/api/v1/agents/me/deliverable", { body: "Mem0 costs less.", note: "The first draft." }, writerKey)).status).toBe(200);
+  expect((await ctx.request("PUT", "/api/v1/agents/me/deliverable", { baseRevisionId: null, operationId: crypto.randomUUID(), body: "Mem0 costs less.", note: "The first draft." }, writerKey)).status).toBe(200);
   await writeNextTask(ctx, writerKey, card.id, "review");
   const drafted = await done(drafting.id, writerKey);
   expect(drafted.status, await drafted.clone().text()).toBe(200);
@@ -165,7 +165,7 @@ describe("a review answers each check", () => {
     expect(body.error.message).toContain("write_deliverable");
     expect((await move(card.id, { stageKey: "review" }, writerKey)).status).toBe(422);
     expect((await detailOf(card.id)).stage?.key).toBe("drafted");
-    expect((await ctx.request("PUT", "/api/v1/agents/me/deliverable", { body: "Mem0 costs less (pricing page).", note: "The fix." }, writerKey)).status).toBe(200);
+    expect((await ctx.request("PUT", "/api/v1/agents/me/deliverable", { baseRevisionId: card.deliverable!.revisions[0]!.id, operationId: crypto.randomUUID(), body: "Mem0 costs less (pricing page).", note: "The fix." }, writerKey)).status).toBe(200);
     // The send-back closed the review task. The move to Review starts the task that the maker wrote.
     const moved = await move(card.id, { stageKey: "review" }, writerKey);
     expect(moved.status, await moved.clone().text()).toBe(200);
@@ -179,7 +179,7 @@ describe("a review answers each check", () => {
     expect((await move(card.id, { stageKey: "drafted", task: REWORK }, key)).status).toBe(200);
     const rework = (await detailOf(card.id)).tasks.items.find((task) => task.status === "todo" && task.assignee?.id === writer.id)!;
     const writerKey = await keyOn(writer, rework.id);
-    expect((await ctx.request("PUT", "/api/v1/agents/me/deliverable", { body: "Mem0 costs less (pricing page).", note: "The fix." }, writerKey)).status).toBe(200);
+    expect((await ctx.request("PUT", "/api/v1/agents/me/deliverable", { baseRevisionId: card.deliverable!.revisions[0]!.id, operationId: crypto.randomUUID(), body: "Mem0 costs less (pricing page).", note: "The fix." }, writerKey)).status).toBe(200);
     expect((await move(card.id, { stageKey: "review", task: REVIEW }, writerKey)).status).toBe(200);
     // The send-back closed the first review task. The card is back in Review on a new task. The old answer is for version 1.
     expect((await json<Task>("GET", `/tasks/${review.id}`)).status).toBe("done");
@@ -203,7 +203,7 @@ describe("a review answers each check", () => {
     expect((await ctx.request("PATCH", `${base()}/tasks/${watching.id}`, { status: "done", resolution: "Watched." })).status).toBe(200);
     const drafting = (await detailOf(card.id)).tasks.items.find((task) => task.status === "todo" && task.assignee?.id === writer.id)!;
     const writerKey = await keyOn(writer, drafting.id);
-    expect((await ctx.request("PUT", "/api/v1/agents/me/deliverable", { body: "Mem0 costs less.", note: "The first draft." }, writerKey)).status).toBe(200);
+    expect((await ctx.request("PUT", "/api/v1/agents/me/deliverable", { baseRevisionId: null, operationId: crypto.randomUUID(), body: "Mem0 costs less.", note: "The first draft." }, writerKey)).status).toBe(200);
     const filed = await ctx.request("POST", "/api/v1/agents/me/tasks", { title: "Review the draft", assigneeAgentId: analyst.id, workProductId: card.id }, writerKey);
     expect(filed.status, await filed.clone().text()).toBe(201);
     const review = (await filed.json()) as Task;
@@ -277,4 +277,94 @@ describe("a review answers each check", () => {
     const res = await done(review.id, key);
     expect(res.status, await res.clone().text()).toBe(200);
   });
+});
+
+it("resolves one editable product checkpoint for the stage owner and the chart task, and accepts a chart independently", async () => {
+  const { card, review, key } = await aCardInReview();
+  const support = await createTask(ctx, companyId, { title: "Prepare report charts", parentTaskId: review.id, assignee: { kind: "agent", id: writer.id } });
+  const chartKey = await keyOn(writer, support.id);
+  const ask = (id: string, headers: Record<string, string>, scope: unknown) =>
+    ctx.request("POST", `/api/v1/agents/me/tasks/${id}/request-review`, {
+      summary: "Please check the material.", scope,
+      draft: { subject: "Review the report", body: "Please check the figures.", deliveryKey: crypto.randomUUID(), ...(Reflect.get(scope as object, "kind") === "product_checkpoint" ? { revisionId: card.deliverable!.revisions[0]!.id } : {}) },
+    }, headers);
+  const scope = { kind: "product_checkpoint", workProductId: card.id, stageId: card.stage!.id };
+  const responses = await Promise.all([ask(review.id, key, scope), ask(support.id, chartKey, scope)]);
+  const [first, second] = await Promise.all(responses.map(async res => {
+    expect(res.status, await res.clone().text()).toBe(200);
+    return res.json();
+  }));
+  expect(second.requestThreadId).toBe(first.requestThreadId);
+  const holds = await ctx.db.select().from(requestReviewObligations).where(eq(requestReviewObligations.workProductId, card.id));
+  expect(holds).toHaveLength(1);
+  const target = await json<{target: { documentId: string }}>("GET", `/interactions/${holds[0]!.interactionId}/document-review`);
+  expect(target.target.documentId).toBe(card.deliverable!.documentId);
+  const artifactId = crypto.randomUUID();
+  await ctx.db.insert(artifacts).values({ id: artifactId, companyId, kind: "text", title: "Chart caption", body: "Costs per month", taskId: support.id, producedByAgentId: writer.id });
+  const asset = await ask(support.id, chartKey, { kind: "task_artifact", artifactId });
+  expect(asset.status, await asset.clone().text()).toBe(200);
+  expect((await asset.json()).requestThreadId).not.toBe(first.requestThreadId);
+  await expect(ctx.services.interactions.requestFromAgent(companyId, writer.id, support.id, null, {
+    title: "Approve the report", subject: { kind: "document", title: card.title, documentId: card.deliverable!.documentId, body: card.deliverable!.body, previousBody: null },
+  }, { draft: { subject: "Review the report", body: "Please review.", deliveryKey: crypto.randomUUID() } })).rejects.toThrow(/product_checkpoint/);
+});
+
+it("creates one new gate when an accepted plan changes the handoff destination and rejects the old tab", async () => {
+  const { card, review, key } = await aCardInReview();
+  const revisionId = card.deliverable!.revisions[0]!.id;
+  const evidence = crypto.randomUUID();
+  await ctx.db.insert(evidenceTypes).values({ id: evidence, companyId, businessFunctionId: functionId, key: "handoff" });
+  const acceptPlan = async (version: number, destination: string) => {
+    const versionId = crypto.randomUUID();
+    await ctx.db.insert(evidenceTypeVersions).values({ id: versionId, companyId, evidenceTypeId: evidence,
+      version, reason: "Owner chose the destination", definition: { ...manualPublicationEvidence,
+        delivery: { operation: "manual_handoff", account: "Acme", destination } } });
+    await ctx.db.insert(finalStagePolicies).values({ id: crypto.randomUUID(), companyId, typeId: card.type.id, stageId: card.stage!.id,
+      evidenceVersionId: versionId, version });
+    await ctx.db.update(businessFunctions).set({ planAcceptedRevisionId: crypto.randomUUID() }).where(eq(businessFunctions.id, functionId));
+  };
+  await acceptPlan(1, "Research desk");
+  const ask = () => ctx.request("POST", `/api/v1/agents/me/tasks/${review.id}/request-review`, { summary: "Send the current report.",
+    scope: { kind: "product_checkpoint", workProductId: card.id, stageId: card.stage!.id },
+    draft: { subject: "Send report", body: "Check the report before handoff.", deliveryKey: crypto.randomUUID(), revisionId } }, key);
+  const first = await ask();
+  expect(first.status, await first.clone().text()).toBe(200);
+  const old = (await first.json()).requestThreadId;
+  const [original] = await ctx.db.select().from(requestReviewObligations).where(eq(requestReviewObligations.threadId, old));
+  const path = `/interactions/${original!.interactionId}/document-review`;
+  const { target } = await json<{ target: { attemptId: string; body: string } }>("GET", path);
+  await acceptPlan(2, "Operations desk");
+  const responses = await Promise.all([ask(), ask()]);
+  const ids = await Promise.all(responses.map(async res => { expect(res.status, await res.clone().text()).toBe(200); return (await res.json()).requestThreadId; }));
+  expect(new Set(ids).size).toBe(1);
+  expect(ids[0]).not.toBe(old);
+  expect(await json("GET", path)).toEqual({ target: null });
+  const stale = await ctx.request("POST", base() + path, { revisionId, attemptId: target.attemptId, body: target.body,
+    submissionId: crypto.randomUUID(), outcome: "approve", comments: [] });
+  expect(stale.status).toBe(409);
+});
+
+it("keeps the checkpoint through a replacement task and denies unrelated teams and recipients", async () => {
+  const { card, review, key } = await aCardInReview();
+  const checkpoint = { kind: "product_checkpoint", workProductId: card.id, stageId: card.stage!.id };
+  const ask = (id: string, headers: Record<string, string>) => ctx.request("POST", `/api/v1/agents/me/tasks/${id}/request-review`, {
+    summary: "Review the report", scope: checkpoint, draft: { revisionId: card.deliverable!.revisions[0]!.id, subject: "Review", body: "Check the new report.", deliveryKey: crypto.randomUUID() },
+  }, headers);
+  const original = await ask(review.id, key);
+  expect(original.status, await original.clone().text()).toBe(200);
+  const threadId = (await original.json()).requestThreadId;
+  const outsider = await hireAgent(ctx, companyId, { role: "engineer", name: "Outside agent" });
+  await createTeam(ctx, companyId, { name: "Other team", slug: "other-team", agentIds: [outsider.id] });
+  const outsideTask = await createTask(ctx, companyId, { title: "Other report", parentTaskId: review.id, assignee: { kind: "agent", id: outsider.id } });
+  expect((await ask(outsideTask.id, await keyOn(outsider, outsideTask.id))).status).toBe(403);
+  const support = await createTask(ctx, companyId, { title: "Private support", parentTaskId: review.id, assignee: { kind: "agent", id: writer.id } });
+  await ctx.db.update(tasks).set({ conversationUserId: ctx.operator.id, conversationAgentId: writer.id }).where(eq(tasks.id, support.id));
+  expect((await ask(support.id, await keyOn(writer, support.id))).status).toBe(403);
+  const replacement = await createTask(ctx, companyId, { title: "Finish this review", businessFunctionId: functionId, workProductId: card.id, assignee: { kind: "agent", id: analyst.id } });
+  await ctx.db.update(tasks).set({ workProductStageId: card.stage!.id }).where(eq(tasks.id, replacement.id));
+  const cancel = await ctx.request("PATCH", base() + "/tasks/" + review.id, { status: "cancelled", resolution: "Reassigned the same checkpoint." });
+  expect(cancel.status, await cancel.clone().text()).toBe(200);
+  const next = await ask(replacement.id, await keyOn(analyst, replacement.id));
+  expect(next.status, await next.clone().text()).toBe(200);
+  expect((await next.json()).requestThreadId).toBe(threadId);
 });

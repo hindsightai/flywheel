@@ -12,6 +12,6 @@ export function reviewRecoverySection(input: PromptInput): string[] {
     return lines;
   }
   if (typeof review.lastReply === "string") lines.push("The boss last wrote:", fence(review.lastReply));
-  lines.push("If this exact revision is still ready and there is no live approval, use request_review with the original subject, this draft.threadId, and a new deliveryKey. Ask the boss to approve the version shown in that thread. Leave the decision to the boss.");
+  lines.push(`Read the owner's reply in this thread. When the work is ready, resume this checkpoint using request_review with scope.kind product_checkpoint, workProductId ${String(review.workProductId)}, stageId ${String(review.stageId)}, this draft.threadId and the revision you checked. The server resolves the existing decision.`);
   return lines;
 }

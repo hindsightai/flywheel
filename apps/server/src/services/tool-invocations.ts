@@ -1,5 +1,5 @@
 import type { TaskHoldSeam } from "./tasks";
-import { claimDeliveryCall } from "./delivery-calls";
+import { claimDeliveryCall, recordDeliveryBlocker, resolveDeliveryExecutionTask, verifyDeliveryResult } from "./delivery-calls";
 import { newId, type Database } from "@hindsight-os/db";
 import type { AgentTool, PermissionSource, AgentToolResult, ToolAuditEvent, ToolInvocationDetail, ToolInvocationSummary, ToolEffect, ToolPermission, ToolPolicyDecision, ToolRiskLevel } from "@hindsight-os/shared";
 import { explainHoldInstruction, toolEffect } from "@hindsight-os/shared";
@@ -103,6 +103,7 @@ interface ExecutionTarget {
 }
 
 export interface InvokeInput {
+  deliveryWorkProductId?: string | undefined;
   companyId: string;
   agentId: string;
   /**
@@ -222,6 +223,7 @@ export function createToolInvocationsService(deps: ToolInvocationsDeps) {
     const missing = await deps.toolConnections.missingCredentials(t.companyId, t.connectionId);
     if (missing.length > 0) {
       const message = `${t.name} is not configured yet: the boss has not stored ${missing.join(", ")}.`;
+      await db.transaction(tx => recordDeliveryBlocker(tx, t, message));
       await finish({ status: "failed", errorCode: "missing_secret" });
       await step("failed", { errorCode: "missing_secret", keys: missing });
       await audit({ companyId: t.companyId, type: "call_failed", outcome: "failure", ...actor, connectionId: t.connectionId, toolName: t.name, invocationId: t.invocationId, reasonCode: "missing_secret", details: { keys: missing } });
@@ -232,6 +234,7 @@ export function createToolInvocationsService(deps: ToolInvocationsDeps) {
       const keys = [...credentials.missing, ...credentials.refused];
       const message = `${t.name} is not configured for you: ${keys.join(", ")} could not be used.`;
       const errorCode = credentials.refused.length > 0 ? "secret_not_bound" : "missing_secret";
+      await db.transaction(tx => recordDeliveryBlocker(tx, t, message));
       await finish({ status: "failed", errorCode });
       await step("failed", { errorCode, keys });
       await audit({ companyId: t.companyId, type: "call_failed", outcome: "failure", ...actor, connectionId: t.connectionId, toolName: t.name, invocationId: t.invocationId, reasonCode: "credential_unavailable", details: { keys } });
@@ -248,6 +251,7 @@ export function createToolInvocationsService(deps: ToolInvocationsDeps) {
     let session: McpSession | null = null;
     let result: unknown;
     let delivery = false;
+    let claim: Awaited<ReturnType<typeof claimDeliveryCall>> = null;
     try {
       // The caller travels with the session because a local connection's session is a child process started
       // with credentials on its environment, and a reviewed agent's boundary has to be the fence there too.
@@ -255,15 +259,15 @@ export function createToolInvocationsService(deps: ToolInvocationsDeps) {
         deps.toolConnections.openCallSession(t.companyId, t.connectionId, credentials.values, { agentId: t.agentId, runId: t.runId, taskId: t.taskId }),
         CALL_TIMEOUT_MS,
       );
-      let claim: Awaited<ReturnType<typeof claimDeliveryCall>> = null;
       try {
-        if (t.taskId && t.riskLevel !== "read") {
+        if (t.riskLevel !== "read" || t.upstreamToolName === "browser_deliver_revision") {
           const names = toolNamesAnAllowMustMatch(t.applicationKey, t.upstreamToolName, args);
           const publishes = names.some(name => toolEffect({ name, composioSlug: t.applicationKey === "composio" }) === "publish");
           claim = await db.transaction(tx => claimDeliveryCall(tx, t, args, deps.holds, publishes));
         }
       } catch (error) {
         if (!(error instanceof ConflictError)) throw error;
+        if (error.details?.deliveryAccess) await db.transaction(tx => recordDeliveryBlocker(tx, t, error.message));
         await finish({ status: "denied", errorCode: error.code });
         await step("denied", { reason: error.message });
         return { status: "denied", message: error.message, result: error.details ?? null, invocationId: t.invocationId, retryAt: null };
@@ -273,14 +277,31 @@ export function createToolInvocationsService(deps: ToolInvocationsDeps) {
           await finish({ status: "denied", reason: "delivery_review" });
           return { status: claim.held.preparation ? "denied" : "awaiting_approval", message: claim.held.refusal, result: claim.held.preparation ?? { requestId: claim.held.requestId }, invocationId: t.invocationId, retryAt: null };
         }
-        const status = claim.reconciled ? "ok" : "waiting";
-        if (claim.invocationId !== t.invocationId) await finish({ status: claim.reconciled ? "succeeded" : "failed", reason: "prior_delivery" });
-        return { status, message: claim.reconciled ? "This revision already reached the destination." : "Verify the previous delivery at the destination before retrying.",
+        let reconciled = claim.reconciled;
+        if (!reconciled && claim.proof) {
+          let found: unknown;
+          if (claim.browserDelivery && session.deliverRevision) found = await session.deliverRevision(claim.browserDelivery, true);
+          else if (t.agentId && claim.lookup) {
+            const lookup = await findEntryByNameWithApplication(db, t.companyId, claim.lookup.name);
+            if (lookup?.row.riskLevel === "read" && lookup.row.connectionId === t.connectionId && lookup.row.status === "active") {
+              const read = await service.invoke({ companyId: t.companyId, taskId: t.taskId, runId: t.runId, agentId: t.agentId,
+                name: claim.lookup.name, arguments: claim.lookup.arguments });
+              if (read.status === "ok") found = read.result;
+            }
+          }
+          const proof = claim.proof;
+          if (found) reconciled = await db.transaction(tx => verifyDeliveryResult(tx, proof, found, true));
+        }
+        const status = reconciled ? "ok" : "waiting";
+        if (claim.invocationId !== t.invocationId) await finish({ status: reconciled ? "succeeded" : "failed", reason: "prior_delivery" });
+        return { status, message: reconciled ? "This revision already reached the destination." : "Verify the previous delivery at the destination before retrying.",
           result: { revisionId: claim.revisionId, invocationId: claim.invocationId }, invocationId: claim.invocationId, retryAt: null };
       }
       await updateInvocation(db, t.companyId, t.invocationId, { status: "executing", startedAt });
       delivery = claim?.dispatch === true;
-      const call = session.callTool(t.upstreamToolName, claim?.dispatch ? claim.outgoing : args);
+      if (claim?.dispatch && claim.browserDelivery && !session.deliverRevision) throw new ConflictError("The configured browser delivery adapter is unavailable.");
+      const call = claim?.dispatch && claim.browserDelivery ? session.deliverRevision!(claim.browserDelivery, false) :
+        session.callTool(t.upstreamToolName, claim?.dispatch ? claim.outgoing : args);
       result = session.ownsDeadline?.(t.upstreamToolName) ? await call : await withDeadline(call, CALL_TIMEOUT_MS);
     } catch (error) {
       if (error instanceof BrowserCapacityWait) {
@@ -314,6 +335,16 @@ export function createToolInvocationsService(deps: ToolInvocationsDeps) {
       await finish({ status: "failed", errorCode: "upstream_error", resultBytes, latencyMs });
       await step("failed", { errorCode: "upstream_error", latencyMs });
       return { status: "failed", message: "The destination returned an error.", result, invocationId: t.invocationId, retryAt: null };
+    }
+    if (claim?.dispatch && claim.proof) {
+      const proof = claim.proof;
+      const verified = await db.transaction(tx => verifyDeliveryResult(tx, proof, result));
+      if (!verified) {
+        await finish({ status: "failed", errorCode: "delivery_uncertain", resultBytes, latencyMs });
+        await step("failed", { errorCode: "delivery_uncertain", latencyMs });
+        return { status: "waiting", message: "The destination did not verify the delivery. Inspect the previous attempt before sending again.",
+          result: { invocationId: t.invocationId }, invocationId: t.invocationId, retryAt: null };
+      }
     }
     const readingEvidence = evidenceOf({ toolName: t.upstreamToolName, connectionName: t.connectionName, args, result });
     await finish({ status: "succeeded", resultBytes, latencyMs, readingEvidence });
@@ -379,6 +410,10 @@ export function createToolInvocationsService(deps: ToolInvocationsDeps) {
      */
     async invoke(input: InvokeInput): Promise<AgentToolResult> {
       const now = new Date();
+      if (input.deliveryWorkProductId) {
+        const taskId = await resolveDeliveryExecutionTask(db, input.companyId, input.agentId, input.deliveryWorkProductId);
+        input = { ...input, taskId };
+      }
       const argumentsHash = canonicalArgumentsHash(input.arguments);
       const argumentsSummary = summarize(input.arguments);
       const base = {

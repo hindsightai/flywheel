@@ -1,7 +1,7 @@
 import { and, asc, eq } from "drizzle-orm";
 import { agents, businessFunctions, deliverableTypes, newId, pipelineStages, rules, skills, tasks, workProducts } from "@hindsight-os/db";
 import { TaskCreate } from "@hindsight-os/shared";
-import { aWorkProduct, aWrittenTask, boundAgent, createBusinessFunctionWithNoGuardrails, createCompany, createTeam, hireAgent, stagesForType, startRun } from "../support/fixtures";
+import { deliverableBase, aWorkProduct, aWrittenTask, boundAgent, createBusinessFunctionWithNoGuardrails, createCompany, createTeam, hireAgent, stagesForType, startRun } from "../support/fixtures";
 import { pilotApproved } from "../support/open-the-plan";
 import { createTestContext, type TestContext } from "../support/harness";
 import { deliverableTypesOfTeam, functionOfTask, scopeOfCall, skillOfTask, workProductOfTask } from "../../src/repos/function-of-task";
@@ -183,7 +183,7 @@ describe("the work product a task is a step of", () => {
     };
     await aWrittenTask(ctx, companyId, workProduct.id, "review");
     const first = await doneBy(writer, draft!.id, async (key) => {
-      expect((await ctx.request("PUT", "/api/v1/agents/me/deliverable", { body: "The page.", note: "First draft" }, key)).status).toBe(200);
+      expect((await ctx.request("PUT", "/api/v1/agents/me/deliverable", { ...await deliverableBase(ctx, key), body: "The page.", note: "First draft" }, key)).status).toBe(200);
     });
     expect(first.status, await first.clone().text()).toBe(200);
     // The done of the Writer moved the work with no note. The prompt gives only a move with a note.

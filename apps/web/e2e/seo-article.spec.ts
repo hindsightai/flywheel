@@ -118,7 +118,7 @@ test("an article of the SEO entry goes from the schedule to out, and the person 
       await expect(page.getByTestId("work-properties")).toContainText("Brief");
       // The fake harness writes no deliverable, and the person approves only what the review page shows. The Editor
       // writes 1 version here, as the lead of the team.
-      await json(request.put(`${apiUrl}/api/v1/agents/me/deliverable`, { headers: await asEditor(), data: { workProductId: articleId, title: TITLE, body: `# ${TITLE}\n\nThe page of the flow.\n`, note: "The page of the flow." } }));
+      await json(request.put(`${apiUrl}/api/v1/agents/me/deliverable`, { headers: await asEditor(), data: { baseRevisionId: null, operationId: crypto.randomUUID(), workProductId: articleId, title: TITLE, body: `# ${TITLE}\n\nThe page of the flow.\n`, note: "The page of the flow." } }));
     });
 
     await test.step("each owner writes the task of the next stage, and the article waits for the person in Review", async () => {

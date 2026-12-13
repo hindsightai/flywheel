@@ -147,8 +147,9 @@ test("a fresh review plays both cuts and approves the revised video from Inbox",
       const work = join(instance, "workspaces", companyId, taskId);
       await mkdir(work, { recursive: true });
       await writeFile(join(work, filename), await readFile(join(__dirname, "fixtures", filename)));
+      const read = await successful<{ bodyRevisionId: string | null }>(request.get(api + "/agents/me/deliverable?workProductId=" + product.id, { headers }));
       return successful(request.post(api + "/agents/me/artifacts", {
-        headers, data: { title: filename, path: filename, workProductId: product.id, deliverable: true, note: filename },
+        headers, data: { baseRevisionId: read.bodyRevisionId, operationId: crypto.randomUUID(), title: filename, path: filename, workProductId: product.id, deliverable: true, note: filename },
       }));
     };
     const subject = "Review the pilot cut";

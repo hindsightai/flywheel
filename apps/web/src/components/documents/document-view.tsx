@@ -42,7 +42,7 @@ export function DocumentView({ companyId, documentId, onDeleted }: { companyId: 
   const revise = useReviseDocument(companyId, documentId);
   const rename = useRenameDocument(companyId, documentId);
   const remove = useDeleteDocument(companyId);
-  const [editing, setEditing] = useState(false);
+  const [editBase, setEditBase] = useState<DocumentDetail["currentRevision"] | null>(null);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [viewing, setViewing] = useState<number | null>(null);
   const [renaming, setRenaming] = useState(false);
@@ -71,11 +71,11 @@ export function DocumentView({ companyId, documentId, onDeleted }: { companyId: 
 
   const save = (body: string, summary: string) => {
     revise.mutate(
-      { body, ...(summary ? { summary } : {}) },
+      { body, ...(current.ownerKind === "work_product" && editBase ? { baseRevisionId: editBase.id } : {}), ...(summary ? { summary } : {}) },
       {
         onSuccess: (revised: DocumentDetail) => {
           toast.success(t("revised", { n: revised.currentRevision.revisionNumber }));
-          setEditing(false);
+          setEditBase(null);
           setViewing(null);
         },
       },
@@ -110,8 +110,8 @@ export function DocumentView({ companyId, documentId, onDeleted }: { companyId: 
           </div>
         )}
         <div className="flex items-center gap-1">
-          {!editing && viewing === null ? (
-            <Button variant="outline" size="sm" onClick={() => setEditing(true)}>
+          {!editBase && viewing === null ? (
+            <Button variant="outline" size="sm" onClick={() => setEditBase(current.currentRevision)}>
               <Pencil />
               {t("edit")}
             </Button>
@@ -174,8 +174,8 @@ export function DocumentView({ companyId, documentId, onDeleted }: { companyId: 
 
       {historyOpen ? <RevisionHistory companyId={companyId} documentId={documentId} currentNumber={current.currentRevision.revisionNumber} viewing={viewing} onSelect={(n) => setViewing(n === current.currentRevision.revisionNumber ? null : n)} /> : null}
 
-      {editing ? (
-        <DocumentEditor initialBody={current.currentRevision.body} isPending={revise.isPending} onSave={save} onCancel={() => setEditing(false)} />
+      {editBase ? (
+        <DocumentEditor initialBody={editBase.body} isPending={revise.isPending} onSave={save} onCancel={() => setEditBase(null)} />
       ) : viewing !== null && older.error ? (
         <ErrorState error={older.error} onRetry={() => void older.refetch()} />
       ) : !shown ? (

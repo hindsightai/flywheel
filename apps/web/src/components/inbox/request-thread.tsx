@@ -7,7 +7,7 @@ import { useEffect, useRef, useState } from "react";
 import { useTranslations } from "next-intl";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import {
-  ApprovePayload, CheckboxPayload, ConfirmationPayload, ItemVerdictsPayload, QuestionsPayload, SuggestedTasksPayload,
+  reviewDecisionLabel, ApprovePayload, CheckboxPayload, ConfirmationPayload, ItemVerdictsPayload, QuestionsPayload, SuggestedTasksPayload,
   RequestThreadMutationResult, ReviewPreviewUrl,
   type AccessRequest, type FeedbackItem, type MailboxRow, type RequestThreadAction, type RequestThreadAttachment, type RequestThreadDetail, type RequestThreadMessage,
 } from "@hindsight-os/shared";
@@ -217,6 +217,11 @@ function RequestReadingPane({ thread, rows, returnTo, access, feedback, embedded
   const replyLabel = askAboutDocument ? t("askAboutDocument") : recipient ? t("replyToRole", { role: recipient }) : t("reply");
   const choiceQuestion = !!options?.length && !sourceAction && live.some(action => action.key === "respond");
   const writing = !!thread.ownerAgentId && canReply && (composing || !!body);
+  const decisionLabel = payload && reviewDecisionLabel(payload);
+  const destination = payload?.effect?.kind === "send_out" ? payload.effect.scope : null;
+  const decisionSubject = activeMessage?.review?.title ?? payload?.reviewedDocument?.title ??
+    (payload?.subject?.kind === "document" ? payload.subject.title : payload?.subject?.kind === "task_action" ? payload.subject.taskTitle : null);
+  const heading = decisionLabel ? [decisionLabel, decisionSubject, destination && `${destination.destination} (${destination.account})`].filter(Boolean).join(" · ") : thread.subject;
   const composer = thread.ownerAgentId && canReply ? (
     <form className="mt-1 grid gap-2 rounded-lg border border-border bg-background px-3 py-3 focus-within:border-ring" onSubmit={(event) => {
       event.preventDefault();
@@ -269,7 +274,7 @@ function RequestReadingPane({ thread, rows, returnTo, access, feedback, embedded
     {decisionError}
   </div>;
   const controls = (!messageId || messageId === last) && <>
-      {nested && thread.currentAttemptId && <h3 className="font-medium">{thread.subject}</h3>}
+      {thread.currentAttemptId && (nested || decisionLabel) && <h3 className="font-medium">{heading}</h3>}
       {thread.currentAttemptId && !!live.length && (
         <div key={thread.currentAttemptId} className="grid gap-3">
           {sourceAction && ask && !ask.verifying && (!ask.expectedAttemptId || ask.expectedAttemptId === thread.currentAttemptId) && <BrowserRequest ask={{ ...ask, requestThreadId: thread.id, expectedAttemptId: thread.currentAttemptId }} returnTo={returnTo} />}
@@ -372,6 +377,7 @@ function RequestChoices({ thread, actions, busy, act, fileFor, hideAccept, docum
   const questions = interaction?.kind === "questions" ? QuestionsPayload.safeParse(payload).data?.questions : undefined;
   const checklist = interaction?.kind === "checkbox_confirmation" ? CheckboxPayload.safeParse(payload).data : undefined;
   const approval = interaction?.kind === "approve" ? ApprovePayload.safeParse(payload).data : undefined;
+  const decisionLabel = approval && reviewDecisionLabel(approval);
   const confirmation = interaction?.kind === "confirmation" ? ConfirmationPayload.safeParse(payload).data : undefined;
   const suggested = interaction?.kind === "suggested_tasks" ? SuggestedTasksPayload.safeParse(payload).data : undefined;
   const verdicts = interaction?.kind === "item_verdicts" ? ItemVerdictsPayload.safeParse(payload).data : undefined;
@@ -463,7 +469,7 @@ function RequestChoices({ thread, actions, busy, act, fileFor, hideAccept, docum
             if (current?.document?.decisionVersion && (key === "approve" || key === "accept")) return act(key, { shownDocument: current.document.decisionVersion });
             act(key);
           }}>{key === "reject" ? (payload?.setup === true && payload.optional === true ? t("skipConnection") : confirmation?.rejectLabel ?? checklist?.rejectLabel ?? label) :
-            key === "approve" && approval?.effect?.kind === "accept_plan" ? t("acceptPlan") : key === "approve" && documentReview && !approval?.effect && !review && label === "Approve" ? (current?.document?.documentType ? t("approveDocumentType", { type: current.document.documentType }) : t("approveDocument")) : label}</Button>;
+            key === "approve" && approval?.effect?.kind === "accept_plan" ? t("acceptPlan") : key === "approve" && decisionLabel && (!review || approval?.effect?.kind === "send_out" && approval.effect.scope) ? decisionLabel : key === "approve" && documentReview && !approval?.effect && !review && label === "Approve" ? (current?.document?.documentType ? t("approveDocumentType", { type: current.document.documentType }) : t("approveDocument")) : label}</Button>;
         })}
         {other}
       </div>

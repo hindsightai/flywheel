@@ -57,7 +57,14 @@ test("the review page plays the file each version names, through drafts, a later
     const runTask = await taskOf(await asEditor());
     const identifier = (await json<{ identifier: string }>(request.get(at(`/tasks/${runTask}`)))).identifier;
 
-    const write = async (body: string) => json(request.put(`${apiUrl}/api/v1/agents/me/deliverable`, { headers: await asEditor(), data: { workProductId: workProduct.id, body, note: body } }));
+    const preconditions = async (headers: Record<string, string>) => {
+      const read = await json<{ bodyRevisionId: string | null }>(request.get(`${apiUrl}/api/v1/agents/me/deliverable?workProductId=${workProduct.id}`, { headers }));
+      return { baseRevisionId: read.bodyRevisionId, operationId: crypto.randomUUID() };
+    };
+    const write = async (body: string) => {
+      const headers = await asEditor();
+      return json(request.put(`${apiUrl}/api/v1/agents/me/deliverable`, { headers, data: { ...await preconditions(headers), workProductId: workProduct.id, body, note: body } }));
+    };
     /** Hand over a file. With `deliverable`, it is the file of a new version. Answers the URL the player plays. */
     const handOver = async (filename: string, options: { deliverable?: boolean; text?: string } = {}) => {
       // The file goes in the directory of the run that sends the request. A new run works on a new task.
@@ -65,7 +72,7 @@ test("the review page plays the file each version names, through drafts, a later
       const own = join(instanceDir, "workspaces", companyId!, await taskOf(headers));
       await mkdir(own, { recursive: true });
       await writeFile(join(own, filename), `${filename} ${stamp}`);
-      const data = { title: filename, path: filename, workProductId: workProduct.id, ...(options.deliverable ? { deliverable: true, note: `Handed over ${filename}` } : {}), ...(options.text ? { text: options.text } : {}) };
+      const data = { title: filename, path: filename, workProductId: workProduct.id, ...(options.deliverable ? { ...await preconditions(headers), deliverable: true, note: `Handed over ${filename}` } : {}), ...(options.text ? { text: options.text } : {}) };
       const made = await json<{ asset: { url: string } | null }>(request.post(`${apiUrl}/api/v1/agents/me/artifacts`, { headers, data }));
       return made.asset!.url;
     };

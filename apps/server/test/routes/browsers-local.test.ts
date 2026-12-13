@@ -247,7 +247,7 @@ describe("the connection", () => {
   it("is healthy where a Chromium was found, and offers the page-level tools", async () => {
     expect(connection).toMatchObject({ transport: "rest_api", authKind: "none", health: "healthy", config: { url: "hindsight://browser" } });
     const catalog = (await (await ctx.request("GET", `/api/v1/companies/${companyId}/tool-connections/${connection.id}/catalog`)).json()).items as Array<{ toolName: string; riskLevel: string }>;
-    expect(catalog.map((t) => t.toolName).sort()).toEqual(["browser_click", "browser_end", "browser_navigate", "browser_press", "browser_profiles", "browser_read", "browser_screenshot", "browser_scroll", "browser_sessions", "browser_start", "browser_status", "browser_type", "browser_upload"]);
+    expect(catalog.map((t) => t.toolName).sort()).toEqual(["browser_click", "browser_deliver_revision", "browser_end", "browser_navigate", "browser_press", "browser_profiles", "browser_read", "browser_screenshot", "browser_scroll", "browser_sessions", "browser_start", "browser_status", "browser_type", "browser_upload"]);
     // 2026-11-20, MYORGA-529: "Ask me before you delete anything outside Hindsight OS" held the Reviewer's browser_end.
     expect(catalog.find((t) => t.toolName === "browser_end")!.riskLevel).toBe("read");
   });

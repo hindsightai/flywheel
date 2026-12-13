@@ -1,4 +1,4 @@
-import type { TaskInteraction, ReviewedDocumentRevision, SharedMessageDocument, EvidenceDefinition, MetricSourceDeclaration, MeasureMeaning, MetricCalculation, WorkMemoryPolicy, SubmitWorkMemory, FeedbackDecisionReport, StageReview, RequestReviewEvidence } from "@hindsight-os/shared";
+import type { DeliveryScope, TaskInteraction, ReviewedDocumentRevision, SharedMessageDocument, EvidenceDefinition, MetricSourceDeclaration, MeasureMeaning, MetricCalculation, WorkMemoryPolicy, SubmitWorkMemory, FeedbackDecisionReport, StageReview, RequestReviewEvidence } from "@hindsight-os/shared";
 import type { PackageRelease, PackageSelection, EffectiveDefinition, DashboardDefinition, SolutionGettingStartedStep, SolutionInstantiated } from "@hindsight-os/shared";
 import { sql } from "drizzle-orm";
 import {
@@ -462,6 +462,20 @@ export const documentRevisions = hos.table(
     check("document_revisions_number_positive", sql`${t.revisionNumber} >= 1`),
     actorPair("document_revisions_author_pair", t.authorKind, t.authorId),
   ],
+);
+
+/** A retry returns the original result, including writes whose body already matched. */
+export const documentWriteOperations = hos.table(
+  "document_write_operations",
+  {
+    documentId: uuid("document_id").notNull().references(() => documents.id, { onDelete: "cascade" }),
+    agentId: uuid("agent_id").notNull(),
+    operationId: uuid("operation_id").notNull(),
+    fingerprint: text("fingerprint").notNull(),
+    revisionId: uuid("revision_id").notNull().references(() => documentRevisions.id, { onDelete: "cascade" }),
+    artifactId: uuid("artifact_id").references((): AnyPgColumn => artifacts.id, { onDelete: "set null" }),
+  },
+  t => [primaryKey({ columns: [t.documentId, t.agentId, t.operationId] })],
 );
 
 export const projects = hos.table(
@@ -1784,6 +1798,9 @@ export const toolInvocations = hos.table(
     policyIds: jsonb("policy_ids").$type<string[]>().notNull().default([]),
     profileIds: jsonb("profile_ids").$type<string[]>().notNull().default([]),
     /** The canonical hash the approval signs over; also the idempotency anchor for a retried call. */
+    deliveryScope: jsonb("delivery_scope").$type<DeliveryScope>(),
+    deliveryKey: text("delivery_key"),
+    deliveryVerification: jsonb("delivery_verification").$type<{ remoteReference: string; verifiedAt: string }>(),
     deliveryWorkProductId: uuid("delivery_work_product_id").references((): AnyPgColumn => workProducts.id, { onDelete: "cascade" }),
     deliveryRevisionId: uuid("delivery_revision_id").references((): AnyPgColumn => documentRevisions.id),
     argumentsHash: text("arguments_hash").notNull(),
@@ -1791,7 +1808,7 @@ export const toolInvocations = hos.table(
      * Keys and byte count. The arguments themselves are never stored. A Composio execute call also stores the tool
      * slugs it names, in upper case, so the Tools page can list each slug that was called.
      */
-    argumentsSummary: jsonb("arguments_summary").$type<{ keys: string[]; bytes: number; slugs?: string[] }>(),
+    argumentsSummary: jsonb("arguments_summary").$type<{ keys: string[]; bytes: number; slugs?: string[]; deliveryRemoteReference?: string }>(),
     catalogVersionHash: text("catalog_version_hash"),
     resultBytes: integer("result_bytes"),
     /**
@@ -1808,7 +1825,8 @@ export const toolInvocations = hos.table(
     updatedAt: updatedAt(),
   },
   (t) => [
-    uniqueIndex("tool_invocations_delivery_idx").on(t.deliveryWorkProductId, t.connectionId, t.toolName).where(sql`${t.deliveryWorkProductId} is not null`),
+    uniqueIndex("tool_invocations_delivery_idx").on(t.deliveryWorkProductId, t.connectionId, t.toolName).where(sql`${t.deliveryWorkProductId} is not null and ${t.deliveryKey} is null`),
+    uniqueIndex("tool_invocations_delivery_key_idx").on(t.deliveryKey).where(sql`${t.deliveryKey} is not null`),
     index("tool_invocations_company_created_idx").on(t.companyId, t.createdAt),
     index("tool_invocations_run_idx").on(t.companyId, t.runId),
     index("tool_invocations_connection_idx").on(t.companyId, t.connectionId, t.createdAt),
@@ -4823,6 +4841,7 @@ export const businessFunctions = hos.table(
      */
     planAcceptedAt: tz("plan_accepted_at"),
     /** The revision of the plan the person accepted. No foreign key: a revision is never deleted alone. */
+    planDeliveryScopes: jsonb("plan_delivery_scopes").$type<DeliveryScope[]>(),
     planAcceptedRevisionId: uuid("plan_accepted_revision_id"),
     /**
      * UX fixes, Task 5: the name the lead gave the function in its plan. Null until the lead names it.
@@ -5011,7 +5030,7 @@ export const workProducts = hos.table(
     /** Why it was stopped before its last stage. Null for a work product that was not stopped. */
     stopReason: text("stop_reason"),
     /** The revision selected for delivery. Legacy selections can predate an attributable authorization. */
-    deliveryAuthorization: jsonb("delivery_authorization").$type<{ revisionId: string | null; kind: "review" | "policy"; interactionId: string | null; ruleId: string | null }>(),
+    deliveryAuthorization: jsonb("delivery_authorization").$type<{ revisionId: string | null; kind: "review" | "policy"; scope?: DeliveryScope; blocker?: string; interactionId: string | null; ruleId: string | null }>(),
     approvedRevisionId: uuid("approved_revision_id").references((): AnyPgColumn => documentRevisions.id, { onDelete: "set null" }),
     source: text("source").notNull(),
     externalRef: text("external_ref"),

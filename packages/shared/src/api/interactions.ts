@@ -1,4 +1,5 @@
-import { RequestMessageDraft } from "./request-message";
+import { DeliveryScope } from "./work-evidence";
+import { ReviewScope, RequestMessageDraft } from "./request-message";
 import {MilestoneKey} from "./business-functions";
 import { z } from "zod";
 import { ActKind, RuleTool } from "../domain/guardrails";
@@ -209,12 +210,12 @@ const ScheduleAsked = z.union([z.object({ agentId: Id, items: z.array(ScheduleIt
  */
 export const RequestEffect = z
   .discriminatedUnion("kind", [
-    z.object({ kind: z.literal("send_out"), taskId: Id, resumeDelivery: z.literal(true).optional(), move: z.object({ workProductId: Id, fromStageId: Id, toStageId: Id, note: z.string().nullable(), task: z.object({ title: z.string(), description: z.string(), documentIds: z.array(Id).optional() }).nullable() }).optional() }),
+    z.object({ kind: z.literal("send_out"), taskId: Id, scope: DeliveryScope.optional(), resumeDelivery: z.literal(true).optional(), move: z.object({ workProductId: Id, fromStageId: Id, toStageId: Id, note: z.string().nullable(), task: z.object({ title: z.string(), description: z.string(), documentIds: z.array(Id).optional() }).nullable() }).optional() }),
     z.object({ kind: z.literal("complete_task"), taskId: Id }),
     z.object({ kind: z.literal("run_tool_call"), toolActionRequestId: Id }),
     z.object({ kind: z.literal("hire_agent"), agentId: Id }),
     /** Part 9, Task 9.3: the person accepts this revision of the function's plan. Then the lead may hire. */
-    z.object({ kind: z.literal("accept_plan"), businessFunctionId: Id, documentId: Id, revisionId: Id, tests: z.boolean().optional() }),
+    z.object({ kind: z.literal("accept_plan"), businessFunctionId: Id, documentId: Id, revisionId: Id, deliveryScopes: z.array(DeliveryScope).optional(), tests: z.boolean().optional() }),
     /**
      * Part C2: a rule with the act `change_skill` held this write. The yes writes the files as a new version of the
      * team's skill, or as a new skill. `agentIds` is the set of agents that get it. Null keeps the set the skill has.
@@ -419,6 +420,10 @@ export const ReviewedDocumentRevision = z.object({ documentId: Id, revisionId: I
 export type ReviewedDocumentRevision = z.infer<typeof ReviewedDocumentRevision>;
 
 export const ApprovePayload = z.object({
+  reviewScope: ReviewScope.optional(),
+  artifactRevisionId: Id.optional(),
+  initiatingTaskId: Id.optional(),
+  initiatingAgentId: Id.optional(),
   decisionKey: Slug.optional(),
   checkpoint: Slug.optional(),
   title: Label,
@@ -452,6 +457,18 @@ export const ApprovePayload = z.object({
   attachments: RequestAttachments.optional(),
 });
 export type ApprovePayload = z.infer<typeof ApprovePayload>;
+
+/** Describe only the consequence the server bound to this decision. */
+export function reviewDecisionLabel(payload: ApprovePayload): string | null {
+  if (payload.reviewScope?.kind === "task_artifact") return "Accept artifact";
+  if (payload.effect?.kind === "send_out" && payload.effect.scope) {
+    return { manual_handoff: "Approve owner handoff", upload_draft: "Approve draft upload", publish: "Authorize publication" }[payload.effect.scope.operation];
+  }
+  if (payload.effect?.kind === "complete_task") return "Approve task completion";
+  if (payload.effect?.kind === "send_out") return "Approve for sending out";
+  if (!payload.effect && !payload.reviewedDocument) return "Record agreement";
+  return null;
+}
 
 /**
  * What an agent posts to `request_approval`. The server makes an `approve` request on the named task, or on the

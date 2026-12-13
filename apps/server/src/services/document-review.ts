@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { and, desc, eq, inArray, isNotNull, isNull, or } from "drizzle-orm";
 import { documentAnnotationComments, documentAnnotations, documentReviewSubmissions, documentRevisions, documents, newId, requestReviewObligations, tasks, type Tx } from "@hindsight-os/db";
-import { can } from "@hindsight-os/shared";
+import { can, reviewDecisionLabel } from "@hindsight-os/shared";
 import type { ApprovePayload, DocumentReviewSubmit, DocumentReviewTarget, TaskInteraction } from "@hindsight-os/shared";
 import { ConflictError, NotFoundError, ValidationError } from "../errors";
 import * as docs from "../repos/documents";
@@ -101,10 +101,11 @@ async function targetWithin(tx: Tx, { row, thread, actor }: ReviewContext) {
   const open = await tx.select({ id: documentAnnotations.id }).from(documentReviewSubmissions)
     .innerJoin(documentAnnotations, eq(documentAnnotations.reviewSubmissionId, documentReviewSubmissions.id))
     .where(and(chain, isNull(documentAnnotations.resolvedAt)));
+  const decisionLabel = reviewDecisionLabel(payload);
   const target: DocumentReviewTarget = { documentId: version.doc.id, revisionId, revisionNumber: version.revision.revisionNumber,
     body: version.revision.body, title: version.doc.title, attemptId: attempt?.id ?? null,
     ...(attempt?.review?.authorizationLabel && !/^Approve revision \d+$/.test(attempt.review.authorizationLabel)
-      ? { authorizationLabel: attempt.review.authorizationLabel } : effect?.kind === "send_out" ? { authorizationLabel: "Approve for sending out" } : {}),
+      ? { authorizationLabel: attempt.review.authorizationLabel } : decisionLabel ? { authorizationLabel: decisionLabel } : {}),
     previousBody: baseline?.body ?? null, previousReviewerRevisionId: baseline?.id ?? null, priorAnnotationIds: open.map(a => a.id) };
   return { target, doc: version.doc, payload };
 }

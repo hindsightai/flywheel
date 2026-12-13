@@ -9,7 +9,13 @@ export function workOutcomeSql(workId: SQLWrapper = sql`"hindsight_os"."work_pro
     select jsonb_build_object(
       'status', result.status,
       'publicationExpected', facts.publication,
-      'open', w.stop_reason is null and case when facts.publication then result.status <> 'published'
+      'delivery', case when binding.scope is not null then jsonb_build_object(
+        'operation', binding.scope->>'operation', 'destination', binding.scope->>'destination',
+        'account', binding.scope->>'account', 'actor', binding.scope->>'actor',
+        'blocker', coalesce(w.delivery_authorization->>'blocker',binding.scope->>'blocker'), 'verifiedAt', attempt.delivery_verification->>'verifiedAt') end,
+      'open', w.stop_reason is null and case when result.status in ('authorized','blocked','uncertain') then true
+        when result.status = 'draft_uploaded' then facts.publication
+        when facts.publication then result.status <> 'published'
         else result.status <> 'handed_over' and w.sent_out_at is null and w.closed_at is null end,
       'revisionId', w.approved_revision_id,
       'handedOverAt', ${utc(sql`facts.handed_at`)},
@@ -19,7 +25,8 @@ export function workOutcomeSql(workId: SQLWrapper = sql`"hindsight_os"."work_pro
         when result.status = 'handed_over' and not facts.publication then facts.handed_at end)`)},
       'confirmedAt', case when result.status in ('published','completed') then ${utc(sql`coalesce(e.recorded_at,legacy.recorded_at)`)} end,
       'confirmedBy', case when result.status in ('published','completed') then coalesce(e.actor_id,legacy.author_id) end,
-      'externalReference', case when result.status in ('published','scheduled')
+      'externalReference', case when result.status = 'draft_uploaded' then attempt.delivery_verification->>'remoteReference'
+        when result.status in ('published','scheduled')
         then coalesce(e.values->>'externalReference',e.target->>(v.definition#>>'{publicLink,identityField}'),
           (select string_agg(entry.value, ' / ' order by entry.key)
            from jsonb_each_text(e.target) entry where entry.key <> 'revisionId' and not coalesce(v.definition->'boundValues', '{}'::jsonb) ? entry.key)) end,
@@ -35,6 +42,14 @@ export function workOutcomeSql(workId: SQLWrapper = sql`"hindsight_os"."work_pro
     left join hindsight_os.work_product_evidence e on e.id = target.observation_id and e.work_product_id = w.id and e.policy_id = p.id
     left join hindsight_os.artifacts handoff on handoff.work_product_id = w.id
       and handoff.company_id = w.company_id and handoff.delivery_revision_id = w.approved_revision_id
+    cross join lateral (select case when w.approved_revision_id::text = w.delivery_authorization->>'revisionId'
+      then w.delivery_authorization->'scope' end as scope) binding
+    left join lateral (
+      select i.id, i.delivery_verification from hindsight_os.tool_invocations i
+      where binding.scope is not null and i.company_id = w.company_id and i.delivery_work_product_id = w.id
+        and i.delivery_revision_id = w.approved_revision_id and i.delivery_scope = binding.scope
+      order by i.created_at desc, i.id desc limit 1
+    ) attempt on true
     left join lateral (
       select d_rev.author_id, d_rev.created_at as recorded_at, parsed.published_at
       from hindsight_os.documents d
@@ -72,16 +87,30 @@ export function workOutcomeSql(workId: SQLWrapper = sql`"hindsight_os"."work_pro
     ) facts
     cross join lateral (select case
       when w.stop_reason is not null then 'unverified'
-      when legacy.published_at is not null or (facts.publication and facts.delivered_revision and facts.accepted) then 'published'
-      when facts.publication and facts.delivered_revision and facts.schedule is not null then 'scheduled'
+      when legacy.published_at is not null or (facts.publication and facts.delivered_revision and facts.accepted
+        and binding.scope->>'operation' is distinct from 'upload_draft') then 'published'
+      when binding.scope->>'operation' = 'upload_draft' and attempt.delivery_verification->>'remoteReference' is not null then 'draft_uploaded'
+      when binding.scope is not null and (binding.scope->>'method' = 'blocked' or w.delivery_authorization->>'blocker' is not null) then 'blocked'
+      when attempt.id is not null and attempt.delivery_verification is null then 'uncertain'
+      when facts.publication and facts.delivered_revision and facts.schedule is not null
+        and binding.scope->>'operation' is distinct from 'upload_draft' then 'scheduled'
       when not facts.publication and facts.accepted and (w.sent_out_at is not null or w.closed_at is not null)
         and (v.definition->>'requireApproval' = 'false' or facts.delivered_revision) then 'completed'
+      when binding.scope->>'operation' in ('upload_draft','publish') then 'authorized'
       when facts.handed_at is not null then 'handed_over'
+      when binding.scope is not null then 'authorized'
       when w.closed_at is not null and not facts.publication and p.id is null then 'completed'
       else 'unverified' end as status
     ) result
     where w.id = ${workId}
   )`;
+}
+
+/** These are the completed outcomes eligible for a work-product lookback. */
+export function completedOutcome(outcome: WorkOutcome) {
+  if (!outcome.completedAt) return null;
+  const { status } = outcome;
+  return status === "published" || status === "completed" || status === "handed_over" ? status : null;
 }
 
 export function openWorkSql() {

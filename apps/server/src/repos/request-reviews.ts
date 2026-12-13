@@ -1,4 +1,5 @@
-import { requestThreadVisibleTo, type RequestThreadActor } from "./request-threads";
+import { deliveryScopeForProduct } from "../services/delivery-scope";
+import { closeRequestAttemptForSource, requestThreadVisibleTo, type RequestThreadActor } from "./request-threads";
 import { mailRecipient } from "./mail-recipient";
 import { agentWakeupRequests, documentReviewSubmissions, requestThreadMessages, runs, tasks, workProducts, requestThreads, requestReviewObligations, requestThreadAttempts, taskInteractions, type Executor } from "@hindsight-os/db";
 import { and, eq, exists, inArray, ne, or, sql, type SQL } from "drizzle-orm";
@@ -56,17 +57,22 @@ export function withdrawReviewsForWorkProduct(db: Executor, companyId: string, w
   return changeReviews(db, companyId, eq(requestReviewObligations.workProductId, workProductId), "withdrawn");
 }
 
-export function withdrawReviewsForTask(
+export async function withdrawReviewsForTask(
   db: Executor, companyId: string, taskId: string, status: "done" | "cancelled", winningInteractionId?: string,
 ) {
   // A rework task can finish without settling the review of the later work product stage.
   const isSource = db.select({ id: taskInteractions.id }).from(taskInteractions)
     .where(and(eq(taskInteractions.id, requestReviewObligations.interactionId), eq(taskInteractions.taskId, taskId)));
-  return changeReviews(db, companyId, and(
+  const productCheckpoint = exists(db.select({ id: taskInteractions.id }).from(taskInteractions)
+    .where(and(eq(taskInteractions.id, requestReviewObligations.interactionId),
+      sql`${taskInteractions.payload} #>> '{reviewScope,kind}' = 'product_checkpoint'`)));
+  const source = and(
     eq(requestReviewObligations.taskId, taskId),
     status === "done" ? exists(isSource) : undefined,
     winningInteractionId ? ne(requestReviewObligations.interactionId, winningInteractionId) : undefined,
-  )!, "withdrawn");
+  )!;
+  await changeReviews(db, companyId, and(source, productCheckpoint)!, "revising");
+  await changeReviews(db, companyId, and(source, sql`not ${productCheckpoint}`)!, "withdrawn");
 }
 
 export async function reviewForThread(db: Executor, companyId: string, threadId: string) {
@@ -83,10 +89,14 @@ export async function moveReviewToReworker(db: Executor, companyId: string, inte
 
 /** The thread is one occurrence. A new occurrence can open after the old obligation settles. */
 export async function reviewGate(db: Executor, companyId: string, workProductId: string, taskId: string, effect: string, decision?: string) {
-  const [scope] = await db.select({ recipient: mailRecipient, stage: workProducts.stageId }).from(tasks)
+  const [scope] = await db.select({ recipient: mailRecipient, work: workProducts }).from(tasks)
     .innerJoin(workProducts, and(eq(workProducts.id, workProductId), eq(workProducts.companyId, tasks.companyId)))
     .where(and(eq(tasks.id, taskId), eq(tasks.companyId, companyId)));
-  return scope && { key: JSON.stringify([scope.recipient, scope.stage ?? taskId, effect, decision ?? null]), recipient: scope.recipient };
+  if (!scope) return;
+  const delivery = effect === "send_out" ? await deliveryScopeForProduct(db, scope.work) : null;
+  const binding = delivery ? [delivery.planRevisionId, delivery.policyId, delivery.operation, delivery.destination, delivery.account, delivery.method, delivery.connectionId, delivery.identityId] : null;
+  const legacy = JSON.stringify([scope.recipient, scope.work.stageId ?? taskId, effect, decision ?? null]);
+  return { key: JSON.stringify([scope.recipient, scope.work.stageId, effect, decision ?? null, binding, scope.work.enteredStageAt]), binding, legacy, recipient: scope.recipient };
 }
 
 export async function existingReviewThread(db: Executor, companyId: string, workProductId: string, taskId: string, effectKind: "complete_task" | "send_out", decision?: string) {
@@ -96,9 +106,25 @@ export async function existingReviewThread(db: Executor, companyId: string, work
     .innerJoin(requestThreads, eq(requestThreads.id, requestReviewObligations.threadId))
     .where(and(eq(requestReviewObligations.companyId, companyId), eq(requestReviewObligations.workProductId, workProductId),
       eq(requestReviewObligations.effectKind, effectKind), active, sql`${requestThreads.recipientUserId} is not distinct from ${gate.recipient}::uuid`,
-      or(eq(requestReviewObligations.gateKey, gate.key), and(eq(requestReviewObligations.taskId, taskId),
+      or(eq(requestReviewObligations.gateKey, gate.key), !gate.binding ? eq(requestReviewObligations.gateKey, gate.legacy) : undefined, and(eq(requestReviewObligations.taskId, taskId),
+        sql`coalesce(${requestReviewObligations.gateKey}::jsonb -> 4, 'null'::jsonb) = ${JSON.stringify(gate.binding)}::jsonb`,
         or(decision ? undefined : sql`${requestReviewObligations.gateKey} is null`, and(eq(requestReviewObligations.status, "revising"), sql`${requestReviewObligations.gateKey}::jsonb ->> 3 is not distinct from ${decision ?? null}::text`)))))).limit(2);
   return rows.length === 1 ? rows[0]!.id : undefined;
+}
+
+/** A new accepted plan replaces the previous destination at this checkpoint. Keep its messages and receipts. */
+export async function withdrawObsoleteDeliveryReviews(db: Executor, companyId: string, workProductId: string, gateKey: string) {
+  const previous = await db.select({ id: requestReviewObligations.interactionId })
+    .from(requestReviewObligations).where(and(eq(requestReviewObligations.companyId, companyId),
+      eq(requestReviewObligations.workProductId, workProductId), eq(requestReviewObligations.effectKind, "send_out"), active,
+      sql`(${requestReviewObligations.gateKey}::jsonb - 4) = (${gateKey}::jsonb - 4)`,
+      ne(requestReviewObligations.gateKey, gateKey)));
+  for (const { id } of previous) {
+    await closeRequestAttemptForSource(db, companyId, { kind: "interaction", id }, "superseded", "delivery_scope_changed");
+    await db.update(taskInteractions).set({ status: "withdrawn", resolvedAt: new Date() })
+      .where(and(eq(taskInteractions.companyId, companyId), eq(taskInteractions.id, id), eq(taskInteractions.status, "pending")));
+    await settleReview(db, companyId, id, "withdrawn");
+  }
 }
 
 export async function taskRequiresReview(db: Executor, companyId: string, taskId: string): Promise<boolean> {

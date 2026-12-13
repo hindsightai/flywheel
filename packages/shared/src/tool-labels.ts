@@ -163,6 +163,7 @@ const BROWSER_PHRASES: Record<LocalBrowserToolName | HostedBrowserToolName, stri
   browser_status: "look at the page",
   browser_navigate: "go to a page",
   browser_click: "click on the page",
+  browser_deliver_revision: "deliver the approved revision",
   browser_upload: "upload a file to the page",
   browser_type: "type on the page",
   browser_press: "press a key",

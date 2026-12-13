@@ -64,7 +64,11 @@ export const WorkProductPreview = z
 export type WorkProductPreview = z.infer<typeof WorkProductPreview>;
 
 export const WorkOutcome = z.object({
-  status: z.enum(["unverified", "handed_over", "scheduled", "published", "completed"]),
+  status: z.enum(["unverified", "authorized", "blocked", "uncertain", "draft_uploaded", "handed_over", "scheduled", "published", "completed"]),
+  delivery: z.object({
+    operation: z.enum(["upload_draft", "publish", "manual_handoff"]), destination: z.string(), account: z.string(),
+    actor: z.enum(["stage_owner", "owner"]), blocker: z.string().nullable(), verifiedAt: z.iso.datetime().nullable(),
+  }).nullable().optional(),
   revisionId: Id.nullable(),
   handedOverAt: z.iso.datetime().nullable(),
   scheduledFor: z.iso.datetime({ offset: true }).nullable(),
@@ -238,6 +242,21 @@ export const WorkProductDeliverable = z
   .object({ documentId: Id, title: z.string(), body: z.string(), format: DocumentFormat, revisions: z.array(WorkProductDeliverableRevision) })
   .meta({ id: "WorkProductDeliverable" });
 export type WorkProductDeliverable = z.infer<typeof WorkProductDeliverable>;
+
+export const DeliverableWritePreconditions = z.object({
+  baseRevisionId: Id.nullable().optional(),
+  operationId: Id.optional(),
+});
+
+export const AgentDeliverableRead = z.object({
+  workProductId: Id,
+  workProductTitle: z.string(),
+  currentRevisionId: Id.nullable(),
+  bodyRevisionId: Id.nullable(),
+  deliverable: WorkProductDeliverable.nullable(),
+});
+export type AgentDeliverableRead = z.infer<typeof AgentDeliverableRead>;
+
 
 export const WorkProductDetail = WorkProductListItem.extend({
   deliveryDecision: z.object({

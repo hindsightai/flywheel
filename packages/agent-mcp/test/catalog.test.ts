@@ -1038,11 +1038,12 @@ describe("work products and their tasks", () => {
     const write = tool("write_deliverable");
     await read.call(z.object(read.input).parse({}), api, env);
     await read.call(z.object(read.input).parse({ workProductId: "wp1", revision: 2 }), api, env);
-    await write.call(z.object(write.input).parse({ body: "Text", note: "Added the second section.", title: null }), api, env);
+    const operationId = crypto.randomUUID();
+    await write.call(z.object(write.input).parse({ baseRevisionId: null, operationId, body: "Text", note: "Added the second section.", title: null }), api, env);
     expect(calls).toEqual([
       { method: "GET", path: "/api/v1/agents/me/deliverable" },
       { method: "GET", path: "/api/v1/agents/me/deliverable?workProductId=wp1&revision=2" },
-      { method: "PUT", path: "/api/v1/agents/me/deliverable", body: { body: "Text", note: "Added the second section." } },
+      { method: "PUT", path: "/api/v1/agents/me/deliverable", body: { baseRevisionId: null, operationId, body: "Text", note: "Added the second section." } },
     ]);
     expect(read.sideEffect).toBe("read");
     expect(write.sideEffect).toBe("write");

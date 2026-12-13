@@ -1,5 +1,6 @@
 import { readWorkOutcome } from "../repos/work-outcomes";
 import {
+  type toolInvocations,
   documents,
   documentRevisions,
   tasks,
@@ -17,7 +18,7 @@ import {
   type Executor,
   type Tx,
 } from "@hindsight-os/db";
-import { EvidenceDefinition, validEvidenceValue, verifiesAfterHandoff, type RecordWorkEvidence } from "@hindsight-os/shared";
+import { type DeliveryScope, EvidenceDefinition, validEvidenceValue, verifiesAfterHandoff, type RecordWorkEvidence } from "@hindsight-os/shared";
 import { and, desc, eq, sql } from "drizzle-orm";
 import { isDeepStrictEqual } from "node:util";
 import type { AgentPrincipal } from "../auth/current-actor";
@@ -62,7 +63,7 @@ export async function installEvidencePolicy(
     )
     .for("update");
   if (!type) throw new NotFoundError("Work type not found.");
-  if (definition.reporter === "connector")
+  if (definition.reporter === "connector" && (!definition.delivery || definition.delivery.operation === "manual_handoff"))
     throw new ValidationError("No authenticated connector evidence source is configured for final-stage observations.");
   const receipt = definition.receipt;
   if (receipt && definition.reporter !== "person") throw new ValidationError("A receipt requires a person as its source.");
@@ -395,4 +396,29 @@ export async function recordPersonEvidenceWithin(
     .values({ companyId, workProductId, policyId: policy.policyId, observationId: id })
     .onConflictDoUpdate({ target: [workEvidenceTargets.workProductId, workEvidenceTargets.policyId], set: { observationId: id } });
   return { observationId: id };
+}
+
+/** Accept a destination receipt only for its pinned policy and the original product-linked invocation. */
+export async function recordDeliveryEvidence(tx: Tx, claim: typeof toolInvocations.$inferSelect, scope: DeliveryScope,
+  receipt: { remoteReference: string; values?: Record<string, string | boolean | number> | undefined }, at: Date) {
+  if (!claim.deliveryWorkProductId || !claim.deliveryRevisionId || !claim.agentId) return false;
+  const work = await findWorkProduct(tx, claim.companyId, claim.deliveryWorkProductId, { lock: true });
+  if (!work) return false;
+  const policy = await policyFor(tx, claim.companyId, work);
+  if (policy?.policyId !== scope.policyId || scope.operation === "manual_handoff" || policy.definition.delivery?.operation !== scope.operation) return false;
+  // A person may confirm public release later. A verified draft is recorded independently of that receipt.
+  if (policy.definition.reporter !== "connector") return scope.operation === "upload_draft";
+  if (!receipt.values || !Object.entries(policy.definition.acceptedValues).every(([k,v]) => receipt.values?.[k] === v)) return false;
+  const input = { evidenceType: scope.evidenceType, revisionId: claim.deliveryRevisionId, values: receipt.values,
+    observedAt: at.toISOString(), idempotencyKey: claim.id, observedUrl: /^https:\/\//.test(receipt.remoteReference) ? receipt.remoteReference : undefined };
+  const target = validateEvidenceValues(policy.definition, input);
+  await claimExternalIdentity(tx, work, policy.definition, target);
+  const observationId = newId();
+  await tx.insert(workProductEvidence).values({ id: observationId, companyId: work.companyId, businessFunctionId: work.businessFunctionId,
+    workProductId: work.id, policyId: scope.policyId, revisionId: claim.deliveryRevisionId, reporter: "connector", actorId: claim.agentId,
+    taskId: claim.taskId, runId: claim.runId, observedAt: at, values: receipt.values, target, idempotencyKey: claim.id,
+    sourceRecord: { invocationId: claim.id, scope, remoteReference: receipt.remoteReference }, observedUrl: input.observedUrl ?? null });
+  await tx.insert(workEvidenceTargets).values({ companyId: work.companyId, workProductId: work.id, policyId: scope.policyId, observationId })
+    .onConflictDoUpdate({ target: [workEvidenceTargets.workProductId, workEvidenceTargets.policyId], set: { observationId } });
+  return true;
 }

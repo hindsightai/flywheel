@@ -1,7 +1,7 @@
 import { eq } from "drizzle-orm";
 import { agents, businessFunctions, documentAnnotations, newId, taskComments, tasks } from "@hindsight-os/db";
 import { TaskCreate, WORK_PRODUCT_DELIVERABLE_KEY, type Task } from "@hindsight-os/shared";
-import { aWorkProduct, writeTestDeliverable, boundAgent, createBusinessFunction, createCompany, createTeam, hireAgent, stagesForType, startRun } from "../support/fixtures";
+import { deliverableBase, aWorkProduct, writeTestDeliverable, boundAgent, createBusinessFunction, createCompany, createTeam, hireAgent, stagesForType, startRun } from "../support/fixtures";
 import { findDocumentByOwnerKey } from "../../src/repos/documents";
 import { createTestContext, type TestContext } from "../support/harness";
 
@@ -72,7 +72,7 @@ describe("a note of the person", () => {
     const { task, workProduct } = await aWorkProduct(ctx, companyId, { functionId, typeId, title: "Mem0 video" });
     await ctx.db.update(tasks).set({ createdByKind: "agent", createdById: writer.id }).where(eq(tasks.id, task!.id));
     const asWriter = boundAgent(writer.apiKey.token, (await startRun(ctx, companyId, writer.id, task!.id)).id);
-    for (const body of ["Mem0 is a memory layer.", "Mem0 is a memory layer.\n\nPricing: call us."]) expect((await ctx.request("PUT", "/api/v1/agents/me/deliverable", { body, note: "A version." }, asWriter)).status).toBe(200);
+    for (const body of ["Mem0 is a memory layer.", "Mem0 is a memory layer.\n\nPricing: call us."]) expect((await ctx.request("PUT", "/api/v1/agents/me/deliverable", { ...await deliverableBase(ctx, asWriter), body, note: "A version." }, asWriter)).status).toBe(200);
     const held = async () => String((await (await ctx.request("PATCH", `${base()}/tasks/${task!.id}`, { status: "done" }, asWriter)).json()).error.details.requestId);
     const sendBack = async (note: string) => {
       const requestId = await held();

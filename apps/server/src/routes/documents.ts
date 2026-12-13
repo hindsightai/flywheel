@@ -1,3 +1,4 @@
+import { z } from "zod";
 import { createRoute, OpenAPIHono } from "@hono/zod-openapi";
 import {
   Document,
@@ -6,6 +7,7 @@ import {
   DocumentList,
   DocumentOutline,
   DocumentOwnerQuery,
+  Id,
   DocumentPatch,
   DocumentRevise,
   DocumentRevision,
@@ -142,7 +144,7 @@ const restoreRoute = createRoute({
   path: "/api/v1/companies/{companyId}/documents/{id}/revisions/{n}/restore",
   tags,
   summary: "Put an earlier revision back; the restore is a new revision authored by the boss",
-  request: { params: RevisionParam },
+  request: { params: RevisionParam, query: z.object({ baseRevisionId: Id.optional() }) },
   responses: {
     200: detailJson("Restored"),
     400: errorResponse("Malformed id or number, or the revision is the current text"),
@@ -231,7 +233,7 @@ export function documentRoutes(deps: DocumentRouteDeps) {
   app.openapi(restoreRoute, async (c) => {
     const { companyId, id, n } = c.req.valid("param");
     await requireUser(deps.principal, c);
-    return c.json(await deps.documents.restore(companyId, id, n, await deps.currentActor(c)), 200);
+    return c.json(await deps.documents.restore(companyId, id, n, await deps.currentActor(c), c.req.valid("query").baseRevisionId), 200);
   });
   app.openapi(deleteRoute, async (c) => {
     const { companyId, id } = c.req.valid("param");

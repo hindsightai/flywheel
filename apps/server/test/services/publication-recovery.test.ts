@@ -133,7 +133,7 @@ it("binds one outgoing call to its revision and reconciles a lost reply from evi
   await item.observed(null, "delivered");
   expect(await next()).toMatchObject({ dispatch: false, invocationId: first.invocationId, reconciled: true });
   const work = await t.ctx.services.workProducts.get(t.companyId, item.workProduct.id);
-  await t.ctx.services.documents.revise(t.companyId, work.deliverable!.documentId, { body: "Updated" }, { kind: "user", id: t.ctx.operator.id });
+  await t.ctx.services.documents.revise(t.companyId, work.deliverable!.documentId, { baseRevisionId: work.deliverable!.revisions[0]!.id, body: "Updated" }, { kind: "user", id: t.ctx.operator.id });
   await expect(t.ctx.db.transaction(tx => claimDeliveryCall(tx, retry, { body: "Updated" }))).rejects.toThrow(/different revision/);
 });
 

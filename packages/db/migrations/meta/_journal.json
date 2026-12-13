@@ -1443,6 +1443,20 @@
       "when": 1797022233444,
       "tag": "0205_scoped_revision_accounts",
       "breakpoints": true
+    },
+    {
+      "idx": 206,
+      "version": "7",
+      "when": 1797120959317,
+      "tag": "0206_canonical_write_receipts",
+      "breakpoints": true
+    },
+    {
+      "idx": 207,
+      "version": "7",
+      "when": 1797121002232,
+      "tag": "0207_scoped_delivery_execution",
+      "breakpoints": true
     }
   ]
 }

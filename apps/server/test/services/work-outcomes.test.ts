@@ -3,7 +3,7 @@ import { counterFor, publicationDates } from "../../src/repos/facts";
 import { installEvidencePolicy } from "../../src/services/work-evidence";
 import { manualPublicationEvidence } from "@hindsight-os/shared";
 import { eq } from "drizzle-orm";
-import { deliverableTypes, newId, workProducts } from "@hindsight-os/db";
+import { deliverableTypes, newId, toolInvocations, workProducts } from "@hindsight-os/db";
 import { setUpArticleStages } from "../support/article-stages";
 
 const t = setUpArticleStages();
@@ -30,7 +30,7 @@ it.each(["completed transfer task", "sealed copy"])("confirms a custom team's ha
   const { workProduct } = await t.anArticle("Technical update", null);
   const copy = await t.ctx.db.transaction(tx => t.ctx.services.documents.upsertWithin(tx, t.companyId, {
     ownerKind: "work_product", ownerId: workProduct.id, key: "deliverable", title: "Update", body: "Release copy",
-  }, t.by()));
+  }, t.by(), { baseRevisionId: null }));
   const path = `/api/v1/companies/${t.companyId}/work-products/${workProduct.id}/confirm-publication`;
   const input = { revisionId: copy.row.currentRevisionId!, publishedAt: new Date().toISOString(), externalReference: "https://example.org/updates/12" };
   expect((await t.ctx.request("POST", path, input)).status).toBe(409);
@@ -83,7 +83,7 @@ it("preserves a signed historical receipt under a custom publication declaration
   const { workProduct } = await t.anArticle("Proceedings", null);
   const doc = await t.ctx.db.transaction(tx => t.ctx.services.documents.upsertWithin(tx, t.companyId, {
     ownerKind: "work_product", ownerId: workProduct.id, key: "deliverable", title: "Proceedings", body: "Final paper",
-  }, t.by()));
+  }, t.by(), { baseRevisionId: null }));
   await t.moveTo(workProduct.id, "accepted");
   const publishedAt = new Date().toISOString();
   await t.ctx.db.transaction(tx => t.ctx.services.documents.upsertWithin(tx, t.companyId, {
@@ -106,4 +106,34 @@ it("keeps a completed handoff and a resolved custom case under their own outcome
   const resolved = await t.ctx.services.workProducts.get(t.companyId, ticket.id);
   expect(resolved.outcome).toMatchObject({ status: "completed", publicationExpected: false, completedAt: resolved.closedAt });
   expect((await t.ctx.services.workProducts.list(t.companyId, { published: true, limit: 10 })).items).toEqual([]);
+});
+
+it("projects the scoped draft attempt without counting a public release", async () => {
+  await t.articleStages();
+  const { workProduct } = await t.anArticle("Client report");
+  const doc = await t.ctx.db.transaction(tx => t.ctx.services.documents.upsertWithin(tx, t.companyId, {
+    ownerKind: "work_product", ownerId: workProduct.id, key: "deliverable", title: "Report", body: "Ready",
+  }, t.by(), { baseRevisionId: null }));
+  const revisionId = doc.row.currentRevisionId!;
+  const scope = {
+    operation: "upload_draft" as const, actor: "stage_owner" as const, method: "browser" as const,
+    account: "reports", destination: "Client portal", identityId: newId(), planRevisionId: newId(),
+    connectionId: null, policyId: newId(), blocker: null, evidenceType: "remote-draft",
+  };
+  const grant = { kind: "policy" as const, ruleId: null, interactionId: null, revisionId, scope };
+  const read = async () => (await t.ctx.services.workProducts.get(t.companyId, workProduct.id)).outcome;
+  await t.ctx.db.update(workProducts).set({ approvedRevisionId: revisionId, deliveryAuthorization: grant }).where(eq(workProducts.id, workProduct.id));
+  expect(await read()).toMatchObject({ status: "authorized", externalReference: null, open: true });
+  const id = newId();
+  await t.ctx.db.insert(toolInvocations).values({ id, companyId: t.companyId, deliveryRevisionId: revisionId,
+    agentId: t.editor.id, deliveryScope: scope, deliveryKey: newId(), toolName: "upload", argumentsHash: "test", deliveryWorkProductId: workProduct.id });
+  expect(await read()).toMatchObject({ status: "uncertain", completedAt: null, open: true });
+  const draft = { remoteReference: "https://portal.example/drafts/12", verifiedAt: new Date().toISOString() };
+  await t.ctx.db.update(toolInvocations).set({ deliveryVerification: draft, status: "succeeded" }).where(eq(toolInvocations.id, id));
+  expect(await read()).toMatchObject({ status: "draft_uploaded", externalReference: draft.remoteReference, completedAt: null });
+  expect((await t.ctx.services.workProducts.list(t.companyId, { published: true, limit: 10 })).items).toHaveLength(0);
+  await t.ctx.db.update(workProducts).set({ deliveryAuthorization: { ...grant, scope: {
+    ...scope, account: "second account", method: "blocked", blocker: "Connect the second account",
+  } } }).where(eq(workProducts.id, workProduct.id));
+  expect(await read()).toMatchObject({ status: "blocked", delivery: { blocker: "Connect the second account" }, externalReference: null });
 });

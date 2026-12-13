@@ -179,6 +179,17 @@ function NowBox({ item, slug }: { item: WorkProductDetail; slug: string }) {
     const review = item.pendingDocumentReview;
     line = t("decision.awaitingVersion", { version: review.revisionNumber });
 
+  } else if (item.outcome?.delivery && !item.stopReason) {
+    const scope = item.outcome.delivery;
+    const stageOwner = item.stages.find(stage => stage.id === item.stage?.id)?.ownerAgentName;
+    line = <DeliveryStatus item={item} fallback={item.stage?.name} />;
+    detail = (
+      <>
+        {scope.destination} · {scope.account}
+        {item.outcome.open && <> · {scope.actor === "owner" ? t("now.ownerResponsible") : stageOwner ?? t("now.stageResponsible")}</>}
+        {scope.blocker && <> · {scope.blocker}</>}
+      </>
+    );
   } else if (item.workingNow) {
     line = t("now.working", { name: item.workingNow.agent.name, task: item.workingNow.task.title });
     detail = (
@@ -226,7 +237,7 @@ function NowBox({ item, slug }: { item: WorkProductDetail; slug: string }) {
     line = t("now.nothing");
   }
   // What happens when the open tasks of the stage are done. Nothing follows a work product that is out.
-  const next = item.sentOutAt || item.closedAt ? null : nextSentence(t, nextStep(item.stages, item.transitions, item.stage?.id ?? null, item.type.isDeliverable), item.stages.find((stage) => stage.id === item.stage?.id)?.ownerAgentName ?? null);
+  const next = item.sentOutAt || item.closedAt || item.outcome?.delivery ? null : nextSentence(t, nextStep(item.stages, item.transitions, item.stage?.id ?? null, item.type.isDeliverable), item.stages.find((stage) => stage.id === item.stage?.id)?.ownerAgentName ?? null);
 
   return (
     <section data-testid="now-box" className={cn("flex items-start gap-3 rounded-lg border bg-card p-4", waiting && !item.workingNow ? "border-warning/40" : "border-border")}>
@@ -486,7 +497,7 @@ function Properties({ item, slug, declared }: { item: WorkProductDetail; slug: s
             : t("props.allowedByPolicy", { version: item.deliveryDecision.number })}
           {item.deliveryDecision.decidedAt && <> · {formatDateTime(item.deliveryDecision.decidedAt)}</>}
         </Row>}
-        {item.outcome?.externalReference && <Row label={t("props.publicationReference")}><span className="break-all">{item.outcome.externalReference}</span></Row>}
+        {item.outcome?.externalReference && <Row label={t(item.outcome.status === "draft_uploaded" ? "props.draftReference" : "props.publicationReference")}><span className="break-all">{item.outcome.externalReference}</span></Row>}
         <Row label={t("props.beingWorked")}>
           {item.workingNow ? (
             <span className="flex items-center gap-1.5">

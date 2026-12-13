@@ -5397,7 +5397,14 @@
     "completed": "Completed",
     "handed_over": "Handed over",
     "toPublish": "Handed to you to publish",
-    "unverified": "Publication unconfirmed"
+    "unverified": "Publication unconfirmed",
+    "authorized": "Delivery authorized",
+    "manual_handoff": "Approved for handoff",
+    "upload_draft": "Approved for draft upload",
+    "publish": "Authorized to publish",
+    "blocked": "Delivery blocked",
+    "uncertain": "Delivery awaiting verification",
+    "draft_uploaded": "Draft uploaded"
   },
   "workProduct": {
     "receipt": {
@@ -5425,6 +5432,8 @@
     "notFound": "This work product is not here",
     "notFoundDetail": "Someone removed it, or it belongs to another organization.",
     "now": {
+      "ownerResponsible": "Waiting on you",
+      "stageResponsible": "Assigned to the stage owner",
       "label": "Now",
       "working": "{name} is working on {task}.",
       "since": "Started",
@@ -5529,6 +5538,7 @@
       "allowedByPolicy": "Version {version} authorized by team policy",
       "reviewer": "reviewer",
       "publicationReference": "Publication reference",
+      "draftReference": "Draft reference",
       "beingWorked": "Being worked",
       "noOne": "No one",
       "waitingOnYou": "Waiting on you",

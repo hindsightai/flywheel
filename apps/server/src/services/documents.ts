@@ -1,9 +1,10 @@
-import { and, eq } from "drizzle-orm";
-import { newId, pipelines, routines, workProducts, type Database, type Executor } from "@hindsight-os/db";
+import { and, desc, eq } from "drizzle-orm";
+import { documentReviewSubmissions, newId, pipelines, routines, workProducts, type Database, type Executor } from "@hindsight-os/db";
 import {
   CHARTER_MAX_CHARS,
   DOCUMENT_MAX_CHARS,
   PLAN_DOCUMENT,
+  WORK_PRODUCT_DELIVERABLE_KEY,
   PLAN_MAX_CHARS,
   Slug,
   slugify,
@@ -20,7 +21,7 @@ import {
 } from "@hindsight-os/shared";
 import type { RequestActor } from "../auth/current-actor";
 import { isUniqueViolation } from "../db/errors";
-import { ConflictError, NotFoundError, ValidationError } from "../errors";
+import { ConflictError, DomainError, NotFoundError, ValidationError } from "../errors";
 import type { Logger } from "../log";
 import { findAgent } from "../repos/agents";
 import { findCompanyById, lockCompany } from "../repos/companies";
@@ -126,6 +127,7 @@ export async function validateOwner(db: Executor, companyId: string, ownerKind: 
 
 /** The quarantine stamp a reviewed agent's write carries; the route (or the agent API) computes it from the principal. */
 export interface DocumentWriteOptions {
+  baseRevisionId?: string | null | undefined;
   sourceTrust?: SourceTrust | undefined;
   /** The task the revision is written for. A work product's deliverable names it on each version. */
   taskId?: string | null | undefined;
@@ -148,6 +150,18 @@ export interface DocumentWriteOptions {
 export interface DocumentUpsertOutcome {
   row: repo.DocumentRow;
   revised: boolean;
+}
+
+/** Caller holds the canonical product lock. A null base can only create the first revision. */
+export async function assertDeliverableBase(tx: Executor, currentRevisionId: string | null, baseRevisionId: string | null | undefined) {
+  if (baseRevisionId === undefined)
+    throw new DomainError("validation_failed", 428, "Read the current deliverable, then send its revision ID as baseRevisionId.", { currentRevisionId });
+  if (currentRevisionId === baseRevisionId) return;
+  const [submission] = currentRevisionId ? await tx.select({ id: documentReviewSubmissions.id }).from(documentReviewSubmissions)
+    .where(eq(documentReviewSubmissions.reviewerRevisionId, currentRevisionId)).orderBy(desc(documentReviewSubmissions.createdAt)).limit(1) : [];
+  throw new ConflictError("The deliverable changed. Reread the current revision and apply your edits to its body.", {
+    currentRevisionId, reviewSubmissionId: submission?.id ?? null,
+  });
 }
 
 export function createDocumentService(deps: DocumentServiceDeps) {
@@ -260,8 +274,12 @@ export function createDocumentService(deps: DocumentServiceDeps) {
    * meet on the owner-and-key unique index, and the second one gets a conflict.
    */
   async function upsertWithin(tx: Executor, companyId: string, input: DocumentCreate & { key: string }, actor: RequestActor, options: DocumentWriteOptions = {}): Promise<DocumentUpsertOutcome> {
+    const canonical = input.ownerKind === "work_product" && input.key === WORK_PRODUCT_DELIVERABLE_KEY;
+    if (canonical) await tx.select({ id: workProducts.id }).from(workProducts)
+      .where(and(eq(workProducts.companyId, companyId), eq(workProducts.id, input.ownerId))).for("update");
     await requireLockedCompany(tx, companyId);
     const found = await repo.findDocumentByOwnerKey(tx, companyId, input.ownerKind, input.ownerId, input.key);
+    if (canonical) await assertDeliverableBase(tx, found?.currentRevisionId ?? null, options.baseRevisionId);
     if (!found) return { row: await createWithin(tx, companyId, input, actor, options), revised: true };
     const doc = await repo.lockDocument(tx, companyId, found.id);
     if (!doc) throw new Error("document vanished under its own lock");
@@ -299,6 +317,7 @@ export function createDocumentService(deps: DocumentServiceDeps) {
       await requireLockedCompany(tx, companyId);
       const doc = await repo.lockDocument(tx, companyId, id);
       if (!doc) throw new NotFoundError("Document not found", { companyId, documentId: id });
+      if (doc.ownerKind === "work_product" && doc.key === WORK_PRODUCT_DELIVERABLE_KEY) await assertDeliverableBase(tx, doc.currentRevisionId, options.baseRevisionId);
       const before = (doc.currentRevisionId ? await repo.findRevisionById(tx, companyId, doc.currentRevisionId) : null)?.body ?? "";
       const body = typeof next === "string" ? next : next(before);
       assertWithinLimit(doc, body, { actor, before: before.length });
@@ -358,7 +377,7 @@ export function createDocumentService(deps: DocumentServiceDeps) {
 
     /** `PUT`: a new revision numbered under `FOR UPDATE` on the document row; nothing is edited in place (spec §5). */
     revise(companyId: string, id: string, input: DocumentRevise, actor: RequestActor, options: DocumentWriteOptions = {}): Promise<DocumentDetail> {
-      return reviseWith(companyId, id, input.body, input.summary, actor, options);
+      return reviseWith(companyId, id, input.body, input.summary, actor, { ...options, baseRevisionId: input.baseRevisionId });
     },
 
     /**
@@ -374,12 +393,13 @@ export function createDocumentService(deps: DocumentServiceDeps) {
      *
      * The person restores; an agent changes the text with `upsert_document` and a reason.
      */
-    async restore(companyId: string, id: string, revisionNumber: number, actor: RequestActor): Promise<DocumentDetail> {
+    async restore(companyId: string, id: string, revisionNumber: number, actor: RequestActor, baseRevisionId?: string): Promise<DocumentDetail> {
       const row = await db.transaction(async (tx) => {
         await lockOwningWorkProduct(tx, companyId, id);
         await requireLockedCompany(tx, companyId);
         const doc = await repo.lockDocument(tx, companyId, id);
         if (!doc) throw new NotFoundError("Document not found", { companyId, documentId: id });
+        if (doc.ownerKind === "work_product" && doc.key === WORK_PRODUCT_DELIVERABLE_KEY) await assertDeliverableBase(tx, doc.currentRevisionId, baseRevisionId);
         const old = await repo.findRevisionByNumber(tx, companyId, doc.id, revisionNumber);
         if (!old) throw new NotFoundError(`Revision ${revisionNumber} does not exist.`, { companyId, documentId: id, revisionNumber });
         if (old.id === doc.currentRevisionId) {

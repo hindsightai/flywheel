@@ -46,12 +46,16 @@ function toDynamicTool(env: AgentMcpEnv, item: AgentTool): DynamicTool {
     title: item.title,
     description: `${said} (through ${item.connectionName})`,
     connectionName: item.connectionName,
-    inputSchema: item.inputSchema,
+    inputSchema: item.riskLevel === "read" ? item.inputSchema : {
+      ...item.inputSchema, properties: { ...item.inputSchema.properties as Record<string, unknown>,
+        hosDeliveryWorkProductId: { type: "string", description: "The work product to deliver when calling from a conversation." } },
+    },
     readOnly: item.riskLevel === "read",
     async call(args: Record<string, unknown>, fetchImpl: typeof fetch): Promise<unknown> {
       const api = createApiClient(env, fetchImpl);
       // `encodeURIComponent` leaves `..` alone on purpose: `createApiClient` refuses such a path outright.
-      const result = await api<AgentToolResult>("POST", `/api/v1/agents/me/tools/${encodeURIComponent(item.name)}/call`, { arguments: args });
+      const { hosDeliveryWorkProductId, ...upstream } = args;
+      const result = await api<AgentToolResult>("POST", `/api/v1/agents/me/tools/${encodeURIComponent(item.name)}/call`, { arguments: upstream, ...(hosDeliveryWorkProductId ? { deliveryWorkProductId: hosDeliveryWorkProductId } : {}) });
       if (result.status === "waiting") return result;
       if (result.status === "ok") return result.result;
       // Every other status is a sentence the model acts on. `server.ts` turns a thrown error into an `isError`

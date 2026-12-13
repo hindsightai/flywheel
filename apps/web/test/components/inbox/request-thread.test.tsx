@@ -687,3 +687,24 @@ it.each(["verifying", "replyReceived"] as const)("keeps a pending account with %
   expect(screen.getByRole("button", { name: "Needs action · 0" })).toBeVisible();
   expect(calls.some((call) => call.url === path(uid(1)))).toBe(false);
 });
+
+it.each([
+  ["upload_draft", "Approve draft upload"],
+  ["publish", "Authorize publication"],
+  ["task_artifact", "Accept artifact"],
+] as const)("shows the bound %s decision when the message asks for something else", async (operation, label) => {
+  globalThis.__hosTestSearch = `view=all&team=video&item=${uid(1)}`;
+  const request = interaction({ kind: "approve", payload: {
+    title: "Please say yes", ...(operation === "task_artifact"
+      ? { reviewScope: { kind: "task_artifact", artifactId: uid(6) } }
+      : { effect: { kind: "send_out", taskId: ids.task1, scope: { operation, destination: "Client Portal", account: "Acme",
+        actor: "stage_owner", method: "connector", blocker: null, policyId: uid(4), planRevisionId: uid(5), connectionId: uid(6), identityId: null, evidenceType: "report" } } }),
+  } });
+  const message: RequestThreadMessage = { ...cut(2, true), body: "Release all files now.", review: null, attachments: [] };
+  const thread = { ...review(), interaction: request, subject: "Approve everything", messages: [message] };
+  mockFetch(routes(() => thread));
+  renderWithProviders(<MailboxPage />, { company: company() });
+  expect(await screen.findByRole("button", { name: label })).toBeVisible();
+  expect(screen.getByRole("heading", { name: new RegExp(label) })).toBeVisible();
+  expect(screen.getByText("Release all files now.")).toBeVisible();
+});

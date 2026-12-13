@@ -63,6 +63,23 @@ describe("WorkProductPage", () => {
     expect(screen.queryByText(/\bPublished\b/i)).toBeNull();
   });
 
+  it("shows the verified draft destination and keeps the release distinct", async () => {
+    const item = workProductDetail();
+    render({ ...item, outcome: {
+      open: true, status: "draft_uploaded", completedAt: null, confirmedAt: null, confirmedBy: null,
+      revisionId: ids.task2, scheduledFor: null, handedOverAt: null, externalReference: "https://portal.example/drafts/7",
+      publicationExpected: true, canConfirmPublication: false, delivery: {
+        operation: "upload_draft", destination: "Client portal", account: "Reports", actor: "stage_owner",
+        blocker: null, verifiedAt: "2026-12-12T12:00:00.000Z",
+      },
+    } });
+    const box = await screen.findByTestId("now-box");
+    expect(box).toHaveTextContent("Draft uploaded");
+    expect(box).toHaveTextContent("Client portal");
+    expect(box).toHaveTextContent("Reports");
+    expect(box).not.toHaveTextContent("Published");
+  });
+
   it("says who works on it now", async () => {
     render(workProductDetail({ workingNow: { agent: { id: ids.cmo, name: "Maya Chen" }, task: { id: ids.task3, identifier: "MEDA-402", title: "Write the script" }, since: "2026-10-28T10:00:00.000Z" } }));
     expect(within(await screen.findByTestId("now-box")).getByText("Maya Chen is working on Write the script.")).toBeInTheDocument();

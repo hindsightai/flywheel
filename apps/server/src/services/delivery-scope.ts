@@ -1,0 +1,114 @@
+import { isDeepStrictEqual } from "node:util";
+import { artifacts, browserIdentities, browserSettings, businessFunctions, deliverableTypes, documentRevisions, evidenceTypes, evidenceTypeVersions, finalStagePolicies, tasks, toolCatalogEntries, toolConnections, type Executor } from "@hindsight-os/db";
+import { verifiesAfterHandoff, type DeliveryScope, type EvidenceDefinition } from "@hindsight-os/shared";
+import { and, desc, eq, inArray, or } from "drizzle-orm";
+import { fromMarkdown } from "mdast-util-from-markdown";
+import { providerOf } from "./browsers";
+import { ConflictError } from "../errors";
+import { policyFor } from "../repos/completion-evidence";
+import type { WorkProductRow } from "../repos/work-products";
+
+interface DeliveryPolicy { policyId: string; definition: EvidenceDefinition; evidenceType: string }
+
+async function resolveScope(db: Executor, companyId: string, teamId: string, planRevisionId: string, policy: DeliveryPolicy): Promise<DeliveryScope | null> {
+  const declaration = policy.definition.delivery;
+  if (!declaration && !verifiesAfterHandoff(policy.definition)) return null;
+  const operation = declaration?.operation ?? "manual_handoff";
+  const base = { policyId: policy.policyId, planRevisionId, evidenceType: policy.evidenceType, operation,
+    destination: declaration?.destination ?? "Owner", account: declaration?.account ?? "owner",
+    connectionId: null, identityId: null, blocker: null } as const;
+  if (operation === "manual_handoff") return { ...base, actor: "owner", method: "manual" };
+  const binding = policy.definition.deliveryTool;
+  if (binding) {
+    const [active] = await db.select({ id: toolConnections.id }).from(toolConnections)
+      .innerJoin(toolCatalogEntries, eq(toolCatalogEntries.connectionId, toolConnections.id))
+      .where(and(eq(toolConnections.companyId, companyId), eq(toolConnections.id, binding.connectionId),
+        eq(toolConnections.enabled, true), eq(toolConnections.status, "active"), eq(toolCatalogEntries.status, "active"),
+        eq(toolCatalogEntries.name, binding.name), inArray(toolCatalogEntries.riskLevel, ["write", "destructive"]),
+        inArray(toolConnections.health, ["healthy", "unchecked"])));
+    if (active) return { ...base, actor: "stage_owner", method: "connector", connectionId: active.id };
+  }
+  const browser = declaration?.browser;
+  let blocker = "No enabled delivery connection or authorized browser is available for this account.";
+  if (browser) {
+    const [login] = await db.select({ identity: browserIdentities, config: toolConnections.config, profiles: browserSettings.allowedProfileIds }).from(browserIdentities)
+      .innerJoin(browserSettings, eq(browserSettings.connectionId, browserIdentities.connectionId))
+      .innerJoin(toolConnections, eq(toolConnections.id, browserIdentities.connectionId))
+      .where(and(eq(browserIdentities.companyId, companyId), eq(browserIdentities.id, browser.identityId),
+        eq(browserIdentities.teamId, teamId), eq(browserIdentities.profileQuarantined, false),
+        eq(toolConnections.enabled, true), eq(toolConnections.status, "active")));
+    if (login && providerOf(login) === "self_hosted" && login.profiles.includes(browser.identityId) && login.identity.origins.includes(new URL(browser.formUrl).origin)) {
+      if (login.identity.status === "signed_in" && login.identity.hasState)
+        return { ...base, actor: "stage_owner", method: "browser", connectionId: login.identity.connectionId, identityId: browser.identityId };
+      blocker = "Sign in again to the configured browser account before delivery.";
+    }
+  }
+  return { ...base, actor: "stage_owner", method: "blocked", blocker };
+}
+
+async function latestPolicies(db: Executor, companyId: string, functionId: string, typeId?: string) {
+  return db.selectDistinctOn([finalStagePolicies.typeId, finalStagePolicies.stageId], {
+    policyId: finalStagePolicies.id, stageId: finalStagePolicies.stageId, definition: evidenceTypeVersions.definition, evidenceType: evidenceTypes.key,
+  }).from(finalStagePolicies).innerJoin(deliverableTypes, eq(deliverableTypes.id, finalStagePolicies.typeId))
+    .innerJoin(evidenceTypeVersions, eq(evidenceTypeVersions.id, finalStagePolicies.evidenceVersionId))
+    .innerJoin(evidenceTypes, eq(evidenceTypes.id, evidenceTypeVersions.evidenceTypeId))
+    .where(and(eq(finalStagePolicies.companyId, companyId), eq(evidenceTypes.businessFunctionId, functionId), typeId ? eq(deliverableTypes.id, typeId) : undefined))
+    .orderBy(finalStagePolicies.typeId, finalStagePolicies.stageId, desc(finalStagePolicies.version));
+}
+
+export async function resolvePlanDelivery(db: Executor, fn: typeof businessFunctions.$inferSelect, planRevisionId: string) {
+  const scopes = await Promise.all((await latestPolicies(db, fn.companyId, fn.id)).map(policy => resolveScope(db, fn.companyId, fn.teamId, planRevisionId, policy)));
+  return scopes.filter((scope): scope is DeliveryScope => !!scope);
+}
+
+export async function deliveryScopeForProduct(db: Executor, work: WorkProductRow): Promise<DeliveryScope | null> {
+  const [fn] = await db.select().from(businessFunctions).where(and(eq(businessFunctions.companyId, work.companyId), eq(businessFunctions.id, work.businessFunctionId))).for("share");
+  let policy = await policyFor(db, work.companyId, work);
+  if (!policy) {
+    const policies = await latestPolicies(db, work.companyId, work.businessFunctionId, work.typeId);
+    if (policies.length === 1) policy = policies[0]!;
+  }
+  if (!policy || !fn) return null;
+  if (policy.definition.delivery && !fn.planAcceptedRevisionId) throw new ConflictError("Accept the delivery plan before authorizing this operation.");
+  if (!fn.planAcceptedRevisionId || (!policy.definition.delivery && !fn.planDeliveryScopes?.some(s => s.policyId === policy!.policyId))) return null;
+  return resolveScope(db, work.companyId, fn.teamId, fn.planAcceptedRevisionId, policy);
+}
+
+export async function assertDeliveryMaterial(db: Executor, work: WorkProductRow, revisionId: string, scope: DeliveryScope) {
+  const [policy] = await db.select({ definition: evidenceTypeVersions.definition }).from(finalStagePolicies)
+    .innerJoin(evidenceTypeVersions, eq(evidenceTypeVersions.id, finalStagePolicies.evidenceVersionId))
+    .where(and(eq(finalStagePolicies.companyId, work.companyId), eq(finalStagePolicies.id, scope.policyId)));
+  const minimum = policy?.definition.delivery?.minimumEmbeddedAssets;
+  if (!minimum) return;
+  const [revision] = await db.select({ body: documentRevisions.body }).from(documentRevisions)
+    .where(and(eq(documentRevisions.companyId, work.companyId), eq(documentRevisions.id, revisionId)));
+  const tree = fromMarkdown(revision?.body ?? "");
+  const urls = new Set<string>();
+  const definitions = new Map<string, string>();
+  const references = new Set<string>();
+  type Node = ReturnType<typeof fromMarkdown> | ReturnType<typeof fromMarkdown>["children"][number];
+  function visit(node: Node) {
+    if (node.type === "image") urls.add(node.url);
+    if (node.type === "definition" && !definitions.has(node.identifier)) definitions.set(node.identifier, node.url);
+    if (node.type === "imageReference") references.add(node.identifier);
+    if ("children" in node) node.children.forEach(visit);
+  }
+  visit(tree);
+  for (const ref of references) if (definitions.has(ref)) urls.add(definitions.get(ref)!);
+  const ids = Array.from(urls).flatMap(url => /^\/api\/v1\/assets\/([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})\/content$/i.exec(url)?.slice(1) ?? []);
+  const owned = ids.length ? await db.selectDistinct({ id: artifacts.assetId }).from(artifacts)
+    .where(and(eq(artifacts.companyId, work.companyId), inArray(artifacts.assetId, ids), eq(artifacts.kind, "image"),
+      or(eq(artifacts.workProductId, work.id), inArray(artifacts.taskId, db.select({ id: tasks.id }).from(tasks).where(eq(tasks.workProductId, work.id)))))) : [];
+  if (owned.length < minimum) throw new ConflictError(`Embed at least ${minimum} distinct product images in the reviewed revision. Found ${owned.length}.`, { revisionId });
+}
+
+
+/** A policy may grant the exact operation accepted with the plan. Changed scope needs a new owner decision. */
+export async function requiresScopedDeliveryReceipt(db: Executor, work: WorkProductRow, scope: DeliveryScope) {
+  if (scope.operation === "manual_handoff") return false;
+  const [row] = await db.select({ definition: evidenceTypeVersions.definition, accepted: businessFunctions.planDeliveryScopes })
+    .from(finalStagePolicies).innerJoin(evidenceTypeVersions, eq(evidenceTypeVersions.id, finalStagePolicies.evidenceVersionId))
+    .innerJoin(businessFunctions, eq(businessFunctions.id, work.businessFunctionId))
+    .where(and(eq(finalStagePolicies.companyId, work.companyId), eq(finalStagePolicies.id, scope.policyId)));
+  return !row || row.definition.requireApproval || !row.accepted?.some(s => isDeepStrictEqual(s, scope));
+}

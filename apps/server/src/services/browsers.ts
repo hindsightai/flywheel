@@ -1,3 +1,4 @@
+import { browserDelivery } from "./browser-delivery";
 import { findAgent } from "../repos/agents";
 import { grantedClaims } from "./trust";
 import { probeBrowserProfiles } from "./browser-processes";
@@ -302,6 +303,7 @@ const LOCAL_TOOLS: Record<LocalBrowserToolName, Omit<McpToolDescriptor, "name">>
   browser_status: { description: "A fresh snapshot of the page: its URL, title, and accessibility tree with refs (e12) on everything you can click or type into. Refs change when the page changes; take a fresh snapshot before acting.", inputSchema: { type: "object", properties: { sessionId: { type: "string" } }, required: ["sessionId"] }, annotations: { readOnlyHint: true, destructiveHint: false } },
   browser_navigate: { description: "Go to a URL on the public web and answer the snapshot once it has loaded.", inputSchema: { type: "object", properties: { sessionId: { type: "string" }, url: { type: "string" } }, required: ["sessionId", "url"] }, annotations: { readOnlyHint: false, destructiveHint: false } },
   browser_click: { description: "Click an element by its ref from the last snapshot (or a point by x,y) and answer the snapshot after.", inputSchema: { type: "object", properties: { sessionId: { type: "string" }, ref: { type: "string" }, x: { type: "number" }, y: { type: "number" } }, required: ["sessionId"] }, annotations: { readOnlyHint: false, destructiveHint: false } },
+  browser_deliver_revision: { description: "Send the product's approved revision through the configured account, or verify the previous attempt. Give the assigned browser session.", inputSchema: { type: "object", properties: { sessionId: { type: "string" } }, required: ["sessionId"] }, annotations: { readOnlyHint: false, destructiveHint: false } },
   browser_upload: { description: "Put files into the page, as a person picks them in a file dialog. Give ref: the button that opens the dialog (such as Select files) or the file input. Or give no ref to answer a dialog the page already opened; the snapshot says File dialog open. paths are absolute paths of files you can read: your own working directory or the organization's shared directory, as for hand_over. The browser reads each file from that path. On the task of a work product, give assetId: approved.assetId from get_work_product, and the server puts the approved file into the page. The server reads the bytes of every path. It refuses any file that is not the approved file, except a picture such as a thumbnail.", inputSchema: { type: "object", properties: { sessionId: { type: "string" }, paths: { type: "array", items: { type: "string" } }, assetId: { type: "string" }, ref: { type: "string" } }, required: ["sessionId"] }, annotations: { readOnlyHint: false, destructiveHint: false } },
   browser_type: { description: "Type text, into the element at ref if given (it is clicked first). If clear is true, the field is emptied first, so the text replaces what is there. Press Enter if submit is true. Never type a credential. " + BROWSER_SIGN_IN_HANDOFF, inputSchema: { type: "object", properties: { sessionId: { type: "string" }, text: { type: "string" }, ref: { type: "string" }, submit: { type: "boolean" }, clear: { type: "boolean" } }, required: ["sessionId", "text"] }, annotations: { readOnlyHint: false, destructiveHint: false } },
   browser_press: { description: "Press one key or a combination: Enter, Tab, Escape, ArrowDown, Backspace, a single character, or keys joined with +, such as Control+a or Shift+Home.", inputSchema: { type: "object", properties: { sessionId: { type: "string" }, key: { type: "string" } }, required: ["sessionId", "key"] }, annotations: { readOnlyHint: false, destructiveHint: false } },
@@ -1520,6 +1522,13 @@ export function createBrowserService(deps: BrowserServiceDeps) {
       if (providerOf(connection) === "self_hosted") {
         return {
           ownsDeadline: name => name === "browser_start",
+          async deliverRevision(input, lookup) {
+            const session = await owned(caller, connection, input.sessionId);
+            if (session.identityId !== input.identityId || !LIVE.includes(session.status as BrowserSessionStatus)) throw new ConflictError("Open the configured signed-in browser.");
+            const handle = await reach(session);
+            if (!handle) throw new ConflictError("The browser session has expired.");
+            return browserDelivery(handle, input, lookup);
+          },
           /** The health check reaches a connection through this: no Chromium, no healthy connection. */
           async listTools() {
             requireLocal();

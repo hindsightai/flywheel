@@ -42,7 +42,7 @@ function ReceiptControls({ item, onScreen }: { item: WorkProductDetail; onScreen
   const payment = !item.type.isDeliverable && typeof paidOn === "string" && /^\d{4}-\d{2}-\d{2}$/.test(paidOn);
   const version = item.deliverable?.revisions[0];
   const canConfirm = useMe().data?.memberships.some(membership => membership.companyId === companyId && membership.role === "owner") === true;
-  const reviewingDelivery = canConfirm && !!version && version.id === onScreen && !item.stopReason && item.outcome?.status !== "published";
+  const reviewingDelivery = canConfirm && !!version && version.id === onScreen && !item.stopReason && item.outcome?.status !== "published" && item.outcome?.delivery?.operation !== "upload_draft";
   const authorized = reviewingDelivery && item.deliveryDecision?.revisionId === version.id;
   const afterHandoff = reviewingDelivery && item.outcome?.canConfirmPublication && item.outcome.revisionId === version.id;
   const settings = useQuery({

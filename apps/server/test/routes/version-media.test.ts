@@ -1,12 +1,12 @@
 import { createHash } from "node:crypto";
-import { MIGRATIONS_DIR, evidenceTypes, evidenceTypeVersions, finalStagePolicies, workProductMemoryCases, pipelineStages, workProductLookbacks, businessFunctions, deliverableTypes, taskComments, workProductActivity, agentWakeupRequests, newId, requestReviewObligations, requestThreadAttempts, taskInteractions } from "@hindsight-os/db";
+import { MIGRATIONS_DIR, assets, artifacts, documentRevisions, evidenceTypes, evidenceTypeVersions, finalStagePolicies, workProductMemoryCases, pipelineStages, workProductLookbacks, businessFunctions, deliverableTypes, taskComments, workProductActivity, agentWakeupRequests, newId, requestReviewObligations, requestThreadAttempts, taskInteractions } from "@hindsight-os/db";
 import { readFileSync } from "node:fs";
-import { mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, mkdir, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { and, eq, sql } from "drizzle-orm";
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { aWorkProduct, boundAgent, createBusinessFunction, createCompany, createTask, createTeam, finishRun, hireAgent, stagesForType, startRun, wakesFor, writeNextTask } from "../support/fixtures";
+import { vi, afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { deliverableBase, aWorkProduct, boundAgent, createBusinessFunction, createCompany, createTask, createTeam, finishRun, hireAgent, stagesForType, startRun, wakesFor, writeNextTask } from "../support/fixtures";
 import { createTestContext, type TestContext } from "../support/harness";
 import { DISTRIBUTE_CONTENT_ON_SOCIAL, LOOK_FOR_INVESTMENT_OPPORTUNITIES, PUBLISH_LONG_FORM_CONTENT, RUN_A_YOUTUBE_CHANNEL, type Solution } from "@hindsight-os/shared";
 import { setWorkMemoryPolicyWithin, submitWorkMemoryWithin } from "../../src/services/work-product-memory";
@@ -85,7 +85,7 @@ async function aShort(options: { finalFile?: "file" | "audio"; stages?: boolean;
     workProduct: made.workProduct,
     task,
     key,
-    version: async (body: string, extra: Record<string, unknown> = {}) => ok(await ctx.request("PUT", "/api/v1/agents/me/deliverable", { body, note: body, ...extra }, key), 200),
+    version: async (body: string, extra: Record<string, unknown> = {}) => ok(await ctx.request("PUT", "/api/v1/agents/me/deliverable", { ...await deliverableBase(ctx, key), body, note: body, ...extra }, key), 200),
     claim: async (hash: string) => ok(await ctx.request("PATCH", `/api/v1/agents/me/work-products/${made.workProduct.id}`, { fields: { sha256: hash } }, key), 200),
     /** A working file: a hand-over with no flag. */
     upload: async (name: string) => {
@@ -95,10 +95,13 @@ async function aShort(options: { finalFile?: "file" | "audio"; stages?: boolean;
     /** The file of the deliverable: a hand-over with `deliverable: true`, and new text when `text` is given. */
     final: async (name: string, text?: string) => {
       await writeFile(join(own, name), Buffer.from(name));
-      const body = { title: name, path: name, deliverable: true, note: `Handed over ${name}`, ...(text !== undefined ? { text } : {}) };
+      const body = { ...await deliverableBase(ctx, key), title: name, path: name, deliverable: true, note: `Handed over ${name}`, ...(text !== undefined ? { text } : {}) };
       return (await (await ok(await ctx.request("POST", "/api/v1/agents/me/artifacts", body, key), 201)).json()) as { id: string; createdAt: string };
     },
-    review: () => ctx.request("POST", `/api/v1/agents/me/tasks/${task.id}/request-review`, { summary: "The final is ready." }, key),
+    review: async () => ctx.request("POST", `/api/v1/agents/me/tasks/${task.id}/request-review`, { summary: "The final is ready.",
+      scope: { kind: "product_checkpoint", workProductId: made.workProduct.id, stageId: made.workProduct.stageId },
+      draft: { subject: "Review the final", body: "The final is ready.", deliveryKey: newId(), revisionId: (await deliverableBase(ctx, key)).baseRevisionId },
+    }, key),
   };
 }
 
@@ -227,6 +230,54 @@ describe("Studio publication evidence", () => {
 });
 
 describe("the file of a version of a video work product", () => {
+  it("discards only the uncommitted file when the owner saves during staging", async () => {
+    const short = await aShort();
+    await short.final("first.mp4", "Monday");
+    const initial = (await ctx.services.workProducts.get(companyId, short.workProduct.id)).deliverable!;
+    const guard = await deliverableBase(ctx, short.key);
+    const counts = () => Promise.all([assets, artifacts, documentRevisions, requestReviewObligations, requestThreadAttempts, agentWakeupRequests]
+      .map(table => ctx.db.$count(table)));
+    const storedFiles = () => readdir(join(instanceDir, "assets", companyId));
+    const beforeFiles = await storedFiles();
+    const filename = "updated.mp4";
+    const own = agentWorkDir({ instanceDir, companyId, taskId: short.task.id });
+    await writeFile(join(own, filename), filename);
+    const send = (preconditions: typeof guard) => ctx.request("POST", "/api/v1/agents/me/artifacts", {
+      ...preconditions, title: filename, path: filename, deliverable: true,
+    }, short.key);
+    const stage = ctx.services.attachments.stageUpload;
+    let expectedCounts: number[] = [];
+    const hook = vi.spyOn(ctx.services.attachments, "stageUpload").mockImplementationOnce(async (...args) => {
+      const staged = await stage(...args);
+      const edited = await ctx.request("PUT", `${base()}/documents/${initial.documentId}`, { baseRevisionId: guard.baseRevisionId, body: "Friday" });
+      expect(edited.status).toBe(200);
+      expectedCounts = await counts();
+      return staged;
+    });
+    try {
+      const conflict = await send(guard);
+      expect(conflict.status, await conflict.clone().text()).toBe(409);
+      expect(await counts()).toEqual(expectedCounts);
+      expect(await storedFiles()).toEqual(beforeFiles);
+      const current = await detailOf(short.workProduct.id);
+      expect(current.deliverable?.body).toBe("Friday");
+      expect(current.fields.sha256).toBe(sha("first.mp4"));
+      const fresh = await deliverableBase(ctx, short.key);
+      const saved = await send(fresh);
+      expect(saved.status, await saved.clone().text()).toBe(201);
+      const id = (await saved.json()).id;
+      const afterSave = await counts();
+      const afterFiles = await storedFiles();
+      expect((await (await send(fresh)).json()).id).toBe(id);
+      await writeFile(join(own, filename), "other bytes");
+      expect((await send(fresh)).status).toBe(409);
+      expect(await counts()).toEqual(afterSave);
+      expect(await storedFiles()).toEqual(afterFiles);
+    } finally {
+      hook.mockRestore();
+    }
+  });
+
   it("is the file handed over with the flag, through drafts, a later clip, a text change and a re-render", async () => {
     const short = await aShort();
     await short.version("Script v1");
@@ -345,7 +396,7 @@ describe("a request to the boss on a video work product", () => {
 
 describe("the boss's approval of a version", () => {
   const pendingOf = async (taskId: string) => {
-    const items = ((await (await ctx.request("GET", `${base()}/tasks/${taskId}/interactions`)).json()) as { items: Array<{ id: string; status: string; payload: { revisionId?: string } }> }).items;
+    const items = ((await (await ctx.request("GET", `${base()}/tasks/${taskId}/interactions`)).json()) as { items: Array<{ id: string; status: string; payload: { revisionId?: string; requestAttemptId?: string } }> }).items;
     return items.find((item) => item.status === "pending")!;
   };
   const accept = (id: string, body: Record<string, unknown> = {}) => ctx.request("POST", `${base()}/interactions/${id}/accept`, body);
@@ -398,9 +449,11 @@ describe("the boss's approval of a version", () => {
     expect((await detailOf(short.workProduct.id)).approved).toBeNull();
     const task = (await (await ctx.request("GET", `${base()}/tasks/${short.task.id}`)).json()) as { status: string };
     expect(task.status).toBe("in_review");
-    // The request now shows the newest version. A yes on what the person saw approves that version.
-    expect((await pendingOf(short.task.id)).payload.revisionId).toBe(newest.id);
-    expect((await accept(request.id, { shownRevision: newest.id })).status).toBe(200);
+    // The new version gets its own attempt before the owner can authorize it.
+    expect((await pendingOf(short.task.id)).payload.revisionId).toBe(asked.id);
+    expect((await short.review()).status).toBe(200);
+    const next = await pendingOf(short.task.id);
+    expect((await accept(next.id, { shownRevision: newest.id, shownAttemptId: next.payload.requestAttemptId })).status).toBe(200);
     // This editorial review approves that version for the task. Delivery has its own decision.
     expect((await detailOf(short.workProduct.id)).approved).toBeNull();
   });
@@ -417,7 +470,7 @@ describe("the boss's approval of a version", () => {
       await writeFile(join(agentWorkDir({ instanceDir, companyId, taskId: short.task.id }), "final-v5.mp4"), Buffer.from("final-v5.mp4"));
       const [approval, write] = await Promise.all([
         accept(request.id, { shownRevision: asked.id }),
-        ctx.request("POST", "/api/v1/agents/me/artifacts", { title: "final-v5.mp4", path: "final-v5.mp4", deliverable: true, note: "A re-render" }, short.key),
+        ctx.request("POST", "/api/v1/agents/me/artifacts", { ...await deliverableBase(ctx, short.key), title: "final-v5.mp4", path: "final-v5.mp4", deliverable: true, note: "A re-render" }, short.key),
       ]);
       const bodies = [await approval.clone().text(), await write.clone().text()];
       // The server answers a 40P01 with a 409 and the code `conflict`.
@@ -531,7 +584,7 @@ describe("a restore of an older version", () => {
     const before = await detailOf(short.workProduct.id);
     expect(before.deliverable!.revisions.map((revision) => revision.mediaArtifactId)).toEqual([second.id, first.id]);
     const documentId = (before as unknown as { deliverable: { documentId: string } }).deliverable.documentId;
-    const restored = await ctx.request("POST", `${base()}/documents/${documentId}/revisions/1/restore`);
+    const restored = await ctx.request("POST", `${base()}/documents/${documentId}/revisions/1/restore?baseRevisionId=${(await deliverableBase(ctx, short.key)).baseRevisionId}`);
     expect(restored.status, await restored.clone().text()).toBe(200);
     expect((await shown(short.workProduct.id)).versions).toEqual([first.id, second.id, first.id]);
   });
@@ -597,7 +650,7 @@ describe("a send-out the boss sent back", () => {
     // The Editor rebuilds, writes new text, forgets the file, and asks again from a new sign-off task.
     const rebuild = await openTaskOf(short.workProduct.id, [short.task.id, signOff.id]);
     const second = await runOn(rebuild.id);
-    expect((await ctx.request("PUT", "/api/v1/agents/me/deliverable", { body: "Script v2, with the line cut", note: "Cut the line." }, second)).status).toBe(200);
+    expect((await ctx.request("PUT", "/api/v1/agents/me/deliverable", { ...await deliverableBase(ctx, second), body: "Script v2, with the line cut", note: "Cut the line." }, second)).status).toBe(200);
     await writeNextTask(ctx, second, short.workProduct.id, "sign-off");
     expect((await done(rebuild.id, second)).status).toBe(200);
     const again = await openTaskOf(short.workProduct.id, [short.task.id, signOff.id, rebuild.id]);
@@ -608,7 +661,7 @@ describe("a send-out the boss sent back", () => {
     expect(error.code).toBe("same_file_after_change");
     expect(error.message).toContain("The boss asked for a change on version 1.");
 
-    expect((await ctx.request("PUT", "/api/v1/agents/me/deliverable", { body: "Script v2, with the line cut", note: "Cut the line. The file stays.", sameFile: true }, third)).status).toBe(200);
+    expect((await ctx.request("PUT", "/api/v1/agents/me/deliverable", { ...await deliverableBase(ctx, third), body: "Script v2, with the line cut", note: "Cut the line. The file stays.", sameFile: true }, third)).status).toBe(200);
     const asked = await done(again.id, third);
     expect(asked.status).toBe(409);
     expect((await errorOf(asked)).code).toBe("held");
@@ -716,7 +769,9 @@ describe("the version shown in an inbox publishing review", () => {
       expect(repair.prompt).toContain("request_review");
       const key = boundAgent(repair.env.HOS_API_KEY!, repair.runId);
       const draft = { threadId: first.id, subject: first.subject, body: "Please approve the same cut for publishing.", deliveryKey: newId() };
-      const ask = () => ctx.request("POST", `/api/v1/agents/me/tasks/${short.task.id}/request-review`, { summary: draft.body, draft }, key);
+      const ask = () => ctx.request("POST", `/api/v1/agents/me/tasks/${short.task.id}/request-review`, { summary: draft.body,
+        scope: { kind: "product_checkpoint", workProductId: short.workProduct.id, stageId: short.workProduct.stageId },
+        draft: { ...draft, revisionId: first.messages[0]!.review!.revisionId } }, key);
       const responses = await Promise.all([ask(), ask()]);
       expect(responses.map(({ status }) => status), await responses[0]!.clone().text()).toEqual([200, 200]);
     } finally {
@@ -911,7 +966,9 @@ describe("the version shown in an inbox publishing review", () => {
     const draft = { subject: "Review the cut", body: "Does the closing scene work for you?", deliveryKey: newId() };
     await Promise.all([
       ctx.request("PATCH", path, { status: "done" }, work.key),
-      ctx.request("POST", `/api/v1/agents/me/tasks/${work.task.id}/request-review`, { summary: draft.body, draft }, work.key),
+      ctx.request("POST", `/api/v1/agents/me/tasks/${work.task.id}/request-review`, { summary: draft.body,
+        scope: { kind: "product_checkpoint", workProductId: work.workProduct.id, stageId: work.workProduct.stageId },
+        draft: { ...draft, revisionId: (await deliverableBase(ctx, work.key)).baseRevisionId } }, work.key),
       ctx.request("PATCH", path, { status: "done" }, work.key),
     ]);
     const reader = { companyId, userId: ctx.operator.id, role: "owner" as const };

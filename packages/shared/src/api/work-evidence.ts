@@ -4,6 +4,31 @@ import { Id, Slug } from "../domain/slug";
 const fieldName = z.string().regex(/^[a-zA-Z][a-zA-Z0-9_-]{0,79}$/);
 const scalar = z.union([z.string().max(8192), z.number().finite(), z.boolean()]);
 const fields = z.record(fieldName, scalar);
+const deliveryOperation = z.enum(["manual_handoff", "upload_draft", "publish"]);
+/** A function configures its destination through its versioned final-stage policy. */
+export const DeliveryDeclaration = z.strictObject({
+  operation: deliveryOperation,
+  destination: z.string().trim().min(1).max(500),
+  account: z.string().trim().min(1).max(200),
+  minimumEmbeddedAssets: z.number().int().positive().max(64).optional(),
+  browser: z.strictObject({
+    identityId: Id, formUrl: z.url({ protocol: /^https$/ }), lookupUrl: z.url({ protocol: /^https$/ }).optional(),
+    bodyField: z.string().min(1).max(120), operationKeyField: z.string().min(1).max(120).optional(),
+    recordIdField: fieldName.optional(),
+    accountSelector: z.string().min(1).max(300), statusSelector: z.string().min(1).max(300),
+    savedBodySelector: z.string().min(1).max(300), savedKeySelector: z.string().min(1).max(300).optional(),
+    evidenceFields: z.record(fieldName, z.enum(["remoteReference", "remoteId", "account", "statusMarker", "operation"])).optional(),
+    receiptPathPrefix: z.string().regex(/^\/[a-zA-Z0-9/_-]*\/$/), accountMarker: z.string().min(1).max(120), statusMarker: z.string().min(1).max(120), submitButton: z.string().min(1).max(120),
+  }).optional(),
+});
+export const DeliveryScope = z.strictObject({
+  operation: deliveryOperation, destination: z.string(), account: z.string(),
+  actor: z.enum(["stage_owner", "owner"]),
+  method: z.enum(["manual", "connector", "browser", "blocked"]), blocker: z.string().nullable(),
+  policyId: Id, planRevisionId: Id, connectionId: Id.nullable(), identityId: Id.nullable(),
+  evidenceType: Slug,
+});
+export type DeliveryScope = z.infer<typeof DeliveryScope>;
 // The recorded identity is encoded only as a query value. The destination comes from the pinned definition.
 export const EvidencePublicLink = z.strictObject({
   origin: z.url({ protocol: /^https$/ }).regex(
@@ -47,8 +72,10 @@ export const EvidenceDefinition = z
     browserOrigin: z.url({ protocol: /^https$/ }).optional(),
     requireApproval: z.boolean(),
     /** Connector argument names for sending the selected document revision to this destination. */
+    delivery: DeliveryDeclaration.optional(),
     deliveryTool: z.strictObject({
       connectionId: Id, name: z.string().min(1).max(256), bodyArgument: fieldName.optional(), assetArgument: fieldName.optional(), operationKeyArgument: fieldName.optional(),
+      accountArgument: fieldName.optional(), destinationArgument: fieldName.optional(), lookupTool: z.string().min(1).max(256).optional(),
     }).optional(),
     receipt: z
       .discriminatedUnion("kind", [
@@ -65,6 +92,13 @@ export const EvidenceDefinition = z
       fail("Choose one connector argument for the delivery body or asset.");
     if (binding?.operationKeyArgument && [binding.bodyArgument, binding.assetArgument].includes(binding.operationKeyArgument))
       fail("Use a separate argument for the delivery operation key.");
+    if (binding && definition.delivery) {
+      const argumentsUsed = [binding.bodyArgument, binding.assetArgument, binding.accountArgument, binding.destinationArgument, binding.operationKeyArgument].filter(Boolean);
+      if (argumentsUsed.length !== new Set(argumentsUsed).size) fail("Use distinct names for delivery arguments.");
+      if (!binding.accountArgument || !binding.destinationArgument) fail("Bind both the delivery account and destination arguments.");
+    }
+    if (definition.delivery?.browser?.lookupUrl && definition.delivery.browser.formUrl.split("/")[2] !== definition.delivery.browser.lookupUrl.split("/")[2])
+      fail("The browser form and receipt lookup must belong to the same destination origin.");
     if (names.size !== definition.fields.length || new Set(definition.identityFields).size !== definition.identityFields.length)
       fail("Declare each field once.");
     const exclusive = definition.exclusiveIdentity?.fields;

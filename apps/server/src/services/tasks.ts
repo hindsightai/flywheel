@@ -1201,7 +1201,7 @@ export function createTaskService(deps: TaskServiceDeps) {
           throw new ConflictError(STARTS_AT_ITS_TIME, { status: asked.status, taskId: id });
         }
         // Part E: a task written for the next stage starts on entry to that stage. A person may still edit or cancel it.
-        if (patch.status === "todo" || patch.status === "in_progress") {
+        if (patch.status === "todo" || patch.status === "in_progress" || patch.status === "done") {
           const waits = await waitsForStageRefusal(tx, asked);
           if (waits) throw new ConflictError(waits, { code: "waits_for_stage", taskId: id });
         }

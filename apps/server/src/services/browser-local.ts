@@ -185,6 +185,7 @@ export interface LocalBrowserSession {
   navigate(url: string): Promise<PageSnapshot>;
   snapshot(): Promise<PageSnapshot>;
   text(): Promise<string>;
+  readField(selector: string, origin: string): Promise<string | null>;
   click(target: { ref: string } | { x: number; y: number }): Promise<PageSnapshot>;
   type(text: string, options?: { ref?: string | undefined; submit?: boolean | undefined; clear?: boolean | undefined }): Promise<PageSnapshot>;
   press(key: string): Promise<PageSnapshot>;
@@ -657,6 +658,17 @@ export function createLocalBrowserHost(deps: LocalBrowserHostDeps) {
         return snapshot();
       },
       snapshot,
+      async readField(selector, origin) {
+        const expression = `(() => {
+          if (location.origin !== ${JSON.stringify(origin)}) return null;
+          const nodes = document.querySelectorAll(${JSON.stringify(selector)});
+          if (nodes.length !== 1) return null;
+          const node = nodes[0];
+          return node instanceof HTMLInputElement || node instanceof HTMLTextAreaElement ? node.value : node.innerText;
+        })()`;
+        const { result } = await call<{ result: { value?: unknown } }>("Runtime.evaluate", { expression, returnByValue: true });
+        return typeof result.value === "string" ? result.value : null;
+      },
       async text() {
         const { result } = await call<{ result: { value?: unknown } }>("Runtime.evaluate", { expression: "document.body ? document.body.innerText : ''", returnByValue: true });
         return String(result.value ?? "").slice(0, PAGE_TEXT_MAX);

@@ -89,6 +89,7 @@ export const BUILTIN_DEFAULTS: {
     browser_status: "allow",
     browser_navigate: "allow",
     browser_click: "allow",
+    browser_deliver_revision: "allow",
     browser_upload: "allow",
     browser_type: "allow",
     browser_press: "allow",

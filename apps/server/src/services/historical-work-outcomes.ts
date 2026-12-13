@@ -5,7 +5,7 @@ import {
 import { and, desc, eq, gt, isNotNull, or, sql } from "drizzle-orm";
 import { counterFor } from "../repos/facts";
 import { findDeliveryApproval } from "../repos/interactions";
-import { workOutcomeSql } from "../repos/work-outcomes";
+import { completedOutcome, workOutcomeSql } from "../repos/work-outcomes";
 import { currentDeliverableRevisionId } from "../repos/work-product-reads";
 import { insertWorkProductActivity } from "../repos/work-products";
 import { refreshWorkMemoryWithin } from "./work-product-memory";
@@ -88,7 +88,7 @@ export async function reconcileHistoricalWork(db: Database, scope: Scope, apply:
       const [correction] = note ? await tx.select({ id: workProductActivity.id }).from(workProductActivity)
         .where(and(eventScope, eq(workProductActivity.kind, "outcome_corrected"), eq(workProductActivity.note, note))).limit(1) : [];
       const [receipt] = await tx.select().from(workProductLookbacks).where(eq(workProductLookbacks.workProductId, workId));
-      const expected = work.stopReason ? "stopped" : outcome.completedAt ? outcome.status : null;
+      const expected = work.stopReason ? "stopped" : completedOutcome(outcome);
       const date = work.stopReason ? work.closedAt : outcome.completedAt ? new Date(outcome.completedAt) : null;
       const fixReceipt = !!receipt && (!receipt.retiredReason || receipt.retiredReason === "outcome_unverified") &&
         (expected ? receipt.retiredReason !== null || expected !== receipt.terminalOutcome || date?.getTime() !== receipt.closedAt.getTime()
@@ -98,7 +98,7 @@ export async function reconcileHistoricalWork(db: Database, scope: Scope, apply:
       if (!apply || !needsCorrection) continue;
       if (note && !correction) await insertWorkProductActivity(tx, { companyId: work.companyId, workProductId: work.id, kind: "outcome_corrected", actor: null, note });
       if (fixReceipt) {
-        if (expected && date && expected !== "unverified" && expected !== "scheduled") {
+        if (expected && date) {
           await tx.update(workProductLookbacks).set({ terminalOutcome: expected, closedAt: date, retiredReason: null })
             .where(eq(workProductLookbacks.workProductId, workId));
         }

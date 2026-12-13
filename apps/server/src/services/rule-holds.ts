@@ -1,7 +1,9 @@
+import { isDeepStrictEqual } from "node:util";
+import { assertDeliveryMaterial, deliveryScopeForProduct, requiresScopedDeliveryReceipt } from "./delivery-scope";
 import { and, desc, eq, exists, inArray, isNotNull, ne, or, sql } from "drizzle-orm";
 import { artifacts, businessFunctions, deliverableTypes, newId, pipelineStages, requestThreadAttempts, requestThreadMessages, taskInteractions, tasks, workProducts, type Database, type Executor } from "@hindsight-os/db";
 import { type RequestEffect, heldRequestTitle, pacingOf, SERVER_HELD_ACTS, SYSTEM_ACTOR, type ActKind, type Actor, type HoldDecision, type Rule, type RuleOffer, type ToolRiskLevel } from "@hindsight-os/shared";
-import { terminalStagePredicate } from "../repos/work-products";
+import { findWorkProduct, terminalStagePredicate } from "../repos/work-products";
 import { findRequestThreadBySource, getOpenRequestAttempt } from "../repos/request-threads";
 import type { ReviewOffer, ApprovePayload, TaskInteraction } from "@hindsight-os/shared";
 import type { RuleService } from "./rules";
@@ -116,7 +118,7 @@ export type DeliveryMove = NonNullable<Extract<RequestEffect, { kind: "send_out"
 export interface TaskHold {
   preparation?: { revisionId: string | null };
   refusal: string;
-  ruleId: string;
+  ruleId: string | null;
   requestId?: string;
 }
 
@@ -389,10 +391,16 @@ async function currentDeliveryDecision(tx: Executor, companyId: string, workProd
 export async function deliveryAuthorization(tx: Executor, work: typeof workProducts.$inferSelect) {
   const revision = await currentDeliverableRevisionId(tx, work.companyId, work.id);
   const rule = strictestOf(await repo.listHoldingRules(tx, work.companyId, work.businessFunctionId, "send_out_deliverable"));
-  const receipt = await currentDeliveryDecision(tx, work.companyId, work.id, revision, rule);
+  const scope = await deliveryScopeForProduct(tx, work);
+  const candidate = await currentDeliveryDecision(tx, work.companyId, work.id, revision, rule);
+  const effect = candidate?.payload.effect as { scope?: unknown } | undefined;
+  const receipt = !scope || isDeepStrictEqual(effect?.scope, scope) ? candidate : null;
+  if (scope && revision) await assertDeliveryMaterial(tx, work, revision, scope);
+  if (scope && receipt?.resolvedByKind !== "user" && await requiresScopedDeliveryReceipt(tx, work, scope))
+    throw new ConflictError("Approve this revision, operation and destination before delivery.", { code: "delivery_approval_required", revisionId: revision, scope });
   if (!receipt && await decideFor(tx, work.companyId, rule, { id: work.id, businessFunctionId: work.businessFunctionId, workProductId: work.id }) === "wait")
     throw new ConflictError("Review the current deliverable before delivery.", { code: "delivery_approval_required", revisionId: revision });
-  return { revisionId: revision, kind: receipt?.resolvedByKind === "user" ? "review" as const : "policy" as const,
+  return { ...(scope ? { scope } : {}), revisionId: revision, kind: receipt?.resolvedByKind === "user" ? "review" as const : "policy" as const,
     interactionId: receipt?.id ?? null, ruleId: rule?.id ?? null };
 }
 
@@ -573,7 +581,21 @@ export function createRuleHoldService(deps: RuleHoldServiceDeps) {
     const label = type?.label ?? null;
     if (!type?.isDeliverable) return null;
     const rule = await holdOf(tx, companyId, type.functionId);
-    if (!rule) return null;
+    const work = await findWorkProduct(tx, companyId, task.workProductId, { lock: true });
+    const delivery = work && await deliveryScopeForProduct(tx, work);
+    const needsReceipt = !!work && !!delivery && await requiresScopedDeliveryReceipt(tx, work, delivery);
+    if (!rule && !needsReceipt) return null;
+    const ruleId = rule?.id ?? null;
+    if (forDispatch && delivery && work) {
+      const revisionId = await currentDeliverableRevisionId(tx, companyId, work.id);
+      const approved = await currentDeliveryDecision(tx, companyId, work.id, revisionId, rule);
+      const effect = approved?.payload.effect as ApprovePayload["effect"];
+      if (revisionId && effect?.kind === "send_out" && isDeepStrictEqual(effect.scope, delivery) &&
+        (!needsReceipt || approved?.resolvedByKind === "user")) {
+        await assertDeliveryMaterial(tx, work, revisionId, delivery);
+        return null;
+      }
+    }
     /*
      * A person approves what they can see. On 2026-11-19 the Editor rendered a Short and never handed it over. The
      * Reviewer's done opened "Send out the video", and the review page showed the script and no video. On 2026-11-22
@@ -594,7 +616,7 @@ export function createRuleHoldService(deps: RuleHoldServiceDeps) {
     if (!shown) throw new ConflictError(`${actWords(label)} needs the boss's approval, and the boss sees only what was handed over. Nothing was handed over for this work product. Call hand_over with the path of the finished file and workProductId ${task.workProductId}. Then mark this task done again.`, { code: "nothing_to_approve", taskId: task.id, workProductId: task.workProductId });
     // A second try waits for the request the first opened. Two requests for one act ask the person twice.
     // It is read before the sample, because later sends move the count and must not let a held task go.
-    const open = await findOpenApproveForTaskEffect(tx, companyId, "send_out", task.id);
+    const open = await findOpenApproveForTaskEffect(tx, companyId, "send_out", task.id, delivery);
     const revision = await currentDeliverableRevisionOfTask(tx, companyId, task.id, { lock: true });
     if (!open && revision) {
       const [other] = await tx.select({ id: taskInteractions.id }).from(taskInteractions)
@@ -603,14 +625,17 @@ export function createRuleHoldService(deps: RuleHoldServiceDeps) {
           eq(taskInteractions.kind, "approve"), eq(taskInteractions.status, "pending"),
           sql`${taskInteractions.payload}->'effect'->>'kind' = 'send_out'`,
           sql`${taskInteractions.payload}->>'revisionId' = ${revision.revisionId}`,
+          sql`coalesce(${taskInteractions.payload}->'effect'->'scope','null'::jsonb) = ${JSON.stringify(delivery)}::jsonb`,
           sql`coalesce(${taskInteractions.payload}->>'checkpoint', ${taskInteractions.payload}->>'reviewedDocument') is null`)).limit(1);
-      if (other) return { ruleId: rule.id, requestId: other.id, refusal: "The current revision is waiting for its delivery review." };
+      if (other) return { ruleId, requestId: other.id, refusal: "The current revision is waiting for its delivery review." };
     }
     const approval = await currentDeliveryDecision(tx, companyId, task.workProductId, revision?.revisionId ?? null, rule);
-    if (!open && approval) return null;
-    if (!open && (await decideFor(tx, companyId, rule, { ...task, businessFunctionId: type.functionId })) !== "wait") return null;
+    const approvedEffect = approval?.payload.effect as ApprovePayload["effect"];
+    if (!open && approval && approvedEffect?.kind === "send_out" &&
+        isDeepStrictEqual(approvedEffect.scope ?? null, delivery) && (!needsReceipt || approval.resolvedByKind === "user")) return null;
+    if (!open && !needsReceipt && (await decideFor(tx, companyId, rule, { ...task, businessFunctionId: type.functionId })) !== "wait") return null;
 
-    if (!revision) return { ruleId: rule.id, preparation: { revisionId: null },
+    if (!revision) return { ruleId, preparation: { revisionId: null },
       refusal: "Write the deliverable revision before asking the owner to authorize delivery." };
     const authorId = actor?.kind === "agent" ? actor.id : task.assigneeKind === "agent" ? task.assigneeId : null;
     if (!authorId && revision) throw new ConflictError("Assign an agent to prepare the delivery review.");
@@ -631,10 +656,10 @@ export function createRuleHoldService(deps: RuleHoldServiceDeps) {
       .innerJoin(pipelineStages, eq(pipelineStages.id, workProducts.stageId))
       .where(and(eq(workProducts.companyId, companyId), eq(workProducts.id, task.workProductId)));
     if (!open && policy?.review?.material === "preview" && (!offer?.previewUrl || !revision)) {
-      return { ruleId: rule.id, preparation: { revisionId: revision?.revisionId ?? null }, refusal: "Prepare the preview for this revision. Retry completion with its URL, revisionId and your message in reviewOffer." };
+      return { ruleId, preparation: { revisionId: revision?.revisionId ?? null }, refusal: "Prepare the preview for this revision. Retry completion with its URL, revisionId and your message in reviewOffer." };
     }
     const starts = next ? (next.owner ? ` Approve moves it to ${next.name}, and ${next.owner} gets the task${next.description ? `: ${next.description.replace(/[.!?]+$/, "")}` : ""}.` : ` Approve moves it to ${next.name}, and it goes out.`) : "";
-    const sentence = `${act} waits for the boss.${starts} The rule says: ${rule.text}`;
+    const sentence = `${act} waits for the boss.${starts} ${rule ? `The rule says: ${rule.text}` : "The delivery plan requires approval."}`;
     const refusal = refusalOf(sentence);
     const title = type?.title || label || task.title;
     const reviewSubject = `Review ${title}`;
@@ -649,7 +674,7 @@ export function createRuleHoldService(deps: RuleHoldServiceDeps) {
       if (attempt?.sourceId === request.id) return;
       await deps.requests.publishExistingReviewWithin(tx, companyId, authorId!, request, {
         ...(offer ?? { subject: reviewSubject, body: reviewBody, deliveryKey: newId() }), ...(thread ? { threadId: thread.id } : {}),
-      }, { ruleId: rule.id, requestId: request.id }, !offer);
+      }, { ruleId, requestId: request.id }, !offer);
     };
     if (open) {
       // A try after a change asked is the change made. The same request goes back to the person.
@@ -662,7 +687,7 @@ export function createRuleHoldService(deps: RuleHoldServiceDeps) {
         const refreshed = await findInteraction(tx, companyId, open.id);
         if (refreshed) await offerReview(toTaskInteraction(refreshed));
       }
-      return { refusal, ruleId: rule.id, requestId: open.id };
+      return { refusal, ruleId, requestId: open.id };
     }
     const opened = await deps.requests.requestApprovalWithin(
       tx,
@@ -672,15 +697,15 @@ export function createRuleHoldService(deps: RuleHoldServiceDeps) {
         title: reviewSubject,
         detail: reviewBody,
         effect: { kind: "send_out", taskId: task.id, ...(move ? { move } : (policy?.final || forDispatch) ? { resumeDelivery: true } : {}) },
-        ruleId: rule.id,
+        ...(ruleId ? { ruleId } : {}),
         subject: { kind: "task_action", action: act, taskIdentifier: task.identifier, taskTitle: task.title, taskId: task.id },
       },
       authorId ? { kind: "agent", id: authorId } : null,
       actor?.runId ?? null,
     );
     await offerReview(opened);
-    log.info("a rule held a deliverable task", { companyId, taskId: task.id, businessFunctionId: task.businessFunctionId, ruleId: rule.id, requestId: opened.id });
-    return { refusal, ruleId: rule.id, requestId: opened.id };
+    log.info("a rule held a deliverable task", { companyId, taskId: task.id, businessFunctionId: task.businessFunctionId, ruleId, requestId: opened.id });
+    return { refusal, ruleId, requestId: opened.id };
   }
 
   /**

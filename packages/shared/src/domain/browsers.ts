@@ -20,7 +20,7 @@ export type HostedBrowserToolName = (typeof HOSTED_BROWSER_TOOL_NAMES)[number];
 
 /** The tool names of the browser that this instance runs (Hindsight Browser). The same rules apply as above. */
 export const LOCAL_BROWSER_TOOL_NAMES = [
-  "browser_start", "browser_status", "browser_navigate", "browser_click", "browser_upload", "browser_type", "browser_press",
+  "browser_start", "browser_status", "browser_navigate", "browser_click", "browser_deliver_revision", "browser_upload", "browser_type", "browser_press",
   "browser_scroll", "browser_read", "browser_screenshot", "browser_end", "browser_sessions", "browser_profiles",
 ] as const;
 export type LocalBrowserToolName = (typeof LOCAL_BROWSER_TOOL_NAMES)[number];

@@ -1,7 +1,7 @@
 import { mailVisibleTo } from "./mail-recipient";
 import { and, asc, desc, eq, exists, inArray, isNotNull, isNull, lt, ne, not, notInArray, or, sql } from "drizzle-orm";
 import { agents, requestThreads, artifacts, requestThreadSources, rules, runs, taskInteractions, tasks, type Executor, type Tx } from "@hindsight-os/db";
-import { interactionHoldsTask, type ApprovePayload, type DeliveryStatus, type InteractionKind, type InteractionStatus, type RequestEffect, type TaskInteraction } from "@hindsight-os/shared";
+import { interactionHoldsTask, type DeliveryScope, type ApprovePayload, type DeliveryStatus, type InteractionKind, type InteractionStatus, type RequestEffect, type TaskInteraction } from "@hindsight-os/shared";
 import { closeRequestAttemptForSource } from "./request-threads";
 import { toActor } from "../db/actors";
 
@@ -272,7 +272,7 @@ export async function listUndelivered(db: Executor, before: Date, maxAttempts: n
 export const OPEN_APPROVE_STATUSES = ["pending", "change_requested"] as const satisfies readonly InteractionStatus[];
 
 /** The open `approve` request whose effect has this kind and names this task. A second try uses it. */
-export async function findOpenApproveForTaskEffect(db: Executor, companyId: string, effectKind: string, taskId: string): Promise<InteractionRow | null> {
+export async function findOpenApproveForTaskEffect(db: Executor, companyId: string, effectKind: string, taskId: string, scope?: DeliveryScope | null): Promise<InteractionRow | null> {
   const [row] = await db
     .select()
     .from(taskInteractions)
@@ -281,6 +281,7 @@ export async function findOpenApproveForTaskEffect(db: Executor, companyId: stri
         eq(taskInteractions.companyId, companyId),
         eq(taskInteractions.kind, "approve"),
         inArray(taskInteractions.status, [...OPEN_APPROVE_STATUSES]),
+        scope !== undefined ? sql`coalesce(${taskInteractions.payload}->'effect'->'scope', 'null'::jsonb) = ${JSON.stringify(scope)}::jsonb` : undefined,
         // Named checkpoints on the same work have their own approval.
         sql`coalesce(${taskInteractions.payload}->>'checkpoint', ${taskInteractions.payload}->>'decisionKey') is null`,
         sql`${taskInteractions.payload}->'effect'->>'kind' = ${effectKind}`,

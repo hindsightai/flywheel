@@ -81,6 +81,7 @@ export function agentToolRoutes(deps: AgentToolRouteDeps) {
       taskId: p.taskId,
       name: c.req.valid("param").name,
       arguments: c.req.valid("json").arguments,
+      deliveryWorkProductId: c.req.valid("json").deliveryWorkProductId,
     });
     // Always 200: a refusal, a rate limit and an upstream failure are all things the model reads and acts on, not
     // protocol errors. The status field is the whole answer.

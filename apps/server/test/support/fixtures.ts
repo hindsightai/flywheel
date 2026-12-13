@@ -6,6 +6,15 @@ import type { TestContext } from "./harness";
 
 export const UNKNOWN_ID = "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e4f50";
 
+/** The revision a test agent read before preparing its next canonical edit. */
+export async function deliverableBase(ctx: TestContext, key: Record<string, string>, workProductId?: string) {
+  const url = "/api/v1/agents/me/deliverable" + (workProductId ? `?workProductId=${workProductId}` : "");
+  const read = await ctx.request("GET", url, undefined, key);
+  if (!read.ok) throw new Error(await read.text());
+  const { bodyRevisionId } = await read.json() as { bodyRevisionId: string | null };
+  return { baseRevisionId: bodyRevisionId, operationId: newId() };
+}
+
 /** POST and parse; a non-201 throws so a broken fixture fails at the call site, not three assertions later. */
 async function created(ctx: TestContext, path: string, body: unknown) {
   const res = await ctx.request("POST", path, body);

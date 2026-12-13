@@ -25,6 +25,12 @@ export const RequestMessageDraft = z.object({
 });
 export type RequestMessageDraft = z.infer<typeof RequestMessageDraft>;
 
+export const ReviewScope = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("product_checkpoint"), workProductId: z.uuid(), stageId: z.uuid().nullable() }),
+  z.object({ kind: z.literal("task_artifact"), artifactId: z.uuid() }),
+]);
+export type ReviewScope = z.infer<typeof ReviewScope>;
+
 export const ReviewOffer = RequestMessageDraft.extend({ revisionId: z.uuid() });
 export type ReviewOffer = z.infer<typeof ReviewOffer>;
 

@@ -234,6 +234,54 @@ export function createAttachmentService(deps: AttachmentServiceDeps) {
     return type.maxBytes === null ? ceiling : Math.min(ceiling, type.maxBytes);
   }
 
+  /** Stage private bytes. The asset becomes visible only when its caller commits. */
+  async function stageUpload(companyId: string, input: UploadInput) {
+    await requireCompany(companyId);
+    // An attachment by default, so every existing caller keeps the ceiling and the list it had. Naming a
+    // deliverable type is also asking for the deliverable treatment: the type is what the file is for.
+    const deliverableTypeId = input.deliverableTypeId ?? null;
+    const deliverable = input.as === "deliverable" || deliverableTypeId !== null;
+    const allowed = deliverable ? DELIVERABLE_CONTENT_TYPES : ALLOWED_CONTENT_TYPES;
+    // SVG is editable source. Store it as an opaque download so every serving path,
+    // including download tickets and request threads, gets the same safe MIME type.
+    const svgSource = !deliverable && input.contentType === "image/svg+xml" && input.filename?.toLowerCase().endsWith(".svg");
+    const contentType = svgSource ? "application/octet-stream" : input.contentType;
+    if (!svgSource && !allowed.has(contentType)) throw new ValidationError("That kind of file cannot be uploaded here", { field: "contentType", contentType: input.contentType });
+    const maxBytes = await ceilingFor(companyId, deliverable, deliverableTypeId);
+    const declared = "bytes" in input ? input.bytes.byteLength : input.byteSize;
+    if (declared > maxBytes) throw new ValidationError("That file is too large", { field: "file", maxBytes });
+    const id = newId();
+    const objectKey = `${companyId}/${randomBytes(16).toString("hex")}`;
+    await mkdir(join(storageRoot(writeProvider), companyId), { recursive: true });
+    const discard = () => rm(join(storageRoot(writeProvider), objectKey), { force: true });
+    const stored = await putObject(objectKey, input, maxBytes).catch(async error => { await discard(); throw error; });
+    return {
+      sha256: stored.sha256,
+      async commit(tx: Executor) {
+        const [row] = await tx.insert(assets).values({
+          id,
+          companyId,
+          objectKey,
+          provider: writeProvider,
+          contentType,
+          byteSize: stored.byteSize,
+          sha256: stored.sha256,
+          // Kept as a label only. It is never joined into a path, here or anywhere.
+          originalFilename: input.filename,
+          createdByKind: input.by?.kind ?? null,
+          createdById: input.by?.id ?? null,
+        }).returning();
+        if (!row) throw new Error("the asset vanished after insert");
+        return toAsset(row);
+      },
+      async discardUnused() {
+        // A database commit can succeed even when the client loses its reply.
+        const [persisted] = await db.select({ id: assets.id }).from(assets).where(eq(assets.id, id));
+        if (!persisted) await discard();
+      },
+    };
+  }
+
   return {
     async listLabels(companyId: string): Promise<Label[]> {
       await requireCompany(companyId);
@@ -287,51 +335,15 @@ export function createAttachmentService(deps: AttachmentServiceDeps) {
       return rows.map((row) => toLabel(row.label));
     },
 
-    /**
-     * Stores bytes and returns the asset.
-     *
-     * The object key is random and has no relation to the filename: a client-supplied name must never
-     * decide a path, and a random key also means two uploads called `report.pdf` cannot collide. The
-     * content type is checked against an allowlist before anything is written, so a rejected upload costs
-     * no disk at all.
-     */
+    stageUpload,
     async upload(companyId: string, input: UploadInput): Promise<Asset> {
-      await requireCompany(companyId);
-      // An attachment by default, so every existing caller keeps the ceiling and the list it had. Naming a
-      // deliverable type is also asking for the deliverable treatment: the type is what the file is for.
-      const deliverableTypeId = input.deliverableTypeId ?? null;
-      const deliverable = input.as === "deliverable" || deliverableTypeId !== null;
-      const allowed = deliverable ? DELIVERABLE_CONTENT_TYPES : ALLOWED_CONTENT_TYPES;
-      // SVG is editable source. Store it as an opaque download so every serving path,
-      // including download tickets and request threads, gets the same safe MIME type.
-      const svgSource = !deliverable && input.contentType === "image/svg+xml" && input.filename?.toLowerCase().endsWith(".svg");
-      const contentType = svgSource ? "application/octet-stream" : input.contentType;
-      if (!svgSource && !allowed.has(contentType)) throw new ValidationError("That kind of file cannot be uploaded here", { field: "contentType", contentType: input.contentType });
-      const maxBytes = await ceilingFor(companyId, deliverable, deliverableTypeId);
-      const declared = "bytes" in input ? input.bytes.byteLength : input.byteSize;
-      if (declared > maxBytes) throw new ValidationError("That file is too large", { field: "file", maxBytes });
-      const id = newId();
-      const objectKey = `${companyId}/${randomBytes(16).toString("hex")}`;
-      await mkdir(join(storageRoot(writeProvider), companyId), { recursive: true });
-      const stored = await putObject(objectKey, input, maxBytes);
-      const [row] = await db
-        .insert(assets)
-        .values({
-          id,
-          companyId,
-          objectKey,
-          provider: writeProvider,
-          contentType,
-          byteSize: stored.byteSize,
-          sha256: stored.sha256,
-          // Kept as a label only. It is never joined into a path, here or anywhere.
-          originalFilename: input.filename,
-          createdByKind: input.by?.kind ?? null,
-          createdById: input.by?.id ?? null,
-        })
-        .returning();
-      if (!row) throw new Error("the asset vanished after insert");
-      return toAsset(row);
+      const staged = await stageUpload(companyId, input);
+      try {
+        return await staged.commit(db);
+      } catch (error) {
+        await staged.discardUnused();
+        throw error;
+      }
     },
 
     /** The historic event ID makes replay idempotent and records which attempted handoff supplied the file. */

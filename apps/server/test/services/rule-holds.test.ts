@@ -2,7 +2,7 @@ import { and, eq } from "drizzle-orm";
 import { newId } from "@hindsight-os/db";
 import { agents, requestThreadAttempts, workProducts, workProductActivity, agentWakeupRequests, artifacts, businessFunctions, companies, deliverableTypes, rules, taskActivity, taskComments, taskInteractions, toolPermissions } from "@hindsight-os/db";
 import { PACING_DEFAULTS, RULE_CANNOT_ALLOW_A_TOOL, SERVER_HELD_ACTS, type Rule, type RuleSetting, type Task } from "@hindsight-os/shared";
-import { aConnection, aWorkProduct, aWrittenTask, asAgent, boundAgent, createBusinessFunctionWithNoGuardrails, createCompany, createTeam, finishRun, hireAgent, stagesForType, startRun, writeNextTask } from "../support/fixtures";
+import { deliverableBase, aConnection, aWorkProduct, aWrittenTask, asAgent, boundAgent, createBusinessFunctionWithNoGuardrails, createCompany, createTeam, finishRun, hireAgent, stagesForType, startRun, writeNextTask } from "../support/fixtures";
 import { createTestContext, silentLog, type TestContext } from "../support/harness";
 import * as rulesRepo from "../../src/repos/rules";
 import type { ToolPermissionRow } from "../../src/repos/tool-permissions";
@@ -550,7 +550,7 @@ describe("an agent marking a deliverable task done", () => {
   const submitChanges = async (video: Task, requestId: string) => {
     const [attempt] = await ctx.db.select().from(requestThreadAttempts).where(eq(requestThreadAttempts.sourceId, requestId));
     const work = await ctx.services.workProducts.get(companyId, video.workProductId!);
-    const revised = await ctx.services.documents.revise(companyId, work.deliverable!.documentId, { body: "Updated final copy." }, { kind: "agent", id: maker.id });
+    const revised = await ctx.services.documents.revise(companyId, work.deliverable!.documentId, { baseRevisionId: work.deliverable!.revisions[0]!.id, body: "Updated final copy." }, { kind: "agent", id: maker.id });
     return done(video.id, asAgent(maker.apiKey.token), { reviewOffer: {
       threadId: attempt!.threadId, expectedAttemptId: attempt!.id, revisionId: revised.currentRevision.id,
       deliveryKey: newId(), subject: "Revised final copy", body: "The requested change is ready for review.",
@@ -946,7 +946,7 @@ describe("an approval covers the version that the boss saw", () => {
       return res;
     };
     const version = (body: string) => async (key: Record<string, string>) => {
-      expect((await ctx.request("PUT", "/api/v1/agents/me/deliverable", { workProductId: workProduct.id, body, note: body }, key)).status).toBe(200);
+      expect((await ctx.request("PUT", "/api/v1/agents/me/deliverable", { ...await deliverableBase(ctx, key, workProduct.id), workProductId: workProduct.id, body, note: body }, key)).status).toBe(200);
     };
     expect((await work(writer, draft!.id, "review", version("Version 1"))).status).toBe(200);
     return { workProduct, writer, reviewer, publisher, functionId: made.id, detail, openTaskOf, work, version };
@@ -967,6 +967,49 @@ describe("an approval covers the version that the boss saw", () => {
     expect((await detail()).stage?.key).toBe("published");
   });
 
+  it("keeps a pending handoff intact when the previous run closes the successor task", async () => {
+    const { workProduct, reviewer, publisher, detail, openTaskOf } = await aPageInReview();
+    const review = await openTaskOf(reviewer);
+    const run = await startRun(ctx, companyId, reviewer.id, review.id);
+    const key = boundAgent(reviewer.apiKey.token, run.id);
+    const successor = await writeNextTask(ctx, key, workProduct.id, "published");
+    const assertNoTransfer = async () => {
+      const state = await detail();
+      expect(state.sentOutAt).toBeNull();
+      expect(state.outcome?.status).not.toBe("published");
+      const events = await ctx.db.select().from(workProductActivity).where(and(
+        eq(workProductActivity.workProductId, workProduct.id), eq(workProductActivity.kind, "sent_out")));
+      expect(events).toHaveLength(0);
+      const files = await ctx.db.select().from(artifacts).where(eq(artifacts.workProductId, workProduct.id));
+      expect(files.filter(file => file.deliveryRevisionId)).toHaveLength(0);
+    };
+
+    const move = await ctx.request("POST", `/api/v1/agents/me/work-products/${workProduct.id}/move`,
+      { stageKey: "published", note: "Waiting for owner approval" }, key);
+    expect(move.status, await move.clone().text()).toBe(409);
+    await assertNoTransfer();
+    const premature = await done(successor.id, key, { resolution: "Will hand over after approval." });
+    expect(premature.status, await premature.clone().text()).toBe(409);
+    expect((await premature.json()).error.details.code).toBe("waits_for_stage");
+    await assertNoTransfer();
+    await ctx.request("PATCH", `${base()}/tasks/${review.id}`, { status: "done" });
+    await ctx.services.ruleHolds.sendOutOverdue(new Date());
+    await assertNoTransfer();
+    const pending = (await requestsOfCompany()).filter(request => request.status === "pending");
+    expect(pending).toHaveLength(1);
+    expect((await approveShown(pending[0]!.id)).status).toBe(200);
+    expect((await detail()).stage?.key).toBe("published");
+    await assertNoTransfer();
+    const deliveryRun = await startRun(ctx, companyId, publisher.id, successor.id);
+    const transfer = () => ctx.request("POST", "/api/v1/agents/me/artifacts", {
+      title: "Page ready for transfer", body: "Version 1",
+    }, boundAgent(publisher.apiKey.token, deliveryRun.id));
+    const sent = await transfer();
+    expect(sent.status, await sent.clone().text()).toBe(201);
+    expect((await (await transfer()).json()).id).toBe((await sent.json()).id);
+    expect((await detail()).outcome?.status).toBe("handed_over");
+  });
+
   it("resumes an unverified historical handoff only after approval and an explicit transfer of the newer revision", async () => {
     const { workProduct, publisher, detail, openTaskOf } = await aPageInReview();
     const written = await aWrittenTask(ctx, companyId, workProduct.id, "published");
@@ -981,7 +1024,7 @@ describe("an approval covers the version that the boss saw", () => {
     const run = await startRun(ctx, companyId, publisher.id, task.id);
     const key = boundAgent(publisher.apiKey.token, run.id);
     const body = "The current copy after the reported handoff.";
-    expect((await ctx.request("PUT", "/api/v1/agents/me/deliverable", { body, note: "Edited copy" }, key)).status).toBe(200);
+    expect((await ctx.request("PUT", "/api/v1/agents/me/deliverable", { ...await deliverableBase(ctx, key), body, note: "Edited copy" }, key)).status).toBe(200);
     const transfer = () => ctx.request("POST", "/api/v1/agents/me/artifacts", { title: "Final copy", body }, key);
     const held = await transfer();
     expect(held.status, await held.clone().text()).toBe(409);

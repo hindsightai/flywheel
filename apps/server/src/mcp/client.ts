@@ -1,3 +1,4 @@
+import type { BrowserDelivery } from "../services/delivery-calls";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { getDefaultEnvironment, StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
@@ -13,6 +14,7 @@ export interface McpToolDescriptor {
 
 /** What a connection can do, for exactly as long as one operation needs it. */
 export interface McpSession {
+  deliverRevision?(input: BrowserDelivery, lookup: boolean): Promise<unknown>;
   /** A built-in operation whose launcher enforces its own deadline and cleans up before returning. */
   ownsDeadline?(tool: string): boolean;
   listTools(): Promise<McpToolDescriptor[]>;

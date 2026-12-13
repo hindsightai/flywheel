@@ -90,7 +90,7 @@ export type DocumentCreate = z.infer<typeof DocumentCreate>;
 export type DocumentCreateInput = z.input<typeof DocumentCreate>;
 
 /** `PUT .../documents/{id}`: a new revision; nothing is edited in place. */
-export const DocumentRevise = z.object({ body: DocumentBody, summary: RevisionSummary.optional() }).meta({ id: "DocumentRevise" });
+export const DocumentRevise = z.object({ baseRevisionId: Id.optional(), body: DocumentBody, summary: RevisionSummary.optional() }).meta({ id: "DocumentRevise" });
 export type DocumentRevise = z.infer<typeof DocumentRevise>;
 
 /** `PATCH .../documents/{id}`: title only, no revision (spec §5). */

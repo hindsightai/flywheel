@@ -51,7 +51,7 @@ export function stalledReviews(db: Executor, retryBefore: Date, filter: { thread
   ));
   return db.select({
     companyId: reviews.companyId, threadId: reviews.threadId, workProductId: reviews.workProductId,
-    revisionId: reviews.revisionId, episode: reviews.interactionId, taskId: tasks.id, ownerAgentId: agents.id,
+    stageId: workProducts.stageId, revisionId: reviews.revisionId, episode: reviews.interactionId, taskId: tasks.id, ownerAgentId: agents.id,
     teamId: requestThreads.teamId, recipientUserId: requestThreads.recipientUserId, subject: requestThreads.subject, identifier: tasks.identifier,
   }).from(reviews)
     .innerJoin(requestThreads, and(eq(requestThreads.id, reviews.threadId), eq(requestThreads.companyId, reviews.companyId)))

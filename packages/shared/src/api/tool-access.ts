@@ -226,7 +226,7 @@ export type ToolStdioTemplatePatch = z.infer<typeof ToolStdioTemplatePatch>;
 export const AgentTool = z.object({ name: z.string(), title: z.string(), description: z.string(), inputSchema: z.record(z.string(), z.unknown()), riskLevel: ToolRiskLevelSchema, connectionName: z.string() }).meta({ id: "AgentTool" });
 export type AgentTool = z.infer<typeof AgentTool>;
 export const AgentToolList = z.object({ items: z.array(AgentTool) }).meta({ id: "AgentToolList" });
-export const AgentToolCall = z.object({ arguments: z.record(z.string(), z.unknown()).default({}) }).meta({ id: "AgentToolCall" });
+export const AgentToolCall = z.object({ deliveryWorkProductId: Id.optional(), arguments: z.record(z.string(), z.unknown()).default({}) }).meta({ id: "AgentToolCall" });
 /**
  * What the agent gets back. `status` is the whole answer: `ok` carries the result, and every other value carries
  * one sentence the model can act on — `denied` ("ask the operator"), `awaiting_approval` ("it is in their inbox"),
