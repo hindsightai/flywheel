@@ -19,7 +19,7 @@ export interface ToolDescriptor<Shape extends z.ZodRawShape = z.ZodRawShape> {
 }
 
 const Id = z.string().min(1);
-const REQUEST_MESSAGE = " Give draft.subject as the action or decision and draft.body as a personal message explaining the goal, why the boss’s help matters, and what to do next, in everyday words that stand on their own, with a new UUID as draft.deliveryKey. Format the body as Markdown. On retry reuse the same key. When returning a decision after owner feedback, include draft.threadId, draft.expectedAttemptId and draft.expectedOwnerMessageId from the latest handoff. Put your answer or change summary in draft.body and identify the current review material with draft.revisionId. For an independent ask, omit threadId. To share reading material, give draft.document with its title and full Markdown body.";
+const REQUEST_MESSAGE = " Give draft.subject as the action or decision and draft.body as a personal message explaining the goal, why the boss’s help matters, and what to do next, in everyday words that stand on their own, with a new UUID as draft.deliveryKey. Format the body as Markdown. On retry reuse the same key. When returning a decision after owner feedback, include draft.threadId, draft.expectedAttemptId and draft.expectedOwnerMessageId from the latest handoff. The answer or change summary goes in draft.body, and draft.revisionId identifies the current review material. For an independent ask, omit threadId. To share reading material, give draft.document with its title and full Markdown body.";
 
 /** A calendar day, as the progress route takes it. */
 const Day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
