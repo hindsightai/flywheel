@@ -1,7 +1,7 @@
 ---
 name: publishing-a-search-page
 description: "Open this when your task is the Published stage of a page for a search term. Read here how the page reaches the site with a tool or without one, and what to record before the done."
-version: 3
+version: 4
 tags: [solution, search, stage]
 requires: []
 ---
@@ -13,22 +13,15 @@ publish record. The boss approved the page before this stage.
 
 ## Find how the page reaches the site
 
-The section "Tools you can reach" of your prompt gives each connection with its kind. Publish the version that the
-section "The work product" gives as approved.
+Read the delivery scope for this revision. It names the destination, account, responsible actor and action.
+Do not ask the boss which tool the boss uses. Use the approved connector or team browser for that action. If the route is blocked, keep the task open and record the blocker.
+Use `hand_over` when the owner selected manual handoff. A saved draft can be opened at its draft reference.
+Public release requires its own authorization.
 
-With a connection of the kind `website` or `code`, publish the page through it. While the site builds, book a check
-with `schedule_wake`. Read the result of the build at the wake. Open the page at its address before you record it.
+## Record what reached the site
 
-When the organization connects no tool for the site, hand over the finished page with `hand_over`.
-The boss pastes or publishes it. Do not ask the boss which tool the boss uses.
-Suggest a tool for the site with `suggest_connection`, and add the page to the publish record.
-
-## Record the page before the done
-
-Set the fields `url` and `published-on` of the work product with `update_work_product`. Do this before you mark the
-task done. The done sends the article out, and the server refuses a change of the fields after that.
-
-After a handover the page has no address yet. Set `published-on` to the day of the handover, and leave `url` empty.
+Record the verified remote reference on the work product. Set `url` and `published-on` only after confirming public release.
+For a manual handoff or draft upload, leave the publication fields empty.
 
 Add 1 line for the page to the document `publish-record`. The document says what the line holds.
 Add the line with `edit_document`. Give the `documentId` that the section "Your business function" of your prompt

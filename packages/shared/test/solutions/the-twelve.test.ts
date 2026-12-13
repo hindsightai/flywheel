@@ -931,15 +931,11 @@ describe("the level of each slot", () => {
     expect(routine.instruction).toContain("During a test, also read each test page's number and record it on that article's work product.");
   });
 
-  /**
-   * Spec section 7.1, make do: without a site connector, the team hands over finished pages to paste. Every entry
-   * with a publish step to a site tells its lead to hand the work over when no tool for the site is connected.
-   * An entry whose publish step gives a skill is not in this list: that skill holds the method.
-   */
-  it.each(Object.values(SOLUTIONS).filter((entry) => entry.deliveries.some((delivery) => delivery.kinds.includes("website")) && entry.steps.some((step) => step.key === "published" && step.skill === null)).map((entry) => [entry.key, entry] as const))("%s hands over the finished work when no tool for the site is connected", (_key, entry) => {
+  it.each(Object.values(SOLUTIONS).filter((entry) => entry.deliveries.some((delivery) => delivery.kinds.includes("website")) && entry.steps.some((step) => step.key === "published" && step.skill === null)).map((entry) => [entry.key, entry] as const))("%s keeps the owner's chosen destination through delivery", (_key, entry) => {
     const lead = entry.roles.find((role) => role.lead)!;
-    expect(lead.charter).toMatch(/When the organization connects no tool for the site, hand over the finished \w+ with hand_over\./);
-    expect(lead.charter).toContain("Do not ask the boss which tool the boss uses.");
+    expect(lead.charter).toContain("configure_work_product_evidence");
+    expect(lead.charter).toContain("draft upload or public release");
+    expect(lead.charter).toContain("manual handoff");
     expect(entry.steps.find((step) => step.key === "published")!.description).toBe("Send the approved revision to the connected destination, or hand it to the owner to publish. Record when it goes live.");
   });
 

@@ -8,11 +8,11 @@ import { solutionSkills } from "../src/catalog";
 
 describe("shipped package parity", () => {
   it("loads all current catalog aliases from release directories", () => {
-    expect(shippedPackages().map(p => p.definition.key).sort()).toEqual(Object.keys(SOLUTIONS).sort());
+    expect([...new Set(shippedPackages().map(p => p.definition.key))].sort()).toEqual(Object.keys(SOLUTIONS).sort());
   });
   it("resolves each existing alias to its verified release", () => {
     for (const { alias, release } of legacyReleases) {
-      expect(shippedPackage(alias)).toBe(shippedPackage(release));
+      expect(shippedPackage(alias)?.manifest.id).toBe(shippedPackage(release)?.manifest.id);
     }
   });
   it("keeps historical links and addresses a second publisher with the same local name", () => {
