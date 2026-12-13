@@ -1,7 +1,7 @@
-import { createRequestThread } from "../../src/repos/request-threads";
+import { appendRequestMessage, appendRequestAttempt, createRequestThread } from "../../src/repos/request-threads";
 import { beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { eq } from "drizzle-orm";
-import { agentWakeupRequests, newId, requestThreads, tasks, taskInteractions } from "@hindsight-os/db";
+import { agentWakeupRequests, newId, requestThreadAttempts, requestThreads, tasks, taskInteractions } from "@hindsight-os/db";
 import { createCompany, createTask, hireAgent, wakesFor } from "../support/fixtures";
 import { createTestContext, type TestContext } from "../support/harness";
 
@@ -195,6 +195,41 @@ describe("request thread decisions", () => {
     expect((await ctx.request("POST", base() + "/interactions/" + sourceId + "/accept", {})).status).toBe(409);
     const [task] = await ctx.db.select().from(tasks).where(eq(tasks.id, taskId));
     expect(task?.status).not.toBe("done");
+  });
+
+  it("requires the current attempt for a direct decision when the same source returns with a clarification", async () => {
+    const { path, taskId, sourceId, attemptId, agentId } = await requestThread();
+    const { id: threadId, actions } = await (await ctx.request("GET", path)).json();
+    const doc = await ctx.services.documents.create(companyId, { ownerKind: "task", ownerId: taskId,
+      key: "report", title: "Quarterly report", body: "Net income rose." }, { kind: "agent", id: agentId });
+    const reviewedDocument = { documentId: doc.id, revisionId: doc.currentRevision.id, title: doc.title, revisionNumber: 1 };
+    await ctx.db.update(taskInteractions).set({ payload: { title: doc.title, reviewedDocument, effect: { kind: "complete_task", taskId } } })
+      .where(eq(taskInteractions.id, sourceId));
+    await ctx.db.update(requestThreadAttempts).set({ reviewedDocument }).where(eq(requestThreadAttempts.id, attemptId));
+    const asked = await ctx.request("POST", path + "/reply", {
+      deliveryKey: newId(), expectedAttemptId: attemptId, intent: "question", body: "Does this cover the quarter?",
+    });
+    expect(asked.status).toBe(200);
+    // Same-source reissues exist in upgraded conversations. Preserve the source and its material as an old tab saw them.
+    const current = await ctx.db.transaction(async tx => {
+      const message = await appendRequestMessage(tx, companyId, threadId, { deliveryKey: newId(), body: "Yes, all three months.",
+        sender: { kind: "agent", id: agentId, role: "Analyst", team: null } });
+      await tx.update(taskInteractions).set({ status: "pending" }).where(eq(taskInteractions.id, sourceId));
+      await tx.update(requestThreads).set({ handoff: null }).where(eq(requestThreads.id, threadId));
+      return appendRequestAttempt(tx, { threadId, messageId: message.id, actions, source: { kind: "interaction", id: sourceId } });
+    });
+    const listed = await (await ctx.request("GET", base() + "/tasks/" + taskId + "/interactions")).json();
+    expect(listed.items).toContainEqual(expect.objectContaining({ id: sourceId,
+      payload: expect.objectContaining({ requestAttemptId: current.id }) }));
+    const direct = base() + "/interactions/" + sourceId;
+    for (const shown of [{ shownAttemptId: attemptId }, {}]) {
+      expect((await ctx.request("POST", direct + "/accept", { ...shown, shownRevision: reviewedDocument.revisionId })).status).toBe(409);
+      expect((await ctx.request("POST", direct + "/reject", shown)).status).toBe(409);
+      expect((await ctx.request("POST", direct + "/request-change", { ...shown, note: "Cut the second paragraph." })).status).toBe(409);
+    }
+    const [task] = await ctx.db.select().from(tasks).where(eq(tasks.id, taskId));
+    expect(task?.status).not.toBe("done");
+    expect((await ctx.request("POST", direct + "/accept", { shownAttemptId: current.id, shownRevision: reviewedDocument.revisionId })).status).toBe(200);
   });
 
   it("keeps later replies with the agent until revised work is submitted", async () => {

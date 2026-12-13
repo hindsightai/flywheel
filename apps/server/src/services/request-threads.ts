@@ -174,7 +174,7 @@ export function createRequestThreadService(
           case "accept":
           case "approve": {
             if (args.shownDocument !== undefined && args.shownDocument !== (attempt.reviewedDocument?.revisionId ?? documentDecisionVersion(interaction.payload))) throw stale(attempt, actor);
-            const accept = InteractionAccept.parse(args);
+            const accept = InteractionAccept.parse({ ...args, shownAttemptId: attempt.id });
             if (attempt.reviewedDocument) {
               if ((interaction.payload as ApprovePayload).reviewedDocument?.revisionId !== attempt.reviewedDocument.revisionId ||
                 (accept.shownRevision && accept.shownRevision !== attempt.reviewedDocument.revisionId)) throw stale(attempt, actor);
@@ -183,7 +183,6 @@ export function createRequestThreadService(
             if (attempt.review) {
               if (accept.shownRevision && accept.shownRevision !== attempt.review.revisionId) throw stale(attempt, actor);
               accept.shownRevision = attempt.review.revisionId;
-              accept.shownAttemptId = attempt.id;
             }
             if ((interaction.payload as { effect?: { kind?: string } }).effect?.kind === "turn_on_shell_network" && !can(role, "agents:configure")) {
               throw new ForbiddenError("You cannot change agent settings");

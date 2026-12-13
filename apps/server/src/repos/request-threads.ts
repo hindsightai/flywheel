@@ -510,17 +510,22 @@ export async function getOpenRequestAttempt(tx: Executor, threadId: string) {
 }
 
 /** A source can still owe structured input after its conversation turn closed. */
-export async function assertRequestAttemptOpenForSource(tx: Executor, companyId: string, source: NewRequestThread["source"]) {
-  const [latest] = await tx.select({ status: requestThreadAttempts.status, outcome: requestThreadAttempts.outcome })
+export async function assertRequestAttemptOpenForSource(tx: Executor, companyId: string, source: NewRequestThread["source"], shownAttemptId?: string | null) {
+  const [latest, previous] = await tx.select({ id: requestThreadAttempts.id, threadId: requestThreadAttempts.threadId, status: requestThreadAttempts.status, outcome: requestThreadAttempts.outcome })
     .from(requestThreadAttempts)
     .innerJoin(requestThreadMessages, eq(requestThreadMessages.id, requestThreadAttempts.messageId))
     .where(and(eq(requestThreadMessages.companyId, companyId), eq(requestThreadAttempts.sourceKind, source.kind),
       eq(requestThreadAttempts.sourceId, source.id)))
-    .orderBy(desc(requestThreadMessages.sequence)).limit(1);
+    .orderBy(desc(requestThreadMessages.sequence)).limit(shownAttemptId === null ? 2 : 1);
   if (latest?.status === "superseded" && latest.outcome === "new_revision") {
     throw new ConflictError("This work changed after you opened this request. The new version needs its own approval.", { code: "deliverable_changed", status: latest.status });
   }
+  // A human on a legacy client can omit the attempt only while its source still denotes one decision.
+  if ((shownAttemptId && shownAttemptId !== latest?.id) || (shownAttemptId === null && previous)) {
+    throw new ConflictError("The request changed. Review the current decision.", { currentAttemptId: latest?.status === "open" ? latest.id : null });
+  }
   if (latest && latest.status !== "open") throw new ConflictError("The conversation has already moved on", { status: latest.status });
+  return latest;
 }
 
 

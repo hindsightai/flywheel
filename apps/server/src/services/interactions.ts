@@ -39,7 +39,7 @@ import * as repo from "../repos/interactions";
 import { countActivityOfKind, insertActivity } from "../repos/task-activity";
 import { listOpenBlockersForTask } from "../repos/task-relations";
 import { findTask, lockTask } from "../repos/tasks";
-import { reviewGate, existingReviewThread, hasReissuedReview, moveReviewToReworker, recordReadyReview, recordReviewHandoff, reviewForThread, reviewForInteraction, settleReview, withdrawObsoleteDeliveryReviews } from "../repos/request-reviews";
+import { reviewGate, existingReviewThread, moveReviewToReworker, recordReadyReview, recordReviewHandoff, reviewForThread, reviewForInteraction, settleReview, withdrawObsoleteDeliveryReviews } from "../repos/request-reviews";
 import { deliverableReviewEvidence, currentDeliverableRevisionOfTask } from "../repos/work-product-reads";
 import type { AccessRequestRow } from "../repos/access-requests";
 import type { ApprovalDecision, RequestEffectsSeam } from "./approval-effects";
@@ -93,7 +93,7 @@ export interface InteractionServiceDeps {
 
 /** Where a decision on a held tool call goes. The tool layer marks the request when it has made or refused the call. */
 export interface HeldCallSeam {
-  decide(companyId: string, toolActionRequestId: string, next: "approved" | "rejected", by: Actor, body: { rememberForThisTool: boolean; allowTool: boolean; allowConnection: boolean; note?: string; reason?: string }): Promise<void>;
+  decide(companyId: string, toolActionRequestId: string, next: "approved" | "rejected", by: Actor, body: { rememberForThisTool: boolean; allowTool: boolean; allowConnection: boolean; note?: string; reason?: string; shownAttemptId?: string | null }): Promise<void>;
 }
 
 /** What the server writes to open an `approve` request. */
@@ -667,7 +667,7 @@ export function createInteractionService(deps: InteractionServiceDeps) {
       if (scope) throw new ConflictError("Use the authorized tool decision for this request.");
       if (!deps.toolCalls) throw new ConflictError("Tool calls cannot be approved on this server.", { code: "no_tool_layer" });
       if (found.status !== "pending") throw new ConflictError(`This was already ${found.status}`, { status: found.status });
-      await deps.toolCalls.decide(companyId, held.toolActionRequestId, next === "approved" ? "approved" : "rejected", by, { rememberForThisTool: options.rememberForThisTool === true, allowTool: options.allowTool === true, allowConnection: options.allowConnection === true, ...(options.releasedByRule ? { note } : next === "rejected" && note.trim() ? { reason: note } : {}) });
+      await deps.toolCalls.decide(companyId, held.toolActionRequestId, next === "approved" ? "approved" : "rejected", by, { ...(by.kind === "user" && { shownAttemptId: options.shownAttemptId ?? null }), rememberForThisTool: options.rememberForThisTool === true, allowTool: options.allowTool === true, allowConnection: options.allowConnection === true, ...(options.releasedByRule ? { note } : next === "rejected" && note.trim() ? { reason: note } : {}) });
       const after = await repo.findInteraction(db, companyId, id);
       if (!after) throw new NotFoundError("Interaction not found", { interactionId: id });
       return repo.toTaskInteraction(after);
@@ -687,7 +687,7 @@ export function createInteractionService(deps: InteractionServiceDeps) {
       if (row.status !== "pending" && row.status !== "change_requested") throw new ConflictError(`This was already ${row.status}`, { status: row.status });
       if (row.status === "change_requested" && row.result?.documentReview) throw new ConflictError("This review was already submitted. Wait for the next review request.");
       const payload = row.payload as unknown as ApprovePayload;
-      await assertRequestAttemptOpenForSource(tx, companyId, { kind: "interaction", id });
+      const attempt = await assertRequestAttemptOpenForSource(tx, companyId, { kind: "interaction", id }, by.kind === "user" ? options.shownAttemptId ?? null : undefined);
       /*
        * MYORGA-818: a person approves the version of the deliverable they saw. A newer version can arrive while the
        * card is open. The document row stays locked to the commit, so no version lands between this check and the yes.
@@ -707,12 +707,8 @@ export function createInteractionService(deps: InteractionServiceDeps) {
           throw new ConflictError("The attached document changed. Request review of its current revision.", { code: "document_changed" });
         }
       }
-      if (review && by.kind === "user") {
-        const attempt = await getOpenRequestAttempt(tx, review.threadId);
-        if (!attempt || attempt.sourceId !== id ||
-          (options.shownAttemptId ? options.shownAttemptId !== attempt.id : await hasReissuedReview(tx, review.threadId, id))) {
-          throw new ConflictError("The review request changed. Reopen the current review before deciding.", { currentAttemptId: attempt?.id ?? null });
-        }
+      if (review && by.kind === "user" && attempt?.threadId !== review.threadId) {
+        throw new ConflictError("The review request changed. Reopen the current review before deciding.");
       }
       if (review && next === "approved" && (review.status !== "ready" ||
         payload.revisionId !== review.revisionId || payload.effect?.kind !== review.effectKind ||
@@ -907,11 +903,12 @@ export function createInteractionService(deps: InteractionServiceDeps) {
       decision, threadId: draft.threadId ?? (prior ? prior.id : existingThreadId),
       attachments: [...attachments.flatMap(({ id }) => id ?? []), ...(review?.assetId ? [review.assetId] : [])],
     });
-    if (!review) return { ...made, requestThreadId: threadId };
+    if (made.kind !== "approve") return { ...made, requestThreadId: threadId };
     const attempt = await getOpenRequestAttempt(tx, threadId);
     if (!attempt || attempt.sourceId !== made.id) throw new ConflictError("The review request was not opened");
     const payload = { ...made.payload, requestAttemptId: attempt.id };
     await repo.updateInteraction(tx, made.id, { payload }, "pending");
+    if (!review) return { ...made, payload, requestThreadId: threadId };
     const gate = await reviewGate(tx, companyId, review.workProductId, made.taskId, review.effectKind, decision);
     if (scope && gate) await withdrawObsoleteDeliveryReviews(tx, companyId, review.workProductId, gate.key);
     await recordReadyReview(tx, {

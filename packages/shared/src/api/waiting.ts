@@ -37,6 +37,7 @@ export const WaitingQuestion = z
     /** The request id. */
     id: Id,
     kind: InteractionKind,
+    requestAttemptId: Id.optional(),
     verb: WaitingVerb,
     /** A person reads this one before they approve it: a plan, a hire or work on a preview. "Approve all" skips it. */
     readFirst: z.boolean().default(false),

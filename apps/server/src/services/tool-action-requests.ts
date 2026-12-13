@@ -126,13 +126,13 @@ export function createToolActionRequestService(deps: ToolActionRequestDeps) {
   const { db } = deps;
   const box: SecretBox | null = deps.instanceKey ? createSecretBox(deps.instanceKey) : null;
 
-  async function lockDecisionSource(tx: Executor, companyId: string, id: string) {
+  async function lockDecisionSource(tx: Executor, companyId: string, id: string, shownAttemptId?: string | null) {
     const linked = await findRequestOfToolAction(tx, companyId, id);
     if (!linked) return null;
     const row = await lockInteraction(tx, companyId, linked.id);
     if (!row) return null;
     const source = { kind: "interaction", id: row.id };
-    await assertRequestAttemptOpenForSource(tx, companyId, source);
+    await assertRequestAttemptOpenForSource(tx, companyId, source, shownAttemptId);
     return source;
   }
 
@@ -325,11 +325,11 @@ export function createToolActionRequestService(deps: ToolActionRequestDeps) {
      * The signature is then written and verified against the recomputed hash — not against the hash stored beside
      * it, which would make the check circular.
      */
-    async approve(companyId: string, id: string, by: Actor, body: ToolActionApprove & { note?: string }): Promise<ToolActionRequest> {
+    async approve(companyId: string, id: string, by: Actor, body: ToolActionApprove & { note?: string; shownAttemptId?: string | null }): Promise<ToolActionRequest> {
       if (!box || !deps.instanceKey) throw new DomainError("secrets_unavailable", 503, "This instance has no secrets key, so an approval cannot be signed");
       const instanceKey = deps.instanceKey;
       const prepared = await db.transaction(async (tx) => {
-        const source = await lockDecisionSource(tx, companyId, id);
+        const source = await lockDecisionSource(tx, companyId, id, body.shownAttemptId);
         const row = await repo.lockActionRequest(tx, companyId, id);
         if (!row) throw new NotFoundError("No such request", { toolActionRequestId: id });
         if (row.status !== "pending") throw new ConflictError(`This was already ${row.status}`, { status: row.status });
@@ -387,9 +387,9 @@ export function createToolActionRequestService(deps: ToolActionRequestDeps) {
      * `note` is the note of a rule change that refused the call. `reason` is what the person wrote with the no.
      * The wake of the agent carries the one that is given.
      */
-    async reject(companyId: string, id: string, by: Actor, note: string | null = null, reason: string | null = null): Promise<ToolActionRequest> {
+    async reject(companyId: string, id: string, by: Actor, note: string | null = null, reason: string | null = null, shownAttemptId?: string | null): Promise<ToolActionRequest> {
       const row = await db.transaction(async (tx) => {
-        const source = await lockDecisionSource(tx, companyId, id);
+        const source = await lockDecisionSource(tx, companyId, id, shownAttemptId);
         const locked = await repo.lockActionRequest(tx, companyId, id);
         if (!locked) throw new NotFoundError("No such request", { toolActionRequestId: id });
         if (locked.status !== "pending") throw new ConflictError(`This was already ${locked.status}`, { status: locked.status });
@@ -410,9 +410,9 @@ export function createToolActionRequestService(deps: ToolActionRequestDeps) {
      * Task 3.16: the request door. A person approved or refused the `approve` request a held call made. It
      * reaches the same two methods, so the signature check, the call and the Allow row are the same.
      */
-    async decide(companyId: string, toolActionRequestId: string, next: "approved" | "rejected", by: Actor, body: ToolActionApprove & { note?: string; reason?: string }): Promise<void> {
+    async decide(companyId: string, toolActionRequestId: string, next: "approved" | "rejected", by: Actor, body: ToolActionApprove & { note?: string; reason?: string; shownAttemptId?: string | null }): Promise<void> {
       if (next === "approved") await service.approve(companyId, toolActionRequestId, by, body);
-      else await service.reject(companyId, toolActionRequestId, by, body.note ?? null, body.reason ?? null);
+      else await service.reject(companyId, toolActionRequestId, by, body.note ?? null, body.reason ?? null, body.shownAttemptId);
     },
 
     /**

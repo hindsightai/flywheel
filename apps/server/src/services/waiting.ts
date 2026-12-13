@@ -81,6 +81,7 @@ export function createWaitingService(deps: WaitingServiceDeps) {
         kind: row.kind,
         verb: row.kind === "approve" ? "approve" : "answer",
         ...readingOfRequest(row.kind, row.payload),
+        ...(typeof row.payload.requestAttemptId === "string" && { requestAttemptId: row.payload.requestAttemptId }),
         title: row.title,
         held: row.kind === "approve" ? heldRequestFacts(row.payload) : null,
         taskId: task.id,

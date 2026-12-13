@@ -156,14 +156,6 @@ export async function taskRequiresReview(db: Executor, companyId: string, taskId
   return !!row;
 }
 
-/** Reissued decisions must identify the attempt even when the deliverable itself did not change. */
-export async function hasReissuedReview(db: Executor, threadId: string, interactionId: string): Promise<boolean> {
-  const attempts = await db.select({ id: requestThreadAttempts.id }).from(requestThreadAttempts)
-    .where(and(eq(requestThreadAttempts.threadId, threadId), eq(requestThreadAttempts.sourceKind, "interaction"),
-      eq(requestThreadAttempts.sourceId, interactionId), sql`${requestThreadAttempts.review} is not null`)).limit(2);
-  return attempts.length === 2;
-}
-
 /** A refused review wake delivered no prompt. Carry the exact submission to its next admitted assignment. */
 export async function undeliveredDocumentReview(db: Executor, companyId: string, taskId: string, agentId: string) {
   const rows = await db.execute(sql`

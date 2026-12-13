@@ -1,5 +1,7 @@
 "use client";
 
+import { displayedApprovalAttempt } from "@/lib/approval-act";
+
 import { useLocale, useTranslations } from "next-intl";
 import type { TaskInteraction } from "@hindsight-os/shared";
 import { Button } from "@hindsight-os/ui";
@@ -75,6 +77,7 @@ export function DocumentDecisionBar({
   };
   const detail = usePlanDetail(requested, companyId);
   const { request } = requested;
+  const shown = displayedApprovalAttempt(request);
   const isPlan = requested.subject?.kind === "plan";
   const failed = accept.error ?? change.error;
   if (decided) return <DecidedBar decided={decided} />;
@@ -86,8 +89,8 @@ export function DocumentDecisionBar({
       approveId={DECISION_APPROVE_ID}
       busy={accept.isPending || change.isPending}
       closed={gone ? <KeptNotice gone={gone} companyId={companyId} onDismiss={() => onDismiss?.()} /> : undefined}
-      onApprove={() => accept.mutate({ interactionId: request.id, body: {} }, { onSuccess: () => said(t("approvedToast", { title: request.title })) })}
-      onAskForAChange={(note) => change.mutate({ interactionId: request.id, body: { note } }, { onSuccess: () => said(t("changeToast", { title: request.title })) })}
+      onApprove={() => accept.mutate({ interactionId: request.id, body: shown }, { onSuccess: () => said(t("approvedToast", { title: request.title })) })}
+      onAskForAChange={(note) => change.mutate({ interactionId: request.id, body: { ...shown, note } }, { onSuccess: () => said(t("changeToast", { title: request.title })) })}
     >
       {/* The bar names its own failure, beside the buttons the person pressed. The toast can pass unseen. */}
       {failed && !accept.isPending && !change.isPending ? (

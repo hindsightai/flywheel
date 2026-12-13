@@ -1,5 +1,7 @@
 "use client";
 
+import { displayedApprovalAttempt } from "@/lib/approval-act";
+
 import { useState } from "react";
 import { useTranslations } from "next-intl";
 import { ApprovePayload, type ApprovalSubject, type TaskInteraction } from "@hindsight-os/shared";
@@ -53,6 +55,7 @@ export function NorthStarRequest({ interaction, companyId, ask, pageTitle, detai
   const change = useRequestChange(companyId);
   const [note, setNote] = useState<string | null>(null);
   const busy = accept.isPending || change.isPending;
+  const shown = displayedApprovalAttempt(interaction);
   const agentLabel = useAgentLabel(companyId);
   const changedBy = agentLabel({ id: ask.effect.agentId });
   // The proposal changed when a later one replaced it while it waited, or when the team proposed again on a note.
@@ -78,7 +81,7 @@ export function NorthStarRequest({ interaction, companyId, ask, pageTitle, detai
             <Button variant="outline" size="sm" disabled={busy} onClick={() => setNote("")}>
               {t("askForAChange")}
             </Button>
-            <Button size="sm" disabled={busy} onClick={() => accept.mutate({ interactionId: interaction.id, body: {} })}>
+            <Button size="sm" disabled={busy} onClick={() => accept.mutate({ interactionId: interaction.id, body: shown })}>
               {t("approve")}
             </Button>
           </>
@@ -87,7 +90,7 @@ export function NorthStarRequest({ interaction, companyId, ask, pageTitle, detai
             <Button variant="outline" size="sm" disabled={busy} onClick={() => setNote(null)}>
               {t("cancel")}
             </Button>
-            <Button size="sm" disabled={busy || note.trim() === ""} onClick={() => change.mutate({ interactionId: interaction.id, body: { note: note.trim() } })}>
+            <Button size="sm" disabled={busy || note.trim() === ""} onClick={() => change.mutate({ interactionId: interaction.id, body: { ...shown, note: note.trim() } })}>
               {t("sendTheChange")}
             </Button>
           </>

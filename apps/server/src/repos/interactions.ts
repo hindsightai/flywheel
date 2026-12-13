@@ -1,6 +1,6 @@
 import { mailVisibleTo } from "./mail-recipient";
-import { and, asc, desc, eq, exists, inArray, isNotNull, isNull, lt, ne, not, notInArray, or, sql } from "drizzle-orm";
-import { agents, requestThreads, artifacts, requestThreadSources, rules, runs, taskInteractions, tasks, type Executor, type Tx } from "@hindsight-os/db";
+import { and, asc, desc, eq, exists, getTableColumns, inArray, isNotNull, isNull, lt, ne, not, notInArray, or, sql } from "drizzle-orm";
+import { agents, requestThreads, artifacts, requestThreadAttempts, requestThreadSources, rules, runs, taskInteractions, tasks, type Executor, type Tx } from "@hindsight-os/db";
 import { interactionHoldsTask, type DeliveryScope, type ApprovePayload, type DeliveryStatus, type InteractionKind, type InteractionStatus, type RequestEffect, type TaskInteraction } from "@hindsight-os/shared";
 import { closeRequestAttemptForSource } from "./request-threads";
 import { toActor } from "../db/actors";
@@ -75,9 +75,22 @@ export async function updateInteraction(db: Executor, id: string, changes: Parti
   return row ?? null;
 }
 
+// Historical sources may have been reissued before the current attempt was copied into the payload.
+const displayedInteraction = {
+  ...getTableColumns(taskInteractions),
+  payload: sql<InteractionRow["payload"]>`case when ${taskInteractions.kind} = 'approve' and ${taskInteractions.status} = 'pending'
+    then ${taskInteractions.payload} || coalesce((
+      select jsonb_build_object('requestAttemptId', a.id)
+      from ${requestThreadSources} s join ${requestThreadAttempts} a on a.thread_id = s.thread_id
+      where s.company_id = ${taskInteractions}.company_id and s.source_kind = 'interaction'
+        and s.source_id = ${taskInteractions}.id::text and a.status = 'open'
+        and a.source_kind = s.source_kind and a.source_id = s.source_id
+    ), '{}'::jsonb) else ${taskInteractions.payload} end`,
+};
+
 export async function listInteractionsForTask(db: Executor, companyId: string, taskId: string): Promise<InteractionRow[]> {
   return db
-    .select()
+    .select(displayedInteraction)
     .from(taskInteractions)
     .where(and(eq(taskInteractions.companyId, companyId), eq(taskInteractions.taskId, taskId)))
     .orderBy(asc(taskInteractions.createdAt), asc(taskInteractions.id));
@@ -125,7 +138,7 @@ export async function listPendingInteractions(db: Executor, companyId: string, s
     .from(tasks)
     .where(and(eq(tasks.id, taskInteractions.taskId), eq(tasks.companyId, companyId), scope ? and(eq(tasks.businessFunctionId, scope.functionId), mailVisibleTo(scope.userId)) : undefined, or(notInArray(tasks.status, ["done", "cancelled"]), and(eq(tasks.status, "done"), outlivesItsTaskSql))));
   return db
-    .select()
+    .select(displayedInteraction)
     .from(taskInteractions)
     .where(and(eq(taskInteractions.companyId, companyId), inArray(taskInteractions.status, [...OPEN_INTERACTION_STATUSES]), exists(owedOnTask)))
     .orderBy(asc(taskInteractions.createdAt), asc(taskInteractions.id));

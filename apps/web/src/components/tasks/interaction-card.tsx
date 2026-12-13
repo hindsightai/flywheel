@@ -1,5 +1,7 @@
 "use client";
 
+import { displayedApprovalAttempt } from "@/lib/approval-act";
+
 import { useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
@@ -158,6 +160,7 @@ function ApproveForm({ interaction, companyId, reviewHref, sender, threadMode, h
   const [confirmEveryTool, setConfirmEveryTool] = useState(false);
   const parsed = ApprovePayload.safeParse(interaction.payload);
   const payload = parsed.success ? parsed.data : null;
+  const shown = displayedApprovalAttempt(interaction);
   const busy = accept.isPending || change.isPending || decline.isPending;
   const company = useCompanyMaybe();
   const sendsOut = payload?.effect?.kind === "send_out";
@@ -225,7 +228,7 @@ function ApproveForm({ interaction, companyId, reviewHref, sender, threadMode, h
           keep={t("allowEveryTool.keep")}
           danger
           pending={busy}
-          onAct={() => accept.mutate({ interactionId: interaction.id, body: { allowConnection: true } })}
+          onAct={() => accept.mutate({ interactionId: interaction.id, body: { ...shown, allowConnection: true } })}
           onKeep={() => setConfirmEveryTool(false)}
         />
       ) : null}
@@ -233,7 +236,7 @@ function ApproveForm({ interaction, companyId, reviewHref, sender, threadMode, h
         {note === null ? (
           <>
             {sealed ? (
-              <Button variant="outline" size="sm" disabled={busy} onClick={() => decline.mutate({ interactionId: interaction.id, body: { reason: "" } })}>
+              <Button variant="outline" size="sm" disabled={busy} onClick={() => decline.mutate({ interactionId: interaction.id, body: { ...shown, reason: "" } })}>
                 {t("decline")}
               </Button>
             ) : !threadMode ? (
@@ -242,12 +245,12 @@ function ApproveForm({ interaction, companyId, reviewHref, sender, threadMode, h
               </Button>
             ) : null}
             {answers?.canAllow ? (
-              <Button variant="outline" size="sm" className="h-auto min-h-8 max-w-full whitespace-normal py-1.5" disabled={busy} onClick={() => (answers.everyTool ? setConfirmEveryTool(true) : accept.mutate({ interactionId: interaction.id, body: { allowTool: true } }))}>
+              <Button variant="outline" size="sm" className="h-auto min-h-8 max-w-full whitespace-normal py-1.5" disabled={busy} onClick={() => (answers.everyTool ? setConfirmEveryTool(true) : accept.mutate({ interactionId: interaction.id, body: { ...shown, allowTool: true } }))}>
                 {t(answers.everyTool ? "approveAndAllowConnection" : answers.setting ? "approveAndAllowTool" : "approveAndAllow")}
               </Button>
             ) : null}
             {fixLocked ? null : (
-              <Button size="sm" disabled={busy || !parsed.success} onClick={() => accept.mutate({ interactionId: interaction.id, body: {} })}>
+              <Button size="sm" disabled={busy || !parsed.success} onClick={() => accept.mutate({ interactionId: interaction.id, body: shown })}>
                 {payload?.effect?.kind === "accept_plan" ? t("acceptThePlan") : runtimeFix ? t("runtimeFix.turnOn") : answers && held?.kind === "tool_call" && !held.remembers ? t("approveOnce") : t("approve")}
               </Button>
             )}
@@ -257,7 +260,7 @@ function ApproveForm({ interaction, companyId, reviewHref, sender, threadMode, h
             <Button variant="outline" size="sm" disabled={busy} onClick={() => setNote(null)}>
               {t("cancel")}
             </Button>
-            <Button size="sm" disabled={busy || note.trim() === ""} onClick={() => change.mutate({ interactionId: interaction.id, body: { note: note.trim() } })}>
+            <Button size="sm" disabled={busy || note.trim() === ""} onClick={() => change.mutate({ interactionId: interaction.id, body: { ...shown, note: note.trim() } })}>
               {t("sendTheChange")}
             </Button>
           </>

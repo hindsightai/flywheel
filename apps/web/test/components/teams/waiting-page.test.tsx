@@ -272,7 +272,8 @@ describe("WaitingPage", () => {
   it("approves every request to approve, after a confirmation that names the count", async () => {
     const second = "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f43";
     const gates: Array<() => void> = [];
-    const another = waitingQuestion({ id: second, kind: "approve", taskId: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f36", taskIdentifier: "MEDA-389", taskTitle: "Carnegie gave away libraries" });
+    const requestAttemptId = "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f64";
+    const another = waitingQuestion({ id: second, requestAttemptId, kind: "approve", taskId: "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3e7f36", taskIdentifier: "MEDA-389", taskTitle: "Carnegie gave away libraries" });
     const calls = mockFetch([
       // Each accept waits on a gate the test opens by hand, so the confirm button is read between the two.
       { method: "POST", path: /\/interactions\/[^/]+\/accept$/, body: () => new Promise((resolve) => gates.push(() => resolve(interaction({ kind: "approve", status: "accepted" })))) },
@@ -290,6 +291,7 @@ describe("WaitingPage", () => {
     await waitFor(() => expect(gates).toHaveLength(2));
     gates[1]!();
     await waitFor(() => expect(calls.filter((call) => call.method === "POST")).toHaveLength(2));
+    expect(calls.find(call => call.url.endsWith(`/interactions/${second}/accept`))?.body).toEqual({ shownAttemptId: requestAttemptId });
     expect(calls.filter((call) => call.method === "POST").map((call) => call.url)).toEqual([api(`/companies/${ids.company}/interactions/${approvalId}/accept`), api(`/companies/${ids.company}/interactions/${second}/accept`)]);
   });
 

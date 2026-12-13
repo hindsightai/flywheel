@@ -1,4 +1,9 @@
-import { isCodeArgument, toolDisplayName, type ApprovalSubject } from "@hindsight-os/shared";
+import { isCodeArgument, toolDisplayName, type ApprovalSubject, type TaskInteraction } from "@hindsight-os/shared";
+
+export function displayedApprovalAttempt(interaction: TaskInteraction) {
+  const id = interaction.payload.requestAttemptId;
+  return typeof id === "string" ? { shownAttemptId: id } : {};
+}
 
 /**
  * The act an approval commits the company to, in one sentence: the verb, the thing, and the time.

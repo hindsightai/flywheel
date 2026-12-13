@@ -165,33 +165,33 @@ export function WaitingPage({ teamSlug }: { teamSlug?: string }) {
  */
 function ApproveAll({ companyId, requests }: { companyId: string; requests: WaitingQuestion[] }) {
   const t = useTranslations("waiting");
-  const [open, setOpen] = useState(false);
+  const [selected, setSelected] = useState<WaitingQuestion[] | null>(null);
   const [done, setDone] = useState(0);
   const queryClient = useQueryClient();
   const toastError = useErrorToast();
   const approveAll = useMutation({
-    mutationFn: async () => {
+    mutationFn: async (confirming: WaitingQuestion[]) => {
       setDone(0);
-      for (const request of requests) {
-        await acceptInteraction(companyId, request.id, {});
+      for (const request of confirming) {
+        await acceptInteraction(companyId, request.id, request.requestAttemptId ? { shownAttemptId: request.requestAttemptId } : {});
         setDone((n) => n + 1);
       }
     },
-    onSuccess: () => setOpen(false),
+    onSuccess: () => setSelected(null),
     onError: (err) => toastError(err),
     onSettled: () => void queryClient.invalidateQueries({ queryKey: queryKeys.company(companyId) }),
   });
-  const count = requests.length;
+  const count = selected?.length ?? requests.length;
 
   return (
     <>
-      <Button type="button" onClick={() => setOpen(true)}>
+      <Button type="button" onClick={() => setSelected(requests)}>
         {t("approveAll", { count })}
       </Button>
       <Dialog
-        open={open}
+        open={selected !== null}
         onOpenChange={(next) => {
-          if (!approveAll.isPending) setOpen(next);
+          if (!approveAll.isPending) setSelected(next ? requests : null);
         }}
       >
         <DialogContent>
@@ -200,10 +200,10 @@ function ApproveAll({ companyId, requests }: { companyId: string; requests: Wait
             <DialogDescription>{t("approveAllDetail")}</DialogDescription>
           </DialogHeader>
           <DialogFooter>
-            <Button type="button" variant="outline" disabled={approveAll.isPending} onClick={() => setOpen(false)}>
+            <Button type="button" variant="outline" disabled={approveAll.isPending} onClick={() => setSelected(null)}>
               {t("approveAllCancel")}
             </Button>
-            <Button type="button" disabled={approveAll.isPending} onClick={() => approveAll.mutate()}>
+            <Button type="button" disabled={approveAll.isPending} onClick={() => selected && approveAll.mutate(selected)}>
               {approveAll.isPending ? t("approveAllProgress", { done, count }) : t("approveAllConfirm", { count })}
             </Button>
           </DialogFooter>
