@@ -381,7 +381,7 @@ test("requesting a cut hands the script back until its revised document is attac
     expect(returned.requestThreadId).toBe(requestThreadId);
     expect((await detail()).needsAction).toBe(true);
     await page.reload();
-    await pane.getByRole("article").filter({ hasText: "Removed the closing paragraph." }).getByRole("button", { name: /Read full/ }).click();
+    await pane.getByRole("article").filter({ hasText: "Removed the closing paragraph." }).getByRole("button", { name: "Review version 1", exact: true }).click();
     const reader = page.getByRole("dialog", { name: "Baby carrots" });
     await expect(reader.getByText(shortened, { exact: true }).filter({ visible: true })).toBeVisible();
     await expect(reader.getByText("The ending to remove.", { exact: true })).toHaveCount(0);
