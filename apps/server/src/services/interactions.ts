@@ -339,7 +339,7 @@ export function createInteractionService(deps: InteractionServiceDeps) {
     }
   };
 
-  async function recordBossDecision(tx: Tx, row: repo.InteractionRow, by: Actor, status: string, result: Record<string, unknown>, review?: SubmittedDocumentReview) {
+  async function recordBossDecision(tx: Tx, row: repo.InteractionRow, by: Actor, status: string, result: Record<string, unknown>, review?: SubmittedDocumentReview, nativeDecision = false) {
     if (by.kind !== "user") return;
     const thread = await findRequestThreadBySource(tx, row.companyId, { kind: "interaction", id: row.id });
     if (!thread) return;
@@ -402,6 +402,14 @@ export function createInteractionService(deps: InteractionServiceDeps) {
     });
     if (status === "change_requested") {
       const owner = await resolveRequestOwner(tx, row.companyId, thread.sourceTaskId, thread.ownerAgentId, thread);
+      // A system notice can point to a stage assigned to a company agent outside the thread's team.
+      // The native change request still wakes that agent on the task, without sharing the conversation.
+      if (!owner && nativeDecision && !thread.recipientUserId && (row.payload as ApprovePayload).effect?.kind === "send_out") {
+        const task = await findTask(tx, row.companyId, row.taskId);
+        const reworkerId = task && (deps.tasks.reworkerOf(task) ?? row.requestedByAgentId);
+        if (task && !["done", "cancelled"].includes(task.status) && reworkerId &&
+          (await findAgent(tx, row.companyId, reworkerId))?.status === "active") return;
+      }
       if (!owner) throw new ConflictError("This conversation has no active agent who can receive a change request");
       const handoff = { attemptId: attempt.id, ownerMessageId: message.id, intent: "request_changes" as const, payload: row.payload as ApprovePayload };
       await recordReviewHandoff(tx, { companyId: row.companyId, threadId: thread.id, sourceId: row.id, ownerAgentId: owner.id, handoff });
@@ -736,7 +744,7 @@ export function createInteractionService(deps: InteractionServiceDeps) {
       const status = next === "approved" ? "accepted" : next === "rejected" ? "rejected" : "change_requested";
       // Some effects close their own task, which withdraws all other pending requests on it.
       // Record the winning decision before that cleanup. A failing effect rolls back both writes.
-      const handoff = !options.releasedByRule ? await recordBossDecision(tx, row, by, status, { note }, scope?.documentReview) : undefined;
+      const handoff = !options.releasedByRule ? await recordBossDecision(tx, row, by, status, { note }, scope?.documentReview, !scope) : undefined;
       await repo.updateInteraction(tx, id, { status, ...(next === "approved" && payload.effect?.kind === "send_out" ? {
         resolvedByKind: by.kind, resolvedById: by.id, resolvedAt: new Date(), result: { effectState: "done" },
       } : {}) });
@@ -797,11 +805,18 @@ export function createInteractionService(deps: InteractionServiceDeps) {
        * no work product, or no stage to go back to, the held task itself is reworked.
        */
       const moved = asked && open && payload.effect?.kind === "send_out" ? await deps.tasks.sendBackWithin(tx, companyId, row.taskId, asked, by, note) : null;
-      if (review && moved) await moveReviewToReworker(tx, companyId, id, moved.taskId, moved.agentId);
       const reworker = moved?.agentId ?? asked ?? handoff?.ownerAgentId;
       if (next === "revision_requested" && reworker) {
-        if (handoff && (handoff.ownerAgentId !== reworker || moved)) {
-          await tx.update(requestThreads).set({ ownerAgentId: reworker, sourceTaskId: moved?.taskId ?? row.taskId }).where(eq(requestThreads.id, handoff.threadId));
+        let recipientHandoff = handoff;
+        if (handoff && handoff.ownerAgentId !== reworker) {
+          const [thread] = await tx.select().from(requestThreads).where(eq(requestThreads.id, handoff.threadId));
+          if (thread?.recipientUserId) throw new ConflictError("The private review belongs to another agent.");
+          const assigned = await findAgent(tx, companyId, reworker);
+          if (!assigned || assigned.status !== "active" || (thread?.teamId && assigned.teamId !== thread.teamId)) recipientHandoff = undefined;
+        }
+        if (review && moved && (!handoff || recipientHandoff)) await moveReviewToReworker(tx, companyId, id, moved.taskId, moved.agentId);
+        if (recipientHandoff && (recipientHandoff.ownerAgentId !== reworker || moved)) {
+          await tx.update(requestThreads).set({ ownerAgentId: reworker, sourceTaskId: moved?.taskId ?? row.taskId }).where(eq(requestThreads.id, recipientHandoff.threadId));
         }
         if (open && !moved) await deps.tasks.reworkWithin(tx, companyId, row.taskId, reworker, by);
         const reworkTaskId = moved?.taskId ?? (open ? row.taskId : null);
@@ -812,7 +827,7 @@ export function createInteractionService(deps: InteractionServiceDeps) {
           reason: "commented",
           detail: `revision:${id}:${newId()}`,
           requestedBy: by,
-          payload: { ...(handoff && { requestThreadReplies: [handoff] }), interactionId: id, sentBack: { ...(scope?.documentReview ? { documentReview: scope.documentReview } : {}), interactionId: id, taskId: reworkTaskId ?? row.taskId, identifier: moved?.identifier ?? task?.identifier ?? null, note, ...(again ? { again } : {}) } },
+          payload: { ...(recipientHandoff && { requestThreadReplies: [recipientHandoff] }), interactionId: id, sentBack: { ...(scope?.documentReview ? { documentReview: scope.documentReview } : {}), interactionId: id, taskId: reworkTaskId ?? row.taskId, identifier: moved?.identifier ?? task?.identifier ?? null, note, ...(again ? { again } : {}) } },
         });
         /*
          * The note on the work of a stage changes the skill of that stage first. The lead's task opens here, on this

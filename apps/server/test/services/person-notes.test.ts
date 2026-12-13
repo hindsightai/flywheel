@@ -1,5 +1,5 @@
 import { eq } from "drizzle-orm";
-import { agents, businessFunctions, documentAnnotations, newId, taskComments, tasks } from "@hindsight-os/db";
+import { agents, businessFunctions, documentAnnotations, newId, requestThreads, taskComments, tasks } from "@hindsight-os/db";
 import { TaskCreate, WORK_PRODUCT_DELIVERABLE_KEY, type Task } from "@hindsight-os/shared";
 import { deliverableBase, aWorkProduct, writeTestDeliverable, boundAgent, createBusinessFunction, createCompany, createTeam, hireAgent, stagesForType, startRun } from "../support/fixtures";
 import { findDocumentByOwnerKey } from "../../src/repos/documents";
@@ -73,9 +73,14 @@ describe("a note of the person", () => {
     await ctx.db.update(tasks).set({ createdByKind: "agent", createdById: writer.id }).where(eq(tasks.id, task!.id));
     const asWriter = boundAgent(writer.apiKey.token, (await startRun(ctx, companyId, writer.id, task!.id)).id);
     for (const body of ["Mem0 is a memory layer.", "Mem0 is a memory layer.\n\nPricing: call us."]) expect((await ctx.request("PUT", "/api/v1/agents/me/deliverable", { ...await deliverableBase(ctx, asWriter), body, note: "A version." }, asWriter)).status).toBe(200);
-    const held = async () => String((await (await ctx.request("PATCH", `${base()}/tasks/${task!.id}`, { status: "done" }, asWriter)).json()).error.details.requestId);
-    const sendBack = async (note: string) => {
-      const requestId = await held();
+    const held = async (reviewOffer?: Record<string, string>) => {
+      const response = await ctx.request("PATCH", `${base()}/tasks/${task!.id}`, { status: "done", reviewOffer }, asWriter);
+      const result = await response.json();
+      expect(result.error.details, JSON.stringify(result)).toHaveProperty("requestId");
+      return String(result.error.details.requestId);
+    };
+    const sendBack = async (note: string, reviewOffer?: Record<string, string>) => {
+      const requestId = await held(reviewOffer);
       const response = await ctx.request("GET", `${base()}/tasks/${task!.id}/interactions`);
       const { items } = await response.json();
       const shownAttemptId = items.find((item: { id: string }) => item.id === requestId).payload.requestAttemptId;
@@ -86,6 +91,10 @@ describe("a note of the person", () => {
     await sendBack("Make it shorter.");
     expect((await readNote(`verdict:${task!.id}:r1`))?.version).toEqual({ workProductTitle: "Mem0 video", revisionNumber: 2, marked: null });
 
+    const [thread] = await ctx.db.select().from(requestThreads).where(eq(requestThreads.sourceTaskId, task!.id));
+    const revised = await ctx.request("PUT", "/api/v1/agents/me/deliverable", { ...await deliverableBase(ctx, asWriter),
+      body: "Memory layer.\n\nPricing: call us.", note: "Shortened the opening." }, asWriter);
+    expect(revised.status, await revised.clone().text()).toBe(200);
     const doc = (await findDocumentByOwnerKey(ctx.db, companyId, "work_product", workProduct.id, WORK_PRODUCT_DELIVERABLE_KEY))!;
     const mark = (quote: string, createdById: string, resolved: boolean) =>
       ctx.db.insert(documentAnnotations).values({ id: newId(), companyId, documentId: doc.id, revisionId: doc.currentRevisionId, quote, createdByKind: "user", createdById, ...(resolved ? { resolvedAt: new Date(), resolvedByUserId: ctx.operator.id } : {}) });
@@ -93,8 +102,10 @@ describe("a note of the person", () => {
     await mark("Mem0 is a memory layer.", crypto.randomUUID(), false);
     await mark("Mem0 is a memory layer.", ctx.operator.id, true);
     await ctx.services.annotations.create(companyId, doc.id, { quote: "Pricing: call us.", body: "Say the price." }, by());
-    await sendBack("Name the price in each script.");
-    expect(await readNote(`verdict:${task!.id}:r2`)).toMatchObject({ text: "Name the price in each script.", version: { workProductTitle: "Mem0 video", revisionNumber: 2, marked: "Pricing: call us." } });
+    await sendBack("Name the price in each script.", { threadId: thread!.id, expectedAttemptId: thread!.handoff!.attemptId,
+      expectedOwnerMessageId: thread!.handoff!.ownerMessageId, revisionId: doc.currentRevisionId!, subject: "Review the shorter script",
+      body: "I shortened the opening.", deliveryKey: newId() });
+    expect(await readNote(`verdict:${task!.id}:r2`)).toMatchObject({ text: "Name the price in each script.", version: { workProductTitle: "Mem0 video", revisionNumber: 3, marked: "Pricing: call us." } });
   });
 
   it("in a comment has no version", async () => {

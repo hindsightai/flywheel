@@ -74,10 +74,10 @@ it.each([
   const original = await ok(write(monday, null));
   const nextTask = await aWrittenTask(ctx, companyId, workProductId, delivery.key);
   const gates = () => ctx.db.select().from(requestReviewObligations).where(eq(requestReviewObligations.workProductId, workProductId));
-  const ask = async (revisionId: string) => {
+  const ask = async (revisionId: string, turn?: { threadId: string; expectedAttemptId: string; expectedOwnerMessageId: string }) => {
     const response = await ok(ctx.request("POST", `/api/v1/agents/me/tasks/${taskId}/request-review`, {
       scope: { kind: "product_checkpoint", workProductId, stageId: initial.id }, summary: "Verify the delivery date.",
-      draft: { subject: "Approve the private draft", body: "Check the date before uploading.", revisionId, deliveryKey: newId() },
+      draft: { ...turn, subject: "Approve the private draft", body: "Check the date before uploading.", revisionId, deliveryKey: newId() },
     }, auth()));
     const [gate] = await gates();
     expect(gate?.threadId).toBe(response.requestThreadId);
@@ -110,7 +110,9 @@ it.each([
   active = await run();
   const correctedBody = friday + " Chart attached.";
   const corrected = await ok(write(correctedBody, submission.result.documentReview.reviewerRevisionId));
-  const second = await ask(corrected.currentRevisionId);
+  const [receipt] = (await inbox(first.thread)).messages.filter((message: { receipt?: { reviewSubmissionId?: string } }) =>
+    message.receipt?.reviewSubmissionId === submission.result.documentReview.submissionId);
+  const second = await ask(corrected.currentRevisionId, { threadId: first.thread, expectedAttemptId: first.target.attemptId, expectedOwnerMessageId: receipt.id });
   expect(second.thread).toBe(first.thread);
   expect(second.target.priorAnnotationIds).toContain(annotationId);
   expect(second.target.attemptId).not.toBe(first.target.attemptId);

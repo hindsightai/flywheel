@@ -742,9 +742,11 @@ describe("done on the last task of a deliverable", () => {
     const card = await aCard();
     const key = boundAgent(writer.apiKey.token, (await startRun(ctx, companyId, writer.id, card.id)).id);
     const requestId = String((await (await ctx.request("PATCH", `${base()}/${card.id}`, { status: "done" }, key)).json()).error.details.requestId);
-    expect((await ctx.request("POST", `/api/v1/companies/${companyId}/interactions/${requestId}/request-change`, { note: "Name the pricing." })).status).toBe(200);
+    const revision = await ctx.request("POST", `/api/v1/companies/${companyId}/interactions/${requestId}/request-change`, { note: "Name the pricing." });
+    expect(revision.status, await revision.clone().text()).toBe(200);
     const sentBack = (await wakesFor(ctx, companyId, writer.id)).filter((w) => (w.payload as { sentBack?: unknown } | null)?.sentBack);
     expect(sentBack).toHaveLength(1);
+    expect(sentBack[0]?.payload).not.toHaveProperty("requestThreadReplies");
     expect(sentBack[0]).toMatchObject({ taskId: card.id, payload: { sentBack: { interactionId: requestId, taskId: card.id, identifier: card.identifier, note: "Name the pricing." } } });
   });
 
