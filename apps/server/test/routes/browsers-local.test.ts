@@ -1056,16 +1056,14 @@ describe("the company's browsers", () => {
         socket.onopen = () => resolve();
         socket.onerror = () => reject(new Error("the live socket was refused"));
       });
-      await new Promise((resolve) => setTimeout(resolve, 400));
-      expect(frames.length).toBeGreaterThan(0);
+      await expect.poll(() => frames.length, { timeout: 5000 }).toBeGreaterThan(0);
       // Four bytes of page size and then the JPEG itself: no base64, nothing to parse.
       const header = new DataView(frames[0]!);
       expect(header.getUint16(0)).toBeGreaterThan(0);
       expect(new Uint8Array(frames[0]!)[4]).toBe(0xff);
 
       socket.send(JSON.stringify([{ type: "key", kind: "down", key: "a", code: "KeyA" }]));
-      await new Promise((resolve) => setTimeout(resolve, 200));
-      expect(sent("Input.dispatchKeyEvent").some((call) => call.params.key === "a")).toBe(true);
+      await expect.poll(() => sent("Input.dispatchKeyEvent").some((call) => call.params.key === "a"), { timeout: 5000 }).toBe(true);
       socket.close();
     } finally {
       await served.close();
