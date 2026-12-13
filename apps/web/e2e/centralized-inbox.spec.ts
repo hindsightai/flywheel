@@ -156,9 +156,9 @@ test("a fresh review plays both cuts and approves the revised video from Inbox",
       }));
     };
     const subject = "Review the pilot cut";
-    const review = async (body: string, threadId?: string) => successful<{ requestThreadId: string }>(request.post(api + `/agents/me/tasks/${taskId}/request-review`, {
+    const review = async (body: string, turn?: { threadId: string; expectedAttemptId: string; expectedOwnerMessageId: string }) => successful<{ requestThreadId: string }>(request.post(api + `/agents/me/tasks/${taskId}/request-review`, {
       headers, data: { summary: body, scope: { kind: "product_checkpoint", workProductId: product.id, stageId: null },
-        draft: { body, subject, threadId, deliveryKey: crypto.randomUUID(), revisionId: (await readDeliverable()).bodyRevisionId } },
+        draft: { body, subject, ...turn, deliveryKey: crypto.randomUUID(), revisionId: (await readDeliverable()).bodyRevisionId } },
     }));
     await handOver("inbox-original.mp4");
     await Promise.all([
@@ -168,7 +168,7 @@ test("a fresh review plays both cuts and approves the revised video from Inbox",
     const { requestThreadId } = await review("The original cut uses the studio recording for the opening voice.");
     const path = base + `/mailbox/conversations/${requestThreadId}`;
     const detail = () => successful<{
-      unread: boolean; currentAttemptId: string | null; messages: { attempt: { id: string } | null; review: { revisionId: string } | null; receipt: { revisionId: string | null } | null }[];
+      needsAction: boolean; unread: boolean; currentAttemptId: string | null; messages: { attempt: { id: string } | null; review: { revisionId: string } | null; receipt: { revisionId: string | null } | null }[];
     }>(request.get(path));
     expect((await detail()).unread).toBe(true);
     await page.locator("[data-sonner-toast]").filter({ hasText: "Pilot cut" }).getByRole("button", { name: "Open Inbox" }).click();
@@ -180,20 +180,30 @@ test("a fresh review plays both cuts and approves the revised video from Inbox",
       const compose = pane.getByRole("button", { name: /^Reply/ });
       if (await compose.isVisible()) await compose.click();
       await pane.getByLabel(/^Reply/).fill(text);
+      const sending = page.waitForResponse(r => r.request().method() === "POST" && r.url().endsWith("/reply"));
       await pane.getByRole("button", { name: "Send reply", exact: true }).click();
+      const receipt = await sending;
+      expect(receipt.ok(), await receipt.text()).toBe(true);
+      const { attemptId, messageId } = await receipt.json();
       await expect(pane).toContainText(text);
-      await expect(pane.getByRole("button", { name: "Approve", exact: true })).toHaveCount(0);
+      await expect(pane.getByRole("button", { name: /^Approve revision/ })).toHaveCount(0);
+      expect(await detail()).toMatchObject({ needsAction: false, currentAttemptId: null });
+      return { threadId: requestThreadId, expectedAttemptId: attemptId, expectedOwnerMessageId: messageId };
     };
     const original = (await detail()).messages[0]!.review!.revisionId;
-    await reply("Is that the lower voice?");
-    expect((await review("Yes, the opening uses the lower studio voice.", requestThreadId)).requestThreadId).toBe(requestThreadId);
+    const question = await reply("Is that the lower voice?");
+    expect((await review("Yes, the opening uses the lower studio voice.", question)).requestThreadId).toBe(requestThreadId);
     await page.reload();
     await expect(pane).toContainText("Yes, the opening uses the lower studio voice.");
     const explained = await detail();
     expect(explained.messages.find(({ attempt }) => attempt?.id === explained.currentAttemptId)?.review?.revisionId).toBe(original);
-    await reply("Keep that voice, trim the 00:01 lead-in, and use that pacing for future pilots.");
+    const feedback = await reply("Keep that voice, trim the 00:01 lead-in, and use that pacing for future pilots.");
+    await successful(request.post(api + `/agents/me/request-threads/${requestThreadId}/messages`, {
+      headers, data: { subject, body: "Done.", deliveryKey: crypto.randomUUID() },
+    }));
+    expect(await detail()).toMatchObject({ needsAction: false, currentAttemptId: null });
     await handOver("inbox-revised.mp4");
-    expect((await review("I removed the 00:01 lead-in and kept that voice in this shorter cut.", requestThreadId)).requestThreadId).toBe(requestThreadId);
+    expect((await review("I removed the 00:01 lead-in and kept that voice in this shorter cut.", feedback)).requestThreadId).toBe(requestThreadId);
     await page.reload();
     await expect(pane).toContainText("I removed the 00:01 lead-in");
     for (const [file, duration] of [["inbox-original.mp4", 2], ["inbox-revised.mp4", 1]] as const) {
@@ -315,7 +325,68 @@ test("reviews a written proposal in the reader and replies from the inbox", asyn
       releaseReply();
     }
     await expect(page.getByText("Who handles the second week?", { exact: true }).and(page.locator("p"))).toBeAttached();
-    await expect(page.getByRole("dialog", { name: "Support pilot" }).getByRole("button", { name: "Record agreement" })).toBeEnabled();
+    await expect(page.getByRole("dialog", { name: "Support pilot" }).getByRole("button", { name: "Record agreement" })).toHaveCount(0);
+    const waiting = await successful<{ needsAction: boolean; currentAttemptId: string | null }>(request.get(base + "/mailbox/conversations/" + requestThreadId));
+    expect(waiting).toMatchObject({ needsAction: false, currentAttemptId: null });
+  } finally {
+    await endEveryRun(request, apiUrl, id, [agent.id]);
+  }
+});
+
+test("requesting a cut hands the script back until its revised document is attached", async ({ request, page }) => {
+  const slug = "script-turn-" + crypto.randomUUID().slice(0, 8);
+  const { id } = await successful<{ id: string }>(request.post(api + "/companies", { data: { name: slug, slug } }));
+  const base = api + "/companies/" + id;
+  const agent = await successful<HiredAgent>(request.post(base + "/agents", { data: { role: "designer", name: "Producer" } }));
+  const apiUrl = api.replace("/api/v1", "");
+  const sleepMs = 240000;
+  try {
+    await successful(request.patch(base + "/agents/" + agent.id, { data: { harness: { kind: "fake", config: { sleepMs } } } }));
+    const runId = await liveRunOf({ request, apiUrl, companyId: id, agentId: agent.id, sleepMs,
+      wake: () => successful(request.post(base + "/tasks", { data: { title: "Review the script", assignee: { kind: "agent", id: agent.id } } })) });
+    const headers = { Authorization: "Bearer " + agent.apiKey.token, "x-hos-run-id": runId };
+    const { taskId } = await successful<{ taskId: string }>(request.get(api + "/agents/me", { headers }));
+    const subject = "Review the baby carrots script";
+    const shortened = "That’s the baby carrot.";
+    const ask = (body: string, documentId?: string, handback?: Record<string, string>) => request.post(api + "/agents/me/approvals", {
+      headers, data: { title: subject, taskIds: [taskId], decisionKey: "script",
+        subject: { kind: "document", title: "Baby carrots", documentType: "script", body, documentId },
+        draft: { subject, body: handback ? "Removed the closing paragraph." : "Review the words before recording.", deliveryKey: crypto.randomUUID(), ...handback } },
+    });
+    const { requestThreadId, id: sourceId } = await successful<{ requestThreadId: string; id: string }>(ask(shortened + "\n\nThe ending to remove."));
+    const path = base + "/mailbox/conversations/" + requestThreadId;
+    const detail = () => successful<{ needsAction: boolean; currentAttemptId: string | null }>(request.get(path));
+    await page.goto(`/c/${slug}/inbox?view=all&item=${requestThreadId}`);
+    const pane = page.getByRole("article", { name: "Inbox message", exact: true });
+    await pane.getByRole("button", { name: "Request changes", exact: true }).click();
+    await pane.getByRole("textbox").fill("Leave off the last paragraph.");
+    const sent = page.waitForResponse(r => r.request().method() === "POST" && r.url().endsWith("/reply"));
+    await pane.getByRole("button", { name: "Send reply", exact: true }).click();
+    const response = await sent;
+    expect(response.ok(), await response.text()).toBe(true);
+    const { messageId, attemptId } = await response.json();
+    await expect(pane.getByRole("status").filter({ hasText: /Changes requested · Waiting on Product Designer/i })).toBeVisible();
+    expect(await detail()).toMatchObject({ currentAttemptId: null, needsAction: false });
+    expect((await request.post(base + "/interactions/" + sourceId + "/accept", { data: {} })).status()).toBe(409);
+    await successful(request.post(api + "/agents/me/request-threads/" + requestThreadId + "/messages", {
+      headers, data: { subject, body: "Done.", deliveryKey: crypto.randomUUID() },
+    }));
+    expect((await detail()).needsAction).toBe(false);
+    const doc = await successful<{ id: string; currentRevision: { id: string } }>(request.post(base + "/documents", { data: {
+      ownerKind: "task", ownerId: taskId, title: "Baby carrots", body: shortened,
+    } }));
+    const returned = await successful<{ requestThreadId: string }>(ask(shortened, doc.id, {
+      threadId: requestThreadId, expectedAttemptId: attemptId, expectedOwnerMessageId: messageId, revisionId: doc.currentRevision.id,
+    }));
+    expect(returned.requestThreadId).toBe(requestThreadId);
+    expect((await detail()).needsAction).toBe(true);
+    await page.reload();
+    await pane.getByRole("article").filter({ hasText: "Removed the closing paragraph." }).getByRole("button", { name: /Read full/ }).click();
+    const reader = page.getByRole("dialog", { name: "Baby carrots" });
+    await expect(reader.getByText(shortened, { exact: true }).filter({ visible: true })).toBeVisible();
+    await expect(reader.getByText("The ending to remove.", { exact: true })).toHaveCount(0);
+    await reader.getByRole("button", { name: /Record agreement|Approve/i }).click();
+    await expect.poll(detail).toMatchObject({ currentAttemptId: null, needsAction: false });
   } finally {
     await endEveryRun(request, apiUrl, id, [agent.id]);
   }

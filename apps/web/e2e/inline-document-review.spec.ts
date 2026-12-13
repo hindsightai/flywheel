@@ -21,14 +21,26 @@ test("a reviewer edits and annotates the pinned task document in the inbox", asy
       wake: () => json(request.post(base + "/tasks", { data: { title: "Review the estimates", assignee: { kind: "agent", id: agent.id } } })) });
     const headers = { Authorization: `Bearer ${agent.apiKey.token}`, "x-hos-run-id": run };
     const { taskId } = await json<{ taskId: string }>(request.get(apiUrl + "/api/v1/agents/me", { headers }));
-    const doc = await json<{ id: string }>(request.post(base + "/documents", { data: {
+    const doc = await json<{ id: string; currentRevision: { id: string } }>(request.post(base + "/documents", { data: {
       ownerKind: "task", ownerId: taskId, title: "Forecast", body: "The estimate is final.\n\nReview the assumptions.",
     } }));
     const { requestThreadId } = await json<{ requestThreadId: string }>(request.post(`${apiUrl}/api/v1/agents/me/tasks/${taskId}/request-review`, {
       headers, data: { summary: "Ready for review.", draft: { subject: "Review the forecast", body: "The estimate is ready.", deliveryKey: randomUUID() } },
     }));
+    const path = base + "/mailbox/conversations/" + requestThreadId;
+    const first = await json<{ currentAttemptId: string }>(request.get(path));
+    const question = await json<{ messageId: string }>(request.post(path + "/reply", { data: { expectedAttemptId: first.currentAttemptId,
+      intent: "question", deliveryKey: randomUUID(), body: "Which forecast is this?" } }));
+    expect(await json(request.get(path))).toMatchObject({ needsAction: false, currentAttemptId: null });
+    const clarified = await json<{ requestThreadId: string }>(request.post(`${apiUrl}/api/v1/agents/me/tasks/${taskId}/request-review`, {
+      headers, data: { summary: "This is the operating forecast.", draft: { subject: "Review the forecast", body: "This is the operating forecast.",
+        deliveryKey: randomUUID(), threadId: requestThreadId, expectedAttemptId: first.currentAttemptId, expectedOwnerMessageId: question.messageId,
+        revisionId: doc.currentRevision.id } },
+    }));
+    expect(clarified.requestThreadId).toBe(requestThreadId);
+    expect(await json(request.get(path))).toMatchObject({ needsAction: true });
     await page.goto(`/c/${slug}/inbox?view=all&item=${requestThreadId}`);
-    await page.getByRole("button", { name: "Read full document" }).click();
+    await page.getByRole("button", { name: "Read full document" }).last().click();
     const reader = page.getByRole("dialog", { name: "Forecast" });
     await reader.getByRole("button", { name: "Edit", exact: true }).click();
     const edited = ["The estimate is provisional.", "Review the assumptions.", ...Array.from({ length: 45 }, (_, i) => "Forecast assumption " + (i + 1))].join("\n\n");
@@ -54,7 +66,7 @@ test("a reviewer edits and annotates the pinned task document in the inbox", asy
     await composer.fill("Which inputs are provisional?");
     await reader.getByRole("button", { name: "Add comment" }).click();
     await reader.getByRole("button", { name: "Close" }).click();
-    await page.getByRole("button", { name: "Read full document" }).click();
+    await page.getByRole("button", { name: "Read full document" }).last().click();
     await expect(reader.getByRole("complementary", { name: "Comments on this passage" }).getByText("Which inputs are provisional?")).toBeVisible();
     const submitted = page.waitForResponse(r => r.request().method() === "POST" && r.url().endsWith("/document-review"));
     await reader.getByRole("button", { name: "Request revision" }).click();
@@ -63,6 +75,7 @@ test("a reviewer edits and annotates the pinned task document in the inbox", asy
     await expect(reader).toBeHidden();
     const receipt = page.getByRole("article", { name: "You" }).getByText(/Requested revision of .*revision 2/i);
     await expect(receipt).toBeVisible();
+    expect(await json(request.get(path))).toMatchObject({ needsAction: false, currentAttemptId: null, waitingReason: "request_changes" });
     await page.getByRole("button", { name: "Read full document" }).last().click();
     await expect(reader.getByText("The estimate is provisional.", { exact: true }).filter({ visible: true })).toBeVisible();
     await expect(reader.getByRole("button", { name: "Edit", exact: true })).toHaveCount(0);
