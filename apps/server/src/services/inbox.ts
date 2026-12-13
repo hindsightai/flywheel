@@ -51,8 +51,6 @@ const ORDER: Record<InboxReason, number> = { needs_you: 0, awaiting_review: 1, a
 
 /** `needs_you` wins over everything (a stall only the operator can clear), then review, then the user's own tasks, then stalls the runtime clears itself. */
 export function inboxReason(task: Task, userId: string): InboxReason | null {
-  // block_task already sent this blocker to the lead. A request from the lead has its own inbox entry.
-  if (task.assignee?.kind === "agent" && task.blockedReason?.code === "agent_blocked" && task.blockedReason.params.lead) return "waiting";
   if (task.blockedReason && isNeedsYou(task.blockedReason)) return "needs_you";
   if (task.status === "in_review") return "awaiting_review";
   if (task.assignee?.kind === "user" && task.assignee.id === userId && task.status !== "done" && task.status !== "cancelled") return "assigned_to_you";

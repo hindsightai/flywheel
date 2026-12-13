@@ -6,9 +6,9 @@ import { createHash, randomUUID } from "node:crypto";
 import { alias } from "drizzle-orm/pg-core";
 import { requireIndependentReviewTask, resolveReviewScope } from "./product-review-scope";
 import type { RequestEffect, RequestMessageDraft, ReviewScope } from "@hindsight-os/shared";
-import { taskComments, agentWakeupRequests, artifacts, assets, runs, deliverableTypes, documentWriteOperations, documentRevisions, documents, newId, workProductCommissions, workProducts, type Database, type Executor } from "@hindsight-os/db";
+import { tasks, taskComments, agentWakeupRequests, artifacts, assets, runs, deliverableTypes, documentWriteOperations, documentRevisions, documents, newId, workProductCommissions, workProducts, type Database, type Executor } from "@hindsight-os/db";
 import { checkpointBeforeReview, checkpointOwedWithin } from "./getting-started";
-import { and, asc, eq, lte, notExists, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, lte, notExists, sql } from "drizzle-orm";
 import { WORK_PRODUCT_DELIVERABLE_KEY, type AgentDeliverableRead } from "@hindsight-os/shared";
 import type { Actor, AgentInbox, AgentMe, Artifact, AttachedCount, TaskAttachment, DocumentDetail, DocumentEdited, DocumentOwnerKind, QueuedComment, QueuedCommentCreate, Task, TaskCheckout, TaskComment, TaskDetail, WakeupResult, WorkProductDetail, WorkProductList } from "@hindsight-os/shared";
 import type { AgentPrincipal, RequestActor } from "../auth/current-actor";
@@ -1242,16 +1242,43 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
       const actor: RequestActor = { kind: "agent", id: p.agentId, runId: p.runId };
       const agent = await findAgent(db, p.companyId, p.agentId);
       const detail = reason.trim().replace(/[.!?]+$/, "");
-      if (!blockedByTaskIds.length && !needsPerson) await deps.tasks.assertExternalWait(db, p.companyId, taskId, reason);
-      if (blockedByTaskIds.length) await deps.tasks.changeDependencies(p.companyId, taskId, blockedByTaskIds, actor, "add");
-      const said = await deps.tasks.addComment(p.companyId, taskId, { body: `Blocked: ${reason.trim()}` }, actor, { silent: true });
-      // Only the ones still open hold this task up; a blocker that is already done is not a reason to wait.
-      const open = blockedByTaskIds.length ? await listOpenBlockersForTask(db, p.companyId, taskId) : [];
       const who = agent?.name ?? "The agent";
+      if (blockedByTaskIds.length) {
+        const waiting = await retryOnLockConflict(() => db.transaction(async tx => {
+          const current = await lockTask(tx, p.companyId, taskId);
+          if (!current) throw new NotFoundError("Task not found", { taskId });
+          if (current.status === "done" || current.status === "cancelled") throw new ConflictError("This task has closed.", { code: "task_closed", taskId });
+          await deps.tasks.changeDependenciesWithin(tx, p.companyId, taskId, blockedByTaskIds, actor, "add");
+          // A concurrent completion must either see the committed edge and release this wait,
+          // or finish first so this call observes the terminal prerequisite.
+          const prerequisites = await tx.select({ id: tasks.id, identifier: tasks.identifier, status: tasks.status }).from(tasks)
+            .where(and(eq(tasks.companyId, p.companyId), inArray(tasks.id, blockedByTaskIds))).orderBy(asc(tasks.id)).for("update");
+          const cancelled = prerequisites.filter(prerequisite => prerequisite.status === "cancelled");
+          if (cancelled.length) throw new ConflictError("A prerequisite was cancelled. Check its replacement before continuing.", { code: "dependency_cancelled", prerequisites: cancelled });
+          const open = await listOpenBlockersForTask(tx, p.companyId, taskId);
+          if (!open.length) {
+            if (needsPerson) return false;
+            throw new ConflictError("The prerequisites are already complete. Continue the task.", { code: "dependencies_satisfied", taskId });
+          }
+          await deps.tasks.blockStatus(tx, p.companyId, taskId, actor);
+          await deleteCheckout(tx, taskId);
+          if (!await findPendingForTask(tx, p.companyId, taskId)) {
+            await deps.blockers.block(tx, { companyId: p.companyId, taskId, cause: "dependency", params: { agent: who, blocker: open.map(b => b.identifier).join(", ") }, runId: p.runId });
+          }
+          await mergeMarks(tx, p.runId, { blocked: true });
+          return true;
+        }, { isolationLevel: "serializable" }));
+        if (waiting) {
+          await deps.tasks.addComment(p.companyId, taskId, { body: `Blocked: ${reason.trim()}` }, actor, { silent: true });
+          return deps.tasks.getPlain(p.companyId, taskId);
+        }
+      }
+      if (!needsPerson) await deps.tasks.assertExternalWait(db, p.companyId, taskId, reason);
+      const said = await deps.tasks.addComment(p.companyId, taskId, { body: `Blocked: ${reason.trim()}` }, actor, { silent: true });
       const run = await findRunById(db, p.runId);
       const shellStop = run?.harness === "codex_local" && run.taskId === taskId && !run.marks.runtimeFault?.fix &&
         (run.marks.runtimeFault?.kind === "shell_start" || detail.toLowerCase().includes(CODEX_UID_MAP_ERROR));
-      const asks = needsPerson && !shellStop && open.length === 0;
+      const asks = needsPerson && !shellStop;
       // One open request at a time on a task. An agent that blocks twice for the person asks once. The read counts only
       // requests that hold the task, so a question that does not stop the task does not count.
       const typedAccess = asks && await findAgentAccessRequestForTask(db, p.companyId, taskId, p.agentId);
@@ -1271,18 +1298,16 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
       /*
        * Walk of 2026-11-03: a Reviewer blocked a draft and asked the Editor in a comment, and nothing woke the Editor.
        * A block that waits on no task and no person is for the team to clear, so the function's lead wakes on the task.
-       * A lead that blocks its own work wakes nobody: the person sees that block, and the job pages the lead about it after 30 minutes.
+       * A lead that blocks its own work wakes nobody: the job pages the lead about it after 30 minutes.
        */
       const blocked = await findTask(db, p.companyId, taskId);
-      const leadId = !shellStop && !asks && open.length === 0 && blocked?.businessFunctionId ? await leadOfFunction(db, p.companyId, blocked.businessFunctionId) : null;
+      const leadId = !shellStop && !asks && blocked?.businessFunctionId ? await leadOfFunction(db, p.companyId, blocked.businessFunctionId) : null;
       const lead = leadId && leadId !== p.agentId ? await findAgent(db, p.companyId, leadId) : null;
       await db.transaction(async (tx) => {
         assertCapacityWaitEnded(await lockTask(tx, p.companyId, taskId));
         await deps.tasks.blockStatus(tx, p.companyId, taskId, actor);
         await deleteCheckout(tx, taskId);
-        const stall = open.length
-          ? ({ cause: "dependency", params: { agent: who, blocker: open.map((b) => b.identifier).join(", ") } } as const)
-          : shellStop ? ({ cause: "shell_unavailable", params: { agent: who, detail } } as const)
+        const stall = shellStop ? ({ cause: "shell_unavailable", params: { agent: who, detail } } as const)
           : ({ cause: "agent_blocked", params: { agent: who, detail, ...(lead ? { lead: lead.name } : {}) } } as const);
         if (!heldByRequest) await deps.blockers.block(tx, { companyId: p.companyId, taskId, ...stall, runId: p.runId });
         /*

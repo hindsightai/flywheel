@@ -465,6 +465,27 @@ export function createTaskService(deps: TaskServiceDeps) {
       { code: "task_dependency_required", taskId, referencedTaskIds: referenced.map(target => target.id) });
   }
 
+  async function changeDependenciesWithin(tx: Executor, companyId: string, taskId: string, blockerIds: string[], actor: RequestActor, mode: "add" | "replace"): Promise<void> {
+    const task = await repo.lockTask(tx, companyId, taskId);
+    if (!task) throw new NotFoundError("Task not found", { companyId, taskId });
+    if (actor.kind === "agent" && repo.isAgentCapacityWait(task)) throw new ConflictError("This task is waiting for production capacity. The server will wake it.", { ...task.blockedReasonParams, code: "wip_cap", taskId });
+    const incoming = (await relations.listRelationsForTask(tx, companyId, taskId)).filter(r => r.kind === "blocks" && r.relatedTaskId === taskId);
+    let changed: string | undefined;
+    for (const blockerId of new Set(blockerIds)) {
+      if (blockerId === taskId) throw new ValidationError("A task cannot block itself", { field: "blockedByTaskIds" });
+      if (incoming.some(r => r.taskId === blockerId)) continue;
+      await load(tx, companyId, blockerId);
+      changed = await addBlockerWithin(tx, companyId, blockerId, taskId, actor);
+    }
+    if (mode === "replace") {
+      for (const r of incoming.filter(r => !blockerIds.includes(r.taskId))) {
+        await removeRelationWithin(tx, companyId, r.id, actor);
+        changed = r.id;
+      }
+    }
+    if (changed) await restateDependency(tx, companyId, taskId, actor, `relation:${changed}`);
+  }
+
   /**
    * One task waits for another, on the caller's transaction: `blocker` blocks `blocked`. The relation is written on
    * both tasks' threads, as `addRelation` writes it. A blocked task with an agent is refused by admission until the
@@ -1529,28 +1550,11 @@ export function createTaskService(deps: TaskServiceDeps) {
       return relations.toTaskRelation(row);
     },
 
+    changeDependenciesWithin,
+
     /** Replace or extend the incoming edges as one edit. A rejected edge rolls back the entire batch. */
     async changeDependencies(companyId: string, taskId: string, blockerIds: string[], actor: RequestActor, mode: "add" | "replace"): Promise<void> {
-      await retryOnLockConflict(() => db.transaction(async tx => {
-        const task = await repo.lockTask(tx, companyId, taskId);
-        if (!task) throw new NotFoundError("Task not found", { companyId, taskId });
-        if (actor.kind === "agent" && repo.isAgentCapacityWait(task)) throw new ConflictError("This task is waiting for production capacity. The server will wake it.", { ...task.blockedReasonParams, code: "wip_cap", taskId });
-        const incoming = (await relations.listRelationsForTask(tx, companyId, taskId)).filter(r => r.kind === "blocks" && r.relatedTaskId === taskId);
-        let changed: string | undefined;
-        for (const blockerId of new Set(blockerIds)) {
-          if (blockerId === taskId) throw new ValidationError("A task cannot block itself", { field: "blockedByTaskIds" });
-          if (incoming.some(r => r.taskId === blockerId)) continue;
-          await load(tx, companyId, blockerId);
-          changed = await addBlockerWithin(tx, companyId, blockerId, taskId, actor);
-        }
-        if (mode === "replace") {
-          for (const r of incoming.filter(r => !blockerIds.includes(r.taskId))) {
-            await removeRelationWithin(tx, companyId, r.id, actor);
-            changed = r.id;
-          }
-        }
-        if (changed) await restateDependency(tx, companyId, taskId, actor, `relation:${changed}`);
-      }, { isolationLevel: "serializable" }));
+      await retryOnLockConflict(() => db.transaction(tx => changeDependenciesWithin(tx, companyId, taskId, blockerIds, actor, mode), { isolationLevel: "serializable" }));
     },
 
     async removeRelation(companyId: string, relationId: string, actor: RequestActor): Promise<void> {

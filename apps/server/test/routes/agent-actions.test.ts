@@ -342,6 +342,8 @@ describe("agent action routes", () => {
     await me(`/tasks/${task.id}/block`, { reason: "I need the brand guide." });
     expect((await getTask()).blockedReason).toMatchObject({ code: "agent_blocked", params: { agent: "Writer" } });
     expect((await getTask()).blockedReason.params.lead).toBeUndefined();
+    const mailbox = await ctx.services.mailboxConversations.list({ companyId, userId: ctx.operator.id, role: "owner" });
+    expect(mailbox.items.some(item => item.kind === "request" && item.sourceTaskId === task.id)).toBe(false);
   });
 
   it("block_task comments, sets the status to blocked, writes the agent's sentence, releases the checkout, and marks the run", async () => {
@@ -377,6 +379,40 @@ describe("agent action routes", () => {
     await me(`/tasks/${other.id}/block`, { reason: "The brand guide is not anywhere I can read." });
     const detail = await (await ctx.request("GET", `/api/v1/companies/${companyId}/tasks/${other.id}`)).json();
     expect(detail).toMatchObject({ blockedReason: { code: "agent_blocked" } });
+  });
+
+  it.each(["done", "cancelled"] as const)("a %s prerequisite cannot turn an internal wait into a human request", async status => {
+    const prerequisite = await createTask(ctx, companyId, { title: "Check the sources" });
+    await ctx.request("PATCH", `/api/v1/companies/${companyId}/tasks/${prerequisite.id}`, { status });
+    const res = await me(`/tasks/${task.id}/block`, { reason: "Waiting for the source check.", blockedByTaskIds: [prerequisite.id] });
+    expect(res.status).toBe(409);
+    expect((await res.json()).error.details.code).toBe(status === "done" ? "dependencies_satisfied" : "dependency_cancelled");
+    expect(await getTask()).toMatchObject({ status: "in_progress", blockedReason: null });
+    const mailbox = await ctx.services.mailboxConversations.list({ companyId, userId: ctx.operator.id, role: "owner" });
+    expect(mailbox.items.some(item => item.kind === "request" && item.sourceTaskId === task.id)).toBe(false);
+  });
+
+  it("delivers an explicit question after the named prerequisite has finished", async () => {
+    const prerequisite = await createTask(ctx, companyId, { title: "Compare the estimates" });
+    await ctx.request("PATCH", `/api/v1/companies/${companyId}/tasks/${prerequisite.id}`, { status: "done" });
+    const res = await me(`/tasks/${task.id}/block`, { reason: "Which estimate should we use?", needsPerson: true, blockedByTaskIds: [prerequisite.id] });
+    expect(res.status).toBe(200);
+    const mailbox = await ctx.services.mailboxConversations.list({ companyId, userId: ctx.operator.id, role: "owner" });
+    expect(mailbox.items.filter(item => item.kind === "request" && item.sourceTaskId === task.id && item.needsAction)).toHaveLength(1);
+  });
+
+  it("closing a prerequisite during block leaves no stale wait or owner conversation", async () => {
+    const prerequisite = await createTask(ctx, companyId, { title: "Check the measurements" });
+    const [block, finish] = await Promise.all([
+      me(`/tasks/${task.id}/block`, { reason: "Waiting for the measurements.", blockedByTaskIds: [prerequisite.id] }),
+      ctx.request("PATCH", `/api/v1/companies/${companyId}/tasks/${prerequisite.id}`, { status: "done" }),
+    ]);
+    expect(finish.status).toBe(200);
+    expect([200, 409]).toContain(block.status);
+    if (block.status === 409) expect((await block.json()).error.details.code).toBe("dependencies_satisfied");
+    expect((await getTask()).blockedReason).toBeNull();
+    const mailbox = await ctx.services.mailboxConversations.list({ companyId, userId: ctx.operator.id, role: "owner" });
+    expect(mailbox.items.some(item => item.kind === "request" && item.sourceTaskId === task.id)).toBe(false);
   });
 
   it("set_dependencies replaces the incoming blocks relations", async () => {
