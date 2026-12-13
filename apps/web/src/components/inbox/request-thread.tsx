@@ -218,6 +218,7 @@ function RequestReadingPane({ thread, rows, returnTo, access, feedback, embedded
   const hasDocument = !!activeMessage && activeMessage.review?.material !== "preview" && !!(activeMessage.review?.markdown?.trim() || activeMessage.document?.revisionId || activeMessage.document?.body.trim() || embedded?.body.trim());
   const readerChanged = reader !== null && !thread.messages.some((message) => readerKey(message) === reader);
   const reviewing = (approval || activeMessage?.review) && !setup && payload?.effect?.kind !== "run_tool_call" && !sourceAction && live.some(action => action.key === "approve" || (approval && action.key === "accept"));
+  const pinnedReview = reviewing && hasDocument && activeMessage?.review?.markdown?.trim() ? activeMessage.review : null;
   const ordinaryLabel = recipient ? t("replyToRole", { role: recipient }) : t("reply");
   const labelFor = (mode: RequestReplyIntent) => mode === "request_changes" ? t("requestChanges") : mode === "question" ? t("askAboutDocument") : ordinaryLabel;
   const replyLabel = labelFor(intent);
@@ -268,7 +269,7 @@ function RequestReadingPane({ thread, rows, returnTo, access, feedback, embedded
   };
   const replyControl = (hasDocument || reviewing) && thread.ownerAgentId && canReply && !composing && !body
     ? <div className="flex flex-wrap items-center gap-2">
-        {reviewing && !currentReview && <><Button variant="outline" disabled={busy} onClick={() => startReply("request_changes")}>{labelFor("request_changes")}</Button>
+        {reviewing && !currentReview && (!pinnedReview || reader === activeKey) && <><Button variant="outline" disabled={busy} onClick={() => startReply("request_changes")}>{labelFor("request_changes")}</Button>
           <Button variant="outline" disabled={busy} onClick={() => startReply("question")}>{labelFor("question")}</Button></>}
         <Button type="button" variant="ghost" disabled={busy} onClick={() => startReply("reply")}><CornerUpLeft aria-hidden className="size-4" />{ordinaryLabel}</Button>
       </div>
@@ -288,7 +289,7 @@ function RequestReadingPane({ thread, rows, returnTo, access, feedback, embedded
   </div>;
   const controls = (!messageId || messageId === last) && <>
       {thread.waitingReason && <p role="status" className="text-sm font-medium">{t(thread.waitingReason === "request_changes" ? "waitingForChanges" : "waitingForReply", { role: recipient || t("agentSender") })}</p>}
-      {thread.currentAttemptId && !currentReview && (nested || decisionLabel) && <h3 className="font-medium">{heading}</h3>}
+      {thread.currentAttemptId && !currentReview && !pinnedReview && (nested || decisionLabel) && <h3 className="font-medium">{heading}</h3>}
       {thread.currentAttemptId && !!live.length && (
         <div key={thread.currentAttemptId} className="grid gap-3">
           {sourceAction && ask && !ask.verifying && (!ask.expectedAttemptId || ask.expectedAttemptId === thread.currentAttemptId) && <BrowserRequest ask={{ ...ask, requestThreadId: thread.id, expectedAttemptId: thread.currentAttemptId }} returnTo={returnTo} />}
@@ -305,7 +306,7 @@ function RequestReadingPane({ thread, rows, returnTo, access, feedback, embedded
       {access?.replyReceived && <p role="status" className="text-sm text-muted-foreground">{t("accessReplyReceived")}</p>}
       {access?.verifying && <p className="text-sm text-muted-foreground">{t("verifyingAccess")}</p>}
       {readerChanged && <p role="status" className="text-sm text-muted-foreground">{t("documentChanged")}</p>}
-      {(!reader || readerChanged) && (hasDocument ? documentFooter : !choiceQuestion && replyControl)}
+      {(!reader || readerChanged) && (hasDocument && !pinnedReview ? documentFooter : !choiceQuestion && replyControl)}
   </>;
   return (
     <>
@@ -326,6 +327,7 @@ function RequestReadingPane({ thread, rows, returnTo, access, feedback, embedded
           const review = message.review;
           const document = message.document ?? (message.id === activeMessage?.id ? embedded : null);
           const text = review?.material === "preview" ? null : review?.markdown || document?.body;
+          const primaryVersion = editable?.target.revisionNumber ?? (activeMessage?.id === message.id ? pinnedReview?.revisionNumber : undefined);
           const title = document?.title ?? review?.title ?? thread.subject;
           const shared = message.sharedDocument;
           const sameDocument = shared && text?.trim() && shared.title.trim() === title.trim() && shared.body.trim() === text.trim();
@@ -339,7 +341,6 @@ function RequestReadingPane({ thread, rows, returnTo, access, feedback, embedded
               agentId={message.sender.id} team={message.sender.team} at={message.createdAt}>
               {message.receipt ? <p className="whitespace-pre-wrap break-words">{message.body}</p> :
                 <Markdown slug={company.slug} topHeading={3} className="max-w-[70ch] break-words text-[15px] leading-7">{message.body}</Markdown>}
-              {shared && !sameDocument && <SharedDocumentCard document={shared} slug={company.slug} reference={!!review || !!document} />}
               {files.filter((file) => !inline.some((example) => example.attachmentId === file.id)).map((file) => (
                 <ThreadFile key={file.id} file={file} label={message.examples?.find((example) => example.attachmentId === file.id)?.label || file.filename || t("attachment")} />
               ))}
@@ -358,7 +359,7 @@ function RequestReadingPane({ thread, rows, returnTo, access, feedback, embedded
                   )}
                 </div>
               )}
-              {(text || message.document?.revisionId) && <DocumentReader title={title} reviewVersion={editable?.target.revisionNumber} reviewContext={editable && decisionLabel ? [decisionLabel, destination && `${destination.destination} (${destination.account})`].filter(Boolean).join(" · ") : undefined} body={text ?? ""} preview={preview} version={review?.revisionNumber ?? message.document?.revisionNumber} documentType={document?.documentType} previousBody={document?.previousBody} slug={company.slug}
+              {(text || message.document?.revisionId) && <DocumentReader title={title} reviewVersion={primaryVersion} reviewContext={primaryVersion && decisionLabel ? [decisionLabel, destination && `${destination.destination} (${destination.account})`].filter(Boolean).join(" · ") : undefined} body={text ?? ""} preview={preview} version={review?.revisionNumber ?? message.document?.revisionNumber} documentType={document?.documentType} previousBody={document?.previousBody} slug={company.slug}
                 open={reader === readerKey(message)} onOpenChange={(open) => setReader(open ? readerKey(message) : null)}
                 wide={!!shownReview}
                 footer={!shownReview && activeMessage?.id === message.id ? documentFooter : null}>
@@ -372,6 +373,10 @@ function RequestReadingPane({ thread, rows, returnTo, access, feedback, embedded
                 </> : (activeMessage?.id === message.id && payload?.subject?.kind === "plan" &&
                   <RequestSubject subject={payload.subject} tests={payload.effect?.kind === "accept_plan" ? payload.effect.tests : undefined} />)}
               </DocumentReader>}
+              {shared && !sameDocument && (review || document ? <details className="text-sm">
+                <summary className="cursor-pointer text-muted-foreground">{t("viewReference", { title: shared.title })}</summary>
+                <Markdown slug={company.slug} className="mt-3 max-w-[70ch]">{shared.body}</Markdown>
+              </details> : <SharedDocumentCard document={shared} slug={company.slug} />)}
               {message.attempt && message.attempt.status !== "open" && !thread.messages.some(turn => turn.receipt?.attemptId === message.attempt?.id) && (
                 <p className="text-sm text-muted-foreground">{t("requestOutcome", { outcome: message.attempt.outcome ?? message.attempt.status, fallback: (message.attempt.outcome ?? message.attempt.status).replaceAll("_", " ") })}</p>
               )}

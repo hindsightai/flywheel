@@ -240,6 +240,7 @@ it.each([
   const inbox = () => <ShellProvider><Sidebar slug="acme" /><MailboxPage /></ShellProvider>;
   const { client, rerender } = renderWithProviders(inbox(), { company: company() });
   const user = userEvent.setup();
+  if (intent !== "reply") await user.click(await screen.findByRole("button", { name: "Review version 2" }));
   await user.click(await screen.findByRole("button", { name: label }));
   await user.type(screen.getByRole("textbox", { name: label }), "Please check the totals.");
   await user.click(screen.getByRole("button", { name: "Send reply" }));
@@ -366,7 +367,7 @@ it("keeps the two asks separate and opens the mapped thread with scoped evidence
   expect(within(pane).getByLabelText("Trailer cut 1")).toHaveAttribute("src", `${path(uid(1))}/attachments/${uid(41)}/content`);
   expect(within(pane).getByLabelText("Trailer cut 2")).toHaveAttribute("src", `${path(uid(1))}/attachments/${uid(42)}/content`);
   expect(within(pane).getByRole("link", { name: `Open preview · ${previewUrl}` })).toHaveAttribute("href", previewUrl);
-  await user.click(within(pane).getByRole("button", { name: "Read full document" }));
+  await user.click(within(pane).getByRole("button", { name: "Review version 2" }));
   const reader = within(await screen.findByRole("dialog"));
   expect(reader.getByText("versioned draft", { selector: "strong" })).toBeVisible();
   expect(reader.queryByRole("button", { name: "Decline" })).toBeNull();
@@ -391,7 +392,8 @@ it("offers publication for the current article and keeps its earlier version rea
   globalThis.__hosTestSearch = `item=${thread.id}`;
   const user = userEvent.setup();
   renderWithProviders(<MailboxPage />, { company: company() });
-  const [old, revised] = await screen.findAllByRole("button", { name: "Read full document" });
+  const old = await screen.findByRole("button", { name: "Read full document" });
+  const revised = screen.getByRole("button", { name: "Review version 2" });
   await user.click(old!);
   const first = within(screen.getByRole("dialog"));
   expect(first.getByText("Original planting dates.")).toBeVisible();
@@ -410,13 +412,16 @@ it("opens a shared reference separately from the work being approved", async () 
   mockFetch(routes(() => thread));
   globalThis.__hosTestSearch = `item=${thread.id}`;
   renderWithProviders(<MailboxPage />, { company: company() });
-  const heading = await screen.findByRole("heading", { name: "Editorial guide" });
-  await userEvent.click(within(heading.parentElement!).getByRole("button", { name: "Read full reference document" }));
-  const reference = within(screen.getByRole("dialog", { name: "Editorial guide" }));
-  expect(reference.getByText("short titles", { selector: "strong" })).toBeVisible();
-  expect(reference.queryByRole("button", { name: /approve/i })).toBeNull();
-  await userEvent.click(reference.getByRole("button", { name: "Close" }));
-  expect(screen.getByRole("button", { name: "Approve for publishing" })).toBeEnabled();
+  const primary = await screen.findByRole("button", { name: "Review version 2" });
+  const reference = screen.getByText("View reference · Editorial guide");
+  expect(reference.closest("details")).not.toHaveAttribute("open");
+  expect(screen.queryByRole("button", { name: "Approve for publishing" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Request changes" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Ask a question" })).toBeNull();
+  await userEvent.click(reference);
+  expect(screen.getByText("short titles", { selector: "strong" })).toBeVisible();
+  await userEvent.click(primary);
+  expect(within(screen.getByRole("dialog")).getByRole("button", { name: "Approve for publishing" })).toBeEnabled();
 });
 
 it("opens the pinned task document in the reader and approves that revision", async () => {
