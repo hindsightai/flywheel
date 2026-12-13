@@ -168,7 +168,7 @@ export function createSupervisorService(deps: SupervisorServiceDeps) {
         const attempts = await reviewRecoveryAttempts(tx, review.companyId, review.taskId, review.episode);
         const params = { reviewEpisode: review.episode, threadId: review.threadId, revisionId: review.revisionId };
         const context = {
-          threadId: review.threadId, workProductId: review.workProductId, stageId: review.stageId, revisionId: review.revisionId, subject: review.subject, taskIdentifier: review.identifier,
+          threadId: review.threadId, workProductId: review.workProductId, stageId: review.stageId, revisionId: review.revisionId, ...(review.handoff && { intent: review.handoff.intent, expectedAttemptId: review.handoff.attemptId, expectedOwnerMessageId: review.handoff.ownerMessageId }), subject: review.subject, taskIdentifier: review.identifier,
         };
 
         if (attempts > MAX_RETRIES_PER_RUN) {

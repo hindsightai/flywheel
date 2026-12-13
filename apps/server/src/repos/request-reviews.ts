@@ -34,8 +34,13 @@ export async function reviewForInteraction(db: Executor, companyId: string, inte
 }
 
 export async function settleReview(db: Executor, companyId: string, interactionId: string, status: "ready" | "revising" | "approved" | "withdrawn") {
-  await db.update(requestReviewObligations).set({ status, ...((status === "approved" || status === "withdrawn") ? { activeGate: null } : {}) })
-    .where(and(eq(requestReviewObligations.companyId, companyId), eq(requestReviewObligations.interactionId, interactionId), active));
+  const settled = await db.update(requestReviewObligations).set({ status, ...((status === "approved" || status === "withdrawn") ? { activeGate: null } : {}) })
+    .where(and(eq(requestReviewObligations.companyId, companyId), eq(requestReviewObligations.interactionId, interactionId), active)).returning({ id: requestReviewObligations.threadId });
+  if (status === "withdrawn" || status === "approved") await clearReviewHandoffs(db, settled);
+}
+
+async function clearReviewHandoffs(db: Executor, threads: Array<{ id: string }>) {
+  if (threads.length) await db.update(requestThreads).set({ handoff: null }).where(inArray(requestThreads.id, threads.map(t => t.id)));
 }
 
 export async function recordReviewHandoff(db: Executor, input: {
@@ -55,7 +60,9 @@ async function changeReviews(db: Executor, companyId: string, source: SQL, statu
   await db.update(requestThreadAttempts)
     .set({ status: status === "revising" ? "superseded" : "cancelled", outcome: status === "revising" ? "new_revision" : "withdrawn", closedAt: new Date() })
     .where(and(eq(requestThreadAttempts.status, "open"), exists(matching), eq(requestThreadAttempts.sourceKind, "interaction")));
-  await db.update(requestReviewObligations).set({ status, ...(status === "withdrawn" ? { activeGate: null } : {}) }).where(and(eq(requestReviewObligations.companyId, companyId), source, active));
+  const changed = await db.update(requestReviewObligations).set({ status, ...(status === "withdrawn" ? { activeGate: null } : {}) })
+    .where(and(eq(requestReviewObligations.companyId, companyId), source, active)).returning({ id: requestReviewObligations.threadId });
+  if (status === "withdrawn") await clearReviewHandoffs(db, changed);
 }
 
 export function supersedeReviewsForRevision(db: Executor, companyId: string, workProductId: string, newRevisionId: string) {
@@ -69,6 +76,12 @@ export function withdrawReviewsForWorkProduct(db: Executor, companyId: string, w
 export async function withdrawReviewsForTask(
   db: Executor, companyId: string, taskId: string, status: "done" | "cancelled", winningInteractionId?: string,
 ) {
+  if (status === "cancelled") {
+    const productReview = db.select({ id: requestReviewObligations.threadId }).from(requestReviewObligations)
+      .where(eq(requestReviewObligations.threadId, requestThreads.id));
+    await db.update(requestThreads).set({ handoff: null }).where(and(eq(requestThreads.companyId, companyId),
+      eq(requestThreads.sourceTaskId, taskId), sql`${requestThreads.handoff} is not null and not exists (${productReview})`));
+  }
   // A rework task can finish without settling the review of the later work product stage.
   const isSource = db.select({ id: taskInteractions.id }).from(taskInteractions)
     .where(and(eq(taskInteractions.id, requestReviewObligations.interactionId), eq(taskInteractions.taskId, taskId)));

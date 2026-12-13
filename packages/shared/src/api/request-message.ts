@@ -21,6 +21,7 @@ export const RequestMessageDraft = z.object({
   threadId: z.uuid().optional(),
   revisionId: z.uuid().optional(),
   expectedAttemptId: z.uuid().optional(),
+  expectedOwnerMessageId: z.uuid().optional(),
   previewUrl: ReviewPreviewUrl.optional(),
 });
 export type RequestMessageDraft = z.infer<typeof RequestMessageDraft>;

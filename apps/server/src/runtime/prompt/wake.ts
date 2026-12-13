@@ -143,9 +143,15 @@ export function wakeSection(input: PromptInput): string[] {
   for (const reply of replies) {
     lines.push("", "## Reply from the boss", `Request thread ${String(reply.threadId)}: ${JSON.stringify(reply.subject)}`);
     if (reply.sourceTaskId) lines.push(`Source task: ${String(reply.sourceTaskId)}`);
-    if (reply.keepApprovalOpen) {
+    if (reply.intent || reply.keepApprovalOpen) {
       if (typeof reply.body === "string") lines.push(fence(reply.body));
-      lines.push("The boss asked a question about a pending approval. Answer with reply_to_request in this thread. Keep the original document, task and approval open for the decision.");
+      lines.push(`The owner handed this decision back to you (${String(reply.intent ?? "question")}).`);
+      if (reply.interactionId) lines.push(`Original approval interaction: ${String(reply.interactionId)}.`);
+      if (reply.workProductId || reply.documentId) lines.push(`Reviewed ${reply.workProductId ? "work product" : "document"}: ${String(reply.workProductId ?? reply.documentId)}.`);
+      if (reply.revisionId) lines.push(`Version the owner reviewed: ${String(reply.revisionId)}.`);
+      lines.push("A progress message leaves the decision with you. When the work is ready, return the answer or change summary and decision together using the original structured request tool, or reviewOffer for a held completion.",
+        `Include threadId ${String(reply.threadId)}, expectedAttemptId ${String(reply.attemptId)}, and expectedOwnerMessageId ${String(reply.messageId)} in the draft. Use the latest owner's message if further replies arrived.`,
+        reply.intent === "request_changes" ? "Supply the revised material and its current revisionId." : "Check the current material and action before returning the decision. Supply its revisionId for document review.");
       continue;
     }
     if (reply.attemptId) lines.push(`The boss's reply closed request attempt ${String(reply.attemptId)} and hands the turn to you. A written reply does not authorize the requested action.`);

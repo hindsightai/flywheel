@@ -8,7 +8,7 @@ import type { RequestThreadActor } from "../repos/request-threads";
 import { requireAttachable, taskReviewDocuments } from "./attached-documents";
 import { refreshApprovalWorkMemoryWithin } from "./work-product-memory";
 import { isDeepStrictEqual } from "node:util";
-import { documents, artifacts, newId, tasks, requestThreads, requestThreadMessages, pipelineStages, workProducts, type Database, type Executor, type Tx } from "@hindsight-os/db";
+import { documents, artifacts, newId, tasks, requestThreads, requestThreadAttempts, requestThreadMessages, pipelineStages, workProducts, type Database, type Executor, type Tx } from "@hindsight-os/db";
 import { and, eq, inArray } from "drizzle-orm";
 import type {
   AnswerOutcome,
@@ -957,7 +957,7 @@ export function createInteractionService(deps: InteractionServiceDeps) {
     if (addressed && !input.decisionKey && typeof addressed.row.payload.decisionKey === "string") {
       input = { ...input, decisionKey: addressed.row.payload.decisionKey };
     }
-    if (addressed && input.decisionKey && addressed.row.payload.decisionKey && !sameDecision(addressed.row.payload as ApprovePayload, input)) {
+    if (addressed && !draft.expectedOwnerMessageId && input.decisionKey && addressed.row.payload.decisionKey && !sameDecision(addressed.row.payload as ApprovePayload, input)) {
       throw new ConflictError("The conversation belongs to a different decision");
     }
     const existing = addressed || match;
@@ -978,7 +978,7 @@ export function createInteractionService(deps: InteractionServiceDeps) {
       }
       const run = runId && existing.row.resolvedAt ? await findRun(tx, companyId, runId) : null;
       const beforeAnswer = run && existing.row.resolvedAt && (run.startedAt ?? run.createdAt) < existing.row.resolvedAt;
-      if (beforeAnswer || (!draft.threadId && existing.row.status !== "pending")) {
+      if ((beforeAnswer && !draft.expectedOwnerMessageId) || (!draft.threadId && existing.row.status !== "pending")) {
         return { ...repo.toTaskInteraction(existing.row), requestThreadId: existing.threadId, disposition: "already_closed" as const };
       }
     }
@@ -1147,7 +1147,7 @@ export function createInteractionService(deps: InteractionServiceDeps) {
           const open = await findPending();
           if (open?.status === "change_requested") {
             const run = runId && open.resolvedAt ? await findRun(tx, companyId, runId) : null;
-            if (run?.startedAt && open.resolvedAt && run.startedAt < open.resolvedAt) return repo.toTaskInteraction(open);
+            if (!hooks.draft?.expectedOwnerMessageId && run?.startedAt && open.resolvedAt && run.startedAt < open.resolvedAt) return repo.toTaskInteraction(open);
             return reopenWithin(tx, companyId, open.id, { title: input.title, payload: input });
           }
           if (open) {
@@ -1372,14 +1372,22 @@ export function createInteractionService(deps: InteractionServiceDeps) {
           throw new ForbiddenError(sentences.notTheAsker(asker?.name ?? "the agent that asked"), { code: "not_the_asker" });
         }
         if (message && row.status === "withdrawn" && row.result?.withdrawalMessage === message) return repo.toTaskInteraction(row);
+        const source = { kind: "interaction" as const, id };
+        const thread = await findRequestThreadBySource(tx, companyId, source);
+        const [handoff] = thread?.handoff && thread.ownerAgentId === agentId ? await tx.select({ id: requestThreadAttempts.id })
+          .from(requestThreadAttempts).where(and(eq(requestThreadAttempts.threadId, thread.id), eq(requestThreadAttempts.id, thread.handoff.attemptId),
+            eq(requestThreadAttempts.sourceKind, "interaction"), eq(requestThreadAttempts.sourceId, id))) : [];
         // Issue #9: an agent withdraws a question it thinks is still open. Say what happened to it instead.
-        if (row.status !== "pending") throw new ConflictError(sentences.notOpenAnyMore(row.status), { status: row.status, code: "not_open" });
+        if (row.status !== "pending" && !handoff) throw new ConflictError(sentences.notOpenAnyMore(row.status), { status: row.status, code: "not_open" });
         if (message) {
-          const source = { kind: "interaction" as const, id };
-          const thread = await findRequestThreadBySource(tx, companyId, source);
           const draft = { subject: thread?.subject ?? row.title, body: message, deliveryKey: newId(), threadId: thread?.id };
           await publishAuthoredRequest(tx, { companyId, agentId, taskId: row.taskId }, draft,
             thread ? undefined : { source, actions: [], input: { withdrawal: id } });
+        }
+        if (handoff && thread?.handoff) {
+          const [cleared] = await tx.update(requestThreads).set({ handoff: null }).where(and(eq(requestThreads.id, thread.id),
+            eq(requestThreads.handoff, thread.handoff))).returning({ id: requestThreads.id });
+          if (!cleared) throw new ConflictError("The owner handoff has changed.");
         }
         const updated = (await repo.updateInteraction(tx, id, { status: "withdrawn", ...(message ? { result: { withdrawalMessage: message } } : {}), resolvedByKind: "agent", resolvedById: agentId, resolvedAt: new Date(), delivery: "not_applicable" }))!;
         await closeRequestAttemptForSource(tx, companyId, { kind: "interaction", id }, "cancelled", "withdrawn");

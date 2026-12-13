@@ -44,14 +44,15 @@ export function stalledReviews(db: Executor, retryBefore: Date, filter: { thread
       sql`${requestThreadAttempts.review}->>'effectKind' = ${reviews.effectKind}`,
       sql`${requestThreadAttempts.actions} @> '[{"key":"approve"}]'::jsonb`,
     ));
+  const episode = sql<string>`coalesce(${requestThreads.handoff}->>'ownerMessageId', ${reviews.interactionId}::text)`;
   const recentRecovery = db.select({ id: supervisorActions.id }).from(supervisorActions).where(and(
     eq(supervisorActions.companyId, reviews.companyId), eq(supervisorActions.taskId, reviews.taskId),
-    sql`${supervisorActions.params}->>'reviewEpisode' = ${reviews.interactionId}::text`,
+    sql`${supervisorActions.params}->>'reviewEpisode' = ${episode}`,
     sql`${supervisorActions.createdAt} > ${retryBefore.toISOString()}::timestamptz`,
   ));
   return db.select({
     companyId: reviews.companyId, threadId: reviews.threadId, workProductId: reviews.workProductId,
-    stageId: workProducts.stageId, revisionId: reviews.revisionId, episode: reviews.interactionId, taskId: tasks.id, ownerAgentId: agents.id,
+    stageId: workProducts.stageId, revisionId: sql<string>`${documents.currentRevisionId}`, episode, handoff: requestThreads.handoff, taskId: tasks.id, ownerAgentId: agents.id,
     teamId: requestThreads.teamId, recipientUserId: requestThreads.recipientUserId, subject: requestThreads.subject, identifier: tasks.identifier,
   }).from(reviews)
     .innerJoin(requestThreads, and(eq(requestThreads.id, reviews.threadId), eq(requestThreads.companyId, reviews.companyId)))
@@ -62,8 +63,8 @@ export function stalledReviews(db: Executor, retryBefore: Date, filter: { thread
     .innerJoin(workProducts, and(eq(workProducts.id, reviews.workProductId), eq(workProducts.companyId, reviews.companyId)))
     .innerJoin(documents, and(eq(documents.companyId, reviews.companyId), eq(documents.ownerKind, "work_product"),
       eq(documents.ownerId, reviews.workProductId), eq(documents.key, WORK_PRODUCT_DELIVERABLE_KEY),
-      eq(documents.currentRevisionId, reviews.revisionId)))
-    .where(and(eq(reviews.status, "ready"), filter.threadId ? eq(reviews.threadId, filter.threadId) : undefined,
+      or(eq(documents.currentRevisionId, reviews.revisionId), sql`${requestThreads.handoff} is not null and ${documents.currentRevisionId} is not null`)))
+    .where(and(or(eq(reviews.status, "ready"), and(eq(reviews.status, "revising"), sql`${requestThreads.handoff} is not null`)), filter.threadId ? eq(reviews.threadId, filter.threadId) : undefined,
       filter.afterThreadId ? gt(reviews.threadId, filter.afterThreadId) : undefined,
       // A task that closed or a product that went out can no longer receive a review.
       inArray(tasks.status, ["todo", "in_progress", "blocked", "in_review", "triage", "backlog"]), eq(tasks.waitsForStage, false), outsideAgentCapacityWait,

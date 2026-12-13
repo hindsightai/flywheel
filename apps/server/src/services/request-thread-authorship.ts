@@ -1,7 +1,7 @@
 import { reviewDecisionLabel } from "@hindsight-os/shared";
 import { isDeepStrictEqual } from "node:util";
 import { createHash } from "node:crypto";
-import { agents, requestThreadAttachments, requestThreadAttempts, requestThreadMessages, requestThreadSources, requestThreads, tasks, teams, type Executor, type Tx } from "@hindsight-os/db";
+import { agents, documentRevisions, requestThreadAttachments, requestThreadAttempts, requestThreadMessages, requestThreadSources, requestThreads, tasks, teams, type Executor, type Tx } from "@hindsight-os/db";
 import type { ApprovePayload, AccessRequest, RequestMessageDraft, RequestMessageSender, RequestReviewEvidence, RequestThreadAction, TaskInteraction } from "@hindsight-os/shared";
 import { and, desc, eq } from "drizzle-orm";
 import { ConflictError, NotFoundError } from "../errors";
@@ -79,10 +79,15 @@ export async function priorAuthoredRequest(tx: Tx, author: RequestAuthor, draft:
     prior.message.sender.id !== (author.initiatingAgentId ?? author.agentId) || (author.taskId && prior.thread.sourceTaskId !== author.taskId) ||
     (draft.threadId && prior.thread.id !== draft.threadId) ||
     draft.body !== prior.message.body || sourceKind !== (prior.attempt?.sourceKind ?? null) ||
-    prior.message.requestFingerprint !== fingerprint({ document: draft.document, subject: draft.subject, threadId: draft.threadId, previewUrl: draft.previewUrl, revisionId: draft.revisionId, ...(draft.expectedAttemptId ? { expectedAttemptId: draft.expectedAttemptId } : {}), input: requestInput })) {
+    prior.message.requestFingerprint !== draftFingerprint(draft, requestInput)) {
     throw new ConflictError("Message delivery key already used");
   }
   return { threadId: prior.thread.id, messageId: prior.message.id, sourceId: prior.attempt?.sourceId ?? null };
+}
+
+function draftFingerprint(draft: RequestMessageDraft, input: unknown) {
+  return fingerprint({ document: draft.document, subject: draft.subject, threadId: draft.threadId, previewUrl: draft.previewUrl,
+    revisionId: draft.revisionId, expectedAttemptId: draft.expectedAttemptId, expectedOwnerMessageId: draft.expectedOwnerMessageId, input });
 }
 
 function fingerprint(input: unknown): string {
@@ -118,7 +123,7 @@ export async function authorPendingNotice(tx: Tx, author: RequestAuthor, draft: 
   if ((!assigned && !(reviewCommand && attempt.review)) || !await requestSourceIsActive(tx, { companyId, agentId, userId: thread.recipientUserId }, threadId, attemptId)) {
     throw new ConflictError("This request has closed");
   }
-  const requestFingerprint = fingerprint({ document: draft.document, subject: draft.subject, threadId: draft.threadId, previewUrl: draft.previewUrl, revisionId: draft.revisionId, ...(draft.expectedAttemptId ? { expectedAttemptId: draft.expectedAttemptId } : {}), input });
+  const requestFingerprint = draftFingerprint(draft, input);
   const delivered = await appendRequestMessage(tx, companyId, threadId, {
     sender: { kind: "agent", id: agentId, role: owner.role, team: owner.team },
     body: draft.body, sharedDocument: draft.document ?? null, deliveryKey: draft.deliveryKey, requestFingerprint,
@@ -142,7 +147,7 @@ export async function publishAuthoredRequest(tx: Tx, author: RequestAuthor, draf
   const sender: RequestMessageSender = request?.systemNotice
     ? { kind: "system", id: null, role: "System", team: owner.team }
     : { kind: "agent", id: writer.id, role: writer.role, team: writer.team };
-  const key = fingerprint({ document: draft.document, subject: draft.subject, threadId: draft.threadId, previewUrl: draft.previewUrl, revisionId: draft.revisionId, ...(draft.expectedAttemptId ? { expectedAttemptId: draft.expectedAttemptId } : {}), input: request?.input });
+  const key = draftFingerprint(draft, request?.input);
   const message = { body: draft.body, sharedDocument: draft.document ?? null, deliveryKey: draft.deliveryKey, sender,
     ...(request?.attachments ? { attachments: request.attachments } : {}), requestFingerprint: key,
   };
@@ -159,6 +164,55 @@ export async function publishAuthoredRequest(tx: Tx, author: RequestAuthor, draf
     threadId = thread.id;
   } else {
     const thread = await ownedThread(tx, author, threadId, request?.review, request?.decision);
+    if (request && thread.handoff) {
+      const { handoff } = thread;
+      if (request.systemNotice || draft.threadId !== thread.id || draft.expectedAttemptId !== handoff.attemptId ||
+        draft.expectedOwnerMessageId !== handoff.ownerMessageId || thread.ownerAgentId !== writer.id) {
+        throw new ConflictError("Read the latest owner message and return the decision in this conversation.", {
+          threadId, expectedAttemptId: handoff.attemptId, expectedOwnerMessageId: handoff.ownerMessageId,
+        });
+      }
+      const [origin] = await tx.select().from(requestThreadAttempts).where(and(
+        eq(requestThreadAttempts.threadId, threadId), eq(requestThreadAttempts.id, handoff.attemptId)));
+      const returned = source.kind === "interaction" && await findInteraction(tx, companyId, source.id);
+      if (!origin || !returned || returned.kind !== "approve") throw new ConflictError("Return the outstanding approval in this conversation.");
+      const previous = handoff.payload;
+      const next = returned.payload as ApprovePayload;
+      const document = previous?.subject?.kind === "document" ? previous.subject : null;
+      // A historical pasted document has no product scope. Its text must be identifiable in this
+      // task's canonical document history before a scoped checkpoint can replace the old request.
+      let linkedCheckpoint = false;
+      if (document && !previous?.effect && !previous?.reviewScope && !origin.reviewedDocument && request.review &&
+          next.reviewScope?.kind === "product_checkpoint" && author.taskId === thread.sourceTaskId) {
+        const [current] = await tx.select({ documentId: documentRevisions.documentId }).from(documentRevisions)
+          .where(and(eq(documentRevisions.companyId, companyId), eq(documentRevisions.id, request.review.revisionId)));
+        if (current && (!document.documentId || document.documentId === current.documentId)) {
+          const [baseline] = await tx.select({ id: documentRevisions.id }).from(documentRevisions).where(and(
+            eq(documentRevisions.documentId, current.documentId), eq(documentRevisions.body, document.body))).limit(1);
+          linkedCheckpoint = !!baseline && (handoff.intent !== "request_changes" || baseline.id !== request.review.revisionId);
+        }
+      }
+      const sameCheckpoint = !previous?.reviewScope && next.reviewScope?.kind === "product_checkpoint" &&
+        next.reviewScope.workProductId === origin.review?.workProductId;
+      if ((!linkedCheckpoint && (!isDeepStrictEqual(previous?.effect, next.effect) || (!sameCheckpoint && !isDeepStrictEqual(previous?.reviewScope, next.reviewScope)))) ||
+        previous?.checkpoint !== next.checkpoint || (previous?.reviewScope?.kind !== "task_artifact" && previous?.decisionKey && previous.decisionKey !== next.decisionKey) ||
+        (origin.reviewedDocument && origin.reviewedDocument.documentId !== next.reviewedDocument?.documentId) ||
+        (!previous?.effect && previous?.subject && previous.subject.kind !== "document" && !isDeepStrictEqual(previous.subject, next.subject)) ||
+        (document?.documentId && !linkedCheckpoint && document.documentId !== next.reviewedDocument?.documentId)) {
+        throw new ConflictError("The action or material belongs to a different decision.");
+      }
+      const originalRevision = origin.review?.revisionId ?? origin.reviewedDocument?.revisionId ?? previous?.artifactRevisionId ?? previous?.reviewedDocument?.revisionId ?? previous?.revisionId;
+      const revision = request.review?.revisionId ?? next.reviewedDocument?.revisionId ?? next.artifactRevisionId;
+      if ((document || originalRevision || revision || handoff.intent === "request_changes") &&
+        (!revision || draft.revisionId !== revision)) throw new ConflictError("Identify the current document revision in the review draft.");
+      if (handoff.intent === "request_changes" && (revision === originalRevision || revision === previous?.reviewedDocument?.revisionId || revision === previous?.revisionId ||
+        (!originalRevision && document && next.subject?.kind === "document" && next.subject.body === document.body))) {
+        throw new ConflictError("Submit the revised material before returning the decision.");
+      }
+      await tx.update(requestThreads).set({ handoff: null }).where(eq(requestThreads.id, threadId));
+    } else if (request && draft.expectedOwnerMessageId) {
+      throw new ConflictError("This owner handoff has already been returned.");
+    }
     if (request?.review && draft.expectedAttemptId) {
       const [last] = await tx.select({ id: requestThreadAttempts.id }).from(requestThreadAttempts)
         .innerJoin(requestThreadMessages, eq(requestThreadMessages.id, requestThreadAttempts.messageId))

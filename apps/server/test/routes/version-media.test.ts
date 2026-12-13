@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { MIGRATIONS_DIR, assets, artifacts, documentRevisions, evidenceTypes, evidenceTypeVersions, finalStagePolicies, workProductMemoryCases, pipelineStages, workProductLookbacks, businessFunctions, deliverableTypes, taskComments, workProductActivity, agentWakeupRequests, newId, requestReviewObligations, requestThreadAttempts, taskInteractions } from "@hindsight-os/db";
+import { MIGRATIONS_DIR, assets, artifacts, documentRevisions, evidenceTypes, evidenceTypeVersions, finalStagePolicies, workProductMemoryCases, pipelineStages, workProductLookbacks, businessFunctions, deliverableTypes, taskComments, workProductActivity, agentWakeupRequests, newId, requestThreads, requestReviewObligations, requestThreadAttempts, taskInteractions } from "@hindsight-os/db";
 import { readFileSync } from "node:fs";
 import { mkdtemp, mkdir, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -98,9 +98,9 @@ async function aShort(options: { finalFile?: "file" | "audio"; stages?: boolean;
       const body = { ...await deliverableBase(ctx, key), title: name, path: name, deliverable: true, note: `Handed over ${name}`, ...(text !== undefined ? { text } : {}) };
       return (await (await ok(await ctx.request("POST", "/api/v1/agents/me/artifacts", body, key), 201)).json()) as { id: string; createdAt: string };
     },
-    review: async () => ctx.request("POST", `/api/v1/agents/me/tasks/${task.id}/request-review`, { summary: "The final is ready.",
+    review: async (turn?: Record<string, string>) => ctx.request("POST", `/api/v1/agents/me/tasks/${task.id}/request-review`, { summary: "The final is ready.",
       scope: { kind: "product_checkpoint", workProductId: made.workProduct.id, stageId: made.workProduct.stageId },
-      draft: { subject: "Review the final", body: "The final is ready.", deliveryKey: newId(), revisionId: (await deliverableBase(ctx, key)).baseRevisionId },
+      draft: { ...turn, subject: "Review the final", body: "The final is ready.", deliveryKey: newId(), revisionId: (await deliverableBase(ctx, key)).baseRevisionId },
     }, key),
   };
 }
@@ -542,15 +542,17 @@ describe("a request after the boss asked for a change", () => {
     const request = await pendingOf(short.task.id);
     const res = await ctx.request("POST", `${base()}/interactions/${request.id}/request-change`, { note: "Cut the line about the price." });
     expect(res.status, await res.clone().text()).toBe(200);
+    const [thread] = await ctx.db.select().from(requestThreads).where(eq(requestThreads.sourceTaskId, short.task.id));
+    return { threadId: thread!.id, expectedAttemptId: thread!.handoff!.attemptId, expectedOwnerMessageId: thread!.handoff!.ownerMessageId };
   };
 
   /** MYORGA-801: the person asked for a change. The Editor wrote new text, forgot the file, and asked again. */
   it("is refused when the newest version names the same file, and says what to do", async () => {
     const short = await aShort();
     await short.final("final-v4.mp4", "Script v1");
-    await askForChange(short);
+    const handoff = await askForChange(short);
     await short.version("Script v2, with the line cut");
-    const again = await short.review();
+    const again = await short.review(handoff);
     expect(again.status).toBe(409);
     const error = await errorOf(again);
     expect(error.code).toBe("same_file_after_change");
@@ -562,17 +564,17 @@ describe("a request after the boss asked for a change", () => {
   it("goes to the boss after a new file is handed over with the flag", async () => {
     const short = await aShort();
     await short.final("final-v4.mp4", "Script v1");
-    await askForChange(short);
+    const handoff = await askForChange(short);
     await short.final("final-v5.mp4", "Script v2, with the line cut");
-    expect((await short.review()).status).toBe(200);
+    expect((await short.review(handoff)).status).toBe(200);
   });
 
   it("goes to the boss after a change of text only that says sameFile: true", async () => {
     const short = await aShort();
     await short.final("final-v4.mp4", "Script v1");
-    await askForChange(short);
+    const handoff = await askForChange(short);
     await short.version("Script v1, with a new title", { sameFile: true });
-    expect((await short.review()).status).toBe(200);
+    expect((await short.review(handoff)).status).toBe(200);
   });
 });
 
@@ -731,7 +733,7 @@ describe("the version shown in an inbox publishing review", () => {
 
     await ctx.runtime.supervisor.sweep();
     expect(await repairWakes()).toHaveLength(0);
-    await reply();
+    const receipt = await reply();
     await ctx.runtime.supervisor.sweep();
     expect(await repairWakes()).toHaveLength(0);
 
@@ -768,7 +770,7 @@ describe("the version shown in an inbox publishing review", () => {
       expect(repair.prompt).toContain(first.messages[0]!.review!.revisionId);
       expect(repair.prompt).toContain("request_review");
       const key = boundAgent(repair.env.HOS_API_KEY!, repair.runId);
-      const draft = { threadId: first.id, subject: first.subject, body: "Please approve the same cut for publishing.", deliveryKey: newId() };
+      const draft = { threadId: first.id, expectedAttemptId: first.currentAttemptId, expectedOwnerMessageId: receipt.messageId, subject: first.subject, body: "Please approve the same cut for publishing.", deliveryKey: newId() };
       const ask = () => ctx.request("POST", `/api/v1/agents/me/tasks/${short.task.id}/request-review`, { summary: draft.body,
         scope: { kind: "product_checkpoint", workProductId: short.workProduct.id, stageId: short.workProduct.stageId },
         draft: { ...draft, revisionId: first.messages[0]!.review!.revisionId } }, key);
@@ -841,12 +843,12 @@ describe("the version shown in an inbox publishing review", () => {
     const [review] = await ctx.services.requestThreadReads.list(actor);
     const thread = (await ctx.services.requestThreadReads.detail(actor, review!.id))!;
     await finishRun(ctx, short.runId);
-    await ctx.services.requestThreadMutations.replyToRequest(thread.id, {
+    const receipt = await ctx.services.requestThreadMutations.replyToRequest(thread.id, {
       deliveryKey: newId(), body: "Which voice is this?", expectedAttemptId: thread.currentAttemptId,
     }, actor);
-    const orphan = await ctx.services.interactions.requestFromAgent(companyId, short.editorId, short.task.id, short.runId, {
-      title: "Publish the cut", effect: { kind: "send_out", taskId: short.task.id },
-    });
+    const [previous] = await ctx.db.select().from(taskInteractions).where(eq(taskInteractions.id, thread.source!.id));
+    const [orphan] = await ctx.db.insert(taskInteractions).values({ ...previous!, id: newId(), idempotencyKey: null,
+      resolvedAt: null, resolvedByKind: null, resolvedById: null, result: null, status: "pending" }).returning();
     // An older attempt still marked live cannot approve the current revision.
     const staleRevision = newId();
     await ctx.db.update(taskInteractions).set({
@@ -861,13 +863,13 @@ describe("the version shown in an inbox publishing review", () => {
     await ctx.runtime.supervisor.sweep();
     expect((await wakesFor(ctx, companyId, short.editorId)).filter(({ payload }) => payload.reviewRecovery)).toHaveLength(1);
     const repair = await startRun(ctx, companyId, short.editorId, short.task.id);
-    const draft = { threadId: thread.id, subject: thread.subject, body: "Please approve the same cut.", deliveryKey: newId() };
+    const draft = { threadId: thread.id, expectedAttemptId: thread.currentAttemptId, expectedOwnerMessageId: receipt.messageId, revisionId: thread.messages[0]!.review!.revisionId, subject: thread.subject, body: "Please approve the same cut.", deliveryKey: newId() };
     const restored = await ctx.request("POST", `/api/v1/agents/me/tasks/${short.task.id}/request-review`, { summary: draft.body, draft }, boundAgent(short.token, repair.id));
     expect(restored.status, await restored.clone().text()).toBe(200);
-    expect(await ctx.services.requestThreadReads.detail(actor, thread.id)).toMatchObject({ needsAction: true, source: { id: orphan.id } });
+    expect(await ctx.services.requestThreadReads.detail(actor, thread.id)).toMatchObject({ needsAction: true, source: { id: orphan!.id } });
     expect((await ctx.db.select().from(taskInteractions).where(eq(taskInteractions.taskId, short.task.id)))
-      .filter(({ payload, status }) => status === "pending" && payload.revisionId === orphan.payload.revisionId)
-      .map(({ id }) => id)).toEqual([orphan.id]);
+      .filter(({ payload, status }) => status === "pending" && payload.revisionId === orphan!.payload.revisionId)
+      .map(({ id }) => id)).toEqual([orphan!.id]);
     const [superseded] = await ctx.db.select().from(requestThreadAttempts).where(eq(requestThreadAttempts.id, thread.currentAttemptId!));
     expect(superseded?.status).toBe("superseded");
   }, 15_000);
@@ -880,7 +882,7 @@ describe("the version shown in an inbox publishing review", () => {
     await finishRun(ctx, short.runId, { outcome: "no_progress" });
     const [review] = await ctx.services.requestThreadReads.list(actor);
     const thread = (await ctx.services.requestThreadReads.detail(actor, review!.id))!;
-    await ctx.services.requestThreadMutations.replyToRequest(thread.id, {
+    const receipt = await ctx.services.requestThreadMutations.replyToRequest(thread.id, {
       deliveryKey: newId(), body: "Which voice is this?", expectedAttemptId: thread.currentAttemptId,
     }, actor);
     const run = async () => {
@@ -918,7 +920,7 @@ describe("the version shown in an inbox publishing review", () => {
     expect((await detailOf(short.workProduct.id)).approved).toBeNull();
 
     const manual = await startRun(ctx, companyId, short.editorId, short.task.id);
-    const draft = { threadId: thread.id, subject: thread.subject, body: "Please approve the cut.", deliveryKey: newId() };
+    const draft = { threadId: thread.id, expectedAttemptId: thread.currentAttemptId, expectedOwnerMessageId: receipt.messageId, revisionId: thread.messages[0]!.review!.revisionId, subject: thread.subject, body: "Please approve the cut.", deliveryKey: newId() };
     const restored = await ctx.request("POST", `/api/v1/agents/me/tasks/${short.task.id}/request-review`, { summary: draft.body, draft }, boundAgent(short.token, manual.id));
     expect(restored.status, await restored.clone().text()).toBe(200);
     await finishRun(ctx, manual.id);
@@ -931,11 +933,12 @@ describe("the version shown in an inbox publishing review", () => {
     expect(await recoveryWakes()).toHaveLength(5);
   }, 15_000);
 
-  it.each(["revising", "stopped", "approved"] as const)("leaves a %s review out of recovery", async (state) => {
+  it.each(["revising", "stopped", "approved"] as const)("avoids duplicate recovery during rework and after closure for a %s review", async (state) => {
     const short = await aShort({ rule: true });
     const actor = { companyId, userId: ctx.operator.id, role: "owner" as const };
     await short.final("review.mp4", "The cut.");
-    await ctx.request("PATCH", `${base()}/tasks/${short.task.id}`, { status: "done" }, short.key);
+    const held = await ctx.request("PATCH", `${base()}/tasks/${short.task.id}`, { status: "done" }, short.key);
+    expect(await held.json()).toMatchObject({ error: { code: "held" } });
     const [review] = await ctx.services.requestThreadReads.list(actor);
     const thread = (await ctx.services.requestThreadReads.detail(actor, review!.id))!;
     if (state === "approved") {
@@ -956,7 +959,9 @@ describe("the version shown in an inbox publishing review", () => {
     const [obligation] = await ctx.db.select().from(requestReviewObligations).where(eq(requestReviewObligations.threadId, thread.id));
     expect(obligation?.status).toBe(state === "stopped" ? "withdrawn" : state);
     await ctx.runtime.supervisor.sweep();
-    expect((await wakesFor(ctx, companyId, short.editorId)).filter(({ payload }) => payload.reviewRecovery)).toHaveLength(0);
+    const wakes = await wakesFor(ctx, companyId, short.editorId);
+    if (state === "revising") expect(wakes.some(wake => wake.payload.requestThreadReplies && wake.status === "pending")).toBe(true);
+    expect(wakes.filter(wake => wake.payload.reviewRecovery)).toHaveLength(0);
   });
 
   it("keeps concurrent completion and owner review in one conversation", async () => {
@@ -1015,11 +1020,11 @@ describe("the version shown in an inbox publishing review", () => {
     expect(first).toMatchObject({ needsAction: true, messages: [{ review: { mediaArtifactId: firstCut.id, effectKind: "send_out" } }] });
     const firstAttachment = first.messages[0]!.attachments[0]!;
     expect(await (await ctx.request("GET", firstAttachment.contentUrl)).text()).toBe("cut-84s.mp4");
-    await ctx.services.requestThreadMutations.replyToRequest(first.id, {
+    const reply = await ctx.services.requestThreadMutations.replyToRequest(first.id, {
       deliveryKey: newId(), body: "Please tighten the story to 71 seconds.", expectedAttemptId: first.currentAttemptId,
     }, actor);
     const [ready] = await ctx.db.select().from(requestReviewObligations).where(eq(requestReviewObligations.threadId, first.id));
-    expect(ready?.status).toBe("ready");
+    expect(ready?.status).toBe("revising");
 
     const secondCut = await short.final("cut-71s.mp4", "Revised cut, 71 seconds.");
     await short.upload("wrong-working-cut.mp4");
@@ -1027,7 +1032,7 @@ describe("the version shown in an inbox publishing review", () => {
     expect((await markDone()).status).toBe(409);
     const revisionId = (await detailOf(short.workProduct.id)).deliverable!.revisions[0]!.id;
     await ctx.request("PATCH", `${base()}/tasks/${short.task.id}`, { status: "done", reviewOffer: {
-      revisionId, expectedAttemptId: first.currentAttemptId, threadId: first.id, deliveryKey: newId(),
+      revisionId, expectedAttemptId: first.currentAttemptId, expectedOwnerMessageId: reply.messageId, threadId: first.id, deliveryKey: newId(),
       subject: first.subject, body: "I tightened the cut to 71 seconds. Does this version work for you?",
     } }, short.key);
     const second = await read(first.id);

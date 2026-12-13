@@ -1,3 +1,4 @@
+import { recoverReviewHandoffs } from "./recover-review-handoffs";
 import { isDeepStrictEqual } from "node:util";
 import { agentWakeupRequests, requestThreadAttempts, requestThreadCommands, requestThreads, type Database, type Tx } from "@hindsight-os/db";
 import {
@@ -38,11 +39,15 @@ export function createRequestThreadService(
     const task = thread.sourceTaskId ? await findTask(tx, thread.companyId, thread.sourceTaskId) : null;
     const owned = !fallback && task?.assigneeKind === "agent" && task.assigneeId === owner.id && task.status !== "cancelled" &&
       task.status !== "scheduled" && !waitsForStage(task);
+    const [pending] = intent && attemptId ? await tx.select({ review: requestThreadAttempts.review,
+      document: requestThreadAttempts.reviewedDocument, sourceId: requestThreadAttempts.sourceId }).from(requestThreadAttempts)
+      .where(and(eq(requestThreadAttempts.threadId, thread.id), eq(requestThreadAttempts.id, attemptId))) : [];
     const wake = await wakes.enqueue(tx, {
       companyId: thread.companyId, agentId: owner.id, taskId: owned ? task.id : null,
       reason: "question_answered", detail: `request-thread-reply:${messageId}:${generation}`, requestedBy: by,
       payload: {
-        requestThreadReplies: [{ threadId: thread.id, subject: thread.subject, messageId, attemptId, sourceTaskId: thread.sourceTaskId, body, revisionId, ...(intent && { intent }) }],
+        requestThreadReplies: [{ threadId: thread.id, subject: thread.subject, messageId, attemptId, sourceTaskId: thread.sourceTaskId, body, revisionId, ...(intent && { intent }),
+          ...(pending && { interactionId: pending.sourceId, workProductId: pending.review?.workProductId, documentId: pending.document?.documentId }) }],
         ...(owned && task.status === "done" ? { answeredAfterDone: true } : {}),
       },
     });
@@ -224,6 +229,7 @@ export function createRequestThreadService(
     replyToRequest: (id: string, input: RequestThreadReply, actor: RequestThreadActor) => mutate(id, { kind: "reply", ...input }, actor),
     actOnRequest: (id: string, input: RequestThreadAct, actor: RequestThreadActor) => mutate(id, { kind: "act", ...input }, actor),
     async retryDeliveries(now: Date) {
+      await recoverReviewHandoffs(db, wakes, now);
       // Different runtime instances may see the same work. Lock and recheck each command before enqueue.
       const due = await db.select({ companyId: requestThreadCommands.companyId, key: requestThreadCommands.deliveryKey })
         .from(requestThreadCommands).where(lte(requestThreadCommands.nextWakeAt, now))
@@ -263,6 +269,11 @@ export function createRequestThreadService(
           // Retry outside that task while preserving the source and reply in the prompt.
           const [attempt] = command.result.attemptId ? await tx.select({ review: requestThreadAttempts.review, document: requestThreadAttempts.reviewedDocument }).from(requestThreadAttempts)
             .where(eq(requestThreadAttempts.id, command.result.attemptId)) : [];
+          if ((thread.handoff || attempt?.review || attempt?.document || input.keepApprovalOpen) &&
+            thread.handoff?.ownerMessageId !== command.result.messageId) {
+            await tx.update(requestThreadCommands).set({ nextWakeAt: null }).where(where);
+            return;
+          }
           const replacement = await deliver(tx, thread, command.result.messageId, command.result.attemptId, input.body,
             { kind: "user", id: command.actorUserId }, wakeAttempts, true, attempt?.review?.revisionId ?? attempt?.document?.revisionId ?? thread.handoff?.payload?.revisionId, thread.handoff?.intent ?? input.intent ?? (input.keepApprovalOpen ? "question" : undefined));
           await tx.update(requestThreadCommands).set({ wakeId: replacement, wakeAttempts, nextWakeAt }).where(where);

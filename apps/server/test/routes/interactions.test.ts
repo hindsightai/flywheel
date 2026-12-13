@@ -99,11 +99,11 @@ describe("agent-authored request conversations", () => {
 
   it("recognizes legacy inline concept drafts and reissues an answered decision in its original thread", async () => {
     const { companyId, agent, task } = await scene();
-    const ask = async (label: string, threadId?: string) => {
+    const ask = async (label: string, turn?: Record<string, string>, documentId?: string) => {
       const response = await ctx.request("POST", "/api/v1/agents/me/approvals", {
         title: "Concept: Floating farms", taskIds: [task.id],
-        subject: { kind: "document", documentType: "concept", title: label, body: label },
-        draft: { subject: label, body: label, threadId, deliveryKey: newId() },
+        subject: { kind: "document", documentType: "concept", title: label, body: label, documentId },
+        draft: { subject: label, body: label, ...turn, deliveryKey: newId() },
       }, asAgent(agent.apiKey.token));
       expect(response.status).toBe(201);
       return response.json();
@@ -113,9 +113,15 @@ describe("agent-authored request conversations", () => {
       id: first.id, requestThreadId: first.requestThreadId, disposition: "already_pending",
     });
     const path = `/api/v1/companies/${companyId}/mailbox/conversations/${first.requestThreadId}`;
-    expect((await ctx.request("POST", path + "/reply", { deliveryKey: newId(),
-      expectedAttemptId: first.requestAttemptId, body: "Which country?" })).status).toBe(200);
-    const followUp = await ask("Bangladesh. Can we proceed?", first.requestThreadId);
+    const receipt = await ctx.request("POST", path + "/reply", { deliveryKey: newId(),
+      expectedAttemptId: first.requestAttemptId, body: "Which country?" });
+    expect(receipt.status).toBe(200);
+    const { messageId } = await receipt.json();
+    const answer = "Bangladesh. Can we proceed?";
+    const doc = await ctx.services.documents.create(companyId, { ownerKind: "task", ownerId: task.id,
+      key: "concept", title: "Floating farms", body: answer }, { kind: "agent", id: agent.id });
+    const followUp = await ask(answer, { threadId: first.requestThreadId, expectedAttemptId: first.requestAttemptId,
+      expectedOwnerMessageId: messageId, revisionId: doc.currentRevision.id }, doc.id);
     expect(followUp.requestThreadId).toBe(first.requestThreadId);
     expect(followUp.requestAttemptId).not.toBe(first.requestAttemptId);
     expect((await (await ctx.request("GET", path)).json()).messages).toHaveLength(3);

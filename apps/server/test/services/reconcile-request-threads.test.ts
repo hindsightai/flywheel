@@ -1,6 +1,6 @@
 import { and, desc, eq, sql } from "drizzle-orm";
 import { ConfirmationPayload } from "@hindsight-os/shared";
-import { agentWakeupRequests, newId, requestThreadSources, taskActivity, taskInteractions, users } from "@hindsight-os/db";
+import { agentWakeupRequests, newId, requestThreadSources, taskActivity, taskInteractions, tasks, users } from "@hindsight-os/db";
 import { boundAgent, createCompany, createTask, hireAgent, startRun } from "../support/fixtures";
 import { createMailboxService } from "../../src/services/mailbox";
 import { createRequestThreadReconciler } from "../../src/services/reconcile-request-threads";
@@ -233,4 +233,33 @@ it("keeps a stalled agent with no outstanding question out of the boss's inbox",
   const actor = { companyId: company.id, userId: ctx.operator.id, role: "owner" as const };
   expect((await ctx.services.mailboxConversations.list(actor)).items).toHaveLength(0);
   expect(await (await ctx.request("GET", `/api/v1/companies/${company.id}/mailbox`)).json()).toMatchObject({ needsActionCount: 0 });
+});
+
+it("resumes a review handoff after an acknowledgment and task completion without publishing a decision", async () => {
+  const company = await createCompany(ctx);
+  const agent = await hireAgent(ctx, company.id, { role: "engineer", name: "Researcher" });
+  const task = await createTask(ctx, company.id, { title: "Review the proposal", assignee: { kind: "agent", id: agent.id } });
+  const request = await ctx.services.interactions.requestFromAgent(company.id, agent.id, task.id, null, {
+    title: "Approve the proposal", decisionKey: "proposal",
+  }, { draft: { subject: "Review the proposal", body: "Is this acceptable?", deliveryKey: newId() } });
+  const threadId = request.requestThreadId!;
+  const path = `/api/v1/companies/${company.id}/mailbox/conversations/${threadId}`;
+  const detail = async () => (await ctx.request("GET", path)).json();
+  const attemptId = (await detail()).currentAttemptId;
+  const reply = await ctx.request("POST", path + "/reply", { deliveryKey: newId(), expectedAttemptId: attemptId, intent: "question", body: "Which assumptions?" });
+  expect(reply.status).toBe(200);
+  const { messageId } = await reply.json();
+  const update = await ctx.request("POST", `/api/v1/agents/me/request-threads/${threadId}/messages`, {
+    subject: "Review the proposal", body: "Done.", deliveryKey: newId(),
+  }, { Authorization: `Bearer ${agent.apiKey.token}` });
+  expect(update.status).toBe(201);
+  await ctx.db.update(agentWakeupRequests).set({ status: "done", resolvedAt: new Date() }).where(eq(agentWakeupRequests.agentId, agent.id));
+  await ctx.db.update(tasks).set({ status: "done" }).where(eq(tasks.id, task.id));
+  const later = new Date(Date.now() + 20 * 60_000);
+  await Promise.all([ctx.services.requestThreadMutations.retryDeliveries(later), ctx.services.requestThreadMutations.retryDeliveries(later)]);
+  const recovered = await ctx.db.select().from(agentWakeupRequests).where(and(eq(agentWakeupRequests.agentId, agent.id),
+    sql`${agentWakeupRequests.idempotencyKey} like '%review-handoff:%'`));
+  expect(recovered).toHaveLength(1);
+  expect(recovered[0]).toMatchObject({ taskId: null, payload: { requestThreadReplies: [{ threadId, attemptId, messageId, intent: "question" }] } });
+  expect(await detail()).toMatchObject({ currentAttemptId: null, needsAction: false });
 });

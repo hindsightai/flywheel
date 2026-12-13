@@ -1,0 +1,57 @@
+import { agents, agentWakeupRequests, requestReviewObligations, requestThreadAttempts, requestThreadMessages, requestThreads, runs, tasks, workProducts, type Database } from "@hindsight-os/db";
+import { and, desc, eq, inArray, isNotNull, isNull, notExists, or, sql } from "drizzle-orm";
+import type { WakeService } from "./wakes";
+
+/** A delivered wake (or an agent's progress message) doesn't settle a handoff. Resume the current owner after a quiet interval. */
+export async function recoverReviewHandoffs(db: Database, wakes: Pick<WakeService, "enqueue">, now: Date) {
+  const before = new Date(now.getTime() - 15 * 60_000);
+  await db.transaction(async tx => {
+    const matchingWake = and(eq(agentWakeupRequests.companyId, requestThreads.companyId),
+      eq(agentWakeupRequests.agentId, requestThreads.ownerAgentId),
+      sql`${agentWakeupRequests.payload}->'requestThreadReplies' @> jsonb_build_array(jsonb_build_object('messageId', ${requestThreads.handoff}->>'ownerMessageId'))`);
+    const recent = tx.select({ id: agentWakeupRequests.id }).from(agentWakeupRequests).where(and(matchingWake, or(
+      inArray(agentWakeupRequests.status, ["pending", "deferred"]),
+      sql`greatest(${agentWakeupRequests.createdAt}, ${agentWakeupRequests.resolvedAt}) > ${before.toISOString()}::timestamptz`)));
+    const busy = tx.select({ id: runs.id }).from(runs).where(and(eq(runs.agentId, requestThreads.ownerAgentId),
+      inArray(runs.status, ["queued", "running", "scheduled_retry"])));
+    const waiting = await tx.select({ thread: requestThreads, message: requestThreadMessages, task: tasks, attempt: requestThreadAttempts,
+      reworkTask: requestReviewObligations.taskId }).from(requestThreads)
+      .innerJoin(agents, and(eq(agents.id, requestThreads.ownerAgentId), eq(agents.status, "active"),
+        or(isNull(requestThreads.teamId), eq(agents.teamId, requestThreads.teamId))))
+      .innerJoin(requestThreadMessages, sql`${requestThreadMessages.threadId} = ${requestThreads.id} and ${requestThreadMessages.id}::text = ${requestThreads.handoff}->>'ownerMessageId'`)
+      .innerJoin(requestThreadAttempts, sql`${requestThreadAttempts.threadId} = ${requestThreads.id} and ${requestThreadAttempts.id}::text = ${requestThreads.handoff}->>'attemptId'`)
+      .leftJoin(requestReviewObligations, eq(requestReviewObligations.threadId, requestThreads.id))
+      .leftJoin(tasks, eq(tasks.id, requestThreads.sourceTaskId))
+      .leftJoin(workProducts, sql`${workProducts.id} = coalesce(${requestReviewObligations.workProductId}, ${tasks.workProductId})`)
+      .where(and(isNotNull(requestThreads.handoff), notExists(recent), notExists(busy),
+        sql`${requestThreadMessages.createdAt} <= ${before.toISOString()}::timestamptz`,
+        // The supervisor recovers product reviews on live stage tasks, including escalation.
+        or(isNull(requestReviewObligations.status), and(eq(requestReviewObligations.status, "revising"),
+          inArray(tasks.status, ["done", "cancelled"]))),
+        or(isNull(tasks.status), sql`${tasks.status} <> 'cancelled'`, isNotNull(requestReviewObligations.activeGate)),
+        isNull(workProducts.closedAt), isNull(workProducts.sentOutAt)))
+      .orderBy(requestThreadMessages.sequence).limit(40);
+    for (const { thread, task, attempt, message, reworkTask } of waiting) {
+      const handoff = thread.handoff!;
+      const [locked] = await tx.select({ id: requestThreads.id }).from(requestThreads).where(and(
+        eq(requestThreads.id, thread.id), eq(requestThreads.ownerAgentId, thread.ownerAgentId!),
+        sql`${requestThreads.handoff}->>'ownerMessageId' = ${message.id}`, notExists(recent), notExists(busy),
+      )).for("update", { skipLocked: true });
+      if (!locked) continue;
+      const [prior] = await tx.select({ id: agentWakeupRequests.id }).from(agentWakeupRequests).where(and(
+        eq(agentWakeupRequests.companyId, thread.companyId), eq(agentWakeupRequests.agentId, thread.ownerAgentId!),
+        sql`${agentWakeupRequests.payload}->'requestThreadReplies' @> ${JSON.stringify([{ messageId: message.id }])}::jsonb`))
+        .orderBy(desc(agentWakeupRequests.createdAt)).limit(1);
+      const taskId = reworkTask && reworkTask !== task?.id ? reworkTask :
+        task && task.assigneeId === thread.ownerAgentId && !["cancelled", "done"].includes(task.status) ? task.id : null;
+      await wakes.enqueue(tx, {
+        companyId: thread.companyId, agentId: thread.ownerAgentId!, taskId, reason: "question_answered",
+        detail: `review-handoff:${message.id}:${prior?.id ?? "initial"}`, requestedBy: null,
+        payload: { requestThreadReplies: [{ threadId: thread.id, subject: thread.subject, sourceTaskId: thread.sourceTaskId,
+          messageId: message.id, attemptId: attempt.id, intent: handoff.intent, body: message.body,
+          interactionId: attempt.sourceId, workProductId: attempt.review?.workProductId, documentId: attempt.reviewedDocument?.documentId,
+          revisionId: attempt.review?.revisionId ?? attempt.reviewedDocument?.revisionId ?? handoff.payload?.artifactRevisionId }] },
+      });
+    }
+  });
+}

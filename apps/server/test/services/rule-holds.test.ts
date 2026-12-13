@@ -1,6 +1,6 @@
 import { and, eq } from "drizzle-orm";
 import { newId } from "@hindsight-os/db";
-import { agents, requestThreadAttempts, workProducts, workProductActivity, agentWakeupRequests, artifacts, businessFunctions, companies, deliverableTypes, rules, taskActivity, taskComments, taskInteractions, toolPermissions } from "@hindsight-os/db";
+import { agents, requestThreads, requestThreadAttempts, workProducts, workProductActivity, agentWakeupRequests, artifacts, businessFunctions, companies, deliverableTypes, rules, taskActivity, taskComments, taskInteractions, toolPermissions } from "@hindsight-os/db";
 import { PACING_DEFAULTS, RULE_CANNOT_ALLOW_A_TOOL, SERVER_HELD_ACTS, type Rule, type RuleSetting, type Task } from "@hindsight-os/shared";
 import { deliverableBase, aConnection, aWorkProduct, aWrittenTask, asAgent, boundAgent, createBusinessFunctionWithNoGuardrails, createCompany, createTeam, finishRun, hireAgent, stagesForType, startRun, writeNextTask } from "../support/fixtures";
 import { createTestContext, silentLog, type TestContext } from "../support/harness";
@@ -551,8 +551,9 @@ describe("an agent marking a deliverable task done", () => {
     const [attempt] = await ctx.db.select().from(requestThreadAttempts).where(eq(requestThreadAttempts.sourceId, requestId));
     const work = await ctx.services.workProducts.get(companyId, video.workProductId!);
     const revised = await ctx.services.documents.revise(companyId, work.deliverable!.documentId, { baseRevisionId: work.deliverable!.revisions[0]!.id, body: "Updated final copy." }, { kind: "agent", id: maker.id });
+    const [thread] = await ctx.db.select({ handoff: requestThreads.handoff }).from(requestThreads).where(eq(requestThreads.id, attempt!.threadId));
     return done(video.id, asAgent(maker.apiKey.token), { reviewOffer: {
-      threadId: attempt!.threadId, expectedAttemptId: attempt!.id, revisionId: revised.currentRevision.id,
+      threadId: attempt!.threadId, expectedOwnerMessageId: thread?.handoff?.ownerMessageId, expectedAttemptId: attempt!.id, revisionId: revised.currentRevision.id,
       deliveryKey: newId(), subject: "Revised final copy", body: "The requested change is ready for review.",
     } });
   };
