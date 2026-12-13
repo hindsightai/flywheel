@@ -57,10 +57,11 @@ test("the review page plays the file each version names, through drafts, a later
     const runTask = await taskOf(await asEditor());
     const identifier = (await json<{ identifier: string }>(request.get(at(`/tasks/${runTask}`)))).identifier;
 
-    const preconditions = async (headers: Record<string, string>) => {
+    const readRevision = async (headers: Record<string, string>) => {
       const read = await json<{ bodyRevisionId: string | null }>(request.get(`${apiUrl}/api/v1/agents/me/deliverable?workProductId=${workProduct.id}`, { headers }));
-      return { baseRevisionId: read.bodyRevisionId, operationId: crypto.randomUUID() };
+      return read.bodyRevisionId;
     };
+    const preconditions = async (headers: Record<string, string>) => ({ baseRevisionId: await readRevision(headers), operationId: crypto.randomUUID() });
     const write = async (body: string) => {
       const headers = await asEditor();
       return json(request.put(`${apiUrl}/api/v1/agents/me/deliverable`, { headers, data: { ...await preconditions(headers), workProductId: workProduct.id, body, note: body } }));
@@ -126,12 +127,13 @@ test("the review page plays the file each version names, through drafts, a later
     });
 
     await test.step("the person opens the card for version 4, the Editor hands over version 5, and the yes is refused", async () => {
-      const askForReview = async (summary: string, threadId?: string) => json<{ requestThreadId: string }>(
-        request.post(`${apiUrl}/api/v1/agents/me/tasks/${runTask}/request-review`, {
-          headers: await asEditor(),
-          data: { summary, draft: { subject: "Review Short 6", body: summary, deliveryKey: randomUUID(), threadId } },
-        }),
-      );
+      const askForReview = async (summary: string, threadId?: string) => {
+        const headers = await asEditor();
+        return json<{ requestThreadId: string }>(request.post(`${apiUrl}/api/v1/agents/me/tasks/${runTask}/request-review`, {
+          headers, data: { summary, scope: { kind: "product_checkpoint", workProductId: workProduct.id, stageId: null },
+            draft: { subject: "Review Short 6", body: summary, deliveryKey: randomUUID(), threadId, revisionId: await readRevision(headers) } },
+        }));
+      };
       const initial = await askForReview("The new cut of Short 6 is ready to review.");
       expect(initial.requestThreadId).toBeTruthy();
       // The request waits on the run's task.

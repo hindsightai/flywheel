@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { slugify } from "@hindsight-os/shared";
+import { manualPublicationEvidence, slugify } from "@hindsight-os/shared";
 import { endEveryRun, liveRunOf } from "./live-run";
 
 /*
@@ -10,6 +10,7 @@ import { endEveryRun, liveRunOf } from "./live-run";
 const apiUrl = `http://localhost:${process.env.HOS_E2E_SERVER_PORT ?? "4810"}`;
 const ENTRY = "automate-seo-strategy";
 const TITLE = "Vector database pricing";
+const BODY = `# ${TITLE}\n\nThe page of the flow.\n`;
 const STAGES = ["brief", "outline", "draft", "review", "published"];
 // The Editor's run sleeps while the flow calls the agent API with its key. A run of the walk does not sleep.
 const SLEEP_MS = 240_000;
@@ -85,7 +86,15 @@ test("an article of the SEO entry goes from the schedule to out, and the person 
       // The Editor writes the plan, with the content strategy document still unwritten, and asks the person. The person accepts. The Editor hires the team.
       // The install writes no plan, so the plan the person accepts is the Editor's own text.
       expect((await json<{ document: unknown }>(request.get(at(`/business-functions/${fn}/plan`)))).document).toBeNull();
-      const plan = "# Plan\n\n## Strategy\n\nThe team writes one page for each term the research supports.\n\n## How the team operates\n\nEach work product goes to the home the person named.\n";
+      const definition = await json<{ deliverableTypes: { id: string; key: string }[] }>(request.get(at(`/business-functions/${fn}`)));
+      const articleType = definition.deliverableTypes.find(type => type.key === "article")!;
+      const finalStage = (await stagesOf(made.pipelineId)).find(stage => stage.key === "published")!;
+      await json(request.post(at(`/business-functions/${fn}/evidence-policies`), { data: {
+        typeId: articleType.id, stageId: finalStage.id, key: "publication-confirmation", expectedVersion: 1,
+        reason: "The owner will publish the article and record its public link.",
+        definition: { ...manualPublicationEvidence, delivery: { operation: "manual_handoff", destination: "Company website", account: "Site owner" } },
+      } }));
+      const plan = "# Plan\n\n## Strategy\n\nThe team writes one page for each term the research supports.\n\n## How the team operates\n\nThe Editor hands the approved article to the site owner. The owner publishes it on the company website and records the date and link.\n";
       await json(request.post(`${apiUrl}/api/v1/agents/me/plan`, { headers: await asEditor(), data: { businessFunctionId: fn, body: plan, reason: "Written from the research." } }));
       const asked = await json<{ id: string }>(request.post(`${apiUrl}/api/v1/agents/me/plan/approval`, { headers: await asEditor(), data: { businessFunctionId: fn } }));
       await json(request.post(at(`/interactions/${asked.id}/accept`), { data: {} }));
@@ -118,7 +127,7 @@ test("an article of the SEO entry goes from the schedule to out, and the person 
       await expect(page.getByTestId("work-properties")).toContainText("Brief");
       // The fake harness writes no deliverable, and the person approves only what the review page shows. The Editor
       // writes 1 version here, as the lead of the team.
-      await json(request.put(`${apiUrl}/api/v1/agents/me/deliverable`, { headers: await asEditor(), data: { baseRevisionId: null, operationId: crypto.randomUUID(), workProductId: articleId, title: TITLE, body: `# ${TITLE}\n\nThe page of the flow.\n`, note: "The page of the flow." } }));
+      await json(request.put(`${apiUrl}/api/v1/agents/me/deliverable`, { headers: await asEditor(), data: { baseRevisionId: null, operationId: crypto.randomUUID(), workProductId: articleId, title: TITLE, body: BODY, note: "The page of the flow." } }));
     });
 
     await test.step("each owner writes the task of the next stage, and the article waits for the person in Review", async () => {
@@ -146,7 +155,16 @@ test("an article of the SEO entry goes from the schedule to out, and the person 
       await page.goto(`/c/${company.slug}/review/${review.identifier}?request=${pending.id}`);
       await expect(page.getByText("The page of the flow.", { exact: true }).first()).toBeVisible();
       await expect(page.getByRole("button", { name: "Edit", exact: true })).toBeEnabled();
-      await page.getByRole("button", { name: "Approve and publish", exact: true }).click();
+      // Keep the delivery actor's assignment open while the fixture carries out its approved transfer.
+      await json(request.patch(at(`/agents/${editor}`), { data: { harness: { kind: "fake", config: { sleepMs: SLEEP_MS } } } }));
+      await page.getByRole("button", { name: "Approve owner handoff", exact: true }).click();
+      await expect.poll(async () => (await article()).stage?.key).toBe("published");
+      const selected = await article();
+      expect(selected.sentOutAt).toBeNull();
+      const deliver = selected.tasks.items.find(task => task.stageId === stages.find(s => s.key === "published")!.id)!;
+      const headers = await asEditor();
+      await json(request.post(`${apiUrl}/api/v1/agents/me/artifacts`, { headers, data: { workProductId: articleId, taskId: deliver.id, title: TITLE, body: BODY } }));
+      await json(request.patch(at(`/tasks/${deliver.id}`), { headers, data: { status: "done" } }));
 
       await expect.poll(async () => (await article()).sentOutAt, { timeout: 120_000, intervals: [2_000] }).not.toBeNull();
       const out = await article();

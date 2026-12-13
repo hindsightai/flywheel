@@ -1,3 +1,4 @@
+import { retryOnLockConflict } from "../db/errors";
 import { and, asc, eq, notInArray } from "drizzle-orm";
 import { businessFunctions, functionPathSteps, goals, newId, requestThreadSources, routines, tasks, teams, type Database, type Executor, type Tx } from "@hindsight-os/db";
 import {
@@ -1045,8 +1046,8 @@ export function createHeldActService(deps: HeldActServiceDeps) {
       await requireOnTeam(db, companyId, found.id, agentId, () => new ForbiddenError(NOT_YOUR_TEAM, { businessFunctionId: found.id, agentId }));
       // Part 3: the plan's pace starts after the pilot. Until the boss approves it, nothing goes on the schedule.
       await refuseScheduleBeforePilotWithin(db, companyId, found.id);
-      const items = await checkItems(db, companyId, found, input.items, new Date(), deps.workProducts);
-      const outcome = await withOpenRequestAndFunction(db, companyId, found.id, "schedule_work", async (tx, fn, open) => {
+      const outcome = await retryOnLockConflict(() => withOpenRequestAndFunction(db, companyId, found.id, "schedule_work", async (tx, fn, open) => {
+        const items = await checkItems(tx, companyId, fn, input.items, new Date(), deps.workProducts);
         const rule = await actHold(tx, companyId, fn.id, "schedule_work", placeOf(open));
         if (!rule) return { kind: "done" as const, made: await scheduleWithin(tx, deps, companyId, fn, items, agentId, { kind: "agent", id: agentId }) };
         const waiting = waitingEffectOf(open, "schedule_work")?.asks ?? [];
@@ -1054,10 +1055,10 @@ export function createHeldActService(deps: HeldActServiceDeps) {
         const asks = [...waiting, { agentId, items }];
         const made = await openWithin(tx, agent, { title: `Change the schedule: ${fn.name}`, detail: await scheduleAsksInWords(tx, companyId, fn, asks), businessFunctionId: fn.id, effect: { kind: "schedule_work", businessFunctionId: fn.id, agentId, asks }, rule }, open);
         return { kind: "held" as const, made, rule };
-      });
+      }));
       if (outcome.kind === "done") {
         log.info("an agent put work on the schedule", { companyId, businessFunctionId: found.id, agentId, count: outcome.made.length });
-        await refreshGoalCards(companyId, items.flatMap((item) => (item.goalId ? [item.goalId] : [])));
+        await refreshGoalCards(companyId, input.items.flatMap((item) => (item.goalId ? [item.goalId] : [])));
         return { held: false, request: null, message: SCHEDULED(outcome.made.length), items: outcome.made };
       }
       log.info("a rule held a change of the schedule", { companyId, businessFunctionId: found.id, agentId, ruleId: outcome.rule.id, requestId: outcome.made.id });

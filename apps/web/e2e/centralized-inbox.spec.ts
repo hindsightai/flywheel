@@ -142,19 +142,23 @@ test("a fresh review plays both cuts and approves the revised video from Inbox",
     })) });
     const headers = { Authorization: "Bearer " + editor.apiKey.token, "x-hos-run-id": runId };
     const { taskId } = await successful<{ taskId: string }>(request.get(api + "/agents/me", { headers }));
+    const readDeliverable = () => successful<{ bodyRevisionId: string | null }>(
+      request.get(api + "/agents/me/deliverable?workProductId=" + product.id, { headers }),
+    );
     const handOver = async (filename: string) => {
       const instance = process.env.HOS_INSTANCE_DIR ?? join(homedir(), ".hindsight-os", "default");
       const work = join(instance, "workspaces", companyId, taskId);
       await mkdir(work, { recursive: true });
       await writeFile(join(work, filename), await readFile(join(__dirname, "fixtures", filename)));
-      const read = await successful<{ bodyRevisionId: string | null }>(request.get(api + "/agents/me/deliverable?workProductId=" + product.id, { headers }));
+      const read = await readDeliverable();
       return successful(request.post(api + "/agents/me/artifacts", {
         headers, data: { baseRevisionId: read.bodyRevisionId, operationId: crypto.randomUUID(), title: filename, path: filename, workProductId: product.id, deliverable: true, note: filename },
       }));
     };
     const subject = "Review the pilot cut";
-    const review = (body: string, threadId?: string) => successful<{ requestThreadId: string }>(request.post(api + `/agents/me/tasks/${taskId}/request-review`, {
-      headers, data: { summary: body, draft: { body, subject, threadId, deliveryKey: crypto.randomUUID() } },
+    const review = async (body: string, threadId?: string) => successful<{ requestThreadId: string }>(request.post(api + `/agents/me/tasks/${taskId}/request-review`, {
+      headers, data: { summary: body, scope: { kind: "product_checkpoint", workProductId: product.id, stageId: null },
+        draft: { body, subject, threadId, deliveryKey: crypto.randomUUID(), revisionId: (await readDeliverable()).bodyRevisionId } },
     }));
     await handOver("inbox-original.mp4");
     await Promise.all([
@@ -167,7 +171,7 @@ test("a fresh review plays both cuts and approves the revised video from Inbox",
       unread: boolean; currentAttemptId: string | null; messages: { attempt: { id: string } | null; review: { revisionId: string } | null; receipt: { revisionId: string | null } | null }[];
     }>(request.get(path));
     expect((await detail()).unread).toBe(true);
-    await page.locator("[data-sonner-toast]").filter({ hasText: subject }).getByRole("button", { name: "Open Inbox" }).click();
+    await page.locator("[data-sonner-toast]").filter({ hasText: "Pilot cut" }).getByRole("button", { name: "Open Inbox" }).click();
     await expect(page).toHaveURL(`/c/${slug}/inbox?view=required&team=video&item=${requestThreadId}`);
     const pane = page.getByRole("article", { name: "Inbox message", exact: true });
     await expect(pane).toContainText("The original cut uses the studio recording");
@@ -285,7 +289,7 @@ test("reviews a written proposal in the reader and replies from the inbox", asyn
       await page.getByRole("button", { name: "Read full proposal" }).click();
       const reader = page.getByRole("dialog", { name: "Support pilot" });
       await expect(reader.getByRole("heading", { name: "Schedule" })).toBeVisible();
-      await expect(reader.getByRole("button", { name: "Approve proposal" })).toBeInViewport();
+      await expect(reader.getByRole("button", { name: "Record agreement" })).toBeInViewport();
       await expect(reader.getByRole("button", { name: "Decline" })).toHaveCount(0);
       if (width === 390) {
         await reader.getByRole("button", { name: "Ask a question" }).click();
@@ -311,7 +315,7 @@ test("reviews a written proposal in the reader and replies from the inbox", asyn
       releaseReply();
     }
     await expect(page.getByText("Who handles the second week?", { exact: true }).and(page.locator("p"))).toBeAttached();
-    await expect(page.getByRole("dialog", { name: "Support pilot" }).getByRole("button", { name: "Approve proposal" })).toBeEnabled();
+    await expect(page.getByRole("dialog", { name: "Support pilot" }).getByRole("button", { name: "Record agreement" })).toBeEnabled();
   } finally {
     await endEveryRun(request, apiUrl, id, [agent.id]);
   }

@@ -270,6 +270,22 @@ describe("an item with a type creates its work product", () => {
     expect(await wakesOf(task.id)).toHaveLength(0);
   });
 
+  it("retries an aborted scheduling transaction with exactly one committed work product and task", async () => {
+    const { typeId } = await anArticleType();
+    const create = ctx.services.workProducts.createWithin;
+    const first = vi.spyOn(ctx.services.workProducts, "createWithin").mockImplementationOnce(async (tx, input) => {
+      await create(tx, input);
+      throw Object.assign(new Error("deadlock detected"), { code: "40P01" });
+    });
+    try {
+      const task = await scheduledArticle();
+      expect((await workProductsOf(typeId)).map(row => row.id)).toEqual([task.workProductId]);
+      expect(await ctx.db.select({ id: tasks.id }).from(tasks).where(eq(tasks.workProductId, task.workProductId!))).toEqual([{ id: task.id }]);
+    } finally {
+      first.mockRestore();
+    }
+  });
+
   it("at the start time the task goes to todo and its assignee wakes, and no second work product exists", async () => {
     const { typeId } = await anArticleType();
     const task = await scheduledArticle();

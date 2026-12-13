@@ -4,7 +4,7 @@ import { useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { FileVideo } from "lucide-react";
 import { useTranslations } from "next-intl";
-import { ApprovePayload, TaskIdentifier, type Actor, type Artifact, type TaskDetail, type TaskInteraction, type ThreadItem } from "@hindsight-os/shared";
+import { reviewDecisionLabel, ApprovePayload, TaskIdentifier, type Actor, type Artifact, type TaskDetail, type TaskInteraction, type ThreadItem } from "@hindsight-os/shared";
 import { Button, RelativeTime, SectionLabel, Skeleton } from "@hindsight-os/ui";
 import { Link } from "@/i18n/navigation";
 import { useDocument, useRevisions } from "@/lib/api/documents";
@@ -233,7 +233,9 @@ export function ReviewDeliverablePage({ taskId, requestId }: { taskId: string; r
   }
 
   const type = workProduct.data ? types.get(workProduct.data.type.id) : undefined;
-  const sendOutLabel = parsedHold.data?.effect?.kind === "send_out" && type?.completedBy ? t("approveAnd", { act: type.completedBy }) : undefined;
+  const sendOutLabel = parsedHold.data?.effect?.kind === "send_out"
+    ? parsedHold.data.effect.scope ? reviewDecisionLabel(parsedHold.data) ?? undefined : type?.completedBy ? t("approveAnd", { act: type.completedBy }) : undefined
+    : undefined;
   const versions: VersionLine[] = ownDocument
     ? ownDocument.revisions.map((revision) => ({ id: revision.id, number: revision.number, at: revision.createdAt }))
     : (revisions.data ?? []).map((revision) => ({ id: revision.id, number: revision.revisionNumber, at: revision.createdAt }));
