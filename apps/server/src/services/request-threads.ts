@@ -8,6 +8,7 @@ import { and, asc, eq, lte } from "drizzle-orm";
 import { retryOnLockConflict } from "../db/errors";
 import { ConflictError, ForbiddenError, NotFoundError } from "../errors";
 import { appendRequestMessage, documentDecisionVersion, findRequestThread, getOpenRequestAttempt, requestSourceIsActive, type RequestThreadActor } from "../repos/request-threads";
+import { recordReviewHandoff } from "../repos/request-reviews";
 import { isRequestFeedbackOpen } from "../repos/request-feedback";
 import { lockAccessRequest } from "../repos/access-requests";
 import { resolveRequestOwner } from "./request-thread-authorship";
@@ -23,11 +24,11 @@ type Input = ({ kind: "reply" } & RequestThreadReply) | ({ kind: "act" } & Reque
 
 export function createRequestThreadService(
   db: Database, wakes: Pick<WakeService, "enqueue">,
-  interactions: Pick<InteractionService, "prepareApprovalForThread" | "lockSourceForThread" | "answerByThreadReplyWithin" | "actOnInteractionWithin">,
+  interactions: Pick<InteractionService, "prepareApprovalForThread" | "lockSourceForThread" | "answerByThreadReplyWithin" | "actOnInteractionWithin" | "requestThreadChangesWithin">,
   notes: Pick<NoteRouter, "route">,
 ) {
   async function deliver(
-    tx: Tx, thread: Thread, messageId: string, attemptId: string | null, body: string, by: Actor, generation: number, fallback = false, revisionId?: string, keepApprovalOpen?: true,
+    tx: Tx, thread: Thread, messageId: string, attemptId: string | null, body: string, by: Actor, generation: number, fallback = false, revisionId?: string, intent?: RequestThreadReply["intent"],
   ): Promise<string | null> {
     const owner = await resolveRequestOwner(tx, thread.companyId, thread.sourceTaskId, thread.ownerAgentId, thread);
     if (!owner) return null;
@@ -41,7 +42,7 @@ export function createRequestThreadService(
       companyId: thread.companyId, agentId: owner.id, taskId: owned ? task.id : null,
       reason: "question_answered", detail: `request-thread-reply:${messageId}:${generation}`, requestedBy: by,
       payload: {
-        requestThreadReplies: [{ threadId: thread.id, subject: thread.subject, messageId, attemptId, sourceTaskId: thread.sourceTaskId, body, revisionId, ...(keepApprovalOpen && { keepApprovalOpen }) }],
+        requestThreadReplies: [{ threadId: thread.id, subject: thread.subject, messageId, attemptId, sourceTaskId: thread.sourceTaskId, body, revisionId, ...(intent && { intent }) }],
         ...(owned && task.status === "done" ? { answeredAfterDone: true } : {}),
       },
     });
@@ -113,25 +114,49 @@ export function createRequestThreadService(
       let wakeId: string | null = null;
       let nextWakeAt: Date | null = null;
       if (input.kind === "reply") {
-        if (attempt && !can(role, "decisions:answer")) throw new ForbiddenError("You cannot answer this request");
-        if (!(await resolveRequestOwner(tx, companyId, thread.sourceTaskId, thread.ownerAgentId, thread))) throw new ConflictError("This conversation has no active agent who can receive a reply");
-        if (input.keepApprovalOpen && (!attempt || interaction?.kind !== "approve")) throw stale(attempt, actor);
-        const message = await appendRequestMessage(tx, companyId, id, {
-          body: input.body, deliveryKey: input.deliveryKey, sender: { kind: "user", id: userId, role, team: null },
-        });
-        if (!input.keepApprovalOpen) afterCommit.push(() => { void notes.route({ companyId, sourceId: `inbox:${message.id}` }); });
-        if (attempt && !input.keepApprovalOpen) {
-          const [closed] = await tx.update(requestThreadAttempts).set({ status: "answered", outcome: attempt.sourceKind === "access_request" ? "reply_received" : "answered", closedAt: new Date() })
-            .where(and(eq(requestThreadAttempts.id, attempt.id), eq(requestThreadAttempts.status, "open")))
-            .returning({ id: requestThreadAttempts.id });
-          if (!closed) throw stale(await getOpenRequestAttempt(tx, id), actor);
-          if (interaction) await interactions.answerByThreadReplyWithin(tx, interaction, by, message.id);
+        const intent = input.intent ?? (input.keepApprovalOpen ? "question" : "reply");
+        const pending = thread.handoff;
+        if ((attempt || pending) && !can(role, "decisions:answer")) throw new ForbiddenError("You cannot answer this request");
+        const owner = await resolveRequestOwner(tx, companyId, thread.sourceTaskId, thread.ownerAgentId, thread);
+        if (!owner) throw new ConflictError("This conversation has no active agent who can receive a reply");
+        const approval = attempt && interaction?.kind === "approve" && !attempt.actions.every(action => action.mode === "source") &&
+          interaction.payload.setup !== true && (interaction.payload as ApprovePayload).effect?.kind !== "run_tool_call";
+        if (intent !== "reply" && !approval && !pending) throw stale(attempt, actor);
+        if (intent === "request_changes" && approval && interaction && attempt) {
+          await interactions.requestThreadChangesWithin({ tx, afterCommit }, actor, interaction.id, attempt.id, input.body, input.deliveryKey);
+          const updated = await findRequestThread(tx, actor, id);
+          if (!updated.handoff) throw stale(attempt, actor);
+          outcome = { messageId: updated.handoff.ownerMessageId, attemptId: attempt.id, status: "superseded" };
+        } else {
+          const message = await appendRequestMessage(tx, companyId, id, {
+            body: input.body, deliveryKey: input.deliveryKey, sender: { kind: "user", id: userId, role, team: null },
+          });
+          if (intent !== "question") afterCommit.push(() => { void notes.route({ companyId, sourceId: `inbox:${message.id}` }); });
+          if (attempt) {
+            const [closed] = await tx.update(requestThreadAttempts).set({ status: "answered", outcome: attempt.sourceKind === "access_request" ? "reply_received" : "answered", closedAt: new Date() })
+              .where(and(eq(requestThreadAttempts.id, attempt.id), eq(requestThreadAttempts.status, "open")))
+              .returning({ id: requestThreadAttempts.id });
+            if (!closed) throw stale(await getOpenRequestAttempt(tx, id), actor);
+            if (interaction) await interactions.answerByThreadReplyWithin(tx, interaction, by, message.id);
+          }
+          const attemptId = attempt?.id ?? pending?.attemptId ?? null;
+          // A later comment adds context without waiving a requested revision.
+          const handoffIntent = pending?.intent === "request_changes" ? pending.intent :
+            intent === "reply" ? pending?.intent ?? intent : intent;
+          if (approval && attempt && interaction) {
+            await recordReviewHandoff(tx, { threadId: id, companyId, sourceId: interaction.id, ownerAgentId: owner.id,
+              handoff: { attemptId: attempt.id, ownerMessageId: message.id, intent, payload: interaction.payload as ApprovePayload } });
+          } else if (pending) {
+            await tx.update(requestThreads).set({ ownerAgentId: owner.id, handoff: { ...pending, ownerMessageId: message.id, intent: handoffIntent } })
+              .where(eq(requestThreads.id, id));
+          }
+          const revisionId = attempt?.review?.revisionId ?? attempt?.reviewedDocument?.revisionId ?? interaction?.payload.revisionId ??
+            pending?.payload?.reviewedDocument?.revisionId ?? pending?.payload?.revisionId;
+          wakeId = await deliver(tx, thread, message.id, attemptId, input.body, by, 1, false,
+            typeof revisionId === "string" ? revisionId : undefined, approval || pending ? handoffIntent : undefined);
+          nextWakeAt = new Date(Date.now() + DELIVERY_RETRY_AFTER_MS);
+          outcome = { messageId: message.id, attemptId, status: attempt ? "answered" : null };
         }
-        const revisionId = attempt?.review?.revisionId ?? attempt?.reviewedDocument?.revisionId ?? interaction?.payload.revisionId;
-        wakeId = await deliver(tx, thread, message.id, attempt?.id ?? null, input.body, by, 1, false,
-          typeof revisionId === "string" ? revisionId : undefined, input.keepApprovalOpen);
-        nextWakeAt = new Date(Date.now() + DELIVERY_RETRY_AFTER_MS);
-        outcome = { messageId: message.id, attemptId: attempt?.id ?? null, status: input.keepApprovalOpen ? "open" : attempt ? "answered" : null };
       } else {
         if (!attempt) throw stale(attempt, actor);
         const action = attempt.actions.find(({ key }) => key === input.action);
@@ -236,10 +261,10 @@ export function createRequestThreadService(
           const wakeAttempts = command.wakeAttempts + 1;
           // A task-scoped wake can become inadmissible after reassignment, closure, or another blocker.
           // Retry outside that task while preserving the source and reply in the prompt.
-          const [attempt] = command.result.attemptId ? await tx.select({ review: requestThreadAttempts.review }).from(requestThreadAttempts)
+          const [attempt] = command.result.attemptId ? await tx.select({ review: requestThreadAttempts.review, document: requestThreadAttempts.reviewedDocument }).from(requestThreadAttempts)
             .where(eq(requestThreadAttempts.id, command.result.attemptId)) : [];
           const replacement = await deliver(tx, thread, command.result.messageId, command.result.attemptId, input.body,
-            { kind: "user", id: command.actorUserId }, wakeAttempts, true, attempt?.review?.revisionId, input.keepApprovalOpen);
+            { kind: "user", id: command.actorUserId }, wakeAttempts, true, attempt?.review?.revisionId ?? attempt?.document?.revisionId ?? thread.handoff?.payload?.revisionId, thread.handoff?.intent ?? input.intent ?? (input.keepApprovalOpen ? "question" : undefined));
           await tx.update(requestThreadCommands).set({ wakeId: replacement, wakeAttempts, nextWakeAt }).where(where);
         });
       }

@@ -1,7 +1,7 @@
 import { createRequestThread } from "../../src/repos/request-threads";
 import { beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { eq } from "drizzle-orm";
-import { agentWakeupRequests, newId, tasks, taskInteractions } from "@hindsight-os/db";
+import { agentWakeupRequests, newId, requestThreads, tasks, taskInteractions } from "@hindsight-os/db";
 import { createCompany, createTask, hireAgent, wakesFor } from "../support/fixtures";
 import { createTestContext, type TestContext } from "../support/harness";
 
@@ -182,6 +182,39 @@ describe("request thread decisions", () => {
     expect(thread.messages[0].document).toEqual({ title: "Support pilot", body: "Ask about this draft.", previousBody: null });
   });
 
+  it("retires the approval when an older composer asks the agent to cut a paragraph", async () => {
+    const { path, sourceId, taskId, attemptId } = await requestThread();
+    const reply = { deliveryKey: newId(), expectedAttemptId: attemptId, body: "Please cut the second paragraph.", keepApprovalOpen: true };
+    const response = await ctx.request("POST", path + "/reply", reply);
+    expect(response.status).toBe(200);
+    const result = await response.json();
+    expect(result).toMatchObject({ attemptId, status: "answered" });
+    expect(await (await ctx.request("POST", path + "/reply", reply)).json()).toEqual(result);
+    expect(await (await ctx.request("GET", path)).json()).toMatchObject({ currentAttemptId: null, actions: [] });
+    expect((await ctx.request("POST", path + "/act", { attemptId, deliveryKey: newId(), action: "accept" })).status).toBe(409);
+    expect((await ctx.request("POST", base() + "/interactions/" + sourceId + "/accept", {})).status).toBe(409);
+    const [task] = await ctx.db.select().from(tasks).where(eq(tasks.id, taskId));
+    expect(task?.status).not.toBe("done");
+  });
+
+  it("keeps later replies with the agent until revised work is submitted", async () => {
+    const { path, sourceId, attemptId, agentId } = await requestThread();
+    const send = (expectedAttemptId: string | null, intent: string, body: string, deliveryKey = newId()) =>
+      ctx.request("POST", path + "/reply", { expectedAttemptId, intent, body, deliveryKey });
+    const key = newId();
+    const changes = await send(attemptId, "request_changes", "Remove the unsupported claim.", key);
+    expect(changes.status, await changes.clone().text()).toBe(200);
+    const receipt = await changes.json();
+    expect(receipt).toMatchObject({ status: "superseded", attemptId });
+    expect(await (await send(attemptId, "request_changes", "Remove the unsupported claim.", key)).json()).toEqual(receipt);
+    const followup = await send(null, "reply", "The third paragraph contains the source.");
+    expect(followup.status).toBe(200);
+    const { messageId } = await followup.json();
+    const [thread] = await ctx.db.select().from(requestThreads).where(eq(requestThreads.companyId, companyId));
+    expect(thread).toMatchObject({ ownerAgentId: agentId, handoff: { intent: "request_changes", attemptId, ownerMessageId: messageId } });
+    expect((await ctx.request("POST", base() + "/interactions/" + sourceId + "/accept", {})).status).toBe(409);
+  });
+
   it("closes a free-text reply and retries with one durable wake and no acceptance", async () => {
     const { path, agentId, taskId, sourceId, attemptId } = await requestThread();
     const input = { deliveryKey: newId(), expectedAttemptId: attemptId, body: "looks good" };
@@ -217,6 +250,7 @@ describe("request thread decisions", () => {
     const stale = acted.status === 409 ? acted : sent;
     expect(await stale.json()).toMatchObject({ error: { details: { currentAttemptId: null, actions: [] } } });
     if (acted.status === 200) expect(await (await ctx.request("POST", path + "/act", act)).json()).toEqual(await acted.json());
+    else expect(await (await ctx.request("POST", path + "/reply", reply)).json()).toEqual(await sent.json());
   });
 
   it("recovers a task wake refused after reassignment and delivers the reply to the thread owner", async () => {

@@ -84,11 +84,6 @@ describe("a version-bound inbox review", () => {
     const path = `/api/v1/companies/${companyId}/interactions/${first.id}/document-review`;
     const { target } = await (await ctx.request("GET", path)).json();
     expect(target).toMatchObject({ documentId: original.row.id, revisionId: original.row.currentRevisionId });
-    const question = await ctx.request("POST", `/api/v1/companies/${companyId}/mailbox/conversations/${first.requestThreadId}/reply`, {
-      deliveryKey: newId(), expectedAttemptId: target.attemptId, keepApprovalOpen: true, body: "Where did the assumptions come from?",
-    });
-    expect(question.status, await question.clone().text()).toBe(200);
-    expect(await question.json()).toMatchObject({ attemptId: target.attemptId, status: "open" });
     const result = await ctx.request("POST", path, { submissionId: newId(), revisionId: target.revisionId, attemptId: target.attemptId,
       outcome, body: "Check both assumptions.", comments: [{ source: "draft", quote: "both", start: 6, end: 10, prefix: "Check ", suffix: " assumptions.", body: "Give evidence for each." }] });
     expect(result.status, await result.clone().text()).toBe(200);

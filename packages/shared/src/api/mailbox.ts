@@ -143,6 +143,9 @@ export const RequestThreadMessage = z.object({
 });
 export type RequestThreadMessage = z.infer<typeof RequestThreadMessage>;
 
+export const RequestReplyIntent = z.enum(["reply", "question", "request_changes"]);
+export type RequestReplyIntent = z.infer<typeof RequestReplyIntent>;
+
 export const RequestThreadSummary = z.object({
   kind: z.literal("request"),
   id: z.uuid(),
@@ -150,6 +153,7 @@ export const RequestThreadSummary = z.object({
   ownerAgentId: z.uuid().nullable(),
   privateHomeId: z.uuid().nullable().optional(),
   ownerRole: z.string().nullable().optional(),
+  waitingReason: RequestReplyIntent.nullable().optional(),
   approvalAttemptId: z.uuid().nullable().optional(),
   hasOpenAttempt: z.boolean().optional(),
   expiredFeedback: z.boolean().optional(),
@@ -189,6 +193,7 @@ export const ConversationDetail = z.discriminatedUnion("kind", [
 export const RequestThreadRead = z.object({ messageId: z.uuid() });
 
 export const RequestThreadReply = z.object({
+  intent: RequestReplyIntent.optional(),
   keepApprovalOpen: z.literal(true).optional(),
   deliveryKey: z.uuid(),
   expectedAttemptId: z.uuid().nullable(),

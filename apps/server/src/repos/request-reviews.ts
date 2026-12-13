@@ -38,6 +38,15 @@ export async function settleReview(db: Executor, companyId: string, interactionI
     .where(and(eq(requestReviewObligations.companyId, companyId), eq(requestReviewObligations.interactionId, interactionId), active));
 }
 
+export async function recordReviewHandoff(db: Executor, input: {
+  threadId: string; companyId: string; sourceId: string; ownerAgentId: string;
+  handoff: NonNullable<typeof requestThreads.$inferSelect.handoff>;
+}) {
+  await settleReview(db, input.companyId, input.sourceId, "revising");
+  await db.update(requestThreads).set({ ownerAgentId: input.ownerAgentId, handoff: input.handoff })
+    .where(and(eq(requestThreads.companyId, input.companyId), eq(requestThreads.id, input.threadId)));
+}
+
 async function changeReviews(db: Executor, companyId: string, source: SQL, status: "revising" | "withdrawn") {
   const matching = db.select({ id: requestReviewObligations.threadId }).from(requestReviewObligations)
     .where(and(eq(requestReviewObligations.companyId, companyId), source, active,

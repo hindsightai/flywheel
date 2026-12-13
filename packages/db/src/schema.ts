@@ -1,4 +1,4 @@
-import type { DeliveryScope, TaskInteraction, ReviewedDocumentRevision, SharedMessageDocument, EvidenceDefinition, MetricSourceDeclaration, MeasureMeaning, MetricCalculation, WorkMemoryPolicy, SubmitWorkMemory, FeedbackDecisionReport, StageReview, RequestReviewEvidence } from "@hindsight-os/shared";
+import type { ApprovePayload, RequestReplyIntent, DeliveryScope, TaskInteraction, ReviewedDocumentRevision, SharedMessageDocument, EvidenceDefinition, MetricSourceDeclaration, MeasureMeaning, MetricCalculation, WorkMemoryPolicy, SubmitWorkMemory, FeedbackDecisionReport, StageReview, RequestReviewEvidence } from "@hindsight-os/shared";
 import type { PackageRelease, PackageSelection, EffectiveDefinition, DashboardDefinition, SolutionGettingStartedStep, SolutionInstantiated } from "@hindsight-os/shared";
 import { sql } from "drizzle-orm";
 import {
@@ -5909,6 +5909,7 @@ export const inboxSubjects = hos.table(
 export const requestThreads = hos.table(
   "request_threads",
   {
+    handoff: jsonb("handoff").$type<{ attemptId: string; ownerMessageId: string; intent: RequestReplyIntent; payload?: ApprovePayload }>(),
     id: uuid("id").primaryKey(),
     companyId: companyId(),
     teamId: uuid("team_id").references(() => teams.id, { onDelete: "set null" }),

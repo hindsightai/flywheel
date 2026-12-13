@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { eq } from "drizzle-orm";
-import { documentRevisions, taskInteractions } from "@hindsight-os/db";
+import { documentReviewSubmissions, documentRevisions, requestThreadAttempts, requestThreads, taskInteractions } from "@hindsight-os/db";
 import { boundAgent, startRun, finishRun, createCompany, createTask, hireAgent, wakesFor } from "../support/fixtures";
 import { createTestContext, type TestContext } from "../support/harness";
 
@@ -129,6 +129,23 @@ it("hands the assigned agent the reviewer's text and keeps the response open for
   expect((await ctx.request("GET", api, undefined, unrelated)).status).toBe(404);
 });
 
+it("records a text-only change request as a document review and replays it once", async () => {
+  const { company, agent, doc, task } = await requested();
+  const review = await ctx.services.interactions.requestFromAgent(company.id, agent.id, task.id, null, {
+    title: "Check the claim", subject: { kind: "document", documentId: doc.id, title: doc.title, body: "A claim.", previousBody: null },
+  }, { draft: { deliveryKey: randomUUID(), subject: "Claim", body: "Check the source." } });
+  const path = `/api/v1/companies/${company.id}/mailbox/conversations/${review.requestThreadId}`;
+  const { currentAttemptId } = await (await ctx.request("GET", path)).json();
+  const input = { expectedAttemptId: currentAttemptId, intent: "request_changes", deliveryKey: randomUUID(), body: "Add the research citation." };
+  const [first, retry] = await Promise.all([ctx.request("POST", path + "/reply", input), ctx.request("POST", path + "/reply", input)]);
+  expect(first.status, await first.clone().text()).toBe(200);
+  expect(await retry.json()).toEqual(await first.json());
+  expect(await ctx.db.select().from(documentReviewSubmissions).where(eq(documentReviewSubmissions.interactionId, review.id))).toMatchObject([
+    { outcome: "request_revision", note: input.body, originalRevisionId: doc.currentRevisionId, reviewerRevisionId: doc.currentRevisionId },
+  ]);
+  expect(await ctx.services.annotations.list(company.id, doc.id)).toEqual([]);
+});
+
 it.each([
   ["publish-long-form-content", "Content team", "Article proposal"],
   ["start-from-nothing", "Procurement team", "Vendor assessment"],
@@ -155,9 +172,14 @@ it.each([
   expect(await ctx.services.annotations.list(companyId, doc.id)).toMatchObject([{ revisionNumber: 1, anchor: { start: 9 }, resolvedAt: null }]);
   const [thread] = await ctx.services.annotations.list(companyId, doc.id);
   await ctx.services.documents.revise(companyId, doc.id, { body: "Confirm. Confirm the source." }, agent);
+  const [turn] = await ctx.db.select({ threadId: requestThreads.id, handoff: requestThreads.handoff }).from(requestThreads)
+    .innerJoin(requestThreadAttempts, eq(requestThreadAttempts.threadId, requestThreads.id)).where(eq(requestThreadAttempts.id, target.attemptId));
+  expect(turn?.handoff).toMatchObject({ intent: "request_changes", attemptId: target.attemptId });
   const returned = await ctx.services.interactions.requestFromAgent(companyId, agent.id, task.id, null, {
     title, effect: { kind: "complete_task", taskId: task.id },
-  }, { command: { kind: "review", summary: "Added source." } });
+  }, { command: { kind: "review", summary: "Added source." }, draft: { threadId: turn!.threadId, deliveryKey: randomUUID(),
+    expectedAttemptId: target.attemptId, expectedOwnerMessageId: turn!.handoff!.ownerMessageId, subject: title, body: "Added source.",
+    revisionId: (await ctx.services.documents.get(companyId, doc.id)).currentRevisionId! } });
   const nextPath = `/api/v1/companies/${companyId}/interactions/${returned.id}/document-review`;
   const { target: next } = await (await ctx.request("GET", nextPath)).json();
   expect(next).toMatchObject({ previousBody: target.body, previousReviewerRevisionId: target.revisionId, priorAnnotationIds: [thread!.id] });

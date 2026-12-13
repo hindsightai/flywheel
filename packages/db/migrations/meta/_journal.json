@@ -1457,6 +1457,13 @@
       "when": 1797121002232,
       "tag": "0207_scoped_delivery_execution",
       "breakpoints": true
+    },
+    {
+      "idx": 208,
+      "version": "7",
+      "when": 1797127931328,
+      "tag": "0208_inbox_review_handoffs",
+      "breakpoints": true
     }
   ]
 }
