@@ -391,3 +391,40 @@ test("requesting a cut hands the script back until its revised document is attac
     await endEveryRun(request, apiUrl, id, [agent.id]);
   }
 });
+
+for (const width of [1280, 390]) {
+  test(`opening an older conversation keeps your place in a long inbox at ${width}px`, async ({ page, request }) => {
+    await page.setViewportSize({ width, height: 720 });
+    const slug = "busy-inbox-" + crypto.randomUUID().slice(0, 8);
+    const { id } = await successful<{ id: string }>(request.post(api + "/companies", { data: { name: slug, slug } }));
+    const sender = { kind: "agent", id: crypto.randomUUID(), role: "Analyst", team: null };
+    const rows = Array.from({ length: 50 }, (_, index) => ({
+      kind: "request", id: crypto.randomUUID(), subject: `Report ${index + 1}`, sender,
+      ownerAgentId: sender.id, teamSlug: null, sourceTaskId: null, updatedAt: new Date(1700000000000 - index * 1000).toISOString(),
+      preview: "The report is ready.", unread: false, needsAction: false,
+    }));
+    await page.route(`**/companies/${id}/mailbox/conversations`, route => route.fulfill({ json: { items: rows } }));
+    await page.route(`**/companies/${id}/mailbox/conversations/*`, route => {
+      const row = rows.find(item => route.request().url().endsWith(item.id));
+      if (!row) return route.continue();
+      const message = { id: row.id, sender, createdAt: row.updatedAt, attachments: [], attempt: null,
+        body: Array.from({ length: 50 }, (_, i) => `Finding ${i + 1}.`).join("\n\n") };
+      return route.fulfill({ json: { ...row, messages: [message], currentAttemptId: null, actions: [] } });
+    });
+    await page.goto(`/c/${slug}/inbox`);
+    const list = page.getByRole("complementary").filter({ has: page.getByRole("button", { name: /Report 50/ }) });
+    const last = list.getByRole("button", { name: /Report 50/ });
+    await last.scrollIntoViewIfNeeded();
+    await last.click();
+    const reader = page.getByRole("article", { name: "Inbox message", exact: true });
+    await expect(reader.getByRole("heading", { name: "Report 50", exact: true })).toBeInViewport();
+    await reader.getByText("Finding 50.", { exact: true }).scrollIntoViewIfNeeded();
+    expect(await reader.evaluate(el => el.scrollTop)).toBeGreaterThan(0);
+    if (width < 768) await reader.getByRole("button", { name: /Back to inbox/i }).click();
+    await expect(last).toBeInViewport();
+    expect(await list.evaluate(el => el.scrollTop)).toBeGreaterThan(0);
+    expect(await page.getByRole("main").evaluate(el => el.scrollTop)).toBe(0);
+    await list.getByRole("button", { name: /Report 49/ }).click();
+    await expect(reader.getByRole("heading", { name: "Report 49", exact: true })).toBeInViewport();
+  });
+}

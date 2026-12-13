@@ -260,18 +260,18 @@ export function MailboxPage() {
   const returnFocus = useRef<string | null>(null);
   useEffect(() => {
     if (fetching || !window.matchMedia?.("(max-width: 767px)").matches) return;
-    if (selected) heading.current?.focus();
+    if (selected) heading.current?.focus({ preventScroll: true });
     else if (returnFocus.current) {
       rowButtons.current.get(returnFocus.current)?.focus();
       returnFocus.current = null;
     }
   }, [fetching, selected]);
   return (
-    <PageContainer>
+    <PageContainer className="inbox-layout min-h-0 flex-1">
       <PageHeader title={t("inbox")} actions={
         <Button size="sm" onClick={() => go(view, "compose")}><SquarePen aria-hidden className="size-4" />{t("newMessage")}</Button>
       } />
-      <div className={cn("flex items-center justify-between gap-x-3 border-b border-border", selected && "hidden md:flex")}>
+      <div className={cn("flex shrink-0 items-center justify-between gap-x-3 border-b border-border", selected && "hidden md:flex")}>
         <nav className="flex min-w-0 gap-4 overflow-x-auto md:gap-6" aria-label={t("inboxViews")}>
           {Object.entries(views).map(([key, label]) => (
             <button type="button" key={key} aria-pressed={view === key} onClick={() => go(key as View)}
@@ -316,8 +316,8 @@ export function MailboxPage() {
           }}
         />
       ) : (
-        <section className="grid overflow-hidden rounded-lg border border-border bg-card md:min-h-[62vh] md:grid-cols-[minmax(14rem,29%)_minmax(0,1fr)]">
-          <aside className={cn("min-w-0 bg-muted/25 md:border-r md:border-border", selected && "hidden md:block")} aria-label={t(views[view])}>
+        <section className="grid min-h-0 flex-1 grid-rows-[minmax(0,1fr)] overflow-hidden rounded-lg border border-border bg-card md:grid-cols-[minmax(14rem,29%)_minmax(0,1fr)]">
+          <aside className={cn("relative min-w-0 overflow-y-auto overscroll-contain bg-muted/25 md:border-r md:border-border", selected && "hidden md:block")} aria-label={t(views[view])}>
             {(compose || draft.hasContent) && <button type="button" aria-current={compose} onClick={() => go(view, "compose")}
               className={cn("grid w-full gap-1 border-b border-border px-5 py-4 text-left hover:bg-muted/70", compose && "bg-primary/[0.07]")}>
               <span className="text-xs font-medium text-muted-foreground">{t("draftLabel")}</span>
@@ -348,7 +348,7 @@ export function MailboxPage() {
           </aside>
           <article
             aria-label={t("readingPane")}
-            className={cn("mx-auto grid w-full min-w-0 max-w-[50rem] content-start gap-5 p-3 sm:p-5 lg:px-10 lg:py-8", !selected && "hidden md:grid")}
+            className={cn("relative mx-auto grid w-full min-w-0 max-w-[50rem] content-start overflow-y-auto overscroll-contain gap-5 p-3 sm:p-5 lg:px-10 lg:py-8", !selected && "hidden md:grid")}
             key={selected ?? active?.id}
           >
             <div ref={heading} tabIndex={-1} className="sr-only">{active?.subject ?? t(compose ? "newMessage" : "readingPane")}</div>

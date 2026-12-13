@@ -45,7 +45,7 @@ export function AppShell({ slug, bare = false, children }: { slug?: string | und
             on the comment boxes, the markdown fields and the rail counts. Without a positioned ancestor, a label far
             down a long thread makes the document taller than the viewport.
           */}
-          <main id={MAIN_CONTENT_ID} tabIndex={-1} className="relative min-w-0 flex-1 overflow-y-auto outline-none">
+          <main id={MAIN_CONTENT_ID} tabIndex={-1} className="relative min-w-0 flex-1 flex-col overflow-y-auto outline-none has-[>.inbox-layout]:flex">
             {children}
           </main>
         </div>
