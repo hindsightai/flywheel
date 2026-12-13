@@ -4,6 +4,7 @@ import { defineConfig } from "@playwright/test";
 export default defineConfig({
   testDir: "./e2e",
   testMatch: "team-dashboard-parity.spec.ts",
+  grep: /@dashboard-reference/,
   workers: 2,
   use: { baseURL: "http://localhost:4231" },
   projects: [{ name: "chromium" }],

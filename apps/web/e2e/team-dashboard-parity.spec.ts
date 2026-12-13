@@ -201,7 +201,7 @@ for (const [size, width] of [
 ] as const) {
   test.describe(size, () => {
     test.use({ viewport: { width, height: 800 }, locale: "en-US", timezoneId: "UTC", colorScheme: "light", reducedMotion: "reduce" });
-    test("channel dashboard retains its layout and controls", async ({ page }) => {
+    test("channel dashboard retains its layout and controls", { tag: "@dashboard-reference" }, async ({ page }) => {
       await openChannel(page);
       const period = page.getByRole("combobox", { name: /period/i });
       await expect(period).toHaveValue("30");
@@ -238,7 +238,7 @@ for (const [size, width] of [
       expect(Math.abs(bounds!.height - bounds!.width * 16 / 9)).toBeLessThan(2);
       await expect(tile).not.toContainText("Internal revision notes");
     });
-    test("deliverable gallery and page footer", async ({ page }) => {
+    test("deliverable gallery and page footer", { tag: "@dashboard-reference" }, async ({ page }) => {
       await openChannel(page);
       await expect.poll(() => page.getByTestId("deliverable-video").evaluate((v) => (v as HTMLVideoElement).readyState)).toBeGreaterThan(0);
       const gallery = page.getByTestId("team-deliverables");
@@ -248,7 +248,7 @@ for (const [size, width] of [
       await snapshot(page, size + "-gallery-end");
       await page.locator("main").evaluate((el) => (el.scrollTop = 0));
     });
-    test("no channel reading in the selected week", async ({ page }) => {
+    test("no channel reading in the selected week", { tag: "@dashboard-reference" }, async ({ page }) => {
       const quiet: ProgressMeasure = {
         ...daily,
         points: points.map((p) => (p.day > date(20) ? { ...p, value: null, readings: 0 } : p)),
@@ -266,7 +266,7 @@ for (const [size, width] of [
       await expect(page.getByRole("article").getByText("—", { exact: true })).toBeVisible();
       await snapshot(page, size + "-no-recent-reading");
     });
-    test("empty published inventory", async ({ page }) => {
+    test("empty published inventory", { tag: "@dashboard-reference" }, async ({ page }) => {
       await openChannel(page, true);
       await page.getByRole("tab", { name: "Published videos" }).click();
       await expect(page.getByRole("rowheader")).toHaveCount(0);
