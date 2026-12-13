@@ -13,6 +13,7 @@ import { createDb } from "./db/client";
 import { migrateOnBoot } from "./db/migrate-on-boot";
 import { createLogger } from "./log";
 import { hindsightPing } from "./routes/health";
+import { repairLegacyReviewReplies } from "./services/legacy-review-replies";
 import { ensureDefaultRulesOfEveryOrganization } from "./services/guardrail-rules";
 import { defaultSlots } from "./slots/defaults";
 import { loadSlots, SlotLoadError } from "./slots/loader";
@@ -114,6 +115,9 @@ export async function main() {
       const task = work().catch((err) => log.error(label, { error: describeError(err) }));
       if (!background) await task;
     };
+    const reviewRepairs = await repairLegacyReviewReplies(database, services.interactions);
+    if (reviewRepairs.repaired) log.info("Closed legacy approvals awaiting an agent response", { count: reviewRepairs.repaired });
+    if (reviewRepairs.ambiguous.length) log.warn("Could not match historical replies to their decisions", { threadIds: reviewRepairs.ambiguous });
     await bootstrap("could not make the first organization", () => services.companies.ensureFirst(), true);
     await bootstrap("could not create local environments", () => services.environments.ensureLocalForAllCompanies(), true);
     await bootstrap("could not record the running version", () => services.instance.recordVersionOnBoot(), true);
