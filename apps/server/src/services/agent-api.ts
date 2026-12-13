@@ -4,7 +4,7 @@ import { pinCurrentEvidencePolicy } from "./work-evidence";
 import { deliveryAuthorization } from "./rule-holds";
 import { createHash, randomUUID } from "node:crypto";
 import { alias } from "drizzle-orm/pg-core";
-import { resolveReviewScope } from "./product-review-scope";
+import { requireIndependentReviewTask, resolveReviewScope } from "./product-review-scope";
 import type { RequestEffect, RequestMessageDraft, ReviewScope } from "@hindsight-os/shared";
 import { taskComments, agentWakeupRequests, artifacts, assets, runs, deliverableTypes, documentWriteOperations, documentRevisions, documents, newId, workProductCommissions, workProducts, type Database, type Executor } from "@hindsight-os/db";
 import { checkpointBeforeReview, checkpointOwedWithin } from "./getting-started";
@@ -1132,8 +1132,7 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
       const sourceId = taskId;
       if (scope && !draft) throw new ValidationError("Include the inbox draft for this scoped review.");
       const bound = scope ? await resolveReviewScope(db, p.companyId, p.agentId, sourceId, scope) : null;
-      let expectedEffect: "complete_task" | "send_out" | undefined;
-      const verifyScope = async (tx: Executor) => {
+      const verifyScope = async (tx: Executor, expectedEffect?: "complete_task" | "send_out") => {
         if (!scope || !bound) return;
         const live = await resolveReviewScope(tx, p.companyId, p.agentId, sourceId, scope);
         if (live.kind === "task_artifact" && bound.kind === "task_artifact" && live.document?.revisionId !== bound.document?.revisionId) throw new ConflictError("The artifact changed. Read its current revision and request review again.");
@@ -1167,7 +1166,6 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
       const priorReview = draft?.threadId ? await reviewForThread(db, p.companyId, draft.threadId) : null;
       const effectKind = priorReview?.taskId === taskId ? priorReview.effectKind
         : draft && (held || await wouldSendOut(db, asked)) ? "send_out" : "complete_task";
-      expectedEffect = effectKind;
       const heldEffect = held?.payload.effect as RequestEffect | undefined;
       const effect = effectKind === "send_out" && heldEffect?.kind === "send_out" ? heldEffect : { kind: effectKind, taskId };
       const approval = { title: clip(`Review ${asked.title}`, LABEL_200), detail: summary, effect, ...(scope ? { reviewScope: scope, initiatingTaskId: sourceId, initiatingAgentId: p.agentId } : {}),
@@ -1200,17 +1198,11 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
         throw new ConflictError(`The boss approved this task at ${approvedAt.toISOString().slice(11, 16)} UTC, after your run started, and it is done. Do not ask again. If something changed after the approval, say what in a comment on the task.`, { code: "approved_during_run", taskId });
       }
       if (!scope && !(draft?.threadId && priorReview?.taskId === taskId)) {
-        let context: TaskRow | null = asked;
-        const visited = new Set<string>();
-        while (context && !visited.has(context.id)) {
-          if (context.workProductId) throw new ConflictError("Use request_review with a product_checkpoint scope and the revision you checked, or name an owned task_artifact.");
-          visited.add(context.id);
-          context = context.parentTaskId ? await findTask(db, p.companyId, context.parentTaskId) : null;
-        }
+        await requireIndependentReviewTask(db, p.companyId, asked);
       }
       const review = { status: "in_review" as const };
       const requested = await deps.requests.requestFromAgent(p.companyId, owner, taskId, p.runId, approval, {
-        draft, command, validateScope: verifyScope,
+        draft, command, validateScope: tx => verifyScope(tx, effectKind),
         after: async (tx, made) => {
           if (made.status !== "pending") return;
           await deps.tasks.patch(p.companyId, taskId, review, actor, { reviewRequest: true, transaction: tx });

@@ -21,6 +21,7 @@ export function workOutcomeSql(workId: SQLWrapper = sql`"hindsight_os"."work_pro
       'handedOverAt', ${utc(sql`facts.handed_at`)},
       'scheduledFor', case when result.status = 'scheduled' then facts.schedule end,
       'completedAt', ${utc(sql`(case when result.status = 'published' then coalesce(e.observed_at,legacy.published_at)
+        when result.status = 'draft_uploaded' and not facts.publication then (attempt.delivery_verification->>'verifiedAt')::timestamptz
         when result.status = 'completed' then coalesce(e.observed_at,w.closed_at,w.sent_out_at)
         when result.status = 'handed_over' and not facts.publication then facts.handed_at end)`)},
       'confirmedAt', case when result.status in ('published','completed') then ${utc(sql`coalesce(e.recorded_at,legacy.recorded_at)`)} end,
@@ -90,8 +91,8 @@ export function workOutcomeSql(workId: SQLWrapper = sql`"hindsight_os"."work_pro
       when legacy.published_at is not null or (facts.publication and facts.delivered_revision and facts.accepted
         and binding.scope->>'operation' is distinct from 'upload_draft') then 'published'
       when binding.scope->>'operation' = 'upload_draft' and attempt.delivery_verification->>'remoteReference' is not null then 'draft_uploaded'
-      when binding.scope is not null and (binding.scope->>'method' = 'blocked' or w.delivery_authorization->>'blocker' is not null) then 'blocked'
       when attempt.id is not null and attempt.delivery_verification is null then 'uncertain'
+      when binding.scope is not null and (binding.scope->>'method' = 'blocked' or w.delivery_authorization->>'blocker' is not null) then 'blocked'
       when facts.publication and facts.delivered_revision and facts.schedule is not null
         and binding.scope->>'operation' is distinct from 'upload_draft' then 'scheduled'
       when not facts.publication and facts.accepted and (w.sent_out_at is not null or w.closed_at is not null)
@@ -110,6 +111,7 @@ export function workOutcomeSql(workId: SQLWrapper = sql`"hindsight_os"."work_pro
 export function completedOutcome(outcome: WorkOutcome) {
   if (!outcome.completedAt) return null;
   const { status } = outcome;
+  if (status === "draft_uploaded") return "completed";
   return status === "published" || status === "completed" || status === "handed_over" ? status : null;
 }
 

@@ -41,7 +41,7 @@ it.each([true, false])("restores the delivered revision's review linkage only if
   const db = t.ctx.db;
   const { row: doc } = await db.transaction(tx => t.ctx.services.documents.upsertWithin(tx, t.companyId, {
     ownerKind: "work_product", ownerId: work.id, key: "deliverable", title: work.title, body: "Approved copy",
-  }, t.by()));
+  }, t.by(), { baseRevisionId: null }));
   const revisionId = doc.currentRevisionId!;
   const sentAt = new Date();
   await db.update(workProducts).set({ approvedRevisionId: revisionId, sentOutAt: sentAt }).where(eq(workProducts.id, work.id));

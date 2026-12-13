@@ -1,7 +1,7 @@
 import { eq } from "drizzle-orm";
-import { deliverableTypes, newId, requestReviewObligations } from "@hindsight-os/db";
+import { deliverableTypes, newId, requestReviewObligations, taskInteractions } from "@hindsight-os/db";
 import { WORK_PRODUCT_DELIVERABLE_KEY } from "@hindsight-os/shared";
-import { createRequestThreadReads } from "../../src/repos/request-threads";
+import { createRequestThreadReads, createRequestThreadWithin } from "../../src/repos/request-threads";
 import type { TestContext } from "../support/harness";
 import { setUpArticleStages } from "../support/article-stages";
 
@@ -47,23 +47,40 @@ describe("a version-bound inbox review", () => {
     if (!task) throw new Error("Article task was not opened");
     const agent = { kind: "agent" as const, id: t.writer.id };
     const auth = { companyId, userId: ctx.operator.id, role: "owner" as const };
-    const write = (body: string) => ctx.db.transaction((tx) => ctx.services.documents.upsertWithin(tx, companyId, {
-      ownerKind: "work_product", ownerId: work.id, key: WORK_PRODUCT_DELIVERABLE_KEY,
-      title: work.title, body, summary: "Updated the article",
-    }, agent, { taskId: task.id }));
+    let baseRevisionId: string | null = null;
+    const write = async (body: string) => {
+      const result = await ctx.db.transaction((tx) => ctx.services.documents.upsertWithin(tx, companyId, {
+        ownerKind: "work_product", ownerId: work.id, key: WORK_PRODUCT_DELIVERABLE_KEY,
+        title: work.title, body, summary: "Updated the article",
+      }, agent, { taskId: task.id, baseRevisionId }));
+      baseRevisionId = result.row.currentRevisionId;
+      return result;
+    };
+    // Historical snapshot approvals predate product checkpoints. Seed exactly the unpinned payload the owner received.
+    const legacyApproval = (snapshot: string) => ctx.db.transaction(async tx => {
+      const id = newId();
+      const subject = { kind: "document", documentId: null, title: work.title, body: snapshot, previousBody: null };
+      await tx.insert(taskInteractions).values({ id, companyId, taskId: task.id, requestedByAgentId: agent.id,
+        kind: "approve", status: "pending", title: "Review", payload: { title: "Review", subject } });
+      const thread = await createRequestThreadWithin(tx, {
+        companyId, sourceTaskId: task.id, ownerAgentId: agent.id, recipientUserId: null, teamId: null, subject: "Review",
+        readCapability: "company:read", source: { kind: "interaction", id },
+        message: { sender: { kind: "agent", id: agent.id, role: "Writer", team: "Articles" }, body: "Please review this version.", deliveryKey: newId() },
+        attempt: { actions: [{ key: "approve", label: "Approve", capability: "decisions:answer" }] },
+      });
+      return { id, requestThreadId: thread.id };
+    });
     const ask = (path: string | null, threadId?: string, decisionKey?: string) => ctx.services.interactions.requestFromAgent(companyId, agent.id, task.id, null, {
       title: "Review the article", ...(decisionKey ? { decisionKey } : {}), effect: { kind: "complete_task", taskId: task.id },
     }, { draft: { deliveryKey: newId(), subject: "Article review", body: "Please review this draft.", threadId, ...(path ? { previewUrl: `https://site.example.test/${path}/posts/article?draft=1` } : {}) } });
     const reads = createRequestThreadReads(ctx.db);
-    return { stages, work, task, auth, write, ask, reads };
+    return { stages, work, task, auth, write, ask, reads, legacyApproval };
   }
 
   it.each(["request_revision", "approve"])("submits %s against the original work product when the approval contains only its text", async outcome => {
-    const { work, task, write } = await reviewFixture();
+    const { work, write, legacyApproval } = await reviewFixture();
     const original = await write("Check the assumptions.");
-    const first = await ctx.services.interactions.requestFromAgent(companyId, t.writer.id, task.id, null, {
-      title: "Check the assumptions", subject: { kind: "document", documentId: null, title: work.title, body: "Check the assumptions.", previousBody: null },
-    }, { draft: { deliveryKey: newId(), subject: "Review", body: "Please review this version." } });
+    const first = await legacyApproval("Check the assumptions.");
     const path = `/api/v1/companies/${companyId}/interactions/${first.id}/document-review`;
     const { target } = await (await ctx.request("GET", path)).json();
     expect(target).toMatchObject({ documentId: original.row.id, revisionId: original.row.currentRevisionId });
@@ -80,11 +97,9 @@ describe("a version-bound inbox review", () => {
   });
 
   it("keeps an unlinked snapshot read-only if a matching revision first appears after the request", async () => {
-    const { task, work, write } = await reviewFixture();
+    const { write, legacyApproval } = await reviewFixture();
     await write("Earlier text.");
-    const first = await ctx.services.interactions.requestFromAgent(companyId, t.writer.id, task.id, null, {
-      title: "Approval", subject: { kind: "document", documentId: null, title: work.title, body: "Different text.", previousBody: null },
-    }, { draft: { deliveryKey: newId(), subject: "Review", body: "Read the snapshot." } });
+    const first = await legacyApproval("Different text.");
     const path = `/api/v1/companies/${companyId}/interactions/${first.id}/document-review`;
     expect(await (await ctx.request("GET", path)).json()).toEqual({ target: null });
     await write("Different text.");

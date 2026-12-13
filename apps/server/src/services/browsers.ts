@@ -8,7 +8,7 @@ import { BrowserCapacityWait, registerBrowserWait, wakeBrowserWaiters, reservedB
 import { stat } from "node:fs/promises";
 import { isAbsolute } from "node:path";
 import { and, asc, desc, eq, inArray, isNull, lt, lte, ne, or, sql } from "drizzle-orm";
-import { agents, businessFunctions, browserIdentities, browserInstances, browserRuns, browserSessions, browserSettings, environmentLeases, newId, runs, tasks, toolConnections, type Database, type Executor } from "@hindsight-os/db";
+import { agents, businessFunctions, evidenceTypeVersions, finalStagePolicies, deliverableTypes, browserIdentities, browserInstances, browserRuns, browserSessions, browserSettings, environmentLeases, newId, runs, tasks, toolConnections, type Database, type Executor } from "@hindsight-os/db";
 import { BROWSER_IDLE_MS, BROWSER_VIEWPORT_PRESETS, HOSTED_BROWSER_TOOL_NAMES, LOCAL_BROWSER_TOOL_NAMES, type HostedBrowserToolName, type LocalBrowserToolName, type BrowserControl, type CompanyBrowserEgress, type BrowserDevice, type BrowserIdentity, type BrowserIdentityCreate, type BrowserIdentityPatch, type BrowserInputEvent, type BrowserProvider, type BrowserRunStatus, type BrowserSaveLogin, type BrowserSessionStatus, type BrowserSettings, type BrowserSignIn, type BrowserView, type BrowserViewer, type BrowserViewportPreset, type CompanyBrowser, type BrowserOpen, type TaskBrowser } from "@hindsight-os/shared";
 import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { z } from "zod";
@@ -1590,6 +1590,23 @@ export function createBrowserService(deps: BrowserServiceDeps) {
             await endLease(s);
           }
           throw new ConflictError("That browser is closed; start a new one with browser_start", { sessionId });
+        }
+        if (["browser_click", "browser_type", "browser_press", "browser_upload"].includes(name)) {
+          const routes = await db.selectDistinctOn([finalStagePolicies.typeId, finalStagePolicies.stageId], {
+            definition: evidenceTypeVersions.definition,
+          }).from(finalStagePolicies).innerJoin(evidenceTypeVersions, eq(evidenceTypeVersions.id, finalStagePolicies.evidenceVersionId))
+            .innerJoin(deliverableTypes, eq(deliverableTypes.id, finalStagePolicies.typeId))
+            .innerJoin(businessFunctions, eq(businessFunctions.id, deliverableTypes.businessFunctionId))
+            .where(and(eq(finalStagePolicies.companyId, connection.companyId), s.teamId ? eq(businessFunctions.teamId, s.teamId) : undefined))
+            .orderBy(finalStagePolicies.typeId, finalStagePolicies.stageId, desc(finalStagePolicies.version));
+          const forms = routes.map(r => r.definition.delivery?.browser).filter(f => !!f && (!s.identityId || f.identityId === s.identityId));
+          if (forms.length) {
+            const page = URL.parse((await handle.snapshot()).url);
+            if (page && forms.some(f => {
+              const form = new URL(f!.formUrl);
+              return form.origin === page.origin && (form.pathname === page.pathname || page.pathname.startsWith(f!.receiptPathPrefix));
+            })) throw new ConflictError("Use browser_deliver_revision to change a configured delivery form or its saved object.");
+          }
         }
         await touchLocal(s);
         return { s, handle };

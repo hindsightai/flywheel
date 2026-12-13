@@ -128,9 +128,11 @@ it("projects the scoped draft attempt without counting a public release", async 
   await t.ctx.db.insert(toolInvocations).values({ id, companyId: t.companyId, deliveryRevisionId: revisionId,
     agentId: t.editor.id, deliveryScope: scope, deliveryKey: newId(), toolName: "upload", argumentsHash: "test", deliveryWorkProductId: workProduct.id });
   expect(await read()).toMatchObject({ status: "uncertain", completedAt: null, open: true });
+  await t.ctx.db.update(workProducts).set({ deliveryAuthorization: { ...grant, blocker: "Sign in again" } }).where(eq(workProducts.id, workProduct.id));
+  expect(await read()).toMatchObject({ status: "uncertain", delivery: { blocker: "Sign in again" } });
   const draft = { remoteReference: "https://portal.example/drafts/12", verifiedAt: new Date().toISOString() };
   await t.ctx.db.update(toolInvocations).set({ deliveryVerification: draft, status: "succeeded" }).where(eq(toolInvocations.id, id));
-  expect(await read()).toMatchObject({ status: "draft_uploaded", externalReference: draft.remoteReference, completedAt: null });
+  expect(await read()).toMatchObject({ status: "draft_uploaded", externalReference: draft.remoteReference, completedAt: draft.verifiedAt, open: false });
   expect((await t.ctx.services.workProducts.list(t.companyId, { published: true, limit: 10 })).items).toHaveLength(0);
   await t.ctx.db.update(workProducts).set({ deliveryAuthorization: { ...grant, scope: {
     ...scope, account: "second account", method: "blocked", blocker: "Connect the second account",

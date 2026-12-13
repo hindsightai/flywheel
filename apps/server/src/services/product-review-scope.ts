@@ -1,3 +1,4 @@
+import { findTask, type TaskRow } from "../repos/tasks";
 import { requireAttachable } from "./attached-documents";
 import { findWorkProduct } from "../repos/work-products";
 import { agents, artifacts, businessFunctions, documentRevisions, documents, pipelineStages, tasks, workProducts, type Executor } from "@hindsight-os/db";
@@ -7,6 +8,16 @@ import { ConflictError, ForbiddenError } from "../errors";
 import { mailRecipient } from "../repos/mail-recipient";
 
 const denied = () => new ForbiddenError("This task cannot request this decision. Use an assigned task of this product and team.");
+
+/** A legacy task-only document decision must not substitute for a product checkpoint. */
+export async function requireIndependentReviewTask(db: Executor, companyId: string, task: TaskRow | null) {
+  const visited = new Set<string>();
+  while (task && !visited.has(task.id)) {
+    if (task.workProductId) throw new ConflictError("Use request_review with a product_checkpoint scope and the revision you checked, or name an owned task_artifact.");
+    visited.add(task.id);
+    task = task.parentTaskId ? await findTask(db, companyId, task.parentTaskId) : null;
+  }
+}
 
 export async function resolveReviewScope(db: Executor, companyId: string, agentId: string, sourceId: string, scope: ReviewScope) {
   const taskOf = async (id: string) => (await db.select({ task: tasks, recipient: mailRecipient }).from(tasks)

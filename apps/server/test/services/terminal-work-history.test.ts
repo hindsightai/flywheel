@@ -55,7 +55,7 @@ it("distinguishes a verified publication from a sent-only artifact in the team b
   const { workProduct, openedTask } = await t.anArticle("Verified new article");
   const { row: doc } = await t.ctx.db.transaction(tx => t.ctx.services.documents.upsertWithin(tx, t.companyId, {
     ownerKind: "work_product", ownerId: workProduct.id, key: "deliverable", title: workProduct.title, body: "Release text",
-  }, t.by()));
+  }, t.by(), { baseRevisionId: null }));
   const revisionId = doc.currentRevisionId!;
   await t.ctx.db.update(workProducts).set({ approvedRevisionId: revisionId,
     deliveryAuthorization: { revisionId, kind: "policy", interactionId: null, ruleId: null } }).where(eq(workProducts.id, workProduct.id));

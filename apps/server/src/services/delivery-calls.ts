@@ -2,16 +2,17 @@ import type { DeliveryScope, EvidenceDefinition } from "@hindsight-os/shared";
 import { z } from "zod";
 import { isDeepStrictEqual } from "node:util";
 import { deliveryScopeForProduct } from "./delivery-scope";
+import { captureLookbackWithin } from "./work-product-lookbacks";
 import { recordDeliveryEvidence } from "./work-evidence";
 import { createHash } from "node:crypto";
-import { artifacts, assets, browserSessions, evidenceTypeVersions, tasks, type Executor, documentRevisions, toolInvocations, workProducts, type Tx } from "@hindsight-os/db";
-import { and, eq, isNull, notInArray, sql } from "drizzle-orm";
+import { artifacts, assets, browserSessions, evidenceTypeVersions, pipelineStages, tasks, type Executor, documentRevisions, toolInvocations, workProducts, type Tx } from "@hindsight-os/db";
+import { and, eq, isNull, isNotNull, notInArray, sql } from "drizzle-orm";
 import { ConflictError } from "../errors";
 import { currentCompletionEvidence, policyFor } from "../repos/completion-evidence";
 import { currentDeliverableRevisionId } from "../repos/work-product-reads";
 import { findTask } from "../repos/tasks";
 import { findWorkProduct, isTerminal } from "../repos/work-products";
-import type { TaskHoldSeam } from "./tasks";
+import type { TaskService, TaskHoldSeam } from "./tasks";
 import { deliveryAuthorization, type TaskHold } from "./rule-holds";
 import { graphOf, typeOf } from "./stage-graph";
 
@@ -36,12 +37,15 @@ interface Target {
 
 /** Persist the dispatch before calling the destination. A process crash leaves an uncertain claim for reconciliation. */
 export async function claimDeliveryCall(tx: Tx, target: Target, args: Record<string, unknown>, holds?: TaskHoldSeam, publishes = false): Promise<Claim | null> {
-  const task = target.taskId ? await findTask(tx, target.companyId, target.taskId) : null;
-  if (!task?.workProductId) {
-    const [declared] = await tx.select({ id: evidenceTypeVersions.id }).from(evidenceTypeVersions).where(and(eq(evidenceTypeVersions.companyId, target.companyId),
+  async function declaredForDelivery() {
+    const [row] = await tx.select({ id: evidenceTypeVersions.id }).from(evidenceTypeVersions).where(and(eq(evidenceTypeVersions.companyId, target.companyId),
       sql`${evidenceTypeVersions.definition} #>> '{deliveryTool,connectionId}' = ${target.connectionId}`,
       sql`${evidenceTypeVersions.definition} #>> '{deliveryTool,name}' = ${target.name}`)).limit(1);
-    if (declared || publishes || target.upstreamToolName === "browser_deliver_revision") throw new ConflictError("Identify the work product and its assigned delivery task.");
+    return !!row;
+  }
+  const task = target.taskId ? await findTask(tx, target.companyId, target.taskId) : null;
+  if (!task?.workProductId) {
+    if (publishes || target.upstreamToolName === "browser_deliver_revision" || await declaredForDelivery()) throw new ConflictError("Identify the work product and its assigned delivery task.");
     return null;
   }
   const work = await findWorkProduct(tx, target.companyId, task.workProductId, { lock: true });
@@ -51,13 +55,15 @@ export async function claimDeliveryCall(tx: Tx, target: Target, args: Record<str
   const binding = declared?.connectionId === target.connectionId && declared.name === target.name ? declared : null;
   const browser = target.upstreamToolName === "browser_deliver_revision";
   const scope = await deliveryScopeForProduct(tx, work);
-  if (scope && ["browser_type", "browser_press", "browser_click", "browser_upload", "browser_continue"].includes(target.upstreamToolName ?? ""))
+  if (scope && (target.upstreamToolName === "browser_continue" || (target.upstreamToolName === "browser_start" && Object.hasOwn(args, "task"))))
     throw new ConflictError("Use the scoped delivery operation to change the destination on this product.");
-  if (!binding && !publishes && !browser) return null;
+  if (!binding && !publishes && !browser) {
+    if (await declaredForDelivery()) throw new ConflictError("Use the operation and work product authorized for this destination.");
+    return null;
+  }
   if (scope && policy) return scopedClaim(tx, target, args, work, task, scope, policy, holds);
   if (browser || (publishes && !binding)) throw new ConflictError("Declare the operation and destination before dispatch.");
   const type = await typeOf(tx, work.companyId, work.typeId);
-  if (!binding && !type.isDeliverable) return null;
   const [prior] = await tx.select().from(toolInvocations).where(and(eq(toolInvocations.deliveryWorkProductId, work.id),
     eq(toolInvocations.connectionId, target.connectionId), eq(toolInvocations.toolName, target.name))).limit(1);
   if (!prior) {
@@ -102,13 +108,30 @@ export async function claimDeliveryCall(tx: Tx, target: Target, args: Record<str
   return { dispatch: true as const, revisionId: selected.revisionId, outgoing };
 }
 /** Run a conversation's delivery under the same stage assignment and tool permissions as its normal task. */
-export async function resolveDeliveryExecutionTask(tx: Executor, companyId: string, agentId: string, workProductId: string) {
-  const [task, second] = await tx.select({ id: tasks.id }).from(tasks)
-    .innerJoin(workProducts, and(eq(workProducts.id, tasks.workProductId), eq(workProducts.stageId, tasks.workProductStageId)))
-    .where(and(eq(tasks.companyId, companyId), eq(workProducts.id, workProductId), eq(tasks.assigneeKind, "agent"),
-      eq(tasks.assigneeId, agentId), eq(tasks.waitsForStage, false), notInArray(tasks.status, ["done", "cancelled"]))).limit(2);
-  if (!task || second) throw new ConflictError("Delivery requires one active product-linked stage task assigned to you.");
-  return task.id;
+export async function resolveDeliveryExecutionTask(tx: Executor, companyId: string, agentId: string, workProductId: string,
+  create?: { tasks: Pick<TaskService, "createWithin">; name: string }) {
+  const work = await findWorkProduct(tx, companyId, workProductId, { lock: !!create });
+  if (!work?.stageId || work.stopReason || work.closedAt || work.sentOutAt) throw new ConflictError("Choose an open product at its delivery stage.");
+  const [task, second] = await tx.select({ id: tasks.id, assigneeKind: tasks.assigneeKind, assigneeId: tasks.assigneeId }).from(tasks)
+    .where(and(eq(tasks.companyId, companyId), eq(tasks.workProductId, work.id), eq(tasks.workProductStageId, work.stageId),
+      eq(tasks.waitsForStage, false), notInArray(tasks.status, ["done", "cancelled"]))).limit(2);
+  if (!second && task?.assigneeKind === "agent" && task.assigneeId === agentId) return task.id;
+  if (!task && create && work.deliveryAuthorization?.scope && work.deliveryAuthorization.revisionId) {
+    const [stage] = await tx.select().from(pipelineStages).where(and(eq(pipelineStages.companyId, companyId), eq(pipelineStages.id, work.stageId)));
+    const policy = await policyFor(tx, companyId, work);
+    const scope = await deliveryScopeForProduct(tx, work);
+    if (stage?.ownerAgentId === agentId && scope?.actor === "stage_owner" && isDeepStrictEqual(work.deliveryAuthorization.scope, scope) &&
+      (scope.method === "browser" ? create.name.endsWith("__browser_deliver_revision") : policy?.definition.deliveryTool?.name === create.name) &&
+      work.deliveryAuthorization.revisionId === await currentDeliverableRevisionId(tx, companyId, work.id)) {
+      const execution = await create.tasks.createWithin(tx, companyId, {
+        title: `Deliver ${work.title}`.slice(0, 200), description: `Deliver the approved revision to ${scope.destination} (${scope.account}).`,
+        status: "todo", priority: 0, assignee: { kind: "agent", id: agentId }, projectId: null, parentTaskId: null, dueDate: null,
+        businessFunctionId: work.businessFunctionId,
+      }, { kind: "agent", id: agentId }, { workProduct: { id: work.id, stageId: work.stageId }, silentAssign: true });
+      return execution.id;
+    }
+  }
+  throw new ConflictError("Delivery requires one active product-linked stage task assigned to you.");
 }
 
 export interface BrowserDelivery {
@@ -176,6 +199,9 @@ async function scopedClaim(tx: Tx, target: Target, args: Record<string, unknown>
   if (prior) return { dispatch: false as const, invocationId: prior.id, revisionId, reconciled: !!prior.deliveryVerification,
     proof: { ...proof, invocationId: prior.id }, browserDelivery, lookup: binding?.lookupTool && binding.operationKeyArgument
       ? { name: binding.lookupTool, arguments: { [binding.operationKeyArgument]: key } } : undefined };
+  const [uncertain] = await tx.select({ id: toolInvocations.id }).from(toolInvocations)
+    .where(and(eq(toolInvocations.deliveryWorkProductId, work.id), isNotNull(toolInvocations.deliveryScope), isNull(toolInvocations.deliveryVerification))).limit(1);
+  if (uncertain) throw new ConflictError("Resolve the earlier uncertain delivery before starting another operation.", { invocationId: uncertain.id });
   await tx.update(workProducts).set({ deliveryAuthorization: selected, approvedRevisionId: revisionId, finalPolicyId: policy.policyId }).where(eq(workProducts.id, work.id));
   const [claimed] = await tx.update(toolInvocations).set({ ...(browserDelivery?.knownRemoteUrl ? {
       argumentsSummary: sql`coalesce(${toolInvocations.argumentsSummary}, '{"keys":[],"bytes":0}'::jsonb) || jsonb_build_object('deliveryRemoteReference', ${browserDelivery.knownRemoteUrl}::text)`,
@@ -205,6 +231,8 @@ export async function verifyDeliveryResult(tx: Tx, proof: DeliveryProof, result:
   const now = new Date();
   if (!await recordDeliveryEvidence(tx, claim, proof.scope, r, now)) return false;
   await tx.update(toolInvocations).set({ deliveryVerification: { remoteReference: r.remoteReference, verifiedAt: now.toISOString() } }).where(eq(toolInvocations.id, claim.id));
+  const work = await findWorkProduct(tx, claim.companyId, claim.deliveryWorkProductId);
+  if (work) await captureLookbackWithin(tx, work);
   return true;
 }
 

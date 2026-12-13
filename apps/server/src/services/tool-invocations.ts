@@ -1,4 +1,4 @@
-import type { TaskHoldSeam } from "./tasks";
+import type { TaskService, TaskHoldSeam } from "./tasks";
 import { claimDeliveryCall, recordDeliveryBlocker, resolveDeliveryExecutionTask, verifyDeliveryResult } from "./delivery-calls";
 import { newId, type Database } from "@hindsight-os/db";
 import type { AgentTool, PermissionSource, AgentToolResult, ToolAuditEvent, ToolInvocationDetail, ToolInvocationSummary, ToolEffect, ToolPermission, ToolPolicyDecision, ToolRiskLevel } from "@hindsight-os/shared";
@@ -71,6 +71,7 @@ export interface ToolApprovalSeam {
 }
 
 export interface ToolInvocationsDeps {
+  tasks?: Pick<TaskService, "createWithin">;
   holds?: TaskHoldSeam;
   db: Database;
   log: Logger;
@@ -411,7 +412,9 @@ export function createToolInvocationsService(deps: ToolInvocationsDeps) {
     async invoke(input: InvokeInput): Promise<AgentToolResult> {
       const now = new Date();
       if (input.deliveryWorkProductId) {
-        const taskId = await resolveDeliveryExecutionTask(db, input.companyId, input.agentId, input.deliveryWorkProductId);
+        const productId = input.deliveryWorkProductId;
+        const taskId = await db.transaction(tx => resolveDeliveryExecutionTask(tx, input.companyId, input.agentId, productId,
+          deps.tasks ? { tasks: deps.tasks, name: input.name } : undefined));
         input = { ...input, taskId };
       }
       const argumentsHash = canonicalArgumentsHash(input.arguments);

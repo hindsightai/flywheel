@@ -1,8 +1,10 @@
 import { isDeepStrictEqual } from "node:util";
-import { artifacts, browserIdentities, browserSettings, businessFunctions, deliverableTypes, documentRevisions, evidenceTypes, evidenceTypeVersions, finalStagePolicies, tasks, toolCatalogEntries, toolConnections, type Executor } from "@hindsight-os/db";
+import { artifacts, browserIdentities, browserSettings, businessFunctions, deliverableTypes, documentRevisions, evidenceTypes, evidenceTypeVersions, finalStagePolicies, pipelineStages, tasks, toolApplications, toolCatalogEntries, toolConnections, type Executor } from "@hindsight-os/db";
 import { verifiesAfterHandoff, type DeliveryScope, type EvidenceDefinition } from "@hindsight-os/shared";
 import { and, desc, eq, inArray, or } from "drizzle-orm";
 import { fromMarkdown } from "mdast-util-from-markdown";
+import { offTools } from "./tool-permissions";
+import { refusalOfCall } from "./connection-reach";
 import { providerOf } from "./browsers";
 import { ConflictError } from "../errors";
 import { policyFor } from "../repos/completion-evidence";
@@ -18,29 +20,41 @@ async function resolveScope(db: Executor, companyId: string, teamId: string, pla
     destination: declaration?.destination ?? "Owner", account: declaration?.account ?? "owner",
     connectionId: null, identityId: null, blocker: null } as const;
   if (operation === "manual_handoff") return { ...base, actor: "owner", method: "manual" };
+  const [stage] = await db.select({ agentId: pipelineStages.ownerAgentId, functionId: deliverableTypes.businessFunctionId }).from(finalStagePolicies)
+    .innerJoin(pipelineStages, eq(pipelineStages.id, finalStagePolicies.stageId))
+    .innerJoin(deliverableTypes, eq(deliverableTypes.id, finalStagePolicies.typeId)).where(eq(finalStagePolicies.id, policy.policyId));
+  if (!stage?.agentId) return { ...base, actor: "stage_owner", method: "blocked", blocker: "Assign an agent to the delivery stage." };
+  const agentId = stage.agentId;
+  async function permitted(connectionId: string, applicationKey: string, toolName: string) {
+    const off = await offTools(db, { companyId, functionIds: [stage!.functionId], tools: [{ connectionId, toolName }] });
+    return !off.size && !await refusalOfCall(db, companyId, agentId, { connectionId, applicationKey, toolName });
+  }
   const binding = policy.definition.deliveryTool;
   if (binding) {
-    const [active] = await db.select({ id: toolConnections.id }).from(toolConnections)
+    const [active] = await db.select({ id: toolConnections.id, app: toolApplications.key, tool: toolCatalogEntries.toolName }).from(toolConnections)
+      .innerJoin(toolApplications, eq(toolApplications.id, toolConnections.applicationId))
       .innerJoin(toolCatalogEntries, eq(toolCatalogEntries.connectionId, toolConnections.id))
       .where(and(eq(toolConnections.companyId, companyId), eq(toolConnections.id, binding.connectionId),
         eq(toolConnections.enabled, true), eq(toolConnections.status, "active"), eq(toolCatalogEntries.status, "active"),
         eq(toolCatalogEntries.name, binding.name), inArray(toolCatalogEntries.riskLevel, ["write", "destructive"]),
         inArray(toolConnections.health, ["healthy", "unchecked"])));
-    if (active) return { ...base, actor: "stage_owner", method: "connector", connectionId: active.id };
+    if (active && await permitted(active.id, active.app, active.tool)) return { ...base, actor: "stage_owner", method: "connector", connectionId: active.id };
   }
   const browser = declaration?.browser;
   let blocker = "No enabled delivery connection or authorized browser is available for this account.";
   if (browser) {
-    const [login] = await db.select({ identity: browserIdentities, config: toolConnections.config, profiles: browserSettings.allowedProfileIds }).from(browserIdentities)
+    const [login] = await db.select({ identity: browserIdentities, config: toolConnections.config, app: toolApplications.key, profiles: browserSettings.allowedProfileIds }).from(browserIdentities)
       .innerJoin(browserSettings, eq(browserSettings.connectionId, browserIdentities.connectionId))
       .innerJoin(toolConnections, eq(toolConnections.id, browserIdentities.connectionId))
+      .innerJoin(toolApplications, eq(toolApplications.id, toolConnections.applicationId))
       .where(and(eq(browserIdentities.companyId, companyId), eq(browserIdentities.id, browser.identityId),
         eq(browserIdentities.teamId, teamId), eq(browserIdentities.profileQuarantined, false),
         eq(toolConnections.enabled, true), eq(toolConnections.status, "active")));
     if (login && providerOf(login) === "self_hosted" && login.profiles.includes(browser.identityId) && login.identity.origins.includes(new URL(browser.formUrl).origin)) {
-      if (login.identity.status === "signed_in" && login.identity.hasState)
+      if (login.identity.status === "signed_in" && login.identity.hasState && await permitted(login.identity.connectionId, login.app, "browser_deliver_revision"))
         return { ...base, actor: "stage_owner", method: "browser", connectionId: login.identity.connectionId, identityId: browser.identityId };
-      blocker = "Sign in again to the configured browser account before delivery.";
+      blocker = login.identity.status !== "signed_in" || !login.identity.hasState ? "Sign in again to the configured browser account before delivery." :
+        "Allow the delivery actor to use the configured browser.";
     }
   }
   return { ...base, actor: "stage_owner", method: "blocked", blocker };

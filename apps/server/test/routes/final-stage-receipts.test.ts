@@ -132,6 +132,7 @@ it("lets the boss verify a text-only delivery against the current approved artic
         body: "Article copy",
       },
       t.by(),
+      { baseRevisionId: null },
     ),
   );
   const revisionId = doc.row.currentRevisionId!;

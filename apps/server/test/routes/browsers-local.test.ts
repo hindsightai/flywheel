@@ -1,10 +1,11 @@
 import { createHash } from "node:crypto";
+import { installEvidencePolicy } from "../../src/services/work-evidence";
 import { createPublishFileGuard, type ApprovedUpload } from "../../src/services/publish-file";
 import { mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { and, eq, inArray } from "drizzle-orm";
-import { accessRequests, agentWakeupRequests, browserCapacityWaits, browserIdentities, browserInstances, browserSessions, businessFunctions, companies, connectorAppSnapshots, costEvents, documentRevisions, environmentLeases, newId, runs, tasks, toolApplications, toolCatalogEntries, toolConnections, toolInvocations, workProducts } from "@hindsight-os/db";
+import { accessRequests, agentWakeupRequests, browserCapacityWaits, browserIdentities, browserSettings, pipelineStages, browserInstances, browserSessions, businessFunctions, companies, connectorAppSnapshots, costEvents, documentRevisions, environmentLeases, newId, runs, tasks, toolApplications, toolCatalogEntries, toolConnections, toolInvocations, workProducts } from "@hindsight-os/db";
 import { repairStrandedBrowser } from "../../src/services/browser-capacity";
 import { findOpenBlocker } from "../../src/repos/task-blockers";
 import { browserScopeOfFunction } from "../../src/repos/browser-scope";
@@ -14,7 +15,7 @@ import { ProfileInUseError, type BrowserLauncher, type BrowserLaunchOptions } fr
 import { PERSON_HOLDS_PROFILE, PROFILE_HELD, cookieJarKey, judge } from "../../src/services/browsers";
 import { assertPublicHttpUrl, createLocalBrowserHost, renderAxTree } from "../../src/services/browser-local";
 import type { CdpConnect, CdpEvent } from "../../src/services/cdp";
-import { aProfile, aWorkProduct, boundAgent, createBusinessFunction, createCompany, createProject, createTask, createTeam, finishRun, hireAgent, startRun } from "../support/fixtures";
+import { aProfile, aWorkProduct, stagesForType, boundAgent, createBusinessFunction, createCompany, createProject, createTask, createTeam, finishRun, hireAgent, startRun } from "../support/fixtures";
 import { createTestContext, type TestContext } from "../support/harness";
 import { createLogger } from "../../src/log";
 import { sectionNamed } from "../runtime/prompt/base";
@@ -2212,4 +2213,37 @@ describe("a browser the agents cannot start", () => {
     await ctx.services.browsers.reapLeftovers(1_000);
     expect(chromium.state.reaps).toContainEqual({ startedBefore: 1_000 });
   });
+});
+
+it("guards a configured delivery form in a conversation browser while allowing research in the same account", async () => {
+  const team = await createTeam(ctx, companyId, { name: "Client service", slug: "service", leadAgentId: agent.id, agentIds: [agent.id] });
+  const fn = await createBusinessFunction(ctx, companyId, { teamId: team.id, name: "Reports", slug: "reports",
+    deliverableTypes: [{ key: "report", label: "Report", isDeliverable: true, fields: [] }] });
+  const typeId = fn.deliverableTypes[0]!.id;
+  await stagesForType(ctx, companyId, typeId, [{ key: "write", ownerAgentId: agent.id }, { key: "deliver", ownerAgentId: agent.id }]);
+  const [stage] = await ctx.db.select().from(pipelineStages).where(and(eq(pipelineStages.companyId, companyId), eq(pipelineStages.key, "deliver")));
+  const identityId = newId(), origin = "https://example.com";
+  await ctx.db.insert(browserIdentities).values({ id: identityId, companyId, teamId: team.id, connectionId: connection.id, origins: [origin],
+    name: "Client portal", checkUrl: origin, status: "signed_in", hasState: true, device: { userAgent: "Chrome", width: 1280, height: 720, timezone: "UTC", locale: "en" } });
+  await ctx.db.insert(browserSettings).values({ companyId, connectionId: connection.id, allowedProfileIds: [identityId] })
+    .onConflictDoUpdate({ target: browserSettings.connectionId, set: { allowedProfileIds: [identityId] } });
+  await installEvidencePolicy(ctx.db, { companyId, businessFunctionId: fn.id, typeId, stageId: stage!.id, expectedVersion: 0,
+    reason: "Only the approved report may be sent to the portal.", key: "client-receipt", definition: {
+      fields: [{ name: "status", kind: "text" }], identityFields: ["status"], acceptedValues: { status: "draft" }, reporter: "stage_owner", requireApproval: true,
+      delivery: { operation: "upload_draft", destination: origin, account: "account-74", browser: { identityId, formUrl: origin + "/reports/new",
+        bodyField: "Body", submitButton: "Save draft", accountMarker: "74", statusMarker: "draft", receiptPathPrefix: "/drafts/",
+        accountSelector: "#account", statusSelector: "#status", savedBodySelector: "#body" } },
+    } });
+  for (const args of [{ identityId }, {}]) {
+    const opened = await call("browser_start", { url: origin + "/reports/new", ...args });
+    expect(opened.status, opened.message).toBe("ok");
+    const sessionId = opened.result!.sessionId;
+    const before = sent("Input.dispatchMouseEvent").length;
+    expect((await call("browser_click", { sessionId, ref: "e1" })).message).toContain("browser_deliver_revision");
+    expect((await call("browser_upload", { sessionId, paths: ["/unrelated"] })).message).toContain("browser_deliver_revision");
+    expect(sent("Input.dispatchMouseEvent")).toHaveLength(before);
+    expect((await call("browser_navigate", { sessionId, url: origin + "/analytics" })).status).toBe("ok");
+    expect((await call("browser_click", { sessionId, ref: "e1" })).status).toBe("ok");
+    await call("browser_end", { sessionId });
+  }
 });

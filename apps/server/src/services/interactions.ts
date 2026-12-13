@@ -1,3 +1,4 @@
+import { requireIndependentReviewTask } from "./product-review-scope";
 import { assertDeliveryMaterial, deliveryScopeForProduct } from "./delivery-scope";
 import { findWorkProduct } from "../repos/work-products";
 import { unverifiedLegacyHandoff } from "../repos/unverified-handoffs";
@@ -1020,6 +1021,9 @@ export function createInteractionService(deps: InteractionServiceDeps) {
       return retryOnLockConflict(() => db.transaction(async (tx) => {
         let input = submitted;
         await hooks.validateScope?.(tx);
+        if (!input.effect && input.subject?.kind === "document") {
+          await requireIndependentReviewTask(tx, companyId, await findTask(tx, companyId, taskId));
+        }
         if (!input.effect && input.subject?.kind === "document" && input.subject.documentId) {
           const [canonical] = await tx.select({ id: documents.id }).from(documents).where(and(
             eq(documents.companyId, companyId), eq(documents.id, input.subject.documentId),

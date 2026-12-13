@@ -203,3 +203,17 @@ it("requires fresh authority when a configured policy replaces the accepted acco
   expect(rows).toHaveLength(0);
   expect(policyId).not.toBe(f.policyId);
 });
+
+it("restores a missing execution task only for the authorized stage owner", async () => {
+  const f = await setup();
+  const { tasks } = await import("@hindsight-os/db");
+  await f.db.update(workProducts).set({ approvedRevisionId: f.revisionId, deliveryAuthorization: {
+    scope: f.scopes[0]!, kind: "policy", revisionId: f.revisionId, ruleId: null, interactionId: null,
+  } }).where(eq(workProducts.id, f.work.id));
+  await f.db.update(tasks).set({ status: "cancelled" }).where(eq(tasks.id, f.taskId));
+  const resolve = (agentId: string) => f.db.transaction(tx => resolveDeliveryExecutionTask(tx, t.companyId, agentId, f.work.id, { tasks: t.ctx.services.tasks, name: f.name }));
+  await expect(resolve(t.editor.id)).rejects.toThrow(/assigned/);
+  const [a,b] = await Promise.all([resolve(t.writer.id), resolve(t.writer.id)]);
+  expect(a).toBe(b);
+  expect(a).not.toBe(f.taskId);
+});

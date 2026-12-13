@@ -652,7 +652,7 @@ describe("the result check", () => {
       const { workProduct } = await anArticle("Bulletin", null);
       const { row: doc } = await ctx.db.transaction(tx => ctx.services.documents.upsertWithin(tx, companyId, {
         ownerKind: "work_product", ownerId: workProduct.id, key: "deliverable", title: "Bulletin", body: "Final text",
-      }, by()));
+      }, by(), { baseRevisionId: null }));
       await moveTo(workProduct.id, "transfer");
       expect(await resultChecksOf(workProduct.id)).toEqual([]);
       const handoff = new Date(Date.now() - 96 * HOUR_MS);

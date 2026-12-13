@@ -667,7 +667,7 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   // The point of the whole phase: the one place a tool call happens. It decides through `toolPolicies.decide` —
   // the same function the operator's "what would happen" page calls — resolves the credential server-side, calls
   // upstream, redacts, records, and answers. Nothing about a credential reaches an agent's process.
-  const toolInvocations = createToolInvocationsService({ holds: holdsRef, db: deps.db, log: deps.log, toolPolicies, toolConnections, toolProfiles, secrets, approvals: toolApprovalRef });
+  const toolInvocations = createToolInvocationsService({ tasks, holds: holdsRef, db: deps.db, log: deps.log, toolPolicies, toolConnections, toolProfiles, secrets, approvals: toolApprovalRef });
   // A call the rulebook will not make on its own: it stops, the operator reads the call itself, and approving it
   // runs exactly what they read — verified by a signature over the arguments, which is why the request seals them.
   // Built here, between the invocation path and the inbox, because it needs the first and is read by the second.
