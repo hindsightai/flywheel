@@ -136,7 +136,7 @@ export function createRequestThreadService(
           const message = await appendRequestMessage(tx, companyId, id, {
             body: input.body, deliveryKey: input.deliveryKey, sender: { kind: "user", id: userId, role, team: null },
           });
-          if (intent !== "question") afterCommit.push(() => { void notes.route({ companyId, sourceId: `inbox:${message.id}` }); });
+          afterCommit.push(() => { void notes.route({ companyId, sourceId: `inbox:${message.id}`, inboxIntent: intent }); });
           if (attempt) {
             const [closed] = await tx.update(requestThreadAttempts).set({ status: "answered", outcome: attempt.sourceKind === "access_request" ? "reply_received" : "answered", closedAt: new Date() })
               .where(and(eq(requestThreadAttempts.id, attempt.id), eq(requestThreadAttempts.status, "open")))

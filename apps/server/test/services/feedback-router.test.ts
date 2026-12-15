@@ -84,7 +84,11 @@ describe("the boss replies in the inbox", () => {
     { choice: "general", confidence: 0.3, body: "Use the existing account.", taskless: false },
     { choice: "this-work", body: "Which voice did you use in this video?", taskless: false },
     { choice: "general", body: "Use this review process for every video.", taskless: true },
-  ])("routes $choice feedback once (taskless: $taskless)", async ({ choice, body, taskless, ownedByLead = false, confidence = 0.95 }) => {
+    { intent: "question", choice: "general", body: "Can we keep the approved concept and review the script next time?", taskless: false },
+    { intent: "question", choice: "this-work", body: "Which source supports this estimate?", taskless: false },
+    { intent: "question", choice: "general", confidence: 0.3, body: "Could we use this estimate going forward?", taskless: false },
+    { intent: "question", choice: "general", ownedByLead: true, body: "Can future reports include sources?", taskless: false },
+  ])("routes $choice feedback once (taskless: $taskless)", async ({ choice, body, taskless, ownedByLead = false, confidence = 0.95, intent }) => {
     answer(choice, confidence);
     const owner = ownedByLead ? lead : writer;
     const task = taskless ? null : await aTask(owner.id);
@@ -100,7 +104,7 @@ describe("the boss replies in the inbox", () => {
     const path = `/api/v1/companies/${companyId}/mailbox/conversations/${thread.id}`;
     const detail = await (await ctx.request("GET", path)).json();
     if (approval) expect(detail.currentAttemptId).toBeTruthy();
-    const input = { body, deliveryKey: newId(), expectedAttemptId: detail.currentAttemptId };
+    const input = { body, intent, deliveryKey: newId(), expectedAttemptId: detail.currentAttemptId };
     const [sent, raced] = await Promise.all([ctx.request("POST", path + "/reply", input), ctx.request("POST", path + "/reply", input)]);
     expect(sent.status).toBe(200);
     const result = await sent.json();
@@ -110,7 +114,7 @@ describe("the boss replies in the inbox", () => {
     const source = `inbox:${result.messageId}`;
     expect((await decisionsOf(source)).map((d) => d.answer)).toEqual(ownedByLead ? [] : [choice]);
     const opened = await leadTasks(source);
-    expect(opened).toHaveLength(!ownedByLead && choice === "general" && confidence >= 0.8 ? 1 : 0);
+    expect(opened).toHaveLength(!ownedByLead && choice === "general" && (confidence >= 0.8 || intent === "question") ? 1 : 0);
     if (ownedByLead) {
       const [binding] = await ctx.db.select().from(feedbackDecisions).where(eq(feedbackDecisions.sourceId, source));
       expect(binding?.taskId).toBe(task!.id);

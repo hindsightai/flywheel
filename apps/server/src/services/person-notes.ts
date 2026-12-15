@@ -1,5 +1,5 @@
 import { businessFunctions, documentAnnotations, requestThreadMessages, requestThreads, taskActivity, taskComments, type Executor } from "@hindsight-os/db";
-import { WORK_PRODUCT_DELIVERABLE_KEY, type ApprovalSubject } from "@hindsight-os/shared";
+import { WORK_PRODUCT_DELIVERABLE_KEY, type ApprovalSubject, type RequestThreadReply } from "@hindsight-os/shared";
 import { and, asc, desc, eq, isNull } from "drizzle-orm";
 import { findAgent } from "../repos/agents";
 import { findFunction } from "../repos/business-functions";
@@ -12,6 +12,7 @@ import { speakerOf } from "./speaker";
 
 /** One note of the person. Its `sourceId` says where the person wrote it. */
 export interface NoteSource {
+  inboxIntent?: RequestThreadReply["intent"];
   companyId: string;
   /**
    * `inbox:<message id>`, `comment:<id>`, `verdict:<task id>:r<n>`, `answer:<id>` or `brief:<task id>`. An answer is a note only when the

@@ -231,7 +231,9 @@ export function createFeedbackRouter(deps: FeedbackRouterDeps) {
       }
       const d1 = await sort(note, task);
       const decided = d1?.outcome === "decided" ? (d1.answer as NoteSort) : null;
-      const toLead = stageWork || ((isBrief(note) || note.inboxThreadId) ? decided === "general" : decided !== "this-work");
+      // A question on a review gets the same treatment as a comment on the task.
+      const needsGeneralDecision = isBrief(note) || (note.inboxThreadId && source.inboxIntent !== "question");
+      const toLead = stageWork || (needsGeneralDecision ? decided === "general" : decided !== "this-work");
       if (toLead) await openLeadTask(note, task, d1, stageId);
     } catch (err) {
       log.warn("a note of the person was not routed", { companyId: source.companyId, sourceId: source.sourceId, error: errorOf(err) });
