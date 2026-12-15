@@ -809,7 +809,7 @@ describe("tool catalog", () => {
     expect(ask.stub).toBeUndefined();
     expect(ask.claims).toEqual(["tools:request"]);
     expect(ask.sideEffect).toBe("write");
-    expect(Object.keys(ask.input).sort()).toEqual(["account", "draft", "identity", "kind", "origins", "purpose", "seenInBrowser", "target"]);
+    expect(Object.keys(ask.input).sort()).toEqual(["account", "checked", "draft", "identity", "kind", "origins", "purpose", "seenInBrowser", "target"]);
     expect(ask.description).toMatch(/account the team needs/i);
     expect(ask.description).toMatch(/request_credential/);
     // 2026-11-30: a lead asked for a new sign-in and never opened the browser with the saved login.
