@@ -56,11 +56,11 @@ const r = {
   saveSettings: createRoute({ method: "put", path: "/api/v1/companies/{companyId}/tool-connections/{id}/browser-settings", tags, summary: "Set them", request: { params: ConnectionParam, ...body(BrowserSettings) }, responses: { 200: json("Settings", BrowserSettings), 404: notFound } }),
   saveLogin: createRoute({ method: "post", path: "/api/v1/companies/{companyId}/tasks/{id}/browsers/{browserId}/save-login", tags, summary: "Keep the login the boss just made in this browser, as a saved login", request: { params: BrowserParam, ...body(BrowserSaveLogin) }, responses: { 200: json("Identity", BrowserIdentity), 400: errorResponse("No site to save"), 404: notFound, 409: gone } }),
   signedIn: createRoute({ method: "post", path: "/api/v1/companies/{companyId}/tasks/{id}/browsers/{browserId}/signed-in", tags, summary: "The boss says that the boss signed in: the login is saved from the browser as it is, and each request it answers is connected", request: { params: BrowserParam }, responses: { 204: { description: "The login is saved" }, 404: notFound, 409: gone } }),
-  listIdentities: createRoute({ method: "get", path: "/api/v1/companies/{companyId}/tool-connections/{id}/browser-identities", tags, summary: "The saved logins this connection holds, and whether each still holds", request: { params: ConnectionParam, query: IdentityContext }, responses: { 200: json("Identities", BrowserIdentityList), 404: notFound, 409: localOnly } }),
+  listIdentities: createRoute({ method: "get", path: "/api/v1/companies/{companyId}/tool-connections/{id}/browser-identities", tags, summary: "The saved logins this connection holds, and whether each still holds", request: { params: ConnectionParam, query: IdentityContext.extend({ inventory: z.literal("1").optional() }) }, responses: { 200: json("Identities", BrowserIdentityList), 404: notFound, 409: localOnly } }),
   createIdentity: createRoute({ method: "post", path: "/api/v1/companies/{companyId}/tool-connections/{id}/browser-identities", tags, summary: "Name a saved login, to be signed in through the live view", request: { params: ConnectionParam, ...body(BrowserIdentityCreate) }, responses: { 201: json("Identity", BrowserIdentity), 404: notFound, 409: localOnly } }),
   patchIdentity: createRoute({ method: "patch", path: "/api/v1/companies/{companyId}/tool-connections/{id}/browser-identities/{identityId}", tags, summary: "Rename it, change its sites, set or clear its proxy", request: { params: IdentityParam, ...body(BrowserIdentityPatch) }, responses: { 200: json("Identity", BrowserIdentity), 404: notFound, 409: localOnly } }),
   deleteIdentity: createRoute({ method: "delete", path: "/api/v1/companies/{companyId}/tool-connections/{id}/browser-identities/{identityId}", tags, summary: "Forget it, state and proxy included", request: { params: IdentityParam }, responses: { 204: { description: "Forgotten" }, 404: notFound, 409: localOnly } }),
-  checkIdentity: createRoute({ method: "post", path: "/api/v1/companies/{companyId}/tool-connections/{id}/browser-identities/{identityId}/check", tags, summary: "Does the login still hold? Loads the site with it and reads the answer", request: { params: IdentityParam }, responses: { 200: json("Identity", BrowserIdentity), 404: notFound, 409: localOnly } }),
+  checkIdentity: createRoute({ method: "post", path: "/api/v1/companies/{companyId}/tool-connections/{id}/browser-identities/{identityId}/check", tags, summary: "Does the login still hold? Loads the site with it and reads the answer", request: { params: IdentityParam, query: IdentityContext }, responses: { 200: json("Identity", BrowserIdentity), 404: notFound, 409: localOnly } }),
   signInIdentity: createRoute({ method: "post", path: "/api/v1/companies/{companyId}/tool-connections/{id}/browser-identities/{identityId}/sign-in", tags, summary: "Open a browser at the site, on the organization's sign-in task, for the boss to sign in", request: { params: IdentityParam, query: IdentityContext }, responses: { 200: json("Where to go", BrowserSignIn), 404: notFound, 409: localOnly } }),
   egress: createRoute({ method: "put", path: "/api/v1/companies/{companyId}/browser-egress", tags, summary: "Set or clear the proxy the organization's self-hosted browsers leave through; the address is kept in the vault and never answered back", request: { params: CompanyIdParam, ...body(BrowserEgressPut) }, responses: { 200: json("Company", Company), 400: errorResponse("Not a proxy address"), 404: notFound, 409: errorResponse("The vault entry is still required by something that uses it") } }),
   profiles: createRoute({ method: "get", path: "/api/v1/companies/{companyId}/tool-connections/{id}/browser-profiles", tags, summary: "The saved profiles the provider holds for this connection's key", request: { params: ConnectionParam }, responses: { 200: json("Profiles", BrowserProfileList), 404: notFound, 409: errorResponse("The connection has no key"), 502: errorResponse("The provider could not be reached") } }),
@@ -230,6 +230,10 @@ export function browserRoutes(deps: BrowserRouteDeps) {
   });
   app.openapi(r.listIdentities, async (c) => {
     const { companyId, id } = c.req.valid("param");
+    if (c.req.valid("query").inventory) {
+      const user = await requireUser(deps.principal, c);
+      return c.json({ items: await browsers.identityInventory(companyId, id, user.id) }, 200);
+    }
     return c.json({ items: await browsers.listIdentities(companyId, id, await identityScope(c, companyId, c.req.valid("query").taskId)) }, 200);
   });
   app.openapi(r.createIdentity, async (c) => {
@@ -247,7 +251,7 @@ export function browserRoutes(deps: BrowserRouteDeps) {
   });
   app.openapi(r.checkIdentity, async (c) => {
     const { companyId, id, identityId } = c.req.valid("param");
-    return c.json(await browsers.checkIdentity(companyId, id, identityId, await identityScope(c, companyId)), 200);
+    return c.json(await browsers.checkIdentity(companyId, id, identityId, await identityScope(c, companyId, c.req.valid("query").taskId)), 200);
   });
   app.openapi(r.signInIdentity, async (c) => {
     const { companyId, id, identityId } = c.req.valid("param");

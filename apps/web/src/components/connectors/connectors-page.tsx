@@ -1,11 +1,14 @@
 "use client";
 
+import { companyReturnPath } from "@/lib/company-return-path";
+
 import { useState } from "react";
 import { Bot, Compass, MessagesSquare, Plug } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { useSearchParams } from "next/navigation";
+import { AggregatorProvider } from "@hindsight-os/shared";
 import { Button, SubNav } from "@hindsight-os/ui";
-import { Link } from "@/i18n/navigation";
+import { Link, useRouter } from "@/i18n/navigation";
 import { useAggregators } from "@/lib/api/aggregators";
 import { useToolConnections } from "@/lib/api/tool-access";
 import { PageContainer, PageHeader } from "@/components/app-shell";
@@ -15,9 +18,13 @@ import { AssistantConnections } from "@/components/connectors/assistant-connecti
 import { ChatChannels } from "@/components/connectors/chat-channels";
 import { ConnectionCard } from "@/components/connectors/connection-card";
 import { ConnectorBrowse } from "@/components/connectors/connector-browse";
-import { RequestedConnections } from "@/components/connectors/requested-connections";
+
+import { RequestedConnections } from "./requested-connections";
 import { useCompany } from "@/components/company-context";
-import { EmptyState } from "@/components/empty-state";
+import { useInstalledAccounts } from "@/lib/api/connectors";
+import { useCan } from "@/lib/api/me";
+import { browserProviderOf } from "./browser-settings-section";
+import { installedHref, SavedBrowserAccounts, ServiceAccountRow } from "./installed-accounts";
 import { ErrorState } from "@/components/error-state";
 import { TableSkeleton } from "@/components/page-skeleton";
 
@@ -25,30 +32,35 @@ const SECTIONS = ["connections", "browse", "channels", "assistants"] as const;
 type Section = (typeof SECTIONS)[number];
 const ICONS = { connections: Plug, browse: Compass, channels: MessagesSquare, assistants: Bot } as const;
 
-/**
- * What your agents can reach, and whether it is working. P9 W6: four sections on a left nav — the accounts and
- * connections that are live, the catalogue to browse, the channels agents can be reached on, the assistants
- * connected to the company — instead of one long page.
- *
- * There is no "connect a tool" button. It was a form from before the catalogue existed: it asked for a transport,
- * an address and a credential, and three of its four transports could not produce a connection that works. Browse
- * is how a service is connected, and it knows each one's address, auth and key placement from its definition.
- */
 export function ConnectorsPage() {
   const company = useCompany();
   const t = useTranslations("connectors");
   const search = useSearchParams();
+  const router = useRouter();
   const requested = search?.get("section") ?? null;
-  const section: Section = SECTIONS.includes(requested as Section) ? (requested as Section) : "connections";
+  const section: Section = search?.get("pending") ? "browse" : SECTIONS.includes(requested as Section) ? (requested as Section) : "connections";
   // R47: a link from the access card carries the account text, and browse opens filtered to it.
   const query = search?.get("q") ?? "";
   // A connect task sent the person here to set an aggregator up. The accounts open its dialog and finish the connect.
   const pending = search?.get("pending") ?? null;
+  const installed = useInstalledAccounts(company.id, section === "connections");
+  const canConfigure = useCan(company.id, "connections:configure");
   const connections = useToolConnections(company.id);
   // While an operator is away signing in, this page is the only thing that will notice they came back.
   const [signingIn, setSigningIn] = useState(false);
   const aggregators = useAggregators(company.id, { poll: signingIn });
+  const direct = connections.data?.filter(row => !AggregatorProvider.safeParse(row.applicationKey).success);
+  const returnTo = companyReturnPath(search?.get("returnTo") ?? null, company.slug);
   const base = `/c/${company.slug}/connectors`;
+  const accountIssues = [
+    ...(direct ?? []).filter(row => ["failed", "degraded", "missing_secret"].includes(row.health)).map(row => ({
+      href: `${base}/${row.id}`, label: `${row.name} · ${t(`health.${row.health}`)}`,
+    })),
+    ...(installed.data?.items ?? []).flatMap(row => row.account && ["EXPIRED", "REVOKED"].includes(row.account.status) ? [{
+      href: installedHref(company.slug, row.connectionId, { service: row.identity, account: row.account.id }),
+      label: `${row.name} · ${row.account.alias ?? row.account.id} · ${t("reconnect")}`,
+    }] : []),
+  ];
   const groups = [
     {
       key: "connectors",
@@ -61,47 +73,46 @@ export function ConnectorsPage() {
 
   return (
     <PageContainer>
-      <PageHeader title={t("title")} />
+      <PageHeader title={t("title")} actions={section === "connections" && canConfigure ? (
+        <Button asChild size="sm"><Link href={`${base}?section=browse`}>{t("addAccount")}</Link></Button>
+      ) : undefined} />
       <div className="flex flex-col gap-6 md:flex-row md:items-start">
-        <SubNav data-testid="connectors-nav" linkComponent={Link} groups={groups} className="w-full md:w-[200px]" aria-label={t("title")} />
+        <select aria-label={t("title")} value={section} className="h-9 max-w-full rounded border bg-background px-2 md:hidden"
+          onChange={event => router.push(event.target.value === "connections" ? base : `${base}?section=${event.target.value}`)}>
+          {SECTIONS.map(key => <option key={key} value={key}>{t(`sections.${key}`)}</option>)}
+        </select>
+        <SubNav data-testid="connectors-nav" linkComponent={Link} groups={groups} className="hidden md:block md:w-[200px]" aria-label={t("title")} />
         <div className="flex min-w-0 flex-1 flex-col gap-6" data-section={section}>
           {section === "connections" ? (
             <>
-              {/* P20: what the teams asked for comes first. */}
-              <RequestedConnections companyId={company.id} slug={company.slug} />
-              {/* What the agents asked for while they worked, with the ways to connect each tool. */}
-              <AccessRequestsList companyId={company.id} slug={company.slug} />
-              {/*
-                The aggregator accounts come next and never wait on the connection list: nothing below them can be
-                connected until one of them is, so a slow or failed connections query must not hide them.
-              */}
-              {aggregators.data ? <AggregatorAccounts companyId={company.id} accounts={aggregators.data} onSigningInChange={setSigningIn} pending={pending} /> : null}
-              {connections.isPending ? (
-                <TableSkeleton rows={3} />
-              ) : connections.error ? (
-                <ErrorState error={connections.error} onRetry={() => void connections.refetch()} />
-              ) : connections.data.length === 0 ? (
-                <EmptyState
-                  icon={Plug}
-                  title={t("empty")}
-                  description={t("emptyHint")}
-                  action={
-                    <Button asChild variant="gradient" size="sm">
-                      <Link href={`${base}?section=browse`}>{t("browseAction")}</Link>
-                    </Button>
-                  }
-                />
-              ) : (
-                <ul className="flex flex-col gap-3">
-                  {connections.data.map((connection) => (
-                    <ConnectionCard key={connection.id} connection={connection} slug={company.slug} />
-                  ))}
-                </ul>
+              {returnTo?.startsWith(`/c/${company.slug}/teams/`) && <Link className="text-sm underline" href={returnTo}>{t("returnFromAccount")}</Link>}
+              <AccessRequestsList companyId={company.id} slug={company.slug} compact accountIssues={accountIssues} />
+              {connections.isPending || installed.isPending ? <TableSkeleton rows={3} /> : (
+                <>
+                  {installed.error && <ErrorState error={installed.error} onRetry={() => void installed.refetch()} />}
+                  {connections.error && <ErrorState error={connections.error} onRetry={() => void connections.refetch()} />}
+                  <ul className="flex flex-col gap-2">
+                    {installed.data?.items.map(row => <ServiceAccountRow key={JSON.stringify([row.connectionId, row.identity, row.account?.id])} row={row} slug={company.slug} />)}
+                    {direct?.map(connection => (
+                      <li key={connection.id} className="list-none"><ul className="grid gap-2">
+                        <ConnectionCard connection={connection} slug={company.slug} />
+                        {browserProviderOf(connection) === "self_hosted" && <SavedBrowserAccounts companyId={company.id} connectionId={connection.id} slug={company.slug} />}
+                      </ul></li>
+                    ))}
+                  </ul>
+                  {connections.data && installed.data && !installed.data.items.length &&
+                    !direct?.length &&
+                    <p className="text-sm text-muted-foreground">{t("empty")}</p>}
+                </>
               )}
             </>
           ) : null}
           {/* Keyed on the query: this page stays mounted across a client navigation, and a new `q` must reach the box. */}
-          {section === "browse" ? <ConnectorBrowse key={query} companyId={company.id} initialQuery={query} /> : null}
+          {section === "browse" ? <>
+            <ConnectorBrowse key={query} companyId={company.id} initialQuery={query} />
+            {canConfigure && (aggregators.error ? <ErrorState error={aggregators.error} onRetry={() => void aggregators.refetch()} /> : aggregators.data && <AggregatorAccounts companyId={company.id} accounts={aggregators.data} onSigningInChange={setSigningIn} pending={pending} />)}
+            <RequestedConnections companyId={company.id} slug={company.slug} />
+          </> : null}
           {/* Channels answer the other half of this page's question: where the agents can be reached. */}
           {section === "channels" ? <ChatChannels companyId={company.id} /> : null}
           {section === "assistants" ? <AssistantConnections companyId={company.id} /> : null}

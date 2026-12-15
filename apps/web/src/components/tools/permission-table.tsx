@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { createContext, useContext, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
 import { TOOL_PERMISSIONS, WEB_TOOL_PERMISSIONS, type HindsightOsActSetting, type HindsightOsGroup, type ToolPermission, type ToolPermissionConnection, type ToolPermissionSetting, type ToolPermissionWriteResult, type WebToolSetting } from "@hindsight-os/shared";
@@ -15,6 +15,11 @@ import { useResetToolPermission, useResetWebToolPermission, useSetToolPermission
 import { useCompany } from "@/components/company-context";
 
 type T = ReturnType<typeof useTranslations<"tools.permissions">>;
+
+export const TeamEditorScope = createContext<{
+  saved: (action: string) => void;
+  organizationSetting: (connectionId: string, tool: ToolPermissionSetting) => string;
+} | null>(null);
 
 const CARD = "overflow-hidden rounded-lg border border-border bg-card";
 const ROW = "grid gap-x-4 gap-y-2 border-t border-border px-4 py-2.5 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center";
@@ -94,7 +99,9 @@ function WebToolGroup({ tools, businessFunctionId, canChange }: { tools: WebTool
 }
 
 /** One web tool. The menu writes the row at the level of this table. A team's row wins over the row for every team. */
-function WebToolRow({ tool, businessFunctionId, canChange }: { tool: WebToolSetting; businessFunctionId: string | null; canChange: boolean }) {
+export function WebToolRow({ tool, businessFunctionId, canChange }: { tool: WebToolSetting; businessFunctionId: string | null; canChange: boolean }) {
+  const editor = useContext(TeamEditorScope);
+  const trigger = useRef<HTMLButtonElement>(null);
   const company = useCompany();
   const t = useTranslations("tools.permissions");
   const errorMessage = useApiErrorMessage();
@@ -109,20 +116,28 @@ function WebToolRow({ tool, businessFunctionId, canChange }: { tool: WebToolSett
   const choose = (value: string) => {
     const permission = WEB_TOOL_PERMISSIONS.find((one) => one === value);
     if (!permission || permission === tool.permission) return;
-    set.mutate({ ...key, permission });
+    reset.reset();
+    set.mutate({ ...key, permission }, { onSuccess: () => editor?.saved(name), onSettled: () => requestAnimationFrame(() => trigger.current?.focus()) });
+  };
+
+  const resetValue = () => {
+    set.reset();
+    reset.mutate(key, {
+      onSuccess: () => editor?.saved(name),
+      onSettled: () => requestAnimationFrame(() => trigger.current?.focus()),
+    });
   };
 
   return (
-    <div className={ROW} data-testid="web-tool-row" data-tool={tool.toolName}>
+    <div className={ROW} id={businessFunctionId === null ? `permission-web-${tool.toolName}` : undefined} data-testid="web-tool-row" data-tool={tool.toolName}>
       <div className="min-w-0">
         <p className="text-[13px] font-medium leading-[19px] text-foreground">{name}</p>
         <p className="text-[12px] leading-[17px] text-muted-foreground">{t(`web.${tool.toolName}.does`)}</p>
       </div>
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 sm:justify-end">
-        <RowSource t={t} tool={tool} resettable={resettable} busy={busy} phrase={name} onReset={() => reset.mutate(key)} />
+      <div className="flex flex-col items-start gap-x-3 gap-y-1 sm:flex-row sm:items-center sm:justify-end">
         {canChange ? (
           <Select value={shown} onValueChange={choose} disabled={busy}>
-            <SelectTrigger aria-label={t("menuLabel", { tool: name })} className="h-8 w-[172px] max-sm:order-first">
+            <SelectTrigger ref={trigger} aria-label={t("menuLabel", { tool: name })} className="h-8 w-[172px]">
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
@@ -134,10 +149,11 @@ function WebToolRow({ tool, businessFunctionId, canChange }: { tool: WebToolSett
             </SelectContent>
           </Select>
         ) : (
-          <span className="text-[13px] font-medium text-foreground max-sm:order-first" data-testid="permission-value">
+          <span className="text-[13px] font-medium text-foreground" data-testid="permission-value">
             {t(`permission.${tool.permission}`)}
           </span>
         )}
+        <RowSource t={t} tool={tool} resettable={resettable} busy={busy} phrase={name} onReset={resetValue} />
       </div>
       {set.error || reset.error ? (
         <p role="alert" className="text-[12px] text-danger-text sm:col-span-2">
@@ -183,7 +199,8 @@ function HindsightOsGroupTable({ group, businessFunctionId, canChange, rulesHref
 const ACT_PERMISSIONS = ["allow", "ask"] as const;
 
 /** One act of Hindsight OS: what it is, the guardrail that backs it, and Ask me first or Allow. */
-function ActRow({ act, businessFunctionId, canChange, rulesHref }: { act: HindsightOsActSetting; businessFunctionId: string; canChange: boolean; rulesHref: string }) {
+export function ActRow({ act, businessFunctionId, canChange, rulesHref }: { act: HindsightOsActSetting; businessFunctionId: string; canChange: boolean; rulesHref: string }) {
+  const editor = useContext(TeamEditorScope);
   const company = useCompany();
   const t = useTranslations("tools.permissions");
   const errorMessage = useApiErrorMessage();
@@ -197,6 +214,7 @@ function ActRow({ act, businessFunctionId, canChange, rulesHref }: { act: Hindsi
   const shown = chosen ?? act.permission;
   // A rule of the person on the same act also asks. The page never drops it, so Allow cannot take effect here.
   const ownRule = act.ownRuleIds[0];
+  const trigger = useRef<HTMLButtonElement>(null);
 
   // The menu shows the choice until the table reads the rules again, so the old value does not come back for a moment.
   const change = async (permission: "allow" | "ask") => {
@@ -213,9 +231,13 @@ function ActRow({ act, businessFunctionId, canChange, rulesHref }: { act: Hindsi
     const permission = ACT_PERMISSIONS.find((one) => one === value);
     if (!permission || permission === act.permission || (permission === "allow" && ownRule !== undefined)) return;
     setChosen(permission);
+    create.reset();
+    restore.reset();
+    remove.reset();
     change(permission)
+      .then(() => editor?.saved(phrase))
       .catch(() => undefined)
-      .finally(() => setChosen(null));
+      .finally(() => { setChosen(null); requestAnimationFrame(() => trigger.current?.focus()); });
   };
 
   return (
@@ -223,8 +245,9 @@ function ActRow({ act, businessFunctionId, canChange, rulesHref }: { act: Hindsi
       <div className="min-w-0">
         <p className="text-[13px] font-medium leading-[19px] text-foreground">{phrase}</p>
         <p className="text-[12px] leading-[17px] text-muted-foreground">{t("hindsightOs.backedBy", { rule: act.text })}</p>
+        {editor && act.holdingRuleIds[0] && <Link className="text-xs text-primary hover:underline" href={act.scope === "everyTeam" ? `/c/${company.slug}/settings#rules` : `${rulesHref}#rule-${act.holdingRuleIds[0]}`}>{t("viewSetting")}</Link>}
       </div>
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 sm:justify-end">
+      <div className="flex flex-col items-start gap-x-3 gap-y-1 sm:flex-row sm:items-center sm:justify-end">
         {act.scope === "everyTeam" ? (
           <p className="text-[12px] text-muted-foreground" data-testid="asks-for-every-team">
             <span className="font-medium text-foreground">{t("hindsightOs.everyTeam")}</span>{" "}
@@ -234,6 +257,24 @@ function ActRow({ act, businessFunctionId, canChange, rulesHref }: { act: Hindsi
           </p>
         ) : (
           <>
+            {canChange ? (
+              <Select value={shown} onValueChange={choose} disabled={busy}>
+                <SelectTrigger ref={trigger} aria-label={t("menuLabel", { tool: phrase })} className="h-8 w-[172px]">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {ACT_PERMISSIONS.map((permission) => (
+                    <SelectItem key={permission} value={permission} disabled={permission === "allow" && ownRule !== undefined}>
+                      {t(`permission.${permission}`)}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            ) : (
+              <span className="text-[13px] font-medium text-foreground" data-testid="permission-value">
+                {t(`permission.${act.permission}`)}
+              </span>
+            )}
             {ownRule ? (
               <Link href={`${rulesHref}#rule-${ownRule}`} className="text-[12px] text-primary hover:underline">
                 {t("hindsightOs.yourRule")}
@@ -250,24 +291,6 @@ function ActRow({ act, businessFunctionId, canChange, rulesHref }: { act: Hindsi
             ) : (
               <span className="text-[12px] text-muted-foreground">{t("thisTeam")}</span>
             )}
-            {canChange ? (
-              <Select value={shown} onValueChange={choose} disabled={busy}>
-                <SelectTrigger aria-label={t("menuLabel", { tool: phrase })} className="h-8 w-[172px] max-sm:order-first">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  {ACT_PERMISSIONS.map((permission) => (
-                    <SelectItem key={permission} value={permission} disabled={permission === "allow" && ownRule !== undefined}>
-                      {t(`permission.${permission}`)}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            ) : (
-              <span className="text-[13px] font-medium text-foreground max-sm:order-first" data-testid="permission-value">
-                {t(`permission.${act.permission}`)}
-              </span>
-            )}
           </>
         )}
       </div>
@@ -276,10 +299,9 @@ function ActRow({ act, businessFunctionId, canChange, rulesHref }: { act: Hindsi
           {t("hindsightOs.ownRuleAsks")}
         </p>
       ) : null}
-      {/* A drop and a restore show their error in a toast. A create shows its error here. */}
-      {create.error ? (
+      {create.error || remove.error || restore.error ? (
         <p role="alert" className="text-[12px] text-danger-text sm:col-span-2">
-          {errorMessage(create.error)}
+          {errorMessage(create.error ?? remove.error ?? restore.error)}
         </p>
       ) : null}
     </div>
@@ -317,16 +339,24 @@ function permissionWords(t: T, permission: ToolPermission | null): string {
  * Allow on the `*` row of a Composio connection asks once. That row also holds each tool that deletes, spends or
  * publishes, and Allow lets each of them run with no request.
  */
-function ToolRow({ connection, tool, businessFunctionId, canChange }: { connection: ToolPermissionConnection; tool: ToolPermissionSetting; businessFunctionId: string | null; canChange: boolean }) {
+export function ToolRow({ connection, tool, businessFunctionId, canChange, accountLabel }: { accountLabel?: string; connection: ToolPermissionConnection; tool: ToolPermissionSetting; businessFunctionId: string | null; canChange: boolean }) {
+  const t = useTranslations("tools.permissions");
   const phrase = upperFirst(tool.phrase);
   return (
-    <div className={ROW} data-testid="permission-row" data-tool={tool.toolName}>
+    <div className={ROW} id={businessFunctionId === null ? `permission-${connection.connectionId}-${encodeURIComponent(tool.toolName)}` : undefined} data-testid="permission-row" data-tool={tool.toolName}>
       <div className="min-w-0">
         <p className="text-[13px] font-medium leading-[19px] text-foreground">{phrase}</p>
-        {tool.toolName === "*" ? null : <p className="break-all font-mono text-[11.5px] leading-[16px] text-muted-foreground">{tool.toolName}</p>}
+        {tool.toolName === "*" ? null : <details className="text-xs text-muted-foreground"><summary className="cursor-pointer">{t("details")}</summary><code className="break-all">{tool.toolName}</code></details>}
+        {tool.toolName === "*" && <>
+          <p className="text-xs text-muted-foreground">{t("blanket", { account: connection.name })}</p>
+          {connection.tools.some(action => action.toolName !== "*") && <details className="text-xs text-muted-foreground">
+            <summary className="cursor-pointer">{t("knownActions")}</summary>
+            <ul className="list-inside list-disc">{connection.tools.filter(action => action.toolName !== "*").map(action => <li key={action.toolName}>{upperFirst(action.phrase)}</li>)}</ul>
+          </details>}
+        </>}
         {tool.note ? <p className="mt-0.5 max-w-[65ch] text-[12px] leading-[17px] text-muted-foreground">{tool.note}</p> : null}
       </div>
-      <PermissionControls connection={connection} tool={tool} businessFunctionId={businessFunctionId} canChange={canChange} />
+      <PermissionControls connection={connection} accountLabel={accountLabel} tool={tool} businessFunctionId={businessFunctionId} canChange={canChange} />
     </div>
   );
 }
@@ -335,7 +365,8 @@ function ToolRow({ connection, tool, businessFunctionId, canChange }: { connecti
  * Task C3: the permission of one tool, its source, and its menu. The table's row and the connector page's catalog
  * show the same controls. The parts after the first are wide: in the row's grid they span both columns.
  */
-export function PermissionControls({ connection, tool, businessFunctionId, canChange }: { connection: Pick<ToolPermissionConnection, "connectionId" | "name">; tool: ToolPermissionSetting; businessFunctionId: string | null; canChange: boolean }) {
+export function PermissionControls({ connection, tool, businessFunctionId, canChange, accountLabel }: { accountLabel?: string | undefined; connection: Pick<ToolPermissionConnection, "connectionId" | "name">; tool: ToolPermissionSetting; businessFunctionId: string | null; canChange: boolean }) {
+  const editor = useContext(TeamEditorScope);
   const company = useCompany();
   const t = useTranslations("tools.permissions");
   const errorMessage = useApiErrorMessage();
@@ -348,18 +379,19 @@ export function PermissionControls({ connection, tool, businessFunctionId, canCh
   const key = { businessFunctionId, connectionId: connection.connectionId, toolName: tool.toolName };
   const lockedOff = businessFunctionId !== null && tool.scope === "everyTeam" && tool.permission === "off";
   // On a team's page a reset clears the team's row only. A row for every team is cleared on the organization's page.
-  const resettable = tool.source === "person" && (businessFunctionId === null ? tool.scope === "everyTeam" : tool.scope === "team");
+  const resettable = !tool.governingToolName && tool.source === "person" && (businessFunctionId === null ? tool.scope === "everyTeam" : tool.scope === "team");
   const busy = set.isPending || reset.isPending;
   const shown = chosen ?? tool.permission;
 
   const write = (permission: ToolPermission) => {
+    reset.reset();
     setChosen(permission);
     setOverridden([]);
     set.mutate(
       { ...key, permission },
       {
-        onSuccess: (result) => setOverridden(result.overriddenBy),
-        onSettled: () => setChosen(null),
+        onSuccess: (result) => { setOverridden(result.overriddenBy); editor?.saved(phrase); },
+        onSettled: () => { setChosen(null); requestAnimationFrame(() => trigger.current?.focus()); },
       },
     );
   };
@@ -369,22 +401,32 @@ export function PermissionControls({ connection, tool, businessFunctionId, canCh
     write(permission);
   };
 
+  const resetValue = () => {
+    set.reset();
+    reset.mutate(key, {
+      onSuccess: () => {
+        setOverridden([]);
+        editor?.saved(phrase);
+      },
+      onSettled: () => requestAnimationFrame(() => trigger.current?.focus()),
+    });
+  };
+
   return (
     <>
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 sm:justify-end">
+      <div className="flex flex-col items-start gap-x-3 gap-y-1 sm:flex-row sm:items-center sm:justify-end">
         {lockedOff ? (
           <p className="text-[12px] text-muted-foreground" data-testid="off-for-every-team">
-            <span className="font-medium text-foreground">{t("offForEveryTeam")}</span>{" "}
-            <Link href={`/c/${company.slug}/settings/tools`} className="text-primary hover:underline">
-              {t("changeForEveryTeam")}
+            <span className="font-medium text-foreground">{editor ? t("permission.off") + " · " + t("locked") : t("offForEveryTeam")}</span>{" "}
+            <Link href={editor?.organizationSetting(connection.connectionId, tool) ?? `/c/${company.slug}/settings/tools`} className="text-primary hover:underline">
+              {t(editor ? "viewSetting" : "changeForEveryTeam")}
             </Link>
           </p>
         ) : (
           <>
-            <RowSource t={t} tool={tool} resettable={resettable && canChange} busy={busy} phrase={phrase} onReset={() => reset.mutate(key, { onSuccess: () => setOverridden([]) })} />
             {canChange ? (
               <Select value={shown ?? ""} onValueChange={choose} disabled={busy}>
-                <SelectTrigger ref={trigger} aria-label={t("menuLabel", { tool: phrase })} className={cn("h-8 w-[172px] max-sm:order-first", shown === null && "text-muted-foreground")}>
+                <SelectTrigger ref={trigger} aria-label={editor ? t("accountMenuLabel", { tool: phrase, account: accountLabel ?? connection.name }) : t("menuLabel", { tool: phrase })} className={cn("h-8 w-[172px]", shown === null && "text-muted-foreground")}>
                   <SelectValue placeholder={t("eachTool")} />
                 </SelectTrigger>
                 <SelectContent>
@@ -396,10 +438,12 @@ export function PermissionControls({ connection, tool, businessFunctionId, canCh
                 </SelectContent>
               </Select>
             ) : (
-              <span className="text-[13px] font-medium text-foreground max-sm:order-first" data-testid="permission-value">
+              <span className="text-[13px] font-medium text-foreground" data-testid="permission-value">
                 {permissionWords(t, tool.permission)}
               </span>
             )}
+            {tool.governingToolName && <span className="text-xs text-muted-foreground">{t("connectionDefault", { account: connection.name })}</span>}
+            <RowSource t={t} tool={tool} resettable={resettable && canChange} busy={busy} phrase={phrase} onReset={resetValue} />
           </>
         )}
       </div>
@@ -415,13 +459,14 @@ export function PermissionControls({ connection, tool, businessFunctionId, canCh
 
 /** Where the permission comes from: the default, the team's row or the row for every team, and the reset. */
 function RowSource({ t, tool, resettable, busy, phrase, onReset }: { t: T; tool: Pick<ToolPermissionSetting, "source" | "scope">; resettable: boolean; busy: boolean; phrase: string; onReset: () => void }) {
-  if (tool.source === "default") return <span className="text-[12px] text-muted-foreground">{t("default")}</span>;
+  const editor = useContext(TeamEditorScope);
+  if (tool.source === "default") return <span className="text-[12px] text-muted-foreground">{t(editor ? "organizationDefault" : "default")}</span>;
   return (
     <span className="flex items-center gap-2 text-[12px] text-muted-foreground">
-      <span>{t(tool.scope === "everyTeam" ? "everyTeam" : "thisTeam")}</span>
+      <span>{t(tool.scope === "everyTeam" ? editor ? "organizationDefault" : "everyTeam" : "thisTeam")}</span>
       {resettable ? (
         <button type="button" className="text-primary hover:underline disabled:opacity-50" disabled={busy} onClick={onReset} aria-label={t("resetLabel", { tool: phrase })}>
-          {t("reset")}
+          {t(editor ? "resetOrganization" : "reset")}
         </button>
       ) : null}
     </span>

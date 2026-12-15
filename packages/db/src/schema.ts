@@ -1,4 +1,4 @@
-import type { ApprovePayload, RequestReplyIntent, DeliveryScope, TaskInteraction, ReviewedDocumentRevision, SharedMessageDocument, EvidenceDefinition, MetricSourceDeclaration, MeasureMeaning, MetricCalculation, WorkMemoryPolicy, SubmitWorkMemory, FeedbackDecisionReport, StageReview, RequestReviewEvidence } from "@hindsight-os/shared";
+import type { AccessResourceCheck, ApprovePayload, RequestReplyIntent, DeliveryScope, TaskInteraction, ReviewedDocumentRevision, SharedMessageDocument, EvidenceDefinition, MetricSourceDeclaration, MeasureMeaning, MetricCalculation, WorkMemoryPolicy, SubmitWorkMemory, FeedbackDecisionReport, StageReview, RequestReviewEvidence } from "@hindsight-os/shared";
 import type { PackageRelease, PackageSelection, EffectiveDefinition, DashboardDefinition, SolutionGettingStartedStep, SolutionInstantiated } from "@hindsight-os/shared";
 import { sql } from "drizzle-orm";
 import {
@@ -4672,7 +4672,9 @@ export const accessRequests = hos.table(
     companyId: companyId(),
     account: text("account").notNull(),
     target: jsonb("target").$type<{ resourceId: string; name: string }>(),
+    lastCheck: jsonb("last_check").$type<AccessResourceCheck>(),
     handoff: jsonb("handoff").$type<{
+      selectedResource?: { resourceId: string; name: string };
       id: string;
       attemptId: string;
       userId: string;

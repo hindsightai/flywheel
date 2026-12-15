@@ -93,11 +93,12 @@ describe("BusinessFunctionPage", () => {
     expect(screen.queryByTestId("ways-to-do-better")).toBeNull();
   });
 
-  it("names the connected tool and offers no Connect for it", async () => {
-    render("example-channel", { kindTools: { "video-hosting": { kind: "video-hosting", label: "Video hosting", tools: [{ identity: "youtube", name: "YouTube", logo: null, connected: true, ways: [] }] } } });
+  it("links the connected service to its own team permission group", async () => {
+    render("example-channel", { kindTools: { "video-hosting": { kind: "video-hosting", label: "Video hosting", tools: [{ identity: "youtube", name: "YouTube", logo: null, connected: true, ways: [{ kind: "connected", through: "direct", connectionId: ids.company }] }] } } });
     await openTools();
     const row = await screen.findByTestId("tool-youtube");
     await waitFor(() => expect(within(row).getByTestId("tool-state")).toHaveTextContent("Connected: YouTube"));
+    expect(within(row).getByRole("link", { name: /Connected: YouTube/ })).toHaveAttribute("href", `/c/acme/teams/video-production/settings/tools?function=${functionIds.shorts}&connection=${ids.company}&service=youtube`);
     expect(within(row).queryByRole("link", { name: "Connect" })).toBeNull();
     expect(within(row).queryByText(/Without it/)).toBeNull();
   });

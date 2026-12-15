@@ -171,7 +171,7 @@ export const queryKeys = {
   connectTask: (companyId: string, taskId: string) => ["company", companyId, "tasks", "detail", taskId, "connect"] as const,
   pendingConnect: (companyId: string, id: string) => ["company", companyId, "pending-connects", id] as const,
   toolScopes: (companyId: string, connectionId: string) => ["company", companyId, "tool-connections", connectionId, "scopes"] as const,
-  agentToolSwitches: (companyId: string, agentId: string) => ["company", companyId, "agents", agentId, "tool-switches"] as const,
+  agentToolAccessInspection: (companyId: string, agentId: string) => ["company", companyId, "agents", agentId, "tool-access-inspection"] as const,
   /** P6b W14: a company's exports and import jobs. */
   fidelity: (companyId: string) => ["company", companyId, "portability", "fidelity"] as const,
   exports: (companyId: string) => ["company", companyId, "portability", "exports"] as const,

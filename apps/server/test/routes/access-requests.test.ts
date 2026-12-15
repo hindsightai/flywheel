@@ -1,6 +1,6 @@
 import { vi } from "vitest";
 import { eq } from "drizzle-orm";
-import { accessRequests, agentWakeupRequests, browserIdentities, browserSettings, newId, runs, tasks, taskInteractions, toolApplications, toolConnections, users } from "@hindsight-os/db";
+import { accessRequests, connectorAppSnapshots, agentWakeupRequests, browserIdentities, browserSettings, newId, runs, tasks, taskInteractions, toolApplications, toolConnections, users } from "@hindsight-os/db";
 import type { AccessRequest, AccessRequestView, BrowserIdentity, ConnectorConnectResult } from "@hindsight-os/shared";
 import { recordBrowserSignIn } from "../../src/repos/request-threads";
 import { sectionNamed } from "../runtime/prompt/base";
@@ -797,6 +797,32 @@ async function targetedAsk(options: Record<string, unknown> = {}) {
   return { company, agent, task, run, target, request, thread, accessPath, result, verify };
 }
 
+it("keeps two checked accounts separate for the same requested property", async () => {
+  const { company, agent, token } = await anAgentWhoMayAsk();
+  const task = await createTask(ctx, company.id, { title: "Inspect the research archive", assignee: { kind: "agent", id: agent.id } });
+  const run = await startRun(ctx, company.id, agent.id, task.id);
+  const connectionId = await aConnectionNamed(company.id, "Research gateway", "https://example.org");
+  const [gateway] = await ctx.db.select().from(toolConnections).where(eq(toolConnections.id, connectionId));
+  await ctx.db.update(toolApplications).set({ key: "composio" }).where(eq(toolApplications.id, gateway!.applicationId));
+  const accounts = ["research", "finance"].map(id => ({ id, alias: null, status: "ACTIVE", isDefault: false }));
+  await ctx.db.insert(connectorAppSnapshots).values({ id: newId(), companyId: company.id, connectionId, userId: ctx.operator.id,
+    credentialKey: "fixture", toolkit: "github", status: "connected", accounts, checkedAt: new Date() });
+  const ask = (accountId: string) => ctx.request("POST", "/api/v1/agents/me/access-requests", {
+    account: "GitHub", identity: "github", purpose: "Read the research archive", origins: [],
+    target: { resourceId: "field/archive", name: "Field archive" },
+    checked: { connectionId, accountId, operation: "List repositories", observed: "No archive", evidence: "The repository list contained only client work." },
+    draft: { subject: "Review repository access", body: `Check access for ${accountId}.`, deliveryKey: newId() },
+  }, boundAgent(token, run.id));
+  expect((await ask("unknown")).status).toBe(400);
+  for (const account of accounts) {
+    const response = await ask(account.id);
+    expect(response.status).toBe(201);
+    expect(await response.json()).toMatchObject({ status: "pending", lastCheck: { accountId: account.id, service: "github", connectionId } });
+  }
+  const inventory = await ctx.services.accessRequests.view(company.id, ctx.operator.id);
+  expect(inventory.items.map(request => request.lastCheck?.accountId)).toEqual(["research", "finance"]);
+});
+
 it("ignores an old browser callback after resuming and reopens the same thread after a mismatch", async () => {
   const ask = await targetedAsk();
   const { company, task, agent, target, thread, accessPath, result, verify } = ask;
@@ -859,6 +885,10 @@ it("ignores an old browser callback after resuming and reopens the same thread a
     expect((await verify(handoffId, "verified", "@wrong")).status).toBe(400);
     expect((await verify(handoffId, "mismatch", "@wrong")).status).toBe(200);
 
+    const reviewed = await ctx.request("GET", `/api/v1/companies/${company.id}/access-requests`).then(response => response.json());
+    expect(reviewed.items.find((item: AccessRequest) => item.id === ask.request.id)).toMatchObject({
+      status: "pending", lastCheck: { connectionId, identityId: original.identityId, observed: "@wrong", checkedAt: expect.any(String) },
+    });
     const retry = await thread();
     expect(retry.currentAttemptId).toEqual(expect.any(String));
     expect(retry.currentAttemptId).not.toBe(currentAttemptId);
@@ -968,7 +998,18 @@ it.each(["regular connector", "pending setup"])("accepts only the Composio accou
     expect(callback.status).toBe(200);
     const ready = await result();
     expect(ready).toMatchObject({ status: "pending", connectionId: null, handoff: { ready: true, connector: { accountId: "ca_123" } } });
-    expect((await verify(ready.handoff!.id, "verified", target.resourceId)).status).toBe(200);
+    expect((await verify(ready.handoff!.id, "mismatch", "other-property")).status).toBe(200);
+    const retryAttempt = (await thread()).currentAttemptId;
+    const recheck = () => ctx.request("POST", `/api/v1/companies/${company.id}/access-requests/${request.id}/recheck`, { expectedAttemptId: retryAttempt });
+    status.mockResolvedValue({ ...baseResult, status: "connected", accounts: [{ id: "different-account", alias: alias!, status: "ACTIVE", isDefault: true }] });
+    expect((await recheck()).status).toBe(409);
+    authorizationStatus(alias!);
+    expect((await recheck()).status).toBe(200);
+    const next = await result();
+    expect(next.lastCheck).toMatchObject({ accountId: "ca_123", observed: "other-property", connectionId });
+    expect(next.handoff).toMatchObject({ ready: true, connector: { accountId: "ca_123" } });
+    expect((await recheck()).status).toBe(409);
+    expect((await verify(next.handoff!.id, "verified", target.resourceId)).status).toBe(200);
     expect(await result()).toMatchObject({ status: "connected", connectionId });
   } finally {
     provider.mockRestore();

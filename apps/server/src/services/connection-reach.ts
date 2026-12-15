@@ -103,8 +103,8 @@ function toolkitIdentity(name: string, toolkits: readonly ComposioToolkit[]): st
  * toolkit's. A Composio tool has its toolkit's, by the longest prefix of its slug. A Composio meta-tool, or a
  * Composio slug of no toolkit the catalogue names, has none.
  */
-export function identityOfTool(applicationKey: string, toolName: string): string | null {
-  if (applicationKey === "composio") return slugIdentity(toolName, CATALOGUE_TOOLKITS);
+export function identityOfTool(applicationKey: string, toolName: string, toolkits: readonly ComposioToolkit[] = CATALOGUE_TOOLKITS): string | null {
+  if (applicationKey === "composio") return slugIdentity(toolName, toolkits);
   if (applicationKey === "arcade") {
     const prefix = toolName.split(/[._]/u)[0] ?? toolName;
     return ARCADE.get(toolkitKey(prefix)) ?? connectorIdentity(prefix);
@@ -487,7 +487,7 @@ export interface ConnectionTool {
 const notSignedIn = (login: { name: string; origins: readonly string[] }): string =>
   `The saved login ${JSON.stringify(login.name)} for ${login.origins.join(", ")} is not signed in. The browser reaches no tool through that saved login until the boss signs in.`;
 
-const toolNamed = (identity: string): ConnectionTool => ({ identity, name: BY_IDENTITY.get(identity)?.name ?? identity });
+export const toolNamed = (identity: string): ConnectionTool => ({ identity, name: BY_IDENTITY.get(identity)?.name ?? identity });
 
 /** One connection with the application it is of, or null when the organization has no such connection. */
 async function findConnectionOf(db: Executor, companyId: string, connectionId: string) {

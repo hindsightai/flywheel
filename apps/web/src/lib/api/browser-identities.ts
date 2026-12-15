@@ -11,6 +11,11 @@ const key = (companyId: string, connectionId: string) => ["company", companyId, 
 export function useBrowserIdentities(companyId: string, connectionId: string, enabled = true, refetchInterval: number | false = false, taskId?: string) {
   return useQuery({ queryKey: [...key(companyId, connectionId), taskId ?? null], queryFn: ({ signal }) => apiFetch(`/companies/${companyId}/tool-connections/${connectionId}/browser-identities${taskId ? `?taskId=${encodeURIComponent(taskId)}` : ""}`, { schema: BrowserIdentityList, signal }), enabled, refetchInterval });
 }
+export function useBrowserIdentityInventory(companyId: string, connectionId: string, enabled = true) {
+  return useQuery({ queryKey: [...key(companyId, connectionId), "inventory"], enabled,
+    queryFn: ({ signal }) => apiFetch(`/companies/${companyId}/tool-connections/${connectionId}/browser-identities?inventory=1`, { schema: BrowserIdentityList, signal }),
+  });
+}
 export function useCreateBrowserIdentity(companyId: string, connectionId: string) {
   const client = useQueryClient();
   const toastError = useErrorToast();
@@ -29,11 +34,11 @@ export function useDeleteBrowserIdentity(companyId: string, connectionId: string
     onError: (err) => toastError(err),
   });
 }
-export function useCheckBrowserIdentity(companyId: string, connectionId: string) {
+export function useCheckBrowserIdentity(companyId: string, connectionId: string, taskId?: string) {
   const client = useQueryClient();
   const toastError = useErrorToast();
   return useMutation({
-    mutationFn: (identityId: string) => apiFetch(`/companies/${companyId}/tool-connections/${connectionId}/browser-identities/${identityId}/check`, { method: "POST", body: {}, schema: BrowserIdentity }),
+    mutationFn: (identityId: string) => apiFetch(`/companies/${companyId}/tool-connections/${connectionId}/browser-identities/${identityId}/check${taskId ? `?taskId=${encodeURIComponent(taskId)}` : ""}`, { method: "POST", body: {}, schema: BrowserIdentity }),
     onSuccess: () => void client.invalidateQueries({ queryKey: key(companyId, connectionId) }),
     onError: (err) => toastError(err),
   });

@@ -27,6 +27,7 @@ export function ConnectionCard({ connection, slug }: { connection: ToolConnectio
           <Link href={href} className="truncate text-[14px] font-semibold tracking-tight text-foreground hover:underline">
             {connection.name}
           </Link>
+          <p className="text-xs text-muted-foreground">{t("directMethod")} · {t(`auth.${connection.authKind}`)}</p>
           {connection.description ? <p className="text-[12px] leading-[17px] text-muted-foreground">{connection.description}</p> : null}
         </div>
         <div className="flex flex-wrap items-center gap-2">

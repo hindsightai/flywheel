@@ -187,7 +187,7 @@ export function FunctionOperatingView({ fn }: { fn: BusinessFunction }) {
         <details>
           <summary className={disclosure}>{t("settings")}</summary>
           <div className="space-y-4 py-3">
-            <FunctionTools companyId={company.id} slug={company.slug} functionId={fn.id} states={connectionStates(solution.data, fn.id, tasks.data ?? [])} />
+            <FunctionTools teamPath={teamPath} companyId={company.id} slug={company.slug} functionId={fn.id} states={connectionStates(solution.data, fn.id, tasks.data ?? [])} />
             <WaysToDoBetter functionId={fn.id} kind="ask" />
             <WorkMemorySection slug={company.slug} companyId={company.id} fn={fn} />
           </div>

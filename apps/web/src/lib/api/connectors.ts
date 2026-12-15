@@ -1,6 +1,7 @@
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   ConnectorAppSyncState,
+  InstalledServiceAccounts,
   ConnectorConnectResult,
   ConnectorPage,
   type AggregatorProvider,
@@ -103,5 +104,13 @@ export function useSyncConnectorApps(companyId: string) {
     onSuccess: (state) => {
       void client.invalidateQueries({ queryKey: queryKeys.connectorAppSync(companyId, state.provider) });
     },
+  });
+}
+
+export function useInstalledAccounts(companyId: string, enabled = true) {
+  return useQuery({
+    queryKey: ["company", companyId, "connectors", "installed-accounts"],
+    queryFn: ({ signal }) => apiFetch(`/companies/${companyId}/connectors/accounts`, { schema: InstalledServiceAccounts, signal }),
+    enabled,
   });
 }

@@ -1,10 +1,10 @@
 "use client";
 
 import { useState } from "react";
-import { Plus } from "lucide-react";
+import { MoreHorizontal, Plus } from "lucide-react";
 import { useTranslations } from "next-intl";
 import type { Agent } from "@hindsight-os/shared";
-import { Button } from "@hindsight-os/ui";
+import { Button, Popover, PopoverTrigger, PopoverContent } from "@hindsight-os/ui";
 import { useHarnesses } from "@/lib/api/harnesses";
 import { useWorkingAgents } from "@/lib/api/runs";
 import { AgentFace } from "@/components/agent-character/agent-face";
@@ -31,6 +31,10 @@ export function AgentHero({ agent, managerName }: { agent: Agent; managerName: s
   const [assignOpen, setAssignOpen] = useState(false);
   // The rail reads the same set, so the character here and the character in the rail agree.
   const working = useWorkingAgents(agent.companyId).has(agent.id);
+  const lifecycle = <>
+    <AgentControls agent={agent} />
+    <RetireAgentButton agent={agent} managerName={managerName} />
+  </>;
   return (
     <section data-testid="agent-hero" className="flex flex-col gap-4">
       <div className="flex flex-wrap items-center gap-4">
@@ -54,9 +58,13 @@ export function AgentHero({ agent, managerName }: { agent: Agent; managerName: s
             <Plus />
             {t("assignTask")}
           </Button>
-          <AgentControls agent={agent} />
-          {/* The dialog names where reports go, so the trigger waits until the agents list says who the manager is. */}
-          <RetireAgentButton agent={agent} managerName={managerName} />
+          <div className="hidden items-center gap-2 md:flex">{lifecycle}</div>
+          <Popover>
+            <PopoverTrigger asChild>
+              <Button variant="outline" className="md:hidden" aria-label={t("agentActions")}><MoreHorizontal /></Button>
+            </PopoverTrigger>
+            <PopoverContent aria-label={t("agentActions")} align="end" className="flex w-auto flex-col items-stretch gap-2 p-2 [&>span]:flex-col [&>span]:items-stretch">{lifecycle}</PopoverContent>
+          </Popover>
         </div>
       ) : null}
       <NewTaskDialog open={assignOpen} onOpenChange={setAssignOpen} companyId={agent.companyId} defaults={{ assignee: { kind: "agent", id: agent.id } }} />

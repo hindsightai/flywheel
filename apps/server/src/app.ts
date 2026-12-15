@@ -135,6 +135,7 @@ import { chatChannelRoutes, chatUnknownProviderRoute } from "./routes/chat-chann
 import { chatEmailRoutes } from "./routes/chat-email";
 import { connectorRoutes } from "./routes/connectors";
 import { connectorWaysRoutes } from "./routes/connector-ways";
+import { createAgentToolInspection } from "./services/agent-tool-inspection";
 import { connectionReachRoutes } from "./routes/connection-reach";
 import { secretRoutes } from "./routes/secrets";
 import { taskRoutes } from "./routes/tasks";
@@ -1167,7 +1168,7 @@ export function createApp({ config, deps, services = createServices({ config, de
   app.route("/", chatUnknownProviderRoute());
   app.route("/", connectorRoutes({ db: deps.db, connectors, connectorConnect, accessRequests, connectorDirect, connectorApps, connectTasks, currentUser: deps.currentUser }));
   app.route("/", connectorWaysRoutes({ waysToConnect, connectTasks, pendingConnects, currentUser: deps.currentUser }));
-  app.route("/", connectionReachRoutes({ connectionReach }));
+  app.route("/", connectionReachRoutes({ connectionReach, inspect: createAgentToolInspection({ db: deps.db, connectionReach, toolInvocations, toolPermissions: toolPermissionSettings }) }));
   app.route("/", secretProposalRoutes({ secretProposals, currentActor }));
   // P10b Task 9: the account ask — the agent's door and the operator's answer, beside the credential's.
   app.route("/", accessRequestRoutes({ principal, currentActor, trust, accessRequests }));

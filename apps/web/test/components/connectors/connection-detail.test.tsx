@@ -53,6 +53,14 @@ const routes = (over: MockRoute[] = []): MockRoute[] => [
 const open = () => renderWithProviders(<ConnectionDetail connectionId={ids.connection} />, { company: co });
 
 describe("a connection's detail page", () => {
+  it("does not describe a provider dispatcher as Reads from its fallback risk level", async () => {
+    const dispatcher = { ...entries()[0]!, title: "Run a service action", toolName: "provider_execute", riskLevel: "read", readOnlyHint: false };
+    mockFetch(routes([{ path: `${connection}/catalog`, body: { items: [dispatcher] } }]));
+    open();
+    const row = await screen.findByRole("row", { name: /Run a service action/ });
+    expect(within(row).queryByText("Reads")).toBeNull();
+  });
+
   it("says what the connection can reach: every tool, what it does, and whether it reads or writes", async () => {
     mockFetch(routes());
     open();
@@ -72,23 +80,14 @@ describe("a connection's detail page", () => {
     expect(await screen.findByText("2 added, 1 changed, 0 gone.")).toBeInTheDocument();
   });
 
-  it("shows the effect of each tool as text, and the permission menu for every team in place of a risk menu (Task C3)", async () => {
-    const calls = mockFetch(
-      routes([{ method: "PUT", path: `${base}/tool-permissions`, body: { businessFunctionId: null, connectionId: ids.connection, toolName: "delete_page", scope: "everyTeam", permission: "allow", previous: null, released: 0, overriddenBy: [] } }]),
-    );
+  it("shows organization defaults without changing them from the Account tab", async () => {
+    mockFetch(routes());
     open();
     const table = await screen.findByRole("table");
-    expect(within(table).getByRole("columnheader", { name: "Permission for every team" })).toBeInTheDocument();
     const remove = within(table).getByRole("row", { name: /Delete a page/ });
-    expect(within(remove).getByText("Deletes")).toBeInTheDocument();
-    const menu = await within(remove).findByRole("combobox", { name: "Permission of Delete page" });
-    expect(menu).toHaveTextContent("Ask me first");
-    expect(within(remove).getByText("Default")).toBeInTheDocument();
-    // One menu per tool, and each is a permission. No menu sets the effect.
-    expect(within(table).getAllByRole("combobox")).toHaveLength(3);
-    await selectOption("Permission of Delete page", "Allow");
-    await waitFor(() => expect(calls.find((c) => c.method === "PUT")?.body).toEqual({ businessFunctionId: null, connectionId: ids.connection, toolName: "delete_page", permission: "allow" }));
-    expect(calls.some((c) => c.method === "PATCH")).toBe(false);
+    expect(await within(remove).findByText("Ask me first")).toBeInTheDocument();
+    expect(within(table).queryByRole("combobox")).toBeNull();
+    expect(screen.getByRole("link", { name: "Available to" })).toHaveAttribute("href", `/c/acme/connectors/${ids.connection}?tab=availableTo`);
   });
 
   it("matches each tool by its exact name, and only a Composio slug by its name in upper case", async () => {
@@ -102,8 +101,8 @@ describe("a connection's detail page", () => {
     mockFetch(routes([{ path: `${connection}/catalog`, body: { items: twoNames } }, { path: `${base}/tool-permissions`, body: list("notion", [setting("fetch", "other", "allow"), setting("FETCH", "other", "ask")]) }]));
     const { unmount } = open();
     const table = await screen.findByRole("table");
-    expect(await within(within(table).getByRole("row", { name: /Fetch a page/ })).findByRole("combobox")).toHaveTextContent("Allow");
-    expect(within(within(table).getByRole("row", { name: /Fetch every page/ })).getByRole("combobox")).toHaveTextContent("Ask me first");
+    expect(await within(within(table).getByRole("row", { name: /Fetch a page/ })).findByText("Allow")).toBeInTheDocument();
+    expect(within(within(table).getByRole("row", { name: /Fetch every page/ })).getByText("Ask me first")).toBeInTheDocument();
     unmount();
 
     // A Composio connection lists its meta-tools in upper case. The catalog keeps the name the server gave.
@@ -115,7 +114,7 @@ describe("a connection's detail page", () => {
     );
     open();
     const composio = await screen.findByRole("table");
-    expect(await within(within(composio).getByRole("row", { name: /Manage connections/ })).findByRole("combobox")).toHaveTextContent("Ask me first");
+    expect(await within(within(composio).getByRole("row", { name: /Manage connections/ })).findByText("Ask me first")).toBeInTheDocument();
   });
 
   it("a member without the capability reads each permission and gets no menu", async () => {
@@ -144,9 +143,11 @@ describe("a connection's detail page", () => {
   });
 
   it("says who can use it, and refuses an agent under review in the server's own sentence", async () => {
+    globalThis.__hosTestSearch = "tab=availableTo";
     const refusal = "An agent under review cannot be given a tool that writes: Notion (team) can change things outside this organization.";
     mockFetch(routes([{ method: "POST", path: `${connection}/grants`, status: 403, body: apiError("low_trust_write_tool", refusal) }]));
     open();
+    await userEvent.click(await screen.findByText("Explicit grants", { selector: "summary" }));
     expect(await screen.findByText("Everyone in the organization")).toBeInTheDocument();
     await selectOption("Give an agent access", "Wren Ito");
     expect(await screen.findByText(refusal)).toBeInTheDocument();
@@ -156,8 +157,10 @@ describe("a connection's detail page", () => {
 describe("ConnectionDetail scope", () => {
   /** The scope sits on the connection page. A connection of one tool shows the checkbox with no tool name above it. */
   it("says who can use the connection's tool", async () => {
+    globalThis.__hosTestSearch = "tab=availableTo";
     mockFetch(routes());
     open();
+    await userEvent.click(await screen.findByText("Eligibility", { selector: "summary" }));
     const row = await screen.findByTestId("tool-scope-Notion");
     expect(within(row).getByRole("checkbox", { name: "Available to every agent in the organization" })).toBeChecked();
     expect(within(row).queryByText("Notion")).toBeNull();

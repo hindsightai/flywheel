@@ -38,7 +38,7 @@ describe("TeamSettings", () => {
     expect(screen.queryByTestId("delete-section")).toBeNull();
     const menu = screen.getByRole("navigation", { name: "Settings sections" });
     const links = within(menu).getAllByRole("link");
-    expect(links.map((link) => link.textContent)).toEqual(["General", "Business functions", "Rules", "Plans", "Routines", "Skills", "Tools and delivery", "Spend", "Delete"]);
+    expect(links.map((link) => link.textContent)).toEqual(["General", "Business functions", "Rules", "Plans", "Routines", "Skills", "Tools", "Spend", "Delete"]);
     expect(links.map((link) => link.getAttribute("href"))).toEqual(["general", "functions", "rules", "plans", "routines", "skills", "tools", "spend", "delete"].map((page) => `/c/acme/teams/video-production/settings/${page}`));
     expect(within(menu).getByRole("link", { current: "page" })).toHaveTextContent("Routines");
     // One h1, the team's name. The crumbs say which settings page this is.

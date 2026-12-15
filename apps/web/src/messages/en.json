@@ -1580,6 +1580,30 @@
   },
   "connectors": {
     "title": "Connectors",
+    "addAccount": "Add account",
+    "setupTasks": "Setup tasks and history",
+    "setupCompleted": "Setup task completed {when}.",
+    "via": "Via {provider}",
+    "savedBrowser": "Saved browser login",
+    "directMethod": "Direct connection",
+    "auth": { "oauth": "OAuth", "api_key": "API key", "none": "No credentials" },
+    "account": "Account",
+    "availableTo": "Available to",
+    "activity": "Activity",
+    "needsAttention": "Needs attention",
+    "accessibleResources": "Accessible resources",
+    "requestedDestination": "Requested destination",
+    "recheck": "Check this destination again",
+    "reviewResource": "Review access to {resource}",
+    "checkedAt": "Last checked {when}",
+    "returnFromAccount": "Back to tools",
+    "reconnect": "Reconnect account",
+    "audienceOrg": "All teams have account access.",
+    "noExplicitAccess": "No eligible agent has an explicit grant.",
+    "parentGrants": "These explicit grants apply to the entire connection.",
+    "manageParent": "Manage {name} connection",
+    "unavailableAccount": "This account is no longer in the current inventory.",
+    "serviceEligibility": "Eligibility applies to every account of this service on this connection.",
     "subtitle": "The services your agents can reach, and who may use them.",
     "empty": "No tools are connected yet.",
     "emptyHint": "Browse the catalog and connect a service; your agents can then use it from a task, under the rules you set.",
@@ -1619,7 +1643,8 @@
       "setOnTools": "Set it on the Tools page"
     },
     "grants": {
-      "heading": "Who can use it",
+      "heading": "Explicit grants",
+      "effect": "Choosing an agent grants access immediately. Removing a grant takes that access away.",
       "organization": "Everyone in the organization",
       "agent": "{name} only",
       "add": "Give an agent access",
@@ -1853,12 +1878,13 @@
       "loadingMore": "Loading…"
     },
     "sections": {
-      "connections": "Connections",
+      "connections": "Connected accounts",
       "browse": "Browse",
       "channels": "Channels",
       "assistants": "Assistants"
     },
     "setup": {
+      "another": "Add another account",
       "connect": "Connect",
       "connecting": "Connecting…",
       "waiting": "Waiting…",
@@ -1925,7 +1951,9 @@
       "signInButton": "Sign in"
     },
     "scope": {
-      "title": "Who can use it",
+      "title": "Eligibility",
+      "effectAll": "Every agent will be eligible after saving.",
+      "effectTeams": "Only agents in the {count, plural, one {selected team} other {# selected teams}} will be eligible after saving.",
       "everyAgent": "Available to every agent in the organization",
       "teamsHint": "Only the agents of these teams can use it.",
       "save": "Save",
@@ -2102,9 +2130,16 @@
       "needsAgentOrEffect": "Choose an agent or an effect. To set one app or one tool, change its permission under Every team.",
       "needsAgent": "Choose an agent. To let every agent use a tool, set the tool to Allow under Every team."
     },
-    "agentEmpty": "This agent has no tools yet. Give it access from a connection on the Apps page.",
     "agentReviewed": "While this agent's work is being reviewed, it cannot use connected tools.",
-    "agentHint": "What this agent can reach right now, grouped by where it comes from.",
+    "observed": "Found {result}",
+    "backToTools": "Back to tools",
+    "noServices": "No services available to this agent.",
+    "viewAgentTrust": "View trust settings",
+    "agentServiceSwitchScope": "This switch applies to all {service} accounts on this connection for {agent}.",
+    "useService": "Use {service} for {agent}",
+    "switchSavedOn": "{service} is on for {agent}.",
+    "switchSavedOff": "{service} is off for {agent}.",
+    "noActions": "No actions listed for this service.",
     "_classesNote": "Keyed without dots on purpose: next-intl reads a dot as a namespace separator, so \"git.read\" would resolve to classes › git › read and come back as the key.",
     "classes": {
       "gitRead": "Read a repository",
@@ -2124,10 +2159,26 @@
     "approved": "The call went out exactly as you approved it.",
     "declined": "The call was not made.",
     "answered": "{key} is stored.",
-    "connectorsHeading": "Connectors",
-    "connectorsHint": "Turn one off and this agent stops using it. Other agents keep it.",
     "permissions": {
       "title": "Tools",
+      "searchActions": "Search actions and services",
+      "overridesOnly": "Team overrides only",
+      "functionLabel": "Business function",
+      "sharedAccounts": "{count, plural, =2 {Permission changes apply to both accounts on {connection}.} other {Permission changes apply to all # accounts on {connection}.}}",
+      "groupCounts": "{count, plural, one {# action} other {# actions}} · {overrides, plural, one {# team override} other {# team overrides}}",
+      "noMatches": "No actions match these filters.",
+      "details": "Details",
+      "reviewAccount": "Review account",
+      "returnToAgent": "Return to agent",
+      "organizationDefault": "Organization default",
+      "resetOrganization": "Reset to organization default",
+      "locked": "Locked by organization",
+      "viewSetting": "View setting",
+      "savedFor": "{action} saved for {scope}.",
+      "connectionDefault": "Set for all actions on {account}",
+      "accountMenuLabel": "Permission of {tool} on {account}",
+      "knownActions": "Known actions on this account",
+      "blanket": "Sets the default for every action on {account}, including newly discovered actions. Off blocks them all.",
       "lead": "Each tool has one permission. Allow runs the call. Ask me first holds the call until you answer. Off refuses the call, and the agents do not see the tool.",
       "reach": "Tools are connected once, for the organization. Choose which teams can use each tool on the Connectors page.",
       "loading": "Loading the tools…",
@@ -2425,6 +2476,7 @@
     },
     "hero": {
       "assignTask": "Assign task",
+      "agentActions": "Agent actions",
       "defaultModel": "the CLI's default model"
     },
     "skills": {
@@ -2445,6 +2497,7 @@
       "emptyHint": "Give a skill to add a method to every run of {name}."
     },
     "sections": {
+      "select": "Agent section",
       "groups": {
         "agent": "Agent",
         "runtime": "Runtime",
@@ -5740,7 +5793,7 @@
       "plans": "Plans",
       "routines": "Routines",
       "skills": "Skills",
-      "tools": "Tools and delivery",
+      "tools": "Tools",
       "spend": "Spend",
       "delete": "Delete"
     },
@@ -5793,7 +5846,7 @@
       "plans": "Plans · Team settings",
       "routines": "Routines · Team settings",
       "skills": "Skills · Team settings",
-      "tools": "Tools and delivery · Team settings",
+      "tools": "Tools · Team settings",
       "spend": "Spend · Team settings",
       "delete": "Delete · Team settings"
     },

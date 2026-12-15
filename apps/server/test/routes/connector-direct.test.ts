@@ -48,6 +48,16 @@ const card = async (identity: string, q = identity): Promise<ConnectorListItem> 
 const connections = async (): Promise<ToolConnection[]> => (await (await ctx.request("GET", `/api/v1/companies/${companyId}/tool-connections`)).json()).items;
 
 describe("the catalogue", () => {
+  it("filters by available connection method and counts the same services it offers", async () => {
+    const list = async (query: string) => (await (await ctx.request("GET", `/api/v1/companies/${companyId}/connectors?${query}`)).json());
+    const builtins = await list("source=builtin&limit=200");
+    expect(builtins.total).toBe(builtins.sourceCounts.builtin);
+    expect(builtins.items.every((row: ConnectorListItem) => row.methods.length > 0)).toBe(true);
+    expect(builtins.items.map((row: ConnectorListItem) => row.identity)).not.toContain("googleanalytics");
+    expect(builtins.items.find((row: ConnectorListItem) => row.identity === "asana").methods.map((m: {key: string}) => m.key)).toEqual(["sign_in"]);
+    expect((await list("source=mcp&q=Asana")).items[0].methods.map((m: {key: string}) => m.key)).toEqual(["remote_mcp"]);
+  });
+
   it("names a direct method on every service that publishes an endpoint of its own", async () => {
     const github = await card("github");
     expect(github.methods.map((m) => [m.key, m.auth, m.serverUrl])).toEqual([

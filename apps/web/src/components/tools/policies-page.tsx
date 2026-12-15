@@ -1,6 +1,11 @@
 "use client";
 
-import { useState } from "react";
+import { companyReturnPath } from "@/lib/company-return-path";
+
+import { useEffect, useState } from "react";
+import { useSearchParams } from "next/navigation";
+import { Link } from "@/i18n/navigation";
+import { useToolPermissions } from "@/lib/api/tool-permissions";
 import { ShieldCheck } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { toast } from "sonner";
@@ -35,6 +40,22 @@ import { ProfilesSection } from "@/components/tools/profiles-section";
 export function PoliciesPage() {
   const company = useCompany();
   const t = useTranslations("tools");
+  const params = useSearchParams();
+  const connection = params?.get("connection");
+  const action = params?.get("action");
+  const returnTo = companyReturnPath(params?.get("returnTo") ?? null, company.slug);
+  const permissions = useToolPermissions(company.id, null);
+  useEffect(() => {
+    if (!permissions.isSuccess) return;
+    const id = connection && action ? `permission-${connection}-${encodeURIComponent(action)}` : window.location.hash.slice(1);
+    if (!id.startsWith("permission-")) return;
+    const row = document.getElementById(id);
+    if (row) {
+      row.tabIndex = -1;
+      row.focus({ preventScroll: true });
+      row.scrollIntoView?.({ block: "center" });
+    }
+  }, [connection, action, permissions.isSuccess]);
   const toastError = useErrorToast();
   const policies = useToolPolicies(company.id);
   const connections = useToolConnections(company.id);
@@ -89,6 +110,8 @@ export function PoliciesPage() {
           </span>
         }
       />
+
+      {returnTo && <Link href={returnTo} className="w-fit text-sm text-primary hover:underline">{t("backToTools")}</Link>}
 
       {testing ? <PolicyTestPanel companyId={company.id} agents={agents.data ?? []} policies={all} profiles={profiles.data ?? []} onClose={() => setTesting(false)} /> : null}
 

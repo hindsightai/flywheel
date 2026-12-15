@@ -2,7 +2,7 @@ import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { CONNECTOR_APPS_MESSAGE_CODES, type ConnectorAppSyncState, type ConnectorListItem } from "@hindsight-os/shared";
 import messages from "@/messages/en.json";
-import { api, company, ids } from "@test/fixtures";
+import { api, company, ids, me } from "@test/fixtures";
 import { mockFetch, type MockRoute } from "@test/mock-fetch";
 import { renderWithProviders } from "@test/render";
 import { ConnectorBrowse } from "../../../src/components/connectors/connector-browse";
@@ -44,6 +44,7 @@ const syncState = (over: Partial<ConnectorAppSyncState> = {}): ConnectorAppSyncS
 const routes = (input: { items?: ConnectorListItem[]; sync?: ConnectorAppSyncState | null; composio?: boolean } = {}): MockRoute[] => {
   const items = input.items ?? [item()];
   return [
+    { path: api("/me"), body: me() },
     { path: /\/connectors\?/u, body: { items, total: items.length, nextCursor: null, sourceCounts: {}, categoryCounts: {} } },
     {
       path: api(`/companies/${ids.company}/aggregators`),
@@ -149,6 +150,24 @@ describe("connecting directly", () => {
   const signIn = { key: "sign_in", label: "Sign in to Linear", auth: "oauth" as const, transport: "mcp_http" as const, riskTier: "S2" as const, serverUrl: "https://mcp.linear.app/mcp", fields: [] };
   const result = (status: "connected" | "authorization_required", authorizationUrl: string | null = null) => ({ identity: "linear", provider: "direct", toolkit: "Linear", status, authorizationUrl, accounts: [], messageCode: status, messageParams: { service: "Linear" } });
 
+  it("keeps the selected route on a service offered directly and by both providers", async () => {
+    const service = direct([apiKey], { sources: ["builtin", "composio", "arcade"] });
+    const calls = mockFetch([
+      ...routes({ items: [service] }),
+      { method: "POST", path: /\/connectors\/linear\/connect$/u, body: result("connected") },
+    ]);
+    renderWithProviders(<ConnectorBrowse companyId={ids.company} />, { company: co });
+    await userEvent.click(await screen.findByRole("button", { name: "Built in" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Connect" }));
+    expect(await screen.findByLabelText("Linear API key")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    for (const provider of ["Arcade", "Composio"]) {
+      await userEvent.click(screen.getByRole("button", { name: provider }));
+      await userEvent.click(await screen.findByRole("button", { name: "Connect" }));
+      await waitFor(() => expect(calls.filter((call) => call.url.endsWith("/linear/connect")).at(-1)?.body).toEqual({ provider: provider.toLowerCase() }));
+    }
+  });
+
   /** The dialog of one tool lists every way to connect it, from the same function the setup page reads. */
   it("lists the other ways to connect the tool in its dialog", async () => {
     const analytics = direct([apiKey], { identity: "googleanalytics", slug: "googleanalytics", name: "Google Analytics" });
@@ -210,4 +229,9 @@ describe("connecting directly", () => {
     await userEvent.click(submit);
     await waitFor(() => expect(calls.find((call) => call.url.endsWith("/connectors/shopify/connect"))!.body).toEqual({ method: "open", serverUrl: "https://acme.myshopify.com/api/mcp", values: {} }));
   });
+});
+
+it("offers another account for a connected service when the provider supports multiple logins", async () => {
+  open({ items: [item({ connected: true })] });
+  expect(await screen.findByRole("button", { name: "Add another account" })).toBeInTheDocument();
 });

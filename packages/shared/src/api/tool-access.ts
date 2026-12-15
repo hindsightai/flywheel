@@ -4,6 +4,7 @@ import { Id } from "../domain/slug";
 import { TOOL_DECISION_REASONS, TOOL_POLICY_DECISIONS, TOOL_POLICY_TYPES, TOOL_RATE_WINDOW_KINDS, TOOL_RISK_LEVELS } from "../domain/tool-policy";
 import { PERMISSION_SOURCES, TOOL_PERMISSIONS } from "../domain/tool-permission";
 import { WEB_TOOL_PERMISSIONS, WEB_TOOLS } from "../domain/web-tools";
+import { ConnectAggregator } from "./connectors";
 import { SecretKey } from "./secrets";
 
 export const ToolApplicationType = z.enum(["mcp_stdio", "mcp_http", "rest_api", "plugin"]);
@@ -63,7 +64,7 @@ export type ToolConnectionPatch = z.infer<typeof ToolConnectionPatch>;
 export const ToolCatalogEntry = z
   .object({
     id: Id, companyId: Id, connectionId: Id, name: z.string(), toolName: z.string(), title: z.string().nullable(),
-    description: z.string(), inputSchema: z.record(z.string(), z.unknown()), riskLevel: ToolRiskLevelSchema,
+    description: z.string(), inputSchema: z.record(z.string(), z.unknown()), riskLevel: ToolRiskLevelSchema, readOnlyHint: z.boolean().optional(),
     status: ToolCatalogEntryStatus, versionHash: z.string(), firstSeenAt: z.iso.datetime(), lastSeenAt: z.iso.datetime(),
     reviewedAt: z.iso.datetime().nullable(), quarantineReason: z.string().nullable(),
   })
@@ -355,6 +356,16 @@ export type ToolScopePut = z.infer<typeof ToolScopePut>;
 export const AgentToolSwitch = z.object({ connectionId: Id, connectionName: z.string(), identity: z.string(), name: z.string(), on: z.boolean() }).meta({ id: "AgentToolSwitch" });
 export type AgentToolSwitch = z.infer<typeof AgentToolSwitch>;
 export const AgentToolSwitchList = z.object({ items: z.array(AgentToolSwitch) }).meta({ id: "AgentToolSwitchList" });
+export const AgentToolAccessAction = z.object({
+  toolName: z.string(), label: z.string(), permission: z.enum(["allow", "ask", "off"]), reason: z.string(),
+  governingToolName: z.string().optional(), governingFunctionId: Id.optional(),
+  source: z.enum(["team", "organization", "default", "policy", "rule", "agent", "scope"]),
+  businessFunctionId: Id.nullable(), businessFunctionName: z.string().nullable(), teamSlug: z.string().nullable(),
+});
+export const AgentToolAccessInspection = z.object({
+  groups: z.array(AgentToolSwitch.extend({ switchable: z.boolean().optional(), provider: ConnectAggregator.optional(), actions: z.array(AgentToolAccessAction) })),
+}).meta({ id: "AgentToolAccessInspection" });
+export type AgentToolAccessInspection = z.infer<typeof AgentToolAccessInspection>;
 export const AgentToolSwitchPut = z.object({ on: z.boolean() }).meta({ id: "AgentToolSwitchPut" });
 export type AgentToolSwitchPut = z.infer<typeof AgentToolSwitchPut>;
 
@@ -372,6 +383,9 @@ export const ToolPermissionSetting = z
   .object({
     toolName: z.string(),
     phrase: z.string(),
+    governingToolName: z.string().optional(),
+    serviceIdentity: z.string().optional(),
+    serviceName: z.string().optional(),
     note: z.string().nullable(),
     effect: z.enum(["delete", "spend", "publish", "other", "includesRisky"]).nullable(),
     permission: z.enum(TOOL_PERMISSIONS).nullable(),

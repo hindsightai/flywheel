@@ -1,8 +1,8 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { NorthStar, NorthStarSet } from "@hindsight-os/shared";
-import { api, company, ids, webTools } from "@test/fixtures";
-import { mockFetch } from "@test/mock-fetch";
+import { accessRequest, api, company, ids, me, webTools } from "@test/fixtures";
+import { apiError, mockFetch } from "@test/mock-fetch";
 import { renderWithProviders } from "@test/render";
 import { aNorthStar } from "../../../src/components/teams/outcome-fixtures";
 import { businessFunction, functionIds, youtubeMeasures } from "../../../src/components/teams/test-fixtures";
@@ -67,7 +67,8 @@ describe("FunctionNorthStar (PRD 5.1, Task L3)", () => {
   });
 });
 
-describe("TeamTools (Task C1)", () => {
+describe("TeamTools", () => {
+  beforeEach(() => history.replaceState(null, "", "/"));
   const permissions = api(`/companies/${ids.company}/tool-permissions`);
   const list = (functionId: string, name: string) => ({
     businessFunctionId: functionId,
@@ -75,23 +76,112 @@ describe("TeamTools (Task C1)", () => {
     items: [{ connectionId: functionIds.invoices, name, applicationKey: "notion", enabled: true, tools: [{ toolName: "update_page", phrase: "update page", note: null, effect: "other", permission: "allow", source: "default", scope: null, defaultPermission: "allow" }] }],
   });
 
-  it("reads one table for each function of the team, under the function's name, and links to Connectors", async () => {
+  it("switches between two functions in place and searches a provider identifier", async () => {
     mockFetch([
       { path: `${permissions}?businessFunctionId=${functionIds.shorts}`, body: list(functionIds.shorts, "Notion of shorts") },
       { path: `${permissions}?businessFunctionId=${functionIds.sre}`, body: list(functionIds.sre, "Notion of SRE") },
     ]);
     renderWithProviders(<TeamTools team={{ slug: "video-production" }} functions={[businessFunction(), businessFunction({ id: functionIds.sre, name: "SRE" })]} />, { company: company() });
-    expect(await screen.findByRole("heading", { name: "Notion of shorts" })).toBeInTheDocument();
-    expect(await screen.findByRole("heading", { name: "Notion of SRE" })).toBeInTheDocument();
-    expect(screen.getByRole("heading", { name: "Example channel" })).toBeInTheDocument();
-    expect(screen.getByRole("heading", { name: "SRE" })).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Open Connectors" })).toHaveAttribute("href", "/c/acme/connectors");
+    const user = userEvent.setup();
+    expect(await screen.findByRole("button", { name: /Notion of shorts/ })).toHaveAttribute("aria-expanded", "false");
+    expect(screen.queryByText("Notion of SRE")).toBeNull();
+    await user.selectOptions(screen.getByRole("combobox", { name: "Business function" }), functionIds.sre);
+    expect(new URLSearchParams(location.search).get("function")).toBe(functionIds.sre);
+    const service = await screen.findByRole("button", { name: /Notion of SRE/ });
+    await user.type(screen.getByRole("searchbox"), "update_page");
+    expect(service).toHaveAttribute("aria-expanded", "true");
+    expect(screen.getByText("Update page")).toBeVisible();
+    await user.click(screen.getByRole("checkbox", { name: "Team overrides only" }));
+    expect(screen.queryByText("Update page")).toBeNull();
+  });
+
+  it("distinguishes two accounts for one service and explains their shared permission scope", async () => {
+    const data = list(functionIds.shorts, "Shared connector");
+    const connectionId = data.items[0]!.connectionId;
+    const items = data.items.map(c => ({ ...c, applicationKey: "composio", tools: c.tools.map(tool => ({ ...tool, serviceName: "Notion", serviceIdentity: "notion" })) }));
+    mockFetch([
+      { path: `${permissions}?businessFunctionId=${functionIds.shorts}`, body: { ...data, items } },
+      { path: api(`/companies/${ids.company}/connectors/accounts`), body: { items: ["Publishing", "Research"].map(name => ({
+        connectionId, identity: "notion", name: "Notion", provider: "composio", checkedAt: "2026-12-15T12:00:00.000Z",
+        account: { id: name.toLowerCase(), alias: name, isDefault: false, status: "ACTIVE" },
+      })) } },
+      { path: api(`/companies/${ids.company}/access-requests`), body: { items: [], browserConnectionId: null } },
+    ]);
+    renderWithProviders(<TeamTools team={{ slug: "custom-team" }} functions={[businessFunction()]} />, { company: company() });
+    const research = await screen.findByRole("button", { name: /Notion.*Research/ });
+    expect(screen.getByRole("button", { name: /Notion.*Publishing/ })).toBeVisible();
+    await userEvent.click(research);
+    expect(screen.getByText("Permission changes apply to both accounts on Shared connector.")).toBeVisible();
+  });
+
+  it("reviews the checked account and login from the selected action on a custom function", async () => {
+    const connection = functionIds.invoices;
+    const custom = businessFunction({ id: functionIds.sre, name: "Partner research" });
+    const search = new URLSearchParams({ function: custom.id, connection, action: "update_page" });
+    history.replaceState(null, "", `/?${search}`);
+    const request = accessRequest({
+      businessFunctionId: custom.id, target: { name: "Partner reports", resourceId: "reports.example" },
+      lastCheck: { checkedAt: "2026-12-15T12:00:00.000Z", connectionId: connection, service: "notion",
+        identityId: ids.cmo, accountId: "acct-two", observed: "another.example", status: "mismatch", evidence: "Only another property was listed." },
+    });
+    mockFetch([
+      { path: `${permissions}?businessFunctionId=${custom.id}`, body: list(custom.id, "Research account") },
+      { path: api(`/companies/${ids.company}/access-requests`), body: { items: [request, accessRequest({ businessFunctionId: functionIds.shorts, purpose: "Unrelated request" })], browserConnectionId: null } },
+    ]);
+    renderWithProviders(<TeamTools team={{ slug: "custom-team" }} functions={[custom]} />, { company: company() });
+    expect(await screen.findByText("Update page")).toBeVisible();
+    const review = new URL((await screen.findByRole("link", { name: "Review account" })).getAttribute("href")!, location.origin);
+    expect(review.pathname).toBe(`/c/acme/connectors/${connection}`);
+    expect(Object.fromEntries(review.searchParams)).toMatchObject({ request: request.id, account: "acct-two", service: "notion", login: ids.cmo });
+    const back = new URL(review.searchParams.get("returnTo")!, location.origin);
+    expect(back.pathname).toBe("/c/acme/teams/custom-team/settings/tools");
+    expect(Object.fromEntries(back.searchParams)).toMatchObject({ function: custom.id, connection, action: "update_page" });
+    expect(screen.queryByText("Unrelated request")).toBeNull();
+  });
+
+  it("restores the saved value, announces the failed write inline, and keeps row focus", async () => {
+    const data = list(functionIds.shorts, "Research account");
+    mockFetch([
+      { path: api("/me"), body: me() },
+      { path: `${permissions}?businessFunctionId=${functionIds.shorts}`, body: data },
+      { method: "PUT", path: permissions, status: 500, body: apiError("internal", "The permission could not be saved") },
+      { path: api(`/companies/${ids.company}/access-requests`), body: { items: [], browserConnectionId: null } },
+    ]);
+    renderWithProviders(<TeamTools team={{ slug: "custom-team" }} functions={[businessFunction()]} />, { company: company() });
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("button", { name: /Research account/ }));
+    const row = screen.getByTestId("permission-row");
+    const menu = within(row).getByRole("combobox");
+    await user.click(menu);
+    await user.click(screen.getByRole("option", { name: "Off" }));
+    expect(await within(row).findByRole("alert")).toHaveTextContent("The permission could not be saved");
+    expect(menu).toHaveTextContent("Allow");
+    await waitFor(() => expect(menu).toHaveFocus());
+  });
+
+  it("opens the governing organization row and carries a return path to the locked team action", async () => {
+    const data = list(functionIds.shorts, "Research account");
+    const items = data.items.map(c => ({ ...c, tools: c.tools.map(tool => ({ ...tool, permission: "off", source: "person", scope: "everyTeam" })) }));
+    mockFetch([
+      { path: `${permissions}?businessFunctionId=${functionIds.shorts}`, body: { ...data, items } },
+      { path: api(`/companies/${ids.company}/access-requests`), body: { items: [], browserConnectionId: null } },
+    ]);
+    renderWithProviders(<TeamTools team={{ slug: "custom-team" }} functions={[businessFunction()]} />, { company: company() });
+    await userEvent.click(await screen.findByRole("button", { name: /Research account/ }));
+    const row = screen.getByTestId("permission-row");
+    expect(row).toHaveTextContent("Off · Locked by organization");
+    const org = new URL(within(row).getByRole("link", { name: "View setting" }).getAttribute("href")!, location.origin);
+    expect(org.pathname).toBe("/c/acme/settings/tools");
+    expect(org.searchParams.get("action")).toBe("update_page");
+    const back = new URL(org.searchParams.get("returnTo")!, location.origin);
+    expect(back.pathname).toBe("/c/acme/teams/custom-team/settings/tools");
+    expect(Object.fromEntries(back.searchParams)).toMatchObject({ action: "update_page", function: functionIds.shorts, connection: functionIds.invoices });
   });
 
   it("with one function, shows no function heading", async () => {
     mockFetch([{ path: `${permissions}?businessFunctionId=${functionIds.shorts}`, body: list(functionIds.shorts, "Notion") }]);
     renderWithProviders(<TeamTools team={{ slug: "video-production" }} functions={[businessFunction()]} />, { company: company() });
-    expect(await screen.findByRole("heading", { name: "Notion" })).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: /Notion/ })).toBeInTheDocument();
     expect(screen.queryByRole("heading", { name: "Example channel" })).toBeNull();
   });
 });

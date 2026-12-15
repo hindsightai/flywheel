@@ -34,7 +34,7 @@ import {
   newId,
   type Database,
 } from "@hindsight-os/db";
-import type { AggregatorProvider, ConnectorAppAccount, ConnectorAppSyncState, ConnectorAppSyncStatus, ConnectorAppsAvailability, ConnectorAppsMessageCode, ConnectorDefinition } from "@hindsight-os/shared";
+import type { AggregatorProvider, ConnectorAppAccount, ConnectorAppSyncState, ConnectorAppSyncStatus, ConnectorAppsAvailability, ConnectorAppsMessageCode, InstalledServiceAccount, ConnectorDefinition } from "@hindsight-os/shared";
 import catalogue from "@hindsight-os/shared/connectors/catalogue.json" with { type: "json" };
 import { NotFoundError } from "../errors";
 import type { Logger } from "../log";
@@ -229,6 +229,34 @@ export function createConnectorAppsService(deps: ConnectorAppsDeps) {
   return {
     state,
 
+    async accounts(companyId: string, userId: string): Promise<InstalledServiceAccount[]> {
+      const connections = await deps.toolConnections.listConnections(companyId);
+      const rows = await deps.db.select().from(connectorAppSnapshots)
+        .where(and(eq(connectorAppSnapshots.companyId, companyId), eq(connectorAppSnapshots.userId, userId)))
+        .orderBy(asc(connectorAppSnapshots.toolkit));
+      const inventory: InstalledServiceAccount[] = [];
+      for (const connection of connections) {
+        const provider = connection.applicationKey;
+        if (provider !== "composio" && provider !== "arcade") continue;
+        const snapshots = rows.filter(row => row.connectionId === connection.id);
+        if (!snapshots.length) continue;
+        const key = await credentialKeyFor(connection.id, companyId, connection.config);
+        const definitions = new Map((catalogue as { connectors: ConnectorDefinition[] }).connectors
+          .map(definition => [definition.toolkits[provider]?.toLowerCase(), definition]));
+        for (const snapshot of snapshots) {
+          if (snapshot.credentialKey !== key) continue;
+          const definition = definitions.get(snapshot.toolkit.toLowerCase());
+          const accounts = snapshot.accounts.length ? snapshot.accounts : snapshot.status === "connected" ? [null] : [];
+          for (const account of accounts) inventory.push({
+            connectionId: connection.id, identity: definition?.identity ?? snapshot.toolkit,
+            name: definition?.name ?? snapshot.toolkit, provider, account,
+            checkedAt: snapshot.checkedAt.toISOString(),
+          });
+        }
+      }
+      return inventory;
+    },
+
     /** Lets a test — and a clean shutdown — wait for a sweep a request did not wait on. */
     async settle(): Promise<void> {
       await Promise.allSettled([...running.values()]);
@@ -357,11 +385,13 @@ export function createConnectorAppsService(deps: ConnectorAppsDeps) {
      * *their* credential — see the schema comment: today there is one operator, and when there are more this
      * does not quietly show one person's authorizations to everybody.
      */
-    async connectedToolkits(companyId: string, userId: string): Promise<Set<string>> {
+    async connectedToolkits(companyId: string, userId: string, provider?: AggregatorProvider): Promise<Set<string>> {
+      const connection = provider ? await aggregatorConnection(companyId, provider) : undefined;
+      if (provider && !connection) return new Set();
       const rows = await deps.db
         .select({ toolkit: connectorAppSnapshots.toolkit })
         .from(connectorAppSnapshots)
-        .where(and(eq(connectorAppSnapshots.companyId, companyId), eq(connectorAppSnapshots.userId, userId), eq(connectorAppSnapshots.status, "connected")));
+        .where(and(eq(connectorAppSnapshots.companyId, companyId), eq(connectorAppSnapshots.userId, userId), connection ? eq(connectorAppSnapshots.connectionId, connection.id) : undefined, eq(connectorAppSnapshots.status, "connected")));
       return new Set(rows.map((row) => row.toolkit.toLowerCase()));
     },
   };

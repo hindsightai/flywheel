@@ -226,6 +226,13 @@ export async function countOneAct(db: Executor, companyId: string, act: NonNulla
   return row.seen;
 }
 
+/** Read the position a call would take now without reserving it. */
+export async function nextActPlace(db: Executor, companyId: string, act: NonNullable<RuleRow["act"]>, scope: string): Promise<number> {
+  const [row] = await db.select({ seen: actSamples.seen }).from(actSamples)
+    .where(and(eq(actSamples.companyId, companyId), eq(actSamples.act, act), eq(actSamples.scope, scope)));
+  return (row?.seen ?? 0) + 1;
+}
+
 /**
  * Part E1: an act that took a place did not happen, so its place goes back. Only the last place goes back: when a later
  * act took the next place, the count stays, and the sample skips one place.

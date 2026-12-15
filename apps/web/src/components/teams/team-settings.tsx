@@ -53,7 +53,7 @@ export function TeamSettings({ teamSlug, section }: { teamSlug: string; section:
   // On a phone the menu is a row that scrolls sideways. It scrolls the current page into view.
   useEffect(() => {
     menu.current?.querySelector('[aria-current="page"]')?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
-  }, [section, team]);
+  }, [section, team?.team.id, isPending]);
 
   if (isPending) {
     return (

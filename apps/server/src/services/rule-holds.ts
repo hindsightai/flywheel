@@ -422,7 +422,7 @@ export function strictestOf(rows: repo.RuleRow[]): repo.RuleRow | null {
  * Where an act sits in the sample of a rule. `new` takes the next place. `taken` keeps each place that a `new` read took,
  * by act and scope, so a second try of the same act reads the same place again. `at` is a place the act already holds.
  */
-export type SamplePlace = { kind: "new"; taken?: Map<string, number> } | { kind: "at"; place: number | null };
+export type SamplePlace = { kind: "new"; taken?: Map<string, number> } | { kind: "at"; place: number | null } | { kind: "preview" };
 export const NEW_ACT: SamplePlace = { kind: "new" };
 
 /** A new act that may be tried more than once. Each try reads the place that the first try took. */
@@ -486,7 +486,14 @@ export type SampledRule<R extends repo.RuleRow = repo.RuleRow> = R & { samplePla
 export async function sampledHold<R extends repo.RuleRow>(tx: Executor, companyId: string, rule: R | null, place: SamplePlace): Promise<SampledRule<R> | null> {
   if (!rule || rule.act === null) return null;
   // Only a rule with a sample needs a place. A rule with no sample holds every act and writes no count.
-  const at = place.kind === "at" ? place.place : rule.setting?.sampleOneIn === undefined ? null : await takePlace(tx, companyId, rule.act, sampleScopeOf(rule), place);
+  let at: number | null = null;
+  if (place.kind === "at") at = place.place;
+  else if (rule.setting?.sampleOneIn !== undefined) {
+    const scope = sampleScopeOf(rule);
+    at = place.kind === "preview"
+      ? await repo.nextActPlace(tx, companyId, rule.act, scope)
+      : await takePlace(tx, companyId, rule.act, scope, place);
+  }
   return sampleWaits(rule, at) ? { ...rule, samplePlace: at } : null;
 }
 

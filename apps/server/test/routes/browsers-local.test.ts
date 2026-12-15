@@ -661,6 +661,11 @@ describe("two installs of one catalog entry", () => {
     expect(await seen(second.agentIds[0]!)).toEqual(expect.arrayContaining(["browser:youtube"]));
     await ctx.request("POST", `/api/v1/companies/${companyId}/tasks/${secondWhere.taskId}/browsers/${secondWhere.browserId}/control`, { action: "end" });
 
+    const inventory = await (await ctx.request("GET", `/api/v1/companies/${companyId}/tool-connections/${connection.id}/browser-identities?inventory=1`)).json();
+    expect(inventory.items).toEqual(expect.arrayContaining([
+      expect.objectContaining({ id: firstLogin!.id, sourceTaskId: expect.any(String) }),
+      expect.objectContaining({ id: secondLogin!.id, sourceTaskId: expect.any(String) }),
+    ]));
     // Each run now lists only its own login, and the shared jar never took the second channel's cookie.
     expect(await profilesOf(secondCall)).toEqual([secondLogin!.id]);
     expect(await profilesOf(firstCall)).toEqual([firstLogin!.id]);

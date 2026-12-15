@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
+  AgentToolAccessInspection,
   AgentToolSwitch,
-  AgentToolSwitchList,
   ComposioToolkitList,
   ConnectionGrant,
   ConnectionGrantList,
@@ -221,10 +221,10 @@ export function usePutToolScope(companyId: string, connectionId: string) {
   });
 }
 
-export function useAgentToolSwitches(companyId: string, agentId: string) {
+export function useAgentToolAccessInspection(companyId: string, agentId: string) {
   return useQuery({
-    queryKey: queryKeys.agentToolSwitches(companyId, agentId),
-    queryFn: async ({ signal }) => (await apiFetch(`/companies/${companyId}/agents/${agentId}/tool-switches`, { schema: AgentToolSwitchList, signal })).items,
+    queryKey: queryKeys.agentToolAccessInspection(companyId, agentId),
+    queryFn: ({ signal }) => apiFetch(`/companies/${companyId}/agents/${agentId}/tool-access-inspection`, { schema: AgentToolAccessInspection, signal }),
   });
 }
 
@@ -235,8 +235,8 @@ export function usePutAgentToolSwitch(companyId: string, agentId: string) {
     mutationFn: ({ connectionId, identity, on }: { connectionId: string; identity: string; on: boolean }) =>
       apiFetch(`/companies/${companyId}/agents/${agentId}/tool-switches/${connectionId}/${encodeURIComponent(identity)}`, { method: "PUT", body: { on }, schema: AgentToolSwitch }),
     onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: queryKeys.agentToolSwitches(companyId, agentId) });
       void queryClient.invalidateQueries({ queryKey: queryKeys.toolsForAgent(companyId, agentId) });
+      return queryClient.invalidateQueries({ queryKey: queryKeys.agentToolAccessInspection(companyId, agentId) });
     },
   });
 }

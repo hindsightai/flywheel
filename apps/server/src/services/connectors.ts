@@ -1,3 +1,4 @@
+import mcp from "@hindsight-os/shared/connectors/mcp.json" with { type: "json" };
 import catalogue from "@hindsight-os/shared/connectors/catalogue.json" with { type: "json" };
 import { and, eq } from "drizzle-orm";
 import { toolConnections, type Database } from "@hindsight-os/db";
@@ -11,7 +12,21 @@ import type { ConnectorAppsService } from "./connector-apps";
  * hundred services, and the only per-company fact is which of them are already connected. Putting it in Postgres
  * would mean a migration every time a provider adds an app.
  */
-const ALL = (catalogue as { connectors: ConnectorDefinition[] }).connectors;
+const ALL = (catalogue as { connectors: ConnectorDefinition[] }).connectors.map((connector) => ({
+  ...connector,
+  // Built-in descriptions also exist for services reached exclusively through another provider.
+  sources: connector.sources.filter((source) => source !== "builtin" || connector.methods.some((method) => method.key !== "remote_mcp")),
+}));
+const mcpServers = new Map(mcp.connectors.map((entry) => [connectorIdentity(entry.name), entry]));
+
+function methodsFor(connector: ConnectorDefinition, source?: ConnectorSource) {
+  if (source === "builtin") return connector.methods.filter((method) => method.key !== "remote_mcp");
+  if (source === "mcp") {
+    const server = mcpServers.get(connector.identity);
+    return connector.methods.filter((method) => server && method.serverUrl === server.serverUrl && method.auth === server.auth);
+  }
+  return connector.methods;
+}
 
 /** Lower-cased once at load, so a keystroke in the search box is a substring test and not fifteen hundred `toLowerCase` calls. */
 const SEARCHABLE = ALL.map((connector) => ({ connector, haystack: `${connector.name} ${connector.slug} ${connector.description}`.toLowerCase() }));
@@ -50,16 +65,24 @@ export function createConnectorsService(deps: { db: Database; apps: Pick<Connect
         .from(toolConnections)
         .where(and(eq(toolConnections.companyId, companyId), eq(toolConnections.enabled, true)));
       const directly = new Set(connectedRows.map((row) => connectorIdentity(row.name)));
-      const authorized = await deps.apps.connectedToolkits(companyId, userId);
-      const isConnected = (connector: ConnectorDefinition) =>
-        directly.has(connector.identity) || Object.values(connector.toolkits).some((toolkit) => typeof toolkit === "string" && authorized.has(toolkit.toLowerCase()));
+      const provider = query.source === "composio" || query.source === "arcade" ? query.source : undefined;
+      const authorized = await deps.apps.connectedToolkits(companyId, userId, provider);
+      const isConnected = (connector: ConnectorDefinition) => {
+        if (provider) {
+          const toolkit = connector.toolkits[provider];
+          return !!toolkit && authorized.has(toolkit.toLowerCase());
+        }
+        if (directly.has(connector.identity)) return true;
+        if (query.source) return false;
+        return Object.values(connector.toolkits).some((toolkit) => typeof toolkit === "string" && authorized.has(toolkit.toLowerCase()));
+      };
 
       const needle = query.q?.trim().toLowerCase() ?? "";
       const matchesText = (entry: (typeof SEARCHABLE)[number]) => needle.length === 0 || entry.haystack.includes(needle);
       const matchesSource = (connector: ConnectorDefinition) => !query.source || connector.sources.includes(query.source);
       const matchesCategory = (connector: ConnectorDefinition) => !query.category || connector.categories.includes(query.category);
 
-      const textMatches = SEARCHABLE.filter(matchesText);
+      const textMatches = SEARCHABLE.filter((entry) => entry.connector.sources.length > 0 && matchesText(entry));
       const sourceCounts: Record<string, number> = {};
       const categoryCounts: Record<string, number> = {};
       for (const { connector } of textMatches) {
@@ -79,7 +102,7 @@ export function createConnectorsService(deps: { db: Database; apps: Pick<Connect
       const cursor = Math.max(query.cursor ?? 0, 0);
       const page = ranked.slice(cursor, cursor + limit);
       return {
-        items: page.map((connector) => ({ ...connector, connected: isConnected(connector) })),
+        items: page.map((connector) => ({ ...connector, methods: methodsFor(connector, query.source), connected: isConnected(connector) })),
         total: ranked.length,
         nextCursor: cursor + limit < ranked.length ? cursor + limit : null,
         sourceCounts,

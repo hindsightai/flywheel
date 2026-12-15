@@ -35,6 +35,7 @@ export const ROUTE_CAPABILITIES: readonly (readonly [method: string, path: strin
    * "Sign in once": the same capability as the decision, because it does the same kind of thing. It opens the
    * company's browser if there is none and makes a saved login, which is connecting a tool by another door.
    */
+  ["POST", "access-requests/{id}/recheck", "tools:configure"],
   ["POST", "access-requests/{id}/sign-in", "tools:configure"],
   /** "Use your saved login for this site too": the same hand as the decision. */
   ["POST", "access-requests/{id}/use-saved-login", "tools:configure"],

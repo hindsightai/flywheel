@@ -95,7 +95,7 @@ export function AgentPage({ agentId, section = "overview", teamSlug }: { agentId
           </div>
         );
       case "tools":
-        return <ToolsTab companyId={company.id} agentId={current.id} />;
+        return <ToolsTab companyId={company.id} agentId={current.id} agentName={current.name} agentHref={base} teamId={team?.id} />;
       case "trust":
         return <TrustSection companyId={company.id} agentId={current.id} />;
       case "keys":
@@ -140,9 +140,14 @@ export function AgentPage({ agentId, section = "overview", teamSlug }: { agentId
       {/* The dialog names where reports go, so the hero waits until the agents list says who the manager is. */}
       <AgentHero agent={current} managerName={agents.isPending ? undefined : (manager?.name ?? null)} />
       {/* Task 4: the first thing under the name is what the agent works on now, on every section. */}
-      <AgentNow agent={current} slug={company.slug} agentsRoot={agentsRoot} />
+      <div className={section === "overview" ? undefined : "order-last md:order-none"}>
+        <AgentNow agent={current} slug={company.slug} agentsRoot={agentsRoot} />
+      </div>
       <div className="flex flex-col gap-6 md:flex-row md:items-start">
-        <SubNav data-testid="agent-nav" linkComponent={Link} groups={groups} className="w-full md:w-[200px]" />
+        <select aria-label={ts("select")} value={section} onChange={(event) => router.push(`${base}/${event.target.value}`)} className="min-h-11 w-full rounded-md border border-border bg-card px-3 text-sm font-medium md:hidden">
+          {groups.map((group) => <optgroup key={group.key} label={group.label}>{group.items.map((item) => <option key={item.key} value={item.key}>{item.label}</option>)}</optgroup>)}
+        </select>
+        <SubNav data-testid="agent-nav" linkComponent={Link} groups={groups} className="hidden md:flex md:w-[200px]" />
         <div className="min-w-0 flex-1" data-section={section}>
           {body}
         </div>

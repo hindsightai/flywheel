@@ -1,6 +1,6 @@
 import type { AccessRequestService } from "../services/access-requests";
 import { createRoute, OpenAPIHono, z } from "@hono/zod-openapi";
-import { AggregatorProvider, ConnectorAppSyncState, ConnectorCategory, ConnectorConnectRequest, ConnectorConnectResult, ConnectorPage, ConnectorRoute, ConnectorSource } from "@hindsight-os/shared";
+import { AggregatorProvider, ConnectorAppSyncState, ConnectorCategory, InstalledServiceAccounts, ConnectorConnectRequest, ConnectorConnectResult, ConnectorPage, ConnectorRoute, ConnectorSource } from "@hindsight-os/shared";
 import type { CurrentUserResolver } from "../auth/current-user";
 import type { AppEnv } from "../env";
 import type { Executor } from "@hindsight-os/db";
@@ -107,6 +107,15 @@ const appsSyncRoute = createRoute({
 
 export function connectorRoutes(deps: { db: Executor; connectTasks: Pick<ConnectTasksService, "connectedWithin">; connectors: ConnectorsService; connectorConnect: ConnectorConnectService; accessRequests?: Pick<AccessRequestService, "beginConnector" | "noteConnectorConnected">; connectorDirect: ConnectorDirectService; connectorApps: ConnectorAppsService; currentUser: CurrentUserResolver }) {
   const app = new OpenAPIHono<AppEnv>();
+  app.openapi(createRoute({
+    method: "get", path: "/api/v1/companies/{companyId}/connectors/accounts", tags,
+    summary: "List the service accounts observed for this operator",
+    request: { params: CompanyIdParam },
+    responses: { 200: { description: "Observed accounts", content: { "application/json": { schema: InstalledServiceAccounts } } } },
+  }), async c => {
+    const user = await deps.currentUser(c);
+    return c.json({ items: await deps.connectorApps.accounts(c.req.valid("param").companyId, user.id) }, 200);
+  });
   app.openapi(listRoute, async (c) => {
     const user = await deps.currentUser(c);
     return c.json(await deps.connectors.list(c.req.valid("param").companyId, user.id, c.req.valid("query")), 200);

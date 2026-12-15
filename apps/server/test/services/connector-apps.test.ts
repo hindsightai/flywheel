@@ -66,6 +66,16 @@ describe("which services an aggregator account has already authorized", () => {
     expect(await card(companyId, apps, "slack")).toMatchObject({ connected: false });
   });
 
+  it("returns separate observed accounts of one toolkit only to their operator", async () => {
+    const { companyId, apps } = await withComposio(["github"]);
+    const accounts = ["main", "custom"].map((id) => ({ id, alias: null, isDefault: id === "main", status: "ACTIVE" }));
+    await apps.record(companyId, "composio", ctx.operator.id, "github", "connected", accounts);
+    expect(await apps.accounts(companyId, ctx.operator.id)).toEqual(accounts.map(account => expect.objectContaining({
+      identity: "github", name: "GitHub", provider: "composio", account,
+    })));
+    expect(await apps.accounts(companyId, newId())).toEqual([]);
+  });
+
   /**
    * Connected first is the whole point of the ranking: an operator's own services should not be on page nine.
    * Composio itself also sorts first — it *is* a connected service, as the tool connection the company holds —
@@ -211,6 +221,10 @@ describe("which services an aggregator account has already authorized", () => {
 
     const after = (await connectors.list(companyId, ctx.operator.id, { q: "slack" })).items.find((item) => item.identity === "slack");
     expect(after).toMatchObject({ connected: true });
+    for (const source of ["builtin", "composio", "arcade"] as const) {
+      const scoped = await connectors.list(companyId, ctx.operator.id, { q: "slack", source });
+      expect(scoped.items.find((row) => row.identity === "slack")).toMatchObject({ connected: source === "composio" });
+    }
   });
 
   /**

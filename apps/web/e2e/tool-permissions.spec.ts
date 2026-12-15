@@ -109,6 +109,31 @@ test.describe.serial("tool permissions: a person allows a held tool once, and it
     expect.soft([204, 404]).toContain((await request.delete(`${apiUrl}/api/v1/companies/${companyId}?deleteBank=true`)).status());
   });
 
+  test("at 400 × 835 a keyboard user can open a service, change a permission and reset it", async ({ page }) => {
+    await page.setViewportSize({ width: 400, height: 835 });
+    await page.goto(`/c/${company.slug}/teams/${team.slug}/settings/tools`);
+    const service = page.getByRole("button", { name: /Sandbox.*actions/i });
+    await expect(service).toBeInViewport();
+    await expect(page.getByRole("searchbox")).toBeInViewport();
+    await expect(page.getByRole("link", { name: "Tools", exact: true }).first()).toBeInViewport();
+    await service.focus();
+    await page.keyboard.press("Enter");
+    const row = page.locator('[data-testid="permission-row"][data-tool="run_code"]');
+    const menu = row.getByRole("combobox");
+    await menu.focus();
+    await page.keyboard.press("Enter");
+    await page.getByRole("option", { name: "Ask me first" }).focus();
+    await page.keyboard.press("Enter");
+    await expect(row).toContainText("This team");
+    await expect(page.getByRole("status").filter({ hasText: "Run code saved" })).toHaveCount(1);
+    await expect(menu).toBeFocused();
+    await row.getByRole("button", { name: /Reset/ }).focus();
+    await page.keyboard.press("Enter");
+    await expect(menu).toHaveText("Allow");
+    await expect(row).toContainText("Organization default");
+    await expect(menu).toBeFocused();
+  });
+
   test("the person approves and allows a held tool, the next call runs with no card, and Off refuses the call after it", async ({ page, request }) => {
     const toolsPage = `/c/${company.slug}/teams/${team.slug}/settings/tools`;
     const row = () => page.locator('[data-testid="permission-row"][data-tool="run_code"]');
@@ -134,7 +159,8 @@ test.describe.serial("tool permissions: a person allows a held tool once, and it
       await page.goto(`/c/${company.slug}/connectors/${connectionId}`);
       const code = page.locator('[data-testid="catalog-row"][data-tool="run_code"]');
       await expect(code.getByText("Deletes", { exact: true })).toBeVisible();
-      await expect(code.getByRole("combobox", { name: "Permission of Run code" })).toHaveText("Ask me first");
+      await expect(code.getByText("Ask me first", { exact: true })).toBeVisible();
+      await expect(code.getByRole("combobox")).toHaveCount(0);
       await shotBothThemes(page, "connector", ["Run code in the sandbox", "Ask me first"]);
     });
 
@@ -156,7 +182,8 @@ test.describe.serial("tool permissions: a person allows a held tool once, and it
 
     await test.step("the team's Tools page shows Allow and This team", async () => {
       await page.goto(toolsPage);
-      await expect(row().getByRole("combobox", { name: "Permission of Run code" })).toHaveText("Allow");
+      await page.getByRole("button", { name: /Sandbox.*actions/i }).click();
+      await expect(row().getByRole("combobox", { name: "Permission of Run code on Sandbox" })).toHaveText("Allow");
       await expect(row().getByText("This team", { exact: true })).toBeVisible();
     });
 
@@ -169,7 +196,8 @@ test.describe.serial("tool permissions: a person allows a held tool once, and it
 
     await test.step("the person sets the tool to Off, and the agent's next call is refused", async () => {
       await page.goto(toolsPage);
-      const menu = row().getByRole("combobox", { name: "Permission of Run code" });
+      await page.getByRole("button", { name: /Sandbox.*actions/i }).click();
+      const menu = row().getByRole("combobox", { name: "Permission of Run code on Sandbox" });
       await expect(menu).toHaveText("Allow");
       const saved = page.waitForResponse((res) => res.url().includes("/tool-permissions") && res.request().method() === "PUT");
       await menu.click();

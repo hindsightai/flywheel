@@ -3,7 +3,7 @@ import { agents, rules, taskInteractions, toolCatalogEntries, toolConnections, t
 import { aGateway, aGrantedCatalog, aPolicy, createBusinessFunction, createBusinessFunctionWithNoGuardrails, createTeam, onlyActionRequest, onlyInvocation, rpc, rpcResult } from "../support/fixtures";
 import { createTestContext, type TestContext } from "../support/harness";
 import { LOCAL_BROWSER_URL } from "../../src/services/browsers";
-import { PACING_DEFAULTS } from "@hindsight-os/shared";
+import { AgentToolAccessInspection, PACING_DEFAULTS } from "@hindsight-os/shared";
 import { silentLog } from "../support/harness";
 import { recordDecisionWithin } from "../../src/services/rule-holds";
 import { TOOL_IS_OFF } from "../../src/services/tool-action-requests";
@@ -29,7 +29,7 @@ async function aTeam(toolNames: string[], over: { applicationKey?: string; guard
     setPermission(ctx.db, { companyId: built.company.id, businessFunctionId, connectionId: built.connection.id, toolName, permission, setBy: person });
   const prefix = over.applicationKey ?? "notion";
   const call = (name: string, args: Record<string, unknown> = {}) => ctx.request("POST", `/api/v1/agents/me/tools/${prefix}__${name}/call`, { arguments: args }, built.key);
-  return { ...built, functionId: fn.id, set, call };
+  return { ...built, teamId: team.id, functionId: fn.id, set, call };
 }
 
 const heldRequests = async (companyId: string) => (await ctx.db.select().from(taskInteractions).where(eq(taskInteractions.companyId, companyId))).filter((row) => row.kind === "approve");
@@ -39,6 +39,77 @@ const acceptHeld = async (companyId: string, body: Record<string, unknown>) => {
 };
 
 describe("a call reads the permission of its tool", () => {
+  it("reports the team decision enforced at invocation and retains an agent-only disabled service", async () => {
+    const { company, agent, functionId, connection, set, call } = await aTeam(["search_pages", "create_page"]);
+    await set("create_page", "ask");
+    await set("search_pages", "off", null);
+    const base = `/api/v1/companies/${company.id}/agents/${agent.id}`;
+    const inspect = async () => {
+      const response = await ctx.request("GET", base + "/tool-access-inspection");
+      expect(response.status).toBe(200);
+      return AgentToolAccessInspection.parse(await response.json()).groups.find(group => group.connectionId === connection.id)!;
+    };
+    const before = await inspect();
+    expect(before.actions).toEqual(expect.arrayContaining([
+      expect.objectContaining({ toolName: "search_pages", permission: "off", source: "organization" }),
+      expect.objectContaining({ toolName: "create_page", permission: "ask", source: "team", businessFunctionId: functionId }),
+    ]));
+    expect(await heldRequests(company.id)).toHaveLength(0);
+    expect((await (await call("create_page")).json()).status).toBe("awaiting_approval");
+    expect((await (await call("search_pages")).json()).status).toBe("denied");
+    await ctx.request("PUT", `${base}/tool-switches/${connection.id}/notion`, { on: false });
+    const after = await inspect();
+    expect(after.on).toBe(false);
+    expect(after.actions.every(action => action.permission === "off" && action.source === "agent")).toBe(true);
+  });
+
+  it("identifies the governing function for a call without a task and preserves each function’s own decision", async () => {
+    const { company, agent, teamId, functionId, set } = await aTeam(["create_page"]);
+    const other = await createBusinessFunctionWithNoGuardrails(ctx, company.id, {
+      teamId, name: "Records", slug: "records", traits: { reviewableOutput: true, hasStages: false, owedToAPerson: false }, deliverableTypes: [],
+    });
+    await set("create_page", "allow");
+    await set("*", "off", other.id);
+    const response = await ctx.request("GET", `/api/v1/companies/${company.id}/agents/${agent.id}/tool-access-inspection`);
+    expect(response.status).toBe(200);
+    const actions = AgentToolAccessInspection.parse(await response.json()).groups.flatMap((group) => group.actions);
+    expect(actions).toEqual(expect.arrayContaining([
+      expect.objectContaining({ businessFunctionId: null, governingFunctionId: other.id, governingToolName: "*", source: "team", permission: "off" }),
+      expect.objectContaining({ businessFunctionId: functionId, permission: "allow" }),
+      expect.objectContaining({ businessFunctionId: other.id, permission: "off" }),
+    ]));
+    expect(await heldRequests(company.id)).toHaveLength(0);
+    expect(ctx.fakeMcp.calls).toHaveLength(0);
+  });
+
+  it("previews the next sampled approval without consuming a turn in the sample", async () => {
+    const { company, agent, functionId, connection, call } = await aTeam(["create_page"]);
+    await ctx.db.update(toolCatalogEntries).set({ riskLevel: "write" }).where(eq(toolCatalogEntries.connectionId, connection.id));
+    await ctx.services.rules.create(company.id, { businessFunctionId: functionId, text: "Review every second new action.",
+      act: "new_kind_of_act", setting: { sampleOneIn: 2 } }, { kind: "user", id: ctx.operator.id });
+    const preview = async () => {
+      const r = await ctx.request("GET", `/api/v1/companies/${company.id}/agents/${agent.id}/tool-access-inspection`);
+      return AgentToolAccessInspection.parse(await r.json()).groups.flatMap((group) => group.actions)[0];
+    };
+    expect(await preview()).toMatchObject({ permission: "allow" });
+    expect(await preview()).toMatchObject({ permission: "allow" });
+    await call("create_page");
+    expect(await preview()).toMatchObject({ permission: "ask", source: "rule" });
+    expect((await (await call("create_page")).json()).status).toBe("awaiting_approval");
+  });
+
+  it("shows each configured service action behind the Composio dispatcher with its own decision", async () => {
+    const execute = "COMPOSIO_MULTI_EXECUTE_TOOL";
+    const { company, agent, set } = await aTeam([execute], { applicationKey: "composio" });
+    await set("GOOGLE_ANALYTICS_RUN_REPORT", "ask");
+    await set("GMAIL_SEND_EMAIL", "off");
+    const r = await ctx.request("GET", `/api/v1/companies/${company.id}/agents/${agent.id}/tool-access-inspection`);
+    const { groups } = AgentToolAccessInspection.parse(await r.json());
+    expect(groups.find((g) => g.identity === "googleanalytics")).toMatchObject({ provider: "composio" });
+    expect(groups.find((g) => g.identity === "googleanalytics")?.actions).toEqual([expect.objectContaining({ toolName: "GOOGLE_ANALYTICS_RUN_REPORT", permission: "ask" })]);
+    expect(groups.find((g) => g.identity === "gmail")?.actions).toEqual([expect.objectContaining({ toolName: "GMAIL_SEND_EMAIL", permission: "off" })]);
+  });
+
   it("runs browser_end of Hindsight Browser with no request, though its stored label is destructive and the guardrails exist", async () => {
     const { company, connection, call } = await aTeam(["browser_end"], { applicationKey: "hindsight_browser", guardrails: true });
     await ctx.db.update(toolConnections).set({ config: { url: LOCAL_BROWSER_URL } }).where(eq(toolConnections.id, connection.id));

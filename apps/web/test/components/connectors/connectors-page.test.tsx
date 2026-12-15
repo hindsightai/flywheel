@@ -1,13 +1,16 @@
-import { screen, waitFor, within } from "@testing-library/react";
+import { screen, waitFor } from "@testing-library/react";
 import { connectionWorkTitle } from "@hindsight-os/shared";
 import { businessFunction, functionTasksPath, solution, workProduct } from "@/components/teams/test-fixtures";
-import { accessRequest, api, company, ids, toolConnection } from "@test/fixtures";
+import { accessRequest, api, company, ids, me, toolConnection } from "@test/fixtures";
 import { mockFetch, type MockRoute } from "@test/mock-fetch";
 import { renderWithProviders } from "@test/render";
 import { ConnectorsPage } from "../../../src/components/connectors/connectors-page";
 
 const co = company();
-const connections = (items: unknown[]): MockRoute[] => [{ path: api(`/companies/${ids.company}/tool-connections`), body: { items } }];
+const connections = (items: unknown[]): MockRoute[] => [
+  { path: api("/me"), body: me() },
+  { path: api(`/companies/${ids.company}/tool-connections`), body: { items } },
+];
 
 /** Browse reads the catalogue, the aggregators and the sweep state; this page test only cares what `q` reaches. */
 const browse = (): MockRoute[] => [
@@ -26,38 +29,27 @@ const requested = (items: unknown[] = []): MockRoute[] => [
 const composio = { provider: "composio", status: "not_connected", authKind: "api_key", supportsOAuth: false, secretKey: "COMPOSIO_API_KEY", url: "https://connect.composio.dev/mcp", userId: null, toolCount: null, messageCode: "not_connected", messageParams: {}, checkedAt: null, updatedAt: null };
 
 describe("the Connectors page", () => {
-  /** P20: the page names the connections the team asked for before it lists the aggregators. */
-  it("lists the connections the team asked for first, then the aggregators", async () => {
-    mockFetch([...connections([]), ...requested(), { path: api(`/companies/${ids.company}/aggregators`), body: { items: [composio] } }]);
+  it("opens on connected accounts and preserves each provider account identity in its link", async () => {
+    const accounts = ["primary", "secondary"].map(id => ({
+      connectionId: ids.connection, identity: "github", name: "GitHub", provider: "composio",
+      account: { id, alias: null, status: "ACTIVE", isDefault: false }, checkedAt: new Date().toISOString(),
+    }));
+    mockFetch([...connections([]), { path: api(`/companies/${ids.company}/connectors/accounts`), body: { items: accounts } }]);
     open();
-    const asked = await screen.findByTestId("requested-connections");
-    expect(within(asked).getByRole("heading", { name: "What your teams asked for" })).toBeInTheDocument();
-    const row = await within(asked).findByTestId("requested-youtube");
-    expect(row).toHaveTextContent("YouTube");
-    expect(row).toHaveTextContent("Example channel");
-    expect(row).toHaveTextContent("Upload, schedule, comments");
-    expect(row).toHaveTextContent("Not connected");
-    expect(within(row).getByRole("link", { name: "Connect YouTube" })).toHaveAttribute("href", "/c/acme/connectors?section=browse&q=YouTube");
-    const accounts = await screen.findByRole("heading", { name: "Your accounts" });
-    expect(asked.compareDocumentPosition(accounts) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(await screen.findByRole("link", { name: /GitHub.*secondary/ })).toHaveAttribute("href",
+      `/c/acme/connectors/${ids.connection}?service=github&account=secondary`);
+    expect(screen.getByRole("link", { name: /GitHub.*primary/ })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Add account" })).toHaveAttribute("href", "/c/acme/connectors?section=browse");
   });
 
-  /** The slot made a task at install, with the sign-in request on it. The row opens that task. */
-  it("links an open connection to the task that holds its sign-in request", async () => {
+  it("keeps setup task outcomes separate from current account health", async () => {
     const slot = solution().startingWork.connections[0]!;
-    mockFetch([...connections([]), ...requested([workProduct({ identifier: "MEDA-401", title: connectionWorkTitle(slot), setupSlotKey: slot.key })])]);
+    mockFetch([...connections([]), ...requested([workProduct({ title: connectionWorkTitle(slot), setupSlotKey: slot.key, status: "done" })]),
+      { path: /\/connectors\/accounts$/u, body: { items: [] } }]);
     open();
-    const row = await screen.findByTestId("requested-youtube");
-    expect(await within(row).findByRole("link", { name: "Open the task" })).toHaveAttribute("href", "/c/acme/tasks/MEDA-401");
-  });
-
-  it("says when the person skipped a requested connection, and offers no link for it", async () => {
-    const slot = solution().startingWork.connections[0]!;
-    mockFetch([...connections([]), ...requested([workProduct({ title: connectionWorkTitle(slot), setupSlotKey: slot.key, status: "done", completedAt: "2026-10-28T09:00:00.000Z", resolution: "Skipped." })])]);
-    open();
-    const row = await screen.findByTestId("requested-youtube");
-    await waitFor(() => expect(row).toHaveTextContent("Skipped"));
-    expect(within(row).queryByRole("link", { name: "Connect YouTube" })).toBeNull();
+    expect(await screen.findByText("No tools are connected yet.")).toBeInTheDocument();
+    expect(screen.queryByText("Connected")).toBeNull();
+    expect(screen.queryByRole("link", { name: "Connect YouTube" })).toBeNull();
   });
 
   it("shows each connection with its health and how many tools it offers", async () => {
@@ -91,25 +83,20 @@ describe("the Connectors page", () => {
   });
 
   it("the empty state says what a connection is for and sends the operator to the catalogue", async () => {
-    mockFetch(connections([]));
+    mockFetch([...connections([]), { path: /\/connectors\/accounts$/u, body: { items: [] } }]);
     open();
     expect(await screen.findByText("No tools are connected yet.")).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Browse connectors" })).toHaveAttribute("href", "/c/acme/connectors?section=browse");
+    expect(screen.getByRole("link", { name: "Add account" })).toHaveAttribute("href", "/c/acme/connectors?section=browse");
   });
 
-  /** No screen drew an agent's access request before. The page lists the pending ones after the team's slots. */
-  it("lists what the agents asked for after what the teams asked for", async () => {
-    mockFetch([
-      ...connections([]),
-      ...requested(),
-      { path: api(`/companies/${ids.company}/aggregators`), body: { items: [composio] } },
-      { path: api(`/companies/${ids.company}/access-requests`), body: { items: [accessRequest({ account: "Stripe" })], browserConnectionId: null } },
-    ]);
+  it("opens a specific pending request even when the resource has no bound account", async () => {
+    globalThis.__hosTestSearch = `request=${ids.accessRequest}`;
+    mockFetch([...connections([]), { path: api(`/companies/${ids.company}/access-requests`),
+      body: { items: [accessRequest({ account: "Stripe" })], browserConnectionId: null } }]);
     open();
-    const asked = await screen.findByTestId("access-requests");
-    expect(within(asked).getByText("Stripe")).toBeInTheDocument();
-    const teams = await screen.findByTestId("requested-connections");
-    expect(teams.compareDocumentPosition(asked) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    const issue = await screen.findByText("Review access to Stripe");
+    expect(issue.closest("details")).toHaveAttribute("open");
+    expect(await screen.findByText("Stripe")).toBeInTheDocument();
   });
 
   /** A connect task sent the person here with `?pending=`. The page opens that provider's setup on the tool. */

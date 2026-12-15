@@ -42,6 +42,16 @@ describe("AgentPage, one address per agent", () => {
 });
 
 describe("AgentPage", () => {
+  it("opens sections from the compact profile selector, keeping the team address", async () => {
+    mockFetch(routes());
+    renderWithProviders(<AgentPage agentId={ids.writer} section="runs" teamSlug="research" />, { company: company() });
+    const select = await screen.findByRole("combobox", { name: "Agent section" });
+    expect(select).toHaveValue("runs");
+    await userEvent.selectOptions(select, "tools");
+    expect(useRouter().push).toHaveBeenCalledWith(`/c/acme/teams/research/agents/${ids.writer}/tools`);
+    expect(screen.getByRole("button", { name: "Agent actions" })).toBeInTheDocument();
+  });
+
   it("shows a skeleton while loading", () => {
     pendingFetch();
     renderWithProviders(<AgentPage agentId={ids.writer} />, { company: company() });

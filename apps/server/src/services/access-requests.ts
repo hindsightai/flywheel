@@ -1,8 +1,11 @@
+import catalogue from "@hindsight-os/shared/connectors/catalogue.json" with { type: "json" };
 import { createHash } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import { and, eq, isNull } from "drizzle-orm";
 import {
   accessRequests,
+  connectorAppSnapshots,
+  toolApplications,
   browserIdentities,
   browserSettings,
   businessFunctions,
@@ -23,11 +26,13 @@ import {
   type ToolWays,
   type AccessRequest,
   type AccessRequestCreate,
+  type ConnectorDefinition,
   type AccessRequestDecide,
   type AccessRequestSignIn,
   type AccessRequestSignInResult,
   type AccessRequestView,
   type AccessRequestVerification,
+  type RecheckAccessResource,
   type AccessRequestUseSavedLogin,
   type Actor,
 } from "@hindsight-os/shared";
@@ -139,6 +144,7 @@ export interface AccessRequestDeps {
 
 /** The account an ask is stored under, and the scope of its saved logins (`browser-scope`). */
 interface Asked {
+  functionId: string | null;
   account: string;
   legacyAccounts?: string[];
   /** What the boss reads, when it differs from `account`. */
@@ -253,7 +259,7 @@ export function createAccessRequestService(deps: AccessRequestDeps) {
   // Keep the existing unique storage key bounded even for long service URLs. shownAs holds the human label.
   function resourceKey(asked: Asked, input: AskInput) {
     const key = [asked.scope, input.identity ?? null, input.identity ? null : originOf(input.origins[0]),
-      input.target ? ["target", input.target.resourceId, input.kind ?? null] : ["account", input.account]];
+      input.target ? ["target", input.target.resourceId, input.kind ?? null, ...(input.checked ? [input.checked.connectionId, input.checked.accountId, input.checked.identityId] : [])] : ["account", input.account]];
     return "access-request-resource:" + createHash("sha256").update(JSON.stringify(key)).digest("hex");
   }
 
@@ -269,12 +275,34 @@ export function createAccessRequestService(deps: AccessRequestDeps) {
   ): Promise<AccessRequest> {
     const requester = actorPair(by);
     const disambiguate = !!input.target || scoped.some(row => row.account === asked.account);
+    const checked = input.checked;
+    if (checked) {
+      if (!input.target || !answers.runId) throw new ValidationError("A resource observation needs a target and a reporting task");
+      const [connection] = await executor.select({ id: toolConnections.id, provider: toolApplications.key }).from(toolConnections)
+        .innerJoin(toolApplications, eq(toolApplications.id, toolConnections.applicationId))
+        .where(and(eq(toolConnections.companyId, companyId), eq(toolConnections.id, checked.connectionId)));
+      if (!connection) throw new ValidationError("The checked connection is not in this organization");
+      if (checked.identityId) {
+        const login = (await savedLogins(executor, companyId)).find(login => login.id === checked.identityId && login.connectionId === checked.connectionId && loginInScope(login, asked.scope));
+        if (!login || checked.accountId) throw new ValidationError("The checked login does not belong to this team and connection");
+      } else if (checked.accountId) {
+        const definition = (catalogue as { connectors: ConnectorDefinition[] }).connectors.find(row => row.identity === input.identity);
+        const toolkit = definition?.toolkits[connection.provider];
+        const observations = toolkit ? await executor.select({ accounts: connectorAppSnapshots.accounts }).from(connectorAppSnapshots)
+          .where(and(eq(connectorAppSnapshots.companyId, companyId), eq(connectorAppSnapshots.connectionId, connection.id), eq(connectorAppSnapshots.toolkit, toolkit))) : [];
+        if (!observations.some(row => row.accounts.some(account => account.id === checked.accountId))) {
+          throw new ValidationError("Name a provider account observed on this connection and service");
+        }
+      }
+    }
     const row = await repo.insertAccessRequest(executor, {
       id: newId(),
       companyId,
       account: disambiguate ? resourceKey(asked, input) : asked.account,
       shownAs: disambiguate ? asked.shownAs ?? input.account : asked.shownAs,
       teamId: asked.scope,
+      businessFunctionId: asked.functionId,
+      ...(checked ? { lastCheck: { ...checked, status: "mismatch", checkedAt: new Date().toISOString(), ...(input.identity && checked.accountId ? { service: input.identity } : {}) } } : {}),
       purpose: input.purpose,
       target: input.target ?? null,
       origins: input.origins,
@@ -307,13 +335,13 @@ export function createAccessRequestService(deps: AccessRequestDeps) {
           .limit(1)
       : [];
     const scope = await browserScopeOfTask(executor, companyId, taskId);
-    if (!scope) return { account, shownAs: null, scope };
+    if (!scope) return { account, shownAs: null, scope, functionId };
     const scopedAccount = `${account} [${scope}]`;
-    if (!fn || !functionId) return { account: scopedAccount, shownAs: account, scope, legacyAccounts: [account] };
+    if (!fn || !functionId) return { functionId, account: scopedAccount, shownAs: account, scope, legacyAccounts: [account] };
     // Two functions of one entry ask for the same account. Each ask is keyed by its function's slug, so neither waits
     // on the other's, and the boss reads the function's name.
     const shared = fn.signsInApart || (await entryInstalledBefore(executor, companyId, fn.solutionKey, functionId));
-    return { account: scopedAccount, shownAs: shared ? `${account} (${fn.name})` : account, scope, legacyAccounts: [account, `${account} (${fn.slug})`] };
+    return { functionId, account: scopedAccount, shownAs: shared ? `${account} (${fn.name})` : account, scope, legacyAccounts: [account, `${account} (${fn.slug})`] };
   }
 
   /** The company has no browser yet, so open one: the same connection the catalogue's own card makes. */
@@ -358,6 +386,8 @@ export function createAccessRequestService(deps: AccessRequestDeps) {
       site && priorSite ? site === priorSite : undefined;
     if (provider === false) return false;
     if (input.target || row.target) {
+      if (input.checked && (input.checked.accountId !== row.lastCheck?.accountId ||
+        input.checked.connectionId !== row.lastCheck?.connectionId || input.checked.identityId !== row.lastCheck?.identityId)) return false;
       const sameKindOnly = !row.identity && !input.identity && !site && !priorSite && row.kind === (input.kind ?? null);
       return (provider === true || sameKindOnly) && !!input.target && input.target.resourceId === row.target?.resourceId;
     }
@@ -877,6 +907,44 @@ export function createAccessRequestService(deps: AccessRequestDeps) {
       return noteConnectorConnected(companyId, userId, await deps.connectorConnect.status(companyId, userId, identity, provider), binding);
     },
 
+    async recheck(companyId: string, id: string, userId: string, input: RecheckAccessResource) {
+      const row = await repo.findAccessRequest(db, companyId, id);
+      if (!row?.target || !row.lastCheck) throw new NotFoundError("Resource check not found");
+      await actionContext(db, row, input.expectedAttemptId, userId);
+      const check = row.lastCheck;
+      const selectedResource = check.resources?.find(resource => resource.resourceId === input.resourceId);
+      if (input.resourceId && !selectedResource) throw new ValidationError("Select a resource returned by the last check");
+      const handoff: NonNullable<typeof row.handoff> = {
+        id: newId(), userId, connectionId: check.connectionId, attemptId: input.expectedAttemptId, ready: true,
+        ...(selectedResource ? { selectedResource } : {}),
+      };
+      if (check.service && check.accountId) {
+        const connection = await deps.connectorConnect.aggregatorConnection(companyId, "composio");
+        if (connection?.id !== check.connectionId) throw new ConflictError("The checked connection has changed");
+        const status = await deps.connectorConnect.status(companyId, userId, check.service, "composio");
+        const account = status.accounts.find(account => account.id === check.accountId && account.status === "ACTIVE");
+        if (!account) throw new ConflictError("The checked account is no longer authorized");
+        handoff.connector = { identity: check.service, provider: "composio", accountId: account.id, alias: account.alias ?? "" };
+      } else if (check.identityId) {
+        handoff.identityId = check.identityId;
+      } else {
+        const [direct] = await db.select({ enabled: toolConnections.enabled }).from(toolConnections)
+          .where(and(eq(toolConnections.id, check.connectionId), eq(toolConnections.companyId, companyId)));
+        if (!direct?.enabled) throw new ConflictError("The checked connection is no longer enabled");
+      }
+      return db.transaction(async tx => {
+        const current = await repo.lockAccessRequest(tx, companyId, id);
+        if (!current || current.lastCheck?.checkedAt !== check.checkedAt || current.handoff?.id !== row.handoff?.id) throw new ConflictError("The resource check has changed");
+        await actionContext(tx, current, input.expectedAttemptId, userId);
+        if (handoff.identityId) {
+          const login = (await savedLogins(tx, companyId)).find(login => login.id === handoff.identityId &&
+            login.connectionId === check.connectionId && login.allowedProfileIds?.includes(login.id) && loginInScope(login, current.teamId) && loginHolds(login));
+          if (!login) throw new ConflictError("The checked browser login is no longer available");
+        }
+        return readyForVerification(tx, current, handoff, { kind: "user", id: userId });
+      });
+    },
+
     async verify(companyId: string, id: string, agentId: string, taskId: string | null, input: AccessRequestVerification) {
       return db.transaction(async (tx) => {
         await lockCompany(tx, companyId);
@@ -894,6 +962,14 @@ export function createAccessRequestService(deps: AccessRequestDeps) {
           throw new ValidationError("Report whether the observed resource matches the requested resource");
         }
         const by: Actor = { kind: "agent", id: agentId };
+        await repo.updateAccessRequest(tx, id, { lastCheck: {
+          ...(input.operation ? { operation: input.operation } : {}),
+          checkedAt: new Date().toISOString(), status: input.status, observed: input.observed, evidence: input.evidence,
+          connectionId: handoff.connectionId,
+          ...(handoff.identityId ? { identityId: handoff.identityId } : {}),
+          ...(handoff.connector ? { service: handoff.connector.identity, accountId: handoff.connector.accountId } : {}),
+          ...(input.resources ? { resources: input.resources } : {}),
+        } });
         if (input.status === "verified") {
           const [connection] = await tx.select({ enabled: toolConnections.enabled }).from(toolConnections)
             .where(and(eq(toolConnections.companyId, companyId), eq(toolConnections.id, handoff.connectionId)));
@@ -992,7 +1068,7 @@ export function createAccessRequestService(deps: AccessRequestDeps) {
         ...(row.target && row.handoff?.ready ? { accessVerifications: [{
           requestId: row.id,
           threadId: requestThread?.threadId,
-          handoffId: row.handoff.id, target: row.target, connectionId: row.handoff.connectionId,
+          handoffId: row.handoff.id, target: row.target, ...(row.handoff.selectedResource ? { selectedResource: row.handoff.selectedResource } : {}), connectionId: row.handoff.connectionId,
           ...(row.handoff.identityId ? { identityId: row.handoff.identityId } : {}),
           ...(row.handoff.connector ? { connector: row.handoff.connector } : {}),
         }] } : {}),

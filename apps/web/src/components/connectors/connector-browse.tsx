@@ -9,6 +9,7 @@ import { Badge, Button, Input } from "@hindsight-os/ui";
 import { DirectConnectDialog } from "@/components/connectors/direct-connect-dialog";
 import { useConnectConnector, useConnectorAppSync, useConnectorStatus, useConnectors, useSyncConnectorApps } from "@/lib/api/connectors";
 import { useAggregators } from "@/lib/api/aggregators";
+import { useCan } from "@/lib/api/me";
 import { useErrorToast } from "@/lib/api/errors";
 import { useCompany } from "@/components/company-context";
 import { ErrorState } from "@/components/error-state";
@@ -34,6 +35,9 @@ export function ConnectorBrowse({ companyId, initialQuery = "" }: { companyId: s
   const filters = useMemo(() => ({ q, source, category }), [q, source, category]);
   const connectors = useConnectors(companyId, filters);
 
+  const canConfigure = useCan(companyId, "connections:configure");
+  const accounts = useAggregators(companyId);
+  const held = accounts.data?.filter((account) => account.status === "connected").map((account) => account.provider) ?? [];
   const first = connectors.data?.pages[0];
   const items = connectors.data?.pages.flatMap((page) => page.items) ?? [];
 
@@ -44,7 +48,7 @@ export function ConnectorBrowse({ companyId, initialQuery = "" }: { companyId: s
         <p className="text-[13px] leading-[19px] text-muted-foreground">{first ? t("subtitle", { count: first.total }) : t("subtitleLoading")}</p>
       </div>
 
-      <AlreadyConnected companyId={companyId} />
+      {canConfigure && <AlreadyConnected companyId={companyId} />}
 
       <div className="relative">
         <Search aria-hidden className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
@@ -76,7 +80,7 @@ export function ConnectorBrowse({ companyId, initialQuery = "" }: { companyId: s
         <>
           <ul className="grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
             {items.map((connector) => (
-              <ConnectorCard key={connector.identity} connector={connector} />
+              <ConnectorCard key={`${source ?? "all"}-${connector.identity}`} connector={connector} source={source} held={held} canConfigure={canConfigure && accounts.isSuccess} />
             ))}
           </ul>
           {connectors.hasNextPage ? (
@@ -106,34 +110,32 @@ function FilterChip({ active, onClick, label, count }: { active: boolean; onClic
   );
 }
 
-/**
- * One service, and the one control that matters on it.
- *
- * A service offered by both aggregators is two routes to the same thing, so Connect goes through whichever one
- * this company actually has an account with — and where it has both, the first that offers this service. The
- * operator is choosing a service here, not a route to it.
- */
-function ConnectorCard({ connector }: { connector: ConnectorListItem }) {
+function ConnectorCard({ connector, source, held, canConfigure }: { canConfigure: boolean; connector: ConnectorListItem; source: ConnectorSource | null; held: AggregatorProvider[] }) {
   const t = useTranslations("connectors.browse");
   const tc = useTranslations("connectors.setup");
   const company = useCompany();
   const toastError = useErrorToast();
   const connect = useConnectConnector(company.id);
   const [awaiting, setAwaiting] = useState(false);
+  const [alias, setAlias] = useState<string | null>(null);
+  const cache = useQueryClient();
 
-  // An aggregator this company has connected can authorize the service; failing that, a definition with a method
-  // of its own is connected directly (P5b close). A service with neither has no route and no button.
-  const aggregator = (connector.sources.find((source) => source === "composio" || source === "arcade") ?? null) as AggregatorProvider | null;
+  const providers = connector.sources.filter((value) => value === "composio" || value === "arcade");
   const direct = connector.methods.length > 0;
-  const route: ConnectorRoute | null = aggregator ?? (direct ? "direct" : null);
+  const route: ConnectorRoute | null = source === "composio" || source === "arcade"
+    ? source
+    : direct ? "direct" : source ? null : providers.find((provider) => held.includes(provider)) ?? providers[0] ?? null;
   const [dialogOpen, setDialogOpen] = useState(false);
   const status = useConnectorStatus(company.id, connector.identity, route, awaiting);
   const live = status.data?.status ?? (connect.data?.status ?? null);
 
   useEffect(() => {
     // The authorization finishes in another tab, the way the aggregator sign-in does. Stop waiting when it lands.
-    if (awaiting && live === "connected") setAwaiting(false);
-  }, [awaiting, live]);
+    if (awaiting && live === "connected" && (!alias || status.data?.accounts.some(row => row.alias === alias && row.status === "ACTIVE"))) {
+      setAwaiting(false);
+      void cache.invalidateQueries({ queryKey: ["company", company.id, "connectors"] });
+    }
+  }, [awaiting, live, alias, status.data, cache, company.id]);
 
   const connected = connector.connected || live === "connected";
 
@@ -150,7 +152,7 @@ function ConnectorCard({ connector }: { connector: ConnectorListItem }) {
         <p className="mt-1 text-[11px] text-muted-foreground">{connector.sources.map((value) => t(`source.${value}`)).join(" · ")}</p>
         {connect.data && !connected ? <p className="mt-1 text-[11px] text-foreground">{tc(`message.${connect.data.messageCode}`, { ...connect.data.messageParams, service: connector.name })}</p> : null}
       </div>
-      {route === "direct" && !connected ? (
+      {canConfigure && route === "direct" && !connected ? (
         <>
           <Button variant="outline" size="sm" disabled={awaiting} onClick={() => setDialogOpen(true)}>
             {awaiting ? tc("waiting") : tc("connect")}
@@ -170,14 +172,16 @@ function ConnectorCard({ connector }: { connector: ConnectorListItem }) {
           />
         </>
       ) : null}
-      {route && route !== "direct" && !connected ? (
+      {canConfigure && route && route !== "direct" && (!connected || route === "composio") ? (
         <Button
           variant="outline"
           size="sm"
           disabled={connect.isPending || awaiting}
-          onClick={() =>
+          onClick={() => {
+            const newAlias = connected ? `account-${crypto.randomUUID()}` : null;
+            setAlias(newAlias);
             connect.mutate(
-              { identity: connector.identity, provider: route },
+              { identity: connector.identity, provider: route, ...(newAlias ? { another: true, alias: newAlias } : {}) },
               {
                 onSuccess: (result) => {
                   if (result.status !== "authorization_required" || !result.authorizationUrl) return;
@@ -187,10 +191,10 @@ function ConnectorCard({ connector }: { connector: ConnectorListItem }) {
                 },
                 onError: (err) => toastError(err),
               },
-            )
-          }
+            );
+          }}
         >
-          {awaiting ? tc("waiting") : connect.isPending ? tc("connecting") : tc("connect")}
+          {awaiting ? tc("waiting") : connect.isPending ? tc("connecting") : connected ? tc("another") : tc("connect")}
         </Button>
       ) : null}
     </li>

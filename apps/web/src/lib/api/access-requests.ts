@@ -1,7 +1,7 @@
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { AccessRequest, AccessRequestSignInResult, AccessRequestView } from "@hindsight-os/shared";
+import { AccessRequest, type RecheckAccessResource, AccessRequestSignInResult, AccessRequestView } from "@hindsight-os/shared";
 import { apiFetch } from "./client";
 import { useErrorToast } from "./errors";
 import { queryKeys } from "./keys";
@@ -65,5 +65,14 @@ export function useUseSavedLogin(companyId: string) {
     mutationFn: ({ id, ...body }: { id: string; identityId: string; expectedAttemptId?: string | undefined }) => apiFetch(`/companies/${companyId}/access-requests/${id}/use-saved-login`, { method: "POST", body, schema: AccessRequest }),
     onSuccess: () => void queryClient.invalidateQueries({ queryKey: queryKeys.company(companyId) }),
     onError: (err) => toastError(err),
+  });
+}
+
+export function useRecheckResource(companyId: string) {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, ...body }: RecheckAccessResource & { id: string }) =>
+      apiFetch(`/companies/${companyId}/access-requests/${id}/recheck`, { method: "POST", body, schema: AccessRequest }),
+    onSuccess: () => client.invalidateQueries({ queryKey: queryKeys.accessRequests(companyId) }),
   });
 }

@@ -230,6 +230,13 @@ export const ConnectorAppAccount = z
   .meta({ id: "ConnectorAppAccount" });
 export type ConnectorAppAccount = z.infer<typeof ConnectorAppAccount>;
 
+export const InstalledServiceAccount = z.object({
+  connectionId: Id, identity: z.string(), name: z.string(), provider: AggregatorProvider,
+  account: ConnectorAppAccount.nullable(), checkedAt: z.iso.datetime(),
+});
+export type InstalledServiceAccount = z.infer<typeof InstalledServiceAccount>;
+export const InstalledServiceAccounts = z.object({ items: z.array(InstalledServiceAccount) });
+
 /**
  * How to connect: through an aggregator the company holds, or directly by one of the definition's own methods.
  *

@@ -55,6 +55,16 @@ describe("the organization's Tools page (Task C3)", () => {
     expect(headings.indexOf("Every team")).toBeLessThan(headings.indexOf("Limits"));
   });
 
+  it("focuses the requested organization setting after loading and preserves the link back to the agent", async () => {
+    const returnTo = `/c/acme/teams/research/agents/${ids.writer}/tools?connection=${ids.connection}&service=notion`;
+    globalThis.__hosTestSearch = new URLSearchParams({ connection: ids.connection, action: "delete_page", returnTo }).toString();
+    mockFetch([{ path: `${base}/tool-policies`, body: { items: [] } }, ...rest()]);
+    open();
+    const row = await screen.findByTestId("permission-row");
+    await waitFor(() => expect(row).toHaveFocus());
+    expect(screen.getByRole("link", { name: "Back to tools" })).toHaveAttribute("href", returnTo);
+  });
+
   it("a change for every team sends no team", async () => {
     const calls = mockFetch([
       { path: `${base}/tool-policies`, body: { items: [] } },

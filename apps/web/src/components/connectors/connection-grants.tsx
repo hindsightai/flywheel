@@ -14,7 +14,7 @@ import { useCreateConnectionGrant, useRevokeConnectionGrant } from "@/lib/api/to
  * composes, because a 403 body has no renderer on the other side; repeating it here as a key would be two
  * places to keep one sentence true.
  */
-export function ConnectionGrants({ companyId, connectionId, grants, agents }: { companyId: string; connectionId: string; grants: ConnectionGrant[]; agents: Agent[] }) {
+export function ConnectionGrants({ companyId, connectionId, grants, agents, readOnly = false }: { companyId: string; connectionId: string; grants: ConnectionGrant[]; agents: Agent[]; readOnly?: boolean }) {
   const t = useTranslations("connectors.grants");
   const message = useApiErrorMessage();
   const grant = useCreateConnectionGrant(companyId, connectionId);
@@ -36,14 +36,14 @@ export function ConnectionGrants({ companyId, connectionId, grants, agents }: { 
           {active.map((row) => (
             <li key={row.id} className="flex flex-wrap items-center justify-between gap-2 rounded-[12px] border border-border bg-card px-3 py-2">
               <span className="text-[13px] text-foreground">{row.kind === "organization" ? t("organization") : t("agent", { name: nameOf(row.agentId ?? "") })}</span>
-              <Button variant="ghost" size="sm" onClick={() => revoke.mutate(row.id)} disabled={revoke.isPending}>
+              {!readOnly && <Button variant="ghost" size="sm" onClick={() => revoke.mutate(row.id)} disabled={revoke.isPending}>
                 {t("revoke")}
-              </Button>
+              </Button>}
             </li>
           ))}
         </ul>
       )}
-      <Select
+      {!readOnly && <><p className="text-sm text-muted-foreground">{t("effect")}</p><Select
         value=""
         onValueChange={(agentId) => {
           grant.reset();
@@ -61,7 +61,7 @@ export function ConnectionGrants({ companyId, connectionId, grants, agents }: { 
             </SelectItem>
           ))}
         </SelectContent>
-      </Select>
+      </Select></>}
       {failure ? (
         <p role="alert" className="text-[13px] leading-[19px] text-danger-text">
           {failure}

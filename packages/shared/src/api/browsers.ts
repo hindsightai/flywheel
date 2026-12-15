@@ -164,6 +164,8 @@ export type BrowserDevice = z.infer<typeof BrowserDevice>;
 const Origin = z.string().max(200).regex(/^https?:\/\/[A-Za-z0-9.-]+(?::\d{1,5})?\/?$/, "an origin such as https://www.youtube.com");
 export const BrowserIdentity = z
   .object({
+    sourceTaskId: Id.optional(),
+    teamId: Id.nullish(),
     id: Id,
     connectionId: Id,
     name: z.string(),

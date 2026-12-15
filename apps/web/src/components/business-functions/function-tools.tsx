@@ -2,14 +2,15 @@
 
 import { Check } from "lucide-react";
 import { useTranslations } from "next-intl";
-import { findKind, kindToolName, type ConnectionLevel, type ConnectorKindKey, type Improvement, type KindTools } from "@hindsight-os/shared";
+import { findKind, kindToolName, type ConnectionLevel, type ConnectorKindKey, type Improvement } from "@hindsight-os/shared";
 import { Badge } from "@hindsight-os/ui";
+import { ErrorState } from "@/components/error-state";
 import { Link } from "@/i18n/navigation";
 import { useKindTools } from "@/lib/api/connector-ways";
 import { useImprovements } from "@/lib/api/improvements";
 import { formatDay } from "@/lib/format";
 import { distinct } from "@/lib/sentences";
-import { toolOfSlot, type ConnectionState } from "@/lib/team-work";
+import type { ConnectionState } from "@/lib/team-work";
 
 /** One kind of tool the function can use. The slot of its entry, the team's suggestion, or both. */
 export interface ToolRow {
@@ -74,21 +75,13 @@ export function toolRows(states: readonly ConnectionState[], improvements: reado
   return rows;
 }
 
-/** The tool that fills the row now, by name. Null while nothing is connected. */
-export function connectedTool(row: ToolRow, tools: KindTools | undefined): string | null {
-  const connected = tools?.tools.find((tool) => tool.connected);
-  if (connected) return connected.name;
-  if (row.state?.connected) return toolOfSlot(row.state) ?? row.label;
-  return null;
-}
-
 /**
  * The function's connections: one row per kind of tool it can use.
  *
  * Each row says whether a tool of the kind is connected, and which one. A row with nothing connected has a Connect
  * action and one line on what the team does without the tool. The reasons are behind a Why disclosure.
  */
-export function FunctionTools({ companyId, slug, functionId, states }: { companyId: string; slug: string; functionId: string; states: readonly ConnectionState[] }) {
+export function FunctionTools({ companyId, slug, functionId, teamPath, states }: { companyId: string; slug: string; functionId: string; teamPath: string | null; states: readonly ConnectionState[] }) {
   const t = useTranslations("businessFunction.tools");
   const improvements = useImprovements(companyId, functionId);
   const rows = toolRows(states, improvements.data?.items ?? []);
@@ -110,7 +103,7 @@ export function FunctionTools({ companyId, slug, functionId, states }: { company
       ) : (
         <ul className="flex flex-col divide-y divide-border">
           {rows.map((row) => (
-            <ToolRowItem key={row.key} companyId={companyId} slug={slug} row={row} />
+            <ToolRowItem key={row.key} companyId={companyId} slug={slug} functionId={functionId} teamPath={teamPath} row={row} />
           ))}
         </ul>
       )}
@@ -118,14 +111,23 @@ export function FunctionTools({ companyId, slug, functionId, states }: { company
   );
 }
 
-function ToolRowItem({ companyId, slug, row }: { companyId: string; slug: string; row: ToolRow }) {
+function ToolRowItem({ companyId, slug, functionId, teamPath, row }: { companyId: string; slug: string; functionId: string; teamPath: string | null; row: ToolRow }) {
   const t = useTranslations("businessFunction.tools");
   const tools = useKindTools(companyId, row.kind, row.suggested);
-  const tool = connectedTool(row, tools.data);
+  const connected = tools.data?.tools.find(tool => tool.connected && tool.identity === (row.state?.task?.setupToolIdentity ?? row.suggested)) ?? tools.data?.tools.find(tool => tool.connected);
+  const tool = connected?.name ?? null;
+  const way = connected?.ways.find(way => way.kind === "connected");
+  const settings = new URLSearchParams({ function: functionId });
+  if (way?.connectionId) settings.set("connection", way.connectionId);
+  if (connected) settings.set("service", connected.identity);
+  if (connected && !way?.connectionId) settings.set("q", connected.name);
+  const toolsHref = teamPath && connected ? `${teamPath}/settings/tools?${settings}` : null;
   const skippedAt = tool === null ? (row.state?.skippedAt ?? null) : null;
   const searchFor = (row.suggested ? kindToolName(row.suggested) : null) ?? findKind(row.kind)?.label ?? row.label;
   const connectHref = row.openTask ? `/c/${slug}/tasks/${row.openTask}` : `/c/${slug}/connectors?section=browse&q=${encodeURIComponent(searchFor)}`;
 
+  if (tools.error) return <li><ErrorState error={tools.error} onRetry={() => void tools.refetch()} /></li>;
+  if (!tools.data) return <li aria-busy="true" className="min-h-16 py-3 text-sm">{row.label}</li>;
   return (
     <li data-testid={`tool-${row.key}`} className="flex flex-col gap-1 py-3 first:pt-0 last:pb-0">
       <div className="flex items-start justify-between gap-3">
@@ -135,7 +137,7 @@ function ToolRowItem({ companyId, slug, row }: { companyId: string; slug: string
             <span className="text-[11px] text-muted-foreground">{t(`level.${row.level}`)}</span>
           </div>
           <div data-testid="tool-state" className={tool ? "text-[12px] text-success-text" : "text-[12px] text-muted-foreground"}>
-            {tool ? t("connected", { tool }) : skippedAt ? t("skipped", { date: formatDay(skippedAt) }) : t("notConnected")}
+            {tool && toolsHref ? <Link href={toolsHref} className="text-primary hover:underline">{t("connected", { tool })}</Link> : tool ? t("connected", { tool }) : skippedAt ? t("skipped", { date: formatDay(skippedAt) }) : t("notConnected")}
           </div>
         </div>
         {tool === null ? (

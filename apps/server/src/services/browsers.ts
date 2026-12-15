@@ -8,7 +8,7 @@ import { BrowserCapacityWait, registerBrowserWait, wakeBrowserWaiters, reservedB
 import { stat } from "node:fs/promises";
 import { isAbsolute } from "node:path";
 import { and, asc, desc, eq, inArray, isNull, lt, lte, ne, or, sql } from "drizzle-orm";
-import { agents, businessFunctions, evidenceTypeVersions, finalStagePolicies, deliverableTypes, browserIdentities, browserInstances, browserRuns, browserSessions, browserSettings, environmentLeases, newId, runs, tasks, toolConnections, type Database, type Executor } from "@hindsight-os/db";
+import { agents, businessFunctions, routineRuns, routines, evidenceTypeVersions, finalStagePolicies, deliverableTypes, browserIdentities, browserInstances, browserRuns, browserSessions, browserSettings, environmentLeases, newId, runs, tasks, toolConnections, type Database, type Executor } from "@hindsight-os/db";
 import { BROWSER_IDLE_MS, BROWSER_VIEWPORT_PRESETS, HOSTED_BROWSER_TOOL_NAMES, LOCAL_BROWSER_TOOL_NAMES, type HostedBrowserToolName, type LocalBrowserToolName, type BrowserControl, type CompanyBrowserEgress, type BrowserDevice, type BrowserIdentity, type BrowserIdentityCreate, type BrowserIdentityPatch, type BrowserInputEvent, type BrowserProvider, type BrowserRunStatus, type BrowserSaveLogin, type BrowserSessionStatus, type BrowserSettings, type BrowserSignIn, type BrowserView, type BrowserViewer, type BrowserViewportPreset, type CompanyBrowser, type BrowserOpen, type TaskBrowser } from "@hindsight-os/shared";
 import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { z } from "zod";
@@ -744,6 +744,20 @@ export function createBrowserService(deps: BrowserServiceDeps) {
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
   });
+  /** One visible task per team, so the owner opens the same team profile that reaches the saved login. */
+  async function identityTasks(companyId: string, userId: string | null, teamIds: string[]) {
+    if (!teamIds.length) return new Map<string, string>();
+    const owner = sql<string>`coalesce(${businessFunctions.teamId}, ${agents.teamId})`;
+    const rows = await db.selectDistinctOn([owner], { teamId: owner, taskId: tasks.id }).from(tasks)
+      .leftJoin(routineRuns, eq(routineRuns.id, tasks.routineRunId))
+      .leftJoin(routines, eq(routines.id, routineRuns.routineId))
+      .leftJoin(businessFunctions, and(eq(businessFunctions.companyId, companyId),
+        eq(businessFunctions.id, sql`coalesce(${tasks.businessFunctionId}, ${routines.businessFunctionId})`)))
+      .leftJoin(agents, and(eq(agents.companyId, companyId), eq(tasks.assigneeKind, "agent"), eq(agents.id, tasks.assigneeId)))
+      .where(and(eq(tasks.companyId, companyId), mailVisibleTo(userId), inArray(owner, teamIds)))
+      .orderBy(owner, desc(tasks.createdAt), tasks.id);
+    return new Map(rows.map(row => [row.teamId, row.taskId]));
+  }
   async function requireIdentity(companyId: string, connectionId: string, id: string): Promise<IdentityRow> {
     const [row] = await db.select().from(browserIdentities).where(and(eq(browserIdentities.companyId, companyId), eq(browserIdentities.connectionId, connectionId), eq(browserIdentities.id, id))).limit(1);
     if (!row || row.profileQuarantined) throw new NotFoundError("Saved login not found", { identityId: id });
@@ -2120,6 +2134,18 @@ export function createBrowserService(deps: BrowserServiceDeps) {
 
     // ---- saved logins, for the connection page and the Browser tab ----
 
+    async identityInventory(companyId: string, connectionId: string, userId: string): Promise<BrowserIdentity[]> {
+      await connectionRow(companyId, connectionId);
+      const rows = await db.select().from(browserIdentities).where(and(eq(browserIdentities.companyId, companyId),
+        eq(browserIdentities.connectionId, connectionId), eq(browserIdentities.profileQuarantined, false))).orderBy(asc(browserIdentities.name));
+      const sourceTasks = await identityTasks(companyId, userId, [...new Set(rows.flatMap(row => row.teamId ? [row.teamId] : []))]);
+      return rows.flatMap(row => {
+        if (!row.teamId) return [identityView(row)];
+        const sourceTaskId = sourceTasks.get(row.teamId);
+        return sourceTaskId ? [{ ...identityView(row), sourceTaskId, teamId: row.teamId }] : [];
+      });
+    },
+
     async listIdentities(companyId: string, connectionId: string, teamId: string | null = null): Promise<BrowserIdentity[]> {
       await connectionRow(companyId, connectionId);
       return (await db.select().from(browserIdentities).where(and(eq(browserIdentities.companyId, companyId), eq(browserIdentities.connectionId, connectionId))).orderBy(asc(browserIdentities.name))).filter((row) => loginInScope(row, teamId)).map(identityView);
@@ -2332,17 +2358,10 @@ export function createBrowserService(deps: BrowserServiceDeps) {
     async needingSignIn(companyId: string, userId: string | null = null) {
       const rows = await db.select().from(browserIdentities).where(and(eq(browserIdentities.companyId, companyId), eq(browserIdentities.status, "needs_sign_in"), eq(browserIdentities.profileQuarantined, false)));
       const result = [];
+      const sourceTasks = await identityTasks(companyId, userId, rows.flatMap(row => row.teamId ? [row.teamId] : []));
       for (const login of rows) {
-        let taskId: string | null = null;
-        if (login.teamId) {
-          const [task] = await db.select({ id: tasks.id }).from(tasks)
-            .leftJoin(businessFunctions, and(eq(businessFunctions.companyId, companyId), eq(businessFunctions.id, tasks.businessFunctionId)))
-            .leftJoin(agents, and(eq(agents.companyId, companyId), eq(tasks.assigneeKind, "agent"), eq(agents.id, tasks.assigneeId)))
-            .where(and(eq(tasks.companyId, companyId), mailVisibleTo(userId), sql`coalesce(${businessFunctions.teamId},${agents.teamId}) = ${login.teamId}`))
-            .orderBy(desc(tasks.createdAt)).limit(1);
-          if (!task) continue;
-          taskId = task.id;
-        }
+        const taskId = login.teamId ? sourceTasks.get(login.teamId) ?? null : null;
+        if (login.teamId && !taskId) continue;
         result.push({ id: login.id, connectionId: login.connectionId, name: login.name, since: (login.lastCheckedAt ?? login.updatedAt).toISOString(), teamId: login.teamId, taskId });
       }
       return result;

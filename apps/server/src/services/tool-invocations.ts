@@ -11,13 +11,13 @@ import { insertActivity } from "../repos/task-activity";
 import { insertAuditEvent, listAuditEvents, type NewToolAuditEventRow, type ToolAuditEventRow } from "../repos/tool-audit-events";
 import { insertCallEvent, listCallEvents, type ToolCallEventKind } from "../repos/tool-call-events";
 import { scopeOfCall, type CallScope } from "../repos/function-of-task";
-import { findEntryByNameWithApplication, findEntryWithApplication } from "../repos/tool-catalog-entries";
+import { type ToolCatalogEntryWithApplication, findEntryByNameWithApplication, findEntryWithApplication } from "../repos/tool-catalog-entries";
 import { findInvocation, insertInvocation, listInvocations, updateInvocation, type InvocationFilter, type NewToolInvocationRow, type ToolInvocationView } from "../repos/tool-invocations";
 import { applicationKeyOf, composioCallRisk, composioCallUnreadable, isComposioExecute, refusalOfCall, toolCallLabel, toolNamesAnAllowMustMatch } from "./connection-reach";
 import { BrowserCapacityWait } from "./browser-capacity";
 import { providerOfConnection } from "./browsers";
 import { evidenceOf } from "./reading-evidence";
-import { giveBackPlace, holdsToolCall, NEW_ACT, type ToolCallHold } from "./rule-holds";
+import { type SamplePlace, giveBackPlace, holdsToolCall, NEW_ACT, type ToolCallHold } from "./rule-holds";
 import { sanitizeFailure, type ToolConnectionsService } from "./tool-connections";
 import { offTools, permissionOfCall, permissionPolicies } from "./tool-permissions";
 import type { ToolPoliciesService } from "./tool-policies";
@@ -368,7 +368,105 @@ export function createToolInvocationsService(deps: ToolInvocationsDeps) {
     return { status: "ok", message: "", result: result ?? null, invocationId: t.invocationId, retryAt: null };
   }
 
+  async function readPolicyContext(companyId: string, target: Parameters<ToolPoliciesService["counters"]>[1], now: Date) {
+    const { counters, targets } = await deps.toolPolicies.counters(companyId, target, now);
+    const context = await deps.toolPolicies.decide(companyId, { agentId: target.agent.id, catalogEntryId: target.entry.id, counters, now });
+    return { targets, context };
+  }
+
+  async function assess(input: Pick<InvokeInput, "companyId" | "agentId" | "arguments">, found: ToolCatalogEntryWithApplication, scope: CallScope, now: Date, place: SamplePlace, policyCache?: Map<string, Awaited<ReturnType<typeof readPolicyContext>>>) {
+    // A Composio execute meta-tool is stored at its worst risk. Its call is as risky as the tools it names, so a
+    // read through it is not held as a delete.
+    const riskLevel = found.applicationKey === "composio" ? composioCallRisk(found.row.toolName, input.arguments, found.row.riskLevel as ToolRiskLevel) : (found.row.riskLevel as ToolRiskLevel);
+    const target = {
+      entry: { id: found.row.id, connectionId: found.row.connectionId, applicationKey: found.applicationKey, toolName: found.row.toolName, riskLevel },
+      agent: { id: input.agentId },
+    };
+
+    // 2. The decision. The counters are read here and spent in step 3, which is the whole reason a refusal costs
+    //    the agent nothing: between the read and the spend there is a place to stop.
+    const key = found.row.id + ":" + riskLevel;
+    let policy = policyCache?.get(key);
+    if (!policy) {
+      policy = await readPolicyContext(input.companyId, target, now);
+      policyCache?.set(key, policy);
+    }
+    const { targets, context } = policy;
+    // §5.3: a Composio meta-tool serves every Composio tool, so its call is checked again by what its arguments
+    // name. For an agent with a Composio tool out of reach, a call passes only when every toolkit it reaches is
+    // shown to be in reach. A call that names no tool the server can read is refused for every agent: the agent
+    // fixes its arguments, and the person is never asked about a call nobody can read.
+    const refusal =
+      context.decision.decision === "deny"
+        ? context.decision.reason === "connection_out_of_scope"
+          ? (context.refusal ?? "scope")
+          : null
+        : found.applicationKey === "composio"
+          ? composioCallUnreadable(found.row.toolName, input.arguments)
+            ? ("unknown" as const)
+            : await refusalOfCall(db, input.companyId, input.agentId, { applicationKey: found.applicationKey, connectionId: found.row.connectionId, toolName: found.row.toolName, args: input.arguments })
+          : null;
+    const policyDecision = refusal ? { decision: "deny" as const, reason: "connection_out_of_scope" as const, policyIds: [], profileIds: [] } : context.decision;
+    // 2b. The tool's permission and the team's rules. The order, first to last:
+    //   1. The reach check above comes first. A call the agent cannot reach is refused before any permission is read.
+    //   2. A policy that blocks or limits the call wins. A permission never opens a call a policy closed.
+    //   3. The tool's permission for the call's team: the person's rows, else an allow policy that names the agent,
+    //      else the default. A require_approval policy that matches the call makes an Allow into Ask me first.
+    //      A tool allow rule, guardrail 3 and a trust policy no longer change the call.
+    //   4. Off refuses the call. Ask me first holds it.
+    //   5. Allow lets the rules that hold an act read the call. A person's `new_kind_of_act` rule can still hold it.
+    const gate =
+      policyDecision.decision === "allow" || policyDecision.decision === "require_approval"
+        ? await permissionOfCall(db, {
+            companyId: input.companyId,
+            functionIds: scope.functionIds,
+            tool: { connectionId: found.row.connectionId, applicationKey: found.applicationKey, toolName: found.row.toolName, storedRisk: found.row.riskLevel as ToolRiskLevel, annotations: found.row.annotations ?? null },
+            args: input.arguments,
+            policies: permissionPolicies(context.snapshot.policies, target),
+            explain: place.kind === "preview",
+          })
+        : null;
+    const rule =
+      gate?.permission === "allow"
+        ? await holdsToolCall(db, {
+            companyId: input.companyId,
+            scope,
+            tool: { catalogEntryId: found.row.id, riskLevel },
+            personAllowed: gate.effective.source !== "default",
+            place,
+          })
+        : null;
+    // The permission held the call, so the card names it. A call that a policy or a rule held does not carry it.
+    const permissionHeld = gate?.permission === "ask" && gate.askedBy.length === 0 ? { permission: gate.effective.permission, source: gate.effective.source, ...(gate.effective.effect ? { effect: gate.effective.effect } : {}) } : null;
+    // The policy ids stay on the record, so the audit shows what the permission or the rule held.
+    const verdict =
+      gate === null
+        ? policyDecision
+        : gate.unreadable
+          ? { ...policyDecision, decision: "deny" as const, reason: "unreadable_call" as const }
+        : gate.permission === "off"
+          ? { ...policyDecision, decision: "deny" as const, reason: "permission_off" as const }
+          : gate.permission === "ask"
+            ? gate.askedBy.length > 0
+              ? { ...policyDecision, decision: "require_approval" as const, reason: "policy_approval" as const, policyIds: gate.askedBy }
+              : { ...policyDecision, decision: "require_approval" as const, reason: "permission_ask" as const }
+            : rule
+              ? { ...policyDecision, decision: "require_approval" as const, reason: "rule_hold" as const }
+              : { ...policyDecision, decision: "allow" as const };
+    return { riskLevel, targets, refusal, rule, permissionHeld, verdict, origin: gate?.effective.origin };
+  }
+
   const service = {
+    /** Preview uses the same decision as invocation. Reading a sampled rule must never take a place in its counter. */
+    inspector(companyId: string, agentId: string) {
+      // Function permissions and dispatcher arguments are checked individually. The entry's policy
+      // and rate-limit snapshot can be reused for this one agent during this one read.
+      const policyCache = new Map<string, Awaited<ReturnType<typeof readPolicyContext>>>();
+      const now = new Date();
+      return (found: ToolCatalogEntryWithApplication, args: Record<string, unknown>, scope: CallScope) =>
+        assess({ companyId, agentId, arguments: args }, found, scope, now, { kind: "preview" }, policyCache);
+    },
+
     // ---- What the agent sees ----
 
     /**
@@ -458,79 +556,9 @@ export function createToolInvocationsService(deps: ToolInvocationsDeps) {
         catalogVersionHash: found.row.versionHash,
         status: "pending",
       });
-      // A Composio execute meta-tool is stored at its worst risk. Its call is as risky as the tools it names, so a
-      // read through it is not held as a delete.
-      const riskLevel = found.applicationKey === "composio" ? composioCallRisk(found.row.toolName, input.arguments, found.row.riskLevel as ToolRiskLevel) : (found.row.riskLevel as ToolRiskLevel);
-      const target = {
-        entry: { id: found.row.id, connectionId: found.row.connectionId, applicationKey: found.applicationKey, toolName: found.row.toolName, riskLevel },
-        agent: { id: input.agentId },
-      };
-
-      // 2. The decision. The counters are read here and spent in step 3, which is the whole reason a refusal costs
-      //    the agent nothing: between the read and the spend there is a place to stop.
-      const { counters, targets } = await deps.toolPolicies.counters(input.companyId, target, now);
-      const context = await deps.toolPolicies.decide(input.companyId, { agentId: input.agentId, catalogEntryId: found.row.id, counters, now });
-      // §5.3: a Composio meta-tool serves every Composio tool, so its call is checked again by what its arguments
-      // name. For an agent with a Composio tool out of reach, a call passes only when every toolkit it reaches is
-      // shown to be in reach. A call that names no tool the server can read is refused for every agent: the agent
-      // fixes its arguments, and the person is never asked about a call nobody can read.
-      const refusal =
-        context.decision.decision === "deny"
-          ? context.decision.reason === "connection_out_of_scope"
-            ? (context.refusal ?? "scope")
-            : null
-          : found.applicationKey === "composio"
-            ? composioCallUnreadable(found.row.toolName, input.arguments)
-              ? ("unknown" as const)
-              : await refusalOfCall(db, input.companyId, input.agentId, { applicationKey: found.applicationKey, connectionId: found.row.connectionId, toolName: found.row.toolName, args: input.arguments })
-            : null;
-      const policyDecision = refusal ? { decision: "deny" as const, reason: "connection_out_of_scope" as const, policyIds: [], profileIds: [] } : context.decision;
-      // 2b. The tool's permission and the team's rules. The order, first to last:
-      //   1. The reach check above comes first. A call the agent cannot reach is refused before any permission is read.
-      //   2. A policy that blocks or limits the call wins. A permission never opens a call a policy closed.
-      //   3. The tool's permission for the call's team: the person's rows, else an allow policy that names the agent,
-      //      else the default. A require_approval policy that matches the call makes an Allow into Ask me first.
-      //      A tool allow rule, guardrail 3 and a trust policy no longer change the call.
-      //   4. Off refuses the call. Ask me first holds it.
-      //   5. Allow lets the rules that hold an act read the call. A person's `new_kind_of_act` rule can still hold it.
       const scope = await scopeOfCall(db, input.companyId, { agentId: input.agentId, taskId: input.taskId });
-      const gate =
-        policyDecision.decision === "allow" || policyDecision.decision === "require_approval"
-          ? await permissionOfCall(db, {
-              companyId: input.companyId,
-              functionIds: scope.functionIds,
-              tool: { connectionId: found.row.connectionId, applicationKey: found.applicationKey, toolName: found.row.toolName, storedRisk: found.row.riskLevel as ToolRiskLevel, annotations: found.row.annotations ?? null },
-              args: input.arguments,
-              policies: permissionPolicies(context.snapshot.policies, target),
-            })
-          : null;
-      const rule =
-        gate?.permission === "allow"
-          ? await holdsToolCall(db, {
-              companyId: input.companyId,
-              scope,
-              tool: { catalogEntryId: found.row.id, riskLevel },
-              personAllowed: gate.effective.source !== "default",
-              place: NEW_ACT,
-            })
-          : null;
-      // The permission held the call, so the card names it. A call that a policy or a rule held does not carry it.
-      const permissionHeld = gate?.permission === "ask" && gate.askedBy.length === 0 ? { permission: gate.effective.permission, source: gate.effective.source, ...(gate.effective.effect ? { effect: gate.effective.effect } : {}) } : null;
-      // The policy ids stay on the record, so the audit shows what the permission or the rule held.
-      const { decision, reason, policyIds, profileIds } =
-        gate === null
-          ? policyDecision
-          : gate.unreadable
-            ? { ...policyDecision, decision: "deny" as const, reason: "unreadable_call" as const }
-          : gate.permission === "off"
-            ? { ...policyDecision, decision: "deny" as const, reason: "permission_off" as const }
-            : gate.permission === "ask"
-              ? gate.askedBy.length > 0
-                ? { ...policyDecision, decision: "require_approval" as const, reason: "policy_approval" as const, policyIds: gate.askedBy }
-                : { ...policyDecision, decision: "require_approval" as const, reason: "permission_ask" as const }
-              : rule
-                ? { ...policyDecision, decision: "require_approval" as const, reason: "rule_hold" as const }
-                : { ...policyDecision, decision: "allow" as const };
+      const { riskLevel, targets, refusal, rule, permissionHeld, verdict } = await assess(input, found, scope, now, NEW_ACT);
+      const { decision, reason, policyIds, profileIds } = verdict;
       await updateInvocation(db, input.companyId, invocation.id, { decision, reason, policyIds, profileIds });
       await step(invocation.id, "decided", { decision, reason, policyIds, profileIds, ...(rule ? { ruleId: rule.ruleId } : {}) });
       await audit({

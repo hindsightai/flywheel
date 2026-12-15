@@ -163,6 +163,7 @@ export function createToolConnectionsService(deps: ToolConnectionsDeps) {
     description: row.description,
     inputSchema: row.inputSchema,
     riskLevel: row.riskLevel,
+    ...(row.annotations?.readOnlyHint !== undefined ? { readOnlyHint: row.annotations.readOnlyHint } : {}),
     status: row.status as ToolCatalogEntryStatus,
     versionHash: row.versionHash,
     firstSeenAt: row.firstSeenAt.toISOString(),

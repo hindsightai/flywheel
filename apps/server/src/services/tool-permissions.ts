@@ -28,7 +28,7 @@ import * as repo from "../repos/tool-permissions";
 import { listRows as listWebToolRows } from "../repos/web-tool-permissions";
 import { providerOf } from "./browsers";
 import { webToolSettings } from "./web-tools";
-import { composioToolLabel, composioToolkits, isComposioExecute, snapshotToolkitsOf, toolNamesAnAllowMustMatch, toolsOfConnection, type ConnectionTool } from "./connection-reach";
+import { identityOfTool, toolNamed, composioToolLabel, composioToolkits, isComposioExecute, snapshotToolkitsOf, toolNamesAnAllowMustMatch, toolsOfConnection, type ConnectionTool } from "./connection-reach";
 
 /** The tool of one call, as the catalog row gives it. */
 export interface PermissionTool {
@@ -45,7 +45,10 @@ export interface PermissionTool {
  * person or an allow policy that names the agent gives `person`. Else a row that a migration wrote gives `migration`.
  * Else the default decided it.
  */
+type PermissionOrigin = { kind: "team" | "organization" | "agent" | "default"; functionId?: string; toolName?: string };
+
 export interface EffectivePermission {
+  origin?: PermissionOrigin;
   permission: ToolPermission;
   source: PermissionSource;
   /** The tool names the setting was read for. A Composio execute call gives the slugs it names. */
@@ -100,6 +103,7 @@ export async function effectivePermission(
      * that agent: below each row of the person, and above the default.
      */
     agentAllowed?: boolean | undefined;
+    explain?: boolean;
   },
 ): Promise<EffectivePermission> {
   const { companyId, tool } = input;
@@ -127,17 +131,18 @@ export async function effectivePermission(
       : { provider, applicationKey: tool.applicationKey, toolName: name, annotations: tool.annotations, storedRisk: tool.storedRisk };
     const byDefault = defaultToolPermission(ofName);
     if (byDefault === "ask" && askedEffect === undefined) askedEffect = toolEffect({ ...ofName, name });
-    return teams.map((team): { permission: ToolPermission; source: PermissionSource } => {
+    return teams.map((team): { permission: ToolPermission; source: PermissionSource; origin: PermissionOrigin } => {
       const row = decidingRow(name, team, rows);
-      if (row) return { permission: row.permission, source: row.setByKind === "migration" ? "migration" : "person" };
-      if (!input.agentAllowed) return { permission: byDefault, source: "default" };
-      return { permission: "allow", source: "person" };
+      if (row) return { permission: row.permission, source: row.setByKind === "migration" ? "migration" : "person", origin: row.businessFunctionId ? { kind: "team", functionId: row.businessFunctionId, toolName: row.toolName } : { kind: "organization", toolName: row.toolName } };
+      if (!input.agentAllowed) return { permission: byDefault, source: "default", origin: { kind: "default" } };
+      return { permission: "allow", source: "person", origin: { kind: "agent" } };
     });
   });
   const permission = strictest(settings.map((one) => one.permission));
   const deciding = new Set(settings.filter((one) => one.permission === permission).map((one) => one.source));
   const source: PermissionSource = deciding.has("person") ? "person" : deciding.has("migration") ? "migration" : "default";
-  return { permission, source, names, ...(source === "default" && permission === "ask" && askedEffect ? { effect: askedEffect } : {}) };
+  const origin = input.explain && settings.find((one) => one.permission === permission && one.source === source)?.origin;
+  return { permission, source, names, ...(origin ? { origin } : {}), ...(source === "default" && permission === "ask" && askedEffect ? { effect: askedEffect } : {}) };
 }
 
 /** The policy types that a permission replaces for one tool. A rate limit stays a limit. */
@@ -199,7 +204,7 @@ export interface CallPermission {
  */
 export async function permissionOfCall(
   db: Executor,
-  input: { companyId: string; functionIds: readonly string[]; tool: PermissionTool; args: unknown; policies: PermissionPolicies },
+  input: { companyId: string; functionIds: readonly string[]; tool: PermissionTool; args: unknown; policies: PermissionPolicies; explain?: boolean },
 ): Promise<CallPermission> {
   const effective = await effectivePermission(db, { ...input, agentAllowed: input.policies.agentAllows.length > 0 });
   if (effective.names.length === 0) return { effective, permission: "off", askedBy: [], unreadable: true };
@@ -312,7 +317,7 @@ export function createToolPermissionService(deps: { db: Database; log: Logger; h
    * every team. A Composio connection lists its meta-tools that run no other tool, each slug with a row or a past
    * call, and one row for every other tool. Each page also lists the web tools, which no connection holds.
    */
-  async function list(companyId: string, businessFunctionId: string | null): Promise<ToolPermissionList> {
+  async function list(companyId: string, businessFunctionId: string | null, inspection?: { functionIds: readonly string[] }): Promise<ToolPermissionList> {
     const fn = businessFunctionId ? await requireFunction(db, companyId, businessFunctionId) : null;
     const [connections, catalog, allRows, webRows, scopes, scopeTeams] = await Promise.all([
       db
@@ -336,12 +341,12 @@ export function createToolPermissionService(deps: { db: Database; log: Logger; h
     const rows = allRows.filter((row) => row.businessFunctionId === null || (fn !== null && row.businessFunctionId === fn.id));
     const items: ToolPermissionConnection[] = [];
     for (const connection of connections) {
-      if (fn && !reachesConnection((await toolsOfConnection(db, companyId, connection.id)) ?? [], connection.id, scopes, ofTeam)) continue;
+      if (fn && !inspection && !reachesConnection((await toolsOfConnection(db, companyId, connection.id)) ?? [], connection.id, scopes, ofTeam)) continue;
       const provider = providerOf(connection);
       const own = rows.filter((row) => row.connectionId === connection.id);
       const setting = (toolName: string, byDefault: ToolPermission | null, effect: ToolEffect | null, phrase: string): ToolPermissionSetting => {
         const row = decidingRow(toolName, fn?.id ?? null, own);
-        return { toolName, phrase, note: null, effect, permission: row?.permission ?? byDefault, source: row ? "person" : "default", scope: scopeOfRow(row), defaultPermission: byDefault };
+        return { toolName, ...(row && row.toolName !== toolName ? { governingToolName: row.toolName } : {}), phrase, note: null, effect, permission: row?.permission ?? byDefault, source: row ? "person" : "default", scope: scopeOfRow(row), defaultPermission: byDefault };
       };
       /** The `*` row. Each tool keeps its own default under it. */
       const everyOther = (): ToolPermissionSetting => ({
@@ -354,14 +359,18 @@ export function createToolPermissionService(deps: { db: Database; log: Logger; h
       };
       const tools: ToolPermissionSetting[] = [];
       const entries = catalog.filter((entry) => entry.connectionId === connection.id);
-      if (connection.applicationKey === "composio") {
-        const toolkits = composioToolkits(await snapshotToolkitsOf(db, companyId, connection.id));
+      const toolkits = connection.applicationKey === "composio" ? composioToolkits(await snapshotToolkitsOf(db, companyId, connection.id)) : undefined;
+      if (toolkits) {
         // A meta-tool that runs no other tool has a setting of its own. An execute call reads the setting of each slug.
         const meta = entries.filter((entry) => !isComposioExecute(entry.toolName));
         const metaNames = new Set(meta.map((entry) => entry.toolName.toUpperCase()));
         for (const entry of meta) tools.push(ofEntry(entry, false, entry.toolName.toUpperCase()));
         const called = await calledSlugsOf(companyId, connection.id);
-        const slugs = [...new Set([...own.map((row) => row.toolName), ...called])].filter((name) => name !== "*" && !metaNames.has(name)).sort();
+        // A taskless agent can be governed by any function it serves. Include its configured slugs in that preview.
+        const configured = !fn && inspection
+          ? allRows.filter((row) => row.connectionId === connection.id && (!row.businessFunctionId || inspection.functionIds.includes(row.businessFunctionId)))
+          : own;
+        const slugs = [...new Set([...configured.map((row) => row.toolName), ...called])].filter((name) => name !== "*" && !metaNames.has(name)).sort();
         for (const slug of slugs) {
           const input = { provider, applicationKey: connection.applicationKey, toolName: slug, composioSlug: true, toolkits };
           tools.push(setting(slug, defaultToolPermission(input), toolEffect({ ...input, name: slug }), composioToolLabel(slug) ?? toolPermissionPhrase(slug, false)));
@@ -371,6 +380,13 @@ export function createToolPermissionService(deps: { db: Database; log: Logger; h
         for (const entry of entries) tools.push(ofEntry(entry, provider !== null));
         // A `*` row of an old rule holds every tool of the connection. The page shows it, so the person can clear it.
         if (own.some((row) => row.toolName === "*")) tools.push(everyOther());
+      }
+      for (const tool of tools) {
+        const identity = identityOfTool(connection.applicationKey, tool.toolName, toolkits);
+        if (identity && (connection.applicationKey === "composio" || connection.applicationKey === "arcade")) {
+          tool.serviceIdentity = identity;
+          tool.serviceName = toolNamed(identity).name;
+        }
       }
       items.push({ connectionId: connection.id, name: connection.name, applicationKey: connection.applicationKey, enabled: connection.enabled, tools });
     }

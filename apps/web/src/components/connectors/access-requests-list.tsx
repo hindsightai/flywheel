@@ -1,13 +1,20 @@
 "use client";
 
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
+import { useSearchParams } from "next/navigation";
+import { useTeams } from "@/lib/api/teams";
+import { useCan } from "@/lib/api/me";
+import { useApiErrorMessage } from "@/lib/api/errors";
+import { ErrorState } from "@/components/error-state";
+import { TableSkeleton } from "@/components/page-skeleton";
+import { installedHref } from "./installed-accounts";
 import { useQueryClient } from "@tanstack/react-query";
 import { useConnectorStatus } from "@/lib/api/connectors";
 import { useTranslations } from "next-intl";
 import type { AccessRequestSignInResult, AccessRequest, ConnectWay, ToolWays } from "@hindsight-os/shared";
 import { Button } from "@hindsight-os/ui";
 import { Link, useRouter } from "@/i18n/navigation";
-import { useAccessRequests, useDeclineAccessRequest, useSignInForAccessRequest, useUseSavedLogin } from "@/lib/api/access-requests";
+import { useAccessRequests, useRecheckResource, useDeclineAccessRequest, useSignInForAccessRequest, useUseSavedLogin } from "@/lib/api/access-requests";
 import { useConnectWay } from "@/components/connectors/use-connect-way";
 import { ConnectorLogo } from "@/components/connectors/connector-logo";
 import { WaysList } from "@/components/connectors/ways-list";
@@ -19,12 +26,64 @@ import { WaysList } from "@/components/connectors/ways-list";
  * When a saved login of the same account exists, the person is asked once whether that sign-in covers the site.
  * A request that names neither keeps the link to the connector browse. The person can say no to any request.
  */
-export function AccessRequestsList({ companyId, slug }: { companyId: string; slug: string }) {
+export function AccessRequestsList({ companyId, slug, compact = false, connectionId, accountId, service, loginId, accountIssues = [] }: {
+  companyId: string; slug: string; compact?: boolean; connectionId?: string; accountId?: string | null; service?: string | null; loginId?: string | null;
+  accountIssues?: { href: string; label: string }[];
+}) {
   const t = useTranslations("connectors.asked");
   const requests = useAccessRequests(companyId, { poll: true });
-  const pending = (requests.data?.items ?? []).filter((request) => request.status === "pending");
-  if (pending.length === 0) return null;
+  const text = useTranslations("connectors");
+  const search = useSearchParams();
+  const selected = search?.get("request");
+  const teams = useTeams(companyId, { enabled: compact });
+  const canEdit = useCan(companyId, "tools:configure");
+  const unavailable = requests.isPending ? <TableSkeleton rows={1} /> : requests.error ? <ErrorState error={requests.error} onRetry={() => void requests.refetch()} /> : null;
+  if (unavailable && !accountIssues.length) return unavailable;
+  const pending = (requests.data?.items ?? []).filter(request => {
+    if (request.status !== "pending") return false;
+    if (!connectionId) return true;
+    const check = request.lastCheck;
+    if (request.id === selected && !check && !request.connectionId) return true;
+    return (check?.connectionId ?? request.connectionId) === connectionId &&
+      (!accountId || check?.accountId === accountId) && (!loginId || check?.identityId === loginId) &&
+      (!service || (check?.service ?? request.identity) === service);
+  });
+  if (pending.length === 0 && accountIssues.length === 0) return null;
 
+  if (compact) {
+    const groups = new Map<string, AccessRequest[]>();
+    for (const request of pending) {
+      const check = request.lastCheck;
+      const key = request.target && check ? JSON.stringify([check.connectionId, check.accountId, check.identityId,
+        check.service ?? request.identity, request.target.resourceId]) : request.id;
+      const group = groups.get(key) ?? [];
+      group.push(request);
+      groups.set(key, group);
+    }
+    return <section data-testid="access-requests" className="grid gap-2">
+      <h2 className="font-medium">{text("needsAttention")} · {groups.size + accountIssues.length}</h2>
+      {unavailable}
+      {accountIssues.map(issue => <Link key={issue.href} href={issue.href} className="rounded-md border p-3 text-sm hover:underline">{issue.label}</Link>)}
+      {Array.from(groups.values()).map(group => {
+        const first = group[0]!;
+        const check = first.lastCheck;
+        const resource = first.target?.name ?? first.account;
+        const review = text("reviewResource", { resource });
+        const params = { ...(check?.identityId ? { login: check.identityId } : {}),
+          ...(check?.service ? { service: check.service } : {}), ...(check?.accountId ? { account: check.accountId } : {}), request: first.id };
+        const names = [...new Set(group.map(request => teams.data?.items.find(team => team.id === request.teamId)?.name).filter(Boolean))].join(", ");
+        const returnTo = search?.get("returnTo");
+        if (!connectionId && check && !group.some(request => request.id === selected)) return <Link key={first.id}
+          href={installedHref(slug, check.connectionId, { ...params, ...(returnTo ? { returnTo } : {}) })} className="rounded-md border p-3 text-sm hover:underline">
+          {first.account} · {review}{names && ` · ${names}`}</Link>;
+        return <details key={first.id} open={group.some(request => request.id === selected) || undefined} className="rounded-md border p-3">
+          <summary className="cursor-pointer text-sm font-medium">{review}{names && ` · ${names}`}</summary>
+          <ul className="mt-2 grid gap-2">{group.map(request => <RequestRow key={request.id} companyId={companyId} slug={slug}
+            request={request} readOnly={!canEdit} team={teams.data?.items.find(team => team.id === request.teamId)} />)}</ul>
+        </details>;
+      })}
+    </section>;
+  }
   return (
     <section className="flex flex-col gap-3" data-testid="access-requests">
       <div>
@@ -40,7 +99,12 @@ export function AccessRequestsList({ companyId, slug }: { companyId: string; slu
   );
 }
 
-export function RequestRow({ companyId, slug, request }: { companyId: string; slug: string; request: AccessRequest }) {
+export function RequestRow({ companyId, slug, request, readOnly = false, team }: { companyId: string; slug: string; request: AccessRequest; readOnly?: boolean; team?: { name: string; slug: string } | undefined }) {
+  const text = useTranslations("connectors");
+  const check = request.lastCheck;
+  const recheck = useRecheckResource(companyId);
+  const message = useApiErrorMessage();
+  const [resourceId, setResourceId] = useState("");
   const t = useTranslations("connectors.asked");
   const mailbox = useTranslations("mailbox");
   return (
@@ -48,9 +112,25 @@ export function RequestRow({ companyId, slug, request }: { companyId: string; sl
       <div className="min-w-0">
         <span className="text-[14px] font-medium text-foreground">{request.account}</span>
         <p className="text-[13px] leading-[19px] text-muted-foreground">{request.purpose}</p>
-        {request.seenInBrowser ? <p className="mt-1 text-[13px] leading-[19px] text-foreground">{t("seen", { seen: request.seenInBrowser })}</p> : null}
+        {team && <Link className="text-sm underline" href={`/c/${slug}/teams/${team.slug}`}>{team.name}</Link>}
+        {request.target && <p className="break-all text-sm">{request.target.name} · {request.target.resourceId}</p>}
+        {check && <div className="grid gap-1 text-sm">
+          <p>{check.accountId ?? check.identityId} · {text("checkedAt", { when: new Date(check.checkedAt).toLocaleString() })}</p>
+          {check.operation && <p>{check.operation}</p>}
+          <p>{check.observed} · {check.evidence}</p>
+          {check.resources?.length ? <label>{text("accessibleResources")}
+            <select value={resourceId} onChange={event => setResourceId(event.target.value)} disabled={readOnly || !request.expectedAttemptId}>
+              <option value="">{text("requestedDestination")}</option>
+              {check.resources.map(resource => <option key={resource.resourceId} value={resource.resourceId}>{resource.name} · {resource.resourceId}</option>)}
+            </select>
+          </label> : null}
+          {!readOnly && request.expectedAttemptId && !request.verifying && <Button variant="outline" size="sm" disabled={recheck.isPending}
+            onClick={() => recheck.mutate({ id: request.id, expectedAttemptId: request.expectedAttemptId!, ...(resourceId ? { resourceId } : {}) })}>{text("recheck")}</Button>}
+          {recheck.error && <p role="alert">{message(recheck.error)}</p>}
+        </div>}
+        {!check && request.seenInBrowser ? <p className="mt-1 text-[13px] leading-[19px] text-foreground">{t("seen", { seen: request.seenInBrowser })}</p> : null}
       </div>
-      {request.replyReceived ? <p role="status">{mailbox("accessReplyReceived")}</p> : request.target
+      {readOnly ? null : request.replyReceived ? <p role="status">{mailbox("accessReplyReceived")}</p> : check && !request.verifying ? null : request.target
         ? <AccessRequestControls companyId={companyId} slug={slug} request={request} />
         : <CatalogAccessControls companyId={companyId} slug={slug} request={request} />}
     </li>

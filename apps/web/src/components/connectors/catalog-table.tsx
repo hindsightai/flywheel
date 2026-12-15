@@ -1,10 +1,9 @@
 "use client";
 
 import { useTranslations } from "next-intl";
-import { toolDisplayName, type ToolCatalogEntry, type ToolPermissionSetting } from "@hindsight-os/shared";
+import { READ_VERBS, toolDisplayName, type ToolCatalogEntry, type ToolPermissionSetting } from "@hindsight-os/shared";
 import { Badge, Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@hindsight-os/ui";
 import { Link } from "@/i18n/navigation";
-import { useCan } from "@/lib/api/me";
 import { useToolPermissions } from "@/lib/api/tool-permissions";
 import { useCompany } from "@/components/company-context";
 import { PermissionControls } from "@/components/tools/permission-table";
@@ -17,10 +16,14 @@ const EFFECT_TONE: Record<Effect, "neutral" | "warning" | "destructive"> = { rea
  * What a tool does, in one word. The server reads a delete, a spend or a publish from the tool's annotations and its
  * name. Any other tool reads or writes, as its stored label says.
  */
-function effectOf(entry: ToolCatalogEntry, setting: ToolPermissionSetting | undefined): Effect {
+function effectOf(entry: ToolCatalogEntry, setting: ToolPermissionSetting | undefined): Effect | null {
   const effect = setting?.effect;
   if (effect === "delete" || effect === "spend" || effect === "publish") return effect;
-  if (entry.riskLevel === "read") return "read";
+  if (entry.readOnlyHint === false && entry.riskLevel === "read") return null;
+  if (entry.riskLevel === "read") {
+    const verb = entry.toolName.toLowerCase().split(/[_-]/u)[0];
+    return entry.readOnlyHint || READ_VERBS.some((word) => word === verb) ? "read" : null;
+  }
   // With no setting to read, a stored label `destructive` counts as a delete, as the server reads it.
   return entry.riskLevel === "destructive" && setting === undefined ? "delete" : "write";
 }
@@ -39,7 +42,6 @@ export function CatalogTable({ entries, connectionId }: { entries: ToolCatalogEn
   const company = useCompany();
   const t = useTranslations("connectors");
   const permissions = useToolPermissions(company.id, null);
-  const canChange = useCan(company.id, "tools:configure");
 
   if (entries.length === 0) return <p className="text-[13px] leading-[19px] text-muted-foreground">{t("catalog.empty")}</p>;
 
@@ -71,12 +73,12 @@ export function CatalogTable({ entries, connectionId }: { entries: ToolCatalogEn
                 </TableCell>
                 <TableCell className="text-[13px] text-muted-foreground">{entry.description}</TableCell>
                 <TableCell>
-                  <Badge variant={EFFECT_TONE[effect]}>{t(`effect.${effect}`)}</Badge>
+                  {effect ? <Badge variant={EFFECT_TONE[effect]}>{t(`effect.${effect}`)}</Badge> : (setting?.phrase ?? toolDisplayName(entry.toolName))}
                 </TableCell>
                 <TableCell>
                   {setting && connection ? (
                     <div className="flex min-w-[172px] flex-col gap-1.5">
-                      <PermissionControls connection={connection} tool={setting} businessFunctionId={null} canChange={canChange} />
+                      <PermissionControls connection={connection} tool={setting} businessFunctionId={null} canChange={false} />
                     </div>
                   ) : permissions.isPending ? null : (
                     <Link href={`/c/${company.slug}/settings/tools`} className="text-[12px] text-primary hover:underline">

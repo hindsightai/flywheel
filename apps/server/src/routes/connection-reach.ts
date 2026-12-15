@@ -1,5 +1,6 @@
 import { createRoute, OpenAPIHono, z } from "@hono/zod-openapi";
-import { AgentToolSwitch, AgentToolSwitchList, AgentToolSwitchPut, ComposioToolkitList, ToolScope, ToolScopeList, ToolScopePut } from "@hindsight-os/shared";
+import type { createAgentToolInspection } from "../services/agent-tool-inspection";
+import { AgentToolAccessInspection, AgentToolSwitch, AgentToolSwitchList, AgentToolSwitchPut, ComposioToolkitList, ToolScope, ToolScopeList, ToolScopePut } from "@hindsight-os/shared";
 import type { AppEnv } from "../env";
 import type { ConnectionReachService } from "../services/connection-reach";
 import { CompanyScopedIdParam } from "./params";
@@ -61,8 +62,19 @@ const switchPutRoute = createRoute({
   responses: { 200: { description: "The switch", content: { "application/json": { schema: AgentToolSwitch } } }, 404: errorResponse("Organization, agent, connection or tool not found") },
 });
 
-export function connectionReachRoutes(deps: { connectionReach: ConnectionReachService }) {
+const inspectionRoute = createRoute({
+  method: "get", path: "/api/v1/companies/{companyId}/agents/{id}/tool-access-inspection", tags,
+  summary: "Inspect effective permissions for the services an agent uses",
+  request: { params: CompanyScopedIdParam },
+  responses: { 200: { description: "Service groups and effective action decisions", content: { "application/json": { schema: AgentToolAccessInspection } } }, 404: errorResponse("Organization or agent not found") },
+});
+
+export function connectionReachRoutes(deps: { connectionReach: ConnectionReachService; inspect: ReturnType<typeof createAgentToolInspection> }) {
   const app = new OpenAPIHono<AppEnv>();
+  app.openapi(inspectionRoute, async (c) => {
+    const { companyId, id } = c.req.valid("param");
+    return c.json(await deps.inspect(companyId, id), 200);
+  });
   app.openapi(scopesRoute, async (c) => {
     const { companyId, id } = c.req.valid("param");
     return c.json({ items: await deps.connectionReach.scopes(companyId, id) }, 200);

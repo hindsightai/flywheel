@@ -1,5 +1,5 @@
 import { createRoute, OpenAPIHono, z } from "@hono/zod-openapi";
-import { AccessRequest, AccessRequestCreate, AccessRequestDecide, AccessRequestList, AccessRequestSignIn, AccessRequestSignInResult, AccessRequestUseSavedLogin, AccessRequestVerification, AccessRequestView } from "@hindsight-os/shared";
+import { AccessRequest, RecheckAccessResource, AccessRequestCreate, AccessRequestDecide, AccessRequestList, AccessRequestSignIn, AccessRequestSignInResult, AccessRequestUseSavedLogin, AccessRequestVerification, AccessRequestView } from "@hindsight-os/shared";
 import type { CurrentActorResolver } from "../auth/current-actor";
 import { requireAgentPrincipal, requireUser, type PrincipalResolver } from "../auth/current-actor";
 import type { AppEnv } from "../env";
@@ -100,7 +100,7 @@ export interface AccessRequestRouteDeps {
   principal: PrincipalResolver;
   currentActor: CurrentActorResolver;
   trust: Pick<TrustService, "requireClaims"> & Partial<Pick<TrustService, "assertInsideBoundary">>;
-  accessRequests: Pick<AccessRequestService, "raise" | "list" | "view" | "decide" | "signIn" | "useSavedLogin" | "verify">;
+  accessRequests: Pick<AccessRequestService, "raise" | "list" | "view" | "decide" | "signIn" | "useSavedLogin" | "verify" | "recheck">;
 }
 
 /**
@@ -142,6 +142,17 @@ export function accessRequestRoutes(deps: AccessRequestRouteDeps) {
     return c.json(await deps.accessRequests.view(c.req.valid("param").companyId, user.id), 200);
   });
 
+  app.openapi(createRoute({
+    method: "post", path: "/api/v1/companies/{companyId}/access-requests/{id}/recheck", tags: operatorTags,
+    summary: "Verify the requested destination again using the same account",
+    request: { params: AccessRequestIdParam, body: { required: true, content: { "application/json": { schema: RecheckAccessResource } } } },
+    responses: { 200: { description: "The requesting agent will check the destination", content: { "application/json": { schema: AccessRequest } } },
+      404: errorResponse("Request not found"), 409: errorResponse("The account or request has changed") },
+  }), async c => {
+    const actor = await requireUser(deps.principal, c);
+    const { companyId, id } = c.req.valid("param");
+    return c.json(await deps.accessRequests.recheck(companyId, id, actor.id, c.req.valid("json")), 200);
+  });
   app.openapi(signInRoute, async (c) => {
     const { companyId, id } = c.req.valid("param");
     const actor = await requireUser(deps.principal, c);
