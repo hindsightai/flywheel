@@ -145,6 +145,8 @@ test.describe.serial("P5a flow: secrets, a connected tool, the rules, and what a
     });
 
     await test.step("they give one agent access, and ask to be asked before anything writes", async () => {
+      await page.getByRole("link", { name: "Available to", exact: true }).click();
+      await page.locator("summary").filter({ hasText: "Explicit grants" }).click();
       await page.getByRole("combobox", { name: "Give an agent access" }).click();
       await page.getByRole("option", { name: "CTO" }).click();
       await expect(page.getByText("CTO only")).toBeVisible();
@@ -165,6 +167,7 @@ test.describe.serial("P5a flow: secrets, a connected tool, the rules, and what a
       const read = await runAgentTool(request, await asCto(request), "notion__search_pages", { q: "roadmap" });
       expect(read.status).toBe("ok");
       await page.goto(`/c/${company.slug}/connectors/${connectionId}`);
+      await page.getByRole("navigation", { name: "Account" }).getByRole("link", { name: "Activity" }).click();
       await expect(page.getByText("Allowed")).toBeVisible();
     });
 

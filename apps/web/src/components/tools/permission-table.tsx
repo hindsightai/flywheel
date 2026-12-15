@@ -1,6 +1,6 @@
 "use client";
 
-import { createContext, useContext, useRef, useState } from "react";
+import { createContext, useContext, useEffect, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
 import { TOOL_PERMISSIONS, WEB_TOOL_PERMISSIONS, type HindsightOsActSetting, type HindsightOsGroup, type ToolPermission, type ToolPermissionConnection, type ToolPermissionSetting, type ToolPermissionWriteResult, type WebToolSetting } from "@hindsight-os/shared";
@@ -382,6 +382,13 @@ export function PermissionControls({ connection, tool, businessFunctionId, canCh
   const resettable = !tool.governingToolName && tool.source === "person" && (businessFunctionId === null ? tool.scope === "everyTeam" : tool.scope === "team");
   const busy = set.isPending || reset.isPending;
   const shown = chosen ?? tool.permission;
+  const [restoreFocus, setRestoreFocus] = useState(false);
+  useEffect(() => {
+    if (restoreFocus && !busy) {
+      trigger.current?.focus();
+      setRestoreFocus(false);
+    }
+  }, [busy, restoreFocus]);
 
   const write = (permission: ToolPermission) => {
     reset.reset();
@@ -391,7 +398,7 @@ export function PermissionControls({ connection, tool, businessFunctionId, canCh
       { ...key, permission },
       {
         onSuccess: (result) => { setOverridden(result.overriddenBy); editor?.saved(phrase); },
-        onSettled: () => { setChosen(null); requestAnimationFrame(() => trigger.current?.focus()); },
+        onSettled: () => { setChosen(null); setRestoreFocus(true); },
       },
     );
   };
@@ -408,7 +415,7 @@ export function PermissionControls({ connection, tool, businessFunctionId, canCh
         setOverridden([]);
         editor?.saved(phrase);
       },
-      onSettled: () => requestAnimationFrame(() => trigger.current?.focus()),
+      onSettled: () => setRestoreFocus(true),
     });
   };
 
