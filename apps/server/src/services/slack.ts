@@ -80,14 +80,17 @@ export interface SlackClient {
    * what the vault holds: the credential a connection opens with is the header, not the token inside it, so there
    * is one stored string and nobody assembles it twice.
    */
-  postMessage(input: { authorization: string; channel: string; text: string; threadTs?: string | undefined }): Promise<SlackPostedMessage>;
+  postMessage(input: { authorization: string; channel: string; text: string; threadTs?: string | undefined; clientMessageId?: string | undefined }): Promise<SlackPostedMessage>;
+  openDirectMessage(input: { authorization: string; userId: string }): Promise<string>;
+  updateMessage(input: { authorization: string; channel: string; ts: string; text: string }): Promise<void>;
+  findPostedMessage(input: { authorization: string; channel: string; threadTs?: string | undefined; clientMessageId: string; oldest: string }): Promise<SlackPostedMessage | null>;
   /** Who a user id belongs to, as Slack describes them. Every field of the answer is Slack's claim, not ours. */
-  describeUser(input: { authorization: string; userId: string }): Promise<{ displayName: string | null; handle: string | null; isBot: boolean }>;
+  describeUser(input: { authorization: string; userId: string }): Promise<{ displayName: string | null; handle: string | null; isBot: boolean; activeWorkspaceIds: string[] }>;
 }
 
 /** Slack answers 200 with `ok: false` for application failures, so the body decides, not the status. */
 export class SlackApiError extends Error {
-  constructor(readonly slackCode: string) {
+  constructor(readonly slackCode: string, readonly retryAfterMs?: number) {
     super(`slack refused the call`);
     this.name = "SlackApiError";
   }
@@ -107,12 +110,19 @@ export function createSlackClient(deps: { fetch?: typeof fetch } = {}): SlackCli
   async function call<T>(method: string, body: URLSearchParams, authorization: string | null): Promise<T> {
     const response = await doFetch(`${SLACK_API}/${method}`, {
       method: "POST",
+      signal: AbortSignal.timeout(15_000),
       headers: {
         "content-type": "application/x-www-form-urlencoded; charset=utf-8",
         ...(authorization ? { authorization } : {}),
       },
       body: body.toString(),
     });
+    if (response.status === 429) {
+      const seconds = Number(response.headers.get("retry-after"));
+      throw new SlackApiError("ratelimited", Number.isFinite(seconds) && seconds > 0 ? seconds * 1000 : 60_000);
+    }
+    // A proxy or Slack itself may fail after accepting a write. Leave it for reconciliation.
+    if (response.status >= 500) throw new Error("Slack delivery status unknown");
     const payload = (await response.json()) as { ok?: boolean; error?: string } & Record<string, unknown>;
     if (!payload.ok) throw new SlackApiError(typeof payload.error === "string" ? payload.error : "unknown");
     return payload as T;
@@ -134,20 +144,53 @@ export function createSlackClient(deps: { fetch?: typeof fetch } = {}): SlackCli
       };
     },
 
-    async postMessage({ authorization, channel, text, threadTs }) {
+    async postMessage({ authorization, channel, text, threadTs, clientMessageId }) {
       const body = new URLSearchParams({ channel, text, ...(threadTs ? { thread_ts: threadTs } : {}) });
+      if (clientMessageId) {
+        body.set("client_msg_id", clientMessageId);
+        body.set("unfurl_links", "false");
+        body.set("unfurl_media", "false");
+      }
       const payload = await call<{ channel?: string; ts?: string }>("chat.postMessage", body, authorization);
       if (!payload.ts) throw new SlackApiError("no_message_id");
       return { channel: payload.channel ?? channel, ts: payload.ts };
     },
 
+    async openDirectMessage({ authorization, userId }) {
+      const payload = await call<{ channel?: { id?: string } }>("conversations.open", new URLSearchParams({ users: userId }), authorization);
+      if (!payload.channel?.id) throw new SlackApiError("no_dm");
+      return payload.channel.id;
+    },
+
+    async updateMessage({ authorization, channel, ts, text }) {
+      await call("chat.update", new URLSearchParams({ channel, ts, text }), authorization);
+    },
+
+    async findPostedMessage({ authorization, channel, clientMessageId, oldest, threadTs }) {
+      const method = threadTs ? "conversations.replies" : "conversations.history";
+      const body = new URLSearchParams({ channel, oldest, inclusive: "true", limit: "100" });
+      if (threadTs) body.set("ts", threadTs);
+      // Only a positive identifier match proves Slack accepted an uncertain write.
+      const cursors = new Set<string>();
+      for (;;) {
+        const page = await call<{ messages?: Array<{ client_msg_id?: string; ts: string }>; response_metadata?: { next_cursor?: string } }>(method, body, authorization);
+        const match = page.messages?.find(message => message.client_msg_id === clientMessageId);
+        if (match) return { channel, ts: match.ts };
+        const cursor = page.response_metadata?.next_cursor;
+        if (!cursor || cursors.has(cursor)) return null;
+        cursors.add(cursor);
+        body.set("cursor", cursor);
+      }
+    },
+
     async describeUser({ authorization, userId }) {
-      const payload = await call<{ user?: { real_name?: string; name?: string; is_bot?: boolean; profile?: { display_name?: string } } }>("users.info", new URLSearchParams({ user: userId }), authorization);
+      const payload = await call<{ user?: { real_name?: string; name?: string; is_bot?: boolean; deleted?: boolean; team_id?: string; enterprise_user?: { teams?: string[] }; profile?: { display_name?: string } } }>("users.info", new URLSearchParams({ user: userId }), authorization);
       const user = payload.user ?? {};
       return {
         displayName: user.profile?.display_name || user.real_name || null,
         handle: user.name ?? null,
         isBot: user.is_bot === true,
+        activeWorkspaceIds: user.deleted || user.is_bot ? [] : [...new Set([...(user.team_id ? [user.team_id] : []), ...(user.enterprise_user?.teams ?? [])])],
       };
     },
   };
@@ -168,6 +211,7 @@ export const SLACK_INSTALL_SCOPES = [
   "im:history",
   /** Open and read the DM conversation list, so a DM can be answered in place. */
   "im:read",
+  "im:write",
   /** Resolve a speaker's user id into the name an operator would recognise. */
   "users:read",
 ] as const;

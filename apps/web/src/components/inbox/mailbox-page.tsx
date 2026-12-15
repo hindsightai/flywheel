@@ -119,6 +119,7 @@ export function MailboxPage() {
   const requested = params.get("view") ?? "all";
   const view: View = Object.hasOwn(views, requested) ? (requested as View) : "all";
   const rawItem = params.get("item");
+  const linkedAttempt = params.get("attempt");
   const history = useQuery({
     queryKey: ["company", company.id, "mail-history"],
     enabled: view === "all" || view === "resolved" || !!rawItem,
@@ -181,8 +182,8 @@ export function MailboxPage() {
     selectedThread.hasOpenAttempt === false && (!team || selectedThread.teamSlug === team) && matches(selectedThread, "resolved")
     ? href("resolved", selectedThread.id) : null;
   useEffect(() => {
-    if (resolvedHref && !teams.isPending && !accesses.isPending && !feedback.isPending) router.replace(resolvedHref, { scroll: false });
-  }, [resolvedHref, teams.isPending, accesses.isPending, feedback.isPending, router]);
+    if (!linkedAttempt && resolvedHref && !teams.isPending && !accesses.isPending && !feedback.isPending) router.replace(resolvedHref, { scroll: false });
+  }, [linkedAttempt, resolvedHref, teams.isPending, accesses.isPending, feedback.isPending, router]);
   const mapped = (row: (typeof rows)[number]) => {
     const id = conversationIdForRow(row, aliases);
     return !!id && items.some((item) => item.id === id);
@@ -360,6 +361,8 @@ export function MailboxPage() {
             </Button>}
             {compose ? (
               <NewMessage companyId={company.id} draft={draft} teamSlug={team} onClose={() => go(view)} onSent={(id) => router.push(href(view, id, team ? null : ""), { scroll: false })} />
+            ) : rawItem && linkedAttempt ? (
+              <RequestThread id={rawItem} pinned={{ attempt: linkedAttempt, revision: params.get("revision") }} rows={rows} access={accessByThread.get(rawItem)} returnTo={href("all", selected ?? rawItem)} />
             ) : active ? (
               <>
                 {selectedThread?.kind !== "private" && (

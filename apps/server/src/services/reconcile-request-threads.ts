@@ -184,11 +184,11 @@ export function createRequestThreadReconciler(deps: {
     });
   }
 
-  async function reconcile(actor: RequestThreadActor, limit = 40) {
+  async function reconcile(actor: RequestThreadActor, limit = 40, notificationSince?: Date) {
     const { companyId, userId, role } = actor;
     const [{ rows }, optional] = await Promise.all([deps.mailbox(companyId, userId, role), optionalRows(actor)]);
     const assigned = await assignments(db, companyId, rows.flatMap((row) => assignedTask(row) ?? []));
-    const keys = [...rows, ...optional].map((legacy) => {
+    const keys = [...rows, ...optional].filter(row => !notificationSince || Date.parse(row.since) >= notificationSince.getTime()).map((legacy) => {
       const row = accessRow(legacy);
       const alias = row !== legacy ? legacy.key : null;
       const decision = row.source.kind === "decision" ? row.source.decision : null;
@@ -196,7 +196,7 @@ export function createRequestThreadReconciler(deps: {
         decision?.kind === "access_request" || decision?.kind === "promotion" || decision?.kind === "secret_proposal" ||
         (decision?.kind === "question" && (!!decision.interaction.requestedByAgentId || decision.interaction.payload.setup === true));
       const source = requestNotice(row).source;
-      const authoringKey = authoring ? `${source.kind}:${source.id}` : null;
+      const authoringKey = authoring && !notificationSince ? `${source.kind}:${source.id}` : null;
       const taskId = assignedTask(row);
       const episode = taskId ? `${source.id}:${assigned.get(taskId) ?? "initial"}` : null;
       return { row, source, alias, authoringKey, episode };
@@ -229,6 +229,8 @@ export function createRequestThreadReconciler(deps: {
       try {
         await retryOnLockConflict(() => db.transaction(async (tx) => {
           if (!await lockCompany(tx, companyId)) return;
+          // A lazily materialized notice keeps its original opt-in boundary, including on a web read.
+          await tx.execute(sql`select set_config('hindsight_os.legacy_inbox_since', ${row.since}, true)`);
           let thread = await findRequestThreadBySource(tx, companyId, source);
           const alreadyMapped = !!thread;
           if (!thread) {

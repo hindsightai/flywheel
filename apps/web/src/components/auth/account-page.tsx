@@ -7,6 +7,7 @@ import { Button, Card, CardContent, Input, Textarea } from "@hindsight-os/ui";
 import { PageContainer, PageHeader } from "@/components/app-shell";
 import { fieldErrors, isApiError } from "@/lib/api/client";
 import { useProfile, useUpdateProfile } from "@/lib/api/people";
+import { PersonalSlackAlerts } from "./slack-inbox-alerts";
 import { ErrorState } from "@/components/error-state";
 import { Field, fieldControlProps } from "@/components/field";
 import { CardSkeleton } from "@/components/page-skeleton";
@@ -21,6 +22,7 @@ export function AccountPage() {
     <PageContainer className="max-w-[720px] xl:max-w-[720px] 2xl:max-w-[720px]">
       <PageHeader title={t("title")} description={t("subtitle")} />
       <ProfileForm key={JSON.stringify(profile.data)} initial={profile.data} />
+      <PersonalSlackAlerts />
     </PageContainer>
   );
 }

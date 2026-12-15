@@ -23,6 +23,7 @@ import { ConflictError, NotFoundError, UnauthorizedError, ValidationError } from
 import { findCompanyById } from "../repos/companies";
 import { findAgent } from "../repos/agents";
 import { SlackApiError, slackAuthorizationUrl, verifySlackSignature, type SlackClient } from "./slack";
+import { routeSlackInboxReply, type SlackInboxCommands } from "./slack-inbox-inbound";
 import { closeDelivery, linkedUserId, openDelivery, upsertPrincipal } from "./chat-inbound";
 import { DiscordApiError, discordAuthorizationUrl, verifyDiscordSignature, type DiscordClient } from "./discord";
 import { TelegramApiError, TELEGRAM_ALLOWED_UPDATES, newTelegramWebhookSecret, verifyTelegramSecret, type TelegramClient } from "./telegram";
@@ -147,7 +148,7 @@ export interface ChatChannelsServiceDeps {
    */
   secrets: {
     put(companyId: string, key: string, value: string): Promise<void>;
-    readValue(companyId: string, key: string): Promise<string | null>;
+    readValue(companyId: string, key: string, tx?: Executor): Promise<string | null>;
     bind(companyId: string, input: CompanySecretBindingCreate, actor: null): Promise<unknown>;
     bindings(companyId: string, filter: { targetType?: string | undefined; targetId?: string | undefined }): Promise<Array<{ configPath: string }>>;
   };
@@ -157,6 +158,8 @@ export interface ChatChannelsServiceDeps {
   tasks: Pick<TaskService, "createWithin" | "addCommentInTx">;
   /** The router gets a linked person's thread and messages after the commit. */
   notes?: NoteRouter | undefined;
+  inbox: SlackInboxCommands;
+  inboxPublicUrl: string;
   slack: SlackClient;
   discord: DiscordClient;
   telegram: TelegramClient;
@@ -208,6 +211,7 @@ interface InboundMessage extends ConversationSeed {
   /** Empty when the payload names no human author, which the door treats as a bot. */
   externalUserId: string;
   providerMessageId: string;
+  parentAuthorId?: string | undefined;
   mentionsBot: boolean;
   author: { displayName: string | null; handle: string | null; isBot: boolean };
   /** Where to answer this one conversation, when the provider says so per conversation. Teams alone does. */
@@ -232,7 +236,7 @@ interface VerifiedContext {
 interface ProviderAdapter {
   verify(input: { endpoint: EndpointRow; rawBody: string; header: (name: string) => string | undefined; now: Date | undefined }): Promise<{ ok: true; context: VerifiedContext } | { ok: false; reason: string }>;
   read(input: { endpoint: EndpointRow; rawBody: string; context: VerifiedContext }): InboundRead;
-  describeAuthor?(input: { endpoint: EndpointRow; externalUserId: string }): Promise<{ displayName: string | null; handle: string | null; isBot: boolean }>;
+  describeAuthor?(input: { tx: Executor; endpoint: EndpointRow; externalUserId: string }): Promise<{ displayName: string | null; handle: string | null; isBot: boolean }>;
   post(input: { endpoint: EndpointRow; conversation: typeof chatConversations.$inferSelect; text: string }): Promise<{ providerMessageId: string }>;
   /** Did this failure mean the credential was refused? Then the endpoint wants an operator, not a retry. */
   credentialRefused(err: unknown): boolean;
@@ -267,6 +271,7 @@ interface SlackMessageEvent {
   text?: string;
   ts?: string;
   thread_ts?: string;
+  parent_user_id?: string;
 }
 
 interface SlackEventEnvelope {
@@ -387,8 +392,8 @@ export function createChatChannelsService(deps: ChatChannelsServiceDeps) {
     return out;
   }
 
-  const findEndpoint = async (companyId: string, id: string): Promise<EndpointRow | undefined> =>
-    (await db.select().from(chatEndpoints).where(and(eq(chatEndpoints.companyId, companyId), eq(chatEndpoints.id, id))))[0];
+  const findEndpoint = async (companyId: string, id: string, tx: Executor = db): Promise<EndpointRow | undefined> =>
+    (await tx.select().from(chatEndpoints).where(and(eq(chatEndpoints.companyId, companyId), eq(chatEndpoints.id, id))))[0];
 
   /**
    * Make the channel a tool connection, so its credential is held the way every other credential in this product is.
@@ -423,9 +428,19 @@ export function createChatChannelsService(deps: ChatChannelsServiceDeps) {
    * The value behind this channel's bot-token key, or null. Every provider gives the key at install, so a null key is
    * a broken row. Each caller refuses on null, so "no key" and "no value behind the key" are 1 answer.
    */
-  async function credentialOf(endpoint: EndpointRow): Promise<string | null> {
+  async function credentialOf(endpoint: EndpointRow, tx: Executor = db): Promise<string | null> {
     if (!endpoint.botTokenSecretKey) return null;
-    return (await deps.secrets.readValue(endpoint.companyId, endpoint.botTokenSecretKey)) ?? null;
+    return (await deps.secrets.readValue(endpoint.companyId, endpoint.botTokenSecretKey, tx)) ?? null;
+  }
+
+  async function slackAuthorization(companyId: string, endpointId: string, tx: Executor) {
+    const endpoint = await findEndpoint(companyId, endpointId, tx);
+    if (!endpoint || endpoint.provider !== "slack" || endpoint.status !== "active" || !endpoint.allowDirectMessages) {
+      throw new SlackApiError("account_inactive");
+    }
+    const authorization = await credentialOf(endpoint, tx);
+    if (!authorization) throw new SlackApiError("invalid_auth");
+    return { authorization, endpoint };
   }
 
   /** The credential, on the channel's own tool connection. An install that is tried again binds 1 time. No credential is a column. */
@@ -479,12 +494,14 @@ export function createChatChannelsService(deps: ChatChannelsServiceDeps) {
       const event = envelope.event;
       const eventId = envelope.event_id;
       if (envelope.type !== "event_callback" || !event || event.type !== "message" || !eventId || !event.ts || !event.channel) return { kind: "unsupported" };
+      if (!envelope.team_id || envelope.team_id !== endpoint.providerAccountId ||
+        !/^\d+\.\d+$/.test(event.ts) || (event.thread_ts && !/^\d+\.\d+$/.test(event.thread_ts))) return { kind: "unsupported" };
       const text = event.text ?? "";
       return {
         kind: "message",
         message: {
           providerEventId: eventId,
-          providerAccountId: envelope.team_id ?? endpoint.providerAccountId ?? "",
+          providerAccountId: envelope.team_id,
           // A subtype or a `bot_id` means a message this channel must not answer, and a missing user means the
           // payload names no human author. All three read as "a bot said it", which is what they amount to.
           externalUserId: event.bot_id || event.subtype ? "" : (event.user ?? ""),
@@ -494,6 +511,7 @@ export function createChatChannelsService(deps: ChatChannelsServiceDeps) {
           isDirectMessage: event.channel_type === "im",
           text,
           providerMessageId: event.ts,
+          parentAuthorId: event.parent_user_id,
           mentionsBot: slackMentionsBot(text, endpoint.botExternalId),
           // Slack's payload does not say who spoke, only their id; `describeAuthor` below asks.
           author: { displayName: null, handle: null, isBot: false },
@@ -502,10 +520,10 @@ export function createChatChannelsService(deps: ChatChannelsServiceDeps) {
       };
     },
 
-    async describeAuthor({ endpoint, externalUserId }) {
+    async describeAuthor({ tx, endpoint, externalUserId }) {
       // Fetched through Slack where we can, and a failure is not a refusal: the principal is still recorded, under
       // the id Slack gave, which is the part that matters for the link.
-      const authorization = await credentialOf(endpoint);
+      const authorization = await credentialOf(endpoint, tx);
       if (!authorization) return { displayName: null, handle: null, isBot: false };
       try {
         return await deps.slack.describeUser({ authorization, userId: externalUserId });
@@ -848,6 +866,7 @@ export function createChatChannelsService(deps: ChatChannelsServiceDeps) {
     if (read.kind === "unsupported") return { kind: "acknowledged", outcome: "unsupported_event", deliveryId: null };
     const message = read.message;
 
+    const afterCommit: Array<() => void | Promise<void>> = [];
     const briefs: string[] = [];
     const said: string[] = [];
     const outcome = await db.transaction(async (tx) => {
@@ -876,7 +895,7 @@ export function createChatChannelsService(deps: ChatChannelsServiceDeps) {
       if (!message.isDirectMessage && endpoint.requireAtMention && !message.mentionsBot) return refuse("at_mention_required");
 
       // Who is speaking. Three of the four providers say so in the payload; Slack is asked.
-      const profile = adapter.describeAuthor ? await adapter.describeAuthor({ endpoint, externalUserId: message.externalUserId }) : message.author;
+      const profile = adapter.describeAuthor ? await adapter.describeAuthor({ tx, endpoint, externalUserId: message.externalUserId }) : message.author;
       const principalId = await upsertPrincipal(tx, { companyId: endpoint.companyId, provider, providerAccountId: message.providerAccountId, externalId: message.externalUserId, profile });
       if (profile.isBot) return refuse("author_is_a_bot", { principalId });
 
@@ -892,6 +911,25 @@ export function createChatChannelsService(deps: ChatChannelsServiceDeps) {
        * are linked to; an unlinked one comments as nobody — `null` all the way into `task_comments.author_kind` —
        * so nothing downstream that branches on "was this the operator" can ever answer yes for a stranger.
        */
+      if (provider === "slack" && message.threadId !== message.providerMessageId) {
+        const routed = await routeSlackInboxReply(tx, deps.inbox, {
+          endpointId: endpoint.id, companyId: endpoint.companyId, workspaceId: message.providerAccountId,
+          memberId: message.externalUserId, dmId: message.conversationId, rootTs: message.threadId,
+          parentMayBeBot: !message.parentAuthorId || message.parentAuthorId === endpoint.botExternalId,
+          ts: message.providerMessageId, isDm: message.isDirectMessage, userId, text: message.text, deliveryId, publicUrl: deps.inboxPublicUrl,
+        }, afterCommit);
+        if (routed === "refused") return refuse("unsupported_event", { principalId });
+        if (routed !== "unmapped") {
+          if (typeof routed !== "string") {
+            const authorization = await credentialOf(endpoint, tx);
+            if (!authorization) throw new SlackApiError("invalid_auth");
+            await deps.slack.postMessage({ authorization, channel: message.conversationId, threadTs: message.threadId,
+              text: routed.guidance, clientMessageId: deliveryId });
+          }
+          await closeDelivery(tx, deliveryId, "processed", "delivered", { principalId });
+          return { kind: "acknowledged" as const, outcome: "delivered" as const, deliveryId };
+        }
+      }
       const actor = userId ? ({ kind: "user", id: userId } as const) : null;
       const label = profile.displayName ?? profile.handle ?? message.externalUserId;
       const conversation = await conversationFor(tx, endpoint, message, { actor, label });
@@ -923,6 +961,7 @@ export function createChatChannelsService(deps: ChatChannelsServiceDeps) {
         ...(comment ? { commentId: comment.id } : {}),
       };
     });
+    for (const finish of afterCommit) await finish();
     notesFrom(endpoint.companyId, briefs, said);
     return outcome;
   }
@@ -1109,6 +1148,23 @@ export function createChatChannelsService(deps: ChatChannelsServiceDeps) {
   }
 
   return {
+    async openSlackDm(companyId: string, endpointId: string, memberId: string, tx: Executor = db) {
+      const { endpoint, authorization } = await slackAuthorization(companyId, endpointId, tx);
+      const member = await deps.slack.describeUser({ authorization, userId: memberId });
+      if (member.isBot || !endpoint.providerAccountId || !member.activeWorkspaceIds.includes(endpoint.providerAccountId)) {
+        throw new SlackApiError("user_not_in_workspace");
+      }
+      return deps.slack.openDirectMessage({ authorization, userId: memberId });
+    },
+    async postSlackInboxMessage(companyId: string, endpointId: string, input: Omit<Parameters<SlackClient["postMessage"]>[0], "authorization">, tx: Executor = db) {
+      return deps.slack.postMessage({ ...input, authorization: (await slackAuthorization(companyId, endpointId, tx)).authorization });
+    },
+    async updateSlackInboxMessage(companyId: string, endpointId: string, input: Omit<Parameters<SlackClient["updateMessage"]>[0], "authorization">, tx: Executor = db) {
+      return deps.slack.updateMessage({ ...input, authorization: (await slackAuthorization(companyId, endpointId, tx)).authorization });
+    },
+    async findSlackInboxMessage(companyId: string, endpointId: string, input: Omit<Parameters<SlackClient["findPostedMessage"]>[0], "authorization">, tx: Executor = db) {
+      return deps.slack.findPostedMessage({ ...input, authorization: (await slackAuthorization(companyId, endpointId, tx)).authorization });
+    },
     async list(companyId: string): Promise<ChatEndpoint[]> {
       await requireCompany(companyId);
       // Drafts are installs in flight and archives are history; neither is a channel anybody can use.

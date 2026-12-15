@@ -9,10 +9,12 @@ import { SlackApiError, type SlackClient, type SlackInstallation } from "../../s
  */
 export function createFakeSlack() {
   const posted: Array<{ channel: string; text: string; threadTs: string | undefined; authorization: string }> = [];
+  const accepted = new Map<string, { channel: string; ts: string }>();
+  const updates: Array<{ channel: string; ts: string; text: string }> = [];
   const installs: Array<{ clientId: string; code: string; redirectUri: string; clientSecret: string }> = [];
   const described: Array<{ userId: string; authorization: string }> = [];
   let installation: SlackInstallation = { botToken: "xoxb-fake-bot-token", botUserId: "U_BOT", teamId: "T_WORKSPACE", teamName: "Acme", appId: "A1", authedUserId: "U_INSTALLER" };
-  let profiles = new Map<string, { displayName: string | null; handle: string | null; isBot: boolean }>();
+  let profiles = new Map<string, { displayName: string | null; handle: string | null; isBot: boolean; activeWorkspaceIds: string[] }>();
   let postFailure: string | null = null;
   let describeFailure: string | null = null;
   let nextTs = 1;
@@ -22,15 +24,23 @@ export function createFakeSlack() {
       installs.push(input);
       return installation;
     },
-    async postMessage({ authorization, channel, text, threadTs }) {
+    async postMessage({ authorization, channel, text, threadTs, clientMessageId }) {
       posted.push({ channel, text, threadTs, authorization });
       if (postFailure) throw new SlackApiError(postFailure);
-      return { channel, ts: `17000000.${String(nextTs++).padStart(6, "0")}` };
+      const receipt = { channel, ts: `17000000.${String(nextTs++).padStart(6, "0")}` };
+      if (clientMessageId) accepted.set(clientMessageId, receipt);
+      return receipt;
+    },
+    async openDirectMessage({ userId }) { return `D_${userId}`; },
+    async updateMessage({ channel, ts, text }) { updates.push({ channel, ts, text }); },
+    async findPostedMessage({ channel, clientMessageId }) {
+      const receipt = accepted.get(clientMessageId);
+      return receipt?.channel === channel ? receipt : null;
     },
     async describeUser({ authorization, userId }) {
       described.push({ userId, authorization });
       if (describeFailure) throw new SlackApiError(describeFailure);
-      return profiles.get(userId) ?? { displayName: null, handle: null, isBot: false };
+      return profiles.get(userId) ?? { displayName: null, handle: null, isBot: false, activeWorkspaceIds: [installation.teamId] };
     },
   };
 
@@ -38,6 +48,7 @@ export function createFakeSlack() {
     client,
     /** Every `chat.postMessage` this channel made, in order. The outbound half of a conversation. */
     posted,
+    updates,
     installs,
     described,
     /** What `oauth.v2.access` will answer with. */
@@ -45,8 +56,8 @@ export function createFakeSlack() {
       installation = { ...installation, ...next };
     },
     /** Who a Slack user id is, as far as Slack is concerned. Everything here is Slack's claim, which is the point. */
-    whoIs(userId: string, profile: { displayName?: string | null; handle?: string | null; isBot?: boolean }) {
-      profiles.set(userId, { displayName: profile.displayName ?? null, handle: profile.handle ?? null, isBot: profile.isBot ?? false });
+    whoIs(userId: string, profile: { displayName?: string | null; handle?: string | null; isBot?: boolean; activeWorkspaceIds?: string[] }) {
+      profiles.set(userId, { displayName: profile.displayName ?? null, handle: profile.handle ?? null, isBot: profile.isBot ?? false, activeWorkspaceIds: profile.activeWorkspaceIds ?? [installation.teamId] });
     },
     /** Make the next post fail with a Slack error code (`invalid_auth`, say). */
     failPosts(code: string | null) {
@@ -57,6 +68,8 @@ export function createFakeSlack() {
     },
     reset() {
       posted.length = 0;
+      updates.length = 0;
+      accepted.clear();
       installs.length = 0;
       described.length = 0;
       profiles = new Map();

@@ -1,7 +1,7 @@
 import type { WakeService } from "./wakes";
 import { mailRecipient } from "../repos/mail-recipient";
 import { and, asc, desc, eq, inArray, isNotNull, lt, notExists, sql } from "drizzle-orm";
-import { newId, agentWakeupRequests, runs, inboxSubjects, businessFunctions, agents, tasks, taskComments, teams, taskReadStates, type Database, type Executor } from "@hindsight-os/db";
+import { newId, agentWakeupRequests, runs, inboxSubjects, businessFunctions, agents, tasks, taskComments, teams, taskReadStates, type Database, type Executor, type Tx } from "@hindsight-os/db";
 import { SYSTEM_ACTOR, type MailThread, type MailCompose, type MailReply } from "@hindsight-os/shared";
 import type { z } from "zod";
 import type { TaskService } from "./tasks";
@@ -37,6 +37,17 @@ export function createMailThreads(db: Database, service: TaskService, wakes?: Pi
       .innerJoin(agents, eq(agents.id, tasks.conversationAgentId)).where(and(owned(companyId, userId), eq(tasks.id, id)));
     const explicit = !!wakes && (owner?.harness?.kind === "claude_local" || owner?.harness?.kind === "codex_local");
     return service.addCommentInTx(tx, companyId, id, { body: input.body }, { kind: "user", id: userId }, { deliveryId: input.deliveryKey, ...(explicit ? { mailKind: "question" as const } : {}) });
+  }
+  async function replyWithin(tx: Tx, companyId: string, userId: string, id: string, input: z.infer<typeof MailReply>) {
+    await tx
+      .select({ id: tasks.id })
+      .from(tasks)
+      .where(and(owned(companyId, userId), eq(tasks.id, id)))
+      .for("update");
+    const thread = await find(tx, companyId, userId, id);
+    const [agent] = await tx.select().from(agents).where(eq(agents.id, thread.conversationAgentId!));
+    if (!agent || agent.status === "retired") throw new ConflictError("The recipient is unavailable");
+    return deliver(tx, companyId, userId, id, input);
   }
   return {
     async recoverReplies(now: Date) {
@@ -121,18 +132,9 @@ export function createMailThreads(db: Database, service: TaskService, wakes?: Pi
       await find(db, companyId, userId, id);
       return (await listCommentsForTask(db, companyId, id)).filter((row) => row.sourceTrust?.state !== "quarantined" && row.mailKind !== "internal").map(toTaskComment);
     },
-    async reply(companyId: string, userId: string, id: string, input: z.infer<typeof MailReply>) {
-      return db.transaction(async (tx) => {
-        await tx
-          .select({ id: tasks.id })
-          .from(tasks)
-          .where(and(owned(companyId, userId), eq(tasks.id, id)))
-          .for("update");
-        const thread = await find(tx, companyId, userId, id);
-        const [agent] = await tx.select().from(agents).where(eq(agents.id, thread.conversationAgentId!));
-        if (!agent || agent.status === "retired") throw new ConflictError("The recipient is unavailable");
-        return deliver(tx, companyId, userId, id, input);
-      });
+    replyWithin,
+    reply(companyId: string, userId: string, id: string, input: z.infer<typeof MailReply>) {
+      return db.transaction(tx => replyWithin(tx, companyId, userId, id, input));
     },
     async compose(companyId: string, userId: string, input: z.infer<typeof MailCompose>) {
       return db.transaction(async (tx) => {

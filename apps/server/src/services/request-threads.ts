@@ -69,7 +69,7 @@ export function createRequestThreadService(
     });
   }
 
-  async function mutate(id: string, input: Input, actor: RequestThreadActor): Promise<RequestThreadMutationResult> {
+  async function mutate(id: string, input: Input, actor: RequestThreadActor, scope?: { tx: Tx; afterCommit: Array<() => void | Promise<void>> }): Promise<RequestThreadMutationResult> {
     const { companyId, userId, role } = actor;
     const by: Actor = { kind: "user", id: userId };
     if (input.kind === "reply" && !can(role, "tasks:write")) throw new ForbiddenError("You cannot send replies");
@@ -219,12 +219,19 @@ export function createRequestThreadService(
       if (!saved) throw new ConflictError("Delivery key already used");
       return outcome;
     };
+    if (scope) {
+      const result = await run(scope.tx);
+      scope.afterCommit.push(...afterCommit);
+      return result;
+    }
     const result = await retryOnLockConflict(() => db.transaction(run));
     for (const finish of afterCommit) await finish();
     return result;
   }
 
   return {
+    replyToRequestWithin: (tx: Tx, afterCommit: Array<() => void | Promise<void>>, id: string, input: RequestThreadReply, actor: RequestThreadActor) =>
+      mutate(id, { kind: "reply", ...input }, actor, { tx, afterCommit }),
     replyToRequest: (id: string, input: RequestThreadReply, actor: RequestThreadActor) => mutate(id, { kind: "reply", ...input }, actor),
     actOnRequest: (id: string, input: RequestThreadAct, actor: RequestThreadActor) => mutate(id, { kind: "act", ...input }, actor),
     async retryDeliveries(now: Date) {

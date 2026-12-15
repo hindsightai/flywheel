@@ -1,4 +1,25 @@
 {
+  "slackInboxAlerts": {
+    "title": "Slack inbox alerts for {company}",
+    "description": "Get new inbox messages in a Slack DM. Reply to questions there and open approvals in Hindsight OS.",
+    "disabled": "Slack alerts are off.",
+    "codeSent": "Check your Slack DMs for the verification code. It expires in ten minutes.",
+    "testSent": "Test message sent to your Slack DM.",
+    "reconnect": "Your Slack connection needs attention.",
+    "unavailable": "Connect a Slack workspace with direct messages enabled to receive alerts.",
+    "channels": "Open connectors",
+    "destination": "Sending to {member} in {workspace}",
+    "destinationLabel": "Slack destination",
+    "workspace": "Slack workspace",
+    "member": "Your Slack member ID in {workspace}",
+    "memberHint": "In Slack, open your profile, choose More, then Copy member ID.",
+    "code": "Verification code from Slack",
+    "test": "Send test DM",
+    "confirm": "Verify and turn on alerts",
+    "turnOn": "Send my inbox messages to Slack",
+    "sendCode": "Send verification code",
+    "changeAccount": "Change account or resend code"
+  },
   "inlineReview": {
     "documentMode": "Document view",
     "discoveryError": "The review could not be loaded.",
@@ -46,6 +67,8 @@
     "carry": "This comment stays open for the next review."
   },
   "mailbox": {
+    "linkedReviewChanged": "This review has closed or the requested version has changed.",
+    "openConversation": "Open current conversation",
     "systemSender": "System",
     "unknownSender": "Unknown sender",
     "agentSender": "Agent",

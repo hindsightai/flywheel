@@ -50,12 +50,49 @@ describe("Slack's request signature", () => {
 });
 
 describe("the install URL", () => {
-  it("asks for the five scopes a conversation needs and no history scope beyond DMs", () => {
+  it("asks for the scopes a conversation needs and no history scope beyond DMs", () => {
     const url = new URL(slackAuthorizationUrl({ clientId: "1234.5678", state: "abc", redirectUri: "https://hos.example/api/v1/chat/slack/callback" }));
     expect(url.origin + url.pathname).toBe("https://slack.com/oauth/v2/authorize");
     expect(url.searchParams.get("state")).toBe("abc");
     expect(url.searchParams.get("scope")?.split(",")).toEqual([...SLACK_INSTALL_SCOPES]);
     expect(url.searchParams.get("scope")).not.toContain("channels:history");
     expect(url.searchParams.get("scope")).not.toContain("files:read");
+  });
+});
+
+describe("personal inbox delivery", () => {
+  it("opens the linked person's DM and posts an identifiable reply without expanding links", async () => {
+    const { createSlackClient } = await import("../../src/services/slack");
+    const requests: Array<{ url: string; body: URLSearchParams }> = [];
+    const client = createSlackClient({ fetch: async (input, init) => {
+      requests.push({ url: String(input), body: new URLSearchParams(String(init?.body)) });
+      return Response.json(requests.length === 1 ? { ok: true, channel: { id: "D1" } } : { ok: true, channel: "D1", ts: "2" });
+    } });
+    const authorization = "Bearer test";
+    const channel = await client.openDirectMessage({ authorization, userId: "U1" });
+    await client.postMessage({ authorization, channel, text: "A question", threadTs: "1", clientMessageId: "id" });
+    expect(requests[0]?.body.get("users")).toBe("U1");
+    expect(requests[1]?.body.get("thread_ts")).toBe("1");
+    expect(requests[1]?.body.get("unfurl_links")).toBe("false");
+    expect(requests[1]?.body.get("client_msg_id")).toBe("id");
+  });
+
+  it("finds an accepted reply on a later page of the same thread", async () => {
+    const { createSlackClient } = await import("../../src/services/slack");
+    const client = createSlackClient({ fetch: async (url, init) => {
+      expect(String(url)).toContain("conversations.replies");
+      const params = new URLSearchParams(String(init?.body));
+      expect([params.get("channel"), params.get("ts")]).toEqual(["D1", "123"]);
+      return Response.json(params.has("cursor") ? { ok: true, messages: [{ ts: "125", client_msg_id: "dedup" }] } :
+        { ok: true, messages: [{ ts: "124" }], response_metadata: { next_cursor: "second" } });
+    } });
+    expect(await client.findPostedMessage({ authorization: "test", channel: "D1", threadTs: "123",
+      oldest: "122", clientMessageId: "dedup" })).toEqual({ channel: "D1", ts: "125" });
+  });
+
+  it("keeps Slack's rate-limit delay even for a non-JSON rejection", async () => {
+    const { createSlackClient } = await import("../../src/services/slack");
+    const client = createSlackClient({ fetch: async () => new Response("retry later", { status: 429, headers: { "retry-after": "12" } }) });
+    await expect(client.postMessage({ authorization: "test", channel: "D1", text: "a" })).rejects.toMatchObject({ slackCode: "ratelimited", retryAfterMs: 12000 });
   });
 });

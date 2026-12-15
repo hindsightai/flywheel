@@ -111,6 +111,11 @@ export const ROUTE_CAPABILITIES: readonly (readonly [method: string, path: strin
   // The company's browser egress is a company setting with its address in the vault: the same hand as PATCH company.
   ["PUT", "browser-egress", "company:configure"],
   ["PUT", "budgets", "budgets:configure"],
+  ["PUT", "chat/inbox-alerts", "company:read"],
+  ["DELETE", "chat/inbox-alerts", "company:read"],
+  ["POST", "chat/inbox-alerts/test", "company:read"],
+  ["POST", "chat/inbox-alerts/link", "company:read"],
+  ["POST", "chat/inbox-alerts/verify", "company:read"],
   ["POST", "chat/endpoints/discord/install", "connections:configure"],
   ["POST", "chat/endpoints/email/install", "connections:configure"],
   ["POST", "chat/endpoints/slack/install", "connections:configure"],

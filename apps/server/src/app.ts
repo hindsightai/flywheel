@@ -129,6 +129,8 @@ import { organizationEventRoutes } from "./routes/organization-events";
 import { createOrganizationEventService } from "./services/organization-events";
 import { secretProposalRoutes } from "./routes/secret-proposals";
 import { aggregatorRoutes } from "./routes/aggregators";
+import { slackInboxPreferenceRoutes } from "./routes/slack-inbox-preferences";
+import { createSlackInboxWorker } from "./services/slack-inbox-worker";
 import { chatChannelRoutes, chatUnknownProviderRoute } from "./routes/chat-channels";
 import { chatEmailRoutes } from "./routes/chat-email";
 import { connectorRoutes } from "./routes/connectors";
@@ -628,6 +630,12 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
     toolConnections,
     tasks,
     notes: noteRouterRef,
+    inbox: {
+      tenancy: slots.TENANCY,
+      replyToRequestWithin: (...args) => requestThreadMutations.replyToRequestWithin(...args),
+      replyToMailWithin: (...args) => mail.replyWithin(...args),
+    },
+    inboxPublicUrl: config.webUrl,
     slack: deps.slack ?? createSlackClient(),
     discord: deps.discord ?? createDiscordClient(),
     telegram: deps.telegram ?? createTelegramClient(),
@@ -742,6 +750,10 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   const requestThreadMutations = createRequestThreadService(deps.db, wakes, interactions, feedbackRouter);
   const reconcileRequests = createRequestThreadReconciler({ db: deps.db, mailbox: legacyMailbox, interactions, wakes, log: deps.log });
   const mailbox = createMailboxCounts(legacyMailbox, requestThreadReads);
+  const slackInboxWorker = createSlackInboxWorker({
+    db: deps.db, publicUrl: config.webUrl, channels, tenancy: slots.TENANCY, log: deps.log,
+    reconcile: (actor, since) => reconcileRequests.reconcile(actor, 40, since),
+  });
   const mailboxConversations = createMailboxConversations(mail, requestThreadReads, reconcileRequests.reconcile);
   const attention = createAttentionService({ db: deps.db, inbox, browsers,mailbox });
   // Labels, uploads, attachments and folders. The bytes land beside the backups, under the instance
@@ -896,6 +908,9 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   } });
   // An answer whose wake was refused is delivered again every minute, at most five times.
   runtime.registerPhase("private-inbox-delivery", { everyMs: 60_000, run: (now) => mail.recoverReplies(now) });
+  runtime.registerPhase("slack-inbox-delivery", { everyMs: 10_000, run: async () => {
+    if (!(await instance.drain()).draining) slackInboxWorker.startDelivery();
+  } });
   runtime.registerPhase("request-thread-delivery", { everyMs: 60_000, run: (now) => requestThreadMutations.retryDeliveries(now) });
   runtime.registerPhase("interaction-delivery", { everyMs: 60_000, run: (now) => interactions.retryDeliveries(now).then(() => undefined) });
   // A credential question nobody answered in seven days is not a question any more. Task 10 adds the action-request
@@ -999,7 +1014,7 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
     await retryTeamPlanLimit(deps.db, wakes, companyId, teamId, actor);
     kicker.kick();
   };
-  return { retryPlanLimit, similarWork, workMemoryDelivery, workMemorySettings, feedbackDecisions, lookbackReports, slots, provides, principal, currentActor, instance, mailbox, mail, requestThreadReads, requestThreadMutations, mailboxConversations, attention, attachments, audit, artifacts, conversations, statusCards, routines, keptRoutines, routineFireLimit, annotations, pipelines, teamSetup, setup, waiting, teams: companyTeams, businessFunctions, functionRemoval, progress, decisions, reviews, experiments, teamTests, northStars, hypotheses: hypothesesService, goals: goalsService, schedule, outcomeLoop, facts, kpis, rules, personNotes, decide, feedbackRouter, setupChanges, teamChanges, taskSkill, ruleHolds, plans, solutions, skills: skillsService, plugins: pluginsService, portability, connectorDirect, publicMcpExtras, browsers, learnings, companies, keys, blockers, trust, governance, interactions, bus, organizationEvents, runs, costs, budgets, wakes, agents, agentApi, projects, tasks, workProducts, stageMoves, documents, environments, inbox, overview, activity, teamBanks, registry, secrets, secretProposals, accessRequests, aggregators, channels, emailChannels, connectors, waysToConnect, connectionReach, connectTasks, improvements, heldActs, pendingConnects, connectorConnect, connectorApps, toolConnections, toolProfiles, toolPolicies, toolPermissions, toolPermissionSettings, toolInvocations, toolActionRequests, toolCatalogStart, toolGateways, publicMcp, toolRuntime, harnesses, claudeLogin, supervisor, runtime };
+  return { slackInboxWorker, retryPlanLimit, similarWork, workMemoryDelivery, workMemorySettings, feedbackDecisions, lookbackReports, slots, provides, principal, currentActor, instance, mailbox, mail, requestThreadReads, requestThreadMutations, mailboxConversations, attention, attachments, audit, artifacts, conversations, statusCards, routines, keptRoutines, routineFireLimit, annotations, pipelines, teamSetup, setup, waiting, teams: companyTeams, businessFunctions, functionRemoval, progress, decisions, reviews, experiments, teamTests, northStars, hypotheses: hypothesesService, goals: goalsService, schedule, outcomeLoop, facts, kpis, rules, personNotes, decide, feedbackRouter, setupChanges, teamChanges, taskSkill, ruleHolds, plans, solutions, skills: skillsService, plugins: pluginsService, portability, connectorDirect, publicMcpExtras, browsers, learnings, companies, keys, blockers, trust, governance, interactions, bus, organizationEvents, runs, costs, budgets, wakes, agents, agentApi, projects, tasks, workProducts, stageMoves, documents, environments, inbox, overview, activity, teamBanks, registry, secrets, secretProposals, accessRequests, aggregators, channels, emailChannels, connectors, waysToConnect, connectionReach, connectTasks, improvements, heldActs, pendingConnects, connectorConnect, connectorApps, toolConnections, toolProfiles, toolPolicies, toolPermissions, toolPermissionSettings, toolInvocations, toolActionRequests, toolCatalogStart, toolGateways, publicMcp, toolRuntime, harnesses, claudeLogin, supervisor, runtime };
 }
 export type Services = ReturnType<typeof createServices>;
 
@@ -1144,6 +1159,7 @@ export function createApp({ config, deps, services = createServices({ config, de
   app.route("/", secretRoutes({ secrets, currentActor }));
   app.route("/", aggregatorRoutes({ aggregators, connectorDirect, pendingConnects, webUrl: config.webUrl }));
   app.route("/", browserRoutes({ browsers, companies, principal, accessRequests, interactions, currentActor }));
+  app.route("/", slackInboxPreferenceRoutes({ db: deps.db, channels, currentActor }));
   app.route("/", chatChannelRoutes({ channels, currentActor }));
   app.route("/", chatEmailRoutes({ email: emailChannels }));
   // Last, and the comment on `chatUnknownProviderRoute` says why: every provider's door names itself in its own

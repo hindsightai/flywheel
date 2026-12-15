@@ -430,3 +430,16 @@ export type ChatExternalPrincipalList = z.infer<typeof ChatExternalPrincipalList
 /** An operator saying "this external account is this person". The only way a principal is ever named here. */
 export const ChatIdentityLinkCreate = z.object({ principalId: Id, userId: Id }).meta({ id: "ChatIdentityLinkCreate" });
 export type ChatIdentityLinkCreate = z.infer<typeof ChatIdentityLinkCreate>;
+
+/** The signed-in person's destinations. Member IDs are exposed only for their own verified links. */
+export const SlackInboxAlertStatus = z.object({
+  enabled: z.boolean(),
+  endpointId: Id.nullable(),
+  memberId: z.string().nullable(),
+  reconnectRequired: z.boolean(),
+  pendingLink: z.object({ endpointId: Id, memberId: z.string() }).nullable(),
+  workspaces: z.array(z.object({ endpointId: Id, label: z.string(), workspaceId: z.string(), memberIds: z.array(z.string()) })),
+});
+export type SlackInboxAlertStatus = z.infer<typeof SlackInboxAlertStatus>;
+export const SlackInboxAlertDestination = z.object({ endpointId: Id, memberId: z.string().regex(/^[UW][A-Z0-9_]{1,63}$/) }).strict();
+export const SlackInboxLinkProof = z.object({ code: z.string().regex(/^[a-f0-9]{16}$/) }).strict();

@@ -311,9 +311,9 @@ export function createSecretsService(deps: SecretsServiceDeps) {
       deps.onChanged?.(key);
     },
     /** Server-side only (the executor hands these to adapters). Null when absent or when this instance has no key. */
-    async readValue(companyId: string, key: string): Promise<string | null> {
+    async readValue(companyId: string, key: string, tx: Executor = db): Promise<string | null> {
       if (!deps.box) return null;
-      const row = await findSecret(db, companyId, key);
+      const row = await findSecret(tx, companyId, key);
       if (!row) return null;
       // Bookkeeping, fire and forget: a failed `last_used_at` write must never fail a run.
       void db

@@ -1,8 +1,10 @@
 import { createHmac } from "node:crypto";
+import { toUser } from "../../src/repos/users";
 import { eq } from "drizzle-orm";
-import { agents, chatConversations, chatDeliveries, chatEndpoints, chatExternalPrincipals, chatMessageLinks, decisions, rules, taskComments } from "@hindsight-os/db";
+import { agentWakeupRequests, requestThreadCommands, requestThreadMessages, slackInboxDeliveries, slackInboxMirrors, tasks, agents, chatConversations, chatDeliveries, chatEndpoints, chatExternalPrincipals, chatMessageLinks, decisions, newId, rules, slackInboxPreferences, taskComments, users } from "@hindsight-os/db";
 import type { ChatEndpoint } from "@hindsight-os/shared";
-import { createCompany, hireAgent } from "../support/fixtures";
+import { createRequestThread, getOpenRequestAttempt } from "../../src/repos/request-threads";
+import { createCompany, createTask, hireAgent } from "../support/fixtures";
 import { createTestContext, type TestContext } from "../support/harness";
 
 let ctx: TestContext;
@@ -425,4 +427,220 @@ describe("the door, after the fact", () => {
     expect(list.items).toHaveLength(1);
     expect(list.items[0]).toMatchObject({ state: "filtered", outcomeCode: "unlinked_person_refused" });
   });
+});
+
+describe("personal Slack inbox alerts", () => {
+  it("sends one test on opt-in, preserves the original boundary on retries, and starts a new generation after opt-out", async () => {
+    const { company, endpoint } = await aChannel();
+    const path = `/api/v1/companies/${company.id}/chat/inbox-alerts`;
+    const dest = { endpointId: endpoint.id, memberId: "U_INSTALLER" };
+    const status = await (await ctx.request("GET", path)).json();
+    expect(status).toMatchObject({ enabled: false, workspaces: [{ memberIds: ["U_INSTALLER"] }] });
+    const results = await Promise.all([ctx.request("PUT", path, dest), ctx.request("PUT", path, dest)]);
+    expect(results.map((r) => r.status)).toEqual([200, 200]);
+    expect(ctx.fakeSlack.posted).toHaveLength(1);
+    const [first] = await ctx.db.select().from(slackInboxPreferences);
+    expect(first).toMatchObject({ dmId: "D_U_INSTALLER", enabled: true });
+    expect((await ctx.request("POST", path + "/test")).status).toBe(200);
+    expect(ctx.fakeSlack.posted).toHaveLength(2);
+    expect((await ctx.request("DELETE", path)).status).toBe(200);
+    expect((await ctx.request("POST", path + "/test")).status).toBe(409);
+    expect((await ctx.request("PUT", path, dest)).status).toBe(200);
+    const [next] = await ctx.db.select().from(slackInboxPreferences);
+    expect(next?.generation).not.toEqual(first?.generation);
+  });
+
+  it("requires proof from the member's own DM, consumes the code, and refuses stale or foreign destinations", async () => {
+    const { company, endpoint } = await aChannel();
+    const path = `/api/v1/companies/${company.id}/chat/inbox-alerts`;
+    const dest = { endpointId: endpoint.id, memberId: "U_COLLEAGUE" };
+    expect((await ctx.request("PUT", path, dest)).status).toBe(403);
+    const response = await ctx.request("POST", path + "/link", dest);
+    expect(response.status).toBe(200);
+    const code = ctx.fakeSlack.posted[0]?.text.match(/code is ([a-f0-9]{16})/)?.[1];
+    expect(code).toBeTruthy();
+    expect(await response.text()).not.toContain(code!);
+    expect((await ctx.request("POST", path + "/verify", { code: "aa".repeat(8) })).status).toBe(400);
+    expect((await ctx.request("POST", path + "/link", dest)).status).toBe(409);
+    expect((await ctx.request("POST", path + "/verify", { code })).status).toBe(200);
+    expect((await ctx.request("POST", path + "/verify", { code })).status).toBe(400);
+    await ctx.db.update(chatEndpoints).set({ providerAccountId: "T_REPLACEMENT" }).where(eq(chatEndpoints.id, endpoint.id));
+    expect(await (await ctx.request("GET", path)).json()).toMatchObject({ reconnectRequired: true });
+    expect((await ctx.request("POST", path + "/test")).status).toBe(409);
+    expect((await ctx.request("PUT", path, dest)).status).toBe(403);
+    const other = await createCompany(ctx, { name: "Other company", slug: "other-company" }) as { id: string };
+    expect((await ctx.request("POST", `/api/v1/companies/${other.id}/chat/inbox-alerts/link`, dest)).status).toBe(409);
+  });
+
+  it("scopes status and mutations to the signed-in user even when two people share the installation", async () => {
+    const { company, endpoint } = await aChannel();
+    const path = `/api/v1/companies/${company.id}/chat/inbox-alerts`;
+    const dest = { endpointId: endpoint.id, memberId: "U_INSTALLER" };
+    expect((await ctx.request("PUT", path, dest)).status).toBe(200);
+    const [user] = await ctx.db.insert(users).values({ id: newId(), slug: "reader", displayName: "Reader", avatarSeed: "reader" }).returning();
+    const identity = vi.spyOn(ctx.slots.IDENTITY, "identify").mockResolvedValue(toUser(user!));
+    try {
+      expect(await (await ctx.request("GET", path)).json()).toMatchObject({ enabled: false, workspaces: [{ memberIds: [] }] });
+      expect((await ctx.request("PUT", path, dest)).status).toBe(403);
+      expect((await ctx.request("POST", path + "/test")).status).toBe(409);
+      expect((await ctx.request("DELETE", path)).status).toBe(200);
+    } finally { identity.mockRestore(); }
+    expect(await (await ctx.request("GET", path)).json()).toMatchObject({ enabled: true });
+    expect(ctx.fakeSlack.posted).toHaveLength(1);
+  });
+
+  it("keeps alerts off when the installed token cannot send a DM", async () => {
+    const { company, endpoint } = await aChannel();
+    const path = `/api/v1/companies/${company.id}/chat/inbox-alerts`;
+    ctx.fakeSlack.failPosts("missing_scope");
+    expect((await ctx.request("PUT", path, { endpointId: endpoint.id, memberId: "U_INSTALLER" })).status).toBe(409);
+    expect(await (await ctx.request("GET", path)).json()).toMatchObject({ enabled: false });
+  });
+});
+
+it("delivers a custom team's question and applies one signed Slack answer to the original inbox item", async () => {
+  const { newId, requestThreads, requestThreadAttempts, requestThreadMessages, slackInboxMirrors } = await import("@hindsight-os/db");
+  const { company, agent, endpoint } = await aChannel();
+  const base = `/api/v1/companies/${company.id}/chat/inbox-alerts`;
+  const enabled = await ctx.request("PUT", base, { endpointId: endpoint.id, memberId: "U_INSTALLER" });
+  expect(enabled.status).toBe(200);
+  const threadId = newId(), messageId = newId(), attemptId = newId();
+  await ctx.db.transaction(async tx => {
+    await tx.insert(requestThreads).values({ id: threadId, companyId: company.id, ownerAgentId: agent.id,
+      recipientUserId: ctx.operator.id, subject: "Choose a field site", readCapability: "company:read" });
+    await tx.insert(requestThreadMessages).values({ id: messageId, companyId: company.id, threadId,
+      body: "Which site should we survey?", deliveryKey: newId(), sender: { kind: "agent", id: agent.id, role: "Surveyor", team: "Field research" } });
+    await tx.insert(requestThreadAttempts).values({ id: attemptId, threadId, messageId,
+      actions: [{ key: "respond", label: "Reply", capability: "decisions:answer" }] });
+  });
+  await ctx.services.slackInboxWorker.tick();
+  const [mirror] = await ctx.db.select().from(slackInboxMirrors).where(eq(slackInboxMirrors.sourceId, threadId));
+  expect(mirror?.rootTs).toBeTruthy();
+  expect(ctx.fakeSlack.posted.filter(m => m.text.includes("Which site should we survey?"))).toHaveLength(1);
+  const reply = message({ channel: mirror!.dmId, channel_type: "im", thread_ts: mirror!.rootTs, ts: "1800000000.000001",
+    text: "Survey the north site.", user: "U_INSTALLER" });
+  for (let retry = 0; retry < 2; retry++) expect((await slackEvent(endpoint.publicId, reply)).status).toBe(200);
+  const turns = await ctx.db.select().from(requestThreadMessages).where(eq(requestThreadMessages.threadId, threadId));
+  expect(turns.filter(m => m.body === "Survey the north site.")).toMatchObject([{ sender: { kind: "user", id: ctx.operator.id } }]);
+  expect(await ctx.db.select().from(chatConversations)).toHaveLength(0);
+  await ctx.services.slackInboxWorker.tick();
+  expect(ctx.fakeSlack.posted.filter(m => m.text.includes("Survey the north site."))).toHaveLength(0);
+});
+
+describe("replies to personal inbox alerts", () => {
+  const rootTs = "17000000.000010";
+  const dmId = "D_INSTALLER";
+  const incoming = (text: string, user = "U_INSTALLER") => message({ user, text, channel: dmId, channel_type: "im", thread_ts: rootTs, ts: "17000000.000050" });
+
+  async function mapped(companyId: string, endpointId: string, kind: "thread" | "task", sourceId: string, messageId: string) {
+    const dest = { companyId, endpointId, userId: ctx.operator.id, memberId: "U_INSTALLER", workspaceId: "T_WORKSPACE", dmId, generation: newId() };
+    const mirrorId = newId();
+    await ctx.db.insert(slackInboxPreferences).values({ ...dest, enabled: true, enabledAt: new Date() });
+    await ctx.db.insert(slackInboxMirrors).values({ id: mirrorId, ...dest, sourceKind: kind, sourceId, rootTs });
+    await ctx.db.insert(slackInboxDeliveries).values({ id: newId(), mirrorId, messageId, slackTs: rootTs, state: "sent" });
+  }
+
+  async function request(kind: "questions" | "approve") {
+    const { company, agent, endpoint } = await aChannel();
+    const task = await createTask(ctx, company.id, { title: "Prepare issue", assignee: { kind: "agent", id: agent.id } });
+    const title = kind === "questions" ? "Which schedule?" : "Approve the issue?";
+    const draft = { draft: { subject: title, body: title, deliveryKey: newId() } };
+    const interaction = kind === "questions"
+      ? await ctx.services.interactions.ask(company.id, agent.id, task.id, null, {
+        kind, title, payload: { questions: [{ id: "day", prompt: title, selectionMode: "single", required: true, allowOther: true, options: [] }] },
+      }, draft)
+      : await ctx.services.interactions.requestFromAgent(company.id, agent.id, task.id, null,
+        { title, effect: { kind: "complete_task", taskId: task.id } }, draft);
+    const threadId = interaction.requestThreadId!;
+    const attempt = (await getOpenRequestAttempt(ctx.db, threadId))!;
+    await mapped(company.id, endpoint.id, "thread", threadId, attempt.messageId);
+    return { threadId, attempt, endpoint, company };
+  }
+
+  it("answers an open question once through the canonical command and refuses a late answer", async () => {
+    const { endpoint, threadId } = await request("questions");
+    const payload = incoming("Tuesday");
+    for (const callback of await Promise.all([slackEvent(endpoint.publicId, payload), slackEvent(endpoint.publicId, payload)])) expect(callback.status).toBe(200);
+    expect(await ctx.db.select().from(requestThreadCommands)).toMatchObject([{ threadId, actorUserId: ctx.operator.id, result: { status: "answered" } }]);
+    const messages = await ctx.db.select().from(requestThreadMessages).where(eq(requestThreadMessages.threadId, threadId));
+    expect(messages.filter(m => m.sender.kind === "user")).toMatchObject([{ body: "Tuesday", sender: { id: ctx.operator.id } }]);
+    const wakes = await ctx.db.select().from(agentWakeupRequests).where(eq(agentWakeupRequests.reason, "question_answered"));
+    expect(wakes.some(w => w.idempotencyKey.includes(":request-thread-reply:"))).toBe(true);
+    expect(ctx.fakeSlack.posted).toHaveLength(0);
+    expect((await slackEvent(endpoint.publicId, incoming("Actually Friday"))).status).toBe(200);
+    expect(ctx.fakeSlack.posted.at(-1)?.text).toContain("closed");
+    expect(await ctx.db.select().from(requestThreadCommands)).toHaveLength(1);
+    expect(await ctx.db.select().from(chatConversations)).toHaveLength(0);
+  });
+
+  it.each(["sending", "uncertain"] as const)("defers a reply to a %s root until the worker records it, then accepts the retry", async (state) => {
+    const { endpoint, threadId, attempt } = await request("questions");
+    await ctx.db.update(slackInboxMirrors).set({ rootTs: null }).where(eq(slackInboxMirrors.sourceId, threadId));
+    await ctx.db.update(slackInboxDeliveries).set({ state, slackTs: null }).where(eq(slackInboxDeliveries.messageId, attempt.messageId));
+    const payload = incoming("Tuesday");
+    expect((await slackEvent(endpoint.publicId, payload)).status).toBe(503);
+    expect(await ctx.db.select().from(chatConversations)).toHaveLength(0);
+    await ctx.db.update(slackInboxMirrors).set({ rootTs }).where(eq(slackInboxMirrors.sourceId, threadId));
+    await ctx.db.update(slackInboxDeliveries).set({ state: "sent", slackTs: rootTs }).where(eq(slackInboxDeliveries.messageId, attempt.messageId));
+    expect((await slackEvent(endpoint.publicId, payload)).status).toBe(200);
+    expect(await ctx.db.select().from(requestThreadCommands)).toMatchObject([{ threadId, result: { status: "answered" } }]);
+  });
+
+  it("keeps a review pending and returns its exact link", async () => {
+    const { endpoint, attempt, threadId } = await request("approve");
+    expect((await slackEvent(endpoint.publicId, incoming("yes"))).status).toBe(200);
+    expect(await getOpenRequestAttempt(ctx.db, threadId)).toMatchObject({ id: attempt.id });
+    expect(ctx.fakeSlack.posted.at(-1)?.text).toContain(`attempt=${attempt.id}`);
+    expect(await ctx.db.select().from(requestThreadCommands)).toHaveLength(0);
+    expect(await ctx.db.select().from(chatConversations)).toHaveLength(0);
+  });
+
+  it("refuses a different Slack identity, another workspace, revoked membership, and disabled destinations", async () => {
+    const { endpoint, threadId } = await request("questions");
+    await slackEvent(endpoint.publicId, incoming("Mine", "U_STRANGER"));
+    await slackEvent(endpoint.publicId, { ...incoming("Mine"), team_id: "T_OTHER" });
+    const membership = vi.spyOn(ctx.slots.TENANCY, "role").mockResolvedValue(null);
+    try { await slackEvent(endpoint.publicId, incoming("I left")); } finally { membership.mockRestore(); }
+    await ctx.db.update(slackInboxPreferences).set({ enabled: false });
+    await slackEvent(endpoint.publicId, incoming("Disabled"));
+    expect(await getOpenRequestAttempt(ctx.db, threadId)).toBeDefined();
+    expect(await ctx.db.select().from(requestThreadCommands)).toHaveLength(0);
+    expect(await ctx.db.select().from(chatConversations)).toHaveLength(0);
+    expect(ctx.fakeSlack.posted).toHaveLength(0);
+  });
+
+  it("routes an embedded agent message in private mail to its request thread", async () => {
+    const { company, endpoint, agent } = await aChannel();
+    const mail = await ctx.services.mail.compose(company.id, ctx.operator.id, { agentId: agent.id, subject: "Fieldwork", body: "Research the site.", deliveryKey: newId() });
+    const thread = await createRequestThread(ctx.db, { companyId: company.id, ownerAgentId: agent.id, sourceTaskId: mail.id,
+      recipientUserId: ctx.operator.id, subject: "Update", readCapability: "company:read", source: { kind: "message", id: newId() },
+      message: { body: "The site is open.", deliveryKey: newId(), sender: { kind: "agent", id: agent.id, role: "Lead", team: null } } });
+    const [notice] = await ctx.db.select().from(requestThreadMessages).where(eq(requestThreadMessages.threadId, thread.id));
+    await mapped(company.id, endpoint.id, "task", mail.id, notice!.id);
+    expect((await slackEvent(endpoint.publicId, incoming("Thanks for checking."))).status).toBe(200);
+    expect(await ctx.db.select().from(requestThreadCommands)).toMatchObject([{ threadId: thread.id, actorUserId: ctx.operator.id }]);
+  });
+
+  it("replies to the original private task-mail conversation", async () => {
+    const { company, endpoint, agent } = await aChannel();
+    const mail = await ctx.services.mail.compose(company.id, ctx.operator.id, { agentId: agent.id, subject: "Article", body: "Please research this.", deliveryKey: newId() });
+    await mapped(company.id, endpoint.id, "task", mail.id, newId());
+    const payload = incoming("Include the source");
+    await slackEvent(endpoint.publicId, payload);
+    await slackEvent(endpoint.publicId, payload);
+    expect((await ctx.db.select().from(taskComments).where(eq(taskComments.taskId, mail.id))).filter(c => c.body === "Include the source"))
+      .toMatchObject([{ authorId: ctx.operator.id, authorKind: "user" }]);
+    expect(await ctx.db.select().from(tasks).where(eq(tasks.companyId, company.id))).toHaveLength(1);
+    expect(await ctx.db.select().from(chatConversations)).toHaveLength(0);
+  });
+});
+
+it("opens a personal inbox DM only for a human who belongs to the installed workspace", async () => {
+  const { company, endpoint } = await aChannel();
+  for (const profile of [{ activeWorkspaceIds: ["T_OTHER"] }, { activeWorkspaceIds: [] }, { isBot: true }]) {
+    ctx.fakeSlack.whoIs("U_TEST", profile);
+    await expect(ctx.services.channels.openSlackDm(company.id, endpoint.id, "U_TEST")).rejects.toMatchObject({ slackCode: "user_not_in_workspace" });
+  }
+  ctx.fakeSlack.whoIs("U_TEST", { activeWorkspaceIds: ["T_OTHER", "T_WORKSPACE"] });
+  await expect(ctx.services.channels.openSlackDm(company.id, endpoint.id, "U_TEST")).resolves.toBe("D_U_TEST");
 });

@@ -36,7 +36,8 @@ function readerKey(message: RequestThreadMessage) {
   return [message.id, message.review?.revisionId ?? message.document?.decisionVersion].join("/");
 }
 
-export function RequestThread({ id, rows, returnTo, access, feedback, feedbackItems, embedded, messageId, controlsHost }: {
+export function RequestThread({ id, rows, returnTo, access, feedback, feedbackItems, embedded, messageId, controlsHost, pinned }: {
+  pinned?: { attempt: string; revision: string | null };
   feedbackItems?: readonly FeedbackItem[] | undefined;
   controlsHost?: HTMLDivElement | null | undefined;
   messageId?: string | undefined;
@@ -49,12 +50,22 @@ export function RequestThread({ id, rows, returnTo, access, feedback, feedbackIt
 }) {
   const company = useCompany();
   const conversation = useConversation(company.id, id);
+  const t = useTranslations("mailbox");
   if (conversation.isPending) return <CardSkeleton />;
   if (conversation.error) return <ErrorState error={conversation.error} onRetry={() => void conversation.refetch()} />;
   if (conversation.data?.kind !== "request") return null;
+  const detail = conversation.data;
+  const target = pinned && detail.messages.find(message => message.attempt?.id === pinned.attempt);
+  if (pinned && (!target || detail.currentAttemptId !== pinned.attempt ||
+    (pinned.revision && pinned.revision !== (target.review?.revisionId ?? target.document?.revisionId)))) {
+    return <div className="grid justify-items-start gap-3">
+      <p role="status">{target?.attempt?.outcome ? t("requestOutcome", { outcome: target.attempt.outcome, fallback: target.attempt.outcome.replaceAll("_", " ") }) : t("linkedReviewChanged")}</p>
+      <Link className="text-primary underline" href={returnTo}>{t("openConversation")}</Link>
+    </div>;
+  }
   const source = conversation.data.source;
   const invitation = feedback ?? feedbackItems?.find(item => source?.kind === "interaction" && item.id === source.id);
-  return <RequestReadingPane key={id} embedded={!!embedded} controlsHost={controlsHost} thread={conversation.data} rows={rows} returnTo={returnTo} access={access} feedback={invitation} messageId={messageId} />;
+  return <RequestReadingPane key={target?.id ?? id} initialReader={target && (target.review?.markdown || target.document) ? readerKey(target) : null} embedded={!!embedded} controlsHost={controlsHost} thread={conversation.data} rows={rows} returnTo={returnTo} access={access} feedback={invitation} messageId={messageId} />;
 }
 
 function ThreadFile({ file, label }: { file: RequestThreadAttachment; label: string }) {
@@ -72,7 +83,8 @@ function ThreadFile({ file, label }: { file: RequestThreadAttachment; label: str
   );
 }
 
-function RequestReadingPane({ thread, rows, returnTo, access, feedback, embedded: nested, messageId, controlsHost }: {
+function RequestReadingPane({ thread, rows, returnTo, access, feedback, embedded: nested, messageId, controlsHost, initialReader }: {
+  initialReader: string | null;
   controlsHost?: HTMLDivElement | null | undefined;
   messageId?: string | undefined;
   embedded: boolean;
@@ -96,7 +108,7 @@ function RequestReadingPane({ thread, rows, returnTo, access, feedback, embedded
   const canReply = !thread.expiredFeedback && canWrite && (!nested || decisionThread) && (!decisionThread || canAnswer);
   const task = useTask(company.id, thread.sourceTaskId ?? "", { enabled: !!thread.sourceTaskId });
   const draftKey = boss ? `request-draft:${company.id}:${boss}:${thread.id}` : null;
-  const [readerSession, setReaderSession] = useState<{ key: string } | null>(null);
+  const [readerSession, setReaderSession] = useState<{ key: string } | null>(() => initialReader ? { key: initialReader } : null);
   const reader = readerSession?.key ?? null;
   const setReader = (key: string | null) => setReaderSession(key === null ? null : { key });
   const [intent, setIntent] = useState<RequestReplyIntent>("reply");

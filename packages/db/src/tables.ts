@@ -29,7 +29,7 @@ export const EXPECTED_TABLES = [
  "result_check_measures", "review_checks", "routine_revisions", "routine_runs", "routine_skills", "routine_triggers", "routines", "rule_hits", "rule_tasks", "rules", "run_events", "run_logs",
  "run_usage_receipts", "run_watchdog_decisions", "run_worker_leases", "runs", "secret_access_events", "secret_provider_configs",
  "skill_catalog_reviews", "skill_comments", "skill_files", "skill_policies", "skill_sources", "skill_stars", "skill_test_inputs",
- "skill_test_runs", "skill_versions", "skills", "stage_changes", "status_card_updates", "status_cards", "summary_slot_revisions", "summary_slots", "supervisor_actions",
+ "skill_test_runs", "skill_versions", "skills", "slack_inbox_deliveries", "slack_inbox_link_challenges", "slack_inbox_mirrors", "slack_inbox_preferences", "stage_changes", "status_card_updates", "status_cards", "summary_slot_revisions", "summary_slots", "supervisor_actions",
  "task_activity", "task_attached_documents", "task_attachments", "task_blockers", "task_checkouts", "task_comments",
  "task_inbox_archives", "task_inbox_dismissals", "task_interactions", "task_labels", "task_read_states",
  "task_relations", "tasks", "team_previous_slugs", "team_tests", "teams", "tool_access_audit_events", "tool_action_requests", "tool_applications",

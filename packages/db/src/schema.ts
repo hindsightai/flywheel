@@ -6260,3 +6260,38 @@ export const packageVendoredChunks = hos.table("package_vendored_chunks", {
   ordinal: integer("ordinal").notNull(),
   bytes: bytea("bytes").notNull(),
 }, table => [primaryKey({ columns: [table.digest, table.ordinal] })]);
+
+const slackDestination = () => ({
+  companyId: companyId(),
+  userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  endpointId: uuid("endpoint_id").notNull().references(() => chatEndpoints.id, { onDelete: "cascade" }),
+  workspaceId: text("workspace_id").notNull(),
+  memberId: text("member_id").notNull(),
+  dmId: text("dm_id").notNull(),
+});
+
+export const slackInboxLinkChallenges = hos.table("slack_inbox_link_challenges", {
+  ...slackDestination(), tokenHash: text("token_hash").notNull(), createdAt: createdAt(),
+}, t => [primaryKey({ columns: [t.companyId, t.userId] })]);
+
+export const slackInboxPreferences = hos.table("slack_inbox_preferences", {
+  ...slackDestination(), generation: uuid("generation").notNull(), enabledAt: tz("enabled_at").notNull(),
+  enabled: boolean("enabled").notNull(), lastError: text("last_error"),
+}, t => [primaryKey({ columns: [t.companyId, t.userId] }), unique("slack_inbox_generation_uq").on(t.generation)]);
+
+export const slackInboxMirrors = hos.table("slack_inbox_mirrors", {
+  ...slackDestination(), id: uuid("id").primaryKey(), generation: uuid("generation").notNull(),
+  sourceKind: text("source_kind").$type<"thread" | "task">().notNull(), sourceId: uuid("source_id").notNull(),
+  rootTs: text("root_ts"),
+}, t => [unique("slack_inbox_source_uq").on(t.generation, t.sourceKind, t.sourceId),
+  unique("slack_inbox_dm_thread_uq").on(t.endpointId, t.dmId, t.rootTs)]);
+
+export const slackInboxDeliveries = hos.table("slack_inbox_deliveries", {
+  id: uuid("id").primaryKey(),
+  mirrorId: uuid("mirror_id").notNull().references(() => slackInboxMirrors.id, { onDelete: "cascade" }),
+  messageId: uuid("message_id").notNull(),
+  sequence: bigint("sequence", { mode: "number" }).generatedAlwaysAsIdentity(),
+  state: text("state").$type<"pending" | "sending" | "uncertain" | "sent" | "updating" | "skipped">().notNull().default("pending"),
+  slackTs: text("slack_ts"), nextAt: tz("next_at").notNull().defaultNow(), attempts: integer("attempts").notNull().default(0),
+  status: text("status"), createdAt: createdAt(),
+}, t => [unique("slack_inbox_message_uq").on(t.mirrorId, t.messageId), index("slack_inbox_ready_idx").on(t.state, t.nextAt)]);

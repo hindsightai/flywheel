@@ -69,6 +69,22 @@ beforeEach(() => {
 });
 afterEach(() => { globalThis.__hosTestSearch = ""; });
 
+it("opens the document for the exact review linked from an alert", async () => {
+  globalThis.__hosTestSearch = `item=${uid(1)}&attempt=${uid(32)}&revision=${uid(72)}`;
+  mockFetch(routes(review));
+  renderWithProviders(<MailboxPage />, { company: company() });
+  expect(await screen.findByRole("dialog")).toHaveTextContent("versioned draft");
+});
+
+it.each([[31, 71], [32, 71]])("keeps a stale alert from opening another review", async (attempt, revision) => {
+  globalThis.__hosTestSearch = `item=${uid(1)}&attempt=${uid(attempt)}&revision=${uid(revision)}`;
+  mockFetch(routes(review));
+  renderWithProviders(<MailboxPage />, { company: company() });
+  expect(await screen.findByRole("link", { name: "Open current conversation" })).toHaveAttribute("href", expect.stringContaining("item=" + uid(1)));
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(screen.queryByRole("button", { name: /approve/i })).toBeNull();
+});
+
 it("opens an editable team update addressed to the lead without sending it or replacing another draft", async () => {
   globalThis.__hosTestSearch = `team=video&item=compose&updateFrom=${ids.writer}`;
   const recipient = agent({ id: ids.writer, title: "Producer" });
