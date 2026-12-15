@@ -1,5 +1,5 @@
 import { and, eq } from "drizzle-orm";
-import { agentWakeupRequests, functionMilestones, taskInteractions, tasks as tasksTable, workProducts } from "@hindsight-os/db";
+import { newId, agentWakeupRequests, functionMilestones, taskInteractions, tasks as tasksTable, workProducts } from "@hindsight-os/db";
 import type { Task } from "@hindsight-os/shared";
 import { writeTestDeliverable, shownRevision, boundAgent, createBusinessFunction, createCompany, createTeam, finishRun, hireAgent, stagesForType, startRun, aWorkProduct, aWrittenTask } from "../support/fixtures";
 import { createTestContext, type TestContext } from "../support/harness";
@@ -91,6 +91,26 @@ describe("the hold sits on the last task", () => {
 });
 
 describe("the boss sends a held card back", () => {
+  it("keeps the inbox change request with the work when the held task is replaced", async () => {
+    await holdEveryCard();
+    const { workProductId, reviewTaskId } = await aCardInReview();
+    const { requestId, runId } = await heldByTheAnalyst(reviewTaskId);
+    await finishRun(ctx, runId);
+    const endpoint = base() + "/mailbox/conversations";
+    const list = await (await ctx.request("GET", endpoint)).json();
+    const path = endpoint + "/" + list.aliases["question:" + requestId];
+    const thread = await (await ctx.request("GET", path)).json();
+    expect(thread.currentAttemptId).toBeTruthy();
+    const input = { intent: "request_changes", expectedAttemptId: thread.currentAttemptId, deliveryKey: newId(), body: "Show the complete comparison." };
+    const sent = await ctx.request("POST", path + "/reply", input);
+    expect(sent.status, await sent.clone().text()).toBe(200);
+    const rework = await openTaskIn(workProductId, "draft");
+    expect(rework?.description).toBe(input.body);
+    const updated = await (await ctx.request("GET", path)).json();
+    expect(updated).toMatchObject({ sourceTaskId: rework!.id, waitingReason: "request_changes", needsAction: false });
+    expect(updated.messages.filter((message: { body: string }) => message.body.includes(input.body))).toHaveLength(1);
+  });
+
   it("moves the card back to Draft, opens the Writer's task with the note, cancels the held task, and wakes the Writer", async () => {
     await holdEveryCard();
     const { workProductId, reviewTaskId } = await aCardInReview();

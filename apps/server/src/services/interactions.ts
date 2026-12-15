@@ -804,7 +804,7 @@ export function createInteractionService(deps: InteractionServiceDeps) {
        * so review runs again (run six). That stage opens a task with the note, and the held task is cancelled. With
        * no work product, or no stage to go back to, the held task itself is reworked.
        */
-      const moved = asked && open && payload.effect?.kind === "send_out" ? await deps.tasks.sendBackWithin(tx, companyId, row.taskId, asked, by, note) : null;
+      const moved = asked && open && payload.effect?.kind === "send_out" ? await deps.tasks.sendBackWithin(tx, companyId, row.taskId, asked, by, note, id) : null;
       const reworker = moved?.agentId ?? asked ?? handoff?.ownerAgentId;
       if (next === "revision_requested" && reworker) {
         let recipientHandoff = handoff;

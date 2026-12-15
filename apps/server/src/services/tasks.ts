@@ -650,14 +650,14 @@ export function createTaskService(deps: TaskServiceDeps) {
    * Answers the task that carries the rework and its agent. Null when nothing moved or no task opened. Then the
    * caller reworks the held task, as for a task with no work product.
    */
-  async function sendBackWithin(tx: Executor, companyId: string, taskId: string, reworker: string, actor: RequestActor | null, note: string): Promise<{ agentId: string; taskId: string; identifier: string } | null> {
+  async function sendBackWithin(tx: Executor, companyId: string, taskId: string, reworker: string, actor: RequestActor | null, note: string, interactionId: string): Promise<{ agentId: string; taskId: string; identifier: string } | null> {
     const current = await load(tx, companyId, taskId);
     if (!current.workProductId || isClosed(current.status)) return null;
     const moved = await deps.moves.sendBackWithin(tx, { companyId, workProductId: current.workProductId, reworkerAgentId: reworker, by: actor, note, taskId });
     const opened = moved?.openedTask;
     if (!opened || opened.assignee?.kind !== "agent") return null;
     const by: Actor = actor ? { kind: actor.kind, id: actor.id } : SYSTEM_ACTOR;
-    await cancelWithin(tx, companyId, taskId, by);
+    await cancelWithin(tx, companyId, taskId, by, null, interactionId);
     return { agentId: opened.assignee.id, taskId: opened.id, identifier: opened.identifier };
   }
 
@@ -759,13 +759,13 @@ export function createTaskService(deps: TaskServiceDeps) {
    *
    * A task already done or cancelled is left as it is, and the answer is false.
    */
-  async function cancelWithin(tx: Executor, companyId: string, taskId: string, by: Actor, resolution: string | null = null): Promise<boolean> {
+  async function cancelWithin(tx: Executor, companyId: string, taskId: string, by: Actor, resolution: string | null = null, winningInteractionId?: string): Promise<boolean> {
     const current = await repo.findTask(tx, companyId, taskId);
     if (!current || isClosed(current.status)) return false;
     const updated = await repo.updateTask(tx, companyId, taskId, { status: "cancelled", completedAt: null, waitingOn: null, waitingSince: null, ...(resolution ? { resolution } : {}) });
     if (!updated) return false;
     await record(tx, companyId, taskId, by, { kind: "status_changed", data: { before: current.status, after: "cancelled" } });
-    await onClosed(tx, companyId, updated, by, current.status);
+    await onClosed(tx, companyId, updated, by, current.status, winningInteractionId);
     return true;
   }
 
