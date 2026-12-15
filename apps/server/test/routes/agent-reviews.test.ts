@@ -295,6 +295,8 @@ it("resolves one editable product checkpoint for the stage owner and the chart t
     return res.json();
   }));
   expect(second.requestThreadId).toBe(first.requestThreadId);
+  const thread = await json<{ subject: string }>("GET", `/mailbox/conversations/${first.requestThreadId}`);
+  expect(thread.subject).toBe("Review the report");
   const holds = await ctx.db.select().from(requestReviewObligations).where(eq(requestReviewObligations.workProductId, card.id));
   expect(holds).toHaveLength(1);
   const target = await json<{target: { documentId: string }}>("GET", `/interactions/${holds[0]!.interactionId}/document-review`);

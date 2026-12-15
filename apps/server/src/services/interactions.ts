@@ -911,7 +911,7 @@ export function createInteractionService(deps: InteractionServiceDeps) {
     const label = reviewDecisionLabel(approvalPayload);
     const subject = scope && label ? `${label} · ${stage?.title} · ${scope.destination} (${scope.account})`
       : approvalPayload.reviewScope?.kind === "task_artifact" ? approvalPayload.title
-      : approvalPayload.reviewScope && label ? `${label} · ${stage?.title}` : null;
+      : null;
     const { threadId } = await publishAuthoredRequest(tx as Tx, { companyId, agentId, taskId: made.taskId, initiatingAgentId: approvalPayload.initiatingAgentId }, draft, {
       ...(subject ? { subject: subject.slice(0, 200) } : {}),
       source: { kind: "interaction", id: made.id }, actions: interactionRequestActions(made).map(action => review && action.key === "approve" ? { ...action, label: review.authorizationLabel } : action), input, review, systemNotice,
