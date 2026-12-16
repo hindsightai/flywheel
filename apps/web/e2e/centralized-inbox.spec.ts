@@ -177,16 +177,14 @@ test("a fresh review plays both cuts and approves the revised video from Inbox",
     await expect(pane).toContainText("The original cut uses the studio recording");
     await expect.poll(async () => (await detail()).unread).toBe(false);
     const reply = async (text: string) => {
-      const compose = pane.getByRole("button", { name: /^Reply/ });
-      if (await compose.isVisible()) await compose.click();
-      await pane.getByLabel(/^Reply/).fill(text);
+      await pane.getByLabel(/^Feedback for the /).fill(text);
       const sending = page.waitForResponse(r => r.request().method() === "POST" && r.url().endsWith("/reply"));
-      await pane.getByRole("button", { name: "Send reply", exact: true }).click();
+      await pane.getByRole("button", { name: "Send", exact: true }).click();
       const receipt = await sending;
       expect(receipt.ok(), await receipt.text()).toBe(true);
       const { attemptId, messageId } = await receipt.json();
       await expect(pane).toContainText(text);
-      await expect(pane.getByRole("button", { name: /^Approve revision/ })).toHaveCount(0);
+      await expect(pane.getByLabel(/^Feedback for the /)).toHaveCount(0);
       expect(await detail()).toMatchObject({ needsAction: false, currentAttemptId: null });
       return { threadId: requestThreadId, expectedAttemptId: attemptId, expectedOwnerMessageId: messageId };
     };
@@ -197,6 +195,7 @@ test("a fresh review plays both cuts and approves the revised video from Inbox",
     await expect(pane).toContainText("Yes, the opening uses the lower studio voice.");
     const explained = await detail();
     expect(explained.messages.find(({ attempt }) => attempt?.id === explained.currentAttemptId)?.review?.revisionId).toBe(original);
+    await page.setViewportSize({ width: 390, height: 844 });
     const feedback = await reply("Keep that voice, trim the 00:01 lead-in, and use that pacing for future pilots.");
     await successful(request.post(api + `/agents/me/request-threads/${requestThreadId}/messages`, {
       headers, data: { subject, body: "Done.", deliveryKey: crypto.randomUUID() },
@@ -210,12 +209,18 @@ test("a fresh review plays both cuts and approves the revised video from Inbox",
       const video = pane.locator(`video[aria-label="${file}"]`).first();
       await expect(video).toBeVisible();
       await expect.poll(() => video.evaluate((element) => (element as HTMLVideoElement).duration)).toBe(duration);
+      await video.evaluate(async element => {
+        const player = element as HTMLVideoElement;
+        player.muted = true;
+        await player.play();
+      });
+      await expect.poll(() => video.evaluate(element => (element as HTMLVideoElement).currentTime)).toBeGreaterThan(0);
     }
     const shown = await detail();
     const revised = shown.messages.find(({ attempt }) => attempt?.id === shown.currentAttemptId)?.review?.revisionId;
     expect(revised).toBeTruthy();
     expect(revised).not.toBe(original);
-    const approve = pane.getByRole("button", { name: /^Approve revision [0-9]+$/ });
+    const approve = pane.getByRole("button", { name: "Approve this version", exact: true });
     await approve.click();
     await expect(approve).toHaveCount(0);
     await expect.poll(async () => (await detail()).currentAttemptId).toBeNull();
@@ -302,7 +307,6 @@ test("reviews a written proposal in the reader and replies from the inbox", asyn
       await expect(reader.getByRole("button", { name: "Record agreement" })).toBeInViewport();
       await expect(reader.getByRole("button", { name: "Decline" })).toHaveCount(0);
       if (width === 390) {
-        await reader.getByRole("button", { name: "Ask a question" }).click();
         await reader.getByRole("textbox").fill("Who handles the second week?");
       }
       await reader.getByRole("button", { name: "Close", exact: true }).click();
@@ -316,7 +320,7 @@ test("reviews a written proposal in the reader and replies from the inbox", asyn
       await route.continue();
     });
     const sending = page.waitForRequest((req) => req.method() === "POST" && req.url().endsWith("/reply"));
-    await page.getByRole("button", { name: "Send reply" }).click();
+    await page.getByRole("button", { name: "Send" }).click();
     await sending;
     try {
       await page.getByRole("button", { name: "Read full proposal" }).click();
@@ -358,14 +362,13 @@ test("requesting a cut hands the script back until its revised document is attac
     const detail = () => successful<{ needsAction: boolean; currentAttemptId: string | null }>(request.get(path));
     await page.goto(`/c/${slug}/inbox?view=all&item=${requestThreadId}`);
     const pane = page.getByRole("article", { name: "Inbox message", exact: true });
-    await pane.getByRole("button", { name: "Request changes", exact: true }).click();
     await pane.getByRole("textbox").fill("Leave off the last paragraph.");
     const sent = page.waitForResponse(r => r.request().method() === "POST" && r.url().endsWith("/reply"));
-    await pane.getByRole("button", { name: "Send reply", exact: true }).click();
+    await pane.getByRole("button", { name: "Send", exact: true }).click();
     const response = await sent;
     expect(response.ok(), await response.text()).toBe(true);
     const { messageId, attemptId } = await response.json();
-    await expect(pane.getByRole("status").filter({ hasText: /Changes requested · Waiting on Product Designer/i })).toBeVisible();
+    await expect(pane.getByRole("status").filter({ hasText: /Feedback sent to Product Designer/i })).toBeVisible();
     expect(await detail()).toMatchObject({ currentAttemptId: null, needsAction: false });
     expect((await request.post(base + "/interactions/" + sourceId + "/accept", { data: {} })).status()).toBe(409);
     await successful(request.post(api + "/agents/me/request-threads/" + requestThreadId + "/messages", {

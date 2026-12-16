@@ -8,7 +8,7 @@ import { ApprovePayload, TaskInteraction, DocumentReviewTargetResponse, type Doc
 import { ApiClientError, apiFetch } from "@/lib/api/client";
 import { queryKeys } from "@/lib/api/keys";
 import { useCan, useMe } from "@/lib/api/me";
-import { InlineDocumentReview } from "./inline-document-review";
+import { InlineDocumentReview, type ReviewActionOptions } from "./inline-document-review";
 
 /** All review surfaces resolve the same sealed approval and share the reviewer's draft. */
 export function useDocumentReviewSession(companyId: string, request: TaskInteraction | null) {
@@ -61,7 +61,7 @@ export function useVisibleReview(discovery: Discovery, scope: string, open: bool
   return { session, stale: !!session && session !== live, dismiss: () => setSaved(null) };
 }
 
-export function DocumentReviewSession({ session, slug, approvalLabel, disabledReason, onDone }: {
+export function DocumentReviewSession({ session, slug, approvalLabel, disabledReason, onDone, renderActions, actionsOnly }: ReviewActionOptions & {
   session: Session;
   slug: string;
   approvalLabel?: string | undefined;
@@ -73,7 +73,7 @@ export function DocumentReviewSession({ session, slug, approvalLabel, disabledRe
   const storageKey = `document-review:${companyId}:${userId}:${interactionId}:${target.documentId}`;
   return <InlineDocumentReview key={storageKey} storageKey={storageKey} companyId={companyId} documentId={target.documentId}
     snapshotKey={`${target.revisionId}:${target.attemptId ?? ""}`} slug={slug} revision={target.revisionNumber} body={target.body} previousBody={target.previousBody}
-    priorAnnotationIds={target.priorAnnotationIds} disabledReason={disabledReason} approvalAction={approvalLabel ?? target.authorizationLabel}
+    renderActions={renderActions} actionsOnly={actionsOnly} priorAnnotationIds={target.priorAnnotationIds} disabledReason={disabledReason} approvalAction={approvalLabel ?? target.authorizationLabel}
     onSubmit={async (submission) => {
       try {
         await apiFetch(path, { method: "POST", schema: TaskInteraction,

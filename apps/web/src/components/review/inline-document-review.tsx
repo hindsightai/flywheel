@@ -10,7 +10,21 @@ import { anchorPassage, readDraft, rebaseComments, submittedComment, type Review
 import { selectedPassage } from "@/lib/review-markdown";
 import { ReviewFeedback } from "./review-feedback";
 
-interface Props {
+export interface ReviewEditorActions {
+  submissionId: string;
+  disabled: boolean;
+  edited: boolean;
+  approve: () => void;
+  documentReview?: Pick<InlineReviewSubmission, "body" | "comments" | "acceptedAnnotationIds"> | undefined;
+  clearSubmittedDraft: () => void;
+}
+
+export interface ReviewActionOptions {
+  actionsOnly?: boolean | undefined;
+  renderActions?: ((editor: ReviewEditorActions) => ReactNode) | undefined;
+}
+
+interface Props extends ReviewActionOptions {
   storageKey: string;
   companyId: string;
   documentId: string;
@@ -37,7 +51,7 @@ function ReviewComparison({ title, previous, body }: { title: string; previous: 
   </details>;
 }
 
-function ReviewSession({ storageKey, companyId, documentId, revision, snapshotKey = String(revision), body, previousBody, priorAnnotationIds, slug, disabledReason, approvalAction, onSubmit }: Props) {
+function ReviewSession({ storageKey, companyId, documentId, revision, snapshotKey = String(revision), body, previousBody, priorAnnotationIds, slug, disabledReason, approvalAction, onSubmit, actionsOnly, renderActions }: Props) {
   const t = useTranslations("inlineReview");
   const key = `inline-document-review:v1:${storageKey}`;
   const [draft, setDraft] = useState<ReviewDraft | null>(null);
@@ -167,6 +181,19 @@ function ReviewSession({ storageKey, companyId, documentId, revision, snapshotKe
   const detached = current.comments.filter(c => c.detached);
   const canRequest = edited || !!current.note.trim() || current.comments.length > 0 || !!priorAnnotationIds?.some(id => !current.acceptedAnnotationIds.includes(id));
   const toolsOff = off || !!current.composer;
+  const actions = renderActions?.({
+    disabled: toolsOff, edited, submissionId: current.submissionId,
+    approve: () => { void submit("approve"); },
+    documentReview: edited || current.comments.length || current.acceptedAnnotationIds.length ? {
+      body: current.body, comments: current.comments.map(submittedComment), acceptedAnnotationIds: current.acceptedAnnotationIds,
+    } : undefined,
+    clearSubmittedDraft: () => {
+      try {
+        if (readDraft(key)?.submissionId === current.submissionId) localStorage.removeItem(key);
+      } catch { setStorageError(true); }
+    },
+  });
+  if (actionsOnly) return <>{actions}{(error || disabledReason || conflict || superseded || current.composer) && <p role="status">{error || disabledReason || t("openReviewDraft")}</p>}</>;
   return <div className="grid min-w-0 gap-5" onKeyDown={event => {
     if (event.altKey && event.key.toLowerCase() === "m") { event.preventDefault(); rememberSelection(); startComment(); }
   }}>
@@ -216,7 +243,7 @@ function ReviewSession({ storageKey, companyId, documentId, revision, snapshotKe
           <Button size="sm" disabled={off || !current.composer.body.trim()} onClick={() =>
             save({ comments: [...current.comments, { ...current.composer!, body: current.composer!.body.trim() }], composer: null })}>{t("addComment")}</Button>
         </div>
-      </section> : <>
+      </section> : renderActions ? <>{current.note && <p className="whitespace-pre-wrap">{current.note}</p>}{actions}</> : <>
         {(noteOpen || current.note) && <Textarea autoFocus={noteOpen} aria-label={t("generalNote")} placeholder={t("generalNote")} rows={2} maxLength={10000} disabled={off} value={current.note} onChange={event => save({ note: event.target.value })} />}
         {edited && approvalAction && <p className="text-sm font-medium">{approvalAction}</p>}
         {current.comments.length > 0 && <p className="text-xs leading-5 text-muted-foreground">{t("approvalEffect")}</p>}

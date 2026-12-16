@@ -192,7 +192,7 @@ export function MailboxPage() {
   const needsActionCount = required.size;
   const unreadCount = teamItems.filter((item) => item.unread).length;
   const waitingLabel = (thread: RequestThreadSummary | undefined) => thread?.waitingReason
-    ? t(thread.waitingReason === "request_changes" ? "waitingForChanges" : "waitingForReply", { role: thread.ownerRole || t("agentSender") })
+    ? t(thread.waitingReason === "feedback" ? "feedbackDelivered" : thread.waitingReason === "request_changes" ? "waitingForChanges" : "waitingForReply", { role: thread.ownerRole || t("agentSender") })
     : null;
   const list = teamItems.map((item) => ({
     id: item.id,

@@ -777,3 +777,112 @@ it.each([
   expect(screen.getByRole("heading", { name: new RegExp(label) })).toBeVisible();
   expect(screen.getByText("Release all files now.")).toBeVisible();
 });
+
+it("sends one revision-bound note beside the playable cut and keeps production notes collapsed", async () => {
+  const current = cut(2, true);
+  const thread = { ...review(), supportsReviewFeedback: true, ownerRole: "Producer", messages: [{
+    ...current, review: { ...current.review!, authorizationLabel: "Approve cut for upload", ownerView: { primary: "asset" as const } },
+  }] };
+  const calls = mockFetch(routes(() => thread, [{
+    path: path(thread.id) + "/reply", method: "POST", body: { messageId: uid(91), attemptId: thread.currentAttemptId, status: "answered" },
+  }]));
+  globalThis.__hosTestSearch = `item=${thread.id}`;
+  renderWithProviders(<MailboxPage />, { company: company() });
+  const field = await screen.findByRole("textbox", { name: "Feedback for the Producer" });
+  expect(screen.getByLabelText("Trailer cut 2")).toHaveAttribute("controls");
+  expect(screen.getAllByRole("button", { name: "Approve cut for upload" })).toHaveLength(1);
+  const notes = screen.getByText("Evidence and working notes").closest("details")!;
+  expect(notes.open).toBe(false);
+  const user = userEvent.setup();
+  await user.type(field, "Fill the frame. Which shot did you use?");
+  await user.click(within(notes).getByText("Evidence and working notes"));
+  await user.click(within(notes).getByRole("button", { name: "Review version 2" }));
+  const reader = within(screen.getByRole("dialog"));
+  expect(reader.getByRole("textbox", { name: "Feedback for the Producer" })).toHaveValue("Fill the frame. Which shot did you use?");
+  expect(reader.getAllByRole("button", { name: "Approve cut for upload" })).toHaveLength(1);
+  await user.click(reader.getByRole("button", { name: "Send" }));
+  expect(calls.filter(call => call.url.endsWith("/reply")).map(call => call.body)).toEqual([expect.objectContaining({
+    intent: "feedback", body: "Fill the frame. Which shot did you use?", shownRevisionId: uid(72), expectedAttemptId: uid(32),
+  })]);
+  expect(calls.filter(call => call.url.endsWith("/act"))).toHaveLength(0);
+});
+
+it("shows the custom buyer's pinned quote and purchase terms alongside one decision", async () => {
+  const current = cut(2, true);
+  const thread = { ...review(), supportsReviewFeedback: true, ownerRole: "Buyer", messages: [{
+    ...current, attachments: [], review: { ...current.review!, title: "Supplier quote", assetId: null, previewUrl: null,
+      authorizationLabel: "Authorize purchase from North up to $400",
+      ownerView: { primary: "selection" as const, sections: [{ heading: "Supplier quote", markdown: "North quoted $380." }],
+        fields: [{ name: "Account", value: "Operations" }] } },
+  }] };
+  mockFetch(routes(() => thread));
+  globalThis.__hosTestSearch = `item=${thread.id}`;
+  renderWithProviders(<MailboxPage />, { company: company() });
+  expect(await screen.findByRole("button", { name: "Authorize purchase from North up to $400" })).toBeEnabled();
+  expect(screen.getByText("North quoted $380.")).toBeVisible();
+  expect(screen.getByText("Operations")).toBeVisible();
+  expect(screen.getByRole("textbox", { name: "Feedback for the Buyer" })).toBeVisible();
+});
+
+it("retains feedback across replacement, permission loss and changing users, and replays a failed Send", async () => {
+  let thread = { ...review(), supportsReviewFeedback: true };
+  let viewer = me();
+  const calls = mockFetch(routes(() => thread, [
+    { path: "/api/v1/me", body: () => viewer },
+    { path: path(thread.id) + "/reply", method: "POST", status: 500, body: apiError("internal", "Temporary error") },
+  ]));
+  globalThis.__hosTestSearch = `item=${thread.id}`;
+  const user = userEvent.setup();
+  const { client } = renderWithProviders(<MailboxPage />, { company: company() });
+  const field = () => screen.findByRole("textbox", { name: "Feedback for the Publisher" });
+  const send = () => screen.getByRole("button", { name: "Send" });
+  await user.type(await field(), "  Tighten the ending.  ");
+  const replacement = cut(3, true);
+  thread = { ...thread, messages: [cut(2, false), replacement], currentAttemptId: replacement.attempt!.id };
+  await act(async () => { await client.invalidateQueries(); });
+  expect(await screen.findByText("Your feedback was for version 2. Review version 3 before sending.")).toBeVisible();
+  expect(send()).toBeDisabled();
+  const original = viewer;
+  viewer = { ...viewer, memberships: viewer.memberships.map(m => ({ ...m, role: "viewer" })) };
+  await act(async () => { await client.invalidateQueries(); });
+  await waitFor(() => expect(screen.queryByRole("textbox", { name: /Feedback for/ })).toBeNull());
+  viewer = { ...original, user: { ...original.user, id: uid(90) } };
+  await act(async () => { await client.invalidateQueries(); });
+  expect(await field()).toHaveValue("");
+  viewer = original;
+  await act(async () => { await client.invalidateQueries(); });
+  await waitFor(() => expect(screen.getByRole("textbox", { name: "Feedback for the Publisher" })).toHaveValue("  Tighten the ending.  "));
+  await user.click(screen.getByRole("button", { name: "Use feedback for this version" }));
+  await user.click(send());
+  expect(await screen.findByRole("alert")).toHaveTextContent("Temporary error");
+  await user.click(send());
+  const replies = calls.filter(call => call.url.endsWith("/reply"));
+  expect(replies).toHaveLength(2);
+  expect(replies[0]?.body).toEqual(replies[1]?.body);
+  expect(replies[0]?.body).toMatchObject({ expectedAttemptId: uid(33), shownRevisionId: uid(73), body: "  Tighten the ending.  " });
+});
+
+it("brings an unsent pre-upgrade reply to the new feedback box with its original binding", async () => {
+  const thread = { ...review(), supportsReviewFeedback: true };
+  const oldKey = `request-draft:${ids.company}:${ids.operator}:${thread.id}`;
+  sessionStorage.setItem(oldKey, JSON.stringify({ body: "Keep the opening.", intent: "request_changes", attempt: uid(31), key: uid(95) }));
+  mockFetch(routes(() => thread));
+  globalThis.__hosTestSearch = `item=${thread.id}`;
+  renderWithProviders(<MailboxPage />, { company: company() });
+  expect(await screen.findByRole("textbox", { name: "Feedback for the Publisher" })).toHaveValue("Keep the opening.");
+  expect(screen.getByRole("button", { name: "Send" })).toBeDisabled();
+  expect(screen.getByRole("button", { name: "Use feedback for this version" })).toBeVisible();
+});
+
+it("keeps approval disabled when the legacy pinned asset is missing", async () => {
+  const current = cut(2, true);
+  const thread = { ...review(), supportsReviewFeedback: true, messages: [{
+    ...current, attachments: [], review: { ...current.review!, ownerView: { primary: "document" as const } },
+  }] };
+  mockFetch(routes(() => thread));
+  globalThis.__hosTestSearch = `item=${thread.id}`;
+  renderWithProviders(<MailboxPage />, { company: company() });
+  expect(await screen.findByRole("button", { name: "Approve for publishing" })).toBeDisabled();
+  expect(screen.getByText("The review evidence is unavailable.")).toBeVisible();
+  expect(screen.getByRole("textbox", { name: "Feedback for the Publisher" })).toBeEnabled();
+});

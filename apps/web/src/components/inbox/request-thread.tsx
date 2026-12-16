@@ -2,6 +2,8 @@
 
 import { createPortal } from "react-dom";
 import { CornerUpLeft, Link2 } from "lucide-react";
+import { ReviewActions, useReviewFeedback } from "./review-feedback";
+import type { ReviewEditorActions } from "@/components/review/inline-document-review";
 import { ThreadMessage } from "./thread-message";
 import { useEffect, useRef, useState } from "react";
 import { useTranslations } from "next-intl";
@@ -36,6 +38,11 @@ function readerKey(message: RequestThreadMessage) {
   return [message.id, message.review?.revisionId ?? message.document?.decisionVersion].join("/");
 }
 
+function primaryMaterial(message: RequestThreadMessage) {
+  const review = message.review;
+  return review?.ownerView?.primary ?? (review?.material === "preview" ? "preview" : review?.assetId ? "asset" : "document");
+}
+
 export function RequestThread({ id, rows, returnTo, access, feedback, feedbackItems, embedded, messageId, controlsHost, pinned }: {
   pinned?: { attempt: string; revision: string | null };
   feedbackItems?: readonly FeedbackItem[] | undefined;
@@ -49,6 +56,7 @@ export function RequestThread({ id, rows, returnTo, access, feedback, feedbackIt
   feedback?: FeedbackItem | undefined;
 }) {
   const company = useCompany();
+  const viewer = useMe();
   const conversation = useConversation(company.id, id);
   const t = useTranslations("mailbox");
   if (conversation.isPending) return <CardSkeleton />;
@@ -65,7 +73,7 @@ export function RequestThread({ id, rows, returnTo, access, feedback, feedbackIt
   }
   const source = conversation.data.source;
   const invitation = feedback ?? feedbackItems?.find(item => source?.kind === "interaction" && item.id === source.id);
-  return <RequestReadingPane key={target?.id ?? id} initialReader={target && (target.review?.markdown || target.document) ? readerKey(target) : null} embedded={!!embedded} controlsHost={controlsHost} thread={conversation.data} rows={rows} returnTo={returnTo} access={access} feedback={invitation} messageId={messageId} />;
+  return <RequestReadingPane key={`${company.id}/${viewer.data?.user.id ?? ""}/${target?.id ?? id}`} initialReader={target && (!detail.supportsReviewFeedback || primaryMaterial(target) === "document") && (target.review?.markdown || target.document) ? readerKey(target) : null} embedded={!!embedded} controlsHost={controlsHost} thread={conversation.data} rows={rows} returnTo={returnTo} access={access} feedback={invitation} messageId={messageId} />;
 }
 
 function ThreadFile({ file, label }: { file: RequestThreadAttachment; label: string }) {
@@ -125,20 +133,6 @@ function RequestReadingPane({ thread, rows, returnTo, access, feedback, embedded
       .then(() => cache.invalidateQueries({ queryKey: ["company", company.id, "mail-conversations"] }))
       .catch(() => { read.current = undefined; });
   }, [base, cache, company.id, last, thread.unread]);
-  useEffect(() => {
-    if (!draftKey) return;
-    const stored = sessionStorage.getItem(draftKey);
-    if (!stored) return;
-    try {
-      const draft = JSON.parse(stored) as { body: string; intent?: RequestReplyIntent; attempt: string | null; key: ReturnType<typeof crypto.randomUUID> };
-      setBody(draft.body);
-      setIntent(draft.intent ?? "reply");
-      setDraftAttempt(draft.attempt);
-      setDeliveryKey(draft.key);
-    } catch {
-      sessionStorage.removeItem(draftKey);
-    }
-  }, [draftKey]);
   const store = (value: string, attempt: string | null, key = deliveryKey) => {
     setBody(value);
     setDraftAttempt(attempt);
@@ -231,6 +225,26 @@ function RequestReadingPane({ thread, rows, returnTo, access, feedback, embedded
   const readerChanged = reader !== null && !thread.messages.some((message) => readerKey(message) === reader);
   const reviewing = (approval || activeMessage?.review) && !setup && payload?.effect?.kind !== "run_tool_call" && !sourceAction && live.some(action => action.key === "approve" || (approval && action.key === "accept"));
   const pinnedReview = reviewing && hasDocument && activeMessage?.review?.markdown?.trim() ? activeMessage.review : null;
+  const approvalAction = live.find(action => action.key === "approve" || action.key === "accept");
+  const workReview = !!thread.supportsReviewFeedback && thread.currentAttemptId && activeMessage && !setup && !sourceAction &&
+    (activeMessage.review || activeMessage.document || embedded || payload?.subject?.kind === "plan" || (approval && (!payload?.effect || ["complete_task", "send_out"].includes(payload.effect.kind)))) &&
+    payload?.effect?.kind !== "run_tool_call" && (approvalAction || !canAnswer) && (!thread.interaction || approval);
+  useEffect(() => {
+    if (!draftKey || workReview) return;
+    const stored = sessionStorage.getItem(draftKey);
+    if (!stored) return;
+    try {
+      const draft = JSON.parse(stored) as { body: string; intent?: RequestReplyIntent; attempt: string | null; key: ReturnType<typeof crypto.randomUUID> };
+      setBody(draft.body);
+      setIntent(draft.intent ?? "reply");
+      setDraftAttempt(draft.attempt);
+      setDeliveryKey(draft.key);
+    } catch {
+      sessionStorage.removeItem(draftKey);
+    }
+  }, [draftKey, workReview]);
+  const reviewFeedback = useReviewFeedback(`${company.id}:${boss ?? ""}:${thread.id}`, base, refresh, workReview ? thread.messages : undefined);
+  const reviewedRevision = pinnedRevision ?? currentReview?.target.revisionId ?? payload?.artifactRevisionId ?? payload?.reviewedDocument?.revisionId ?? payload?.revisionId ?? null;
   const ordinaryLabel = recipient ? t("replyToRole", { role: recipient }) : t("reply");
   const labelFor = (mode: RequestReplyIntent) => mode === "request_changes" ? t("requestChanges") : mode === "question" ? t("askAboutDocument") : ordinaryLabel;
   const replyLabel = labelFor(intent);
@@ -299,10 +313,29 @@ function RequestReadingPane({ thread, rows, returnTo, access, feedback, embedded
     {choiceQuestion ? questionControls : <div className="flex flex-wrap items-center gap-2 [&_form]:w-full">{!writing && decisionControls}{replyControl}</div>}
     {decisionError}
   </div>;
-  const controls = (!messageId || messageId === last) && <>
-      {thread.waitingReason && <p role="status" className="text-sm font-medium">{t(thread.waitingReason === "request_changes" ? "waitingForChanges" : "waitingForReply", { role: recipient || t("agentSender") })}</p>}
-      {thread.currentAttemptId && !currentReview && !pinnedReview && (nested || decisionLabel) && <h3 className="font-medium">{heading}</h3>}
-      {thread.currentAttemptId && !!live.length && (
+  const renderReviewActions = (editor?: ReviewEditorActions) => {
+    if (!activeMessage || !thread.currentAttemptId) return null;
+    const review = activeMessage.review;
+    const actionLabel = (destination && decisionLabel) || review?.authorizationLabel || currentReview?.target.authorizationLabel || decisionLabel || approvalAction?.label || t("approveDocument");
+    const missingEvidence = !!review && review.material !== "preview" && (review.assetId || primaryMaterial(activeMessage) === "asset") &&
+      !activeMessage.attachments.some(file => !!review.assetId && file.assetId === review.assetId);
+    const discoveryPending = discovery.status !== "ineligible" && discovery.status !== "ready";
+    const approve = () => {
+      if (editor) return editor.approve();
+      if (approvalAction) act(approvalAction.key, review ? { shownRevision: review.revisionId } :
+        activeMessage.document?.decisionVersion ? { shownDocument: activeMessage.document.decisionVersion } : undefined);
+    };
+    return <ReviewActions feedback={reviewFeedback} editor={editor} role={recipient || t("agentSender")}
+      attempt={thread.currentAttemptId} revision={reviewedRevision} shownDocument={reviewedRevision ? undefined : activeMessage.document?.decisionVersion} version={review?.revisionNumber ?? currentReview?.target.revisionNumber ?? activeMessage.document?.revisionNumber} label={actionLabel} destination={destination ? `${destination.destination} (${destination.account})` : undefined}
+      disabled={busy || readerChanged || discoveryPending || !!(session && !currentReview)}
+      approvalDisabled={!!missingEvidence} canApprove={!!boss && canAnswer && !!approvalAction} canSend={!!boss && !!thread.ownerAgentId && canReply}
+      approve={approve} error={decision.error?.message} />;
+  };
+  const ownerActions = currentReview ? <DocumentReviewSession session={currentReview} slug={company.slug} renderActions={renderReviewActions} actionsOnly /> : renderReviewActions();
+  const controls = (!messageId || messageId === (workReview ? activeMessage?.id : last)) && <>
+      {thread.waitingReason && <p role="status" className="text-sm font-medium">{t(thread.waitingReason === "feedback" ? "feedbackDelivered" : thread.waitingReason === "request_changes" ? "waitingForChanges" : "waitingForReply", { role: recipient || t("agentSender") })}</p>}
+      {!workReview && thread.currentAttemptId && !currentReview && !pinnedReview && (nested || decisionLabel) && <h3 className="font-medium">{heading}</h3>}
+      {!workReview && thread.currentAttemptId && !!live.length && (
         <div key={thread.currentAttemptId} className="grid gap-3">
           {sourceAction && ask && !ask.verifying && (!ask.expectedAttemptId || ask.expectedAttemptId === thread.currentAttemptId) && <BrowserRequest ask={{ ...ask, requestThreadId: thread.id, expectedAttemptId: thread.currentAttemptId }} returnTo={returnTo} />}
           {discovery.status === "ineligible" && approval && !activeMessage?.review && !(hasDocument && !payload?.effect) && <InteractionCard interaction={approval} companyId={company.id} hideDocumentSubject={hasDocument && !sourceAction} threadMode={sourceAction ? "native" : "details"} />}
@@ -311,14 +344,19 @@ function RequestReadingPane({ thread, rows, returnTo, access, feedback, embedded
           {!hasDocument && (choiceQuestion ? questionControls : decisionControls)}
         </div>
       )}
-      {feedback && !feedback.outcome && !feedback.personalOutcome && !choiceQuestion && !canSkipConnection && (
+      {!workReview && feedback && !feedback.outcome && !feedback.personalOutcome && !choiceQuestion && !canSkipConnection && (
         <Button variant="outline" className="justify-self-start" disabled={busy || !canAnswer} onClick={() => dismiss.mutate()}>{t("dismiss")}</Button>
       )}
-      {!hasDocument && decisionError}
+      {!workReview && !hasDocument && decisionError}
       {access?.replyReceived && <p role="status" className="text-sm text-muted-foreground">{t("accessReplyReceived")}</p>}
       {access?.verifying && <p className="text-sm text-muted-foreground">{t("verifyingAccess")}</p>}
-      {readerChanged && <p role="status" className="text-sm text-muted-foreground">{t("documentChanged")}</p>}
-      {(!reader || readerChanged) && (hasDocument && !pinnedReview ? documentFooter : !choiceQuestion && replyControl)}
+      {readerChanged && <div className="grid justify-items-start gap-2">
+        <p role="status" className="text-sm text-muted-foreground">{t("documentChanged")}</p>
+        {workReview && <Button type="button" variant="outline" size="sm" onClick={() => setReader(hasDocument ? activeKey : null)}>{t("reviewCurrentVersion")}</Button>}
+      </div>}
+      {workReview && (!reader || readerChanged) && <>{reviewNotice}{ownerActions}
+        {!canAnswer && !viewer.isPending && <p className="text-sm text-muted-foreground">{t("replyPermissionRequired")}</p>}</>}
+      {!workReview && (!reader || readerChanged) && (hasDocument && !pinnedReview ? documentFooter : !choiceQuestion && replyControl)}
   </>;
   return (
     <>
@@ -344,18 +382,47 @@ function RequestReadingPane({ thread, rows, returnTo, access, feedback, embedded
           const shared = message.sharedDocument;
           const sameDocument = shared && text?.trim() && shared.title.trim() === title.trim() && shared.body.trim() === text.trim();
           const preview = ReviewPreviewUrl.safeParse(review?.previewUrl).data;
+          const ownerView = review?.ownerView;
+          const primary = primaryMaterial(message);
+          const evidenceReader = !!thread.supportsReviewFeedback && primary !== "document";
           const files = (review?.material === "preview" ? [] : message.attachments).map(scope);
           const inline = message.id === activeMessage?.id && !sourceAction && !!live.length
             ? message.examples?.filter((example) => inlineOptions.has(example.artifactId)) ?? []
             : [];
+          const renderFile = (file: RequestThreadAttachment) => (
+            <ThreadFile key={file.id} file={file} label={message.examples?.find((example) => example.attachmentId === file.id)?.label || file.filename || t("attachment")} />
+          );
+          const visibleFiles = files.filter(file => !inline.some(example => example.attachmentId === file.id));
+          const primaryFiles = thread.supportsReviewFeedback && review ? visibleFiles.filter(file => primary === "asset" && file.assetId === review.assetId) : visibleFiles;
+          const otherFiles = visibleFiles.filter(file => !primaryFiles.includes(file));
+          const documentCard = (text || message.document?.revisionId) && <DocumentReader title={title} reviewVersion={primaryVersion} reviewContext={primaryVersion && decisionLabel ? [decisionLabel, destination && `${destination.destination} (${destination.account})`].filter(Boolean).join(" · ") : undefined} body={text ?? ""} preview={preview} version={review?.revisionNumber ?? message.document?.revisionNumber} documentType={document?.documentType} previousBody={document?.previousBody} slug={company.slug}
+                open={reader === readerKey(message)} onOpenChange={(open) => setReader(open ? readerKey(message) : null)}
+                wide={!!shownReview}
+                footer={!shownReview && activeMessage?.id === message.id ? workReview ? ownerActions : documentFooter :
+                  !shownReview && thread.supportsReviewFeedback && reader === key && message.attempt && thread.currentAttemptId && key !== activeKey
+                    ? <p role="status">{t("documentChanged")}</p> : null}>
+                {shownReview ? <>
+                  {!workReview && editable && reviewing && canReply && !body && <Button type="button" variant="outline" disabled={busy} className="mb-3" onClick={() => {
+                    setReader(null);
+                    startReply("question");
+                  }}>{labelFor("question")}</Button>}
+                  {discovery.status === "error" && <ReviewDiscoveryStatus discovery={discovery} />}
+                  <DocumentReviewSession renderActions={thread.supportsReviewFeedback && !editable ? () => null : workReview ? renderReviewActions : undefined} session={shownReview} disabledReason={editable ? undefined : t("documentChanged")} slug={company.slug} onDone={() => setReader(null)} />
+                </> : (activeMessage?.id === message.id && payload?.subject?.kind === "plan" &&
+                  <RequestSubject subject={payload.subject} tests={payload.effect?.kind === "accept_plan" ? payload.effect.tests : undefined} />)}
+              </DocumentReader>;
           return (
             <ThreadMessage key={message.id} kind={message.sender.kind} sender={message.sender.kind === "user" && message.sender.id === boss ? t("you") : message.sender.role}
               agentId={message.sender.id} team={message.sender.team} at={message.createdAt}>
               {message.receipt ? <p className="whitespace-pre-wrap break-words">{message.body}</p> :
                 <Markdown slug={company.slug} topHeading={3} className="max-w-[70ch] break-words text-[15px] leading-7">{message.body}</Markdown>}
-              {files.filter((file) => !inline.some((example) => example.attachmentId === file.id)).map((file) => (
-                <ThreadFile key={file.id} file={file} label={message.examples?.find((example) => example.attachmentId === file.id)?.label || file.filename || t("attachment")} />
-              ))}
+              {workReview && message === activeMessage && !review && !hasDocument && payload?.subject &&
+                <RequestSubject subject={payload.subject} tests={payload.effect?.kind === "accept_plan" ? payload.effect.tests : undefined} />}
+              {primaryFiles.map(renderFile)}
+              {ownerView?.primary === "selection" && <>
+                {ownerView.sections?.map(section => <Markdown key={section.heading} slug={company.slug} topHeading={3}>{section.markdown}</Markdown>)}
+                {!!ownerView.fields?.length && <dl className="grid gap-2">{ownerView.fields.map(field => <div key={field.name}><dt className="text-sm text-muted-foreground">{field.name}</dt><dd className="whitespace-pre-wrap break-words">{field.value}</dd></div>)}</dl>}
+              </>}
               {review && (
                 <div className="grid min-w-0 gap-3">
                   <Link className="justify-self-start text-sm text-primary hover:underline" href={workProductPath(company.slug, review.workProductId) + `?revision=${review.revisionId}`}>
@@ -366,25 +433,17 @@ function RequestReadingPane({ thread, rows, returnTo, access, feedback, embedded
                       {t("openPreview")} · {preview}
                     </a>
                   )}
-                  {((!preview && review.assetId && !files.some((file) => file.assetId === review.assetId)) || (!review.assetId && !preview && !review.markdown)) && (
+                  {((review.material !== "preview" && (review.assetId || primary === "asset") && !files.some((file) => !!review.assetId && file.assetId === review.assetId)) || (!review.assetId && !preview && !review.markdown)) && (
                     <p className="text-sm text-muted-foreground">{t("evidenceUnavailable")}</p>
                   )}
                 </div>
               )}
-              {(text || message.document?.revisionId) && <DocumentReader title={title} reviewVersion={primaryVersion} reviewContext={primaryVersion && decisionLabel ? [decisionLabel, destination && `${destination.destination} (${destination.account})`].filter(Boolean).join(" · ") : undefined} body={text ?? ""} preview={preview} version={review?.revisionNumber ?? message.document?.revisionNumber} documentType={document?.documentType} previousBody={document?.previousBody} slug={company.slug}
-                open={reader === readerKey(message)} onOpenChange={(open) => setReader(open ? readerKey(message) : null)}
-                wide={!!shownReview}
-                footer={!shownReview && activeMessage?.id === message.id ? documentFooter : null}>
-                {shownReview ? <>
-                  {editable && reviewing && canReply && !body && <Button type="button" variant="outline" disabled={busy} className="mb-3" onClick={() => {
-                    setReader(null);
-                    startReply("question");
-                  }}>{labelFor("question")}</Button>}
-                  {discovery.status === "error" && <ReviewDiscoveryStatus discovery={discovery} />}
-                  <DocumentReviewSession session={shownReview} disabledReason={editable ? undefined : t("documentChanged")} slug={company.slug} onDone={() => setReader(null)} />
-                </> : (activeMessage?.id === message.id && payload?.subject?.kind === "plan" &&
-                  <RequestSubject subject={payload.subject} tests={payload.effect?.kind === "accept_plan" ? payload.effect.tests : undefined} />)}
-              </DocumentReader>}
+              {!evidenceReader && documentCard}
+              {(otherFiles.length > 0 || (evidenceReader && documentCard)) && <details className="text-sm">
+                <summary className="cursor-pointer py-2 font-medium">{t("reviewEvidence")}</summary>
+                {otherFiles.map(renderFile)}
+                {evidenceReader && documentCard}
+              </details>}
               {shared && !sameDocument && (review || document ? <details className="text-sm">
                 <summary className="cursor-pointer text-muted-foreground">{t("viewReference", { title: shared.title })}</summary>
                 <Markdown slug={company.slug} className="mt-3 max-w-[70ch]">{shared.body}</Markdown>

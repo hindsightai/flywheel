@@ -21,6 +21,7 @@
     "changeAccount": "Change account or resend code"
   },
   "inlineReview": {
+    "openReviewDraft": "Open the document to review your saved edits and comments.",
     "documentMode": "Document view",
     "discoveryError": "The review could not be loaded.",
     "retry": "Try again",
@@ -93,6 +94,15 @@
     "readDocumentType": "Read full {type}",
     "approveDocumentType": "Approve {type}",
     "requestChanges": "Request changes",
+    "reviewIncludesEdits": "Your edits will be included with this response.",
+    "reviewFeedback": "Feedback for the {role}",
+    "sendFeedback": "Send",
+    "feedbackDelivered": "Feedback sent to {role}",
+    "reviewEvidence": "Evidence and working notes",
+    "reviewReplacedVersions": "Your feedback was for version {previous}. Review version {current} before sending.",
+    "reviewCurrentVersion": "Review current version",
+    "reviewReplaced": "You started this feedback on an earlier review. Check the current material before sending.",
+    "useCurrentReview": "Use feedback for this version",
     "waitingForChanges": "Changes requested · Waiting on {role}",
     "waitingForReply": "Waiting on {role}",
     "askAboutDocument": "Ask a question",
