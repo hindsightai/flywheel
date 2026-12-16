@@ -1,4 +1,6 @@
 import { z } from "zod";
+import { loginHolds } from "./saved-login-answers";
+import { reportAt } from "./browser-report-evidence";
 import { matchesRequiredAccount, type AccessNeed, type ToolRiskLevel } from "@hindsight-os/shared";
 import { and, desc, eq, gte } from "drizzle-orm";
 import { requestThreadAttempts, toolCallEvents, toolInvocations, type Executor } from "@hindsight-os/db";
@@ -42,12 +44,21 @@ export function accessObservation(result: unknown, risk: ToolRiskLevel, applicat
   return observation;
 }
 
-export function browserReadObservation(login: { id: string; origins: string[] }, page: { url: string; canonical: string; status: number }) {
+export function browserReadObservation(login: { id: string; origins: string[]; status: string; hasState: boolean }, page: { url: string; canonical: string; status: number; reportResources?: string[] }, requestedResource?: string) {
   const seen = URL.parse(page.url);
+  if (!loginHolds(login) || !seen || seen.protocol !== "https:" || page.status < 200 || page.status >= 300 ||
+    !login.origins.some(origin => URL.parse(origin)?.origin === seen.origin)) return null;
+  if (reportAt(page.url)) {
+    const resources = page.reportResources ?? [];
+    const resourceId = requestedResource ?? (resources.length === 1 ? resources[0] : undefined);
+    if (!resourceId || !resources.includes(resourceId)) return null;
+    return { resourceId, operation: "read", service: seen.origin, identityId: login.id, kind: "read" };
+  }
+  if (login.status !== "signed_in") return null;
   const canonical = URL.parse(page.canonical);
-  if (page.status < 200 || page.status >= 300 || !seen || !canonical || canonical.protocol !== "https:" ||
+  if (!canonical || canonical.protocol !== "https:" ||
     seen.origin !== canonical.origin || canonical.username || canonical.password || canonical.search || canonical.hash ||
-    !login.origins.some(origin => URL.parse(origin)?.origin === canonical.origin)) return null;
+    (requestedResource && requestedResource !== canonical.href)) return null;
   return { resourceId: canonical.href, operation: "read", service: canonical.origin, identityId: login.id, kind: "read" };
 }
 

@@ -1,3 +1,4 @@
+import { findReportResources, reportAt } from "./browser-report-evidence";
 import type { Logger } from "../log";
 import { relayWsUrl, type BrowserEndpoint, type BrowserLauncher, type LaunchedBrowser } from "./browser-launcher";
 import type { CdpConnect, CdpConnection } from "./cdp";
@@ -102,7 +103,7 @@ export function assertPublicHttpUrl(value: string): URL {
   return url;
 }
 
-interface AxNode {
+export interface AxNode {
   nodeId: string;
   ignored?: boolean;
   role?: { value?: unknown };
@@ -185,7 +186,7 @@ export interface LocalBrowserSession {
   navigate(url: string): Promise<PageSnapshot>;
   snapshot(): Promise<PageSnapshot>;
   text(): Promise<string>;
-  readResource?(): Promise<{ text: string; canonical: string; status: number; url: string }>;
+  readResource?(): Promise<{ text: string; canonical: string; status: number; url: string; reportResources?: string[] }>;
   readField(selector: string, origin: string): Promise<string | null>;
   click(target: { ref: string } | { x: number; y: number }): Promise<PageSnapshot>;
   type(text: string, options?: { ref?: string | undefined; submit?: boolean | undefined; clear?: boolean | undefined }): Promise<PageSnapshot>;
@@ -679,7 +680,23 @@ export function createLocalBrowserHost(deps: LocalBrowserHostDeps) {
         })`;
         const { result } = await call<{ result: { value: { text: string; url: string; canonical: string; status: number } } }>(
           "Runtime.evaluate", { expression, returnByValue: true });
-        return result.value;
+        const page = result.value;
+        const report = reportAt(page.url);
+        if (report && page.status >= 200 && page.status < 300) {
+          const readSession = sessionId;
+          type FrameTree = { frameTree: { frame: { id: string; loaderId: string; url: string; urlFragment?: string } } };
+          const frame = async () => (await call<FrameTree>("Page.getFrameTree")).frameTree.frame;
+          const before = await frame();
+          if (before.url + (before.urlFragment ?? "") === page.url) {
+            const { nodes } = await call<{ nodes: AxNode[] }>("Accessibility.getFullAXTree", { frameId: before.id });
+            const after = await frame();
+            if (sessionId === readSession && before.id === after.id && before.loaderId === after.loaderId &&
+              after.url + (after.urlFragment ?? "") === page.url) {
+              return { ...page, reportResources: findReportResources(page.url, nodes, report) };
+            }
+          }
+        }
+        return page;
       },
       async text() {
         const { result } = await call<{ result: { value?: unknown } }>("Runtime.evaluate", { expression: "document.body ? document.body.innerText : ''", returnByValue: true });

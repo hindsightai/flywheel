@@ -61,14 +61,16 @@ it("accepts embedded resources on the administrator-linked custom connection and
   expect(await verified.json()).toMatchObject({ status: "connected", lastCheck: { service: "supplier", observationRef: receipt } });
 });
 
-it("accepts a reply-based native browser read only with the authorized saved identity and exact origin", async () => {
-  const resourceId = "https://ledger.example/supplier/12";
+it.each([
+  ["supplier", "https://ledger.example", "https://ledger.example/supplier/12", "signed_in"],
+  ["googleanalytics", "https://analytics.google.com", "articles.example", "unknown"],
+])("accepts a %s browser read only with the authorized saved identity and exact origin", async (service, origin, resourceId, status) => {
   const { company, agent, task, run, connection, path, currentAttemptId, verify } =
-    await askFor("supplier", resourceId, "browser_read", "local_browser", ["https://ledger.example"]);
+    await askFor(service, resourceId, "browser_read", "local_browser", [origin]);
   await ctx.db.update(toolConnections).set({ config: { url: "hindsight://browser" } }).where(eq(toolConnections.id, connection.id));
   const identityId = newId();
   await ctx.db.insert(browserIdentities).values({ id: identityId, companyId: company.id, connectionId: connection.id, name: "buyer",
-    origins: ["https://ledger.example"], checkUrl: resourceId, status: "signed_in", hasState: true, lastSavedAt: new Date(),
+    origins: [origin], checkUrl: origin, status: status as "unknown" | "signed_in", hasState: true, lastSavedAt: new Date(),
     device: { userAgent: "test", width: 1280, height: 800, timezone: "UTC", locale: "en-US" } });
   await ctx.db.insert(browserSettings).values({ companyId: company.id, connectionId: connection.id, allowedProfileIds: [identityId] });
   await ctx.request("POST", path + "/reply", { expectedAttemptId: currentAttemptId, deliveryKey: newId(), body: "Use the existing sign-in" });
@@ -82,7 +84,7 @@ it("accepts a reply-based native browser read only with the authorized saved ide
     return id;
   };
   expect((await verify(currentAttemptId, await proof("https://wrong.example"))).status).toBe(409);
-  const receipt = await proof("https://ledger.example");
+  const receipt = await proof(origin);
   await ctx.db.update(browserSettings).set({ allowedProfileIds: [] }).where(eq(browserSettings.connectionId, connection.id));
   expect((await verify(currentAttemptId, receipt)).status).toBe(409);
   await ctx.db.update(browserSettings).set({ allowedProfileIds: [identityId] }).where(eq(browserSettings.connectionId, connection.id));

@@ -277,6 +277,7 @@ const ScrollArgs = z.object({ sessionId: z.string().min(1), deltaY: z.number().f
 
 const StartArgs = z.object({ task: z.string().min(1).max(30_000), profileId: z.string().min(1).max(200).optional(), maxCostUsd: z.number().positive().finite().optional(), requestId: z.string().min(1).max(200).optional() });
 const SessionArgs = z.object({ sessionId: z.string().min(1) });
+const ReadArgs = SessionArgs.extend({ resourceId: z.string().trim().min(1).max(240).optional() });
 const ContinueArgs = SessionArgs.extend({ task: z.string().min(1).max(30_000), requestId: z.string().min(1).max(200).optional() });
 
 /**
@@ -309,7 +310,7 @@ const LOCAL_TOOLS: Record<LocalBrowserToolName, Omit<McpToolDescriptor, "name">>
   browser_type: { description: "Type text, into the element at ref if given (it is clicked first). If clear is true, the field is emptied first, so the text replaces what is there. Press Enter if submit is true. Never type a credential. " + BROWSER_SIGN_IN_HANDOFF, inputSchema: { type: "object", properties: { sessionId: { type: "string" }, text: { type: "string" }, ref: { type: "string" }, submit: { type: "boolean" }, clear: { type: "boolean" } }, required: ["sessionId", "text"] }, annotations: { readOnlyHint: false, destructiveHint: false } },
   browser_press: { description: "Press one key or a combination: Enter, Tab, Escape, ArrowDown, Backspace, a single character, or keys joined with +, such as Control+a or Shift+Home.", inputSchema: { type: "object", properties: { sessionId: { type: "string" }, key: { type: "string" } }, required: ["sessionId", "key"] }, annotations: { readOnlyHint: false, destructiveHint: false } },
   browser_scroll: { description: "Scroll the page by deltaY pixels (negative is up) and answer the snapshot.", inputSchema: { type: "object", properties: { sessionId: { type: "string" }, deltaY: { type: "number" } }, required: ["sessionId"] }, annotations: { readOnlyHint: false, destructiveHint: false } },
-  browser_read: { description: "The page's visible text, for reading an article or a table rather than acting on it.", inputSchema: { type: "object", properties: { sessionId: { type: "string" } }, required: ["sessionId"] }, annotations: { readOnlyHint: true, destructiveHint: false } },
+  browser_read: { description: "Read the page text. For a scoped access check pass the requested resourceId. On a Google Analytics Pages and screens report, include Hostname and Views in the report grid to verify a hostname.", inputSchema: { type: "object", properties: { sessionId: { type: "string" }, resourceId: { type: "string" } }, required: ["sessionId"] }, annotations: { readOnlyHint: true, destructiveHint: false } },
   browser_screenshot: { description: "A screenshot of the page, as an image, for when the tree is not enough.", inputSchema: { type: "object", properties: { sessionId: { type: "string" } }, required: ["sessionId"] }, annotations: { readOnlyHint: true, destructiveHint: false } },
   browser_end: { description: "Close the browser when the site is no longer needed. Ending the browser is not ending your run.", inputSchema: { type: "object", properties: { sessionId: { type: "string" } }, required: ["sessionId"] }, annotations: { readOnlyHint: false, destructiveHint: false } },
   browser_sessions: { description: "The browser sessions you own on this task.", inputSchema: { type: "object", properties: {} }, annotations: { readOnlyHint: true, destructiveHint: false } },
@@ -1758,13 +1759,13 @@ export function createBrowserService(deps: BrowserServiceDeps) {
           return pageOf(s, await handle.scroll(args.deltaY));
         }
         case "browser_read": {
-          const { s, handle } = await liveHandle(SessionArgs.parse(raw).sessionId);
+          const { sessionId, resourceId } = ReadArgs.parse(raw);
+          const { s, handle } = await liveHandle(sessionId);
           if (!s.identityId || !handle.readResource) return { sessionId: s.id, text: await handle.text() };
           const page = await handle.readResource();
-          const [login] = await db.select({ id: browserIdentities.id, origins: browserIdentities.origins }).from(browserIdentities)
-            .where(and(eq(browserIdentities.companyId, connection.companyId), eq(browserIdentities.connectionId, connection.id),
-              eq(browserIdentities.id, s.identityId), eq(browserIdentities.status, "signed_in")));
-          const observation = login && !asksToSignInFor(page.url, page.text, login.origins) && browserReadObservation(login, page);
+          const [login] = await db.select({ id: browserIdentities.id, origins: browserIdentities.origins, status: browserIdentities.status, hasState: browserIdentities.hasState }).from(browserIdentities)
+            .where(and(eq(browserIdentities.companyId, connection.companyId), eq(browserIdentities.connectionId, connection.id), eq(browserIdentities.id, s.identityId)));
+          const observation = login && !asksToSignInFor(page.url, page.text, login.origins) && browserReadObservation(login, page, resourceId);
           return { sessionId: s.id, text: page.text, ...(observation && { _meta: { "hindsight-os/access-observation": observation } }) };
         }
         case "browser_screenshot": {

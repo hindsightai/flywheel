@@ -1,6 +1,6 @@
 import { isDeepStrictEqual } from "node:util";
 import { agentWakeupRequests, toolConnections, runs, type Database } from "@hindsight-os/db";
-import type { ClassifyAccessRequest } from "@hindsight-os/shared";
+import { AccessOperationId, type ClassifyAccessRequest } from "@hindsight-os/shared";
 import { and, eq } from "drizzle-orm";
 import { ConflictError, NotFoundError } from "../errors";
 import { lockCompany } from "../repos/companies";
@@ -36,8 +36,11 @@ export function classifyAccessRequest(db: Database, reuse: ReuseAccessReceipt) {
       const context = await requestContextForSource(tx, companyId, source);
       if (row.status !== "pending" || context?.threadId !== thread.id || context.attemptId !== input.attemptId ||
         context.attemptStatus !== "answered" || await getOpenRequestAttempt(tx, thread.id)) throw new ConflictError("Request changed");
+      const oldOperation = row.target?.operation;
+      const legacyDescription = oldOperation && !AccessOperationId.safeParse(oldOperation).success ? oldOperation : undefined;
+      if (!AccessOperationId.safeParse(input.target.operation).success) throw new ConflictError("Identify the operation using a capability ID");
       if ((row.identity && row.identity !== input.identity) || (row.target && row.target.resourceId !== input.target.resourceId) ||
-        (row.target?.operation && row.target.operation !== input.target.operation)) throw new ConflictError("This request already identifies a different need");
+        (oldOperation && !legacyDescription && oldOperation !== input.target.operation)) throw new ConflictError("This request already identifies a different need");
       if (row.target && ((row.target.scope ?? "resource") !== (input.target.scope ?? "resource") ||
         !isDeepStrictEqual(row.target.requiredAccount ?? null, input.target.requiredAccount ?? null))) {
         throw new ConflictError("This request already identifies a different scope or required account");
@@ -48,7 +51,8 @@ export function classifyAccessRequest(db: Database, reuse: ReuseAccessReceipt) {
           .where(and(eq(toolConnections.companyId, companyId), eq(toolConnections.id, connectionId)));
         if (!account) throw new NotFoundError("Connection not found");
       }
-      const target = { ...input.target, name: row.target?.name ?? input.target.name };
+      const description = row.target?.operationDescription ?? legacyDescription;
+      const target = { ...input.target, name: row.target?.name ?? input.target.name, ...(description && { operationDescription: description }) };
       const updated = await updateAccessRequest(tx, id, { identity: input.identity, target });
       const reused = updated && await reuse(tx, updated, false);
       const result = reused ? await lockAccessRequest(tx, companyId, id) : updated;

@@ -20,24 +20,27 @@ const SeenInBrowser = z.string().trim().min(1).max(600);
 
 const TargetResourceId = z.string().trim().min(1).max(240);
 const Operation = z.string().trim().min(1).max(200);
+export const AccessOperationId = Operation.regex(/^[a-zA-Z][a-zA-Z0-9:._-]*$/, "Use read, write or a declared capability identifier. Put the reason for access in purpose.");
 const RequiredAccount = z.object({ connectionId: Id.optional(), accountId: z.string().trim().min(1).max(200).optional(), identityId: Id.optional() })
   .refine(value => !!(value.connectionId || value.accountId || value.identityId), "Identify the required account")
   .refine(value => !(value.accountId && value.identityId), "Choose one provider account or browser identity");
 export const AccessNeed = z.object({
-  serviceRef: z.string().trim().min(1).max(120), operation: Operation,
+  serviceRef: z.string().trim().min(1).max(120), operation: AccessOperationId,
   resource: z.discriminatedUnion("kind", [z.object({ kind: z.literal("account") }), z.object({ kind: z.literal("resource"), id: TargetResourceId })]),
   requiredAccount: RequiredAccount.optional(),
 });
 export type AccessNeed = z.infer<typeof AccessNeed>;
 export const AccessRequestTarget = z.object({
-  resourceId: TargetResourceId, name: z.string().trim().min(1).max(120), operation: Operation.optional(),
+  resourceId: TargetResourceId, name: z.string().trim().min(1).max(120), operation: Operation.optional(), operationDescription: Operation.optional(),
   scope: z.enum(["account", "resource"]).optional(), requiredAccount: RequiredAccount.optional(),
 });
 export type AccessRequestTarget = z.infer<typeof AccessRequestTarget>;
+/** Stored targets preserve historical prose. New assignments identify the operation the verifier must demonstrate. */
+export const NewAccessRequestTarget = AccessRequestTarget.omit({ operationDescription: true }).extend({ operation: AccessOperationId.optional() });
 
 /** Older fully identified targets name one exact resource. A missing identifier cannot stand for an entire account. */
 export function declaredAccessNeed(service: string | null | undefined, target: AccessRequestTarget | null | undefined): AccessNeed | null {
-  if (!service || !target?.operation) return null;
+  if (!service || !target?.operation || !AccessOperationId.safeParse(target.operation).success) return null;
   return { serviceRef: service, operation: target.operation,
     resource: target.scope === "account" ? { kind: "account" } : { kind: "resource", id: target.resourceId },
     ...(target.requiredAccount && { requiredAccount: target.requiredAccount }) };
@@ -58,7 +61,7 @@ export function matchesRequiredAccount(required: AccessNeed["requiredAccount"], 
 
 export const ClassifyAccessRequest = z.object({
   attemptId: Id, identity: z.string().trim().min(1).max(120),
-  target: AccessRequestTarget.required({ operation: true }),
+  target: NewAccessRequestTarget.required({ operation: true }),
 });
 export type ClassifyAccessRequest = z.infer<typeof ClassifyAccessRequest>;
 export const AccessResourceCheck = z.object({
@@ -152,7 +155,7 @@ export const AccessRequestCreate = z
   .object({
     draft: RequestMessageDraft.optional(),
     checked: AccessCheckReport.optional(),
-    target: AccessRequestTarget.optional(),
+    target: NewAccessRequestTarget.optional(),
     need: AccessNeed.optional(),
     account: Account,
     purpose: Purpose,

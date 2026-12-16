@@ -59,9 +59,12 @@ it("resumes answered Analytics, bank and purchasing requests separately without 
   await ctx.db.update(runs).set({ wakeId: assignment.id }).where(eq(runs.id, ownerRun.id));
   const details = { attemptId: reply.attemptId, identity: "analytics", target: { resourceId: "properties/42", name: "Articles", operation: "read" } };
   const classify = (id: string, input = details) => ctx.services.accessRequests.classify(company.id, id, assignment.agentId, ownerRun.id, input);
+  const operationDescription = "Read weekly visits to the publication.";
+  await ctx.db.update(accessRequests).set({ target: { ...details.target, operation: operationDescription } }).where(eq(accessRequests.id, ids[0]!));
   await expect(classify(ids[2]!)).rejects.toThrow();
   await expect(classify(ids[0]!, { ...details, attemptId: newId() })).rejects.toThrow();
-  expect(await classify(ids[0]!)).toMatchObject({ status: "pending", identity: details.identity, target: details.target });
+  expect(await classify(ids[0]!)).toMatchObject({ status: "pending", identity: details.identity, target: { ...details.target, operationDescription } });
+  await expect(classify(ids[0]!, { ...details, target: { ...details.target, operation: "write" } })).rejects.toThrow();
   await expect(classify(ids[0]!, { ...details, target: { ...details.target, resourceId: "bank-42" } })).rejects.toThrow();
   expect(await classify(ids[0]!)).toMatchObject({ target: details.target });
   await expect(ctx.services.accessRequests.classify(company.id, ids[0]!, assignment.agentId, ownerRun.id,

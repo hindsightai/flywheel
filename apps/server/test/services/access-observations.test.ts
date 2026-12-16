@@ -22,7 +22,7 @@ it("accepts a non-mutating permission probe for write access and an existing ope
 
 it("ties a browser resource read to the saved identity and the canonical page on its authorized origin", async () => {
   const { browserReadObservation } = await import("../../src/services/access-observations");
-  const login = { id: "33171227-9d61-41c8-92df-61c923fdc9ed", origins: ["https://studio.example"] };
+  const login = { id: "33171227-9d61-41c8-92df-61c923fdc9ed", origins: ["https://studio.example"], status: "signed_in", hasState: true };
   const page = { url: "https://studio.example/ledgers/7", canonical: "https://studio.example/ledgers/7", status: 200 };
   expect(browserReadObservation(login, page)).toMatchObject({ resourceId: page.canonical, operation: "read", identityId: login.id });
   for (const change of [{ status: 403 }, { canonical: "https://wrong.example/ledgers/7" }, { canonical: "" }, { url: "https://wrong.example/ledgers/7" }])
