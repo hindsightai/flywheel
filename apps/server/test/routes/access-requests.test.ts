@@ -1,6 +1,6 @@
 import { vi } from "vitest";
 import { eq } from "drizzle-orm";
-import { accessRequests, connectorAppSnapshots, agentWakeupRequests, browserIdentities, browserSettings, newId, runs, tasks, taskInteractions, toolApplications, toolConnections, users } from "@hindsight-os/db";
+import { accessRequestDependents, accessRequests, connectorAppSnapshots, agentWakeupRequests, browserIdentities, browserSettings, newId, runs, tasks, taskInteractions, toolApplications, toolConnections, users } from "@hindsight-os/db";
 import type { AccessRequest, AccessRequestView, BrowserIdentity, ConnectorConnectResult } from "@hindsight-os/shared";
 import { recordBrowserSignIn } from "../../src/repos/request-threads";
 import { sectionNamed } from "../runtime/prompt/base";
@@ -796,6 +796,26 @@ async function targetedAsk(options: Record<string, unknown> = {}) {
     ctx.request("POST", `/api/v1/agents/me/access-requests/${request.id}/verify`, { handoffId, status, observed, evidence: `Studio showed ${observed}.` }, permissions);
   return { company, agent, task, run, target, request, thread, accessPath, result, verify };
 }
+
+it("separates reading a resource from changing it", async () => {
+  const { company, agent, token } = await anAgentWhoMayAsk();
+  const task = await createTask(ctx, company.id, { title: "Check a supplier ledger", assignee: { kind: "agent", id: agent.id } });
+  const key = boundAgent(token, (await startRun(ctx, company.id, agent.id, task.id)).id);
+  const send = (operation: string, principal = key) => ctx.request("POST", "/api/v1/agents/me/access-requests", {
+    account: "Supplier ledger", identity: "ledger", target: { resourceId: "supplier-12", name: "Supplier 12", operation },
+    purpose: "Settle the supplier account", draft: { subject: "Ledger access", body: "Check the ledger", deliveryKey: newId() },
+  }, principal);
+  const first = await send("read");
+  expect(first.status).toBe(201);
+  const read = await first.json();
+  expect((await send("write")).status).toBe(201);
+  const second = await createTask(ctx, company.id, { title: "Check totals", assignee: { kind: "agent", id: agent.id } });
+  const secondKey = boundAgent(token, (await startRun(ctx, company.id, agent.id, second.id)).id);
+  const repeats = await Promise.all([send("read", secondKey), send("read", secondKey)]);
+  for (const repeat of repeats) expect(await repeat.json()).toMatchObject({ id: read.id, requestThreadId: read.requestThreadId });
+  expect(await ctx.db.select().from(accessRequestDependents)).toMatchObject([{ requestId: read.id, taskId: second.id }]);
+  expect((await (await view(company.id)).json()).items).toHaveLength(2);
+});
 
 it("keeps two checked accounts separate for the same requested property", async () => {
   const { company, agent, token } = await anAgentWhoMayAsk();

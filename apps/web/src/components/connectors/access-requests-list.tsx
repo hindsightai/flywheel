@@ -11,6 +11,7 @@ import { installedHref } from "./installed-accounts";
 import { useQueryClient } from "@tanstack/react-query";
 import { useConnectorStatus } from "@/lib/api/connectors";
 import { useTranslations } from "next-intl";
+import { accessRequestAttention } from "@hindsight-os/shared";
 import type { AccessRequestSignInResult, AccessRequest, ConnectWay, ToolWays } from "@hindsight-os/shared";
 import { Button } from "@hindsight-os/ui";
 import { Link, useRouter } from "@/i18n/navigation";
@@ -39,7 +40,7 @@ export function AccessRequestsList({ companyId, slug, compact = false, connectio
   const canEdit = useCan(companyId, "tools:configure");
   const unavailable = requests.isPending ? <TableSkeleton rows={1} /> : requests.error ? <ErrorState error={requests.error} onRetry={() => void requests.refetch()} /> : null;
   if (unavailable && !accountIssues.length) return unavailable;
-  const pending = (requests.data?.items ?? []).filter(request => {
+  const scoped = (requests.data?.items ?? []).filter(request => {
     if (request.status !== "pending") return false;
     if (!connectionId) return true;
     const check = request.lastCheck;
@@ -48,7 +49,16 @@ export function AccessRequestsList({ companyId, slug, compact = false, connectio
       (!accountId || check?.accountId === accountId) && (!loginId || check?.identityId === loginId) &&
       (!service || (check?.service ?? request.identity) === service);
   });
-  if (pending.length === 0 && accountIssues.length === 0) return null;
+  const pending = scoped.filter(request => accessRequestAttention(request) === "person");
+  const team = scoped.filter(request => accessRequestAttention(request) === "team");
+  const withTeam = team.length > 0 && <section className="grid gap-2">
+    <h2 className="text-[14px] font-medium">{text("withTeam")}</h2>
+    <ul className="grid gap-2">{team.map(request => <li key={request.id}>
+      {request.requestThreadId ? <Link className="underline" href={`/c/${slug}/inbox?view=all&item=${request.requestThreadId}`}>{request.account}</Link> : request.account}
+      <p className="text-sm text-muted-foreground">{text(request.verifying ? "teamVerifying" : "teamReceivedReply")}</p>
+    </li>)}</ul>
+  </section>;
+  if (team.length === 0 && pending.length === 0 && accountIssues.length === 0) return null;
 
   if (compact) {
     const groups = new Map<string, AccessRequest[]>();
@@ -69,7 +79,7 @@ export function AccessRequestsList({ companyId, slug, compact = false, connectio
       </div>
     </div>;
     return <section data-testid="access-requests" className="grid gap-3">
-      <h2 className="text-[14px] font-medium">{text("needsAttention")} · {groups.size + accountIssues.length}</h2>
+      {(groups.size + accountIssues.length > 0) && <h2 className="text-[14px] font-medium">{text("needsAttention")} · {groups.size + accountIssues.length}</h2>}
       {unavailable}
       <ul className="grid list-none gap-2.5 p-0 [grid-template-columns:repeat(auto-fill,minmax(min(340px,100%),1fr))]">
         {accountIssues.map(issue => <li key={issue.href} className={card}>
@@ -104,19 +114,21 @@ export function AccessRequestsList({ companyId, slug, compact = false, connectio
           </li>;
         })}
       </ul>
+      {withTeam}
     </section>;
   }
   return (
     <section className="flex flex-col gap-3" data-testid="access-requests">
-      <div>
+      {pending.length > 0 && <div>
         <h2 className="text-[14px] font-medium text-foreground">{t("title")}</h2>
         <p className="text-[13px] leading-[19px] text-muted-foreground">{t("subtitle")}</p>
-      </div>
+      </div>}
       <ul className="flex flex-col gap-2">
         {pending.map((request) => (
           <RequestRow key={request.id} companyId={companyId} slug={slug} request={request} />
         ))}
       </ul>
+      {withTeam}
     </section>
   );
 }

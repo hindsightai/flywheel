@@ -11,6 +11,7 @@
 export type Portability = "exported" | "derived" | "runtime" | "secret" | "instance";
 
 export const TABLE_PORTABILITY: Readonly<Record<string, Portability>> = {
+  access_request_dependents: "runtime",
   access_requests: "runtime",
   /** Part E1: how many acts the hold rules of one scope have seen. A sample places the next act after them. */
   act_samples: "runtime",

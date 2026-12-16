@@ -19,7 +19,7 @@ const Origins = z.array(z.url().max(2048)).max(10);
 const SeenInBrowser = z.string().trim().min(1).max(600);
 
 const TargetResourceId = z.string().trim().min(1).max(240);
-export const AccessRequestTarget = z.object({ resourceId: TargetResourceId, name: z.string().trim().min(1).max(120) });
+export const AccessRequestTarget = z.object({ resourceId: TargetResourceId, name: z.string().trim().min(1).max(120), operation: z.string().trim().min(1).max(200).optional() });
 export const AccessResourceCheck = z.object({
   operation: z.string().trim().min(1).max(200).optional(),
   checkedAt: z.iso.datetime(), connectionId: Id, identityId: Id.optional(),
@@ -95,6 +95,12 @@ export const AccessRequest = z
   })
   .meta({ id: "AccessRequest" });
 export type AccessRequest = z.infer<typeof AccessRequest>;
+
+/** The next actor, derived from the same request snapshot on every surface. */
+export function accessRequestAttention(request: Pick<AccessRequest, "status" | "replyReceived" | "verifying">) {
+  if (request.status !== "pending") return "resolved";
+  return request.verifying || request.replyReceived ? "team" : "person";
+}
 
 export const AccessRequestCreate = z
   .object({

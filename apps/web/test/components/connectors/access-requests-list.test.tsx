@@ -11,14 +11,14 @@ const base = api(`/companies/${ids.company}`);
 const L1 = "019a0f6e-3c8b-7d2a-9f3e-5b1c2d3eac71";
 const request = (over: Partial<AccessRequest> = {}) => accessRequest(over);
 
-const renderList = (items: AccessRequest[]) => {
+const renderList = (items: AccessRequest[], compact = false) => {
   const calls = mockFetch([
     { path: `${base}/access-requests`, body: { items, browserConnectionId: null } },
     { method: "POST", path: `${base}/access-requests/${ids.accessRequest}/use-saved-login`, status: 200, body: { ...items[0], status: "connected" } },
     { method: "POST", path: `${base}/access-requests/${ids.accessRequest}/decide`, status: 200, body: { ...items[0], status: "declined" } },
     { method: "POST", path: `${base}/access-requests/${ids.accessRequest}/sign-in`, status: 200, body: { taskId: ids.task1, taskIdentifier: "ACME-9", browserId: ids.connection, connectionId: ids.connection, identityId: L1 } },
   ]);
-  renderWithProviders(<AccessRequestsList companyId={ids.company} slug="acme" />, { company: company() });
+  renderWithProviders(<AccessRequestsList companyId={ids.company} slug="acme" compact={compact} />, { company: company() });
   return { calls };
 };
 
@@ -30,6 +30,16 @@ describe("AccessRequestsList", () => {
     expect(await screen.findByText("Google Analytics")).toBeInTheDocument();
     expect(screen.getByText("Through Composio")).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "What your agents asked for" })).toBeInTheDocument();
+  });
+
+  it("keeps answered and verifying needs visible without asking the person again", async () => {
+    renderList([request({ account: "Supplier ledger", replyReceived: true }),
+      request({ id: L1, account: "Research bank", verifying: true })], true);
+    expect(await screen.findByText("Supplier ledger")).toBeInTheDocument();
+    expect(screen.getByText("Research bank")).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "With the team" })).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: /Needs attention/i })).toBeNull();
+    expect(screen.queryByText("Review")).toBeNull();
   });
 
   it("lists every tool of the kind when the agent named a kind", async () => {

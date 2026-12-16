@@ -4673,7 +4673,7 @@ export const accessRequests = hos.table(
     id: uuid("id").primaryKey(),
     companyId: companyId(),
     account: text("account").notNull(),
-    target: jsonb("target").$type<{ resourceId: string; name: string }>(),
+    target: jsonb("target").$type<{ resourceId: string; name: string; operation?: string | undefined }>(),
     lastCheck: jsonb("last_check").$type<AccessResourceCheck>(),
     handoff: jsonb("handoff").$type<{
       selectedResource?: { resourceId: string; name: string };
@@ -4737,6 +4737,13 @@ export const accessRequests = hos.table(
     actorPair("access_requests_decider_pair", t.decidedByKind, t.decidedById),
   ],
 );
+
+/** Other live tasks waiting for the same scoped resource and operation. */
+export const accessRequestDependents = hos.table("access_request_dependents", {
+  requestId: uuid("request_id").notNull().references(() => accessRequests.id, { onDelete: "cascade" }),
+  taskId: uuid("task_id").notNull().references(() => tasks.id, { onDelete: "cascade" }),
+}, t => [primaryKey({ columns: [t.requestId, t.taskId] })]);
+
 
 // ---- P2: teams, business functions, their types and their promises ----
 

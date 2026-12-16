@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import { and, eq, isNull } from "drizzle-orm";
 import {
-  accessRequests,
+  accessRequests, accessRequestDependents,
   connectorAppSnapshots,
   toolApplications,
   browserIdentities,
@@ -16,6 +16,7 @@ import {
   type Executor,
 } from "@hindsight-os/db";
 import {
+  accessRequestAttention,
   LOCAL_BROWSER_IDENTITY,
   LOCAL_BROWSER_METHOD,
   asksToReadTheWeb,
@@ -150,6 +151,7 @@ interface Asked {
   /** What the boss reads, when it differs from `account`. */
   shownAs: string | null;
   scope: string | null;
+  recipient?: string | null;
 }
 
 /** An ask as a caller writes it. A solution's ask names no tool and no kind. */
@@ -258,8 +260,8 @@ export function createAccessRequestService(deps: AccessRequestDeps) {
 
   // Keep the existing unique storage key bounded even for long service URLs. shownAs holds the human label.
   function resourceKey(asked: Asked, input: AskInput) {
-    const key = [asked.scope, input.identity ?? null, input.identity ? null : originOf(input.origins[0]),
-      input.target ? ["target", input.target.resourceId, input.kind ?? null, ...(input.checked ? [input.checked.connectionId, input.checked.accountId, input.checked.identityId] : [])] : ["account", input.account]];
+    const key = [asked.scope, ...(asked.recipient ? [asked.recipient] : []), input.identity ?? null, input.identity ? null : originOf(input.origins[0]),
+      input.target ? ["target", input.target.resourceId, input.kind ?? null, ...(input.target.operation ? [input.target.operation] : []), ...(input.checked ? [input.checked.connectionId, input.checked.accountId, input.checked.identityId] : [])] : ["account", input.account]];
     return "access-request-resource:" + createHash("sha256").update(JSON.stringify(key)).digest("hex");
   }
 
@@ -386,6 +388,7 @@ export function createAccessRequestService(deps: AccessRequestDeps) {
       site && priorSite ? site === priorSite : undefined;
     if (provider === false) return false;
     if (input.target || row.target) {
+      if (input.target?.operation !== row.target?.operation) return false;
       if (input.checked && (input.checked.accountId !== row.lastCheck?.accountId ||
         input.checked.connectionId !== row.lastCheck?.connectionId || input.checked.identityId !== row.lastCheck?.identityId)) return false;
       const sameKindOnly = !row.identity && !input.identity && !site && !priorSite && row.kind === (input.kind ?? null);
@@ -599,7 +602,16 @@ export function createAccessRequestService(deps: AccessRequestDeps) {
         }
         const asked = await askedOf(tx, companyId, input.account, { runId });
         const scoped = await repo.listPendingInScope(tx, companyId, asked.scope);
-        const existing = scoped.find(row => sameAccount(row, input, asked));
+        const [audience] = taskId ? await tx.select({ recipient: mailRecipient }).from(tasks).where(eq(tasks.id, taskId)) : [];
+        asked.recipient = audience?.recipient ?? null;
+        let existing: repo.AccessRequestRow | undefined;
+        for (const row of scoped.filter(row => sameAccount(row, input, asked))) {
+          const thread = await findRequestThreadBySource(tx, companyId, accessSource(row.id));
+          if ((thread?.recipientUserId ?? null) === asked.recipient) {
+            existing = row;
+            break;
+          }
+        }
         if (existing && author && draft?.threadId) {
           const mapped = await findRequestThreadBySource(tx, companyId, { kind: "access_request", id: existing.id });
           if (mapped?.id === draft.threadId && mapped.ownerAgentId === author.agentId) {
@@ -617,6 +629,11 @@ export function createAccessRequestService(deps: AccessRequestDeps) {
             });
             return { ...request, requestThreadId: threadId };
           }
+        }
+        if (existing && input.target?.operation && taskId && !draft?.threadId) {
+          const link = await existingRequest(tx, existing, taskId);
+          await tx.insert(accessRequestDependents).values({ requestId: existing.id, taskId }).onConflictDoNothing();
+          return { ...repo.toAccessRequest(existing), ...link };
         }
         if (existing)
           throw new ConflictError(
@@ -694,7 +711,7 @@ export function createAccessRequestService(deps: AccessRequestDeps) {
       const [rows, logins] = await Promise.all([repo.listPendingAccessRequests(db, companyId), savedLogins(db, companyId)]);
       const requests = await Promise.all(rows.filter((row) => !row.handoff?.ready).map(async (row) =>
         userId && !await visibleTo(db, row, userId) ? null : withWays(row, logins)));
-      return requests.filter((row): row is AccessRequest => row !== null && !row.replyReceived);
+      return requests.filter((row): row is AccessRequest => row !== null && accessRequestAttention(row) === "person");
     },
 
     /** The operator's read: the asks, and which connection is this company's browser. Null when it has none. */
@@ -864,6 +881,7 @@ export function createAccessRequestService(deps: AccessRequestDeps) {
         await closeRequestAttemptForSource(tx, companyId, { kind: "access_request", id }, "accepted", "connected");
         if (row.taskId) await deps.setup.signInDecidedWithin(tx, companyId, row.taskId, `Connected ${repo.shownAccount(row)}.`, true, by);
         await wakeTheAskerWithin(tx, row, by);
+      await notifyDependents(tx, updated!, by);
         return repo.toAccessRequest(updated!);
       });
     },
@@ -958,6 +976,9 @@ export function createAccessRequestService(deps: AccessRequestDeps) {
           handoff.attemptId !== context.attemptId || await getOpenRequestAttempt(tx, context.threadId)) {
           throw new ConflictError("There is no matching sign-in to verify");
         }
+        if (input.status === "verified" && row.target.operation && row.target.operation !== input.operation) {
+          throw new ValidationError("Verify the operation the request requires");
+        }
         if ((input.status === "verified") !== (input.observed === row.target.resourceId)) {
           throw new ValidationError("Report whether the observed resource matches the requested resource");
         }
@@ -986,6 +1007,7 @@ export function createAccessRequestService(deps: AccessRequestDeps) {
             threadId: context.threadId, deliveryKey: handoff.id, subject: context.subject,
             body: `I verified access to ${row.target.name} (${row.target.resourceId}). ${input.evidence}`,
           });
+          await notifyDependents(tx, updated!, by);
           return { ...repo.toAccessRequest(updated!), requestThreadId: context.threadId };
         }
         const observed = `I reached ${input.observed}. ${input.evidence}`;
@@ -1037,8 +1059,23 @@ export function createAccessRequestService(deps: AccessRequestDeps) {
       const resolution = input.status === "connected" ? `Connected ${repo.shownAccount(row)}.` : skippedResolution(`${repo.shownAccount(row)} is not connected.`);
       if (row.taskId) await deps.setup.signInDecidedWithin(tx, companyId, row.taskId, resolution, input.status === "connected", by);
       await wakeTheAskerWithin(tx, row, by);
+      await notifyDependents(tx, updated!, by);
       return repo.toAccessRequest(updated!);
     });
+  }
+
+  async function notifyDependents(tx: Executor, row: repo.AccessRequestRow, by: Actor) {
+    const dependents = await tx.select({ task: tasks }).from(accessRequestDependents)
+      .innerJoin(tasks, eq(tasks.id, accessRequestDependents.taskId))
+      .where(and(eq(accessRequestDependents.requestId, row.id), eq(tasks.companyId, row.companyId)));
+    const origin = row.sourceRunId ? await findRun(tx, row.companyId, row.sourceRunId) : null;
+    for (const { task } of dependents) {
+      if (task.id === origin?.taskId || task.assigneeKind !== "agent" || !task.assigneeId ||
+        task.status === "done" || task.status === "cancelled") continue;
+      await deps.wakes.enqueue(tx, { companyId: row.companyId, agentId: task.assigneeId, taskId: task.id,
+        reason: "question_answered", detail: `access-decision:${row.id}:${task.id}`, requestedBy: by,
+        payload: { accessRequestId: row.id, accessStatus: row.status } });
+    }
   }
 
   /**
