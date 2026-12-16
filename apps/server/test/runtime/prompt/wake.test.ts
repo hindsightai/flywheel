@@ -49,6 +49,13 @@ describe("the other texts of a wake", () => {
     expect(sectionNamed(run({ wakePayload: { sentBack: { identifier: "ACME-7", again: "request_review", note: "Add the source." } } }), "## The boss asked for a change").split("\n").slice(1, 4)).toEqual(["The boss asked for a change to ACME-7.", "- The tool that asks again: request_review.", "The boss wrote:"]);
   });
 
+  it("offers terminal dispositions on the exact owner reply alongside returning a real decision", () => {
+    const prompt = run({ wakeReason: "question_answered", wakePayload: { requestThreadReplies: [{
+      threadId: "review", attemptId: "shown", messageId: "latest", intent: "question", body: "Why this request?",
+    }] } });
+    for (const text of ["disposition=answered", "disposition=withdrawn", "expectedOwnerMessageId latest", "original structured request tool"]) expect(prompt).toContain(text);
+  });
+
   it("restores feedback outcomes and the owner-edited document on a supervisor retry", () => {
     const prompt = run({ wakeReason: "continuation", wakePayload: { reviewRecovery: {
       threadId: "quote-thread", revisionId: "owner-version", intent: "feedback", expectedAttemptId: "shown-attempt",

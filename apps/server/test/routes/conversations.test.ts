@@ -115,11 +115,11 @@ describe("the board-room conversation", () => {
 });
 
 describe("request thread decisions", () => {
-  async function requestThread() {
+  async function requestThread(discretionary = false) {
     const agent = await hireAgent(ctx, companyId, { role: "engineer", name: "Writer" });
     const task = await createTask(ctx, companyId, { title: "Review", assignee: { kind: "agent", id: agent.id } });
     const source = await ctx.db.transaction((tx) => ctx.services.interactions.requestApprovalWithin(tx, companyId, task.id, {
-      title: "Go?", effect: { kind: "complete_task", taskId: task.id },
+      title: "Go?", ...(discretionary ? {} : { effect: { kind: "complete_task" as const, taskId: task.id } }),
     }, { kind: "agent", id: agent.id }));
     const thread = await createRequestThread(ctx.db, {
       companyId, subject: "Go?", ownerAgentId: agent.id, sourceTaskId: task.id,
@@ -131,6 +131,47 @@ describe("request thread decisions", () => {
     const detail = await (await ctx.request("GET", path)).json();
     return { path, token: agent.apiKey.token, threadId: thread.id, agentId: agent.id, taskId: task.id, sourceId: source.id, attemptId: detail.currentAttemptId as string };
   }
+
+  it.each(["answered", "withdrawn"])("settles a discretionary handoff as %s once without granting approval", async disposition => {
+    const { path, token, threadId, attemptId, sourceId, taskId } = await requestThread(true);
+    const replacement = await requestThread();
+    const reply = await (await ctx.request("POST", path + "/reply", { deliveryKey: newId(), expectedAttemptId: attemptId,
+      body: "The sourcing direction is decided. Send me the final order.", intent: "question" })).json();
+    const input = { subject: "Sourcing direction", body: "The final order has its own review.", deliveryKey: newId(), disposition,
+      expectedOwnerMessageId: reply.messageId, expectedAttemptId: attemptId, ...(disposition === "withdrawn" && { replacementThreadId: replacement.threadId }) };
+    const respond = (payload: object, auth = token) => ctx.request("POST", "/api/v1/agents/me/request-threads/" + threadId + "/messages", payload, { authorization: "Bearer " + auth });
+    expect((await respond(input, replacement.token)).status).toBe(404);
+    expect((await respond({ ...input, expectedOwnerMessageId: newId() })).status).toBe(409);
+    const responses = await Promise.all([respond(input), respond({ ...input, deliveryKey: newId() })]);
+    for (const response of responses) expect(response.status, await response.clone().text()).toBe(201);
+    expect(await responses[0]!.json()).toEqual(await responses[1]!.json());
+    expect((await respond({ ...input, body: "A different answer." })).status).toBe(409);
+    const detail = await (await ctx.request("GET", path)).json();
+    expect(detail.messages).toHaveLength(3);
+    expect(detail.currentAttemptId).toBeNull();
+    if (disposition === "withdrawn") expect(detail.messages.at(-1).body).toContain(replacement.threadId);
+    const [thread] = await ctx.db.select().from(requestThreads).where(eq(requestThreads.id, threadId));
+    expect(thread!.handoff).toBeNull();
+    expect((await ctx.db.select().from(taskInteractions).where(eq(taskInteractions.id, sourceId)))[0]).toMatchObject({
+      status: disposition, result: { handoffDisposition: { disposition, ownerMessageId: reply.messageId, attemptId } },
+    });
+    expect((await (await ctx.request("GET", replacement.path)).json()).currentAttemptId).toBe(replacement.attemptId);
+    expect((await ctx.db.select().from(tasks).where(eq(tasks.id, taskId)))[0]!.status).not.toBe("done");
+  });
+
+  it("retains the required task completion review when the agent tries to end the handoff", async () => {
+    const { path, token, threadId, attemptId } = await requestThread();
+    const reply = await (await ctx.request("POST", path + "/reply", { deliveryKey: newId(), expectedAttemptId: attemptId,
+      body: "Which revision?", intent: "question" })).json();
+    for (const disposition of ["answered", "withdrawn"]) {
+      const res = await ctx.request("POST", "/api/v1/agents/me/request-threads/" + threadId + "/messages", {
+        subject: "Review", body: "Revision two.", deliveryKey: newId(), disposition, expectedOwnerMessageId: reply.messageId, expectedAttemptId: attemptId,
+      }, { authorization: "Bearer " + token });
+      expect(res.status, await res.clone().text()).toBe(409);
+    }
+    expect((await (await ctx.request("GET", path)).json()).messages).toHaveLength(2);
+    expect((await ctx.db.select().from(requestThreads).where(eq(requestThreads.id, threadId)))[0]!.handoff?.ownerMessageId).toBe(reply.messageId);
+  });
 
   it("keeps expired questions in history without unread mail and refuses new questions on the finished task", async () => {
     const agent = await hireAgent(ctx, companyId, { role: "engineer", name: "Lead" });

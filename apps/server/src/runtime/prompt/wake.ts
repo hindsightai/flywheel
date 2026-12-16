@@ -157,7 +157,7 @@ export function wakeSection(input: PromptInput): string[] {
       if (reply.revisionId) lines.push(`Version the owner reviewed: ${String(reply.revisionId)}.`);
       if (reply.documentReview && reply.interactionId) lines.push(`Owner edits and anchored comments are available through read_document_review with interactionId ${String(reply.interactionId)}.`);
       if (reply.intent === "feedback") lines.push(OWNER_FEEDBACK_DIRECTIONS);
-      lines.push("A progress message leaves the decision with you. When the work is ready, return the answer or change summary and decision together using the original structured request tool, or reviewOffer for a held completion.",
+      lines.push("A progress message leaves the decision with you. If the question is answered and no decision remains, finish with reply_to_request and disposition=answered. If your discretionary request was unnecessary or superseded, explain why with disposition=withdrawn and optionally replacementThreadId. When a decision is still required, return the answer or change summary and decision together using the original structured request tool, or reviewOffer for a held completion.",
         `Include threadId ${String(reply.threadId)}, expectedAttemptId ${String(reply.attemptId)}, and expectedOwnerMessageId ${String(reply.messageId)} in the draft. Use the latest owner's message if further replies arrived.`,
         reply.intent === "request_changes" ? "Supply the revised material and its current revisionId." : "Check the current material and action before returning the decision. Supply its revisionId for document review.");
       continue;
