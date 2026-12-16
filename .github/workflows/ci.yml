@@ -180,7 +180,7 @@ jobs:
           git worktree add --detach "$RUNNER_TEMP/dashboard-reference" "$reference"
           pnpm -C "$RUNNER_TEMP/dashboard-reference" install --frozen-lockfile
           pnpm -C "$RUNNER_TEMP/dashboard-reference/apps/web" build
-          FLYWHEEL_WEB_PORT=4231 pnpm -C "$RUNNER_TEMP/dashboard-reference/apps/web" start &
+          PORT=4231 pnpm -C "$RUNNER_TEMP/dashboard-reference/apps/web" start &
           reference_server=$!
           trap 'kill "$reference_server" || true' EXIT
           curl --retry 60 --retry-connrefused --retry-delay 1 --fail --silent --output /dev/null http://localhost:4231/favicon.png
