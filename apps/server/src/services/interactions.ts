@@ -1166,7 +1166,7 @@ export function createInteractionService(deps: InteractionServiceDeps) {
       }
       const run = runId && existing.row.resolvedAt ? await findRun(tx, companyId, runId) : null;
       const beforeAnswer = run && existing.row.resolvedAt && (run.startedAt ?? run.createdAt) < existing.row.resolvedAt;
-      if (existing.row.status === "accepted" || (beforeAnswer && !draft.expectedOwnerMessageId) || (!draft.threadId && existing.row.status !== "pending")) {
+      if (existing.row.result?.handoffDisposition || existing.row.status === "accepted" || (beforeAnswer && !draft.expectedOwnerMessageId) || (!draft.threadId && existing.row.status !== "pending")) {
         return record({ ...repo.toTaskInteraction(existing.row), requestThreadId: existing.threadId, disposition: "already_closed" });
       }
     }

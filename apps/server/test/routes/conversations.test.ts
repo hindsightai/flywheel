@@ -154,6 +154,16 @@ describe("request thread decisions", () => {
     expect(detail.messages).toHaveLength(3);
     expect(detail.currentAttemptId).toBeNull();
     if (disposition === "withdrawn") expect(detail.messages.at(-1).body).toContain(replacement.threadId);
+    const requestAgain = (draft: Record<string, unknown>, extra: Record<string, unknown> = {}) => ctx.request("POST", "/api/v1/agents/me/approvals", {
+      title: "Go?", taskIds: [taskId], draft: { deliveryKey: newId(), subject: "Go?", body: "Approve to continue", ...draft }, ...extra,
+    }, { authorization: "Bearer " + token });
+    const legacyReturn = await requestAgain({ threadId });
+    expect(legacyReturn.status, await legacyReturn.clone().text()).toBe(201);
+    expect(await legacyReturn.json()).toMatchObject({ id: sourceId, disposition: "already_closed" });
+    expect((await (await ctx.request("GET", path)).json()).messages).toHaveLength(3);
+    const independent = await requestAgain({}, { independentPurpose: "approve-new-order", decisionKey: "new-order" });
+    expect(independent.status, await independent.clone().text()).toBe(201);
+    expect((await independent.json()).requestThreadId).not.toBe(threadId);
     const [thread] = await ctx.db.select().from(requestThreads).where(eq(requestThreads.id, threadId));
     expect(thread!.handoff).toBeNull();
     expect((await ctx.db.select().from(taskInteractions).where(eq(taskInteractions.id, sourceId)))[0]).toMatchObject({
