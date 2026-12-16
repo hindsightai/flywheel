@@ -1,3 +1,4 @@
+import { researchSourceInstructions } from "../services/task-research-source";
 import { join } from "node:path";
 import { asCurrentOwner, bindRunCredential, launchAsCurrentOwner } from "./run-leases";
 import { createHash } from "node:crypto";
@@ -699,7 +700,7 @@ export function createExecutor(deps: ExecutorDeps) {
             identifier: task.identifier,
             title: task.title,
             description: task.requiredSource
-              ? task.description + "\nRequired research source (access request " + task.requiredSource.requestId + "). Run this query against its verified connection before completion: " + task.requiredSource.question
+              ? task.description + "\n" + await researchSourceInstructions(db, run.companyId, agent.teamId, task.requiredSource)
               : task.description,
             status: task.status,
             priority: task.priority,
