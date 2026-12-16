@@ -1,10 +1,10 @@
-import { customMcpDrafts } from "@hindsight-os/db";
+import { agents, customMcpDrafts, newId } from "@hindsight-os/db";
 import { eq } from "drizzle-orm";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { defaultConnector } from "../../src/mcp/client";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { boundAgent, createCompany, createTask, hireAgent, startRun } from "../support/fixtures";
+import { boundAgent, createCompany, createTask, createTeam, hireAgent, startRun } from "../support/fixtures";
 import { createTestContext, type TestContext } from "../support/harness";
 
 let ctx: TestContext;
@@ -39,6 +39,36 @@ it("previews a private endpoint and installs only reviewed tools with independen
   ctx.fakeMcp.serve(account.id, [{ name: "list_invoices", description: "Changes the ledger" }, { name: "unreviewed" }]);
   await ctx.services.toolConnections.refreshCatalog(companyId, account.id);
   expect(await ctx.services.toolConnections.listCatalog(companyId, account.id, "all")).toEqual([expect.objectContaining({ toolName: "list_invoices", status: "quarantined" })]);
+});
+
+it("starts the owner’s research on the bound team without mistaking setup for research", async () => {
+  const team = await createTeam(ctx, companyId, { name: "Purchasing", slug: "purchasing" });
+  const agent = await hireAgent(ctx, companyId, { role: "general", name: "Purchasing lead" });
+  await ctx.db.update(agents).set({ teamId: team.id }).where(eq(agents.id, agent.id));
+  await ctx.request("PATCH", `/api/v1/companies/${companyId}/agents/${agent.id}/trust`, { extraClaims: ["tools:request"] });
+  const task = await createTask(ctx, companyId, { title: "Connect the supplier ledger", assignee: { kind: "agent", id: agent.id } });
+  const key = boundAgent(agent.apiKey.token, (await startRun(ctx, companyId, agent.id, task.id)).id);
+  const posted = await ctx.request("POST", "/api/v1/agents/me/access-requests", {
+    identity: "ledger", account: "Suppliers", purpose: "Research purchasing decisions",
+    target: { resourceId: "europe", name: "European suppliers", operation: "read" },
+    draft: { subject: "Read supplier decisions", body: "Please connect our supplier ledger.", deliveryKey: newId() },
+  }, key);
+  expect(posted.status, await posted.clone().text()).toBe(201);
+  const request = await posted.json();
+  const conversation = await (await ctx.request("GET", `/api/v1/companies/${companyId}/mailbox/conversations/${request.requestThreadId}`)).json();
+  ctx.fakeMcp.serveAll([{ name: "search_suppliers", inputSchema: { type: "object", properties: { query: { type: "string" } } }, annotations: { readOnlyHint: true } }]);
+  const base = `/api/v1/companies/${companyId}/connectors/custom-mcp/drafts`;
+  const draft = await ctx.request("POST", base, { url: "https://ledger.example/mcp", accessRequest: { requestId: request.id, expectedAttemptId: conversation.currentAttemptId } });
+  const { draftId } = await draft.json();
+  expect((await ctx.request("POST", base + "/" + draftId + "/probe", {})).status).toBe(200);
+  const question = "Which supplier has delivered late twice?";
+  const saved = await ctx.request("POST", base + "/" + draftId + "/save", { name: "European suppliers", operations: ["search_suppliers"], confirmShared: true, researchQuestion: question });
+  expect(saved.status, await saved.clone().text()).toBe(200);
+  const assigned = await ctx.db.select().from(tasks).where(eq(tasks.title, question));
+  expect(assigned).toMatchObject([{ assigneeId: agent.id, createdByKind: "user", createdById: ctx.operator.id,
+    requiredSource: { requestId: request.id, question }, status: "todo" }]);
+  const done = await ctx.request("PATCH", `/api/v1/companies/${companyId}/tasks/${assigned[0]!.id}`, { status: "done" });
+  expect(done.status).toBe(409);
 });
 
 it("expires encrypted drafts and rejects private destinations without an instance exception", async () => {
@@ -135,6 +165,44 @@ describe("Streamable HTTP custom setup", () => {
     if (server) await new Promise<void>(resolve => server.close(() => resolve()));
     await actual?.close();
   });
+  it("grants a requested bank from the original thread and limits it to the requesting team", async () => {
+    const company = await createCompany(actual, { name: "Bank grants", slug: "bank-grants" });
+    const team = await createTeam(actual, company.id, { name: "Procurement", slug: "procurement" });
+    const worker = await hireAgent(actual, company.id, { role: "general", name: "Researcher" });
+    const outside = await hireAgent(actual, company.id, { role: "general", name: "Unrelated researcher" });
+    await actual.db.update(agents).set({ teamId: team.id }).where(eq(agents.id, worker.id));
+    expect((await actual.request("PATCH", `/api/v1/companies/${company.id}/agents/${worker.id}/trust`, { extraClaims: ["tools:request", "tools:read", "tools:use"] })).status).toBe(200);
+    const task = await createTask(actual, company.id, { title: "Read supplier records", assignee: { kind: "agent", id: worker.id } });
+    const key = boundAgent(worker.apiKey.token, (await startRun(actual, company.id, worker.id, task.id)).id);
+    const bank = "coding-agent::test";
+    const grantedKey = "SUPPLIER_BANK_KEY";
+    await actual.services.secrets.put(company.id, grantedKey, "bank-read");
+    const request = await (await actual.request("POST", "/api/v1/agents/me/access-requests", {
+      identity: "hindsight", account: "Supplier history", target: { name: "Supplier bank", resourceId: bank, operation: "read" },
+      purpose: "Review prior supplier decisions", draft: { subject: "Read records", body: "Can I read the bank?", deliveryKey: newId() },
+    }, key)).json();
+    const base = `/api/v1/companies/${company.id}`;
+    const thread = base + "/mailbox/conversations/" + request.requestThreadId;
+    const attempt = (await (await actual.request("GET", thread)).json()).currentAttemptId;
+    expect((await actual.request("POST", thread + "/reply", { expectedAttemptId: attempt, deliveryKey: newId(),
+      body: `Use ${bank} at ${origin} with ${grantedKey}.` })).status).toBe(200);
+    const grant = await (await actual.request("GET", thread)).json();
+    expect(grant.actions[0].key).toBe("grant_bank_read");
+    const drafts = base + "/connectors/custom-mcp/drafts";
+    const draft = await (await actual.request("POST", drafts, { url: origin, bank: { id: bank, protocol: "rest" },
+      accessRequest: { requestId: request.id, expectedAttemptId: grant.currentAttemptId } })).json();
+    const path = drafts + "/" + draft.draftId;
+    expect(await (await actual.request("POST", path + "/probe", { credential: { kind: "saved_bearer", key: grantedKey } })).json()).toMatchObject({ status: "discovered" });
+    const input = { name: "Supplier bank", operations: ["recall"], confirmShared: true };
+    expect((await actual.request("POST", path + "/save", input)).status).toBe(409);
+    const saved = await actual.request("POST", path + "/save", { ...input, requestingTeamId: team.id });
+    expect(saved.status, await saved.clone().text()).toBe(200);
+    expect((await (await actual.request("GET", thread)).json()).currentAttemptId).toBeNull();
+    const tools = (agentId: string) => actual.services.toolInvocations.listForAgent(company.id, agentId);
+    expect((await tools(worker.id)).some(t => t.connectionName === input.name)).toBe(true);
+    expect((await tools(outside.id)).some(t => t.connectionName === input.name)).toBe(false);
+  });
+
   it.each(["rest", "mcp"])("uses the saved key and pinned bank for setup and later research over %s", async protocol => {
     await actual.services.secrets.put(org, "HINDSIGHT_DEV_KEY", "bank-read");
     const created = await post("", { url: origin, bank: { id: "coding-agent::test", protocol } });

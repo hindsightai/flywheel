@@ -1,3 +1,4 @@
+import { missingBankGrant, type GrantTeamBanks } from "./bank-access-grant";
 import { accessRequests, agentWakeupRequests, companies, newId, requestThreadAttempts, requestThreadCommands, requestThreadMessages, tasks, requestThreads, type Database, type Tx } from "@hindsight-os/db";
 import { declaredAccessNeed } from "@hindsight-os/shared";
 import { and, asc, eq, gt, isNotNull, sql } from "drizzle-orm";
@@ -15,7 +16,7 @@ type Item = { id: string; reason: string; action: "none" | "classify" | "verify"
 type Deliver = (tx: Tx, thread: typeof requestThreads.$inferSelect, messageId: string, attemptId: string,
   body: string, by: { kind: "user"; id: string }, generation: number, fallback: boolean) => Promise<string | null>;
 
-export function createAccessRequestReconciler(db: Database, deliver: Deliver, reuseReceipt: ReuseAccessReceipt, wakes: Pick<WakeService, "enqueue">) {
+export function createAccessRequestReconciler(db: Database, deliver: Deliver, reuseReceipt: ReuseAccessReceipt, wakes: Pick<WakeService, "enqueue">, teamBanks: GrantTeamBanks) {
   async function reconcileAccessRequests(companyId: string, options: Options = {}) {
     const limit = options.limit ?? 50;
     if (!Number.isSafeInteger(limit) || limit < 1 || limit > 500) throw new RangeError("Batch size must be between 1 and 500");
@@ -82,6 +83,11 @@ export function createAccessRequestReconciler(db: Database, deliver: Deliver, re
       const [task] = await tx.select({ status: tasks.status }).from(tasks).where(and(eq(tasks.companyId, companyId), eq(tasks.id, thread.sourceTaskId)));
       if (!task || task.status === "cancelled") return skip("Source work was withdrawn");
     }
+    const exact = await reuseReceipt(tx, row, dryRun);
+    if (exact) return { id, action: "reuse_receipt", reason: `Revalidate and share the scoped observation from request ${exact}` };
+    const grant = await missingBankGrant(tx, thread, currentRow, context.attemptId, dryRun, teamBanks);
+    if (grant) return { id, action: grant === "offered" ? "verify" : "none", reason: grant === "offered" ?
+      "Offer the team permission to use the saved key on the requested bank" : "An existing conversation owns the bank permission decision" };
     const blocked = currentRow.verificationBlock?.attemptId === context.attemptId ? currentRow.verificationBlock : null;
     if (blocked && blocked.generation === await accessVerificationGeneration(tx, thread, currentRow, blocked.reason))
       return skip("Verification is waiting for the verifier or its access configuration to change");
@@ -106,8 +112,6 @@ export function createAccessRequestReconciler(db: Database, deliver: Deliver, re
       return action;
     }
     if (!["answered", "reply_received"].includes(context.attemptOutcome ?? "")) return skip("No owner reply awaiting verification");
-    const exact = await reuseReceipt(tx, row, dryRun);
-    if (exact) return { id, action: "reuse_receipt", reason: `Revalidate and share the scoped observation from request ${exact}` };
     const [reply] = await tx.select({ command: requestThreadCommands, message: requestThreadMessages }).from(requestThreadCommands)
       .innerJoin(requestThreadMessages, and(eq(requestThreadMessages.companyId, companyId), eq(requestThreadMessages.threadId, thread.id),
         eq(requestThreadMessages.deliveryKey, requestThreadCommands.deliveryKey)))

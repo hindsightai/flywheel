@@ -247,11 +247,11 @@ export function createCustomMcpService(deps: {
     async save(companyId: string, userId: string, id: string, input: z.infer<typeof CustomMcpSave>, handoff: (binding: AccessConnectBinding, connectionId: string, tx: Tx) => Promise<unknown>) {
       return withDraft(companyId, userId, id, async (draft, tx) => {
         await deps.profiles.ensureDefault(companyId, tx);
-        if (input.requestingTeamId) {
+        if (input.requestingTeamId || (draft.bank && draft.binding)) {
           if (!draft.bank || !draft.binding || draft.reconnect) throw new ValidationError("Select a bank from the team’s current access request");
           const [request] = await tx.select().from(accessRequests).where(and(eq(accessRequests.companyId, companyId), eq(accessRequests.id, draft.binding.requestId)));
-          if (!request || request.teamId !== input.requestingTeamId || request.identity !== "hindsight" ||
-            request.target?.resourceId !== draft.bank.id) throw new ConflictError("The team or requested bank changed");
+          if (!request || request.teamId !== (input.requestingTeamId ?? null) || request.identity !== "hindsight" ||
+            request.target?.resourceId !== draft.bank.id || (request.target.serviceOrigin && request.target.serviceOrigin !== new URL(draft.url).origin)) throw new ConflictError("The team or requested bank changed");
         }
         const selected = new Set(input.operations);
         const tools = draft.tools?.filter(tool => selected.has(tool.name));

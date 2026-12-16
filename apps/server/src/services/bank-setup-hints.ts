@@ -8,7 +8,8 @@ export async function bankSetupHints(db: Executor, companyId: string, threadId: 
       sql`${requestThreadMessages.sender}->>'kind' = 'user'`))
     .orderBy(desc(requestThreadMessages.sequence)).limit(30);
   for (const message of messages) {
-    if (!message.body.includes(bankId)) continue;
+    const escaped = bankId.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    if (!new RegExp(`(?<![\\w:.-])${escaped}(?![\\w:-]|\\.[\\w])`).test(message.body)) continue;
     const urls = new Set(Array.from(message.body.matchAll(/https?:\/\/[^\s<>`"')\]]+/gi), m => m[0].replace(/[.,;]+$/, "")));
     const keys = new Set(message.body.match(/\b[A-Z][A-Z0-9_]*_(?:KEY|TOKEN)\b/g));
     if (urls.size !== 1) return;

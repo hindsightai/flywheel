@@ -107,6 +107,7 @@ export const AccessRequest = z
     target: AccessRequestTarget.optional(),
     need: AccessNeed.optional(),
     lastCheck: AccessResourceCheck.optional(),
+    bankGrantRequired: z.boolean().optional(),
     bankSetup: z.object({ sourceMessageId: Id, endpoint: z.url(), secretKey: z.string().optional() }).optional(),
     vaultBindings: z.array(z.object({ bindingId: Id, accountId: z.string() })).optional(),
     teamId: Id.optional(),

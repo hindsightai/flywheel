@@ -579,7 +579,8 @@ export function createAccessRequestService(deps: AccessRequestDeps) {
     const connector = row.handoff?.connector;
     const bankSetup = context && row.status === "pending" && row.identity === "hindsight" && row.target?.resourceId
       ? await bankSetupHints(db, row.companyId, context.threadId, row.target.resourceId) : undefined;
-    return { ...request, ways, ...(bankSetup && { bankSetup }),
+    const bankGrant = bankSetup && open && (await getOpenRequestAttempt(db, context.threadId))?.actions.some(action => action.key === "grant_bank_read");
+    return { ...request, ways, ...(bankSetup && { bankSetup }), ...(bankGrant && { bankGrantRequired: true }),
       ...(row.status === "pending" && context && row.verificationBlock?.attemptId === context.attemptId && { verificationBlocked: true }),
       ...(open && context.attemptOutcome === "retry_required" ? { retryRequired: true } : {}),
       ...(receivedReply(row, context) ? { replyReceived: true } : {}),

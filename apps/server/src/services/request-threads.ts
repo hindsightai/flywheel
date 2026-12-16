@@ -1,3 +1,4 @@
+import { missingBankGrant, type GrantTeamBanks } from "./bank-access-grant";
 import { applicationKeyOf } from "./connection-reach";
 import { assertFeedbackRevision, discoverDocumentReview, submitDocumentReview, type SubmittedDocumentReview } from "./document-review";
 import { toTaskInteraction } from "../repos/interactions";
@@ -32,7 +33,7 @@ type Input = ({ kind: "reply" } & RequestThreadReply) | ({ kind: "act" } & Reque
 export function createRequestThreadService(
   db: Database, wakes: Pick<WakeService, "enqueue">,
   interactions: Pick<InteractionService, "prepareApprovalForThread" | "lockSourceForThread" | "answerByThreadReplyWithin" | "actOnInteractionWithin" | "requestThreadChangesWithin">,
-  notes: Pick<NoteRouter, "route">, reuseReceipt: ReuseAccessReceipt,
+  notes: Pick<NoteRouter, "route">, reuseReceipt: ReuseAccessReceipt, teamBanks: GrantTeamBanks,
 ) {
   async function deliver(
     tx: Tx, thread: Thread, messageId: string, attemptId: string | null, body: string, by: Actor, generation: number, fallback = false, revisionId?: string, intent?: RequestThreadReply["intent"], documentReview?: SubmittedDocumentReview,
@@ -50,6 +51,8 @@ export function createRequestThreadService(
       .where(and(eq(requestThreadAttempts.threadId, thread.id), eq(requestThreadAttempts.id, attemptId))) : [];
     const access = pending?.sourceKind === "access_request" && pending.sourceId
       ? await lockAccessRequest(tx, thread.companyId, pending.sourceId) : null;
+    if (access && attemptId && await reuseReceipt(tx, access, false)) return null;
+    if (access && attemptId && await missingBankGrant(tx, thread, access, attemptId, false, teamBanks)) return null;
     const check = access?.lastCheck;
     let verification = access?.handoff;
     if (access?.status === "pending" && verification && !verification.ready && attemptId &&
@@ -286,7 +289,7 @@ export function createRequestThreadService(
   }
 
   return {
-    reconcileAccessRequests: createAccessRequestReconciler(db, deliver, reuseReceipt, wakes),
+    reconcileAccessRequests: createAccessRequestReconciler(db, deliver, reuseReceipt, wakes, teamBanks),
     replyToRequestWithin: (tx: Tx, afterCommit: Array<() => void | Promise<void>>, id: string, input: RequestThreadReply, actor: RequestThreadActor) =>
       mutate(id, { kind: "reply", ...input }, actor, { tx, afterCommit }),
     replyToRequest: (id: string, input: RequestThreadReply, actor: RequestThreadActor) => mutate(id, { kind: "reply", ...input }, actor),

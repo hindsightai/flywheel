@@ -1437,3 +1437,39 @@ it("needs an account-wide observation to fulfill an explicitly account-wide requ
   const result = await verify("account", "purchasing");
   expect(await result.json()).toMatchObject({ status: "connected", need, lastCheck: { scope: "account", observed: "purchasing" } });
 });
+
+it("turns two answered requests for an unbound saved bank key into one scoped owner decision", async () => {
+  const { createTeam } = await import("../support/fixtures");
+  const { agents } = await import("@hindsight-os/db");
+  const { company, agent, token } = await anAgentWhoMayAsk();
+  const team = await createTeam(ctx, company.id, { name: "Procurement", slug: "procurement" });
+  await ctx.db.update(agents).set({ teamId: team.id }).where(eq(agents.id, agent.id));
+  await ctx.services.secrets.put(company.id, "PURCHASING_API_KEY", "local-test-key");
+  const task = await createTask(ctx, company.id, { title: "Research suppliers", assignee: { kind: "agent", id: agent.id } });
+  const key = boundAgent(token, (await startRun(ctx, company.id, agent.id, task.id)).id);
+  const asks: AccessRequest[] = [];
+  const bank = "suppliers::europe";
+  for (const resourceId of [bank, "legacy-alias"]) {
+    const posted = await ctx.request("POST", "/api/v1/agents/me/access-requests", {
+      identity: "hindsight", account: resourceId, purpose: "Find prior supplier decisions",
+      target: { resourceId, name: "Supplier bank", operation: "read" },
+      draft: { subject: "Read supplier decisions", body: "Please connect the supplier bank.", deliveryKey: newId() },
+    }, key);
+    expect(posted.status).toBe(201);
+    const ask = await posted.json();
+    if (resourceId !== bank) await ctx.db.update(accessRequests).set({ target: { ...ask.target, resourceId: bank } }).where(eq(accessRequests.id, ask.id));
+    asks.push(ask);
+    const path = `/api/v1/companies/${company.id}/mailbox/conversations/${ask.requestThreadId}`;
+    const thread = await (await ctx.request("GET", path)).json();
+    expect((await ctx.request("POST", path + "/reply", { deliveryKey: newId(), expectedAttemptId: thread.currentAttemptId,
+      body: `Use ${bank} on https://supplier.example with PURCHASING_API_KEY.` })).status).toBe(200);
+  }
+  const inventory = await ctx.services.accessRequests.view(company.id, ctx.operator.id);
+  expect(inventory.items.filter(r => r.bankGrantRequired).map(r => r.id)).toEqual([asks[0]!.id]);
+  const first = await (await ctx.request("GET", `/api/v1/companies/${company.id}/mailbox/conversations/${asks[0]!.requestThreadId}`)).json();
+  expect(first.actions.map((a: { key: string }) => a.key)).toEqual(["grant_bank_read", "decline"]);
+  expect(first.messages.at(-1).body).toContain("PURCHASING_API_KEY");
+  const second = await (await ctx.request("GET", `/api/v1/companies/${company.id}/mailbox/conversations/${asks[1]!.requestThreadId}`)).json();
+  expect(second.currentAttemptId).toBeNull();
+  expect(await ctx.services.secrets.bindings(company.id, { key: "PURCHASING_API_KEY" })).toEqual([]);
+});

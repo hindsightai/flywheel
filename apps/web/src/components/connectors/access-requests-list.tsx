@@ -7,6 +7,7 @@ import { useCan } from "@/lib/api/me";
 import { useApiErrorMessage } from "@/lib/api/errors";
 import { ErrorState } from "@/components/error-state";
 import { TableSkeleton } from "@/components/page-skeleton";
+import { BankReadGrant } from "./bank-read-grant";
 import { AccessCheckRetry } from "./access-check-retry";
 import { CustomMcpSetup } from "./custom-mcp-dialog";
 import { installedHref } from "./installed-accounts";
@@ -157,7 +158,7 @@ export function RequestRow({ companyId, slug, request, readOnly = false, team }:
         <p className="text-[13px] leading-[19px] text-muted-foreground">{request.purpose}</p>
         {team && <Link className="text-sm underline" href={`/c/${slug}/teams/${team.slug}`}>{team.name}</Link>}
         {request.target && <p className="break-all text-sm">{request.target.name} · {request.target.resourceId}</p>}
-        {check && !request.retryRequired && <div className="grid gap-1 text-sm">
+        {check && !request.retryRequired && !request.bankGrantRequired && <div className="grid gap-1 text-sm">
           <p>{check.accountId ?? check.identityId} · {text("checkedAt", { when: new Date(check.checkedAt).toLocaleString() })}</p>
           {check.operation && <p>{check.operation}</p>}
           <p>{check.observed} · {check.evidence}</p>
@@ -173,7 +174,7 @@ export function RequestRow({ companyId, slug, request, readOnly = false, team }:
         </div>}
         {!check && request.seenInBrowser ? <p className="mt-1 text-[13px] leading-[19px] text-foreground">{t("seen", { seen: request.seenInBrowser })}</p> : null}
       </div>
-      {request.retryRequired ? <AccessCheckRetry key={request.expectedAttemptId} companyId={companyId} request={request} /> : readOnly ? null : request.replyReceived ? <><p role="status">{mailbox("accessReplyReceived")}</p><CustomRequestSetup companyId={companyId} request={request} /></> : check && !request.verifying ? <CustomRequestSetup companyId={companyId} request={request} /> : request.target
+      {request.bankGrantRequired && !readOnly ? <BankReadGrant companyId={companyId} request={request}/> : request.retryRequired ? <AccessCheckRetry key={request.expectedAttemptId} companyId={companyId} request={request} /> : readOnly ? null : request.replyReceived ? <><p role="status">{mailbox("accessReplyReceived")}</p><CustomRequestSetup companyId={companyId} request={request} /></> : check && !request.verifying ? <CustomRequestSetup companyId={companyId} request={request} /> : request.target
         ? <AccessRequestControls companyId={companyId} slug={slug} request={request} />
         : <CatalogAccessControls companyId={companyId} slug={slug} request={request} />}
     </li>
@@ -223,6 +224,7 @@ export function AccessRequestControls({
   const visibleTools = tools.map((tool) => ({ ...tool, ways: tool.ways.filter((way) => way.kind !== "browser") }))
     .filter((tool) => tool.ways.length);
   const busy = saved.isPending || decline.isPending || signIn.isPending || connectWay.busy;
+  if (request.bankGrantRequired) return <BankReadGrant companyId={companyId} request={request} />;
   if (request.retryRequired) return <AccessCheckRetry key={request.expectedAttemptId} companyId={companyId} request={request} />;
   if (request.verifying || request.replyReceived) return <p role="status">{t("verifyingAccess")}</p>;
   if (request.target && !expectedAttemptId) return null;
