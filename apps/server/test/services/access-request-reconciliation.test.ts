@@ -35,8 +35,8 @@ it("resumes answered Analytics, bank and purchasing requests separately without 
     await ctx.db.insert(requestThreadCommands).values({ companyId: company.id, threadId: thread.id, actorUserId: ctx.operator.id, deliveryKey,
       input: { kind: "reply", deliveryKey, expectedAttemptId: attempt!.id, body }, result: { status: "answered", attemptId: attempt!.id, messageId } });
   }
-  const snapshot = () => Promise.all([ctx.db.select().from(requestThreadMessages), ctx.db.select().from(agentWakeupRequests),
-    ctx.db.select().from(requestThreadCommands), ctx.db.select().from(companies)]);
+  const snapshot = () => Promise.all([ctx.db.select().from(requestThreadMessages).orderBy(requestThreadMessages.id), ctx.db.select().from(agentWakeupRequests).orderBy(agentWakeupRequests.id),
+    ctx.db.select().from(requestThreadCommands).orderBy(requestThreadCommands.deliveryKey), ctx.db.select().from(companies).orderBy(companies.id)]);
   const before = await snapshot();
   const repair = ctx.services.requestThreadMutations.reconcileAccessRequests;
   const preview = await repair(company.id, { dryRun: true });
