@@ -3099,6 +3099,10 @@
         "done": "{agent} searched past feedback decisions",
         "tried": "{agent} tried to search past feedback decisions"
       },
+      "recordPublication": {
+        "done": "{agent} recorded publication of the handed-over revision",
+        "tried": "{agent} tried to record publication of the handed-over revision"
+      },
       "recordWorkEvidence": {
         "done": "{agent} recorded an observation about the work product",
         "tried": "{agent} tried to record an observation about the work product"
