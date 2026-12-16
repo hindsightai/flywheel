@@ -477,7 +477,8 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   };
   // Each place where the person writes a note hands it to the router. The router is built later, so the seam is filled in late.
   const noteRouterRef: NoteRouter = { route: async () => {} };
-  const tasks = createTaskService({ db: deps.db, log: deps.log, tenancy: slots.TENANCY, blockers, governance, wakes, channels: channelsRef, holds: holdsRef, setup: taskSetupRef, moves: stageMovesRef, plan, notes: noteRouterRef });
+  const researchPermissions: { current?: import("./services/task-research-source").ResearchPermissions } = {};
+  const tasks = createTaskService({ researchPermissions, db: deps.db, log: deps.log, tenancy: slots.TENANCY, blockers, governance, wakes, channels: channelsRef, holds: holdsRef, setup: taskSetupRef, moves: stageMovesRef, plan, notes: noteRouterRef });
   // The decisions of a function, each with the move of the north star's measure after it.
   const decisions = createDecisionService({ db: deps.db });
   // Spec §5: the decisions. They read their thresholds once, here. Below a threshold, the caller asks the person.
@@ -680,6 +681,7 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   // the same function the operator's "what would happen" page calls — resolves the credential server-side, calls
   // upstream, redacts, records, and answers. Nothing about a credential reaches an agent's process.
   const toolInvocations = createToolInvocationsService({ tasks, holds: holdsRef, db: deps.db, log: deps.log, toolPolicies, toolConnections, toolProfiles, secrets, approvals: toolApprovalRef });
+  researchPermissions.current = toolInvocations;
   // A call the rulebook will not make on its own: it stops, the operator reads the call itself, and approving it
   // runs exactly what they read — verified by a signature over the arguments, which is why the request seals them.
   // Built here, between the invocation path and the inbox, because it needs the first and is read by the second.

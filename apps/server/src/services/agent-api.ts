@@ -148,6 +148,7 @@ export interface HandOverInput extends WritePreconditions {
 
 /** The `POST /agents/me/tasks` body as the route validates it (routes/agent-me.ts CreateTaskBody). */
 export interface CreateTaskInput {
+  requiredSource?: import("@hindsight-os/shared").RequiredResearchSource | undefined;
   title: string;
   description: string;
   assigneeAgentId?: string | undefined;
@@ -743,6 +744,7 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
               dueDate: null,
               businessFunctionId: next.workProduct.businessFunctionId,
               documentIds: input.documentIds,
+              ...(input.requiredSource && { requiredSource: input.requiredSource }),
             },
             actor,
             { workProduct: { id: next.workProduct.id, stageId: next.stage.id }, silentAssign: true, waitsForStage: true, blockedByTaskIds: input.blockedByTaskIds, ...(moves ? { movesMeasureId: moves.measureId } : {}) },
@@ -761,6 +763,7 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
         businessFunctionId: input.businessFunctionId ?? moves?.businessFunctionId ?? null,
         workProductId: input.workProductId ?? null,
         documentIds: input.documentIds,
+        ...(input.requiredSource && { requiredSource: input.requiredSource }),
       }, actor, { blockedByTaskIds: input.blockedByTaskIds, ...(moves && { movesMeasureId: moves.measureId }) });
     },
     /**

@@ -20,6 +20,7 @@ export function toTask(row: TaskRow): Task {
   return {
     id: row.id,
     defaultDecisionSlotId: row.id,
+    ...(row.requiredSource && { requiredSource: row.requiredSource }),
     companyId: row.companyId,
     projectId: row.projectId,
     identifier: row.identifier,
@@ -66,6 +67,7 @@ export function toTaskSummary(row: TaskRow): TaskSummary {
 
 /** Built with conditional assignment so no key is ever explicitly undefined. */
 export interface TaskChanges {
+  requiredSource?: TaskRow["requiredSource"];
   title?: string;
   description?: string;
   status?: TaskStatus;

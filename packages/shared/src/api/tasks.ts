@@ -31,7 +31,12 @@ const WaitingOn = z.string().trim().min(1).max(200);
 const Resolution = z.string().trim().min(1).max(5000);
 export const TaskDescription = z.string().max(50000);
 
+/** The task must consult the resource from this access request using its own research question. */
+export const RequiredResearchSource = z.object({ requestId: Id, question: z.string().trim().min(1).max(1500) });
+export type RequiredResearchSource = z.infer<typeof RequiredResearchSource>;
+
 const taskShape = {
+  requiredSource: RequiredResearchSource.nullable().optional(),
   id: Id,
   /** Server-assigned default owner decision slot for this task. */
   defaultDecisionSlotId: Id.optional(),
@@ -163,6 +168,7 @@ export type TaskChild = z.infer<typeof TaskChild>;
 /** `created_by` is the resolved current user, never part of the body. The identifier is allocated by the server. */
 export const TaskCreate = z
   .object({
+    requiredSource: RequiredResearchSource.optional(),
     title: TaskTitle,
     description: TaskDescription.default(""),
     /** Roadmap P0: new tasks are actionable at once. `triage` stays a valid status for anything that needs sorting first. */
@@ -192,6 +198,7 @@ export type TaskCreateArgs = Omit<TaskCreate, "businessFunctionId" | "deliverabl
 /** The identifier is immutable; moving a task to another project keeps it (spec §5). */
 export const TaskPatch = z
   .object({
+    requiredSource: RequiredResearchSource.nullable().optional(),
     title: TaskTitle.optional(),
     description: TaskDescription.optional(),
     status: TaskStatus.optional(),

@@ -1,3 +1,4 @@
+import { requireResearchRead, subscribeResearchTask, type ResearchPermissions } from "./task-research-source";
 import { createHash } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import { taskRequiresReview, withdrawReviewsForTask } from "../repos/request-reviews";
@@ -93,6 +94,7 @@ const SAY_WHY_YOU_CANCEL = "Say in resolution why the task is not needed.";
 const AGENT_PATCH_FIELDS: ReadonlySet<string> = new Set(["title", "description", "status", "priority", "resolution", "assignee", "fields", "documentIds", "reviewOffer"]);
 
 export interface TaskServiceDeps {
+  researchPermissions?: { current?: ResearchPermissions };
   db: Database;
   log: Logger;
   /** Whether a person may be named on work here. A person needs a role in the organization. */
@@ -728,6 +730,7 @@ export function createTaskService(deps: TaskServiceDeps) {
     if (current.status === "done") throw new ConflictError("That task is already done", { taskId });
     if (current.status === "cancelled") throw new ConflictError("That task was cancelled, so it does not go out", { taskId });
     // An approval on a preview also lands here, and that work has not gone out. So the mark asks where the done leads.
+    await requireResearchRead(tx, current, deps.researchPermissions?.current);
     await refuseUnansweredCheckpoint(tx, companyId, current, by);
     const goesOut = await wouldSendOut(tx, current);
     const updated = await repo.updateTask(tx, companyId, taskId, { status: "done", completedAt: new Date(), resolution: current.resolution ?? resolution, waitingOn: null, waitingSince: null });
@@ -747,6 +750,7 @@ export function createTaskService(deps: TaskServiceDeps) {
   async function doneWithin(tx: Executor, companyId: string, taskId: string, resolution: string, by: Actor, options: { sentBack?: boolean; winningInteractionId?: string } = {}): Promise<boolean> {
     const current = await repo.findTask(tx, companyId, taskId);
     if (!current || isClosed(current.status)) return false;
+    await requireResearchRead(tx, current, deps.researchPermissions?.current);
     // A send-back finishes the task that sent the work back. That is not the end of a step, so no checkpoint is owed.
     if (!options.sentBack) await refuseUnansweredCheckpoint(tx, companyId, current, by);
     if (!options.sentBack && deps.holds) {
@@ -1097,7 +1101,9 @@ export function createTaskService(deps: TaskServiceDeps) {
     const { identifier, issuingNamespaceId } = await allocateIdentifier(tx, companyId, input.projectId, ownerTeam ?? null);
     const id = newId();
     const assignee = actorPair(assigneeActor);
+    if (input.requiredSource && input.status === "done") throw new ValidationError("Start the research task before completing it.");
     const inserted = await repo.insertTask(tx, {
+      requiredSource: input.requiredSource ?? null,
       id,
       companyId,
       projectId: input.projectId,
@@ -1137,6 +1143,7 @@ export function createTaskService(deps: TaskServiceDeps) {
       // Part E: an agent wrote this task for the next stage of its work product. It waits for that stage.
       ...(extra.waitsForStage ? { waitsForStage: true } : {}),
     });
+    if (input.requiredSource) await subscribeResearchTask(tx, companyId, ownerTeam, id, input.requiredSource);
     // A routine attaches the documents of its own list, so no agent and no person attached them.
     if (input.documentIds && input.documentIds.length > 0) await attachDocumentsWithin(tx, companyId, id, input.documentIds, extra.routineRunId ? null : toActor(actor?.kind ?? null, actor?.id ?? null));
     await record(tx, companyId, id, actor, {
@@ -1232,8 +1239,18 @@ export function createTaskService(deps: TaskServiceDeps) {
       const write = async (tx: Tx) => {
         // Re-parenting is serialized per company so two concurrent moves cannot close a cycle; other edits need no lock.
         if (patch.parentTaskId !== undefined && !(await lockCompany(tx, companyId))) throw new NotFoundError("Organization not found", { companyId });
-        const asked = options.transaction ? await repo.lockTask(tx, companyId, id) : await load(tx, companyId, id);
+        const asked = options.transaction || patch.status === "done" || patch.requiredSource !== undefined ? await repo.lockTask(tx, companyId, id) : await load(tx, companyId, id);
         if (!asked) throw new NotFoundError("Task not found", { companyId, taskId: id });
+        if (patch.requiredSource !== undefined) {
+          if (actor.kind !== "user" && (!patch.requiredSource || (asked.requiredSource && !isDeepStrictEqual(asked.requiredSource, patch.requiredSource))))
+            throw new ForbiddenError("Only the owner can replace or waive a required research source.");
+          if (isClosed(asked.status)) throw new ConflictError("Reopen the task before changing its research source.");
+          if (patch.requiredSource) {
+            const [namespace] = asked.issuingNamespaceId ? await tx.select({ teamId: taskNamespaces.teamId }).from(taskNamespaces)
+              .where(and(eq(taskNamespaces.companyId, companyId), eq(taskNamespaces.id, asked.issuingNamespaceId))) : [];
+            await subscribeResearchTask(tx, companyId, namespace?.teamId ?? null, id, patch.requiredSource);
+          }
+        }
         if (actor.kind === "agent" && patch.fields !== undefined) patch = { ...patch, fields: await agentFieldsOf(tx, companyId, asked, patch.fields, actor.id) };
         // The agent's resolution is part of what goes out, so the hold reads the task with it.
         const current = patch.resolution !== undefined ? { ...asked, resolution: patch.resolution } : asked;
@@ -1255,6 +1272,7 @@ export function createTaskService(deps: TaskServiceDeps) {
           throw new ConflictError(IN_REVIEW_BY_HAND, { code: "in_review_by_hand", taskId: id });
         }
         if (patch.status === "done" && asked.status !== "done") {
+          await requireResearchRead(tx, { ...asked, requiredSource: patch.requiredSource === undefined ? asked.requiredSource : patch.requiredSource }, deps.researchPermissions?.current);
           const [pending] = await tx.select({ id: workProductLookbacks.workProductId }).from(workProductLookbacks)
             .where(and(eq(workProductLookbacks.companyId, companyId), eq(workProductLookbacks.leadTaskId, id), isNull(workProductLookbacks.disposition)));
           if (pending) throw new ConflictError(actor.kind === "agent" ? "Use complete_lookback to finish the review." : "The assigned lead must finish this review. You can cancel it to skip the lookback.", { code: "lookback_pending", taskId: id });
@@ -1309,6 +1327,7 @@ export function createTaskService(deps: TaskServiceDeps) {
         if (agentCancels && !cancelsOwn) throw new ForbiddenError(CANCEL_WITH_THE_TOOL, { code: "cancel_not_allowed", taskId: id });
         const changes: repo.TaskChanges = {};
         const events: ActivityEvent[] = [];
+        if (patch.requiredSource !== undefined) changes.requiredSource = patch.requiredSource;
         if (patch.title !== undefined && patch.title !== current.title) changes.title = actor.kind === "agent" ? toolNamesInWords(patch.title) : patch.title;
         if (patch.description !== undefined && patch.description !== current.description) changes.description = patch.description;
         if (patch.dueDate !== undefined && patch.dueDate !== current.dueDate) changes.dueDate = patch.dueDate;

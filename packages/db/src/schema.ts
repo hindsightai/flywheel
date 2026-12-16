@@ -518,6 +518,7 @@ export const projects = hos.table(
 export const tasks = hos.table(
   "tasks",
   {
+    requiredSource: jsonb("required_source").$type<import("@hindsight-os/shared").RequiredResearchSource>(),
     id: uuid("id").primaryKey(),
     companyId: companyId(),
     projectId: uuid("project_id").references(() => projects.id, { onDelete: "set null" }),

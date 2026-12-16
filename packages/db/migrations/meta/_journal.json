@@ -1555,6 +1555,13 @@
       "when": 1797401169886,
       "tag": "0221_access_verification_block",
       "breakpoints": true
+    },
+    {
+      "idx": 222,
+      "version": "7",
+      "when": 1797401205246,
+      "tag": "0222_task_required_research_source",
+      "breakpoints": true
     }
   ]
 }

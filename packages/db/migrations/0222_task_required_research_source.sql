@@ -1,0 +1,1 @@
+ALTER TABLE "hindsight_os"."tasks" ADD COLUMN "required_source" jsonb;

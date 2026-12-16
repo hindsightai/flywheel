@@ -698,7 +698,9 @@ export function createExecutor(deps: ExecutorDeps) {
         ? {
             identifier: task.identifier,
             title: task.title,
-            description: task.description,
+            description: task.requiredSource
+              ? task.description + "\nRequired research source (access request " + task.requiredSource.requestId + "). Run this query against its verified connection before completion: " + task.requiredSource.question
+              : task.description,
             status: task.status,
             priority: task.priority,
             writtenBy: { by: task.createdByKind && task.createdById && task.createdByKind !== "system" ? await label(task.createdByKind, task.createdById) : null, at: task.createdAt.toISOString() },
