@@ -519,8 +519,8 @@ export const projects = hos.table(
 export const tasks = hos.table(
   "tasks",
   {
-    requiredSource: jsonb("required_source").$type<RequiredResearchSource>(),
     id: uuid("id").primaryKey(),
+    requiredSource: jsonb("required_source").$type<RequiredResearchSource>(),
     companyId: companyId(),
     projectId: uuid("project_id").references(() => projects.id, { onDelete: "set null" }),
     issuingNamespaceId: uuid("issuing_namespace_id").references((): AnyPgColumn => taskNamespaces.id),
