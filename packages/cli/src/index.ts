@@ -1,5 +1,6 @@
 import { registerCatalogCommand } from "./commands/catalog";
 import { registerWorkOutcomeCommand } from "./commands/work-outcomes";
+import { registerReviewHandoffCommand } from "./commands/review-handoffs";
 import { registerWorkMemoryCommand } from "./commands/work-memory";
 import { registerWorkModelCommand } from "./commands/work-model";
 import { Command } from "commander";
@@ -37,6 +38,7 @@ export function buildProgram(): Command {
   registerWorkModelCommand(program);
   registerWorkMemoryCommand(program);
   registerWorkOutcomeCommand(program);
+  registerReviewHandoffCommand(program);
   registerAccessTokenCommand(program);
   registerTestDriveCommand(program);
   registerUpdateCommand(program);
