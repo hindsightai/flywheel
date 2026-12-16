@@ -6,7 +6,7 @@ import type { z } from "zod";
 import { auth, discoverAuthorizationServerMetadata, discoverOAuthProtectedResourceMetadata, extractWWWAuthenticateParams } from "@modelcontextprotocol/sdk/client/auth.js";
 import type { OAuthClientInformationMixed, OAuthTokens } from "@modelcontextprotocol/sdk/shared/auth.js";
 import { ConflictError, DomainError, NotFoundError, ValidationError } from "../errors";
-import { customMcpDestination, customMcpFetch } from "../mcp/destination";
+import { customMcpDestination, customMcpFetch, verifyCredentialHeader } from "../mcp/destination";
 import type { McpConnector, McpToolDescriptor } from "../mcp/client";
 import { createAggregatorOAuthProvider, newOAuthState } from "./aggregator-oauth";
 import { connectionOAuthKeys, connectionOAuthStore } from "./connector-direct";
@@ -29,9 +29,7 @@ export const customMcpCallbackPath = "/api/v1/connectors/custom-mcp/oauth/callba
 function headers(credential?: Credential): Record<string, string> {
   if (!credential || credential.kind === "none") return {};
   if (credential.kind === "bearer") return { "headers.Authorization": "Bearer " + credential.value };
-  if (/^(host|connection|cookie|set-cookie|content-.*|transfer-encoding|proxy-.*|forwarded|x-forwarded-.*|upgrade|expect|te|trailer|accept.*|mcp-.*|origin|referer|sec-.*)$/i.test(credential.headerName)) {
-    throw new ValidationError("Choose a service credential header");
-  }
+  try { verifyCredentialHeader(credential.headerName); } catch { throw new ValidationError("Choose a service credential header"); }
   return { ["headers." + credential.headerName]: credential.value };
 }
 

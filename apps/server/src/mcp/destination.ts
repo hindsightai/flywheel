@@ -28,13 +28,34 @@ function dispatcher(internal: boolean) {
 const publicDispatcher = dispatcher(false);
 const internalDispatcher = dispatcher(true);
 
-export function customMcpDestination(raw: string | URL) {
+export function guardedHttpDestination(raw: string | URL, internalOrigins: string | undefined) {
   const url = new URL(raw);
-  const internal = (process.env.HOS_CUSTOM_MCP_INTERNAL_ORIGINS ?? "").split(",").some(origin => origin.trim() === url.origin);
+  const internal = (internalOrigins ?? "").split(",").some(origin => origin.trim() === url.origin);
   if (url.username || url.password || url.hash || (url.protocol !== "https:" && !(internal && url.protocol === "http:"))) throw new Error("The endpoint requires an approved HTTP or HTTPS origin");
   const host = url.hostname.replace(/^\[|\]$/g, "");
   if (ipaddr.isValid(host) && !allowedAddress(host, internal)) throw new Error("The destination is outside the allowed network");
   return { url, dispatcher: internal ? internalDispatcher : publicDispatcher };
+}
+
+export function customMcpDestination(raw: string | URL) {
+  return guardedHttpDestination(raw, process.env.HOS_CUSTOM_MCP_INTERNAL_ORIGINS);
+}
+
+export function verifyCredentialHeader(name: string) {
+  if (!/^[A-Za-z][A-Za-z0-9-]{0,63}$/.test(name) || /^(host|connection|cookie|set-cookie|content-.*|transfer-encoding|proxy-.*|forwarded|x-forwarded-.*|upgrade|expect|te|trailer|accept.*|mcp-.*|origin|referer|sec-.*)$/i.test(name))
+    throw new Error("Choose a service credential header");
+}
+export function boundedResponse(response: Response) {
+  if (!response.body) return response;
+  let bytes = 0;
+  const bounded = response.body.pipeThrough(new TransformStream<Uint8Array, Uint8Array>({
+    transform(chunk, controller) {
+      bytes += chunk.byteLength;
+      if (bytes > 4_000_000) throw new Error("The MCP response exceeds the size limit");
+      controller.enqueue(chunk);
+    },
+  }));
+  return new Response(bounded, { status: response.status, statusText: response.statusText, headers: response.headers });
 }
 
 export function customMcpFetch(origins: readonly string[], signal?: AbortSignal, observe?: (response: Response, init: RequestInit) => void | Promise<void>) {
@@ -69,15 +90,7 @@ export function customMcpFetch(origins: readonly string[], signal?: AbortSignal,
         throw error;
       }
       if (!response.body) return response;
-      let bytes = 0;
-      const bounded = response.body.pipeThrough(new TransformStream<Uint8Array, Uint8Array>({
-        transform(chunk, controller) {
-          bytes += chunk.byteLength;
-          if (bytes > 4_000_000) throw new Error("The MCP response exceeds the size limit");
-          controller.enqueue(chunk);
-        },
-      }));
-      const result = new Response(bounded, { status: response.status, statusText: response.statusText, headers: response.headers });
+      const result = boundedResponse(response);
       if ((!init.method || init.method.toUpperCase() === "GET") && response.headers.get("content-type")?.includes("application/json")) {
         // RFC 9728 lists all supported scopes. The SDK otherwise requests every one as a default.
         const metadata: unknown = await result.json();

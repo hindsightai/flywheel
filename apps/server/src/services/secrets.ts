@@ -1,6 +1,7 @@
+import { guardedHttpDestination, verifyCredentialHeader } from "../mcp/destination";
 import { createHash } from "node:crypto";
-import { and, asc, eq, sql } from "drizzle-orm";
-import { companySecretBindings, companySecrets, companySecretVersions, newId, toolConnections, type Database, type Executor } from "@hindsight-os/db";
+import { and, asc, eq, isNotNull, isNull, ne, sql } from "drizzle-orm";
+import { agents, runs, companySecretBindings, companySecrets, companySecretVersions, newId, toolConnections, type Database, type Executor } from "@hindsight-os/db";
 import type {
   Actor,
   CompanySecretBinding,
@@ -14,7 +15,7 @@ import type {
   UserSecretDefinition,
 } from "@hindsight-os/shared";
 import type { SecretBox } from "../crypto/secret-box";
-import { ConflictError, DomainError, ForbiddenError, NotFoundError } from "../errors";
+import { ConflictError, DomainError, ForbiddenError, NotFoundError, ValidationError } from "../errors";
 import { findAgent } from "../repos/agents";
 import {
   deleteBinding,
@@ -39,7 +40,7 @@ export interface SecretsServiceDeps {
    * The reviewed agent's key allowlist, read at both gates. Only the one reader is needed, so the dep is that one
    * method rather than the whole trust service: nothing here decides trust, it only asks what was decided.
    */
-  trust: { boundarySecretKeys(companyId: string, agentId: string): Promise<readonly string[] | null> };
+  trust: { boundarySecretKeys(companyId: string, agentId: string, tx?: Executor): Promise<readonly string[] | null> };
   /** Null when the instance has no key yet (no `onboard`): writes answer 503, reads find nothing. */
   box: SecretBox | null;
   log: { info: (message: string, fields?: Record<string, unknown>) => void; warn: (message: string, fields?: Record<string, unknown>) => void };
@@ -112,6 +113,11 @@ export function createSecretsService(deps: SecretsServiceDeps) {
       .where(and(eq(companySecretVersions.secretId, secretId), eq(companySecretVersions.version, version)))
       .limit(1);
     return row && row.status !== "revoked" ? row : null;
+  }
+  function usableBindingVersion() {
+    const binding = companySecretBindings, secret = companySecrets, version = companySecretVersions;
+    return and(eq(version.secretId, secret.id), ne(version.status, "revoked"),
+      sql`case when ${binding.versionSelector} = 'latest' then ${version.version} = ${secret.latestVersion} else ${version.version}::text = ${binding.versionSelector} end`);
   }
   async function findUserSecret(tx: Executor, companyId: string, key: string, ownerUserId: string) {
     const [row] = await tx
@@ -202,6 +208,7 @@ export function createSecretsService(deps: SecretsServiceDeps) {
     scope: row.scope,
     targetType: row.targetType as CompanySecretBinding["targetType"],
     targetId: row.targetId,
+    ...(row.resourceRead ? { resourceRead: row.resourceRead } : {}),
     configPath: row.configPath,
     versionSelector: row.versionSelector === "latest" ? "latest" : Number(row.versionSelector),
     required: row.required,
@@ -327,8 +334,8 @@ export function createSecretsService(deps: SecretsServiceDeps) {
     // ---- P5a: the usage trail ----
 
     /** One row per resolution, including the ones that found nothing. Called by the tool path, never by a route. */
-    async recordAccess(input: SecretAccessInput): Promise<void> {
-      await insertAccessEvent(db, {
+    async recordAccess(input: SecretAccessInput, tx: Executor = db): Promise<void> {
+      await insertAccessEvent(tx, {
         id: newId(),
         companyId: input.companyId,
         key: input.key,
@@ -381,6 +388,13 @@ export function createSecretsService(deps: SecretsServiceDeps) {
      */
     async bind(companyId: string, input: CompanySecretBindingCreate, actor: Actor | null, tx: Executor = db): Promise<CompanySecretBinding> {
       await requireCompany(companyId);
+      if (input.resourceRead) {
+        if (input.scope !== "company" || input.targetType !== "agent") throw new ValidationError("A vault read declaration requires an agent's organization-scoped binding");
+        try {
+          guardedHttpDestination(input.resourceRead.url, process.env.HOS_VAULT_READ_INTERNAL_ORIGINS);
+          if (input.resourceRead.headerName) verifyCredentialHeader(input.resourceRead.headerName);
+        } catch { throw new ValidationError("The endpoint or credential header is outside the allowed policy"); }
+      }
       const secret =
         input.scope === "company"
           ? await findSecret(tx, companyId, input.key)
@@ -413,6 +427,7 @@ export function createSecretsService(deps: SecretsServiceDeps) {
         targetType: input.targetType,
         targetId: input.targetId,
         configPath: input.configPath,
+        resourceRead: input.resourceRead ?? null,
         versionSelector: input.versionSelector === "latest" ? "latest" : String(input.versionSelector),
         required: input.required,
         label: input.label,
@@ -429,6 +444,43 @@ export function createSecretsService(deps: SecretsServiceDeps) {
         return;
       }
       await deleteBindingsFor(db, companyId, selector.targetType, selector.targetId);
+    },
+
+    /** Agent inventory contains only public resource identities and opaque binding IDs. */
+    async listAgentResourceReads(companyId: string, agentId: string) {
+      const b = companySecretBindings, secret = companySecrets, version = companySecretVersions;
+      const allowed = await deps.trust.boundarySecretKeys(companyId, agentId);
+      const rows = await db.select({ id: b.id, key: b.key, declaration: b.resourceRead }).from(b)
+        .innerJoin(agents, and(eq(agents.id, b.targetId), eq(agents.companyId, companyId), eq(agents.status, "active")))
+        .innerJoin(secret, and(eq(secret.companyId, b.companyId), eq(secret.key, b.key), eq(secret.scope, "company")))
+        .innerJoin(version, usableBindingVersion())
+        .where(and(eq(b.companyId, companyId), eq(b.targetType, "agent"), eq(b.targetId, agentId), eq(b.scope, "company"), isNotNull(b.resourceRead)));
+      return rows.flatMap(row => row.declaration && (!allowed || allowed.includes(row.key)) ? [{
+        bindingId: row.id, serviceRef: row.declaration.serviceRef, resourceId: row.declaration.resourceId, accountId: row.declaration.accountId ?? row.id,
+      }] : []);
+    },
+
+    /** Resolve one authorized read; at completion lock the live grant and selected version until the receipt commits. */
+    async resolveAgentResourceRead(tx: Executor, input: {
+      companyId: string; agentId: string; runId: string | null | undefined; taskId: string | null; teamId: string | null;
+      bindingId: string;
+    }, completing: boolean) {
+      const denied = () => new ConflictError("This run has no current vault binding for the requested read");
+      if (!input.runId) throw denied();
+      const b = companySecretBindings, secret = companySecrets, version = companySecretVersions;
+      const query = tx.select({ binding: b, secretId: secret.id, version: version.version, ciphertext: version.ciphertext }).from(b)
+        .innerJoin(agents, and(eq(agents.companyId, b.companyId), eq(agents.id, b.targetId), eq(agents.status, "active")))
+        .innerJoin(runs, and(eq(runs.companyId, b.companyId), eq(runs.agentId, agents.id), eq(runs.id, input.runId), eq(runs.status, "running")))
+        .innerJoin(secret, and(eq(secret.companyId, b.companyId), eq(secret.key, b.key), eq(secret.scope, "company")))
+        .innerJoin(version, usableBindingVersion())
+        .where(and(eq(b.id, input.bindingId), eq(b.companyId, input.companyId), eq(b.targetType, "agent"), eq(b.targetId, input.agentId), eq(b.scope, "company"),
+          input.teamId ? eq(agents.teamId, input.teamId) : undefined, input.taskId ? eq(runs.taskId, input.taskId) : isNull(runs.taskId)));
+      const [row] = completing ? await query.for("share") : await query;
+      if (!row?.binding.resourceRead) throw denied();
+      const allowed = await deps.trust.boundarySecretKeys(input.companyId, input.agentId, tx);
+      if (allowed && !allowed.includes(row.binding.key)) throw denied();
+      return { declaration: row.binding.resourceRead, key: row.binding.key, secretId: row.secretId, version: row.version,
+        value: completing ? null : requireBox().open(row.ciphertext, aad(input.companyId, row.binding.key)) };
     },
 
     /**

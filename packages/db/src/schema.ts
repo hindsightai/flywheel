@@ -1,5 +1,6 @@
 import type { DirectionAccount, AccessResourceCheck, ApprovePayload, RequestReplyIntent, DeliveryScope, TaskInteraction, ReviewedDocumentRevision, SharedMessageDocument, EvidenceDefinition, MetricSourceDeclaration, MeasureMeaning, MetricCalculation, WorkMemoryPolicy, SubmitWorkMemory, FeedbackDecisionReport, StageReview, RequestReviewEvidence } from "@hindsight-os/shared";
 import type { PackageRelease, PackageSelection, EffectiveDefinition, DashboardDefinition, SolutionGettingStartedStep, SolutionInstantiated } from "@hindsight-os/shared";
+import type { VaultResourceRead } from "@hindsight-os/shared";
 import { sql } from "drizzle-orm";
 import {
   bigint,
@@ -1252,6 +1253,7 @@ export const companySecretBindings = hos.table(
     scope: secretScope("scope").notNull().default("company"),
     targetType: text("target_type").notNull(),
     targetId: uuid("target_id").notNull(),
+    resourceRead: jsonb("resource_read").$type<VaultResourceRead>(),
     /** Where in the connection's request the value goes (`headers.Authorization`, `env.NOTION_TOKEN`). */
     configPath: text("config_path").notNull(),
     /** `latest`, or a pinned version number as text. No other value is accepted by the service. */

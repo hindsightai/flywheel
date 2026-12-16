@@ -173,8 +173,8 @@ export function createTrustService(deps: TrustServiceDeps) {
      * operator names it. Both gates read this: `secrets.bind` before a binding exists, `secrets.resolveForTool`
      * every time one is used, because a boundary can be narrowed after the binding was written.
      */
-    async boundarySecretKeys(companyId: string, agentId: string): Promise<readonly string[] | null> {
-      const agent = await load(db, companyId, agentId);
+    async boundarySecretKeys(companyId: string, agentId: string, tx: Executor = db): Promise<readonly string[] | null> {
+      const agent = await load(tx, companyId, agentId);
       const permissions = stored(agent.permissions);
       if (permissions.preset !== "low_trust_review") return null;
       return permissions.boundary?.allowedSecretBindings ?? [];

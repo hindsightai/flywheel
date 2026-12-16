@@ -36,9 +36,26 @@ export const CompanySecretRotate = z.object({ value: SecretValue }).meta({ id: "
 export type CompanySecretRotate = z.infer<typeof CompanySecretRotate>;
 
 export const SecretBindingTargetType = z.enum(["tool_connection", "agent"]);
+const identifierField = z.string().regex(/^[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*){0,7}$/).max(160);
+export const VaultResourceRead = z.object({
+  serviceRef: z.string().trim().min(1).max(120),
+  resourceId: z.string().trim().min(1).max(240),
+  url: z.url().max(2048).refine(raw => {
+    const url = URL.parse(raw);
+    return !!url && ["https:", "http:"].includes(url.protocol) && !url.username && !url.password && !url.search && !url.hash;
+  }, "Enter a public read endpoint without a query, fragment, or credential"),
+  resourceIdField: identifierField,
+  accountId: z.string().trim().min(1).max(200).optional(),
+  accountIdField: identifierField.optional(),
+  auth: z.enum(["bearer", "header"]),
+  headerName: z.string().regex(/^[A-Za-z][A-Za-z0-9-]{0,63}$/).optional(),
+}).refine(input => Boolean(input.accountId) === Boolean(input.accountIdField), "An expected account needs a response field")
+  .refine(input => (input.auth === "header") === Boolean(input.headerName), "Name the header for a named credential");
+export type VaultResourceRead = z.infer<typeof VaultResourceRead>;
+
 /** There is no projection target: a binding resolves in the server, at the moment of a tool call, and nowhere else. */
 export const CompanySecretBindingCreate = z
-  .object({ key: SecretKey, scope: SecretScope.default("company"), targetType: SecretBindingTargetType, targetId: Id, configPath: z.string().trim().min(1).max(200), versionSelector: z.union([z.literal("latest"), z.number().int().min(1)]).default("latest"), required: z.boolean().default(true), label: z.string().trim().max(120).nullable().default(null) })
+  .object({ key: SecretKey, scope: SecretScope.default("company"), targetType: SecretBindingTargetType, targetId: Id, resourceRead: VaultResourceRead.optional(), configPath: z.string().trim().min(1).max(200), versionSelector: z.union([z.literal("latest"), z.number().int().min(1)]).default("latest"), required: z.boolean().default(true), label: z.string().trim().max(120).nullable().default(null) })
   .meta({ id: "CompanySecretBindingCreate" });
 export type CompanySecretBindingCreate = z.infer<typeof CompanySecretBindingCreate>;
 export const CompanySecretBinding = z.object({ id: Id, companyId: Id, ...CompanySecretBindingCreate.shape, createdAt: z.iso.datetime(), updatedAt: z.iso.datetime() }).meta({ id: "CompanySecretBinding" });

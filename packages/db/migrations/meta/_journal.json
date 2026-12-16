@@ -1534,6 +1534,13 @@
       "when": 1797394890670,
       "tag": "0218_informational_access_answer",
       "breakpoints": true
+    },
+    {
+      "idx": 219,
+      "version": "7",
+      "when": 1797395429943,
+      "tag": "0219_vault_resource_read",
+      "breakpoints": true
     }
   ]
 }
