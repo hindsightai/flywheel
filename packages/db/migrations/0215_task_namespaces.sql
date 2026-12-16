@@ -12,11 +12,9 @@ CREATE TABLE "hindsight_os"."task_namespaces" (
 	CONSTRAINT "task_namespaces_number_positive" CHECK ("hindsight_os"."task_namespaces"."next_task_number" > 0)
 );
 --> statement-breakpoint
-ALTER TABLE "hindsight_os"."tasks" ADD COLUMN "issuing_namespace_id" uuid;--> statement-breakpoint
+ALTER TABLE "hindsight_os"."tasks" ADD COLUMN "issuing_namespace_id" uuid CONSTRAINT "tasks_issuing_namespace_id_task_namespaces_id_fk" REFERENCES "hindsight_os"."task_namespaces"("id");--> statement-breakpoint
 ALTER TABLE "hindsight_os"."task_namespaces" ADD CONSTRAINT "task_namespaces_company_id_companies_id_fk" FOREIGN KEY ("company_id") REFERENCES "hindsight_os"."companies"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "hindsight_os"."task_namespaces" ADD CONSTRAINT "task_namespaces_team_id_teams_id_fk" FOREIGN KEY ("team_id") REFERENCES "hindsight_os"."teams"("id") ON DELETE set null ON UPDATE no action;--> statement-breakpoint
-ALTER TABLE "hindsight_os"."tasks" ADD CONSTRAINT "tasks_issuing_namespace_id_task_namespaces_id_fk" FOREIGN KEY ("issuing_namespace_id") REFERENCES "hindsight_os"."task_namespaces"("id") ON DELETE no action ON UPDATE no action;
---> statement-breakpoint
 INSERT INTO hindsight_os.task_namespaces(company_id, key, issuer)
 SELECT id, task_key, 'company' FROM hindsight_os.companies;
 --> statement-breakpoint
