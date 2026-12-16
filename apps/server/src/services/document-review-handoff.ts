@@ -1,4 +1,4 @@
-import { agentWakeupRequests, documentAnnotationComments, documentAnnotations, documentReviewSubmissions, documentRevisions, newId, type Database, type Executor } from "@hindsight-os/db";
+import { agentWakeupRequests, documentAnnotationComments, documentAnnotations, documentReviewSubmissions, documentRevisions, requestThreadAttempts, requestThreads, newId, type Database, type Executor } from "@hindsight-os/db";
 import type { ReviewCommentResponse } from "@hindsight-os/shared";
 import { and, desc, eq, gt, inArray, sql } from "drizzle-orm";
 import type { AgentPrincipal } from "../auth/current-actor";
@@ -9,7 +9,14 @@ import type { AnnotationService } from "./annotations";
 async function assignedReview(tx: Executor, p: AgentPrincipal, interactionId: string) {
   const missing = () => new NotFoundError("Document review not found for this assignment.");
   if (!p.taskId) throw missing();
-  const [wake] = await tx.select({
+  const [pending] = await tx.select({ handoff: requestThreads.handoff }).from(requestThreads)
+    .innerJoin(requestThreadAttempts, and(eq(requestThreadAttempts.threadId, requestThreads.id),
+      sql`${requestThreadAttempts.id}::text = ${requestThreads.handoff}->>'attemptId'`))
+    .where(and(eq(requestThreads.companyId, p.companyId), eq(requestThreads.ownerAgentId, p.agentId),
+      eq(requestThreads.sourceTaskId, p.taskId), eq(requestThreadAttempts.sourceKind, "interaction"),
+      eq(requestThreadAttempts.sourceId, interactionId), sql`${requestThreads.handoff}->>'intent' = 'feedback'`));
+  const submitted = pending?.handoff?.documentReview;
+  const [wake] = submitted ? [{ submissionId: submitted.submissionId, revision: submitted.reviewerRevisionId, annotationIds: submitted.annotationIds }] : await tx.select({
     submissionId: sql<string>`${agentWakeupRequests.payload} #>> '{sentBack,documentReview,submissionId}'`,
     revision: sql<string>`${agentWakeupRequests.payload} #>> '{sentBack,documentReview,reviewerRevisionId}'`,
     annotationIds: sql<string[]>`${agentWakeupRequests.payload} #> '{sentBack,documentReview,annotationIds}'`,
@@ -27,7 +34,7 @@ async function assignedReview(tx: Executor, p: AgentPrincipal, interactionId: st
   }).from(documentReviewSubmissions)
     .innerJoin(documentRevisions, eq(documentRevisions.id, documentReviewSubmissions.reviewerRevisionId))
     .where(and(eq(documentReviewSubmissions.id, wake.submissionId), eq(documentReviewSubmissions.companyId, p.companyId), eq(documentReviewSubmissions.interactionId, interactionId),
-      eq(documentReviewSubmissions.outcome, "request_revision"), eq(documentReviewSubmissions.reviewerRevisionId, wake.revision)));
+      inArray(documentReviewSubmissions.outcome, ["request_revision", "feedback"]), eq(documentReviewSubmissions.reviewerRevisionId, wake.revision)));
   if (!review) throw missing();
   return { ...review, annotationIds: wake.annotationIds };
 }

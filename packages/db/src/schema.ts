@@ -4207,7 +4207,7 @@ export const documentReviewSubmissions = hos.table("document_review_submissions"
   originalRevisionId: uuid("original_revision_id").notNull().references(() => documentRevisions.id, { onDelete: "cascade" }),
   reviewerRevisionId: uuid("reviewer_revision_id").notNull().references(() => documentRevisions.id, { onDelete: "cascade" }),
   actorId: uuid("actor_id").notNull(),
-  outcome: text("outcome").$type<"approve" | "request_revision">().notNull(),
+  outcome: text("outcome").$type<"approve" | "request_revision" | "feedback">().notNull(),
   note: text("note"),
   fingerprint: text("fingerprint").notNull(),
   decision: jsonb("decision").$type<TaskInteraction>(),
@@ -5911,7 +5911,7 @@ export const inboxSubjects = hos.table(
 export const requestThreads = hos.table(
   "request_threads",
   {
-    handoff: jsonb("handoff").$type<{ attemptId: string; ownerMessageId: string; intent: RequestReplyIntent; payload?: ApprovePayload }>(),
+    handoff: jsonb("handoff").$type<{ attemptId: string; ownerMessageId: string; intent: RequestReplyIntent; documentReview?: { submissionId: string; documentId: string; originalRevisionId: string; reviewerRevisionId: string; reviewerRevisionNumber: number; annotationIds: string[] }; payload?: ApprovePayload }>(),
     id: uuid("id").primaryKey(),
     companyId: companyId(),
     teamId: uuid("team_id").references(() => teams.id, { onDelete: "set null" }),

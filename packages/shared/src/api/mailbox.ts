@@ -1,3 +1,4 @@
+import { DocumentReviewSubmit } from "./document-review";
 import { SharedMessageDocument } from "./request-message";
 import { ReviewPreviewUrl } from "./request-message";
 import { Capability } from "../domain/capabilities";
@@ -118,7 +119,7 @@ export type RequestReviewEvidence = z.infer<typeof RequestReviewEvidence>;
 export const DecisionReceipt = z.object({
   reviewSubmissionId: z.uuid().optional(),
   attemptId: z.uuid(),
-  kind: z.enum(["selection", "approval", "refusal", "revision_request"]),
+  kind: z.enum(["selection", "approval", "refusal", "revision_request", "feedback"]),
   actionLabel: z.string().optional(),
   subject: z.string().optional(),
   revisionId: z.uuid().nullable(),
@@ -143,7 +144,7 @@ export const RequestThreadMessage = z.object({
 });
 export type RequestThreadMessage = z.infer<typeof RequestThreadMessage>;
 
-export const RequestReplyIntent = z.enum(["reply", "question", "request_changes"]);
+export const RequestReplyIntent = z.enum(["reply", "question", "request_changes", "feedback"]);
 export type RequestReplyIntent = z.infer<typeof RequestReplyIntent>;
 
 export const RequestThreadSummary = z.object({
@@ -178,6 +179,7 @@ export const ConversationList = z.object({
 export type ConversationList = z.infer<typeof ConversationList>;
 
 export const RequestThreadDetail = RequestThreadSummary.extend({
+  supportsReviewFeedback: z.boolean().optional(),
   messages: z.array(RequestThreadMessage),
   currentAttemptId: z.uuid().nullable(),
   actions: z.array(RequestThreadAction),
@@ -194,6 +196,9 @@ export const RequestThreadRead = z.object({ messageId: z.uuid() });
 
 export const RequestThreadReply = z.object({
   intent: RequestReplyIntent.optional(),
+  shownRevisionId: z.uuid().nullable().optional(),
+  shownDocument: z.string().max(128).optional(),
+  documentReview: DocumentReviewSubmit.pick({ body: true, comments: true, acceptedAnnotationIds: true }).optional(),
   keepApprovalOpen: z.literal(true).optional(),
   deliveryKey: z.uuid(),
   expectedAttemptId: z.uuid().nullable(),

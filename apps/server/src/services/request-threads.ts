@@ -1,3 +1,5 @@
+import { assertFeedbackRevision, submitDocumentReview, type SubmittedDocumentReview } from "./document-review";
+import { toTaskInteraction } from "../repos/interactions";
 import { recoverReviewHandoffs } from "./recover-review-handoffs";
 import { isDeepStrictEqual } from "node:util";
 import { agentWakeupRequests, requestThreadAttempts, requestThreadCommands, requestThreads, type Database, type Tx } from "@hindsight-os/db";
@@ -29,7 +31,7 @@ export function createRequestThreadService(
   notes: Pick<NoteRouter, "route">,
 ) {
   async function deliver(
-    tx: Tx, thread: Thread, messageId: string, attemptId: string | null, body: string, by: Actor, generation: number, fallback = false, revisionId?: string, intent?: RequestThreadReply["intent"],
+    tx: Tx, thread: Thread, messageId: string, attemptId: string | null, body: string, by: Actor, generation: number, fallback = false, revisionId?: string, intent?: RequestThreadReply["intent"], documentReview?: SubmittedDocumentReview,
   ): Promise<string | null> {
     const owner = await resolveRequestOwner(tx, thread.companyId, thread.sourceTaskId, thread.ownerAgentId, thread);
     if (!owner) return null;
@@ -46,7 +48,7 @@ export function createRequestThreadService(
       companyId: thread.companyId, agentId: owner.id, taskId: owned ? task.id : null,
       reason: "question_answered", detail: `request-thread-reply:${messageId}:${generation}`, requestedBy: by,
       payload: {
-        requestThreadReplies: [{ threadId: thread.id, subject: thread.subject, messageId, attemptId, sourceTaskId: thread.sourceTaskId, body, revisionId, ...(intent && { intent }),
+        requestThreadReplies: [{ threadId: thread.id, subject: thread.subject, messageId, attemptId, sourceTaskId: thread.sourceTaskId, body, revisionId, ...(intent && { intent }), ...(documentReview && { documentReview }),
           ...(pending && { interactionId: pending.sourceId, workProductId: pending.review?.workProductId, documentId: pending.document?.documentId }) }],
         ...(owned && task.status === "done" ? { answeredAfterDone: true } : {}),
       },
@@ -127,13 +129,35 @@ export function createRequestThreadService(
         const approval = attempt && interaction?.kind === "approve" && !attempt.actions.every(action => action.mode === "source") &&
           interaction.payload.setup !== true && (interaction.payload as ApprovePayload).effect?.kind !== "run_tool_call";
         if (intent !== "reply" && !approval && !pending) throw stale(attempt, actor);
+        const reviewedRevision = attempt?.review?.revisionId ?? attempt?.reviewedDocument?.revisionId ??
+          (interaction?.payload as ApprovePayload | undefined)?.artifactRevisionId ?? (interaction?.payload as ApprovePayload | undefined)?.reviewedDocument?.revisionId ??
+          (interaction?.payload as ApprovePayload | undefined)?.revisionId ?? null;
+        if (intent === "feedback" && (!attempt || !approval || (input.shownRevisionId ?? null) !== reviewedRevision ||
+          (input.shownDocument !== undefined && input.shownDocument !== (attempt.reviewedDocument?.revisionId ?? documentDecisionVersion(interaction.payload))))) throw stale(attempt, actor);
+        if (intent === "feedback" && interaction && attempt) await assertFeedbackRevision(tx, interaction, attempt, reviewedRevision);
+        let documentReview: SubmittedDocumentReview | undefined;
+        if (input.documentReview) {
+          if (intent !== "feedback" || !attempt || !interaction || !reviewedRevision) throw stale(attempt, actor);
+          await submitDocumentReview(tx, actor, interaction.id, {
+            ...input.documentReview, outcome: "feedback", submissionId: input.deliveryKey, attemptId: attempt.id,
+            revisionId: reviewedRevision, note: input.body,
+          }, async review => {
+            documentReview = review;
+            return toTaskInteraction(interaction);
+          });
+        }
         if (intent === "request_changes" && approval && interaction && attempt) {
           await interactions.requestThreadChangesWithin({ tx, afterCommit }, actor, interaction.id, attempt.id, input.body, input.deliveryKey);
           const updated = await findRequestThread(tx, actor, id);
           if (!updated.handoff) throw stale(attempt, actor);
           outcome = { messageId: updated.handoff.ownerMessageId, attemptId: attempt.id, status: "superseded" };
         } else {
+          const attemptId = attempt?.id ?? pending?.attemptId ?? null;
+          const revisionId = reviewedRevision ?? pending?.documentReview?.reviewerRevisionId ?? pending?.payload?.artifactRevisionId ??
+            pending?.payload?.reviewedDocument?.revisionId ?? pending?.payload?.revisionId ?? null;
           const message = await appendRequestMessage(tx, companyId, id, {
+            ...((intent === "feedback" || (intent === "reply" && pending?.intent === "feedback")) && attemptId && { receipt: { kind: "feedback" as const, attemptId,
+              revisionId, selections: [], ...(documentReview && { reviewSubmissionId: documentReview.submissionId }) } }),
             body: input.body, deliveryKey: input.deliveryKey, sender: { kind: "user", id: userId, role, team: null },
           });
           afterCommit.push(() => { void notes.route({ companyId, sourceId: `inbox:${message.id}`, inboxIntent: intent }); });
@@ -144,21 +168,18 @@ export function createRequestThreadService(
             if (!closed) throw stale(await getOpenRequestAttempt(tx, id), actor);
             if (interaction) await interactions.answerByThreadReplyWithin(tx, interaction, by, message.id);
           }
-          const attemptId = attempt?.id ?? pending?.attemptId ?? null;
           // A later comment adds context without waiving a requested revision.
           const handoffIntent = pending?.intent === "request_changes" ? pending.intent :
             intent === "reply" ? pending?.intent ?? intent : intent;
           if (approval && attempt && interaction) {
             await recordReviewHandoff(tx, { threadId: id, companyId, sourceId: interaction.id, ownerAgentId: owner.id,
-              handoff: { attemptId: attempt.id, ownerMessageId: message.id, intent, payload: interaction.payload as ApprovePayload } });
+              handoff: { attemptId: attempt.id, ownerMessageId: message.id, intent, ...(documentReview && { documentReview }), payload: interaction.payload as ApprovePayload } });
           } else if (pending) {
             await tx.update(requestThreads).set({ ownerAgentId: owner.id, handoff: { ...pending, ownerMessageId: message.id, intent: handoffIntent } })
               .where(eq(requestThreads.id, id));
           }
-          const revisionId = attempt?.review?.revisionId ?? attempt?.reviewedDocument?.revisionId ?? interaction?.payload.revisionId ??
-            pending?.payload?.reviewedDocument?.revisionId ?? pending?.payload?.revisionId;
           wakeId = await deliver(tx, thread, message.id, attemptId, input.body, by, 1, false,
-            typeof revisionId === "string" ? revisionId : undefined, approval || pending ? handoffIntent : undefined);
+            typeof revisionId === "string" ? revisionId : undefined, approval || pending ? handoffIntent : undefined, documentReview ?? pending?.documentReview);
           nextWakeAt = new Date(Date.now() + DELIVERY_RETRY_AFTER_MS);
           outcome = { messageId: message.id, attemptId, status: attempt ? "answered" : null };
         }
@@ -281,7 +302,7 @@ export function createRequestThreadService(
             return;
           }
           const replacement = await deliver(tx, thread, command.result.messageId, command.result.attemptId, input.body,
-            { kind: "user", id: command.actorUserId }, wakeAttempts, true, attempt?.review?.revisionId ?? attempt?.document?.revisionId ?? thread.handoff?.payload?.revisionId, thread.handoff?.intent ?? input.intent ?? (input.keepApprovalOpen ? "question" : undefined));
+            { kind: "user", id: command.actorUserId }, wakeAttempts, true, attempt?.review?.revisionId ?? attempt?.document?.revisionId ?? thread.handoff?.payload?.revisionId, thread.handoff?.intent ?? input.intent ?? (input.keepApprovalOpen ? "question" : undefined), thread.handoff?.documentReview);
           await tx.update(requestThreadCommands).set({ wakeId: replacement, wakeAttempts, nextWakeAt }).where(where);
         });
       }

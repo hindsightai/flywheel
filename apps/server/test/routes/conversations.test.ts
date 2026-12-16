@@ -128,7 +128,7 @@ describe("request thread decisions", () => {
     });
     const path = `${base()}/mailbox/conversations/${thread.id}`;
     const detail = await (await ctx.request("GET", path)).json();
-    return { path, agentId: agent.id, taskId: task.id, sourceId: source.id, attemptId: detail.currentAttemptId as string };
+    return { path, token: agent.apiKey.token, threadId: thread.id, agentId: agent.id, taskId: task.id, sourceId: source.id, attemptId: detail.currentAttemptId as string };
   }
 
   it("keeps expired questions in history without unread mail and refuses new questions on the finished task", async () => {
@@ -230,6 +230,50 @@ describe("request thread decisions", () => {
     const [task] = await ctx.db.select().from(tasks).where(eq(tasks.id, taskId));
     expect(task?.status).not.toBe("done");
     expect((await ctx.request("POST", direct + "/accept", { shownAttemptId: current.id, shownRevision: reviewedDocument.revisionId })).status).toBe(200);
+  });
+
+  it("delivers exact neutral feedback once against the displayed revision without approving or starting rework", async () => {
+    const { path, sourceId, attemptId, agentId } = await requestThread();
+    const shownRevisionId = newId();
+    await ctx.db.update(taskInteractions).set({ payload: { title: "Review", revisionId: shownRevisionId } }).where(eq(taskInteractions.id, sourceId));
+    const input = { body: "  Why this supplier? Correct the quoted quantity.  ", deliveryKey: newId(), intent: "feedback", expectedAttemptId: attemptId, shownRevisionId };
+    expect((await ctx.request("POST", path + "/reply", { ...input, shownRevisionId: newId() })).status).toBe(409);
+    const response = await ctx.request("POST", path + "/reply", input);
+    expect(response.status, await response.clone().text()).toBe(200);
+    const receipt = await response.json();
+    expect(await (await ctx.request("POST", path + "/reply", input)).json()).toEqual(receipt);
+    const view = await (await ctx.request("GET", path)).json();
+    expect(view).toMatchObject({ supportsReviewFeedback: true, waitingReason: "feedback", currentAttemptId: null });
+    expect(view.messages).toHaveLength(2);
+    expect(view.messages[1]).toMatchObject({ id: receipt.messageId, body: input.body, receipt: { kind: "feedback", revisionId: shownRevisionId, attemptId } });
+    const wakes = (await wakesFor(ctx, companyId, agentId)).filter(wake => wake.reason === "question_answered");
+    expect(wakes).toHaveLength(1);
+    expect(wakes[0]?.payload).toMatchObject({ requestThreadReplies: [{ messageId: receipt.messageId, revisionId: shownRevisionId, intent: "feedback", body: input.body }] });
+    expect((await ctx.request("POST", path + "/act", { attemptId, action: "accept", deliveryKey: newId() })).status).toBe(409);
+  });
+
+  it("commits the agent answer and rework together and replays it by owner message after a restart", async () => {
+    const { path, token, threadId, attemptId, sourceId, agentId } = await requestThread();
+    const body = "Why that quantity? Please correct the quote.";
+    const feedback = await (await ctx.request("POST", path + "/reply", { intent: "feedback", deliveryKey: newId(), expectedAttemptId: attemptId, body })).json();
+    const respond = (key: string) => ctx.request("POST", "/api/v1/agents/me/request-threads/" + threadId + "/messages", {
+      subject: "Go?", body: "The quantity came from the first estimate. I will correct it.", deliveryKey: key,
+      expectedOwnerMessageId: feedback.messageId, expectedAttemptId: attemptId, beginRework: true,
+    }, { Authorization: "Bearer " + token });
+    const result = await respond(newId());
+    expect(result.status, await result.clone().text()).toBe(201);
+    const answer = await result.json();
+    expect(await (await respond(newId())).json()).toEqual(answer);
+    const detail = await (await ctx.request("GET", path)).json();
+    expect(detail.waitingReason).toBe("request_changes");
+    expect(detail.messages).toHaveLength(3);
+    expect(detail.messages[1].id).toBe(feedback.messageId);
+    const [source] = await ctx.db.select().from(taskInteractions).where(eq(taskInteractions.id, sourceId));
+    expect(source).toMatchObject({ status: "change_requested", changesRequested: 1, result: { note: body } });
+    const wakes = await wakesFor(ctx, companyId, agentId);
+    expect(wakes.filter(wake => wake.reason === "commented" && wake.payload?.sentBack)).toHaveLength(1);
+    const ready = wakes.find(wake => wake.status === "pending" && wake.payload?.sentBack);
+    expect(ready?.payload.requestThreadReplies).toMatchObject([{ messageId: feedback.messageId, intent: "request_changes" }]);
   });
 
   it("keeps later replies with the agent until revised work is submitted", async () => {

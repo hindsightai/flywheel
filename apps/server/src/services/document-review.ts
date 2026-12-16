@@ -1,11 +1,11 @@
 import { createHash } from "node:crypto";
 import { and, desc, eq, inArray, isNotNull, isNull, or } from "drizzle-orm";
-import { documentAnnotationComments, documentAnnotations, documentReviewSubmissions, documentRevisions, documents, newId, requestReviewObligations, tasks, type Tx } from "@hindsight-os/db";
+import { artifacts, requestThreadAttempts, documentAnnotationComments, documentAnnotations, documentReviewSubmissions, documentRevisions, documents, newId, requestReviewObligations, tasks, type Tx } from "@hindsight-os/db";
 import { can, reviewDecisionLabel } from "@hindsight-os/shared";
 import type { ApprovePayload, DocumentReviewSubmit, DocumentReviewTarget, TaskInteraction } from "@hindsight-os/shared";
 import { ConflictError, NotFoundError, ValidationError } from "../errors";
 import * as docs from "../repos/documents";
-import { lockInteraction, updateInteraction } from "../repos/interactions";
+import { lockInteraction, updateInteraction, type InteractionRow } from "../repos/interactions";
 import { findRequestThread, findRequestThreadBySource, getOpenRequestAttempt, requestSourceIsActive, type RequestThreadActor } from "../repos/request-threads";
 import { mailVisibleTo } from "../repos/mail-recipient";
 import { reviewForInteraction } from "../repos/request-reviews";
@@ -42,6 +42,25 @@ export async function approvalDocument(tx: Tx, companyId: string, taskId: string
     .innerJoin(documents, eq(documents.id, documentRevisions.documentId))
     .where(and(eq(documentRevisions.id, current.revisionId), documentId ? eq(documents.id, documentId) : undefined));
   return pin ? { pin, attached: false } : null;
+}
+
+/** Check the same material on delivery and again when an agent starts rework. */
+export async function assertFeedbackRevision(tx: Tx, row: InteractionRow, attempt: typeof requestThreadAttempts.$inferSelect, seen: string | null) {
+  if (!seen) return;
+  const payload = row.payload as ApprovePayload;
+  const document = payload.reviewedDocument ?? attempt.reviewedDocument;
+  if (document) {
+    const current = await approvalDocument(tx, row.companyId, row.taskId, document.documentId);
+    if (current?.pin.revisionId !== seen) throw changed();
+  } else if (attempt.review) {
+    const current = await currentDeliverableRevisionOfTask(tx, row.companyId, row.taskId, { lock: true });
+    if (current?.revisionId !== seen) throw changed();
+  } else if (payload.reviewScope?.kind === "task_artifact") {
+    const [artifact] = await tx.select({ revision: documents.currentRevisionId }).from(artifacts)
+      .innerJoin(documents, eq(documents.id, artifacts.documentId)).where(and(eq(artifacts.companyId, row.companyId),
+        eq(artifacts.id, payload.reviewScope.artifactId), eq(artifacts.taskId, row.taskId))).for("update");
+    if (artifact?.revision !== seen) throw changed();
+  }
 }
 
 export async function pinApprovalSubject(tx: Tx, companyId: string, taskId: string, payload: ApprovePayload, at?: Date) {
@@ -94,7 +113,7 @@ async function targetWithin(tx: Tx, { row, thread, actor }: ReviewContext) {
   const chain = and(eq(documentReviewSubmissions.companyId, row.companyId), eq(documentReviewSubmissions.documentId, version.doc.id),
     or(thread ? eq(documentReviewSubmissions.threadId, thread.id) : undefined,
       and(isNull(documentReviewSubmissions.threadId), eq(documentReviewSubmissions.interactionId, row.id))),
-    eq(documentReviewSubmissions.outcome, "request_revision"));
+    inArray(documentReviewSubmissions.outcome, ["request_revision", "feedback"]));
   const [baseline] = await tx.select({ id: documentRevisions.id, body: documentRevisions.body }).from(documentReviewSubmissions)
     .innerJoin(documentRevisions, eq(documentReviewSubmissions.reviewerRevisionId, documentRevisions.id))
     .where(chain).orderBy(desc(documentReviewSubmissions.createdAt)).limit(1);
@@ -115,7 +134,7 @@ export async function discoverDocumentReview(tx: Tx, actor: RequestThreadActor, 
   return { target: (await targetWithin(tx, context))?.target ?? null };
 }
 
-export async function submitDocumentReview(tx: Tx, actor: RequestThreadActor, id: string, input: DocumentReviewSubmit,
+export async function submitDocumentReview(tx: Tx, actor: RequestThreadActor, id: string, input: Omit<DocumentReviewSubmit, "outcome"> & { outcome: DocumentReviewSubmit["outcome"] | "feedback" },
   decide: (review: SubmittedDocumentReview) => Promise<TaskInteraction>) {
   const context = await reviewContext(tx, actor, id);
   const fingerprint = createHash("sha256").update(JSON.stringify(input)).digest("hex");

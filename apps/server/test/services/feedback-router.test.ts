@@ -86,6 +86,8 @@ describe("the boss replies in the inbox", () => {
     { choice: "general", body: "Use this review process for every video.", taskless: true },
     { intent: "question", choice: "general", body: "Can we keep the approved concept and review the script next time?", taskless: false },
     { intent: "question", choice: "this-work", body: "Which source supports this estimate?", taskless: false },
+    { intent: "feedback", choice: "this-work", body: "Which vendor supplied this estimate? Correct the unit count.", taskless: false },
+    { intent: "feedback", choice: "general", confidence: 0.3, body: "Please show the confirmed count in future quotes.", taskless: false },
     { intent: "question", choice: "general", confidence: 0.3, body: "Could we use this estimate going forward?", taskless: false },
     { intent: "question", choice: "general", ownedByLead: true, body: "Can future reports include sources?", taskless: false },
   ])("routes $choice feedback once (taskless: $taskless)", async ({ choice, body, taskless, ownedByLead = false, confidence = 0.95, intent }) => {
@@ -114,7 +116,7 @@ describe("the boss replies in the inbox", () => {
     const source = `inbox:${result.messageId}`;
     expect((await decisionsOf(source)).map((d) => d.answer)).toEqual(ownedByLead ? [] : [choice]);
     const opened = await leadTasks(source);
-    expect(opened).toHaveLength(!ownedByLead && choice === "general" && (confidence >= 0.8 || intent === "question") ? 1 : 0);
+    expect(opened).toHaveLength(!ownedByLead && choice === "general" && (confidence >= 0.8 || intent === "question" || intent === "feedback") ? 1 : 0);
     if (ownedByLead) {
       const [binding] = await ctx.db.select().from(feedbackDecisions).where(eq(feedbackDecisions.sourceId, source));
       expect(binding?.taskId).toBe(task!.id);

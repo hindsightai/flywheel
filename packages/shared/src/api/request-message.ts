@@ -37,6 +37,7 @@ export type ReviewOffer = z.infer<typeof ReviewOffer>;
 
 export const RequestThreadFollowUp = RequestMessageDraft.omit({ threadId: true }).extend({
   authorAttemptId: z.uuid().optional(),
+  beginRework: z.literal(true).optional().describe("Answer the owner and start rework from their exact feedback. Include expectedAttemptId and expectedOwnerMessageId."),
 });
 
 export const AgentRequestMessage = z.object({

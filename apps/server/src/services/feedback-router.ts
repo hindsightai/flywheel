@@ -232,7 +232,7 @@ export function createFeedbackRouter(deps: FeedbackRouterDeps) {
       const d1 = await sort(note, task);
       const decided = d1?.outcome === "decided" ? (d1.answer as NoteSort) : null;
       // A question on a review gets the same treatment as a comment on the task.
-      const needsGeneralDecision = isBrief(note) || (note.inboxThreadId && source.inboxIntent !== "question");
+      const needsGeneralDecision = isBrief(note) || (note.inboxThreadId && source.inboxIntent !== "question" && source.inboxIntent !== "feedback");
       const toLead = stageWork || (needsGeneralDecision ? decided === "general" : decided !== "this-work");
       if (toLead) await openLeadTask(note, task, d1, stageId);
     } catch (err) {

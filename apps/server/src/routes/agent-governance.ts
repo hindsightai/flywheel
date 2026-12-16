@@ -208,6 +208,7 @@ export function agentGovernanceRoutes(deps: AgentGovernanceRouteDeps) {
     if (!target) throw new NotFoundError("Conversation not found");
     if (target.taskId) await deps.trust.assertInsideBoundary(p, { taskId: target.taskId });
     const author = { companyId: p.companyId, agentId: p.agentId, taskId: target.taskId };
+    if (draft.beginRework) return c.json(await deps.interactions.startFeedbackRework(author, draft), 201);
     const result = await deps.db.transaction(async (tx) => {
       if (draft.authorAttemptId) return authorPendingNotice(tx, author, draft, draft.threadId, draft.authorAttemptId);
       const prior = await priorAuthoredRequest(tx, author, draft, null);

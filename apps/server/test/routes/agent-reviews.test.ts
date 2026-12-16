@@ -371,12 +371,15 @@ it("keeps the checkpoint through a replacement task and denies unrelated teams a
   expect((await next.json()).requestThreadId).toBe(threadId);
 });
 
-it("requires the latest owner message to return a report checkpoint and replays the handback once", async () => {
+it.each([
+  ["Which source?", "The source is the pricing page."],
+  ["Make this more appropriate.", "Which audience should the comparison address?"],
+])("returns the report checkpoint once after owner feedback: %s", async (ownerFeedback, answer) => {
   const { card, review, key } = await aCardInReview();
   const revisionId = card.deliverable!.revisions[0]!.id;
   const ask = (draft: Record<string, unknown>) => ctx.request("POST", `/api/v1/agents/me/tasks/${review.id}/request-review`, {
     summary: "Review this report.", scope: { kind: "product_checkpoint", workProductId: card.id, stageId: card.stage!.id },
-    draft: { subject: "Review the report", body: "The source is the pricing page.", revisionId, ...draft },
+    draft: { subject: "Review the report", body: answer, revisionId, ...draft },
   }, key);
   const first = await ask({ deliveryKey: crypto.randomUUID() });
   expect(first.status, await first.clone().text()).toBe(200);
@@ -384,22 +387,23 @@ it("requires the latest owner message to return a report checkpoint and replays 
   const path = `/mailbox/conversations/${threadId}`;
   const { currentAttemptId: expectedAttemptId } = await json<{ currentAttemptId: string }>("GET", path);
   const reply = (attempt: string | null, body: string) => json<{messageId: string}>("POST", path + "/reply", {
-    intent: "question", body, expectedAttemptId: attempt, deliveryKey: crypto.randomUUID(),
+    intent: attempt ? "feedback" : "question", ...(attempt && { shownRevisionId: revisionId }), body, expectedAttemptId: attempt, deliveryKey: crypto.randomUUID(),
   });
-  const original = await reply(expectedAttemptId, "Which source?");
-  const latest = await reply(null, "Which page exactly?");
+  const original = await reply(expectedAttemptId, ownerFeedback);
+  const clarifying = ownerFeedback === "Make this more appropriate.";
+  const latest = clarifying ? original : await reply(null, "Which page exactly?");
   const update = await ctx.request("POST", `/api/v1/agents/me/request-threads/${threadId}/messages`, {
     subject: "Review the report", body: "Done", deliveryKey: crypto.randomUUID(),
   }, key);
   expect(update.status).toBe(201);
   expect(await json("GET", path)).toMatchObject({ currentAttemptId: null, needsAction: false });
   const handback = { expectedAttemptId, threadId, deliveryKey: crypto.randomUUID(), expectedOwnerMessageId: latest.messageId };
-  expect((await ask({ ...handback, expectedOwnerMessageId: original.messageId })).status).toBe(409);
+  expect((await ask({ ...handback, expectedOwnerMessageId: clarifying ? crypto.randomUUID() : original.messageId })).status).toBe(409);
   for (const result of await Promise.all([ask(handback), ask(handback)])) expect(result.status, await result.clone().text()).toBe(200);
   const detail = await json<{messages: Array<{body: string; attempt?: {status: string}}>}>("GET", path);
   expect(detail.messages.filter(m => m.attempt?.status === "open")).toHaveLength(1);
-  expect(detail.messages).toHaveLength(5);
-  expect(detail.messages.at(-1)).toMatchObject({ body: "The source is the pricing page.", attempt: { status: "open" } });
+  expect(detail.messages).toHaveLength(clarifying ? 4 : 5);
+  expect(detail.messages.at(-1)).toMatchObject({ body: answer, attempt: { status: "open" } });
 });
 
 it("binds a legacy pasted report to its own canonical document before returning a checkpoint", async () => {

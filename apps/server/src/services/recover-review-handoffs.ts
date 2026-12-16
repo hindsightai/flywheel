@@ -48,7 +48,7 @@ export async function recoverReviewHandoffs(db: Database, wakes: Pick<WakeServic
         companyId: thread.companyId, agentId: thread.ownerAgentId!, taskId, reason: "question_answered",
         detail: `review-handoff:${message.id}:${prior?.id ?? "initial"}`, requestedBy: null,
         payload: { requestThreadReplies: [{ threadId: thread.id, subject: thread.subject, sourceTaskId: thread.sourceTaskId,
-          messageId: message.id, attemptId: attempt.id, intent: handoff.intent, body: message.body,
+          messageId: message.id, attemptId: attempt.id, intent: handoff.intent, body: message.body, ...(handoff.documentReview && { documentReview: handoff.documentReview }),
           interactionId: attempt.sourceId, workProductId: attempt.review?.workProductId, documentId: attempt.reviewedDocument?.documentId,
           revisionId: attempt.review?.revisionId ?? attempt.reviewedDocument?.revisionId ?? handoff.payload?.artifactRevisionId ?? handoff.payload?.reviewedDocument?.revisionId ?? handoff.payload?.revisionId }] },
       });

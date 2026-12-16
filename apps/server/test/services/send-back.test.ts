@@ -111,6 +111,41 @@ describe("the boss sends a held card back", () => {
     expect(updated.messages.filter((message: { body: string }) => message.body.includes(input.body))).toHaveLength(1);
   });
 
+  it("carries a neutral mixed message and inline owner edits across the replacement stage task", async () => {
+    await holdEveryCard();
+    const { workProductId, reviewTaskId } = await aCardInReview();
+    const { requestId, runId } = await heldByTheAnalyst(reviewTaskId);
+    await finishRun(ctx, runId);
+    const endpoint = base() + "/mailbox/conversations";
+    const list = await (await ctx.request("GET", endpoint)).json();
+    const threadId = list.aliases["question:" + requestId];
+    const path = endpoint + "/" + threadId;
+    const { target } = await (await ctx.request("GET", base() + "/interactions/" + requestId + "/document-review")).json();
+    const input = { intent: "feedback", expectedAttemptId: target.attemptId, shownRevisionId: target.revisionId, deliveryKey: newId(),
+      body: "Where did the figure come from? Please update the comparison.", documentReview: { body: "Use the signed quote.",
+        comments: [{ source: "draft", start: 8, end: 14, quote: "signed", prefix: "Use the ", suffix: " quote.", body: "Check its date." }] } };
+    const sent = await ctx.request("POST", path + "/reply", input);
+    expect(sent.status, await sent.clone().text()).toBe(200);
+    const receipt = await sent.json();
+    expect((await cardOf(workProductId)).stageId).toBe(stages.get("review"));
+    const fresh = await (await ctx.request("GET", path)).json();
+    expect(fresh.messages.at(-1)).toMatchObject({ body: input.body, document: { body: input.documentReview.body } });
+    const started = await ctx.request("POST", "/api/v1/agents/me/request-threads/" + threadId + "/messages", {
+      beginRework: true, subject: "Comparison", body: "I used the estimate. I will use the signed quote for the revision.",
+      deliveryKey: newId(), expectedOwnerMessageId: receipt.messageId, expectedAttemptId: target.attemptId,
+    }, { Authorization: "Bearer " + analyst.apiKey.token });
+    expect(started.status, await started.clone().text()).toBe(201);
+    const rework = await openTaskIn(workProductId, "draft");
+    expect(rework).toMatchObject({ assigneeId: writer.id, description: input.body });
+    const updated = await (await ctx.request("GET", path)).json();
+    expect(updated).toMatchObject({ sourceTaskId: rework!.id, waitingReason: "request_changes" });
+    expect(updated.messages.filter((m: { sender: { kind: string } }) => m.sender.kind === "user")).toHaveLength(1);
+    const key = boundAgent(writer.apiKey.token, (await startRun(ctx, companyId, writer.id, rework!.id)).id);
+    const reviewed = await ctx.request("GET", "/api/v1/agents/me/document-reviews/" + requestId, undefined, key);
+    expect(reviewed.status, await reviewed.clone().text()).toBe(200);
+    expect(await reviewed.json()).toMatchObject({ body: input.documentReview.body, note: input.body, annotations: [{ quote: "signed" }] });
+  });
+
   it("moves the card back to Draft, opens the Writer's task with the note, cancels the held task, and wakes the Writer", async () => {
     await holdEveryCard();
     const { workProductId, reviewTaskId } = await aCardInReview();

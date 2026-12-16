@@ -247,10 +247,12 @@ function withBooked(payload: Record<string, unknown>, booked: readonly WakeRow[]
 /** Comment ids accumulate so the run prompt can show every comment that woke it. */
 function mergePayload(existing: Record<string, unknown>, incoming: Record<string, unknown> | undefined): Record<string, unknown> {
   const ids = new Set<string>([...(Array.isArray(existing.commentIds) ? (existing.commentIds as string[]) : []), ...(Array.isArray(incoming?.commentIds) ? (incoming.commentIds as string[]) : [])]);
-  const replies = [
+  const delivered = [
     ...(Array.isArray(existing.requestThreadReplies) ? existing.requestThreadReplies : []),
     ...(Array.isArray(incoming?.requestThreadReplies) ? incoming.requestThreadReplies : []),
   ];
+  // Rework can start while the delivery wake is still pending. Keep the latest state for each owner message.
+  const replies = [...new Map(delivered.map(reply => [reply?.messageId ?? Symbol(), reply])).values()];
   const legacy = [
     ...(Array.isArray(existing.legacyRequests) ? existing.legacyRequests : []),
     ...(Array.isArray(incoming?.legacyRequests) ? incoming.legacyRequests : []),

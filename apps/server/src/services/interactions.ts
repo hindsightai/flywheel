@@ -2,14 +2,14 @@ import { requireIndependentReviewTask } from "./product-review-scope";
 import { assertDeliveryMaterial, deliveryScopeForProduct } from "./delivery-scope";
 import { findWorkProduct } from "../repos/work-products";
 import { unverifiedLegacyHandoff } from "../repos/unverified-handoffs";
-import { approvalDocument, discoverDocumentReview, pinApprovalSubject, submitDocumentReview, type SubmittedDocumentReview } from "./document-review";
+import { assertFeedbackRevision, approvalDocument, discoverDocumentReview, pinApprovalSubject, submitDocumentReview, type SubmittedDocumentReview } from "./document-review";
 import type { DocumentReviewSubmit } from "@hindsight-os/shared";
 import type { RequestThreadActor } from "../repos/request-threads";
 import { requireAttachable, taskReviewDocuments } from "./attached-documents";
 import { refreshApprovalWorkMemoryWithin } from "./work-product-memory";
 import { isDeepStrictEqual } from "node:util";
-import { documents, artifacts, newId, tasks, requestThreads, requestThreadAttempts, requestThreadMessages, pipelineStages, workProducts, type Database, type Executor, type Tx } from "@hindsight-os/db";
-import { and, eq, inArray } from "drizzle-orm";
+import { documents, artifacts, newId, tasks, requestThreads, requestThreadCommands, requestThreadAttempts, requestThreadMessages, pipelineStages, workProducts, type Database, type Executor, type Tx } from "@hindsight-os/db";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import type {
   AnswerOutcome,
   Actor,
@@ -214,6 +214,8 @@ const DELIVERABLE_CHANGED = "This work changed after you opened this request. Th
 type InteractionTransaction = {
   tx: Tx;
   afterCommit: Array<() => void | Promise<void>>;
+  feedbackHandoff?: { ownerAgentId: string; threadId: string; subject: string; attemptId: string; messageId: string;
+    intent: "request_changes"; sourceTaskId: string; body: string; revisionId?: string | undefined };
   documentReview?: SubmittedDocumentReview;
   preparation?: { effect: ApprovePayload["effect"]; prepared: PreparedAct | null } | undefined;
 };
@@ -692,10 +694,10 @@ export function createInteractionService(deps: InteractionServiceDeps) {
       const row = await repo.lockInteraction(tx, companyId, id);
       if (!row) throw new NotFoundError("Interaction not found", { interactionId: id });
       if (options.onlyIfPending && row.status !== "pending") return null;
-      if (row.status !== "pending" && row.status !== "change_requested") throw new ConflictError(`This was already ${row.status}`, { status: row.status });
+      if (row.status !== "pending" && row.status !== "change_requested" && !(scope?.feedbackHandoff && next === "revision_requested" && row.status === "answered")) throw new ConflictError(`This was already ${row.status}`, { status: row.status });
       if (row.status === "change_requested" && row.result?.documentReview) throw new ConflictError("This review was already submitted. Wait for the next review request.");
       const payload = row.payload as unknown as ApprovePayload;
-      const attempt = await assertRequestAttemptOpenForSource(tx, companyId, { kind: "interaction", id }, by.kind === "user" ? options.shownAttemptId ?? null : undefined);
+      const attempt = scope?.feedbackHandoff ? undefined : await assertRequestAttemptOpenForSource(tx, companyId, { kind: "interaction", id }, by.kind === "user" ? options.shownAttemptId ?? null : undefined);
       /*
        * MYORGA-818: a person approves the version of the deliverable they saw. A newer version can arrive while the
        * card is open. The document row stays locked to the commit, so no version lands between this check and the yes.
@@ -715,7 +717,7 @@ export function createInteractionService(deps: InteractionServiceDeps) {
           throw new ConflictError("The attached document changed. Request review of its current revision.", { code: "document_changed" });
         }
       }
-      if (review && by.kind === "user" && attempt?.threadId !== review.threadId) {
+      if (review && by.kind === "user" && (scope?.feedbackHandoff?.threadId ?? attempt?.threadId) !== review.threadId) {
         throw new ConflictError("The review request changed. Reopen the current review before deciding.");
       }
       if (review && next === "approved" && (review.status !== "ready" ||
@@ -744,7 +746,7 @@ export function createInteractionService(deps: InteractionServiceDeps) {
       const status = next === "approved" ? "accepted" : next === "rejected" ? "rejected" : "change_requested";
       // Some effects close their own task, which withdraws all other pending requests on it.
       // Record the winning decision before that cleanup. A failing effect rolls back both writes.
-      const handoff = !options.releasedByRule ? await recordBossDecision(tx, row, by, status, { note }, scope?.documentReview, !scope) : undefined;
+      const handoff = scope?.feedbackHandoff ?? (!options.releasedByRule ? await recordBossDecision(tx, row, by, status, { note }, scope?.documentReview, !scope) : undefined);
       await repo.updateInteraction(tx, id, { status, ...(next === "approved" && payload.effect?.kind === "send_out" ? {
         resolvedByKind: by.kind, resolvedById: by.id, resolvedAt: new Date(), result: { effectState: "done" },
       } : {}) });
@@ -834,7 +836,7 @@ export function createInteractionService(deps: InteractionServiceDeps) {
          * transaction, and blocks the task of the fix before any scheduler reads the wake above. Admission refuses the
          * fix until the lead closes its task, and the close wakes the fix with the note.
          */
-        if (reworkTaskId && by.kind === "user" && note.trim() && deps.notes?.holdFixWithin) await deps.notes.holdFixWithin(tx, { companyId, sourceId: `verdict:${row.taskId}:r${after.round}` }, reworkTaskId);
+        if (!scope?.feedbackHandoff && reworkTaskId && by.kind === "user" && note.trim() && deps.notes?.holdFixWithin) await deps.notes.holdFixWithin(tx, { companyId, sourceId: `verdict:${row.taskId}:r${after.round}` }, reworkTaskId);
       }
       return repo.toTaskInteraction(updated);
     };
@@ -856,7 +858,7 @@ export function createInteractionService(deps: InteractionServiceDeps) {
       if (decided && leftOver) await leftOver().catch((err: unknown) => deps.log.warn("the work after an approved act failed", { companyId, interactionId: id, error: err instanceof Error ? err.message : String(err) }));
       // The work product moves after the decision is written, because the move closes the task that holds the request.
       const outcome = after as { row: repo.InteractionRow; round: number } | null;
-      if (decided && outcome && by.kind === "user" && note.trim() && deps.notes) void deps.notes.route({ companyId, sourceId: `verdict:${outcome.row.taskId}:r${outcome.round}` });
+      if (!scope?.feedbackHandoff && decided && outcome && by.kind === "user" && note.trim() && deps.notes) void deps.notes.route({ companyId, sourceId: `verdict:${outcome.row.taskId}:r${outcome.round}` });
     };
     if (scope) scope.afterCommit.push(finish);
     else await finish();
@@ -1013,6 +1015,48 @@ export function createInteractionService(deps: InteractionServiceDeps) {
     requestApprovalWithin,
     publishExistingReviewWithin: publishInteraction,
     documentReviewTarget: (actor: RequestThreadActor, id: string) => db.transaction(tx => discoverDocumentReview(tx, actor, id)),
+    async startFeedbackRework(author: { companyId: string; agentId: string; taskId: string | null },
+      draft: RequestMessageDraft & { threadId: string }) {
+      const { companyId, agentId } = author;
+      if (!draft.expectedOwnerMessageId || !draft.expectedAttemptId) throw new ValidationError("Identify the feedback message and its attempt.");
+      const afterCommit: InteractionTransaction["afterCommit"] = [];
+      const result = await retryOnLockConflict(() => db.transaction(async tx => {
+        afterCommit.length = 0;
+        const prior = await priorAuthoredRequest(tx, author, draft, null);
+        const [attempt] = await tx.select().from(requestThreadAttempts).where(and(eq(requestThreadAttempts.id, draft.expectedAttemptId!),
+          eq(requestThreadAttempts.threadId, draft.threadId)));
+        const row = attempt?.sourceKind === "interaction" && attempt.sourceId && await repo.lockInteraction(tx, companyId, attempt.sourceId);
+        const [thread] = await tx.select().from(requestThreads).where(and(eq(requestThreads.id, draft.threadId),
+          eq(requestThreads.companyId, companyId), eq(requestThreads.ownerAgentId, agentId))).for("update");
+        if (!row || !thread || thread.sourceTaskId !== author.taskId) throw new NotFoundError("Conversation not found");
+        const [message] = await tx.select().from(requestThreadMessages).where(and(eq(requestThreadMessages.id, draft.expectedOwnerMessageId!),
+          eq(requestThreadMessages.threadId, thread.id)));
+        if (message?.receipt?.kind !== "feedback" || message.receipt.attemptId !== attempt.id || message.sender.kind !== "user") throw new ConflictError("Read the original feedback before starting rework.");
+        const commandKey = and(eq(requestThreadCommands.companyId, companyId), eq(requestThreadCommands.threadId, thread.id),
+          eq(requestThreadCommands.deliveryKey, message.deliveryKey));
+        const [command] = await tx.select({ answer: sql<string | null>`${requestThreadCommands.result}->>'reworkMessageId'` })
+          .from(requestThreadCommands).where(commandKey).for("update");
+        if (!command) throw new ConflictError("The feedback delivery receipt is missing.");
+        if (command.answer) return { threadId: thread.id, messageId: command.answer };
+        const handoff = thread.handoff;
+        if (prior || handoff?.intent !== "feedback" || handoff.ownerMessageId !== message.id || handoff.attemptId !== attempt.id ||
+          row.status !== "answered" || await getOpenRequestAttempt(tx, thread.id))
+          throw new ConflictError("This feedback has been replaced. Read the current request.");
+        const reviewed = handoff.documentReview;
+        const seen = reviewed?.reviewerRevisionId ?? message.receipt.revisionId;
+        await assertFeedbackRevision(tx, row, attempt, seen);
+        const reply = await publishAuthoredRequest(tx, author, draft);
+        await tx.update(requestThreads).set({ handoff: { ...handoff, intent: "request_changes" } }).where(eq(requestThreads.id, thread.id));
+        const feedbackHandoff = { threadId: thread.id, ownerAgentId: agentId, subject: thread.subject, sourceTaskId: row.taskId,
+          attemptId: attempt.id, messageId: message.id, intent: "request_changes" as const, body: message.body, revisionId: seen ?? undefined };
+        await decideApprove(companyId, row.id, "revision_requested", message.body, { kind: "user", id: message.sender.id },
+          { shownAttemptId: attempt.id, shownRevision: seen ?? undefined }, { tx, afterCommit, feedbackHandoff, ...(reviewed && { documentReview: reviewed }) });
+        await tx.update(requestThreadCommands).set({ result: sql`jsonb_set(${requestThreadCommands.result}, '{reworkMessageId}', to_jsonb(${reply.messageId}::text))` }).where(commandKey);
+        return { threadId: thread.id, messageId: reply.messageId };
+      }));
+      for (const finish of afterCommit) await finish();
+      return result;
+    },
     async requestThreadChangesWithin(scope: InteractionTransaction, actor: RequestThreadActor, id: string, attemptId: string, note: string, submissionId: string) {
       const by: Actor = { kind: "user", id: actor.userId };
       const { target } = await discoverDocumentReview(scope.tx, actor, id);
