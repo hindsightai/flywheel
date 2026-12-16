@@ -37,6 +37,22 @@ export function findReportResources(href: string, nodes: AxNode[], report: Repor
   const children = (node: AxNode) => (node.childIds ?? []).map(id => byId.get(id)).filter((child): child is AxNode => !!child);
   const role = (node: AxNode) => node.role?.value;
   const label = (node: AxNode) => String(node.name?.value ?? "").trim();
+  // Browsers may insert presentational wrappers between grid, row group, row and cell.
+  // Keep semantic peers in document order without crossing into another table, control or frame.
+  function semanticChildren(parent: AxNode): AxNode[] {
+    const peers: AxNode[] = [];
+    const queue = children(parent).reverse();
+    while (queue.length) {
+      const node = queue.pop()!;
+      if (role(node) === "RootWebArea" || role(node) === "Iframe") continue;
+      if (node.ignored || ["none", "generic", "presentation", "rowgroup"].includes(String(role(node)))) {
+        queue.push(...children(node).reverse());
+      } else {
+        peers.push(node);
+      }
+    }
+    return peers;
+  }
   const root = nodes.find(node => role(node) === "RootWebArea");
   if (!root) return [];
   const pending = [...children(root)];
@@ -48,15 +64,13 @@ export function findReportResources(href: string, nodes: AxNode[], report: Repor
       pending.push(...children(node));
       continue;
     }
-    const rows = children(node).flatMap(child => role(child) === "rowgroup" ? children(child) : [child])
-      .filter(child => !child.ignored && role(child) === "row");
-    const columns = rows.map(children).find(cells => cells.some(cell => role(cell) === "columnheader" && label(cell) === report.resourceColumn));
+    const rows = semanticChildren(node).filter(child => role(child) === "row").map(semanticChildren);
+    const columns = rows.find(cells => cells.some(cell => role(cell) === "columnheader" && label(cell) === report.resourceColumn));
     if (!columns) continue;
     const resource = columns.findIndex(cell => role(cell) === "columnheader" && label(cell) === report.resourceColumn);
     const metric = columns.findIndex(cell => role(cell) === "columnheader" && label(cell) === report.resultColumn);
     if (metric < 0) continue;
-    for (const row of rows) {
-      const cells = children(row);
+    for (const cells of rows) {
       const id = cells[resource], value = cells[metric];
       if (cells.length !== columns.length || !id || !value || id.ignored || value.ignored ||
         role(id) !== "gridcell" || role(value) !== "gridcell") continue;

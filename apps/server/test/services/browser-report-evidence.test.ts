@@ -11,7 +11,7 @@ function table(headers: string[], rows: string[][], name = "Report data."): AxNo
   }
   const header = item("row", "", headers.map(cell => item("columnheader", cell)));
   const body = rows.map(row => item("row", "", row.map(cell => item("gridcell", cell))));
-  item("RootWebArea", "", [item("grid", name, [header, ...body])]);
+  item("RootWebArea", "", [item("grid", name, [item("rowgroup", "", [item("generic", "", [header]), ...body])])]);
   return nodes;
 }
 const headers = ["Index", "Page path and screen class", "Hostname", "Views", "Active users"];
