@@ -5944,6 +5944,8 @@ export const requestThreadMessages = hos.table(
   (t) => [
     foreignKey({ columns: [t.companyId, t.threadId], foreignColumns: [requestThreads.companyId, requestThreads.id], name: "request_message_thread_fk" }).onDelete("cascade"),
     unique("request_message_company_delivery_uq").on(t.companyId, t.deliveryKey),
+    index("request_message_product_baseline_idx").on(t.companyId, sql`(${t.receipt}->'baseline'->>'workProductId')`, t.threadId, t.sequence.desc())
+      .where(sql`${t.receipt}->'baseline'->>'workProductId' is not null`),
     unique("request_message_thread_sequence_uq").on(t.threadId, t.sequence),
     unique("request_message_thread_id_uq").on(t.threadId, t.id),
   ],

@@ -1,0 +1,1 @@
+CREATE INDEX "request_message_product_baseline_idx" ON "hindsight_os"."request_thread_messages" USING btree ("company_id",("receipt"->'baseline'->>'workProductId'),"thread_id","sequence" DESC NULLS LAST) WHERE "hindsight_os"."request_thread_messages"."receipt"->'baseline'->>'workProductId' is not null;
