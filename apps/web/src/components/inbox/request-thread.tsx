@@ -415,7 +415,7 @@ function RequestReadingPane({ thread, rows, returnTo, access, feedback, embedded
             <ThreadMessage key={message.id} kind={message.sender.kind} sender={message.sender.kind === "user" && message.sender.id === boss ? t("you") : message.sender.role}
               agentId={message.sender.id} team={message.sender.team} at={message.createdAt}>
               {message.receipt ? <p className="whitespace-pre-wrap break-words">{message.body}</p> :
-                <Markdown slug={company.slug} topHeading={3} className="max-w-[70ch] break-words text-[15px] leading-7">{message.body}</Markdown>}
+                <Markdown slug={company.slug} pinnedReviewMaterial={message.attempt && message.sender.kind === "agent" ? text : null} topHeading={3} className="max-w-[70ch] break-words text-[15px] leading-7">{message.body}</Markdown>}
               {workReview && message === activeMessage && !review && !hasDocument && payload?.subject &&
                 <RequestSubject subject={payload.subject} tests={payload.effect?.kind === "accept_plan" ? payload.effect.tests : undefined} />}
               {primaryFiles.map(renderFile)}

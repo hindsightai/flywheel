@@ -5,6 +5,7 @@ import type { ReactNode } from "react";
 import { reviewMarkdownPositions } from "@/lib/review-markdown";
 import remarkGfm from "remark-gfm";
 import { cn } from "@hindsight-os/ui";
+import { omitRepeatedReviewParagraphs } from "@/lib/review-cover";
 import { linkifyIdentifiers } from "@/lib/linkify-identifiers";
 
 /**
@@ -14,14 +15,15 @@ import { linkifyIdentifiers } from "@/lib/linkify-identifiers";
  * document never adds a second page h1; only http(s) links open in a new tab. `topHeading` is the level of a
  * document's `#`. A text under an h3 of the page gives 4, so the headings of the page stay in order.
  */
-export function Markdown({ children, className, slug, topHeading = 2, reviewBlock, reviewHighlights }: { children: string; className?: string | undefined; slug?: string | undefined; topHeading?: 2 | 3 | 4 | undefined; reviewHighlights?: { start: number; end: number }[]; reviewBlock?: (start: number, end: number, content: ReactNode) => ReactNode }) {
+export function Markdown({ children, className, slug, topHeading = 2, reviewBlock, reviewHighlights, pinnedReviewMaterial }: { children: string; pinnedReviewMaterial?: string | null | undefined; className?: string | undefined; slug?: string | undefined; topHeading?: 2 | 3 | 4 | undefined; reviewHighlights?: { start: number; end: number }[]; reviewBlock?: (start: number, end: number, content: ReactNode) => ReactNode }) {
   const heading = (depth: number, headingClassName: string) => {
     const Tag = `h${Math.min(6, topHeading + depth - 1)}` as "h2" | "h3" | "h4" | "h5" | "h6";
     const Heading = ({ node: _node, ...props }: React.ComponentProps<"h2"> & { node?: unknown }) => <Tag className={headingClassName} {...props} />;
     return Heading;
   };
   // With an organization to point at, a task identifier written in prose becomes a link to its task.
-  const plugins = slug ? [remarkGfm, linkifyIdentifiers(slug)] : [remarkGfm];
+  const plugins = [remarkGfm, ...(slug ? [linkifyIdentifiers(slug)] : []),
+    ...(pinnedReviewMaterial ? [omitRepeatedReviewParagraphs(pinnedReviewMaterial)] : [])];
   return (
     // `break-words` breaks a word that is wider than the box, so the text stays inside its card.
     <div className={cn("flex min-w-0 flex-col gap-3 break-words text-[13px] leading-[19px] text-foreground", className)}>

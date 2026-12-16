@@ -886,3 +886,23 @@ it("keeps approval disabled when the legacy pinned asset is missing", async () =
   expect(screen.getByText("The review evidence is unavailable.")).toBeVisible();
   expect(screen.getByRole("textbox", { name: "Feedback for the Publisher" })).toBeEnabled();
 });
+
+it.each([true, false])("shows the owner's question and change note once beside a repeated pinned passage (new server: %s)", async supportsReviewFeedback => {
+  const passage = "On a clear morning, light reaches the pond at a low angle and reflects off the water before it reaches the camera.";
+  const question = "May I send this version to the team?";
+  const change = "I kept the last shot. The earlier cut used a different frame.";
+  const current = cut(2, true);
+  const material = `## Narration\n\n${passage}\n\n## Working notes\n\nKeep the camera still.\n\n${question}`;
+  const thread = { ...review(), supportsReviewFeedback, messages: [{
+    ...current, attachments: [], body: [question, passage, change].join("\n\n"),
+    review: { ...current.review!, assetId: null, markdown: material },
+  }] };
+  mockFetch(routes(() => thread));
+  globalThis.__hosTestSearch = `item=${thread.id}`;
+  renderWithProviders(<MailboxPage />, { company: company() });
+  await waitFor(() => expect(screen.getByText(question)).toBeVisible());
+  expect(screen.getByText(change)).toBeVisible();
+  expect(screen.queryByText(passage, { exact: true })).toBeNull();
+  await userEvent.click(screen.getByRole("button", { name: "Review version 2" }));
+  expect(within(screen.getByRole("dialog")).getByText(passage)).toBeVisible();
+});
