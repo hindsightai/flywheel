@@ -236,6 +236,10 @@ export function createConnectorAppsService(deps: ConnectorAppsDeps) {
         .orderBy(asc(connectorAppSnapshots.toolkit));
       const inventory: InstalledServiceAccount[] = [];
       for (const connection of connections) {
+        if (connection.config.customMcp === true && connection.enabled) {
+          inventory.push({ connectionId: connection.id, identity: connection.applicationKey, name: connection.name, provider: "direct", account: null, checkedAt: connection.healthCheckedAt ?? connection.createdAt });
+          continue;
+        }
         const provider = connection.applicationKey;
         if (provider !== "composio" && provider !== "arcade") continue;
         const snapshots = rows.filter(row => row.connectionId === connection.id);

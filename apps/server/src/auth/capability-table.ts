@@ -126,6 +126,12 @@ export const ROUTE_CAPABILITIES: readonly (readonly [method: string, path: strin
   ["POST", "chat/endpoints/{id}/identity-links", "connections:configure"],
   ["DELETE", "comments/{id}", "tasks:write"],
   ["PATCH", "comments/{id}", "tasks:write"],
+  ["POST", "connectors/custom-mcp/connections/{connectionId}/reconnect", "connections:configure"],
+  ["POST", "connectors/custom-mcp/drafts", "connections:configure"],
+  ["POST", "connectors/custom-mcp/drafts/{draftId}/probe", "connections:configure"],
+  ["POST", "connectors/custom-mcp/drafts/{draftId}/oauth", "connections:configure"],
+  ["POST", "connectors/custom-mcp/drafts/{draftId}/save", "connections:configure"],
+  ["DELETE", "connectors/custom-mcp/drafts/{draftId}", "connections:configure"],
   ["POST", "connectors/apps/sync", "connections:configure"],
   ["POST", "connectors/{identity}/connect", "connections:configure"],
   /** The person picks the tool a connect task will connect. Same hand as the connect. */

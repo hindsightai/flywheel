@@ -144,6 +144,9 @@ export async function main() {
     await app.browsers.reapLeftovers(bootedAt).catch((err) => log.error("left-over browsers could not be killed", { error: describeError(err) }));
   }
   const publicApi = role === "api" || role === "all";
+  const expireMcpDrafts = () => services.customMcp.expire().catch(() => log.error("Could not expire custom MCP setup drafts"));
+  if (publicApi) void expireMcpDrafts();
+  const draftCleanup = publicApi ? setInterval(expireMcpDrafts, 60_000).unref() : null;
   const server = serve({ fetch: publicApi ? app.fetch : (request) => {
     if (request.method === "GET" && new URL(request.url).pathname === "/api/v1/health") return app.fetch(request);
     return new Response(null, { status: 404 });
@@ -184,6 +187,7 @@ export async function main() {
     force.unref();
     try {
       await stopRole?.();
+      if (draftCleanup) clearInterval(draftCleanup);
       app.runtime.stop();
       await Promise.all([services.slackInboxWorker.stopDelivery(), services.workMemoryDelivery.stopDelivery(), services.feedbackDecisions.stopDelivery()]);
       // Each agent runs in its own process group and outlives the server unless the server ends it. The runs go

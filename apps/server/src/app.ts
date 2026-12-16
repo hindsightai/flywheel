@@ -1,3 +1,5 @@
+import { customMcpRoutes } from "./routes/custom-mcp";
+import { createCustomMcpService } from "./services/custom-mcp";
 import type { MetricSourceFor } from "./services/catalog-source-reader";
 import { resumeWorkCapacityWaiters } from "./services/work-capacity";
 import { similarWorkRoutes } from "./routes/agent-similar-work";
@@ -567,7 +569,7 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
     if (!pluginRef.current) throw new ConflictError("This instance has no plugin host", { pluginKey });
     return pluginRef.current.openSession(companyId, pluginKey, caller);
   } };
-  const toolConnectionsOAuth: { current: ((row: { id: string; companyId: string; authKind: string }) => OAuthClientProvider | null) | null } = { current: null };
+  const toolConnectionsOAuth: { current: ((row: { id: string; companyId: string; authKind: string; config: Record<string, unknown> }) => OAuthClientProvider | null) | null } = { current: null };
   /**
    * Browsers: the hosted-browser provider's connection is answered by this server's own seven tools, through the
    * same policy as every other connection's. Built here, before the tool layer, because the tool layer routes to it.
@@ -602,8 +604,9 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   // exist" has one answer and the profile layer never asks a connector anything.
   const toolProfiles = createToolProfilesService({ db: deps.db, log: deps.log, toolConnections, trust });
   /** P5b close: the services that publish an endpoint of their own, connected directly by the method their definition declares. */
+  const customMcp = createCustomMcpService({ db: deps.db, box: instanceKey ? createSecretBox(instanceKey) : null, publicUrl: config.publicUrl, connector, secrets, connections: toolConnections, oauthAuth: deps.oauthAuth });
   const connectorDirect = createConnectorDirectService({ db: deps.db, log: deps.log, toolConnections, secrets, toolProfiles, publicUrl: config.publicUrl, authFn: deps.oauthAuth });
-  toolConnectionsOAuth.current = (row) => connectorDirect.oauthProviderFor(row);
+  toolConnectionsOAuth.current = (row) => row.config.customMcp === true ? customMcp.oauthProviderFor(row) : connectorDirect.oauthProviderFor(row);
   const aggregators = createAggregatorsService({
     db: deps.db,
     log: deps.log,
@@ -1015,7 +1018,7 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
     await retryTeamPlanLimit(deps.db, wakes, companyId, teamId, actor);
     kicker.kick();
   };
-  return { slackInboxWorker, retryPlanLimit, similarWork, workMemoryDelivery, workMemorySettings, feedbackDecisions, lookbackReports, slots, provides, principal, currentActor, instance, mailbox, mail, requestThreadReads, requestThreadMutations, mailboxConversations, attention, attachments, audit, artifacts, conversations, statusCards, routines, keptRoutines, routineFireLimit, annotations, pipelines, teamSetup, setup, waiting, teams: companyTeams, businessFunctions, functionRemoval, progress, decisions, reviews, experiments, teamTests, northStars, hypotheses: hypothesesService, goals: goalsService, schedule, outcomeLoop, facts, kpis, rules, personNotes, decide, feedbackRouter, setupChanges, teamChanges, taskSkill, ruleHolds, plans, solutions, skills: skillsService, plugins: pluginsService, portability, connectorDirect, publicMcpExtras, browsers, learnings, companies, keys, blockers, trust, governance, interactions, bus, organizationEvents, runs, costs, budgets, wakes, agents, agentApi, projects, tasks, workProducts, stageMoves, documents, environments, inbox, overview, activity, teamBanks, registry, secrets, secretProposals, accessRequests, aggregators, channels, emailChannels, connectors, waysToConnect, connectionReach, connectTasks, improvements, heldActs, pendingConnects, connectorConnect, connectorApps, toolConnections, toolProfiles, toolPolicies, toolPermissions, toolPermissionSettings, toolInvocations, toolActionRequests, toolCatalogStart, toolGateways, publicMcp, toolRuntime, harnesses, claudeLogin, supervisor, runtime };
+  return { slackInboxWorker, retryPlanLimit, similarWork, workMemoryDelivery, workMemorySettings, feedbackDecisions, lookbackReports, slots, provides, principal, currentActor, instance, mailbox, mail, requestThreadReads, requestThreadMutations, mailboxConversations, attention, attachments, audit, artifacts, conversations, statusCards, routines, keptRoutines, routineFireLimit, annotations, pipelines, teamSetup, setup, waiting, teams: companyTeams, businessFunctions, functionRemoval, progress, decisions, reviews, experiments, teamTests, northStars, hypotheses: hypothesesService, goals: goalsService, schedule, outcomeLoop, facts, kpis, rules, personNotes, decide, feedbackRouter, setupChanges, teamChanges, taskSkill, ruleHolds, plans, solutions, skills: skillsService, plugins: pluginsService, portability, customMcp, connectorDirect, publicMcpExtras, browsers, learnings, companies, keys, blockers, trust, governance, interactions, bus, organizationEvents, runs, costs, budgets, wakes, agents, agentApi, projects, tasks, workProducts, stageMoves, documents, environments, inbox, overview, activity, teamBanks, registry, secrets, secretProposals, accessRequests, aggregators, channels, emailChannels, connectors, waysToConnect, connectionReach, connectTasks, improvements, heldActs, pendingConnects, connectorConnect, connectorApps, toolConnections, toolProfiles, toolPolicies, toolPermissions, toolPermissionSettings, toolInvocations, toolActionRequests, toolCatalogStart, toolGateways, publicMcp, toolRuntime, harnesses, claudeLogin, supervisor, runtime };
 }
 export type Services = ReturnType<typeof createServices>;
 
@@ -1045,7 +1048,7 @@ function selfHostedBrowserHost(config: Config, log: Logger, dataDir: string): Lo
 }
 
 export function createApp({ config, deps, services = createServices({ config, deps }) }: { config: Config; deps: AppDeps; services?: Services }) {
-  const { slots, provides, principal, currentActor, instance, mailbox, mail, requestThreadReads, requestThreadMutations, mailboxConversations, attention, attachments, audit, artifacts, conversations, statusCards, routines, routineFireLimit, annotations, pipelines, waiting, teams, businessFunctions, functionRemoval, progress, decisions, experiments, teamTests, northStars, hypotheses, goals, outcomeLoop, facts, kpis, rules, ruleHolds, plans, solutions, skills: skillsService, plugins: pluginsService, portability, connectorDirect, publicMcpExtras, browsers, learnings, companies, keys, trust, interactions, bus, organizationEvents, runs, costs, budgets, agents, agentApi, projects, tasks, workProducts, documents, environments, inbox, overview, activity, secrets, secretProposals, accessRequests, aggregators, channels, emailChannels, connectors, waysToConnect, connectionReach, connectTasks, improvements, heldActs, pendingConnects, connectorConnect, connectorApps, toolConnections, toolProfiles, toolPolicies, toolPermissionSettings, toolInvocations, toolActionRequests, toolGateways, publicMcp, toolRuntime, harnesses, claudeLogin, runtime } = services;
+  const { slots, provides, principal, currentActor, instance, mailbox, mail, requestThreadReads, requestThreadMutations, mailboxConversations, attention, attachments, audit, artifacts, conversations, statusCards, routines, routineFireLimit, annotations, pipelines, waiting, teams, businessFunctions, functionRemoval, progress, decisions, experiments, teamTests, northStars, hypotheses, goals, outcomeLoop, facts, kpis, rules, ruleHolds, plans, solutions, skills: skillsService, plugins: pluginsService, portability, customMcp, connectorDirect, publicMcpExtras, browsers, learnings, companies, keys, trust, interactions, bus, organizationEvents, runs, costs, budgets, agents, agentApi, projects, tasks, workProducts, documents, environments, inbox, overview, activity, secrets, secretProposals, accessRequests, aggregators, channels, emailChannels, connectors, waysToConnect, connectionReach, connectTasks, improvements, heldActs, pendingConnects, connectorConnect, connectorApps, toolConnections, toolProfiles, toolPolicies, toolPermissionSettings, toolInvocations, toolActionRequests, toolGateways, publicMcp, toolRuntime, harnesses, claudeLogin, runtime } = services;
   const app = new OpenAPIHono<AppEnv>({
     defaultHook: (result, c) => {
       if (!result.success) {
@@ -1166,6 +1169,7 @@ export function createApp({ config, deps, services = createServices({ config, de
   // Last, and the comment on `chatUnknownProviderRoute` says why: every provider's door names itself in its own
   // path pattern so none can shadow another, and this catches what none of them claimed.
   app.route("/", chatUnknownProviderRoute());
+  app.route("/", customMcpRoutes(customMcp, { db: deps.db, principal, tenancy: slots.TENANCY }, (companyId, userId, binding, connectionId, tx) => accessRequests.noteCustomConnection(companyId, userId, binding, connectionId, tx)));
   app.route("/", connectorRoutes({ db: deps.db, connectors, connectorConnect, accessRequests, connectorDirect, connectorApps, connectTasks, currentUser: deps.currentUser }));
   app.route("/", connectorWaysRoutes({ waysToConnect, connectTasks, pendingConnects, currentUser: deps.currentUser }));
   app.route("/", connectionReachRoutes({ connectionReach, inspect: createAgentToolInspection({ db: deps.db, connectionReach, toolInvocations, toolPermissions: toolPermissionSettings }) }));

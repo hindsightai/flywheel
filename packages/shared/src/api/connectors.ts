@@ -231,7 +231,7 @@ export const ConnectorAppAccount = z
 export type ConnectorAppAccount = z.infer<typeof ConnectorAppAccount>;
 
 export const InstalledServiceAccount = z.object({
-  connectionId: Id, identity: z.string(), name: z.string(), provider: AggregatorProvider,
+  connectionId: Id, identity: z.string(), name: z.string(), provider: z.union([AggregatorProvider, z.literal("direct")]),
   account: ConnectorAppAccount.nullable(), checkedAt: z.iso.datetime(),
 });
 export type InstalledServiceAccount = z.infer<typeof InstalledServiceAccount>;
@@ -445,3 +445,30 @@ export const ConnectorAppSyncState = z
   })
   .meta({ id: "ConnectorAppSyncState" });
 export type ConnectorAppSyncState = z.infer<typeof ConnectorAppSyncState>;
+
+export const CustomMcpDraftCreate = z.object({
+  url: z.string().url().max(4096),
+  accessRequest: AccessConnectBinding.optional(),
+});
+export const CustomMcpDraftResult = z.object({ draftId: Id, origin: z.string(), callbackUrl: z.string() });
+export const CustomMcpCredential = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("none") }),
+  z.object({ kind: z.literal("bearer"), value: z.string().min(1).max(8192).regex(/^[^\r\n]+$/) }),
+  z.object({ kind: z.literal("header"), headerName: z.string().regex(/^[A-Za-z][A-Za-z0-9-]{0,63}$/), value: z.string().min(1).max(8192).regex(/^[^\r\n]+$/) }),
+]);
+export const CustomMcpProbe = z.object({ credential: CustomMcpCredential.optional() });
+export const CustomMcpProbeResult = z.object({
+  status: z.enum(["discovered", "oauth_offered", "credentials_required", "unsupported", "failed"]),
+  tools: z.array(z.object({ name: z.string(), description: z.string() })),
+  accountLabel: z.string().optional(),
+  requiresPublicResourceConfirmation: z.boolean().optional(),
+  scopes: z.array(z.string()).optional(),
+});
+export const CustomMcpOAuth = z.object({ confirmPublicResource: z.boolean().optional(), clientId: z.string().min(1).max(1024).optional(), clientSecret: z.string().min(1).max(4096).optional() });
+export const CustomMcpOAuthResult = z.object({ authorizationUrl: z.string() });
+export const CustomMcpSave = z.object({ name: z.string().trim().min(1).max(120), operations: z.array(z.string().min(1).max(128)).min(1).max(1024), confirmShared: z.literal(true) });
+export const CustomMcpSaveResult = z.object({ connectionId: Id });
+export type CustomMcpDraftResult = z.infer<typeof CustomMcpDraftResult>;
+export type CustomMcpProbeResult = z.infer<typeof CustomMcpProbeResult>;
+export type CustomMcpOAuthResult = z.infer<typeof CustomMcpOAuthResult>;
+export type CustomMcpSaveResult = z.infer<typeof CustomMcpSaveResult>;

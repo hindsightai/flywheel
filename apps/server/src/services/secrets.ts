@@ -379,33 +379,33 @@ export function createSecretsService(deps: SecretsServiceDeps) {
      * The last check is the first of the two gates on a reviewed agent's keys. Refusing the binding is not enough
      * on its own — a boundary can be narrowed after the row exists — which is why `resolveForTool` checks again.
      */
-    async bind(companyId: string, input: CompanySecretBindingCreate, actor: Actor | null): Promise<CompanySecretBinding> {
+    async bind(companyId: string, input: CompanySecretBindingCreate, actor: Actor | null, tx: Executor = db): Promise<CompanySecretBinding> {
       await requireCompany(companyId);
       const secret =
         input.scope === "company"
-          ? await findSecret(db, companyId, input.key)
+          ? await findSecret(tx, companyId, input.key)
           : // A `user`-scoped binding points at a declaration, not at one member's stored value: the value is per
             // reader and P5a has no reader at call time. The declaration is what must exist.
-            await findDefinitionByKey(db, companyId, input.key);
+            await findDefinitionByKey(tx, companyId, input.key);
       if (!secret) throw new NotFoundError("Secret not found", { key: input.key });
       if (input.targetType === "tool_connection") {
-        const [connection] = await db
+        const [connection] = await tx
           .select({ id: toolConnections.id })
           .from(toolConnections)
           .where(and(eq(toolConnections.companyId, companyId), eq(toolConnections.id, input.targetId)))
           .limit(1);
         if (!connection) throw new NotFoundError("Connection not found", { connectionId: input.targetId });
       }
-      const agent = input.targetType === "agent" ? await findAgent(db, companyId, input.targetId) : null;
+      const agent = input.targetType === "agent" ? await findAgent(tx, companyId, input.targetId) : null;
       if (input.targetType === "agent" && !agent) throw new NotFoundError("Agent not found", { agentId: input.targetId });
-      if (await findBindingAtPath(db, companyId, input.targetType, input.targetId, input.configPath)) {
+      if (await findBindingAtPath(tx, companyId, input.targetType, input.targetId, input.configPath)) {
         throw new ConflictError("Something is already bound at that path", { targetType: input.targetType, targetId: input.targetId, configPath: input.configPath });
       }
       if (agent) {
         const allowed = await deps.trust.boundarySecretKeys(companyId, agent.id);
         if (allowed && !allowed.includes(input.key)) throw new ForbiddenError(sentences.secretNotBound(agent.name, input.key), { code: "secret_not_bound", key: input.key, agentId: agent.id });
       }
-      const row = await insertBinding(db, {
+      const row = await insertBinding(tx, {
         id: newId(),
         companyId,
         key: input.key,

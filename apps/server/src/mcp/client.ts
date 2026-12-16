@@ -1,8 +1,9 @@
+import { customMcpFetch } from "./destination";
 import type { BrowserDelivery } from "../services/delivery-calls";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { getDefaultEnvironment, StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
-import type { OAuthClientProvider } from "@modelcontextprotocol/sdk/client/auth.js";
+import { extractWWWAuthenticateParams, type OAuthClientProvider } from "@modelcontextprotocol/sdk/client/auth.js";
 
 /** One tool, exactly as a connection advertises it. `annotations` is the server's own claim about its effect. */
 export interface McpToolDescriptor {
@@ -38,6 +39,8 @@ export type McpConnector = (input: {
    * connection that has a key passes none of this and nothing about it changes.
    */
   authProvider?: OAuthClientProvider | undefined;
+  onScopeChallenge?: (operation: string, scope: string) => Promise<void>;
+  fetch?: ReturnType<typeof customMcpFetch> | undefined;
   signal: AbortSignal;
 }) => Promise<McpSession>;
 
@@ -97,20 +100,55 @@ export const defaultConnector: McpConnector = async (input) => {
     // The SDK's `StreamableHTTPClientTransport` declares `sessionId: string | undefined` where `Transport`
     // declares it optional; under `exactOptionalPropertyTypes` those are different types, and that mismatch is
     // the whole of what this cast says.
-    const transport = new StreamableHTTPClientTransport(url, { requestInit: { headers }, ...(input.authProvider ? { authProvider: input.authProvider } : {}) });
-    await client.connect(transport as unknown as Parameters<typeof client.connect>[0]);
+    const origins = [url.origin, ...(typeof input.config.issuerOrigin === "string" ? [input.config.issuerOrigin] : [])];
+    const guarded = input.config.customMcp === true ? customMcpFetch(origins, input.signal, async (response, init) => {
+      if (response.status !== 403 || !input.onScopeChallenge || typeof init.body !== "string") return;
+      const { scope, error } = extractWWWAuthenticateParams(response);
+      if (error !== "insufficient_scope" || !scope || !/^[A-Za-z0-9._:/ -]{1,512}$/.test(scope)) return;
+      const rpc = JSON.parse(init.body);
+      if (rpc.method !== "tools/call" || typeof rpc.params?.name !== "string") return;
+      await input.onScopeChallenge(rpc.params.name, scope);
+      throw new Error("The account needs additional consent for this operation");
+    }) : undefined;
+    const fetchFn = input.fetch ?? guarded;
+    const transport = new StreamableHTTPClientTransport(url, { ...(fetchFn ? { fetch: fetchFn } : {}), requestInit: { headers }, ...(input.authProvider ? { authProvider: input.authProvider } : {}) });
+    try {
+      await client.connect(transport as unknown as Parameters<typeof client.connect>[0]);
+    } catch (error) {
+      await client.close().catch(() => undefined);
+      if (guarded) throw new Error("The custom MCP connection failed");
+      throw error;
+    }
   }
   return {
     async listTools() {
-      const { tools } = await client.listTools();
-      return tools.map((t) => ({
-        name: t.name,
-        description: t.description ?? "",
-        inputSchema: (t.inputSchema ?? {}) as Record<string, unknown>,
-        annotations: t.annotations as McpToolDescriptor["annotations"],
-      }));
+      try {
+        const page = await client.listTools();
+        const tools = [...page.tools];
+        const seen = new Set<string>();
+        let cursor = page.nextCursor;
+        while (input.config.customMcp === true && cursor) {
+          if (seen.has(cursor) || seen.size >= 50 || tools.length > 1024) throw new Error("Invalid tool list");
+          seen.add(cursor);
+          const more = await client.listTools({ cursor });
+          tools.push(...more.tools);
+          cursor = more.nextCursor;
+        }
+        return tools.map(t => ({
+          name: t.name, description: t.description ?? "", inputSchema: (t.inputSchema ?? {}) as Record<string, unknown>,
+          annotations: t.annotations as McpToolDescriptor["annotations"],
+        }));
+      } catch (error) {
+        if (input.config.customMcp === true) throw new Error("Could not read the custom MCP catalog");
+        throw error;
+      }
     },
-    callTool: (name, args) => client.callTool({ name, arguments: args }).then((r) => r as unknown),
+    async callTool(name, args) {
+      try { return await client.callTool({ name, arguments: args }); } catch (error) {
+        if (input.config.customMcp === true) throw new Error("The custom MCP operation failed");
+        throw error;
+      }
+    },
     close: () => client.close(),
   };
 };

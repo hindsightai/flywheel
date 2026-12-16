@@ -155,6 +155,7 @@ export interface TestContextOptions {
   claimLockTimeoutMs?: number;
   /** P5b close: the SDK's `auth()` for direct OAuth sign-ins; a suite hands in one that never dials out. */
   oauthAuth?: AppDeps["oauthAuth"];
+  mcp?: AppDeps["mcp"];
   /** P5b close: where subscription deliveries go; a suite is the other end. */
   publicMcpFetch?: AppDeps["publicMcpFetch"];
   /** Browsers: the suite is Browser Use Cloud. */
@@ -300,7 +301,7 @@ export async function createTestContext(configOverrides: Partial<Config> = {}, o
     providers,
     harnessProbes: probeDeps,
     spawnPty: () => claudePty,
-    mcp: fakeMcp.connector,
+    mcp: options.mcp ?? fakeMcp.connector,
     slack: fakeSlack.client,
     agentmail: fakeAgentMail.client,
     discord: fakeDiscord.client,

@@ -1,4 +1,5 @@
-import { newId, type Database } from "@hindsight-os/db";
+import { and, eq, sql } from "drizzle-orm";
+import { toolConnections, newId, type Database, type Tx } from "@hindsight-os/db";
 import { classifyRisk, type Actor, type ConnectionGrant, type ConnectionGrantCreate, type ConnectionGrantDelegationCreate, type ToolApplication, type ToolApplicationCreate, type ToolCatalogEntry, type ToolCatalogEntryStatus, type ToolCatalogRefresh, type ToolConnection, type ToolConnectionCreate, type ToolConnectionPatch, type ToolRiskLevel } from "@hindsight-os/shared";
 import { toolVersionHash } from "../crypto/tool-hashes";
 import { ConflictError, DomainError, NotFoundError, ValidationError } from "../errors";
@@ -30,7 +31,7 @@ export interface ToolConnectionsDeps {
    * P5b close: the `OAuthClientProvider` a session on an `oauth` connection is opened with, over the vault keys
    * the sign-in wrote. Null for every other kind of connection, and absent where nothing can sign in (tests).
    */
-  oauthProvider?: ((row: { id: string; companyId: string; authKind: string }) => OAuthClientProvider | null) | undefined;
+  oauthProvider?: ((row: { id: string; companyId: string; authKind: string; config: Record<string, unknown> }) => OAuthClientProvider | null) | undefined;
   /**
    * Browsers: a connection to the hosted-browser provider is answered by the browser service rather than by a
    * connector — its tools are this server's own, executed here, on the key the vault resolved for the session.
@@ -232,6 +233,14 @@ export function createToolConnectionsService(deps: ToolConnectionsDeps) {
       config: { ...row.config, __connectionId: row.id },
       credentials,
       ...(authProvider ? { authProvider } : {}),
+      ...(row.config.customMcp === true && authProvider ? {
+        onScopeChallenge: async (operation: string, scope: string) => {
+          if (!Array.isArray(row.config.selectedOperations) || !row.config.selectedOperations.includes(operation)) return;
+          const challenge = JSON.stringify({ operation, scope });
+          await db.update(toolConnections).set({ config: sql`jsonb_set(${toolConnections.config}, '{scopeChallenge}', ${challenge}::jsonb)` })
+            .where(and(eq(toolConnections.id, row.id), eq(toolConnections.companyId, row.companyId), sql`${toolConnections.config}->>'oauthGeneration' = ${String(row.config.oauthGeneration)}`));
+        },
+      } : {}),
       signal: AbortSignal.timeout(SESSION_TIMEOUT_MS),
     });
   }
@@ -253,6 +262,43 @@ export function createToolConnectionsService(deps: ToolConnectionsDeps) {
   }
 
   const service = {
+    /** Publish exactly the previewed account and operations in the same transaction as its vault bindings. */
+    async installCustomMcp(tx: Tx, companyId: string, input: {
+      id: string; generation: string; previousGeneration?: string | undefined; name: string; origin: string; issuerOrigin?: string | undefined; oauthResource?: string | undefined; userId: string;
+      authKind: "api_key" | "oauth" | "none"; credentialKeys: string[]; tools: McpToolDescriptor[];
+    }) {
+      const existingName = await connections.findConnectionByName(tx, companyId, input.name);
+      if (existingName && existingName.id !== input.id) throw new ConflictError("An account already uses this name");
+      const key = "mcp_" + input.id.replaceAll("-", "");
+      const now = new Date();
+      const config = { url: input.origin, customMcp: true, selectedOperations: input.tools.map(tool => tool.name), ...(input.issuerOrigin ? { issuerOrigin: input.issuerOrigin } : {}), ...(input.authKind === "oauth" ? { oauthGeneration: input.generation, oauthResource: input.oauthResource } : {}) };
+      const account = { name: input.name, config, health: "healthy", healthCheckedAt: now, catalogRefreshedAt: now };
+      const connectionId = input.id;
+      if (input.previousGeneration) {
+        const [prior] = await tx.select().from(toolConnections).where(and(eq(toolConnections.id, connectionId), eq(toolConnections.companyId, companyId))).for("update");
+        if (!prior || prior.config.customMcp !== true || prior.config.oauthGeneration !== input.previousGeneration || prior.config.url !== input.origin || prior.config.issuerOrigin !== input.issuerOrigin || prior.config.oauthResource !== input.oauthResource) throw new ConflictError("The account changed during sign-in");
+        await connections.updateConnection(tx, companyId, connectionId, account);
+      } else {
+        // Tool names are unique organization-wide, including tools from two accounts on the same endpoint.
+        const application = await applications.insertApplication(tx, { id: newId(), companyId, key, name: input.name, type: "mcp_http" });
+        await connections.insertConnection(tx, { id: connectionId, companyId, applicationId: application.id, transport: "mcp_http", authKind: input.authKind, credentialKeys: input.credentialKeys, enabled: true, status: "active", ...account });
+      }
+      const priorTools = await catalog.listEntries(tx, companyId, { connectionId, status: "all" });
+      const byName = new Map(priorTools.map(tool => [tool.toolName, tool]));
+      for (const tool of input.tools) {
+        const descriptor = describe(key, tool);
+        const previous = byName.get(tool.name);
+        if (previous) {
+          await catalog.updateEntry(tx, companyId, previous.id, { ...descriptor, lastSeenAt: now, ...(previous.versionHash !== descriptor.versionHash ? { reviewedAt: null } : {}), ...(previous.status === "removed" ? { status: "active", reviewedAt: null } : {}) });
+        } else {
+          await catalog.insertEntry(tx, { id: newId(), companyId, connectionId, ...descriptor, title: tool.name, status: "active", lastSeenAt: now });
+        }
+      }
+      await catalog.markRemoved(tx, companyId, connectionId, input.tools.map(tool => tool.name));
+      await insertAuditEvent(tx, { id: newId(), companyId, connectionId, type: "connection_changed", outcome: "success", actorKind: "user", actorId: input.userId, details: { action: input.previousGeneration ? "reconnected" : "created" } });
+      return connectionId;
+    },
+
     // ---- Applications: a provider this company can configure connections of ----
 
     async listApplications(companyId: string): Promise<ToolApplication[]> {
@@ -345,6 +391,9 @@ export function createToolConnectionsService(deps: ToolConnectionsDeps) {
     async patchConnection(companyId: string, id: string, patch: ToolConnectionPatch): Promise<ToolConnection> {
       const current = await requireConnection(companyId, id);
       const transport = patch.transport ?? current.row.transport;
+      if (current.row.config.customMcp === true && (patch.config !== undefined || patch.authKind !== undefined || patch.transport !== undefined || patch.applicationId !== undefined)) {
+        throw new ValidationError("Use custom connection setup to change the reviewed endpoint or authentication");
+      }
       const templateKey = patch.stdioTemplateKey !== undefined ? patch.stdioTemplateKey : current.row.stdioTemplateKey;
       if (transport === "local_stdio" && !templateKey) {
         throw new ValidationError("Request validation failed", { fields: [{ path: "stdioTemplateKey", message: "A local tool server needs a command template to start from" }] });
@@ -468,6 +517,10 @@ export function createToolConnectionsService(deps: ToolConnectionsDeps) {
       try {
         session = await openSession(connection.row, credentials.values);
         tools = await session.listTools();
+        if (connection.row.config.customMcp === true) {
+          const selected = connection.row.config.selectedOperations;
+          tools = tools.filter(tool => Array.isArray(selected) && selected.includes(tool.name));
+        }
       } catch (error) {
         const reason = sanitizeFailure(error instanceof Error ? error.message : String(error));
         await setHealth(companyId, connectionId, "failed", reason);
@@ -509,7 +562,9 @@ export function createToolConnectionsService(deps: ToolConnectionsDeps) {
           added += 1;
           continue;
         }
-        if (row.versionHash !== described.versionHash || row.status === "removed") {
+        const reviewedCustom = connection.row.config.customMcp === true;
+        const changedEffect = row.riskLevel !== described.riskLevel || !sameAnnotations(row.annotations ?? null, described.annotations);
+        if (row.versionHash !== described.versionHash || row.status === "removed" || (reviewedCustom && changedEffect)) {
           // A changed tool is sent back through the review. Its label is derived again, as on every pass.
           await catalog.updateEntry(db, companyId, row.id, {
             name: described.name,
@@ -517,7 +572,8 @@ export function createToolConnectionsService(deps: ToolConnectionsDeps) {
             inputSchema: described.inputSchema,
             riskLevel: described.riskLevel,
             annotations: described.annotations,
-            status: "active",
+            status: reviewedCustom ? "quarantined" : "active",
+            ...(reviewedCustom ? { quarantineReason: "This operation changed after the account was reviewed." } : {}),
             versionHash: described.versionHash,
             lastSeenAt: now,
             reviewedAt: null,
