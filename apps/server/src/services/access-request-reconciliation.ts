@@ -83,7 +83,7 @@ export function createAccessRequestReconciler(db: Database, deliver: Deliver, re
       if (!task || task.status === "cancelled") return skip("Source work was withdrawn");
     }
     const blocked = currentRow.verificationBlock?.attemptId === context.attemptId ? currentRow.verificationBlock : null;
-    if (blocked && blocked.generation === await accessVerificationGeneration(tx, thread, currentRow))
+    if (blocked && blocked.generation === await accessVerificationGeneration(tx, thread, currentRow, blocked.reason))
       return skip("Verification is waiting for the verifier or its access configuration to change");
     const resume = legacyRetry || !!blocked;
     const owner = await resolveRequestOwner(tx, companyId, thread.sourceTaskId, thread.ownerAgentId, thread);

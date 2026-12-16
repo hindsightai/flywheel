@@ -316,6 +316,7 @@ export function createRequestThreadService(
             return;
           }
           let wakeId = command.wakeId;
+          let checkRan = false;
           const nextWakeAt = new Date(now.getTime() + DELIVERY_RETRY_AFTER_MS);
           while (wakeId) {
             const [wake] = await tx.select({ status: agentWakeupRequests.status, into: agentWakeupRequests.coalescedIntoId, runId: agentWakeupRequests.runId })
@@ -328,6 +329,7 @@ export function createRequestThreadService(
               if (access && wake.runId && (wake.status === "claimed" || wake.status === "done")) {
                 const [run] = await tx.select({ status: runs.status }).from(runs).where(and(eq(runs.companyId, companyId), eq(runs.id, wake.runId)));
                 // The current answered attempt still owns this check. A finished run must leave a decision or a new thread turn.
+                checkRan = run?.status === "completed";
                 if (run?.status === "failed" || run?.status === "cancelled" || run?.status === "completed") break;
                 await tx.update(requestThreadCommands).set({ wakeId, nextWakeAt }).where(where);
                 return;
@@ -340,7 +342,7 @@ export function createRequestThreadService(
             break;
           }
           if (command.wakeAttempts >= DELIVERY_MAX_ATTEMPTS) {
-            if (access && attempt) await blockAccessVerification(tx, thread, access, attempt.id, wakeId ? "check_incomplete" : "verifier_unavailable");
+            if (access && attempt) await blockAccessVerification(tx, thread, access, attempt.id, checkRan ? "check_incomplete" : "verifier_unavailable");
             await tx.update(requestThreadCommands).set({ nextWakeAt: null }).where(where);
             return;
           }
