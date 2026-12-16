@@ -578,7 +578,7 @@ export function createAccessRequestService(deps: AccessRequestDeps) {
     const open = context?.attemptStatus === "open";
     const connector = row.handoff?.connector;
     const bankSetup = context && row.status === "pending" && row.identity === "hindsight" && row.target?.resourceId
-      ? await bankSetupHints(db, row.companyId, context.threadId, row.target.resourceId) : undefined;
+      ? await bankSetupHints(db, row.companyId, context.threadId, row.target.resourceId, context.attemptId) : undefined;
     const bankGrant = bankSetup && open && (await getOpenRequestAttempt(db, context.threadId))?.actions.some(action => action.key === "grant_bank_read");
     return { ...request, ways, ...(bankSetup && { bankSetup }), ...(bankGrant && { bankGrantRequired: true }),
       ...(row.status === "pending" && context && row.verificationBlock?.attemptId === context.attemptId && { verificationBlocked: true }),
@@ -1226,7 +1226,7 @@ export function createAccessRequestService(deps: AccessRequestDeps) {
           row.target.operation !== "read" || input.operation !== "read" || !row.identity))
           throw new ConflictError("This request needs a different resource check");
         const suppliedBank = row.identity === "hindsight"
-          ? await bankSetupHints(tx, companyId, context.threadId, row.target.resourceId) : undefined;
+          ? await bankSetupHints(tx, companyId, context.threadId, row.target.resourceId, context.attemptId) : undefined;
         const expectedOrigin = suppliedBank?.endpoint ?? row.target.serviceOrigin;
         let observation;
         if (input.source === "vault" && input.bindingId && row.identity) {

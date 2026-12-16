@@ -1469,6 +1469,12 @@ it("turns two answered requests for an unbound saved bank key into one scoped ow
   const first = await (await ctx.request("GET", `/api/v1/companies/${company.id}/mailbox/conversations/${asks[0]!.requestThreadId}`)).json();
   expect(first.actions.map((a: { key: string }) => a.key)).toEqual(["grant_bank_read", "decline"]);
   expect(first.messages.at(-1).body).toContain("PURCHASING_API_KEY");
+  const firstPath = `/api/v1/companies/${company.id}/mailbox/conversations/${asks[0]!.requestThreadId}`;
+  expect((await ctx.request("POST", firstPath + "/reply", { expectedAttemptId: first.currentAttemptId, deliveryKey: newId(),
+    body: `Would ${bank} at https://other.example using OTHER_BANK_KEY work too?` })).status).toBe(200);
+  expect((await (await ctx.request("GET", firstPath)).json()).currentAttemptId).toBe(first.currentAttemptId);
+  const current = (await ctx.services.accessRequests.view(company.id, ctx.operator.id)).items.find(r => r.id === asks[0]!.id);
+  expect(current?.bankSetup).toMatchObject({ endpoint: "https://supplier.example", secretKey: "PURCHASING_API_KEY" });
   const second = await (await ctx.request("GET", `/api/v1/companies/${company.id}/mailbox/conversations/${asks[1]!.requestThreadId}`)).json();
   expect(second.currentAttemptId).toBeNull();
   expect(await ctx.services.secrets.bindings(company.id, { key: "PURCHASING_API_KEY" })).toEqual([]);

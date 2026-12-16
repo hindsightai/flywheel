@@ -41,7 +41,7 @@ export async function missingBankGrant(tx: Tx, thread: typeof requestThreads.$in
     thread.readCapability, target.resourceId, hint.endpoint, secret.id])).digest("hex");
   // Two requests from the same team can have different source tasks and verifiers.
   if (!dryRun) await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${grantKey}, 0))`);
-  const fingerprint = `${grantKey}:${secret.version}`;
+  const fingerprint = `${grantKey}:${secret.version}:${hint.sourceMessageId}`;
   // An open grant uses the current vault key. A past grant decision cannot block an independent new request.
   const [prior] = await tx.select({ id: requestThreadAttempts.id }).from(requestThreadMessages)
     .innerJoin(requestThreadAttempts, and(eq(requestThreadAttempts.messageId, requestThreadMessages.id),

@@ -199,7 +199,8 @@ export function createRequestThreadService(
             body: input.body, deliveryKey: input.deliveryKey, sender: { kind: "user", id: userId, role, team: null },
           });
           afterCommit.push(() => { void notes.route({ companyId, sourceId: `inbox:${message.id}`, inboxIntent: intent }); });
-          if (attempt) {
+          const awaitingGrant = attempt?.actions.some(action => action.key === "grant_bank_read");
+          if (attempt && !awaitingGrant) {
             const [closed] = await tx.update(requestThreadAttempts).set({ status: "answered", outcome: attempt.sourceKind === "access_request" ? "reply_received" : "answered", closedAt: new Date() })
               .where(and(eq(requestThreadAttempts.id, attempt.id), eq(requestThreadAttempts.status, "open")))
               .returning({ id: requestThreadAttempts.id });
@@ -216,10 +217,10 @@ export function createRequestThreadService(
             await tx.update(requestThreads).set({ ownerAgentId: owner.id, handoff: { ...pending, ownerMessageId: message.id, intent: handoffIntent } })
               .where(eq(requestThreads.id, id));
           }
-          wakeId = await deliver(tx, thread, message.id, attemptId, input.body, by, 1, false,
+          wakeId = await deliver(tx, thread, message.id, awaitingGrant ? null : attemptId, input.body, by, 1, false,
             typeof revisionId === "string" ? revisionId : undefined, approval || pending ? handoffIntent : undefined, documentReview ?? pending?.documentReview);
           nextWakeAt = new Date(Date.now() + DELIVERY_RETRY_AFTER_MS);
-          outcome = { messageId: message.id, attemptId, status: attempt ? "answered" : null };
+          outcome = { messageId: message.id, attemptId, status: awaitingGrant ? "open" : attempt ? "answered" : null };
         }
       } else {
         if (!attempt) throw stale(attempt, actor);
