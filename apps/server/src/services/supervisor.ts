@@ -192,7 +192,7 @@ export function createSupervisorService(deps: SupervisorServiceDeps) {
         const wake = await deps.wakes.enqueue(tx, {
           companyId: review.companyId, agentId: review.ownerAgentId, taskId: review.taskId, reason: "continuation",
           detail: `review:${review.threadId}:${review.revisionId}:${review.episode}:${attempts + 1}`,
-          requestedBy: null, payload: { reviewRecovery: { ...context, lastReply } },
+          requestedBy: null, payload: { reviewRecovery: { ...context, lastReply, ...(review.handoff?.documentReview && { documentReviewInteractionId: review.interactionId }) } },
         });
         if (wake.kind === "duplicate" || wake.kind === "ignored") return 0;
         // A refused wake still spends an attempt. A paused or misconfigured agent should page the lead eventually.

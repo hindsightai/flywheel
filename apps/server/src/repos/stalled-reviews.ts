@@ -51,7 +51,7 @@ export function stalledReviews(db: Executor, retryBefore: Date, filter: { thread
     sql`${supervisorActions.createdAt} > ${retryBefore.toISOString()}::timestamptz`,
   ));
   return db.select({
-    companyId: reviews.companyId, threadId: reviews.threadId, workProductId: reviews.workProductId,
+    companyId: reviews.companyId, threadId: reviews.threadId, interactionId: reviews.interactionId, workProductId: reviews.workProductId,
     stageId: workProducts.stageId, revisionId: sql<string>`${documents.currentRevisionId}`, episode, handoff: requestThreads.handoff, taskId: tasks.id, ownerAgentId: agents.id,
     teamId: requestThreads.teamId, recipientUserId: requestThreads.recipientUserId, subject: requestThreads.subject, identifier: tasks.identifier,
   }).from(reviews)

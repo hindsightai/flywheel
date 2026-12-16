@@ -1,3 +1,4 @@
+import { OWNER_FEEDBACK_DIRECTIONS } from "./review-recovery";
 import type { WakeReason } from "@hindsight-os/shared";
 import { payloadOf } from "./payload";
 import { fence } from "./safe-text";
@@ -150,7 +151,7 @@ export function wakeSection(input: PromptInput): string[] {
       if (reply.workProductId || reply.documentId) lines.push(`Reviewed ${reply.workProductId ? "work product" : "document"}: ${String(reply.workProductId ?? reply.documentId)}.`);
       if (reply.revisionId) lines.push(`Version the owner reviewed: ${String(reply.revisionId)}.`);
       if (reply.documentReview && reply.interactionId) lines.push(`Call read_document_review with interactionId ${String(reply.interactionId)} for the owner’s edited version and anchored comments.`);
-      if (reply.intent === "feedback") lines.push("Read the owner's exact feedback. Answer a question and return the same decision using the original request tool. If the owner asks for changes, call reply_to_request with beginRework: true, expectedAttemptId and expectedOwnerMessageId. Put your answer to any question in that same message. The server starts revision work with the original note. If the instruction is ambiguous, return the same decision with a specific clarification question in the draft. The owner can respond in this thread. This feedback does not authorize execution.");
+      if (reply.intent === "feedback") lines.push(OWNER_FEEDBACK_DIRECTIONS);
       lines.push("A progress message leaves the decision with you. When the work is ready, return the answer or change summary and decision together using the original structured request tool, or reviewOffer for a held completion.",
         `Include threadId ${String(reply.threadId)}, expectedAttemptId ${String(reply.attemptId)}, and expectedOwnerMessageId ${String(reply.messageId)} in the draft. Use the latest owner's message if further replies arrived.`,
         reply.intent === "request_changes" ? "Supply the revised material and its current revisionId." : "Check the current material and action before returning the decision. Supply its revisionId for document review.");

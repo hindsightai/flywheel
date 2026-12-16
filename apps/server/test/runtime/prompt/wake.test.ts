@@ -49,6 +49,17 @@ describe("the other texts of a wake", () => {
     expect(sectionNamed(run({ wakePayload: { sentBack: { identifier: "ACME-7", again: "request_review", note: "Add the source." } } }), "## The boss asked for a change").split("\n").slice(1, 4)).toEqual(["The boss asked for a change to ACME-7.", "- The tool that asks again: request_review.", "The boss wrote:"]);
   });
 
+  it("restores feedback outcomes and the owner-edited document on a supervisor retry", () => {
+    const prompt = run({ wakeReason: "continuation", wakePayload: { reviewRecovery: {
+      threadId: "quote-thread", revisionId: "owner-version", intent: "feedback", expectedAttemptId: "shown-attempt",
+      expectedOwnerMessageId: "owner-message", lastReply: "Why this price? Correct the quote.", documentReviewInteractionId: "quote-review",
+    } } });
+    expect(prompt).toContain("beginRework: true");
+    expect(prompt).toContain("expectedOwnerMessageId owner-message");
+    expect(prompt).toContain("read_document_review with interactionId quote-review");
+    expect(prompt).toContain("Why this price? Correct the quote.");
+  });
+
   it("directs the reworker to the exact reviewer version and every comment", () => {
     const prompt = run({ wakePayload: { sentBack: { interactionId: "review-1", documentReview: {
       documentId: "doc", reviewerRevisionId: "reviewer-version", annotationIds: ["first", "second"],
