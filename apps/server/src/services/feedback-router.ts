@@ -1,3 +1,4 @@
+import { shareableNote } from "./feedback-decision-scope";
 import { bindFeedback } from "./feedback-bindings";
 import { and, eq, sql } from "drizzle-orm";
 import { deliverableTypes, pipelineStages, skills, skillVersions, tasks, teams, workProducts, type Database, type Executor } from "@hindsight-os/db";
@@ -229,6 +230,8 @@ export function createFeedbackRouter(deps: FeedbackRouterDeps) {
         await bindFeedback(db, note, task.id);
         return;
       }
+      // Only the conversation owner can handle feedback outside the team's shared scope.
+      if (note.inboxThreadId && !await shareableNote(db, note)) return;
       const d1 = await sort(note, task);
       const decided = d1?.outcome === "decided" ? (d1.answer as NoteSort) : null;
       // A question on a review gets the same treatment as a comment on the task.

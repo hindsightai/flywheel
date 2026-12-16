@@ -78,6 +78,25 @@ async function until<T>(read: () => Promise<T>, done: (value: T) => boolean): Pr
 }
 
 describe("the boss replies in the inbox", () => {
+  it("keeps recipient-scoped feedback out of the shared lead task", async () => {
+    answer("general", 0.99);
+    const task = await aTask(writer.id);
+    const approval = await ctx.db.transaction(tx => ctx.services.interactions.requestApprovalWithin(tx, companyId, task.id,
+      { title: "Private quote", effect: { kind: "complete_task", taskId: task.id } }, { kind: "agent", id: writer.id }));
+    const thread = await createRequestThread(ctx.db, { companyId, teamId, sourceTaskId: task.id, ownerAgentId: writer.id,
+      recipientUserId: ctx.operator.id, subject: "Private quote", readCapability: "decisions:answer",
+      source: { kind: "interaction", id: approval.id }, attempt: { actions: [{ key: "approve", label: "Approve", capability: "decisions:answer" }] },
+      message: { sender: { kind: "agent", id: writer.id, role: "Writer", team: null }, body: "Review the quote.", deliveryKey: newId() } });
+    const path = `/api/v1/companies/${companyId}/mailbox/conversations/${thread.id}`;
+    const detail = await (await ctx.request("GET", path)).json();
+    const sent = await ctx.request("POST", path + "/reply", { body: "Use the confidential price.", intent: "feedback", deliveryKey: newId(), expectedAttemptId: detail.currentAttemptId });
+    expect(sent.status).toBe(200);
+    const result = await sent.json();
+    await router().idle();
+    expect(await leadTasks("inbox:" + result.messageId)).toHaveLength(0);
+    expect((await ctx.db.select().from(agentWakeupRequests).where(and(eq(agentWakeupRequests.agentId, writer.id), eq(agentWakeupRequests.reason, "question_answered"))))).toHaveLength(1);
+  });
+
   it.each([
     { choice: "general", body: "I should only need to approve each finished video once.", taskless: false },
     { choice: "general", ownedByLead: true, body: "Use this review process on future projects.", taskless: false },

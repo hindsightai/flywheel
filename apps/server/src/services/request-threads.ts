@@ -1,4 +1,4 @@
-import { assertFeedbackRevision, submitDocumentReview, type SubmittedDocumentReview } from "./document-review";
+import { assertFeedbackRevision, discoverDocumentReview, submitDocumentReview, type SubmittedDocumentReview } from "./document-review";
 import { toTaskInteraction } from "../repos/interactions";
 import { recoverReviewHandoffs } from "./recover-review-handoffs";
 import { isDeepStrictEqual } from "node:util";
@@ -129,9 +129,13 @@ export function createRequestThreadService(
         const approval = attempt && interaction?.kind === "approve" && !attempt.actions.every(action => action.mode === "source") &&
           interaction.payload.setup !== true && (interaction.payload as ApprovePayload).effect?.kind !== "run_tool_call";
         if (intent !== "reply" && !approval && !pending) throw stale(attempt, actor);
-        const reviewedRevision = attempt?.review?.revisionId ?? attempt?.reviewedDocument?.revisionId ??
+        let reviewedRevision = attempt?.review?.revisionId ?? attempt?.reviewedDocument?.revisionId ??
           (interaction?.payload as ApprovePayload | undefined)?.artifactRevisionId ?? (interaction?.payload as ApprovePayload | undefined)?.reviewedDocument?.revisionId ??
           (interaction?.payload as ApprovePayload | undefined)?.revisionId ?? null;
+        // Older embedded requests can resolve an attached document without a stored pin on the attempt.
+        if (intent === "feedback" && input.shownRevisionId && !reviewedRevision && interaction && approval) {
+          reviewedRevision = (await discoverDocumentReview(tx, actor, interaction.id)).target?.revisionId ?? null;
+        }
         if (intent === "feedback" && (!attempt || !approval || (input.shownRevisionId ?? null) !== reviewedRevision ||
           (input.shownDocument !== undefined && input.shownDocument !== (attempt.reviewedDocument?.revisionId ?? documentDecisionVersion(interaction.payload))))) throw stale(attempt, actor);
         if (intent === "feedback" && interaction && attempt) await assertFeedbackRevision(tx, interaction, attempt, reviewedRevision);

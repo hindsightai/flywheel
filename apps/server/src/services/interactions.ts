@@ -814,7 +814,10 @@ export function createInteractionService(deps: InteractionServiceDeps) {
           const [thread] = await tx.select().from(requestThreads).where(eq(requestThreads.id, handoff.threadId));
           if (thread?.recipientUserId) throw new ConflictError("The private review belongs to another agent.");
           const assigned = await findAgent(tx, companyId, reworker);
-          if (!assigned || assigned.status !== "active" || (thread?.teamId && assigned.teamId !== thread.teamId)) recipientHandoff = undefined;
+          if (!assigned || assigned.status !== "active" || (thread?.teamId && assigned.teamId !== thread.teamId)) {
+            if (scope?.feedbackHandoff) throw new ConflictError("The reworker cannot receive feedback from this conversation.");
+            recipientHandoff = undefined;
+          }
         }
         if (review && moved && (!handoff || recipientHandoff)) await moveReviewToReworker(tx, companyId, id, moved.taskId, moved.agentId);
         if (recipientHandoff && (recipientHandoff.ownerAgentId !== reworker || moved)) {
