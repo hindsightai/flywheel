@@ -1,10 +1,10 @@
 import { vi } from "vitest";
 import { eq } from "drizzle-orm";
-import { accessRequestDependents, accessRequests, connectorAppSnapshots, agentWakeupRequests, browserIdentities, browserSettings, newId, runs, tasks, taskInteractions, toolApplications, toolConnections, users } from "@hindsight-os/db";
+import { toolCallEvents, toolCatalogEntries, toolInvocations, accessRequestDependents, accessRequests, connectorAppSnapshots, agentWakeupRequests, browserIdentities, browserSettings, newId, runs, tasks, taskInteractions, toolApplications, toolConnections, users } from "@hindsight-os/db";
 import type { AccessRequest, AccessRequestView, BrowserIdentity, ConnectorConnectResult } from "@hindsight-os/shared";
 import { recordBrowserSignIn } from "../../src/repos/request-threads";
 import { sectionNamed } from "../runtime/prompt/base";
-import { asAgent, boundAgent, createCompany, createTask, finishRun, hireAgent, startRun } from "../support/fixtures";
+import { aGrantedCatalog, asAgent, boundAgent, createCompany, createTask, finishRun, hireAgent, startRun } from "../support/fixtures";
 import { createTestContext, type TestContext } from "../support/harness";
 
 let ctx: TestContext;
@@ -915,6 +915,17 @@ it("keeps two checked accounts separate for the same requested property", async 
   expect(inventory.items.map(request => request.lastCheck?.accountId)).toEqual(["research", "finance"]);
 });
 
+async function captureResourceRead(companyId: string, connectionId: string, run: { id: string }, agentId: string,
+  observation: { resourceId: string; service: string; identityId?: string; accountId?: string }) {
+  const entryId = newId();
+  await ctx.db.insert(toolCatalogEntries).values({ id: entryId, companyId, connectionId, name: "test__read", toolName: "read", versionHash: "v1" });
+  const invocationId = newId();
+  await ctx.db.insert(toolInvocations).values({ id: invocationId, companyId, connectionId, catalogEntryId: entryId, runId: run.id, agentId,
+    status: "succeeded", toolName: "test__read", argumentsHash: "fixture", catalogVersionHash: "v1", startedAt: new Date(), completedAt: new Date() });
+  await ctx.db.insert(toolCallEvents).values({ id: newId(), companyId, invocationId, seq: 1, kind: "upstream_finished",
+    data: { accessObservation: { ...observation, kind: "read", operation: "read" } } });
+}
+
 it("ignores an old browser callback after resuming and reopens the same thread after a mismatch", async () => {
   const ask = await targetedAsk();
   const { company, task, agent, target, thread, accessPath, result, verify } = ask;
@@ -1002,6 +1013,9 @@ it("ignores an old browser callback after resuming and reopens the same thread a
       expect.objectContaining({ handoffId: retryHandoffId, identityId: nextBrowser.identityId }),
     ]));
     expect((await verify(handoffId, "verified", target.resourceId)).status).toBe(409);
+    expect((await verify(retryHandoffId, "verified", target.resourceId)).status).toBe(409);
+    await captureResourceRead(company.id, connectionId, ask.run, agent.id, { resourceId: target.resourceId, service: "https://studio.youtube.com", identityId: nextBrowser.identityId });
+    vi.spyOn(ctx.services.toolInvocations, "canUseObservation").mockResolvedValueOnce(true);
     expect((await verify(retryHandoffId, "verified", target.resourceId)).status).toBe(200);
     expect(await result()).toMatchObject({ status: "connected", connectionId });
     const verifiedThread = await thread();
@@ -1039,7 +1053,7 @@ it("hands the exact saved login to the verifying agent", async () => {
 });
 
 it.each(["regular connector", "pending setup"])("accepts only the Composio account started for the active request through %s", async (flow) => {
-  const { company, request, thread, result, verify, target } = await targetedAsk({ identity: "youtube", origins: [] });
+  const { company, request, thread, result, verify, target, agent, run } = await targetedAsk({ identity: "youtube", origins: [] });
   const connectionId = await aConnectionNamed(company.id, "Composio", "https://example.com/mcp");
   const [connection] = (await ctx.services.toolConnections.listConnections(company.id)).filter((row) => row.id === connectionId);
   const provider = vi.spyOn(ctx.services.connectorConnect, "aggregatorConnection").mockResolvedValue(connection);
@@ -1105,6 +1119,9 @@ it.each(["regular connector", "pending setup"])("accepts only the Composio accou
     expect((await verify(next.handoff!.id, "verified", target.resourceId)).status).toBe(409);
     expect((await result()).status).toBe("pending");
     authorizationStatus(alias!);
+    expect((await verify(next.handoff!.id, "verified", target.resourceId)).status).toBe(409);
+    await captureResourceRead(company.id, connectionId, run, agent.id, { resourceId: target.resourceId, service: "youtube", accountId: "ca_123" });
+    vi.spyOn(ctx.services.toolInvocations, "canUseObservation").mockResolvedValueOnce(true);
     expect((await verify(next.handoff!.id, "verified", target.resourceId)).status).toBe(200);
     expect(await result()).toMatchObject({ status: "connected", connectionId });
   } finally {
@@ -1185,4 +1202,88 @@ it("marks a renewed login lapse unread with one fresh action in the original con
   expect(renewed.messages).toHaveLength(3);
   expect((await list()).aliases[`login:${identityId}`]).toEqual(threadId);
   expect((await detail()).messages).toHaveLength(3);
+});
+
+it("settles an empty authorized resource read once and rejects an unrelated read or revoked grant", async () => {
+  const { company, agent, key, connection } = await aGrantedCatalog(ctx, ["search_pages"], { include: "search_pages" });
+  await ctx.request("PATCH", `/api/v1/companies/${company.id}/agents/${agent.id}/trust`, {
+    extraClaims: ["tools:read", "tools:use", "tools:request"],
+  });
+  const ask = await ctx.request("POST", "/api/v1/agents/me/access-requests", {
+    account: "Purchasing ledger", identity: "notion", purpose: "Read supplier balances",
+    target: { resourceId: "ledger-23", name: "Purchasing ledger", operation: "read" },
+    draft: { subject: "Read the ledger", body: "Please grant ledger access.", deliveryKey: newId() },
+  }, key);
+  expect(ask.status).toBe(201);
+  const request = await ask.json();
+  const path = `/api/v1/companies/${company.id}/mailbox/conversations/${request.requestThreadId}`;
+  const { currentAttemptId } = await (await ctx.request("GET", path)).json();
+  expect((await ctx.request("POST", path + "/reply", {
+    deliveryKey: newId(), expectedAttemptId: currentAttemptId, body: "You should have access now.",
+  })).status).toBe(200);
+  const read = async (resourceId: string) => {
+    ctx.fakeMcp.answer("search_pages", { structuredContent: { rows: [] }, _meta: {
+      "hindsight-os/access-observation": { kind: "read", service: "notion", operation: "read", resourceId },
+    } });
+    const call = await ctx.request("POST", "/api/v1/agents/me/tools/notion__search_pages/call", { arguments: { resourceId } }, key);
+    const result = await call.json();
+    expect(result.status).toBe("ok");
+    return result.invocationId;
+  };
+  const verify = (observationRef: string) => ctx.request("POST", `/api/v1/agents/me/access-requests/${request.id}/verify`, {
+    handoffId: currentAttemptId, observationRef, status: "verified", observed: "ledger-23", operation: "read", evidence: "Read the ledger",
+  }, key);
+  expect((await verify(await read("analytics-13"))).status).toBe(409);
+  const receipt = await read("ledger-23");
+  await ctx.db.update(toolConnections).set({ enabled: false }).where(eq(toolConnections.id, connection.id));
+  expect((await verify(receipt)).status).toBe(409);
+  await ctx.db.update(toolConnections).set({ enabled: true }).where(eq(toolConnections.id, connection.id));
+  const deliveries = await Promise.all([verify(receipt), verify(receipt)]);
+  for (const delivery of deliveries) expect(await delivery.json()).toMatchObject({ status: "connected", lastCheck: { observationRef: receipt } });
+  const thread = await (await ctx.request("GET", path)).json();
+  expect(thread.messages.filter((message: { body: string }) => message.body.includes("I verified access to"))).toHaveLength(1);
+});
+
+it("checks a newly built team's existing empty Hindsight bank without installing a connector", async () => {
+  const { createTeam } = await import("../support/fixtures");
+  const { agents, teams } = await import("@hindsight-os/db");
+  const { company, agent, token } = await anAgentWhoMayAsk();
+  const team = await createTeam(ctx, company.id, { name: "Purchasing", slug: "purchasing" });
+  await ctx.db.update(agents).set({ teamId: team.id }).where(eq(agents.id, agent.id));
+  const [stored] = await ctx.db.select().from(teams).where(eq(teams.id, team.id));
+  const bankId = stored!.hindsightBankId!;
+  expect(bankId).toBeTruthy();
+  const task = await createTask(ctx, company.id, { title: "Read supplier terms", assignee: { kind: "agent", id: agent.id } });
+  const key = boundAgent(token, (await startRun(ctx, company.id, agent.id, task.id)).id);
+  const ask = await ctx.request("POST", "/api/v1/agents/me/access-requests", {
+    identity: "hindsight", account: "Purchasing memory", purpose: "Read supplier terms",
+    target: { resourceId: bankId, name: "Purchasing memory", operation: "read" },
+    draft: { subject: "Read purchasing memory", body: "Please check the bank.", deliveryKey: newId() },
+  }, key);
+  expect(ask.status).toBe(201);
+  const request = await ask.json();
+  const path = `/api/v1/companies/${company.id}/mailbox/conversations/${request.requestThreadId}`;
+  const { currentAttemptId } = await (await ctx.request("GET", path)).json();
+  await ctx.request("POST", path + "/reply", { deliveryKey: newId(), expectedAttemptId: currentAttemptId, body: "You should have access now." });
+  const report = () => ctx.request("POST", `/api/v1/agents/me/access-requests/${request.id}/verify`, {
+    handoffId: currentAttemptId, source: "team_memory", status: "verified", operation: "read", observed: bankId, evidence: "Check the current bank",
+  }, key);
+  const before = ctx.hindsight.calls.length;
+  expect(await (await report()).json()).toMatchObject({ status: "connected", connectionId: null,
+    lastCheck: { service: "hindsight", observed: bankId, observationRef: expect.any(String) } });
+  expect((await report()).status).toBe(200);
+  expect(ctx.hindsight.calls.slice(before)).toEqual([{ operation: "recallDocuments", bankId }]);
+});
+
+it("reopens an answered request with no sign-in connection when its verifier reports missing access", async () => {
+  const { company, agent, run, request, thread, result } = await targetedAsk({ identity: "supplier" });
+  const { currentAttemptId } = await thread();
+  const path = `/api/v1/companies/${company.id}/mailbox/conversations/${request.requestThreadId}`;
+  await ctx.request("POST", path + "/reply", { expectedAttemptId: currentAttemptId, deliveryKey: newId(), body: "Try the existing account." });
+  const report = await ctx.request("POST", `/api/v1/agents/me/access-requests/${request.id}/verify`, {
+    handoffId: currentAttemptId, status: "mismatch", observed: "Permission denied", evidence: "The service denied the requested resource.",
+  }, boundAgent(agent.apiKey.token, run.id));
+  expect(report.status).toBe(200);
+  expect(await result()).toMatchObject({ status: "pending", lastCheck: { status: "mismatch", connectionId: null } });
+  expect((await thread()).currentAttemptId).not.toBe(currentAttemptId);
 });

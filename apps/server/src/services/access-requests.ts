@@ -39,6 +39,9 @@ import {
   type AccessRequestUseSavedLogin,
   type Actor,
 } from "@hindsight-os/shared";
+import { readAssignedTeamBank, type TeamMemoryAccess } from "./access-team-memory";
+import { observationForCheck } from "./access-observations";
+import type { ToolInvocationsService } from "./tool-invocations";
 import { actorPair } from "../db/actors";
 import { ConflictError, NotFoundError, ValidationError } from "../errors";
 import * as repo from "../repos/access-requests";
@@ -124,7 +127,8 @@ export async function accountAnswersOfTask(db: Executor, companyId: string, task
   });
 }
 
-export interface AccessRequestDeps {
+export interface AccessRequestDeps extends TeamMemoryAccess {
+  toolInvocations: Pick<ToolInvocationsService, "canUseObservation">;
   db: Database;
   governance: Pick<GovernanceBlockers, "recompute">;
   /** `addCommentInTx`, so the decision and the sentence about it land together or not at all. */
@@ -445,6 +449,12 @@ export function createAccessRequestService(deps: AccessRequestDeps) {
   async function requireVerifier(executor: Executor, context: Awaited<ReturnType<typeof requestContextForSource>>,
     companyId: string, id: string, agentId: string, taskId: string | null, runId: string | null | undefined, handoffId: string) {
     if (!context || context.ownerAgentId !== agentId) throw new NotFoundError("Access request not found");
+    const owner = await activeRequestOwner(executor, companyId, agentId);
+    const thread = await findRequestThreadBySource(executor, companyId, accessSource(id));
+    if (!owner || !thread || (thread.teamId && owner.teamId !== thread.teamId))
+      throw new NotFoundError("Access request not found");
+    if (context.sourceTaskId && (await findTask(executor, companyId, context.sourceTaskId))?.status === "cancelled")
+      throw new ConflictError("The work was withdrawn");
     if (!taskId || context.sourceTaskId !== taskId) {
       const [wake] = runId ? await executor.select({ payload: agentWakeupRequests.payload }).from(runs)
         .innerJoin(agentWakeupRequests, eq(runs.wakeId, agentWakeupRequests.id))
@@ -452,8 +462,12 @@ export function createAccessRequestService(deps: AccessRequestDeps) {
           eq(agentWakeupRequests.companyId, companyId), eq(agentWakeupRequests.agentId, agentId),
           eq(agentWakeupRequests.reason, "question_answered"))) : [];
       const checks = wake?.payload.accessVerifications;
-      if (!Array.isArray(checks) || !checks.some(check => check?.requestId === id &&
-        check.threadId === context.threadId && check.handoffId === handoffId))
+      const replies = wake?.payload.requestThreadReplies;
+      const assigned = Array.isArray(checks) && checks.some(check => check?.requestId === id &&
+        check.threadId === context.threadId && check.handoffId === handoffId);
+      const reply = Array.isArray(replies) && replies.some(r => r?.accessRequestId === id && r.threadId === context.threadId &&
+        r.attemptId === context.attemptId && r.attemptId === handoffId);
+      if (!assigned && !reply)
         throw new NotFoundError("Access request not found");
     }
   }
@@ -1044,6 +1058,7 @@ export function createAccessRequestService(deps: AccessRequestDeps) {
       if (!row?.target || !row.lastCheck) throw new NotFoundError("Resource check not found");
       await actionContext(db, row, input.expectedAttemptId, userId);
       const check = row.lastCheck;
+      if (!check.connectionId) throw new ConflictError("This receipt has no sign-in connection");
       const selectedResource = check.resources?.find(resource => resource.resourceId === input.resourceId);
       if (input.resourceId && !selectedResource) throw new ValidationError("Select a resource returned by the last check");
       const handoff: NonNullable<typeof row.handoff> = {
@@ -1099,9 +1114,15 @@ export function createAccessRequestService(deps: AccessRequestDeps) {
         const context = row && await requestContextForSource(tx, companyId, accessSource(id));
         if (!row?.target || !context) throw new NotFoundError("Access request not found");
         await requireVerifier(tx, context, companyId, id, agentId, taskId, runId, input.handoffId);
-        const handoff = row.handoff;
-        if (row.status !== "pending" || !handoff?.ready || handoff.id !== input.handoffId ||
-          handoff.attemptId !== context.attemptId || await getOpenRequestAttempt(tx, context.threadId)) {
+        const bound = row.handoff;
+        const replyAssignment = !bound && context.attemptId === input.handoffId && receivedReply(row, context);
+        if (row.status === "connected" && row.lastCheck?.assignmentId === input.handoffId && input.status === "verified" &&
+          row.lastCheck?.status === "verified" && row.lastCheck.observationRef &&
+          (!input.observationRef || input.observationRef === row.lastCheck.observationRef) && input.observed === row.lastCheck.observed) {
+          return { ...repo.toAccessRequest(row), requestThreadId: context.threadId };
+        }
+        if (row.status !== "pending" || (!replyAssignment && (!bound?.ready || bound.id !== input.handoffId ||
+          bound.attemptId !== context.attemptId)) || await getOpenRequestAttempt(tx, context.threadId)) {
           throw new ConflictError("There is no matching sign-in to verify");
         }
         if (input.status === "verified" && row.target.operation && row.target.operation !== input.operation) {
@@ -1110,19 +1131,42 @@ export function createAccessRequestService(deps: AccessRequestDeps) {
         if ((input.status === "verified") !== (input.observed === row.target.resourceId)) {
           throw new ValidationError("Report whether the observed resource matches the requested resource");
         }
+        const teamRead = input.source === "team_memory";
+        if (teamRead && (!replyAssignment || input.status !== "verified" || input.observationRef || row.identity !== "hindsight" ||
+          row.target.operation !== "read" || input.operation !== "read"))
+          throw new ConflictError("This request needs a different resource check");
+        const observation = teamRead ? await readAssignedTeamBank(tx, deps, { companyId, agentId, runId, taskId,
+          teamId: row.teamId, resourceId: row.target.resourceId }) : input.status === "verified" || input.observationRef ? await observationForCheck(tx, {
+          companyId, agentId, runId, attemptId: context.attemptId, observationRef: input.observationRef,
+          connectionId: bound?.connectionId, identityId: bound?.identityId, accountId: bound?.connector?.accountId,
+          origins: row.origins, service: row.identity, operation: row.target.operation ?? input.operation ?? "read", resourceId: input.observed,
+        }) : null;
+        const handoff = bound ?? {
+          id: input.handoffId, connectionId: observation?.connectionId ?? null, identityId: observation?.proof.identityId, connector: undefined,
+        };
+        if (!bound && input.status === "verified" && (!row.identity || observation?.proof.accountId)) {
+          throw new ConflictError("Check the declared service using an authorized account");
+        }
+        if (!teamRead && observation && !await deps.toolInvocations.canUseObservation({
+          companyId, agentId, taskId: context.sourceTaskId, runId: runId ?? null, invocationId: observation.invocation.id, unboundService: bound ? null : row.identity,
+        })) throw new ConflictError("The tool or credential used for this check is no longer authorized");
+        const evidence = observation ? `The ${observation.invocation.toolName} call demonstrated ${observation.proof.operation} access.` : input.evidence;
         const by: Actor = { kind: "agent", id: agentId };
         await repo.updateAccessRequest(tx, id, { lastCheck: {
           ...(input.operation ? { operation: input.operation } : {}),
-          checkedAt: new Date().toISOString(), status: input.status, observed: input.observed, evidence: input.evidence,
+          checkedAt: (observation?.checkedAt ?? new Date()).toISOString(), status: input.status, observed: input.observed, evidence,
+          ...(observation && { assignmentId: input.handoffId, operation: observation.proof.operation, observationRef: observation.invocation.id, service: observation.proof.service }),
           connectionId: handoff.connectionId,
           ...(handoff.identityId ? { identityId: handoff.identityId } : {}),
           ...(handoff.connector ? { service: handoff.connector.identity, accountId: handoff.connector.accountId } : {}),
           ...(input.resources ? { resources: input.resources } : {}),
         } });
         if (input.status === "verified") {
-          const [connection] = await tx.select({ enabled: toolConnections.enabled }).from(toolConnections)
-            .where(and(eq(toolConnections.companyId, companyId), eq(toolConnections.id, handoff.connectionId)));
-          if (!connection?.enabled) throw new ConflictError("The sign-in connection is no longer enabled");
+          if (handoff.connectionId) {
+            const [connection] = await tx.select({ enabled: toolConnections.enabled }).from(toolConnections)
+              .where(and(eq(toolConnections.companyId, companyId), eq(toolConnections.id, handoff.connectionId)));
+            if (!connection?.enabled) throw new ConflictError("The sign-in connection is no longer enabled");
+          }
           if (handoff.identityId) {
             const login = (await savedLogins(tx, companyId)).find((one) => one.id === handoff.identityId && one.connectionId === handoff.connectionId);
             if (!login || !login.allowedProfileIds?.includes(login.id) || !loginHolds(login) || !loginInScope(login, row.teamId)) {
@@ -1133,7 +1177,7 @@ export function createAccessRequestService(deps: AccessRequestDeps) {
           if (row.taskId) await deps.setup.signInDecidedWithin(tx, companyId, row.taskId, `Connected ${repo.shownAccount(row)}.`, true, by);
           await publishAuthoredRequest(tx, { companyId, agentId, taskId }, {
             threadId: context.threadId, deliveryKey: handoff.id, subject: context.subject,
-            body: `I verified access to ${row.target.name} (${row.target.resourceId}). ${input.evidence}`,
+            body: `I verified access to ${row.target.name} (${row.target.resourceId}). ${evidence}`,
           });
           await notifyDependents(tx, updated!, by, true);
           await sharedReceipts.share(tx, updated!);

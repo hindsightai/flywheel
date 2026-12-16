@@ -185,6 +185,7 @@ export interface LocalBrowserSession {
   navigate(url: string): Promise<PageSnapshot>;
   snapshot(): Promise<PageSnapshot>;
   text(): Promise<string>;
+  readResource?(): Promise<{ text: string; canonical: string; status: number; url: string }>;
   readField(selector: string, origin: string): Promise<string | null>;
   click(target: { ref: string } | { x: number; y: number }): Promise<PageSnapshot>;
   type(text: string, options?: { ref?: string | undefined; submit?: boolean | undefined; clear?: boolean | undefined }): Promise<PageSnapshot>;
@@ -668,6 +669,17 @@ export function createLocalBrowserHost(deps: LocalBrowserHostDeps) {
         })()`;
         const { result } = await call<{ result: { value?: unknown } }>("Runtime.evaluate", { expression, returnByValue: true });
         return typeof result.value === "string" ? result.value : null;
+      },
+      async readResource() {
+        const expression = `({
+          text: (document.body?.innerText ?? "").slice(0, ${PAGE_TEXT_MAX}),
+          url: location.href,
+          canonical: document.querySelector('head link[rel="canonical"]')?.href ?? "",
+          status: performance.getEntriesByType("navigation")[0]?.responseStatus ?? 0
+        })`;
+        const { result } = await call<{ result: { value: { text: string; url: string; canonical: string; status: number } } }>(
+          "Runtime.evaluate", { expression, returnByValue: true });
+        return result.value;
       },
       async text() {
         const { result } = await call<{ result: { value?: unknown } }>("Runtime.evaluate", { expression: "document.body ? document.body.innerText : ''", returnByValue: true });

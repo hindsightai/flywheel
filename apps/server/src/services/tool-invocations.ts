@@ -16,6 +16,8 @@ import { findInvocation, insertInvocation, listInvocations, updateInvocation, ty
 import { applicationKeyOf, composioCallRisk, composioCallUnreadable, isComposioExecute, refusalOfCall, toolCallLabel, toolNamesAnAllowMustMatch } from "./connection-reach";
 import { BrowserCapacityWait } from "./browser-capacity";
 import { providerOfConnection } from "./browsers";
+import { isDeepStrictEqual } from "node:util";
+import { accessObservation } from "./access-observations";
 import { evidenceOf } from "./reading-evidence";
 import { type SamplePlace, giveBackPlace, holdsToolCall, NEW_ACT, type ToolCallHold } from "./rule-holds";
 import { sanitizeFailure, type ToolConnectionsService } from "./tool-connections";
@@ -349,7 +351,8 @@ export function createToolInvocationsService(deps: ToolInvocationsDeps) {
     }
     const readingEvidence = evidenceOf({ toolName: t.upstreamToolName, connectionName: t.connectionName, args, result });
     await finish({ status: "succeeded", resultBytes, latencyMs, readingEvidence });
-    await step("upstream_finished", { resultBytes, latencyMs });
+    const observation = accessObservation(result, t.riskLevel, t.applicationKey);
+    await step("upstream_finished", { resultBytes, latencyMs, ...(observation && { accessObservation: observation }) });
     await audit({ companyId: t.companyId, type: "call_completed", outcome: "success", ...actor, connectionId: t.connectionId, toolName: t.name, invocationId: t.invocationId, details: { latencyMs, resultBytes } });
     // One thread entry per call that changed something outside this company, so a person reading the task can see
     // what the agent actually did. A read writes none: the thread is a record of work, not a log of queries.
@@ -457,6 +460,26 @@ export function createToolInvocationsService(deps: ToolInvocationsDeps) {
   }
 
   const service = {
+    async canUseObservation(input: { companyId: string; agentId: string; taskId: string | null; runId: string | null; invocationId: string; unboundService: string | null }) {
+      const found = await findInvocation(db, input.companyId, input.invocationId);
+      const call = found?.row;
+      if (!call?.catalogEntryId || !call.connectionId) return false;
+      const entry = await findEntryWithApplication(db, input.companyId, call.catalogEntryId);
+      if (!entry?.connectionEnabled || entry.row.status !== "active" || entry.row.versionHash !== call.catalogVersionHash) return false;
+      if (input.unboundService && input.unboundService !== entry.applicationKey && input.unboundService !== entry.row.connectionId) return false;
+      const allowed = await deps.toolProfiles.effectiveTools(input.companyId, input.agentId);
+      if (!allowed.some(tool => tool.id === entry.row.id)) return false;
+      const scope = await scopeOfCall(db, input.companyId, input);
+      const args = call.argumentsSummary?.slugs ? { tools: call.argumentsSummary.slugs } : {};
+      const { verdict } = await assess({ ...input, arguments: args }, entry, scope, new Date(), { kind: "preview" });
+      if (verdict.decision !== "allow") return false;
+      if ((await deps.toolConnections.missingCredentials(input.companyId, call.connectionId)).length) return false;
+      const credentials = await deps.secrets.resolveForTool({ ...input, connectionId: call.connectionId });
+      const events = await listCallEvents(db, input.companyId, call.id);
+      const original = events.find(event => event.kind === "credential_resolved");
+      return credentials.ok && !!original && isDeepStrictEqual(credentials.versions, original.data.versions);
+    },
+
     /** Preview uses the same decision as invocation. Reading a sampled rule must never take a place in its counter. */
     inspector(companyId: string, agentId: string) {
       // Function permissions and dispatcher arguments are checked individually. The entry's policy

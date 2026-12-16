@@ -1,5 +1,6 @@
 import { browserDelivery } from "./browser-delivery";
 import { findAgent } from "../repos/agents";
+import { browserReadObservation } from "./access-observations";
 import { grantedClaims } from "./trust";
 import { probeBrowserProfiles } from "./browser-processes";
 import type { WakeService } from "./wakes";
@@ -1758,7 +1759,13 @@ export function createBrowserService(deps: BrowserServiceDeps) {
         }
         case "browser_read": {
           const { s, handle } = await liveHandle(SessionArgs.parse(raw).sessionId);
-          return { sessionId: s.id, text: await handle.text() };
+          if (!s.identityId || !handle.readResource) return { sessionId: s.id, text: await handle.text() };
+          const page = await handle.readResource();
+          const [login] = await db.select({ id: browserIdentities.id, origins: browserIdentities.origins }).from(browserIdentities)
+            .where(and(eq(browserIdentities.companyId, connection.companyId), eq(browserIdentities.connectionId, connection.id),
+              eq(browserIdentities.id, s.identityId), eq(browserIdentities.status, "signed_in")));
+          const observation = login && !asksToSignInFor(page.url, page.text, login.origins) && browserReadObservation(login, page);
+          return { sessionId: s.id, text: page.text, ...(observation && { _meta: { "hindsight-os/access-observation": observation } }) };
         }
         case "browser_screenshot": {
           const { handle } = await liveHandle(SessionArgs.parse(raw).sessionId);

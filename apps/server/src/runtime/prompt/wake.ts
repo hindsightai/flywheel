@@ -128,7 +128,7 @@ export function wakeSection(input: PromptInput): string[] {
     lines.push("- Use reply_to_request to follow up here, or give this threadId to the typed request tool if you need another decision.");
   }
   for (const verification of Array.isArray(payload.accessVerifications) ? payload.accessVerifications : []) {
-    lines.push(`- Sign-in finished for access request ${String(verification.requestId)}. Verify the exact resource by reading it through the connection below before doing the dependent work. Call verify_access with the handoff ID, the resource ID you actually observed, and what the service showed. Report a mismatch when the target is unavailable, even if sign-in succeeded.`, fence(JSON.stringify(verification)));
+    lines.push(`- Check access request ${String(verification.requestId)}. Read its exact resource with the authorized account. Call verify_access with the handoff ID, observed resource and successful tool invocation ID as observationRef. For the configured team Hindsight bank use source=team_memory. For write access use a read-only permission probe or an existing authorized operation receipt. Report a mismatch when the target is unavailable, even if sign-in succeeded.`, fence(JSON.stringify(verification)));
   }
   for (const legacy of Array.isArray(payload.legacyRequests) ? payload.legacyRequests : []) {
     lines.push("", "## Write an inbox message to the boss",

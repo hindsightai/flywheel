@@ -26,17 +26,18 @@ export const ClassifyAccessRequest = z.object({
 });
 export type ClassifyAccessRequest = z.infer<typeof ClassifyAccessRequest>;
 export const AccessResourceCheck = z.object({
+  observationRef: Id.optional(), assignmentId: Id.optional(),
   operation: z.string().trim().min(1).max(200).optional(),
-  checkedAt: z.iso.datetime(), connectionId: Id, identityId: Id.optional(),
+  checkedAt: z.iso.datetime(), connectionId: Id.nullable(), identityId: Id.optional(),
   accountId: z.string().max(200).optional(), service: z.string().optional(),
   observed: TargetResourceId, evidence: SeenInBrowser, status: z.enum(["verified", "mismatch"]),
   resources: z.array(AccessRequestTarget).max(100).optional(),
 });
 export type AccessResourceCheck = z.infer<typeof AccessResourceCheck>;
 
-export const AccessCheckReport = AccessResourceCheck.omit({ checkedAt: true, status: true, service: true });
+export const AccessCheckReport = AccessResourceCheck.omit({ observationRef: true, assignmentId: true, checkedAt: true, status: true, service: true }).extend({ connectionId: Id });
 export const AccessRequestVerification = z.object({
-  handoffId: Id,
+  handoffId: Id, observationRef: Id.optional(), source: z.literal("team_memory").optional(),
   operation: z.string().trim().min(1).max(200).optional(),
   status: z.enum(["verified", "mismatch"]),
   observed: TargetResourceId,
