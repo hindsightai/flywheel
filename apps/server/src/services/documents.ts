@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from "node:util";
 import { productBaselines } from "../repos/owner-decision-baselines";
 import { assertProtectedSelection } from "./owner-review-view";
 import { and, desc, eq } from "drizzle-orm";
@@ -10,6 +11,7 @@ import {
   PLAN_MAX_CHARS,
   Slug,
   slugify,
+  type DirectionAccount,
   type Document,
   type DocumentCreate,
   type DocumentDetail,
@@ -129,6 +131,7 @@ export async function validateOwner(db: Executor, companyId: string, ownerKind: 
 
 /** The quarantine stamp a reviewed agent's write carries; the route (or the agent API) computes it from the principal. */
 export interface DocumentWriteOptions {
+  directionAccounts?: DirectionAccount[] | undefined;
   baseRevisionId?: string | null | undefined;
   sourceTrust?: SourceTrust | undefined;
   /** The task the revision is written for. A work product's deliverable names it on each version. */
@@ -258,6 +261,7 @@ export function createDocumentService(deps: DocumentServiceDeps) {
       summary: input.summary ?? null,
       runId: actor.runId ?? null,
       taskId: options.taskId ?? null,
+      ...(options.directionAccounts && { directionAccounts: options.directionAccounts }),
       ...(options.reason ?? {}),
       ...(options.mediaArtifactId !== undefined ? { mediaArtifactId: options.mediaArtifactId } : {}),
       ...(options.sameFile ? { sameFile: true } : {}),
@@ -281,14 +285,22 @@ export function createDocumentService(deps: DocumentServiceDeps) {
       .where(and(eq(workProducts.companyId, companyId), eq(workProducts.id, input.ownerId))).for("update");
     await requireLockedCompany(tx, companyId);
     const found = await repo.findDocumentByOwnerKey(tx, companyId, input.ownerKind, input.ownerId, input.key);
-    if (canonical && actor.kind === "agent") assertProtectedSelection(await productBaselines(tx, companyId, input.ownerId), { body: input.body });
+    const baselines = canonical && actor.kind === "agent" ? await productBaselines(tx, companyId, input.ownerId, "enforce") : [];
+    assertProtectedSelection(baselines, { body: input.body });
     if (canonical) await assertDeliverableBase(tx, found?.currentRevisionId ?? null, options.baseRevisionId);
     if (!found) return { row: await createWithin(tx, companyId, input, actor, options), revised: true };
     const doc = await repo.lockDocument(tx, companyId, found.id);
     if (!doc) throw new Error("document vanished under its own lock");
     const current = doc.currentRevisionId ? await repo.findRevisionById(tx, companyId, doc.currentRevisionId) : null;
+    if (baselines.some(item => item.material?.kind === "asset")) {
+      const mediaArtifactId = options.mediaArtifactId ?? current?.mediaArtifactId ?? null;
+      assertProtectedSelection(baselines, { mediaArtifactId });
+      if (mediaArtifactId && (options.mediaArtifactId || current?.body !== input.body || options.sameFile)) options = { ...options, mediaArtifactId };
+    }
     assertWithinLimit(doc, input.body, { actor, before: current?.body.length ?? 0 });
-    if (current && current.body === input.body && options.mediaArtifactId === undefined && !options.sameFile) return { row: doc, revised: false };
+    const newAccount = options.directionAccounts?.length && !isDeepStrictEqual(options.directionAccounts, current?.directionAccounts);
+    if (current && current.body === input.body && options.mediaArtifactId === undefined && !options.sameFile && !newAccount)
+      return { row: doc, revised: false };
     const revision = await repo.insertRevision(tx, {
       id: newId(),
       companyId,
@@ -300,6 +312,7 @@ export function createDocumentService(deps: DocumentServiceDeps) {
       summary: input.summary ?? null,
       runId: actor.runId ?? null,
       taskId: options.taskId ?? null,
+      ...(options.directionAccounts && { directionAccounts: options.directionAccounts }),
       ...(options.reason ?? {}),
       ...(options.mediaArtifactId !== undefined ? { mediaArtifactId: options.mediaArtifactId } : {}),
       ...(options.sameFile ? { sameFile: true } : {}),
@@ -321,10 +334,13 @@ export function createDocumentService(deps: DocumentServiceDeps) {
       const doc = await repo.lockDocument(tx, companyId, id);
       if (!doc) throw new NotFoundError("Document not found", { companyId, documentId: id });
       if (doc.ownerKind === "work_product" && doc.key === WORK_PRODUCT_DELIVERABLE_KEY) await assertDeliverableBase(tx, doc.currentRevisionId, options.baseRevisionId);
-      const before = (doc.currentRevisionId ? await repo.findRevisionById(tx, companyId, doc.currentRevisionId) : null)?.body ?? "";
+      const prior = doc.currentRevisionId ? await repo.findRevisionById(tx, companyId, doc.currentRevisionId) : null;
+      const before = prior?.body ?? "";
       const body = typeof next === "string" ? next : next(before);
-      if (actor.kind === "agent" && doc.ownerKind === "work_product" && doc.key === WORK_PRODUCT_DELIVERABLE_KEY)
-        assertProtectedSelection(await productBaselines(tx, companyId, doc.ownerId), { body });
+      const baselines = actor.kind === "agent" && doc.ownerKind === "work_product" && doc.key === WORK_PRODUCT_DELIVERABLE_KEY
+        ? await productBaselines(tx, companyId, doc.ownerId, "enforce") : [];
+      const mediaArtifactId = baselines.some(item => item.material?.kind === "asset") ? prior?.mediaArtifactId ?? null : null;
+      assertProtectedSelection(baselines, { body, mediaArtifactId });
       assertWithinLimit(doc, body, { actor, before: before.length });
       const revisionNumber = (await repo.maxRevisionNumber(tx, doc.id)) + 1;
       const revision = await repo.insertRevision(tx, {
@@ -333,11 +349,13 @@ export function createDocumentService(deps: DocumentServiceDeps) {
         documentId: doc.id,
         revisionNumber,
         body,
+        mediaArtifactId,
         authorKind: actor.kind,
         authorId: actor.id,
         summary: summary ?? null,
         runId: actor.runId ?? null,
         taskId: options.taskId ?? null,
+        ...(options.directionAccounts && { directionAccounts: options.directionAccounts }),
         ...(options.reason ?? {}),
       });
       // New words from a reviewed agent need their own decision, so a fresh stamp replaces any earlier one.
@@ -411,6 +429,9 @@ export function createDocumentService(deps: DocumentServiceDeps) {
           throw new ValidationError(`Revision ${revisionNumber} is the current text. Pick an earlier revision.`, { field: "n", revisionNumber });
         }
         const now = doc.currentRevisionId ? await repo.findRevisionById(tx, companyId, doc.currentRevisionId) : null;
+        if (actor.kind === "agent" && doc.ownerKind === "work_product" && doc.key === WORK_PRODUCT_DELIVERABLE_KEY) {
+          assertProtectedSelection(await productBaselines(tx, companyId, doc.ownerId, "enforce"), { body: old.body, mediaArtifactId: old.mediaArtifactId });
+        }
         assertWithinLimit(doc, old.body, { actor, before: now?.body.length ?? 0 });
         const revision = await repo.insertRevision(tx, {
           id: newId(),

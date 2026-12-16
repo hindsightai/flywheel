@@ -21,7 +21,7 @@ ALTER TABLE "hindsight_os"."request_decision_deliveries" ADD CONSTRAINT "request
 WITH candidates AS (
   SELECT DISTINCT t.company_id, t.id AS thread_id,
     concat(t.source_task_id, ':', t.team_id, ':', t.recipient_user_id, ':', i.payload->>'checkpoint', ':',
-      i.payload #>> '{reviewScope,artifactId}', ':', i.payload->>'independentPurpose', ':', coalesce(i.payload->>'decisionScope', 'direction')) AS slot
+      i.payload #>> '{reviewScope,artifactId}', ':', i.payload->>'independentPurpose') AS slot
   FROM hindsight_os.request_threads t
   JOIN hindsight_os.task_interactions i ON i.company_id = t.company_id AND i.task_id = t.source_task_id
     AND i.kind = 'approve' AND i.requested_by_agent_id = t.owner_agent_id

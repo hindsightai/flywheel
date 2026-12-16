@@ -1,5 +1,5 @@
 import { eq } from "drizzle-orm";
-import { deliverableTypes, newId, requestReviewObligations, taskInteractions } from "@hindsight-os/db";
+import { assets, artifacts, deliverableTypes, pipelineStages, workProducts, newId, requestReviewObligations, taskInteractions } from "@hindsight-os/db";
 import { WORK_PRODUCT_DELIVERABLE_KEY } from "@hindsight-os/shared";
 import { createRequestThreadReads, createRequestThreadWithin } from "../../src/repos/request-threads";
 import type { TestContext } from "../support/harness";
@@ -48,11 +48,11 @@ describe("a version-bound inbox review", () => {
     const agent = { kind: "agent" as const, id: t.writer.id };
     const auth = { companyId, userId: ctx.operator.id, role: "owner" as const };
     let baseRevisionId: string | null = null;
-    const write = async (body: string) => {
+    const write = async (body: string, mediaArtifactId?: string) => {
       const result = await ctx.db.transaction((tx) => ctx.services.documents.upsertWithin(tx, companyId, {
         ownerKind: "work_product", ownerId: work.id, key: WORK_PRODUCT_DELIVERABLE_KEY,
         title: work.title, body, summary: "Updated the article",
-      }, agent, { taskId: task.id, baseRevisionId }));
+      }, agent, { taskId: task.id, baseRevisionId, ...(mediaArtifactId && { mediaArtifactId }) }));
       baseRevisionId = result.row.currentRevisionId;
       return result;
     };
@@ -146,6 +146,91 @@ describe("a version-bound inbox review", () => {
     await write("# Working description");
     const first = await ask(null);
     expect(await (await ctx.request("GET", `/api/v1/companies/${companyId}/interactions/${first.id}/document-review`)).json()).toEqual({ target: null });
+  });
+
+  it("preserves an explicitly accepted full document until the owner accepts an exact replacement", async () => {
+    const { work, stages, write, ask, reads, auth } = await reviewFixture();
+    await ctx.db.update(pipelineStages).set({ review: { material: "revision", decisionScope: "exact_material",
+      authorizationLabel: "Accept the signed wording", ownerView: { primary: "document" } } }).where(eq(pipelineStages.id, work.stageId!));
+    const original = "Delivery within seven working days.";
+    const revised = "Delivery within three working days.";
+    const version = await write(original);
+    const first = await ask(null);
+    const next = await t.aWrittenTask(work.id, stages.get("review")!, t.editor.id);
+    const path = `/api/v1/companies/${companyId}/mailbox/conversations/${first.requestThreadId}/act`;
+    const accept = async () => ctx.request("POST", path, { action: "approve", deliveryKey: newId(),
+      attemptId: (await reads.detail(auth, first.requestThreadId!))?.currentAttemptId });
+    expect((await accept()).status).toBe(200);
+    const receipt = (await reads.detail(auth, first.requestThreadId!))!.messages.at(-1)!;
+    expect(receipt.receipt?.baseline?.material).toMatchObject({ kind: "document", revisionId: version.row.currentRevisionId });
+    await expect(write(revised)).rejects.toThrow("owner");
+    const amended = await ctx.services.interactions.requestFromAgent(companyId, t.editor.id, next.id, null, {
+      title: "Shorten the delivery term?", amendment: { baselineId: receipt.id, proposed: "Three days", evidence: "Confirmed by supplier", ifDeclined: "Keep seven days" },
+    }, { draft: { threadId: first.requestThreadId, body: "Revised delivery term", subject: "Delivery term", deliveryKey: newId(),
+      document: { title: "Revised terms", body: revised } } });
+    expect(amended.requestThreadId).toBe(first.requestThreadId);
+    await expect(write(revised)).rejects.toThrow("owner");
+    expect((await accept()).status).toBe(200);
+    await expect(write(revised)).resolves.toBeDefined();
+    await expect(write(original)).rejects.toThrow("owner");
+  });
+
+  it("preserves an approved file across note edits and binds the replacement file to an amendment", async () => {
+    const { work, task, stages, write, ask, reads, auth } = await reviewFixture();
+    await ctx.db.update(pipelineStages).set({ review: { material: "revision", decisionScope: "exact_material",
+      authorizationLabel: "Approve proof", ownerView: { primary: "asset" } } }).where(eq(pipelineStages.id, work.stageId!));
+    const file = async (name: string) => {
+      const assetId = newId();
+      await ctx.db.insert(assets).values({ id: assetId, companyId, objectKey: assetId, contentType: "application/pdf", byteSize: 100, sha256: "a".repeat(64) });
+      const id = newId();
+      await ctx.db.insert(artifacts).values({ id, companyId, kind: "file", assetId, taskId: task.id, workProductId: work.id, title: name });
+      return { id, assetId };
+    };
+    const firstFile = await file("Proof");
+    const secondFile = await file("Revised proof");
+    await write("Production notes", firstFile.id);
+    const first = await ask(null);
+    const next = await t.aWrittenTask(work.id, stages.get("review")!, t.editor.id);
+    const accept = async () => ctx.request("POST", `/api/v1/companies/${companyId}/mailbox/conversations/${first.requestThreadId}/act`,
+      { action: "approve", deliveryKey: newId(), attemptId: (await reads.detail(auth, first.requestThreadId!))?.currentAttemptId });
+    expect((await accept()).status).toBe(200);
+    const receipt = (await reads.detail(auth, first.requestThreadId!))!.messages.at(-1)!;
+    expect(receipt.receipt?.baseline?.material).toMatchObject({ kind: "asset", assetId: firstFile.assetId, artifactId: firstFile.id });
+    await expect(write("More production notes")).resolves.toBeDefined();
+    await expect(write("Revised proof", secondFile.id)).rejects.toThrow("owner");
+    const amendment = { baselineId: receipt.id, proposed: "Use the corrected proof", evidence: "The old proof clipped a footnote", ifDeclined: "Use the first proof" };
+    const offer = (id: string) => ctx.services.interactions.requestFromAgent(companyId, t.editor.id, next.id, null, {
+      title: "Approve the corrected proof?", amendment, attachments: [{ artifactId: id, caption: "Proposed proof" }],
+    }, { draft: { threadId: first.requestThreadId, subject: "Revised proof", body: "Review the new file", deliveryKey: newId() } });
+    const pending = await offer(secondFile.id);
+    expect((await offer(secondFile.id)).id).toBe(pending.id);
+    await expect(offer(firstFile.id)).rejects.toThrow("open amendment");
+    expect((await accept()).status).toBe(200);
+    await expect(write("Released version", secondFile.id)).resolves.toBeDefined();
+    await expect(write("Old proof", firstFile.id)).rejects.toThrow("owner");
+  });
+
+  it("replaces a pending selected field when its document revision stays the same", async () => {
+    const { work, write, ask, reads, auth } = await reviewFixture();
+    await ctx.db.update(pipelineStages).set({ review: { material: "revision", authorizationLabel: "Approve the topic",
+      ownerView: { primary: "selection", fields: ["term"], headings: [] } } }).where(eq(pipelineStages.id, work.stageId!));
+    await write("The supporting document is unchanged.");
+    const first = await ask(null);
+    const original = await reads.detail(auth, first.requestThreadId!);
+    await ctx.db.update(workProducts).set({ fields: { term: "revised term" } }).where(eq(workProducts.id, work.id));
+    const feedback = await ctx.request("POST", `/api/v1/companies/${companyId}/mailbox/conversations/${first.requestThreadId}/reply`, {
+      intent: "feedback", body: "Keep the original term.", deliveryKey: newId(), expectedAttemptId: original?.currentAttemptId,
+      shownRevisionId: original?.messages[0]?.review?.revisionId,
+    });
+    expect(feedback.status).toBe(409);
+    const replacement = await ask(null);
+    expect(replacement.requestThreadId).toBe(first.requestThreadId);
+    const current = await reads.detail(auth, first.requestThreadId!);
+    expect(current?.currentAttemptId).not.toBe(original?.currentAttemptId);
+    expect(current?.messages.at(-1)?.review?.ownerView?.fields).toEqual([{ name: "term", value: "revised term", valueType: "string" }]);
+    expect((await ctx.request("POST", `/api/v1/companies/${companyId}/mailbox/conversations/${first.requestThreadId}/act`, {
+      action: "approve", deliveryKey: newId(), attemptId: original?.currentAttemptId,
+    })).status).toBe(409);
   });
 
   it("keeps separate decisions on the same version distinct through retries", async () => {

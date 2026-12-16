@@ -50,7 +50,7 @@ export async function amendmentConversation(tx: Tx, author: RequestAuthor, threa
       (thread.sourceTaskId !== author.taskId && (!baseline.workProductId || baseline.workProductId !== task.workProductId))) {
     throw new NotFoundError("Accepted decision not found on this work");
   }
-  return thread;
+  return { ...thread, baseline };
 }
 
 async function ownedThread(tx: Tx, author: RequestAuthor, threadId: string, review?: RequestReviewEvidence | undefined, decision?: string) {

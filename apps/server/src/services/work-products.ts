@@ -389,7 +389,7 @@ export function createWorkProductService(deps: WorkProductServiceDeps) {
         if (input.fields !== undefined) {
           if (workProduct.sentOutAt || workProduct.closedAt) throw new ConflictError("This work product is finished.");
           const merged = {...workProduct.fields,...input.fields};
-          assertProtectedSelection(await productBaselines(tx, companyId, id), { fields: merged });
+          assertProtectedSelection(await productBaselines(tx, companyId, id, "enforce"), { fields: merged });
           await validatePatchVersion(tx,companyId,workProduct.typeId,workProduct.definitionVersion,input.expectedVersion,merged);
           if (JSON.stringify(merged) !== JSON.stringify(workProduct.fields)) changes.fields = merged;
         }

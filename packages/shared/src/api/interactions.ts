@@ -1,4 +1,4 @@
-import { OwnerDecisionScope, OwnerAmendment } from "./owner-decision";
+import { ApprovedMaterial, OwnerDecisionScope, OwnerAmendment } from "./owner-decision";
 import { DeliveryScope } from "./work-evidence";
 import { ReviewScope, RequestMessageDraft } from "./request-message";
 import {MilestoneKey} from "./business-functions";
@@ -423,6 +423,7 @@ export type ReviewedDocumentRevision = z.infer<typeof ReviewedDocumentRevision>;
 export const ApprovePayload = z.object({
   decisionScope: OwnerDecisionScope.optional(),
   amendment: OwnerAmendment.optional(),
+  amendmentMaterial: ApprovedMaterial.optional(),
   reviewScope: ReviewScope.optional(),
   artifactRevisionId: Id.optional(),
   initiatingTaskId: Id.optional(),

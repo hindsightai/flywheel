@@ -104,6 +104,7 @@ export const RequestThreadAttachment = z.object({
 export type RequestThreadAttachment = z.infer<typeof RequestThreadAttachment>;
 
 export const RequestReviewEvidence = z.object({
+  decisionScope: z.enum(["investigation", "direction", "exact_material"]).optional(),
   workProductId: z.uuid(),
   revisionId: z.uuid(),
   revisionNumber: z.number().int().positive(),

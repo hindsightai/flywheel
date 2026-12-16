@@ -1,3 +1,6 @@
+import { and, eq } from "drizzle-orm";
+import { workProducts, type Executor } from "@hindsight-os/db";
+import { createHash } from "node:crypto";
 import { fromMarkdown } from "mdast-util-from-markdown";
 import type { RequestReviewEvidence, StageReview } from "@hindsight-os/shared";
 import type { productBaselines } from "../repos/owner-decision-baselines";
@@ -33,6 +36,16 @@ export function matchesReviewField(fields: Record<string, unknown>, item: Field)
   return (!item.valueType || typeof fields[item.name] === item.valueType) && reviewFieldValue(fields, item.name) === item.value;
 }
 
+export async function assertShownFields(db: Executor, companyId: string, review: RequestReviewEvidence) {
+  const fields = review.ownerView?.fields;
+  if (!fields?.length) return;
+  const [work] = await db.select({ fields: workProducts.fields }).from(workProducts)
+    .where(and(eq(workProducts.companyId, companyId), eq(workProducts.id, review.workProductId))).for("update");
+  if (!work || fields.some(field => !matchesReviewField(work.fields, field))) {
+    throw new ConflictError("A reviewed field changed. Request approval for its current value.", { code: "deliverable_changed" });
+  }
+}
+
 export function ownerReviewView(review: StageReview | null | undefined, assetId: string | null,
   fields: Record<string, unknown>, body: string): OwnerView {
   if (review?.material === "preview") return { primary: "preview" };
@@ -46,8 +59,10 @@ export function ownerReviewView(review: StageReview | null | undefined, assetId:
 }
 
 /** A write may change unprotected material. Acceptance of an amendment changes only the named values. */
+export function bodyDigest(body: string) { return createHash("sha256").update(body).digest("hex"); }
+
 export function assertProtectedSelection(baselines: Awaited<ReturnType<typeof productBaselines>>,
-  candidate: { fields?: Record<string, unknown>; body?: string }) {
+  candidate: { fields?: Record<string, unknown>; body?: string; mediaArtifactId?: string | null; assetId?: string | null }) {
   for (const baseline of baselines) {
     const field = candidate.fields && baseline.fields.find(item => !matchesReviewField(candidate.fields!, item));
     let section: string | undefined;
@@ -62,6 +77,14 @@ export function assertProtectedSelection(baselines: Awaited<ReturnType<typeof pr
         break;
       }
     }
+    const material = baseline.material;
+    const changedDocument = material?.kind === "document" && candidate.body !== undefined && bodyDigest(candidate.body) !== material.bodyDigest;
+    const changedAsset = material?.kind === "asset" && ((candidate.mediaArtifactId !== undefined && candidate.mediaArtifactId !== material.artifactId) ||
+      (candidate.assetId !== undefined && candidate.assetId !== material.assetId));
+    if ((field || section || changedDocument || changedAsset) && baseline.private) throw new ConflictError("A private owner decision protects part of this work.",
+      { code: "approved_value_changed" });
+    if (changedDocument || changedAsset) throw new ConflictError("The owner approved this exact material. Propose its replacement in the accepted review.",
+      { code: "approved_material_changed", baselineId: baseline.id, threadId: baseline.threadId });
     if (field || section) throw new ConflictError(`The owner approved “${field?.name ?? section}”. Propose an amendment in the existing review before changing it.`,
       { code: "approved_value_changed", baselineId: baseline.id, threadId: baseline.threadId });
   }

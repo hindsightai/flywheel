@@ -1,5 +1,6 @@
 import { eq } from "drizzle-orm";
-import { newId, pipelineStages, workProducts } from "@hindsight-os/db";
+import { newId, pipelineStages, requestThreads, workProducts } from "@hindsight-os/db";
+import { productBaselines } from "../../src/repos/owner-decision-baselines";
 import { assertOwnerRelease } from "../../src/services/owner-release";
 import { aWorkProduct, aWrittenTask, boundAgent, createBusinessFunction, createCompany, createTeam,
   hireAgent, stagesForType, startRun, writeTestDeliverable } from "../support/fixtures";
@@ -85,6 +86,13 @@ it("keeps the accepted quote binding across tasks, refusals and a scoped amendme
   await expect(release()).resolves.toBeUndefined();
   expect((await ctx.request("PATCH", base + "/work-products/" + work.id, { fields: { supplier: "South" } })).status).toBe(409);
   expect((await amend(original.id, "140")).status).toBe(409);
+  await ctx.db.update(requestThreads).set({ recipientUserId: ctx.operator.id }).where(eq(requestThreads.id, threadId));
+  expect(await productBaselines(ctx.db, companyId, work.id)).toEqual([]);
+  const privateChange = await updatePrice("140");
+  expect(privateChange.status).toBe(409);
+  const denial = await privateChange.text();
+  expect(denial).not.toContain(threadId);
+  expect(denial).not.toContain(original.id);
   const moved = await advance();
   expect(moved.status, await moved.clone().text()).toBe(200);
 });

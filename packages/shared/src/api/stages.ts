@@ -22,6 +22,7 @@ export const IntakeField = z
 export type IntakeField = z.infer<typeof IntakeField>;
 
 export const StageReview = z.object({
+  decisionScope: z.enum(["investigation", "direction", "exact_material"]).optional(),
   material: z.enum(["revision", "preview"]),
   authorizationLabel: z.string().trim().min(1).max(80),
   /** References resolved and frozen when the owner is asked to review. */
@@ -34,7 +35,8 @@ export const StageReview = z.object({
       fields: z.array(z.string().trim().min(1).max(120)).max(30).default([]),
     }).refine(view => view.headings.length + view.fields.length > 0, "Select at least one field or heading"),
   ]).optional(),
-}).refine(review => review.material !== "preview" || !review.ownerView, "A preview is already the primary material");
+}).refine(review => review.material !== "preview" || !review.ownerView, "A preview is already the primary material")
+  .refine(review => review.material !== "preview" || review.decisionScope !== "exact_material", "Exact material requires a pinned revision or asset");
 export type StageReview = z.infer<typeof StageReview>;
 
 export const PipelineStage = z

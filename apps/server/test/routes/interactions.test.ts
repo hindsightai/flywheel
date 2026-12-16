@@ -38,7 +38,7 @@ describe("agent-authored request conversations", () => {
       expect(sent.status, await sent.clone().text()).toBe(201);
       return sent.json();
     };
-    const [a, b] = await Promise.all([ask(0, "concept"), ask(1, "floating-farms")]);
+    const [a, b] = await Promise.all([ask(0, "concept", { decisionScope: "direction" }), ask(1, "floating-farms", { decisionScope: "exact_material" })]);
     expect(a.id).toBe(b.id);
     expect([a.disposition, b.disposition]).toContain("already_pending");
     expect(a.requestThreadId).toBe(b.requestThreadId);

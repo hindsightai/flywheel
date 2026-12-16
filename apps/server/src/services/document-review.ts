@@ -11,6 +11,7 @@ import { mailVisibleTo } from "../repos/mail-recipient";
 import { reviewForInteraction } from "../repos/request-reviews";
 import { currentDeliverableRevisionOfTask, deliverableMediaOf } from "../repos/work-product-reads";
 import { taskReviewDocuments } from "./attached-documents";
+import { assertShownFields } from "./owner-review-view";
 import { assertWithinLimit } from "./documents";
 
 export type SubmittedDocumentReview = {
@@ -53,6 +54,7 @@ export async function assertFeedbackRevision(tx: Tx, row: InteractionRow, attemp
     const current = await approvalDocument(tx, row.companyId, row.taskId, document.documentId);
     if (current?.pin.revisionId !== seen) throw changed();
   } else if (attempt.review) {
+    await assertShownFields(tx, row.companyId, attempt.review);
     const current = await currentDeliverableRevisionOfTask(tx, row.companyId, row.taskId, { lock: true });
     if (current?.revisionId !== seen) throw changed();
   } else if (payload.reviewScope?.kind === "task_artifact") {
