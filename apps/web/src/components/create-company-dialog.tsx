@@ -28,6 +28,8 @@ export function CreateCompanyDialog({ open, onOpenChange }: { open: boolean; onO
   const [name, setName] = useState("");
   const [slugDraft, setSlugDraft] = useState<string | null>(null);
 
+  const [startWith, setStartWith] = useState("catalog");
+
   const slug = slugDraft ?? slugify(name);
   const slugValid = Slug.safeParse(slug).success;
   const canSubmit = name.trim().length > 0 && slugValid && !create.isPending;
@@ -38,6 +40,7 @@ export function CreateCompanyDialog({ open, onOpenChange }: { open: boolean; onO
   const close = (next: boolean) => {
     if (!next) {
       setName("");
+      setStartWith("catalog");
       setSlugDraft(null);
       create.reset();
     }
@@ -54,7 +57,7 @@ export function CreateCompanyDialog({ open, onOpenChange }: { open: boolean; onO
           // The person is taken to the company they just made, and the shell opens there next time.
           rememberLastCompany(created.slug);
           close(false);
-          router.push(`/c/${created.slug}`);
+          router.push(startWith === "import" ? `/c/${created.slug}/settings/import` : `/c/${created.slug}`);
         },
       },
     );
@@ -94,6 +97,15 @@ export function CreateCompanyDialog({ open, onOpenChange }: { open: boolean; onO
               {...fieldControlProps("company-slug", { error: slugError, hint: t("slugHint") })}
             />
           </Field>
+          <fieldset className="flex flex-col gap-2 text-sm">
+            <legend className="mb-2 font-medium">{t("startWith")}</legend>
+            {(["catalog", "import"] as const).map((choice) => (
+              <label key={choice} className="flex items-center gap-2">
+                <input type="radio" name="startWith" value={choice} checked={startWith === choice} onChange={() => setStartWith(choice)} />
+                {t(choice)}
+              </label>
+            ))}
+          </fieldset>
           <DialogFooter>
             <Button type="button" variant="outline" onClick={() => close(false)}>
               {t("cancel")}

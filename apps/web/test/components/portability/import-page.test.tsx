@@ -82,6 +82,16 @@ describe("ImportPage", () => {
     expect(calls.find((call) => call.url.endsWith("/imports/preview"))!.body).toMatchObject({ target: { mode: "new_company", slug: "northwind-copy" }, collisionStrategy: "skip" });
   });
 
+  it("identifies a malformed field in a recognized bundle", async () => {
+    const calls = mockFetch(routes());
+    renderWithProviders(<ImportPage />, { company: company() });
+    await userEvent.click(screen.getByLabelText("Or paste it"));
+    await userEvent.paste(JSON.stringify({ ...bundle(), agents: [{ ...bundle().agents[0], name: 42 }] }));
+    await userEvent.click(screen.getByRole("button", { name: "Preview" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("agents.0.name");
+    expect(calls.some((call) => call.url.endsWith("/imports/preview"))).toBe(false);
+  });
+
   it("refuses text that is not a bundle before asking the server", async () => {
     const calls = mockFetch(routes());
     renderWithProviders(<ImportPage />, { company: company() });

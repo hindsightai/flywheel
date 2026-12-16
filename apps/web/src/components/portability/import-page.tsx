@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { useTranslations } from "next-intl";
 import { toast } from "sonner";
-import { CompanyBundle, type ImportPlan, type ImportPreview, type ImportRequest, type ImportResult } from "@hindsight-os/shared";
+import { BUNDLE_SCHEMA, CompanyBundle, type ImportPlan, type ImportPreview, type ImportRequest, type ImportResult } from "@hindsight-os/shared";
 import { Badge, Button, Card, CardContent, Input, Textarea } from "@hindsight-os/ui";
 import { Link } from "@/i18n/navigation";
 import { PageContainer, PageHeader } from "@/components/app-shell";
@@ -36,7 +36,18 @@ export function ImportPage() {
 
   const request = (): ImportRequest | null => {
     try {
-      const bundle = CompanyBundle.parse(JSON.parse(text));
+      const data = JSON.parse(text);
+      if (data?.schema !== BUNDLE_SCHEMA) {
+        setParseError(t("notBundle"));
+        return null;
+      }
+      const parsed = CompanyBundle.safeParse(data);
+      if (!parsed.success) {
+        const issue = parsed.error.issues[0]!;
+        setParseError(t("invalidField", { path: issue.path.join("."), reason: issue.message }));
+        return null;
+      }
+      const bundle = parsed.data;
       setParseError(null);
       return { source: { type: "inline", bundle }, include: {}, target: target === "new_company" ? { mode: "new_company", ...(newSlug ? { slug: newSlug } : {}) } : { mode: "existing_company" }, agents: "all", collisionStrategy: strategy, nameOverrides: {}, pauseAutomations: pause };
     } catch (err) {
@@ -47,6 +58,7 @@ export function ImportPage() {
   const readFile = async (file: File | undefined) => {
     if (!file) return;
     setText(await file.text());
+    setParseError(null);
     setPreviewed(null);
     setResult(null);
   };
@@ -77,12 +89,13 @@ export function ImportPage() {
               className="font-mono text-[12px]"
               onChange={(event) => {
                 setText(event.target.value);
+                setParseError(null);
                 setPreviewed(null);
                 setResult(null);
               }}
             />
           </label>
-          {parseError ? <p className="text-[13px] text-destructive">{parseError}</p> : null}
+          {parseError ? <p role="alert" className="text-[13px] text-destructive">{parseError}</p> : null}
           <div className="flex flex-wrap items-end gap-3 text-[13px]">
             <label className="flex flex-col gap-1">
               <span className="text-muted-foreground">{t("target")}</span>

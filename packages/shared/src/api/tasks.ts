@@ -22,6 +22,8 @@ export { TaskPriority };
 export const TaskIdentifier = z.string().regex(/^[A-Z]{2,6}-[1-9][0-9]*$/, "Use the form KEY-N");
 export type TaskIdentifier = z.infer<typeof TaskIdentifier>;
 
+// Historical tasks can have longer titles. Preserve them when reading or moving records.
+export const StoredTaskTitle = z.string().min(1);
 export const TaskTitle = z.string().trim().min(1).max(200);
 /** A type's field values, by field name. The server checks them against the type's field list. */
 const TaskFields = z.record(z.string(), z.unknown());
@@ -36,7 +38,7 @@ const taskShape = {
   companyId: Id,
   projectId: Id.nullable(),
   identifier: TaskIdentifier,
-  title: TaskTitle,
+  title: StoredTaskTitle,
   description: TaskDescription,
   status: TaskStatus,
   priority: TaskPriority,
@@ -150,7 +152,7 @@ export const ChatList = z.object({ items: z.array(Task) }).meta({ id: "ChatList"
 export type ChatList = z.infer<typeof ChatList>;
 
 export const TaskSummary = z
-  .object({ id: Id, identifier: TaskIdentifier, title: TaskTitle, status: TaskStatus, priority: TaskPriority, assignee: Actor.nullable(), blockedReason: BlockedReason.nullable() })
+  .object({ id: Id, identifier: TaskIdentifier, title: StoredTaskTitle, status: TaskStatus, priority: TaskPriority, assignee: Actor.nullable(), blockedReason: BlockedReason.nullable() })
   .meta({ id: "TaskSummary" });
 export type TaskSummary = z.infer<typeof TaskSummary>;
 

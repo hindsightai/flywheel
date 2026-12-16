@@ -1,3 +1,4 @@
+import { StoredTaskTitle } from "./tasks";
 import { StageReview } from "./stages";
 import { z } from "zod";
 import { Id, Slug } from "../domain/slug";
@@ -54,7 +55,7 @@ export const BundleProject = z.object({ key: z.string().min(1).max(10), name: Na
 export const BundleTask = z
   .object({
     identifier: z.string(),
-    title: Name,
+    title: StoredTaskTitle,
     description: Text,
     status: z.string(),
     priority: z.number().int().min(0).max(4),

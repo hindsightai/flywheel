@@ -226,6 +226,20 @@ describe("import", () => {
     expect((await (await ctx.request("GET", `/api/v1/companies/${companyId}/tasks`)).json()).items).toHaveLength(4);
   });
 
+  it("preserves an old task title through import while enforcing the limit on new tasks", async () => {
+    const title = "x".repeat(434);
+    const source = { type: "inline", bundle: { ...bundle, tasks: [{ ...bundle.tasks[0], title }] } };
+    const target = { mode: "new_company", name: "Legacy", slug: "legacy" };
+    const base = `/api/v1/companies/${companyId}/imports`;
+    expect((await ctx.request("POST", `${base}/preview`, { source, target })).status).toBe(200);
+    const applied = await ctx.request("POST", `${base}/apply`, { source, target });
+    expect(applied.status, await applied.clone().text()).toBe(201);
+    const imported: ImportResult = await applied.json();
+    const path = `/api/v1/companies/${imported.company.id}/tasks`;
+    expect((await (await ctx.request("GET", path)).json()).items).toMatchObject([{ title }]);
+    expect((await ctx.request("POST", path, { title })).status).toBe(400);
+  });
+
   it("imports a document whose body is over its own cap, with the cap", async () => {
     const long = { ...bundle, documents: bundle.documents.map((doc) => ({ ...doc, body: "x".repeat(1500), maxChars: 1000 })) };
     const applied = await ctx.request("POST", `/api/v1/companies/${companyId}/imports/apply`, { source: { type: "inline", bundle: long }, target: { mode: "new_company", name: "Long Docs", slug: "long-docs" } });

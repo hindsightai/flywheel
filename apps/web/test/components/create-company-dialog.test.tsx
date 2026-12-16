@@ -25,6 +25,16 @@ describe("CreateCompanyDialog", () => {
     expect(useRouter().push).toHaveBeenCalledWith("/c/media-network");
   });
 
+  it("opens import in the organization just created", async () => {
+    const user = userEvent.setup();
+    mockFetch([{ method: "POST", path: api("/companies"), body: company({ slug: "custom", name: "Custom" }) }]);
+    renderWithProviders(<CreateCompanyDialog open onOpenChange={jest.fn()} />);
+    await user.type(screen.getByLabelText("Name"), "Custom");
+    await user.click(screen.getByRole("radio", { name: "Import an organization export" }));
+    await user.click(screen.getByRole("button", { name: "Create the organization" }));
+    expect(useRouter().push).toHaveBeenCalledWith("/c/custom/settings/import");
+  });
+
   it("keeps a slug the person typed, and refuses one the server cannot take", async () => {
     const user = userEvent.setup();
     mockFetch([{ path: api("/companies"), body: { items: [] } }]);
