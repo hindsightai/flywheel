@@ -5,6 +5,7 @@ import { toTaskInteraction } from "../repos/interactions";
 import { currentAccessDelivery, recoverStandaloneAccessChecks, blockAccessVerification } from "./access-check-retries";
 import type { ReuseAccessReceipt } from "./access-request-shared-receipts";
 import { createAccessRequestReconciler } from "./access-request-reconciliation";
+import { reserveReviewRecovery } from "./review-handoff-recovery-budget";
 import { recoverReviewHandoffs } from "./recover-review-handoffs";
 import { isDeepStrictEqual } from "node:util";
 import { runs, agentWakeupRequests, requestThreadAttempts, requestThreadCommands, requestThreads, type Database, type Tx } from "@hindsight-os/db";
@@ -358,6 +359,14 @@ export function createRequestThreadService(
             thread.handoff?.ownerMessageId !== command.result.messageId) {
             await tx.update(requestThreadCommands).set({ nextWakeAt: null }).where(where);
             return;
+          }
+          if (thread.handoff && !access) {
+            const reserved = await reserveReviewRecovery(tx, thread, wakes, now, true);
+            if (!reserved) {
+              // The recovery sweeper owns this assignment after the original delivery is exhausted.
+              await tx.update(requestThreadCommands).set({ nextWakeAt: null }).where(where);
+              return;
+            }
           }
           const replacement = await deliver(tx, thread, command.result.messageId, command.result.attemptId, input.body,
             { kind: "user", id: command.actorUserId }, wakeAttempts, true, attempt?.review?.revisionId ?? attempt?.reviewedDocument?.revisionId ?? thread.handoff?.payload?.revisionId, thread.handoff?.intent ?? input.intent ?? (input.keepApprovalOpen ? "question" : undefined), thread.handoff?.documentReview);

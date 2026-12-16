@@ -754,7 +754,8 @@ describe("the version shown in an inbox publishing review", () => {
       await ctx.runtime.drain();
     }
 
-    await Promise.all([ctx.runtime.supervisor.sweep(), ctx.runtime.supervisor.sweep()]);
+    const quiet = new Date(Date.now() + 16 * 60_000);
+    await Promise.all([ctx.runtime.supervisor.sweep(quiet), ctx.runtime.supervisor.sweep(quiet)]);
     expect(await repairWakes()).toMatchObject([{
       taskId: short.task.id, status: "pending", payload: {
         reviewRecovery: { threadId: first.id, revisionId: first.messages[0]!.review!.revisionId, lastReply: voiceQuestion },
@@ -780,7 +781,7 @@ describe("the version shown in an inbox publishing review", () => {
       await ctx.fakeAdapter.releaseAll();
       await ctx.runtime.drain();
     }
-    await ctx.runtime.supervisor.sweep();
+    await ctx.runtime.supervisor.sweep(new Date(Date.now() + 18 * 60_000));
     expect(await repairWakes()).toHaveLength(1);
     const restored = await read();
     expect(restored.currentAttemptId).not.toBe(first.currentAttemptId);
@@ -831,7 +832,7 @@ describe("the version shown in an inbox publishing review", () => {
       await ctx.fakeAdapter.releaseAll();
       await ctx.runtime.drain();
     }
-    await ctx.runtime.supervisor.sweep();
+    await ctx.runtime.supervisor.sweep(new Date(Date.now() + 18 * 60_000));
     expect(await repairWakes()).toHaveLength(1);
   }, 15_000);
 
@@ -860,7 +861,7 @@ describe("the version shown in an inbox publishing review", () => {
     ctx.fakeAdapter.behave({ noComment: true });
     await ctx.runtime.tick();
     await ctx.runtime.drain();
-    await ctx.runtime.supervisor.sweep();
+    await ctx.runtime.supervisor.sweep(new Date(Date.now() + 16 * 60_000));
     expect((await wakesFor(ctx, companyId, short.editorId)).filter(({ payload }) => payload.reviewRecovery)).toHaveLength(1);
     const repair = await startRun(ctx, companyId, short.editorId, short.task.id);
     const draft = { threadId: thread.id, expectedAttemptId: thread.currentAttemptId, expectedOwnerMessageId: receipt.messageId, revisionId: thread.messages[0]!.review!.revisionId, subject: thread.subject, body: "Please approve the same cut.", deliveryKey: newId() };
@@ -874,7 +875,7 @@ describe("the version shown in an inbox publishing review", () => {
     expect(superseded?.status).toBe("superseded");
   }, 15_000);
 
-  it("retries a missing approval once before escalating to the team lead", async () => {
+  it("exhausts two recovery deliveries before notifying the team lead once", async () => {
     const short = await aShort({ rule: true });
     const actor = { companyId, userId: ctx.operator.id, role: "owner" as const };
     await short.final("review.mp4", "The cut.");
@@ -892,29 +893,24 @@ describe("the version shown in an inbox publishing review", () => {
     };
     const recoveryWakes = async () => (await wakesFor(ctx, companyId, short.editorId)).filter(({ payload }) => payload.reviewRecovery);
     await run();
-    const now = new Date();
+    const now = new Date(Date.now() + 16 * 60_000);
     await ctx.runtime.supervisor.sweep(now);
     await run();
     await ctx.runtime.supervisor.sweep(new Date(now.getTime() + 60_000));
     expect(await recoveryWakes()).toHaveLength(1);
-    await ctx.runtime.supervisor.sweep(new Date(now.getTime() + 11 * 60_000));
+    await ctx.runtime.supervisor.sweep(new Date(now.getTime() + 16 * 60_000));
     await run();
-    const pageAt = new Date(now.getTime() + 22 * 60_000);
+    const pageAt = new Date(now.getTime() + 32 * 60_000);
     await Promise.all([ctx.runtime.supervisor.sweep(pageAt), ctx.runtime.supervisor.sweep(pageAt)]);
     await ctx.runtime.supervisor.sweep(new Date(now.getTime() + 60 * 60_000));
-    const pages = async () => (await recoveryWakes()).filter(({ reason }) => reason === "supervision");
-    expect(await pages()).toEqual([
-      expect.objectContaining({ payload: expect.objectContaining({ reviewRecovery: expect.objectContaining({ threadId: thread.id, escalated: true }) }) }),
-    ]);
-    const [firstPage] = await pages();
-    await ctx.db.update(agentWakeupRequests).set({ status: "refused" }).where(eq(agentWakeupRequests.id, firstPage!.id));
-    const retryAt = new Date(now.getTime() + 80 * 60_000);
-    await Promise.all([ctx.runtime.supervisor.sweep(retryAt), ctx.runtime.supervisor.sweep(retryAt)]);
-    expect(await pages()).toHaveLength(2);
-    const [secondPage] = await pages();
-    await ctx.db.update(agentWakeupRequests).set({ status: "refused" }).where(eq(agentWakeupRequests.id, secondPage!.id));
+    const blocked = (await ctx.db.select().from(requestThreads).where(eq(requestThreads.id, thread.id)))[0]?.handoff?.recovery;
+    expect(blocked).toMatchObject({ deliveries: 2, blocked: { reason: "no_disposition" } });
+    const pages = async () => (await wakesFor(ctx, companyId, short.editorId)).filter(w => w.idempotencyKey.includes("review-handoff-blocked:"));
+    expect(await pages()).toHaveLength(1);
+    const [page] = await pages();
+    await ctx.db.update(agentWakeupRequests).set({ status: "refused" }).where(eq(agentWakeupRequests.id, page!.id));
     await ctx.runtime.supervisor.sweep(new Date(now.getTime() + 120 * 60_000));
-    expect(await pages()).toHaveLength(2);
+    expect(await pages()).toHaveLength(1);
     expect((await recoveryWakes()).filter(({ reason }) => reason === "continuation")).toHaveLength(2);
     expect(await ctx.services.requestThreadReads.detail(actor, thread.id)).toMatchObject({ currentAttemptId: null });
     expect((await detailOf(short.workProduct.id)).approved).toBeNull();
@@ -929,8 +925,8 @@ describe("the version shown in an inbox publishing review", () => {
       deliveryKey: newId(), body: "Which voice at the end?", expectedAttemptId: current.currentAttemptId,
     }, actor);
     await run();
-    await ctx.runtime.supervisor.sweep();
-    expect(await recoveryWakes()).toHaveLength(5);
+    await ctx.runtime.supervisor.sweep(new Date(Date.now() + 16 * 60_000));
+    expect(await recoveryWakes()).toHaveLength(3);
   }, 15_000);
 
   it.each(["revising", "stopped", "approved"] as const)("avoids duplicate recovery during rework and after closure for a %s review", async (state) => {

@@ -1,3 +1,4 @@
+import { reserveReviewRecovery } from "./review-handoff-recovery-budget";
 import { and, desc, eq, gte, inArray, isNull, lt, ne, notExists, notInArray, sql } from "drizzle-orm";
 import { agents, businessFunctions, newId, requestReviewObligations, requestThreads, runs, supervisorActions, taskActivity, taskBlockers, tasks, teams, workProducts, type Database, type Executor } from "@hindsight-os/db";
 import { isRequestWait, NEEDS_YOU_CODES, type BlockedReasonCode, type BlockedReasonParams, type SupervisorActionKind } from "@hindsight-os/shared";
@@ -171,7 +172,11 @@ export function createSupervisorService(deps: SupervisorServiceDeps) {
           threadId: review.threadId, workProductId: review.workProductId, stageId: review.stageId, revisionId: review.revisionId, ...(review.handoff && { intent: review.handoff.intent, expectedAttemptId: review.handoff.attemptId, expectedOwnerMessageId: review.handoff.ownerMessageId }), subject: review.subject, taskIdentifier: review.identifier,
         };
 
-        if (attempts > MAX_RETRIES_PER_RUN) {
+        const handoffReservation = review.handoff ? await reserveReviewRecovery(tx, {
+          companyId: review.companyId, id: review.threadId, ownerAgentId: review.ownerAgentId, handoff: review.handoff,
+        }, deps.wakes, now) : null;
+        if (review.handoff && !handoffReservation) return 0;
+        if (!review.handoff && attempts > MAX_RETRIES_PER_RUN) {
           if (!review.teamId) return 0;
           const pages = await reviewEscalations(tx, review.companyId, review.taskId, review.episode);
           if (pages.length > MAX_RETRIES_PER_RUN) return 0;
@@ -191,7 +196,7 @@ export function createSupervisorService(deps: SupervisorServiceDeps) {
         const lastReply = await lastReviewReply(tx, review.companyId, review.threadId);
         const wake = await deps.wakes.enqueue(tx, {
           companyId: review.companyId, agentId: review.ownerAgentId, taskId: review.taskId, reason: "continuation",
-          detail: `review:${review.threadId}:${review.revisionId}:${review.episode}:${attempts + 1}`,
+          detail: `review:${review.threadId}:${review.revisionId}:${review.episode}:${attempts + 1}${handoffReservation?.generation ? ":" + handoffReservation.generation : ""}`,
           requestedBy: null, payload: { reviewRecovery: { ...context, lastReply, ...(review.handoff?.documentReview && { documentReviewInteractionId: review.interactionId }) } },
         });
         if (wake.kind === "duplicate" || wake.kind === "ignored") return 0;

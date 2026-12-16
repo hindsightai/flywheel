@@ -5959,7 +5959,22 @@ export const inboxSubjects = hos.table(
 export const requestThreads = hos.table(
   "request_threads",
   {
-    handoff: jsonb("handoff").$type<{ attemptId: string; ownerMessageId: string; intent: RequestReplyIntent; documentReview?: { submissionId: string; documentId: string; originalRevisionId: string; reviewerRevisionId: string; reviewerRevisionNumber: number; annotationIds: string[] }; payload?: ApprovePayload }>(),
+    handoff: jsonb("handoff").$type<{
+      attemptId: string;
+      ownerMessageId: string;
+      intent: RequestReplyIntent;
+      recovery?: {
+        ownerMessageId: string;
+        attemptId: string;
+        agentId: string;
+        deliveries: number;
+        lastAt: string;
+        generation?: string;
+        blocked?: { id: string; lastRunId: string | null; reason: "no_disposition" };
+      };
+      documentReview?: { submissionId: string; documentId: string; originalRevisionId: string; reviewerRevisionId: string; reviewerRevisionNumber: number; annotationIds: string[] };
+      payload?: ApprovePayload;
+    }>(),
     id: uuid("id").primaryKey(),
     companyId: companyId(),
     teamId: uuid("team_id").references(() => teams.id, { onDelete: "set null" }),

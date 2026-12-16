@@ -1,8 +1,9 @@
 import { and, desc, eq, sql } from "drizzle-orm";
 import { ConfirmationPayload } from "@hindsight-os/shared";
-import { agentWakeupRequests, newId, requestThreadSources, taskActivity, taskInteractions, tasks, users } from "@hindsight-os/db";
+import { agentWakeupRequests, newId, requestThreads, supervisorActions, requestThreadSources, taskActivity, taskInteractions, tasks, users } from "@hindsight-os/db";
 import { boundAgent, createCompany, createTask, hireAgent, startRun } from "../support/fixtures";
 import { createMailboxService } from "../../src/services/mailbox";
+import { retryBlockedReviewHandoff } from "../../src/services/review-handoff-recovery-budget";
 import { recoverReviewHandoffs } from "../../src/services/recover-review-handoffs";
 import { createRequestThreadReconciler } from "../../src/services/reconcile-request-threads";
 import { silentLog, createTestContext, type TestContext } from "../support/harness";
@@ -280,7 +281,7 @@ it("resumes a review handoff after an acknowledgment and task completion without
     await firstWorker;
   }
   const recoveryWakes = () => ctx.db.select().from(agentWakeupRequests).where(and(eq(agentWakeupRequests.agentId, agent.id),
-    sql`${agentWakeupRequests.idempotencyKey} like '%review-handoff:%'`)).orderBy(agentWakeupRequests.createdAt, agentWakeupRequests.id);
+    sql`(${agentWakeupRequests.idempotencyKey} like '%review-handoff:%' or ${agentWakeupRequests.idempotencyKey} like ${"%request-thread-reply:" + messageId + ":2"})`)).orderBy(agentWakeupRequests.createdAt, agentWakeupRequests.id);
   const recovered = await recoveryWakes();
   expect(recovered).toHaveLength(1);
   expect(recovered[0]).toMatchObject({ taskId: null, payload: { requestThreadReplies: [{ threadId, attemptId, messageId, revisionId, intent: "question" }] } });
@@ -295,6 +296,30 @@ it("resumes a review handoff after an acknowledgment and task completion without
   expect(retried).toHaveLength(2);
   expect(retried[1]).toMatchObject({ status: "pending", idempotencyKey: expect.stringContaining(`review-handoff:${messageId}:${recovered[0]!.id}`) });
   expect(await detail()).toMatchObject({ currentAttemptId: null, needsAction: false });
+  await ctx.db.update(agentWakeupRequests).set({ status: "done", resolvedAt: nextPoll }).where(eq(agentWakeupRequests.id, retried[1]!.id));
+  // Old releases also retried refused deliveries through the command scheduler.
+  await ctx.db.update(agentWakeupRequests).set({ idempotencyKey: `question_answered:${agent.id}:-:request-thread-reply:${messageId}:2` })
+    .where(eq(agentWakeupRequests.id, retried[1]!.id));
+  // Simulate an upgrade with historical deliveries but no persisted counter.
+  await ctx.db.update(requestThreads).set({ handoff: sql`${requestThreads.handoff} - 'recovery'` }).where(eq(requestThreads.id, threadId));
+  const exhaustedAt = new Date(nextPoll.getTime() + 20 * 60_000);
+  await Promise.all([recoverReviewHandoffs(ctx.db, ctx.services.wakes, exhaustedAt), recoverReviewHandoffs(ctx.db, ctx.services.wakes, exhaustedAt)]);
+  const check = async () => (await ctx.db.select().from(requestThreads).where(eq(requestThreads.id, threadId)))[0]!.handoff!.recovery!;
+  const blocked = await check();
+  expect(blocked).toMatchObject({ deliveries: 2, ownerMessageId: messageId, agentId: agent.id, blocked: { reason: "no_disposition" } });
+  const receipt = await ctx.db.select().from(supervisorActions).where(eq(supervisorActions.cause, "review_handoff_exhausted"));
+  expect(receipt).toHaveLength(1);
+  expect(receipt[0]?.params.blockId).toBe(blocked.blocked!.id);
+  expect(await recoveryWakes()).toHaveLength(2);
+  expect(await detail()).toMatchObject({ currentAttemptId: null, needsAction: false });
+  const token = { companyId: company.id, threadId, expectedAttemptId: attemptId, expectedOwnerMessageId: messageId, expectedBlockId: blocked.blocked!.id };
+  expect(await retryBlockedReviewHandoff(ctx.db, token, true)).toBe(true);
+  expect(await check()).toEqual(blocked);
+  const resets = await Promise.all([retryBlockedReviewHandoff(ctx.db, token), retryBlockedReviewHandoff(ctx.db, token)]);
+  expect(resets.sort()).toEqual([false, true]);
+  await recoverReviewHandoffs(ctx.db, ctx.services.wakes, exhaustedAt);
+  expect(await recoveryWakes()).toHaveLength(3);
+  expect((await check()).deliveries).toBe(1);
   await ctx.services.interactions.withdraw(company.id, request.id, agent.id, "This proposal was withdrawn.");
   const closed = await detail();
   expect(closed.waitingReason).toBeFalsy();
