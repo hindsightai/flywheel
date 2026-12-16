@@ -9,6 +9,11 @@ import { cn, Input, Label } from "@hindsight-os/ui";
 /** The option value of "New team". A team id is a uuid, so it never equals this. */
 const NEW = "new";
 
+function suggestedKey(name: string): string {
+  const letters = name.trim().normalize("NFKD").toUpperCase().replace(/\s+TEAM$/, "").replace(/[^A-Z]/g, "").slice(0, 6);
+  return letters.length < 2 ? "TM" : letters;
+}
+
 interface TeamOption {
   id: string;
   name: string;
@@ -52,7 +57,7 @@ export function TeamChoice({
 
   const rename = (next: string) => {
     setDraftName(next);
-    onChange({ kind: "new", name: next });
+    onChange({ ...value, kind: "new", name: next });
   };
   return (
     <div className={cn("grid gap-3", className)}>
@@ -71,6 +76,13 @@ export function TeamChoice({
       {value.kind === "new" && <div className="grid gap-1.5">
         <Label htmlFor={`${id}-name`}>{t("teamName")}</Label>
         <Input id={`${id}-name`} value={name} onChange={(event) => rename(event.target.value)} className="h-11 text-sm" />
+        <Label htmlFor={`${id}-key`}>{t("taskAbbreviation")}</Label>
+        <Input id={`${id}-key`} maxLength={6} value={value.taskKey ?? ""}
+          placeholder={suggestedKey(name)} aria-describedby={`${id}-key-help`}
+          onChange={event => onChange({ ...value, taskKey: event.target.value.toUpperCase() || undefined })} />
+        <span id={`${id}-key-help`} className="text-xs text-muted-foreground">
+          {t("taskAbbreviationHint", { example: `${value.taskKey || suggestedKey(name)}-1` })}
+        </span>
       </div>}
     </div>
   );

@@ -5406,6 +5406,8 @@
     "addToTeam": "Add to {name}",
     "newTeam": "New team",
     "teamName": "Team name",
+    "taskAbbreviation": "Task abbreviation",
+    "taskAbbreviationHint": "Use 2–6 letters, for example {example}. Leave blank to assign an available abbreviation.",
     "teamLine": "The team starts with 1 agent, its lead, on {harness}.",
     "solutions": "Catalog",
     "setupNeeds": "{asks, plural, one {1 thing to do before the team starts.} other {# things to do before the team starts.}}",

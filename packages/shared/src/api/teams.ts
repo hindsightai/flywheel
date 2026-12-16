@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { Id, Slug } from "../domain/slug";
+import { Id, Slug, TaskKey } from "../domain/slug";
 
 const TeamName = z.string().trim().min(1).max(120);
 
@@ -13,6 +13,7 @@ export const Team = z
   .object({
     id: Id,
     companyId: Id,
+    taskKey: TaskKey.optional(),
     name: TeamName,
     /**
      * Unique per company, across the slugs teams hold now and the ones they held before. It follows the name from the
@@ -48,6 +49,7 @@ export type TeamList = z.infer<typeof TeamList>;
 
 export const TeamCreate = z
   .object({
+    taskKey: TaskKey.optional(),
     name: TeamName,
     slug: Slug,
     leadAgentId: Id.nullable().default(null),

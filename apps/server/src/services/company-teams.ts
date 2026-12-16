@@ -67,12 +67,14 @@ export function createTeamService(deps: TeamServiceDeps) {
     if (rows.length === 0) return [];
     const members = await repo.membersOfTeams(db, companyId, rows.map((row) => row.id));
     const previous = await repo.previousSlugsOfTeams(db, companyId, rows.map((row) => row.id));
+    const keys = await repo.teamTaskKeys(db, companyId, rows.map(row => row.id));
     const names = await repo.agentNames(db, companyId);
     return rows.map((row) => ({
       id: row.id,
       companyId: row.companyId,
       name: row.name,
       slug: row.slug,
+      taskKey: keys.get(row.id),
       previousSlugs: previous.get(row.id) ?? [],
       slugSetByHand: row.slugSetByHand,
       leadAgentId: row.leadAgentId,
@@ -98,7 +100,7 @@ export function createTeamService(deps: TeamServiceDeps) {
     const id = made?.id ?? newId();
     if (await repo.findTeamByPreviousSlug(tx, companyId, input.slug)) throw slugTaken(input.slug);
     try {
-      await repo.insertTeam(tx, { id, companyId, name: input.name, slug: input.slug, leadAgentId: input.leadAgentId, hindsightBankId: made?.hindsightBankId ?? null });
+      await repo.insertTeam(tx, { id, companyId, name: input.name, slug: input.slug, leadAgentId: input.leadAgentId, hindsightBankId: made?.hindsightBankId ?? null }, input.taskKey);
     } catch (err) {
       if (isUniqueViolation(err)) throw slugTaken(input.slug);
       throw err;

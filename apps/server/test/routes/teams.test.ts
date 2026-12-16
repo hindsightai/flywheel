@@ -20,6 +20,16 @@ const post = async (body: Record<string, unknown>, company = companyId) => {
 };
 
 describe("POST .../teams", () => {
+  it("honors an explicit abbreviation, reports conflicts and keeps the key on rename", async () => {
+    const first = await post({ name: "Purchasing", slug: "purchasing", taskKey: "BUY" });
+    expect(first.body).toMatchObject({ taskKey: "BUY" });
+    const renamed = await ctx.request("PATCH", `${base()}/${first.body.id}`, { name: "Procurement" });
+    expect(await renamed.json()).toMatchObject({ taskKey: "BUY" });
+    const duplicate = await post({ name: "Second", slug: "second", taskKey: "BUY" });
+    expect(duplicate.res.status).toBe(409);
+    expect(duplicate.body.error.details.field).toBe("taskKey");
+  });
+
   it("reserves independent keys for concurrent teams and protects them from project creation", async () => {
     const requests = await Promise.all(["first", "second"].map(slug => post({ name: "Vídeo Team", slug })));
     expect(requests.map(item => item.res.status)).toEqual([201, 201]);

@@ -470,10 +470,11 @@ describe("SolutionDetail", () => {
     expect(screen.queryByRole("combobox", { name: "Team" })).not.toBeInTheDocument();
     await userEvent.clear(field);
     await userEvent.type(field, "Growth");
+    await userEvent.type(screen.getByRole("textbox", { name: "Task abbreviation" }), "buy");
     await userEvent.click(screen.getByRole("button", { name: "Build this team" }));
     await waitFor(() => expect(useRouter().push).toHaveBeenCalled());
     const pick = calls.find((call) => call.method === "POST" && call.url.endsWith("/instantiate"));
-    expect(pick?.body).toMatchObject({ team: { kind: "new", name: "Growth" } });
+    expect(pick?.body).toMatchObject({ team: { kind: "new", name: "Growth", taskKey: "BUY" } });
   });
 
   /** A new team needs a name. The button waits until the field holds one. */

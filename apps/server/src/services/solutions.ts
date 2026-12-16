@@ -55,7 +55,7 @@ import { ConflictError, NotFoundError, ValidationError } from "../errors";
 import type { Logger } from "../log";
 import { functionSlugsTaken, updateFunction } from "../repos/business-functions";
 import { findCompanyById, lockCompany } from "../repos/companies";
-import { findTeam, listTeams, membersOfTeams, teamSlugsTaken, type TeamRow } from "../repos/teams";
+import { teamTaskKeys, findTeam, listTeams, membersOfTeams, teamSlugsTaken, type TeamRow } from "../repos/teams";
 import type { AccessRequestService } from "./access-requests";
 import type { AgentService } from "./agents";
 import type { BusinessFunctionService } from "./business-functions";
@@ -520,7 +520,7 @@ export function createSolutionService(deps: SolutionServiceDeps) {
     const name = choice?.kind === "new" ? choice.name : defaultTeamName(category);
     // The name takes the slug's number, so a second "New team" is "New team 2". An old slug of a team is taken too.
     const { slug, ordinal } = freeSlug(slugFor(name, solution.key), await teamSlugsTaken(tx, companyId));
-    const id = await deps.teams.createWithin(tx, companyId, { name: ordinal === 1 ? name : `${name} ${ordinal}`, slug, leadAgentId: null, agentIds: [] });
+    const id = await deps.teams.createWithin(tx, companyId, { name: ordinal === 1 ? name : `${name} ${ordinal}`, slug, taskKey: choice?.kind === "new" ? choice.taskKey : undefined, leadAgentId: null, agentIds: [] });
     return { id, slug, leadAgentId: null, made: true };
   }
 
@@ -928,7 +928,8 @@ export function createSolutionService(deps: SolutionServiceDeps) {
         ].join("\n\n"),
       });
     }
-    return { introductionTaskId, teamId, businessFunctionId, organizationSlug: organization.slug, teamSlug: team.slug, businessFunctionSlug: slug, pipelineId: pipeline.id, agentIds, skillIds, routineIds, documentIds, taskIds, measureIds, kpiIds, ruleIds };
+    const teamTaskKey = (await teamTaskKeys(tx, companyId, [teamId])).get(teamId);
+    return { introductionTaskId, teamTaskKey, teamId, businessFunctionId, organizationSlug: organization.slug, teamSlug: team.slug, businessFunctionSlug: slug, pipelineId: pipeline.id, agentIds, skillIds, routineIds, documentIds, taskIds, measureIds, kpiIds, ruleIds };
   }
 
   /**

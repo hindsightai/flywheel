@@ -4,7 +4,7 @@ import { StageReview } from "./stages";
 import { MetricSourceDeclaration, MeasureMeaning, MetricCalculation, MetricTimezone } from "./metric-definitions";
 import { z } from "zod";
 import { AgentRole } from "../domain/roles";
-import { Slug, slugify } from "../domain/slug";
+import { Slug, slugify, TaskKey } from "../domain/slug";
 import { EvidenceDefinition } from "./work-evidence";
 import { ClockTime, CommitmentUpsert, DeliverableFields, DeliverableMedia, type FunctionTraits, NO_TRAITS, type TraitName } from "./business-functions";
 import { ActKind, RuleSetting } from "../domain/guardrails";
@@ -859,6 +859,7 @@ export type SolutionSummaryList = z.infer<typeof SolutionSummaryList>;
 export const SolutionInstantiated = z
   .object({
     introductionTaskId: z.uuid().nullable().optional(),
+    teamTaskKey: TaskKey.optional(),
     teamId: z.uuid(),
     businessFunctionId: z.uuid(),
     /**
@@ -894,7 +895,7 @@ export type SolutionInstantiated = z.infer<typeof SolutionInstantiated>;
 /** Where the install puts the function: a new team by name, or a team that exists. Null takes the default. */
 export const SolutionTeamChoice = z
   .discriminatedUnion("kind", [
-    z.object({ kind: z.literal("new"), name: z.string().trim().min(1).max(120) }),
+    z.object({ kind: z.literal("new"), name: z.string().trim().min(1).max(120), taskKey: TaskKey.optional() }),
     z.object({ kind: z.literal("existing"), teamId: z.uuid() }),
   ])
   .meta({ id: "SolutionTeamChoice" });

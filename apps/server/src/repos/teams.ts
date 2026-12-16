@@ -1,6 +1,8 @@
 import { and, asc, eq, inArray, sql } from "drizzle-orm";
-import { agents, newId, teamPreviousSlugs, teams, type Executor } from "@hindsight-os/db";
+import { agents, newId, taskNamespaces, teamPreviousSlugs, teams, type Executor } from "@hindsight-os/db";
 
+import { ConflictError } from "../errors";
+import { isUniqueViolation } from "../db/errors";
 import { lockCompany } from "./companies";
 
 export type TeamRow = typeof teams.$inferSelect;
@@ -74,12 +76,23 @@ export async function moveTeamSlug(db: Executor, companyId: string, teamId: stri
   await db.insert(teamPreviousSlugs).values({ id: newId(), companyId, teamId, slug: from }).onConflictDoNothing();
 }
 
-export async function insertTeam(db: Executor, row: NewTeamRow): Promise<TeamRow> {
+export async function insertTeam(db: Executor, row: NewTeamRow, requestedKey?: string): Promise<TeamRow> {
   await lockCompany(db, row.companyId);
   const [inserted] = await db.insert(teams).values(row).returning();
   if (!inserted) throw new Error("insert into teams returned no row");
-  await db.execute(sql`select hindsight_os.reserve_team_task_key(${row.companyId}, ${inserted.id})`);
+  try {
+    await db.execute(sql`select hindsight_os.reserve_team_task_key(${row.companyId}, ${inserted.id}, ${requestedKey ?? null})`);
+  } catch (err) {
+    if (requestedKey && isUniqueViolation(err)) throw new ConflictError("That task abbreviation is already in use.", { field: "taskKey" });
+    throw err;
+  }
   return inserted;
+}
+
+export async function teamTaskKeys(db: Executor, companyId: string, teamIds: string[]) {
+  const rows = await db.select({ id: taskNamespaces.teamId, key: taskNamespaces.key }).from(taskNamespaces)
+    .where(and(eq(taskNamespaces.companyId, companyId), inArray(taskNamespaces.teamId, teamIds)));
+  return new Map(rows.map(row => [row.id, row.key]));
 }
 
 export async function updateTeam(db: Executor, companyId: string, id: string, changes: TeamChanges): Promise<TeamRow | null> {

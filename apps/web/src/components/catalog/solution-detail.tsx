@@ -9,7 +9,7 @@ import { useState } from "react";
 import { ChevronRight, LayoutGrid } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
 import { toast } from "sonner";
-import { defaultTeamName, findKind, teamRolesOf, type Solution, type SolutionConnection, type SolutionDelivery, type SolutionTeamChoice } from "@hindsight-os/shared";
+import { defaultTeamName, findKind, TaskKey, teamRolesOf, type Solution, type SolutionConnection, type SolutionDelivery, type SolutionTeamChoice } from "@hindsight-os/shared";
 import { Button, cn } from "@hindsight-os/ui";
 import { Link, useRouter } from "@/i18n/navigation";
 import { useCompanies } from "@/lib/api/companies";
@@ -99,7 +99,7 @@ export function SolutionDetail({ organizationSlug, solutionKey }: { organization
   const teamOptions = organization ? (teams.data?.items ?? []) : [];
   const team = teamChosen ?? defaultTeamChoice(teamOptions, entry.identity.category);
   // A new team needs a name. The button waits until the field holds one.
-  const teamNamed = team.kind === "existing" || team.name.trim() !== "";
+  const teamNamed = team.kind === "existing" || (team.name.trim() !== "" && (!team.taskKey || TaskKey.safeParse(team.taskKey).success));
   // Spec section 8: the line counts only what blocks the start. A question is a field of the form, so only a job
   // that blocks counts. The button waits for the boss's words only on an entry that asks what the team should do.
   const blockingJobs = entry.startingWork.jobs.filter((job) => job.blocks);
@@ -123,12 +123,13 @@ export function SolutionDetail({ organizationSlug, solutionKey }: { organization
     const storageKey="catalog-start:"+organization.id+":"+entry.key+":"+JSON.stringify([runsOn,team,startChoice,previewInput.releaseId,packageOptions]);
     const deliveryKey=sessionStorage.getItem(storageKey)??crypto.randomUUID();sessionStorage.setItem(storageKey,deliveryKey);
     pick.mutate(
-      { organizationId: organization.id, key: entry.key, ...(preview.data && { plan: { ...previewInput, previewDigest: preview.data.digest, requestKey: deliveryKey } }), input: { deliveryKey,name: "", harness: runsOn, team: team.kind === "new" ? { kind: "new", name: team.name.trim() } : team, ...startInputOf(entry, startChoice) } },
+      { organizationId: organization.id, key: entry.key, ...(preview.data && { plan: { ...previewInput, previewDigest: preview.data.digest, requestKey: deliveryKey } }), input: { deliveryKey,name: "", harness: runsOn, team: team.kind === "new" ? { ...team, name: team.name.trim() } : team, ...startInputOf(entry, startChoice) } },
       {
         onError: () => { if (previewInput.releaseId) void preview.refetch(); },
         onSuccess: (made) => {
           sessionStorage.removeItem(storageKey);
-          toast.success(teamName ? t("built.title", { team: teamName }) : t("built.titlePlain"), {
+          const displayName = teamName && made.teamTaskKey ? `${teamName} (${made.teamTaskKey})` : teamName;
+          toast.success(displayName ? t("built.title", { team: displayName }) : t("built.titlePlain"), {
             description: firstStep ? t("built.firstStep", { lead: lead!.title, goal: firstStep.goal }) : t("built.plan", { lead: lead!.title }),
             duration: BUILT_TOAST_MS,
           });
