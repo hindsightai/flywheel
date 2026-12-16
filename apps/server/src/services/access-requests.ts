@@ -243,9 +243,9 @@ export function createAccessRequestService(deps: AccessRequestDeps) {
     executor: Executor,
     companyId: string,
     connectionId: string,
-  ): Promise<{ id: string; name: string }> {
+  ): Promise<{ id: string; name: string; enabled: boolean }> {
     const [row] = await executor
-      .select({ id: toolConnections.id, name: toolConnections.name })
+      .select({ id: toolConnections.id, name: toolConnections.name, enabled: toolConnections.enabled })
       .from(toolConnections)
       .where(
         and(
@@ -916,6 +916,25 @@ export function createAccessRequestService(deps: AccessRequestDeps) {
     async checkConnectorAction(companyId: string, userId: string, binding: AccessConnectBinding, identity: string, provider: AggregatorProvider) {
       await db.transaction((tx) => connectorAction(tx, companyId, userId, binding, identity, provider));
     },
+    async noteCustomConnection(companyId: string, userId: string, binding: AccessConnectBinding, connectionId: string) {
+      return db.transaction(async tx => {
+        await lockCompany(tx, companyId);
+        const row = await repo.lockAccessRequest(tx, companyId, binding.requestId);
+        if (!row || row.status !== "pending" || !await visibleTo(tx, row, userId)) return false;
+        const context = await requestContextForSource(tx, companyId, accessSource(row.id));
+        if (!context || context.attemptId !== binding.expectedAttemptId) return false;
+        if (row.handoff?.ready && row.handoff.attemptId === binding.expectedAttemptId) {
+          return row.handoff.connectionId === connectionId && row.handoff.userId === userId;
+        }
+        if (!(await getOpenRequestAttempt(tx, context.threadId))) return false;
+        const connection = await requireConnection(tx, companyId, connectionId);
+        if (!connection.enabled) return false;
+        await readyForVerification(tx, row, { id: newId(), attemptId: binding.expectedAttemptId,
+          connectionId, userId, ready: true }, { kind: "user", id: userId });
+        return true;
+      });
+    },
+
 
     async beginConnector(companyId: string, userId: string, binding: AccessConnectBinding, identity: string, provider: AggregatorProvider): Promise<ConnectorConnectResult> {
       const row = await db.transaction((tx) => connectorAction(tx, companyId, userId, binding, identity, provider));
@@ -1140,7 +1159,7 @@ export function createAccessRequestService(deps: AccessRequestDeps) {
       requestedBy: by,
       payload: {
         accessRequestId: row.id,
-        ...(row.target && row.handoff?.ready ? { accessVerifications: [{
+        ...(row.handoff?.ready ? { accessVerifications: [{
           requestId: row.id,
           threadId: requestThread?.threadId,
           handoffId: row.handoff.id, target: row.target, ...(row.handoff.selectedResource ? { selectedResource: row.handoff.selectedResource } : {}), connectionId: row.handoff.connectionId,

@@ -797,6 +797,16 @@ async function targetedAsk(options: Record<string, unknown> = {}) {
   return { company, agent, task, run, target, request, thread, accessPath, result, verify };
 }
 
+it("binds a custom account to the selected attempt without granting the requested resource", async () => {
+  const { company, request, thread, result } = await targetedAsk();
+  const connectionId = await aConnectionNamed(company.id, "Custom research MCP", "https://archive.example/mcp");
+  const binding = { requestId: request.id, expectedAttemptId: (await thread()).currentAttemptId };
+  expect(await ctx.services.accessRequests.noteCustomConnection(company.id, ctx.operator.id, { ...binding, expectedAttemptId: newId() }, connectionId)).toBe(false);
+  expect(await ctx.services.accessRequests.noteCustomConnection(company.id, ctx.operator.id, binding, connectionId)).toBe(true);
+  expect(await result()).toMatchObject({ status: "pending", handoff: { connectionId, ready: true, attemptId: binding.expectedAttemptId } });
+  expect((await thread()).currentAttemptId).toBeNull();
+});
+
 it("separates reading a resource from changing it", async () => {
   const { company, agent, token } = await anAgentWhoMayAsk();
   const task = await createTask(ctx, company.id, { title: "Check a supplier ledger", assignee: { kind: "agent", id: agent.id } });
