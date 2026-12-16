@@ -1,5 +1,5 @@
 import { mailRecipient, mailVisibleTo } from "./mail-recipient";
-import { and, asc, desc, eq, exists, getTableColumns, inArray, isNotNull, isNull, lt, ne, not, notInArray, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, exists, getTableColumns, inArray, isNotNull, isNull, lt, ne, not, notExists, notInArray, or, sql } from "drizzle-orm";
 import { agents, requestThreads, artifacts, requestThreadAttempts, requestThreadSources, rules, runs, taskInteractions, tasks, type Executor, type Tx } from "@hindsight-os/db";
 import { interactionHoldsTask, type DeliveryScope, type DeliveryStatus, type InteractionKind, type InteractionStatus, type RequestEffect, type TaskInteraction } from "@hindsight-os/shared";
 import { closeRequestAttemptForSource } from "./request-threads";
@@ -283,6 +283,21 @@ export async function listUndelivered(db: Executor, before: Date, maxAttempts: n
 
 /** An `approve` request waits on the person while pending, and on the agent while a change is asked. Both are open. */
 export const OPEN_APPROVE_STATUSES = ["pending", "change_requested"] as const satisfies readonly InteractionStatus[];
+
+/** Rows created by older clients before an authored conversation was published. */
+export async function unpublishedTaskApprovals(tx: Tx, companyId: string, taskId: string, agentId: string, checkpoint: string | null) {
+  return tx.select({ row: taskInteractions }).from(taskInteractions)
+    .where(and(eq(taskInteractions.companyId, companyId), eq(taskInteractions.taskId, taskId),
+      eq(taskInteractions.kind, "approve"), eq(taskInteractions.requestedByAgentId, agentId),
+      notExists(tx.select({ id: requestThreadSources.threadId }).from(requestThreadSources)
+        .where(and(eq(requestThreadSources.companyId, companyId), eq(requestThreadSources.sourceKind, "interaction"),
+          sql`${requestThreadSources.sourceId} = ${taskInteractions.id}::text`))),
+      sql`${taskInteractions.payload}->>'checkpoint' is not distinct from ${checkpoint}::text`,
+      sql`${taskInteractions.payload}->'effect' is null and ${taskInteractions.payload}->'ruleId' is null
+        and ${taskInteractions.payload}->'reviewScope' is null and ${taskInteractions.payload}->'independentPurpose' is null
+        and ${taskInteractions.payload}->'amendment' is null`))
+    .orderBy(desc(taskInteractions.createdAt), desc(taskInteractions.id)).limit(2).for("update");
+}
 
 /** The open `approve` request whose effect has this kind and names this task. A second try uses it. */
 export async function findOpenApproveForTaskEffect(db: Executor, companyId: string, effectKind: string, taskId: string, scope?: DeliveryScope | null): Promise<InteractionRow | null> {

@@ -1003,6 +1003,24 @@ export function createInteractionService(deps: InteractionServiceDeps) {
     return { ...made, payload, requestThreadId: threadId };
   }
 
+  async function withReceipt(tx: Tx, companyId: string, result: TaskInteraction) {
+    if (!result.requestThreadId || (result.status !== "accepted" && result.status !== "rejected")) return result;
+    const [receipt] = await tx.select({ receiptId: requestThreadMessages.id, requestAttemptId: requestThreadAttempts.id })
+      .from(requestThreadMessages).innerJoin(requestThreadAttempts, and(eq(requestThreadAttempts.threadId, result.requestThreadId),
+        eq(requestThreadAttempts.sourceKind, "interaction"), eq(requestThreadAttempts.sourceId, result.id),
+        sql`${requestThreadMessages.receipt}->>'attemptId' = ${requestThreadAttempts.id}::text`))
+      .where(and(eq(requestThreadMessages.companyId, companyId), eq(requestThreadMessages.threadId, result.requestThreadId),
+        sql`${requestThreadMessages.receipt}->>'kind' in ('approval', 'refusal')`)).orderBy(desc(requestThreadMessages.sequence)).limit(1);
+    return { ...result, ...receipt };
+  }
+
+  async function unpublishedTaskApproval(tx: Tx, companyId: string, taskId: string, agentId: string, input: ApprovePayload) {
+    if (input.independentPurpose || input.reviewScope || input.amendment) return null;
+    const [latest, another] = await repo.unpublishedTaskApprovals(tx, companyId, taskId, agentId, input.checkpoint ?? null);
+    if (another) throw new ConflictError("Several older approvals share this task. Supply an independent purpose.");
+    return latest?.row ?? null;
+  }
+
   async function authoredApproval(tx: Tx, companyId: string, agentId: string, taskId: string, runId: string | null,
     input: ApprovePayload, draft: RequestMessageDraft, hooks: RequestHooks, command: unknown) {
     if (hooks.checkpoint) input = { ...input, checkpoint: hooks.checkpoint };
@@ -1024,16 +1042,6 @@ export function createInteractionService(deps: InteractionServiceDeps) {
     const rows = await repo.authoredApprovals(tx, companyId, taskId, agentId);
     const sender = input.initiatingAgentId ?? agentId;
     const submissionHash = fingerprint({ draft, command });
-    async function withReceipt(result: TaskInteraction) {
-      if (!result.requestThreadId || (result.status !== "accepted" && result.status !== "rejected")) return result;
-      const [receipt] = await tx.select({ receiptId: requestThreadMessages.id, requestAttemptId: requestThreadAttempts.id })
-        .from(requestThreadMessages).innerJoin(requestThreadAttempts, and(eq(requestThreadAttempts.threadId, result.requestThreadId),
-          eq(requestThreadAttempts.sourceKind, "interaction"), eq(requestThreadAttempts.sourceId, result.id),
-          sql`${requestThreadMessages.receipt}->>'attemptId' = ${requestThreadAttempts.id}::text`))
-        .where(and(eq(requestThreadMessages.companyId, companyId), eq(requestThreadMessages.threadId, result.requestThreadId),
-          sql`${requestThreadMessages.receipt}->>'kind' in ('approval', 'refusal')`)).orderBy(desc(requestThreadMessages.sequence)).limit(1);
-      return { ...result, ...receipt };
-    }
     const [delivered] = await tx.select().from(requestDecisionDeliveries).where(and(
       eq(requestDecisionDeliveries.companyId, companyId), eq(requestDecisionDeliveries.deliveryKey, draft.deliveryKey)));
     if (delivered) {
@@ -1042,14 +1050,14 @@ export function createInteractionService(deps: InteractionServiceDeps) {
         : rows.find(({ row, threadId }) => threadId === delivered.threadId && row.id === delivered.interactionId)?.row;
       if (!prior || sender !== delivered.agentId) throw new NotFoundError("Conversation not found");
       if (delivered.fingerprint !== submissionHash) throw new ConflictError("Message delivery key already used");
-      return withReceipt({ ...repo.toTaskInteraction(prior), requestThreadId: delivered.threadId,
+      return withReceipt(tx, companyId, { ...repo.toTaskInteraction(prior), requestThreadId: delivered.threadId,
         ...(delivered.attemptId ? { requestAttemptId: delivered.attemptId } : {}),
         disposition: prior.status === "pending" ? "already_pending" : "already_closed" });
     }
     const replay = await priorInteraction(tx, companyId, agentId, taskId, draft, command, input.initiatingAgentId);
     if (replay) return replay;
     async function record(result: TaskInteraction, coverEdit?: typeof requestDecisionDeliveries.$inferInsert.coverEdit) {
-      result = await withReceipt(result);
+      result = await withReceipt(tx, companyId, result);
       if (result.requestThreadId) await tx.insert(requestDecisionDeliveries).values({
         companyId, deliveryKey: draft.deliveryKey, agentId: sender, threadId: result.requestThreadId,
         interactionId: result.id, attemptId: result.requestAttemptId ?? null, fingerprint: submissionHash, coverEdit: coverEdit ?? null,
@@ -1155,9 +1163,19 @@ export function createInteractionService(deps: InteractionServiceDeps) {
       await closeRequestAttemptForSource(tx, companyId, { kind: "interaction", id: existing.row.id }, "superseded", "replaced");
       await repo.updateInteraction(tx, existing.row.id, { status: "withdrawn", resolvedAt: new Date() }, "pending");
     }
-    const made = existing?.row.status === "change_requested" && draft.threadId
-      ? await reopenWithin(tx, companyId, existing.row.id, { title: input.title, payload: input })
-      : await requestApprovalWithin(tx, companyId, taskId, input, { kind: "agent", id: agentId }, runId);
+    const unpublished = !existing && await unpublishedTaskApproval(tx, companyId, taskId, agentId, input);
+    if (unpublished && unpublished.status !== "pending") {
+      return { ...repo.toTaskInteraction(unpublished), disposition: "already_closed" as const };
+    }
+    let made: TaskInteraction;
+    if (unpublished) {
+      await refreshApprovalWithin(tx, companyId, unpublished.id, input);
+      made = repo.toTaskInteraction((await repo.findInteraction(tx, companyId, unpublished.id))!);
+    } else if (existing?.row.status === "change_requested" && draft.threadId) {
+      made = await reopenWithin(tx, companyId, existing.row.id, { title: input.title, payload: input });
+    } else {
+      made = await requestApprovalWithin(tx, companyId, taskId, input, { kind: "agent", id: agentId }, runId);
+    }
     const claimed = await repo.claimApprovalDecision(tx, made, slot, input.decisionKey);
     await hooks.after?.(tx, claimed);
     const published = await publishInteraction(tx, companyId, agentId, claimed, draft, command);
@@ -1358,6 +1376,24 @@ export function createInteractionService(deps: InteractionServiceDeps) {
           }
           return authoredApproval(tx, companyId, agentId, taskId, runId, input, hooks.draft, hooks, command);
         }
+        if (!input.effect && !hooks.draft) {
+          if (hooks.checkpoint) input = { ...input, checkpoint: hooks.checkpoint };
+          const published = (await repo.authoredApprovals(tx, companyId, taskId, agentId)).filter(({ row }) =>
+            row.payload.checkpoint === input.checkpoint && row.payload.independentPurpose === input.independentPurpose &&
+            isDeepStrictEqual(row.payload.reviewScope, input.reviewScope));
+          if (new Set(published.map(item => item.threadId)).size > 1) {
+            throw new ConflictError("Several existing decisions share this task. Name the conversation in a draft.");
+          }
+          const latest = published[0];
+          if (latest) {
+            const row = await repo.lockInteraction(tx, companyId, latest.row.id);
+            if (!row) throw new ConflictError("The approval no longer exists");
+            const attempt = await getOpenRequestAttempt(tx, latest.threadId);
+            return withReceipt(tx, companyId, { ...repo.toTaskInteraction(row), requestThreadId: latest.threadId,
+              ...(attempt?.sourceId === row.id && { requestAttemptId: attempt.id }),
+              disposition: row.status === "pending" ? "already_pending" : "already_closed" });
+          }
+        }
         if (isReview && revision && hooks.draft && (!threadId || input.reviewScope?.kind === "product_checkpoint")) {
           const existing = await findPending();
           if (existing?.status === "pending" && existing.payload.revisionId === revision.revisionId) {
@@ -1391,7 +1427,10 @@ export function createInteractionService(deps: InteractionServiceDeps) {
           }
         }
         const made = await (async () => {
-          const open = await findPending();
+          const open = input.effect ? await findPending() : await unpublishedTaskApproval(tx, companyId, taskId, agentId, input);
+          if (open && open.status !== "pending" && open.status !== "change_requested") {
+            return { ...repo.toTaskInteraction(open), disposition: "already_closed" as const };
+          }
           if (open?.status === "change_requested") {
             const run = runId && open.resolvedAt ? await findRun(tx, companyId, runId) : null;
             if (!hooks.draft?.expectedOwnerMessageId && run?.startedAt && open.resolvedAt && run.startedAt < open.resolvedAt) return repo.toTaskInteraction(open);
@@ -1403,6 +1442,7 @@ export function createInteractionService(deps: InteractionServiceDeps) {
           }
           return requestApprovalWithin(tx, companyId, taskId, input, { kind: "agent", id: agentId }, runId);
         })();
+        if (made.disposition === "already_closed") return made;
         await hooks.after?.(tx, made);
         if (input.reviewedDocument && !hooks.draft && hooks.command?.kind === "review") {
           return publishInteraction(tx, companyId, agentId, made, {

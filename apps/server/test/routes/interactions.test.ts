@@ -110,6 +110,26 @@ describe("agent-authored request conversations", () => {
     expect(thread.ownerAgentId).toBe(next.id);
   });
 
+  it("adopts an unpublished legacy decision and returns its receipt to a late legacy caller", async () => {
+    const { companyId, agent, task } = await scene();
+    const send = (draft?: { subject: string; body: string; deliveryKey: string }) => ctx.request("POST", "/api/v1/agents/me/approvals", {
+      title: "Use the approved terms", taskIds: [task.id], ...(draft && { draft }),
+    }, asAgent(agent.apiKey.token));
+    const first = await (await send()).json();
+    expect(first).toMatchObject({ status: "pending", id: expect.any(String) });
+    const published = await (await send({ subject: "Ready for your decision", body: "Approve delivery on Friday?", deliveryKey: newId() })).json();
+    expect(published.id).toBe(first.id);
+    expect(published.requestThreadId).toBeTruthy();
+    expect(await (await send()).json()).toMatchObject({
+      id: first.id, disposition: "already_pending", requestAttemptId: published.requestAttemptId,
+    });
+    const path = `/api/v1/companies/${companyId}/mailbox/conversations/${published.requestThreadId}/act`;
+    expect((await ctx.request("POST", path, { action: "approve", attemptId: published.requestAttemptId, deliveryKey: newId() })).status).toBe(200);
+    expect(await (await send()).json()).toMatchObject({
+      id: first.id, status: "accepted", disposition: "already_closed", receiptId: expect.any(String), requestAttemptId: published.requestAttemptId,
+    });
+  });
+
   it("adopts an older unkeyed approval, replays its delivery, and returns the receipt after the verdict", async () => {
     const { companyId, agent, task } = await scene();
     const firstRun = await startRun(ctx, companyId, agent.id, task.id);
