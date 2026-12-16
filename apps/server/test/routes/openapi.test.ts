@@ -189,6 +189,7 @@ describe("OpenAPI document", () => {
       "/api/v1/companies/{companyId}/connectors/custom-mcp/drafts/{draftId}/oauth",
       "/api/v1/companies/{companyId}/connectors/custom-mcp/drafts/{draftId}/probe",
       "/api/v1/companies/{companyId}/connectors/custom-mcp/drafts/{draftId}/save",
+      "/api/v1/companies/{companyId}/connectors/oauth-clients/google",
       "/api/v1/companies/{companyId}/connectors/{identity}/connect",
       "/api/v1/companies/{companyId}/connectors/{identity}/status",
       "/api/v1/companies/{companyId}/connectors/{identity}/ways",
