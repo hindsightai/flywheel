@@ -158,8 +158,11 @@ export async function openDiscoveryWithin(tx: Executor, companyId: string, busin
   return row?.stepKey ?? null;
 }
 
-/** SQL equivalent of setup.isPlanTask for functions that predate recorded path steps. */
-const legacyPlanTask = and(eq(tasks.title, PLAN_TASK_TITLE), isNull(tasks.parentTaskId), eq(tasks.createdByKind, SYSTEM_ACTOR.kind));
+/** SQL equivalent of setup.isPlanTask for functions that predate recorded path steps.
+ * Read the setup constant at query time because the services can load in either order. */
+function legacyPlanTask() {
+  return and(eq(tasks.title, PLAN_TASK_TITLE), isNull(tasks.parentTaskId), eq(tasks.createdByKind, SYSTEM_ACTOR.kind));
+}
 
 /**
  * The task of the function's plan step. A function from before the steps has no row, so its plan task is found by
@@ -178,7 +181,7 @@ export async function planTaskIdWithin(tx: Executor, companyId: string, fn: Pick
   const [byTitle] = await tx
     .select({ id: tasks.id })
     .from(tasks)
-    .where(and(eq(tasks.companyId, companyId), eq(tasks.businessFunctionId, fn.id), legacyPlanTask))
+    .where(and(eq(tasks.companyId, companyId), eq(tasks.businessFunctionId, fn.id), legacyPlanTask()))
     .orderBy(desc(tasks.createdAt))
     .limit(1);
   return byTitle?.id ?? null;
@@ -368,7 +371,7 @@ async function outstandingPlanSteps(db: Executor, filter: { functionId?: string;
       filter.functionId ? eq(businessFunctions.id, filter.functionId) : undefined,
       filter.taskId ? eq(tasks.id, filter.taskId) : undefined,
       or(eq(functionPathSteps.status, "open"), and(
-        isNull(functionPathSteps.id), legacyPlanTask,
+        isNull(functionPathSteps.id), legacyPlanTask(),
         sql`not exists (select 1 from ${functionPathSteps} where ${functionPathSteps.businessFunctionId} = ${businessFunctions.id})`,
       )),
       eq(northStars.status, "active"),
