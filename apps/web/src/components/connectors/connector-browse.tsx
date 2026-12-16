@@ -7,6 +7,7 @@ import { useTranslations } from "next-intl";
 import { CONNECTOR_CATEGORIES, CONNECTOR_SOURCES, type AggregatorProvider, type ConnectorCategory, type ConnectorListItem, type ConnectorSource, type ConnectorRoute } from "@hindsight-os/shared";
 import { Badge, Button, Input } from "@hindsight-os/ui";
 import { DirectConnectDialog } from "@/components/connectors/direct-connect-dialog";
+import { SERVICE_GRID } from "@/components/connectors/service-cards";
 import { useConnectConnector, useConnectorAppSync, useConnectorStatus, useConnectors, useSyncConnectorApps } from "@/lib/api/connectors";
 import { useAggregators } from "@/lib/api/aggregators";
 import { useCan } from "@/lib/api/me";
@@ -78,7 +79,7 @@ export function ConnectorBrowse({ companyId, initialQuery = "" }: { companyId: s
         <p className="py-8 text-center text-[13px] text-muted-foreground">{t("noMatches", { q })}</p>
       ) : (
         <>
-          <ul className="grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
+          <ul className={SERVICE_GRID}>
             {items.map((connector) => (
               <ConnectorCard key={`${source ?? "all"}-${connector.identity}`} connector={connector} source={source} held={held} canConfigure={canConfigure && accounts.isSuccess} />
             ))}
@@ -140,17 +141,20 @@ function ConnectorCard({ connector, source, held, canConfigure }: { canConfigure
   const connected = connector.connected || live === "connected";
 
   return (
-    <li className="flex items-start gap-3 rounded-[10px] border border-border/60 bg-card p-3">
+    <li className="flex flex-col rounded-[10px] border border-border/60 bg-card">
+      <div className="flex flex-1 items-start gap-3 p-3">
       <ConnectorLogo slug={connector.slug} name={connector.name} logo={connector.branding.logo} treatment={connector.branding.treatment} size={32} />
       <div className="min-w-0 flex-1">
-        <div className="flex items-center gap-2">
-          <span className="truncate text-[13px] font-medium text-foreground">{connector.name}</span>
-          {connected ? <Badge variant="success">{t("connected")}</Badge> : null}
-        </div>
+        <p className="text-[13px] font-medium text-foreground [overflow-wrap:anywhere]">{connector.name}</p>
         {/* Most of the catalogue has no description. An empty line is better than a filler one that says nothing. */}
         {connector.description ? <p className="line-clamp-2 text-[12px] leading-[17px] text-muted-foreground">{connector.description}</p> : null}
-        <p className="mt-1 text-[11px] text-muted-foreground">{connector.sources.map((value) => t(`source.${value}`)).join(" · ")}</p>
         {connect.data && !connected ? <p className="mt-1 text-[11px] text-foreground">{tc(`message.${connect.data.messageCode}`, { ...connect.data.messageParams, service: connector.name })}</p> : null}
+      </div>
+      </div>
+      <div className="flex min-h-[46px] items-center justify-between gap-2 border-t border-border/60 px-3 py-2">
+      <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+        {connected ? <Badge variant="success">{t("connected")}</Badge> : null}
+        <span className="text-[11px] text-muted-foreground">{connector.sources.map((value) => t(`source.${value}`)).join(" · ")}</span>
       </div>
       {canConfigure && route === "direct" && !connected ? (
         <>
@@ -197,6 +201,7 @@ function ConnectorCard({ connector, source, held, canConfigure }: { canConfigure
           {awaiting ? tc("waiting") : connect.isPending ? tc("connecting") : connected ? tc("another") : tc("connect")}
         </Button>
       ) : null}
+      </div>
     </li>
   );
 }

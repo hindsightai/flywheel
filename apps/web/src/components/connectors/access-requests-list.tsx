@@ -60,28 +60,50 @@ export function AccessRequestsList({ companyId, slug, compact = false, connectio
       group.push(request);
       groups.set(key, group);
     }
-    return <section data-testid="access-requests" className="grid gap-2">
-      <h2 className="font-medium">{text("needsAttention")} · {groups.size + accountIssues.length}</h2>
+    const card = "flex flex-col gap-2 rounded-[10px] border border-warning/40 bg-card p-3";
+    const head = (name: string, teamNames: string) => <div className="flex min-w-0 items-start gap-3">
+      <ConnectorLogo slug={name} name={name} size={32} />
+      <div className="min-w-0 flex-1">
+        <p className="text-[13px] font-medium text-foreground">{name}</p>
+        {teamNames && <p className="text-[12px] text-muted-foreground">{teamNames}</p>}
+      </div>
+    </div>;
+    return <section data-testid="access-requests" className="grid gap-3">
+      <h2 className="text-[14px] font-medium">{text("needsAttention")} · {groups.size + accountIssues.length}</h2>
       {unavailable}
-      {accountIssues.map(issue => <Link key={issue.href} href={issue.href} className="rounded-md border p-3 text-sm hover:underline">{issue.label}</Link>)}
-      {Array.from(groups.values()).map(group => {
-        const first = group[0]!;
-        const check = first.lastCheck;
-        const resource = first.target?.name ?? first.account;
-        const review = text("reviewResource", { resource });
-        const params = { ...(check?.identityId ? { login: check.identityId } : {}),
-          ...(check?.service ? { service: check.service } : {}), ...(check?.accountId ? { account: check.accountId } : {}), request: first.id };
-        const names = [...new Set(group.map(request => teams.data?.items.find(team => team.id === request.teamId)?.name).filter(Boolean))].join(", ");
-        const returnTo = search?.get("returnTo");
-        if (!connectionId && check && !group.some(request => request.id === selected)) return <Link key={first.id}
-          href={installedHref(slug, check.connectionId, { ...params, ...(returnTo ? { returnTo } : {}) })} className="rounded-md border p-3 text-sm hover:underline">
-          {first.account} · {review}{names && ` · ${names}`}</Link>;
-        return <details key={first.id} open={group.some(request => request.id === selected) || undefined} className="rounded-md border p-3">
-          <summary className="cursor-pointer text-sm font-medium">{review}{names && ` · ${names}`}</summary>
-          <ul className="mt-2 grid gap-2">{group.map(request => <RequestRow key={request.id} companyId={companyId} slug={slug}
-            request={request} readOnly={!canEdit} team={teams.data?.items.find(team => team.id === request.teamId)} />)}</ul>
-        </details>;
-      })}
+      <ul className="grid list-none gap-2.5 p-0 [grid-template-columns:repeat(auto-fill,minmax(min(340px,100%),1fr))]">
+        {accountIssues.map(issue => <li key={issue.href} className={card}>
+          {head(issue.label, "")}
+          <div className="flex justify-end"><Button asChild size="sm"><Link href={issue.href}>{text("reviewButton")}</Link></Button></div>
+        </li>)}
+        {Array.from(groups.values()).map(group => {
+          const first = group[0]!;
+          const check = first.lastCheck;
+          const resource = first.target?.name ?? first.account;
+          const review = text("reviewResource", { resource });
+          const params = { ...(check?.identityId ? { login: check.identityId } : {}),
+            ...(check?.service ? { service: check.service } : {}), ...(check?.accountId ? { account: check.accountId } : {}), request: first.id };
+          const names = [...new Set(group.map(request => teams.data?.items.find(team => team.id === request.teamId)?.name).filter(Boolean))].join(", ");
+          const returnTo = search?.get("returnTo");
+          if (!connectionId && check && !group.some(request => request.id === selected)) return <li key={first.id} className={card}>
+            {head(resource, names)}
+            <div className="flex justify-end"><Button asChild size="sm">
+              <Link href={installedHref(slug, check.connectionId, { ...params, ...(returnTo ? { returnTo } : {}) })} aria-label={`${first.account} · ${review}${names ? ` · ${names}` : ""}`}>{text("reviewButton")}</Link>
+            </Button></div>
+          </li>;
+          return <li key={first.id} className={card}>
+            <details open={group.some(request => request.id === selected) || undefined} className="group">
+              <summary className="cursor-pointer list-none [&::-webkit-details-marker]:hidden">
+                {head(resource, names)}
+                <span className="sr-only">{review}{names && ` · ${names}`}</span>
+                <span className="mt-2 flex justify-end"><span className="inline-flex h-8 items-center rounded-md bg-primary px-3 text-[12.5px] font-medium text-primary-foreground group-open:hidden">{text("reviewButton")}</span></span>
+              </summary>
+              <ul className="mt-2 grid gap-2">{group.map(request => <RequestRow key={request.id} companyId={companyId} slug={slug}
+                request={request} readOnly={!canEdit} team={teams.data?.items.find(team => team.id === request.teamId)} />)}</ul>
+            </details>
+          </li>;
+        })}
+      </ul>
     </section>;
   }
   return (

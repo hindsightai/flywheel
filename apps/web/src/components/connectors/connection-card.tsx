@@ -6,6 +6,7 @@ import { Badge } from "@hindsight-os/ui";
 import { Link } from "@/i18n/navigation";
 import { browserProviderOf } from "@/components/connectors/browser-settings-section";
 import { companyHref } from "@/components/nav-items";
+import { ServiceCard } from "@/components/connectors/service-cards";
 
 const HEALTH_TONE = { healthy: "success", degraded: "warning", failed: "destructive", missing_secret: "warning", unchecked: "neutral" } as const;
 
@@ -21,28 +22,21 @@ export function ConnectionCard({ connection, slug }: { connection: ToolConnectio
   const href = companyHref(slug, browserProviderOf(connection) ? "browser" : `connectors/${connection.id}`);
 
   return (
-    <li className="flex flex-col gap-2 rounded-lg border border-border bg-card p-4">
-      <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
-        <div className="flex min-w-0 flex-col gap-1">
-          <Link href={href} className="truncate text-[14px] font-semibold tracking-tight text-foreground hover:underline">
-            {connection.name}
-          </Link>
-          <p className="text-xs text-muted-foreground">{t("directMethod")} · {t(`auth.${connection.authKind}`)}</p>
-          {connection.description ? <p className="text-[12px] leading-[17px] text-muted-foreground">{connection.description}</p> : null}
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <Badge variant={HEALTH_TONE[connection.health]}>{t(`health.${connection.health}`)}</Badge>
-          <span className="text-[12px] text-muted-foreground">{connection.toolCount === 1 ? t("toolCountOne") : t("toolCount", { count: connection.toolCount })}</span>
-        </div>
-      </div>
+    <ServiceCard logoSlug={connection.name} name={
+      <Link href={href} className="hover:underline">{connection.name}</Link>
+    } badge={<Badge variant={HEALTH_TONE[connection.health]}>{t(`health.${connection.health}`)}</Badge>}>
+      {connection.description ? <p className="line-clamp-2 text-[12px] leading-[17px] text-muted-foreground">{connection.description}</p> : null}
+      <p className="text-[11.5px] text-muted-foreground">
+        {t("directMethod")} · {t(`auth.${connection.authKind}`)} · <span>{connection.toolCount === 1 ? t("toolCountOne") : t("toolCount", { count: connection.toolCount })}</span>
+      </p>
       {missingKey ? (
-        <p className="flex flex-wrap items-center gap-1.5 text-[13px] leading-[19px] text-muted-foreground">
+        <p className="flex flex-wrap items-center gap-1.5 text-[12px] leading-[17px] text-muted-foreground">
           <span className="text-danger-text">{t("missingSecret", { key: missingKey })}</span>
           <Link href={companyHref(slug, "secrets")} className="text-primary underline-offset-4 hover:underline">
             {t("addSecret")}
           </Link>
         </p>
       ) : null}
-    </li>
+    </ServiceCard>
   );
 }
