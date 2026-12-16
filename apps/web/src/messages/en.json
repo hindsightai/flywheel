@@ -182,6 +182,7 @@
     "retryAccessCheck": "Retry access check",
     "retryAccessReply": "Retry the access check.",
     "accessReplyReceived": "Reply received. The connection is still pending.",
+    "verificationBlocked": "The team could not finish its access check. It will retry when its tools or permissions change.",
     "verifyingAccess": "The team is checking access to the requested account.",
     "openConnectionSignIn": "Open sign-in",
     "waitingForConnection": "Finish signing in with the provider. You can try again if you closed the sign-in window.",
@@ -1645,6 +1646,7 @@
       "cancel": "Cancel"
     },
     "withTeam": "With the team",
+    "teamCheckBlocked": "The team could not finish its access check. It will retry when its tools or permissions change.",
     "teamVerifying": "The team is checking access.",
     "teamReceivedReply": "The team has your reply.",
     "accessibleResources": "Accessible resources",

@@ -10,6 +10,7 @@ import { feedbackDecisionRoutes } from "./routes/agent-feedback-decisions";
 import { createFeedbackDecisionStore } from "./services/feedback-decisions";
 import { createFeedbackDelivery } from "./services/feedback-decision-delivery";
 import { createLookbackReports } from "./services/lookback-reports";
+import { reconcileAccessRequestsOnBoot } from "./services/access-request-reconciliation";
 import { dispatchPendingLookbacks } from "./services/work-product-lookbacks";
 import { readLookbackSource } from "./services/lookback-source";
 import { agentLookbackRoutes } from "./routes/agent-lookbacks";
@@ -917,6 +918,8 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   runtime.registerPhase("slack-inbox-delivery", { everyMs: 10_000, run: async () => {
     if (!(await instance.drain()).draining) slackInboxWorker.startDelivery();
   } });
+  runtime.registerPhase("blocked-access-verification", { everyMs: 300_000,
+    run: () => reconcileAccessRequestsOnBoot(deps.db, requestThreadMutations.reconcileAccessRequests, true).then(() => undefined) });
   runtime.registerPhase("request-thread-delivery", { everyMs: 60_000, run: (now) => requestThreadMutations.retryDeliveries(now) });
   runtime.registerPhase("interaction-delivery", { everyMs: 60_000, run: (now) => interactions.retryDeliveries(now).then(() => undefined) });
   // A credential question nobody answered in seven days is not a question any more. Task 10 adds the action-request

@@ -5,7 +5,7 @@ import { createHash } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import { and, eq, isNull } from "drizzle-orm";
 import {
-  accessRequests, accessRequestDependents, agentWakeupRequests, runs,
+  accessRequests, accessRequestDependents, agentWakeupRequests, requestThreadSources, runs,
   connectorAppSnapshots,
   toolApplications,
   browserIdentities,
@@ -577,6 +577,7 @@ export function createAccessRequestService(deps: AccessRequestDeps) {
     const open = context?.attemptStatus === "open";
     const connector = row.handoff?.connector;
     return { ...request, ways,
+      ...(row.status === "pending" && context && row.verificationBlock?.attemptId === context.attemptId && { verificationBlocked: true }),
       ...(open && context.attemptOutcome === "retry_required" ? { retryRequired: true } : {}),
       ...(receivedReply(row, context) ? { replyReceived: true } : {}),
       ...(row.status === "pending" && connector && !row.handoff?.ready && open && context?.attemptId === row.handoff?.attemptId
@@ -662,10 +663,13 @@ export function createAccessRequestService(deps: AccessRequestDeps) {
     await repo.updateAccessRequest(tx, row.id, { lastCheck: { ...check, assignmentId: attemptId } });
     const decided = await repo.decideAccessRequest(tx, row.id, "connected", by, check.connectionId);
     if (row.taskId) await deps.setup.signInDecidedWithin(tx, row.companyId, row.taskId, `Connected ${repo.shownAccount(row)}.`, true, by);
-    await publishAuthoredRequest(tx, { companyId: row.companyId, agentId, taskId: null }, {
-      threadId, deliveryKey: attemptId, subject: repo.shownAccount(row),
-      body: `Access to ${row.target!.name} (${check.observed}) was verified at ${check.checkedAt} for the same request ${sourceId}. ${check.evidence}`,
-    });
+    const original = await findRequestThreadBySource(tx, row.companyId, accessSource(sourceId));
+    if (original && decided?.decidedAt) {
+      // Keep each original transcript for audit. A later independent message or action
+      // makes its own thread visible again. Only the canonical result notifies the owner.
+      await tx.insert(requestThreadSources).values({ companyId: row.companyId, threadId: original.id,
+        sourceKind: "verified_access_alias", sourceId: `${threadId}:${decided.decidedAt.getTime()}` }).onConflictDoNothing();
+    }
     const origin = row.sourceRunId && await findRun(tx, row.companyId, row.sourceRunId);
     if (origin && origin.taskId) await tx.insert(accessRequestDependents).values({ requestId: row.id, taskId: origin.taskId }).onConflictDoNothing();
     await notifyDependents(tx, decided!, by, true);
@@ -858,6 +862,8 @@ export function createAccessRequestService(deps: AccessRequestDeps) {
         if (row.status !== "pending") return repo.toAccessRequest(row);
         const task = thread.sourceTaskId ? await findTask(tx, companyId, thread.sourceTaskId) : null;
         if (task?.status === "cancelled") throw new ConflictError("The work was withdrawn");
+        if (row.verificationBlock?.attemptId === context.attemptId)
+          return { ...repo.toAccessRequest(row), verificationBlocked: true };
         if (row.handoff?.ready || context.attemptOutcome === "recheck_requested") return { ...repo.toAccessRequest(row), verifying: true };
         if (context.attemptStatus !== "open" && !receivedReply(row, context)) throw new ConflictError("This request has changed");
         if (context.attemptStatus === "open") await closeRequestAttemptForSource(tx, companyId, accessSource(id), "answered", "recheck_requested");
@@ -890,6 +896,7 @@ export function createAccessRequestService(deps: AccessRequestDeps) {
             matchesRequiredAccount(row.target.requiredAccount, { accountId: b.accountId, connectionId: null }))
             .map(({ bindingId, accountId }) => ({ bindingId, accountId })) : [];
         return { ...repo.toAccessRequest(row), ...(thread ? { requestThreadId: thread.id } : {}), ...(vaultBindings.length && { vaultBindings }),
+          ...(context && row.verificationBlock?.attemptId === context.attemptId && { verificationBlocked: true }),
           ...(receivedReply(row, context) ? { replyReceived: true } : {}) };
       }));
       return visible.filter(row => row !== null);

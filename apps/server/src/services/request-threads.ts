@@ -1,7 +1,7 @@
 import { applicationKeyOf } from "./connection-reach";
 import { assertFeedbackRevision, discoverDocumentReview, submitDocumentReview, type SubmittedDocumentReview } from "./document-review";
 import { toTaskInteraction } from "../repos/interactions";
-import { currentAccessDelivery, recoverStandaloneAccessChecks, requestAccessRetry } from "./access-check-retries";
+import { currentAccessDelivery, recoverStandaloneAccessChecks, blockAccessVerification } from "./access-check-retries";
 import type { ReuseAccessReceipt } from "./access-request-shared-receipts";
 import { createAccessRequestReconciler } from "./access-request-reconciliation";
 import { recoverReviewHandoffs } from "./recover-review-handoffs";
@@ -286,7 +286,7 @@ export function createRequestThreadService(
   }
 
   return {
-    reconcileAccessRequests: createAccessRequestReconciler(db, deliver, reuseReceipt),
+    reconcileAccessRequests: createAccessRequestReconciler(db, deliver, reuseReceipt, wakes),
     replyToRequestWithin: (tx: Tx, afterCommit: Array<() => void | Promise<void>>, id: string, input: RequestThreadReply, actor: RequestThreadActor) =>
       mutate(id, { kind: "reply", ...input }, actor, { tx, afterCommit }),
     replyToRequest: (id: string, input: RequestThreadReply, actor: RequestThreadActor) => mutate(id, { kind: "reply", ...input }, actor),
@@ -340,7 +340,7 @@ export function createRequestThreadService(
             break;
           }
           if (command.wakeAttempts >= DELIVERY_MAX_ATTEMPTS) {
-            if (access) await requestAccessRetry(tx, thread, access);
+            if (access && attempt) await blockAccessVerification(tx, thread, access, attempt.id, wakeId ? "check_incomplete" : "verifier_unavailable");
             await tx.update(requestThreadCommands).set({ nextWakeAt: null }).where(where);
             return;
           }

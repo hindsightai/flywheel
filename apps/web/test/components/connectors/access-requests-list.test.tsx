@@ -41,10 +41,12 @@ describe("AccessRequestsList", () => {
   });
 
   it("keeps answered and verifying needs visible without asking the person again", async () => {
-    renderList([request({ account: "Supplier ledger", replyReceived: true }),
+    renderList([request({ account: "Supplier ledger", replyReceived: true, verificationBlocked: true }),
       request({ id: L1, account: "Research bank", verifying: true })], true);
     expect(await screen.findByText("Supplier ledger")).toBeInTheDocument();
     expect(screen.getByText("Research bank")).toBeInTheDocument();
+    expect(screen.getByText(/could not finish its access check/)).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Retry access check" })).toBeNull();
     expect(screen.getByRole("heading", { name: "With the team" })).toBeInTheDocument();
     expect(screen.queryByRole("heading", { name: /Needs attention/i })).toBeNull();
     expect(screen.queryByText("Review")).toBeNull();

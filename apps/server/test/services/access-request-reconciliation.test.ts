@@ -1,6 +1,6 @@
 import { accessRequests, agents, agentWakeupRequests, companies, newId, requestThreadAttempts, requestThreadCommands, requestThreadMessages, runs } from "@hindsight-os/db";
 import { eq } from "drizzle-orm";
-import { createRequestThread } from "../../src/repos/request-threads";
+import { appendRequestAttempt, appendRequestMessage, createRequestThread } from "../../src/repos/request-threads";
 import { aGrantedCatalog, createCompany, createTeam, hireAgent, startRun } from "../support/fixtures";
 import { createTestContext, type TestContext } from "../support/harness";
 
@@ -121,12 +121,15 @@ it("shares an authorized ledger receipt with an answered exact duplicate, preser
     const [current] = await ctx.db.select().from(accessRequests).where(eq(accessRequests.id, id));
     if (i === 0 || i === 5) {
       expect(current).toMatchObject({ status: "connected", lastCheck: { observationRef: invocationId } });
-      expect((await ctx.db.select().from(requestThreadMessages).where(eq(requestThreadMessages.threadId, threadId))).length).toBe(3);
+      expect((await ctx.db.select().from(requestThreadMessages).where(eq(requestThreadMessages.threadId, threadId))).length).toBe(2);
+      const list = await (await ctx.request("GET", `/api/v1/companies/${company.id}/mailbox/conversations`)).json();
+      expect(list.aliases[threadId]).toBe(primary.requestThreadId);
+      expect(list.items.some((item: { id: string }) => item.id === threadId)).toBe(false);
     } else expect(current?.status).toBe("pending");
   }
 });
 
-it("reopens one operator retry in the original thread and stops delivery after withdrawal", async () => {
+it("keeps exhausted checks with the team and repairs a historical retry without asking again", async () => {
   const { company, agent, key } = await aGrantedCatalog(ctx, ["search_pages"], { include: "search_pages" });
   await ctx.request("PATCH", `/api/v1/companies/${company.id}/agents/${agent.id}/trust`, { extraClaims: ["tools:request"] });
   const res = await ctx.request("POST", "/api/v1/agents/me/access-requests", { account: "Supplier ledger",
@@ -141,23 +144,49 @@ it("reopens one operator retry in the original thread and stops delivery after w
   await ctx.db.update(requestThreadCommands).set({ wakeAttempts: 5, nextWakeAt: new Date(0) }).where(eq(requestThreadCommands.deliveryKey, deliveryKey));
   await ctx.services.requestThreadMutations.retryDeliveries(new Date());
   const retry = await (await ctx.request("GET", path)).json();
-  expect(retry).toMatchObject({ actions: [{ key: "retry_access_check" }], currentAttemptId: expect.any(String) });
-  expect(retry.messages).toHaveLength(3);
+  expect(retry).toMatchObject({ actions: [], currentAttemptId: null });
+  expect(retry.messages).toHaveLength(2);
   const view = await ctx.services.accessRequests.view(company.id, ctx.operator.id);
-  expect(view.items.find(row => row.id === item.id)).toMatchObject({ retryRequired: true, expectedAttemptId: retry.currentAttemptId });
-  await ctx.services.requestThreadMutations.retryDeliveries(new Date());
-  expect((await (await ctx.request("GET", path)).json()).messages).toHaveLength(3);
-  const nextKey = newId();
-  const retryReply = { body: "Retry the access check.", expectedAttemptId: retry.currentAttemptId, deliveryKey: nextKey };
-  for (let i = 0; i < 2; i++) expect((await ctx.request("POST", path + "/reply", retryReply)).status).toBe(200);
-  const [next] = await ctx.db.select().from(requestThreadCommands).where(eq(requestThreadCommands.deliveryKey, nextKey));
-  expect(next?.wakeId).toEqual(expect.any(String));
-  await ctx.db.update(accessRequests).set({ status: "declined" }).where(eq(accessRequests.id, item.id));
-  await ctx.db.update(agentWakeupRequests).set({ status: "refused" }).where(eq(agentWakeupRequests.id, next!.wakeId!));
-  await ctx.db.update(requestThreadCommands).set({ nextWakeAt: new Date(0) }).where(eq(requestThreadCommands.deliveryKey, nextKey));
+  expect(view.items.find(row => row.id === item.id)).toMatchObject({ verificationBlocked: true, replyReceived: true });
   const before = await ctx.db.select().from(agentWakeupRequests);
   await ctx.services.requestThreadMutations.retryDeliveries(new Date());
   expect(await ctx.db.select().from(agentWakeupRequests)).toEqual(before);
+
+  await ctx.db.update(accessRequests).set({ verificationBlock: null }).where(eq(accessRequests.id, item.id));
+  const legacy = await ctx.db.transaction(tx => appendRequestMessage(tx, company.id, item.requestThreadId, {
+    deliveryKey: newId(), body: "Retry the access check", sender: { kind: "system", id: null, team: null, role: "System" },
+  }));
+  const attempt = await ctx.db.transaction(tx => appendRequestAttempt(tx, { threadId: item.requestThreadId, messageId: legacy.id,
+    source: { kind: "access_request", id: item.id }, actions: [{ key: "retry_access_check", label: "Retry", capability: "decisions:answer", mode: "source" }] }));
+  await ctx.db.update(requestThreadAttempts).set({ outcome: "retry_required" }).where(eq(requestThreadAttempts.id, attempt.id));
+  const repair = (dryRun: boolean) => ctx.services.requestThreadMutations.reconcileAccessRequests(company.id, { dryRun });
+  expect((await repair(true)).items).toMatchObject([{ action: "repair_retry" }]);
+  expect((await (await ctx.request("GET", path)).json()).currentAttemptId).toBe(attempt.id);
+  expect((await repair(false)).items).toMatchObject([{ action: "repair_retry" }]);
+  const repaired = await (await ctx.request("GET", path)).json();
+  expect(repaired).toMatchObject({ actions: [], currentAttemptId: null });
+  expect(repaired.messages).toHaveLength(3);
+  const wakes = await ctx.db.select().from(agentWakeupRequests);
+  expect(wakes.length).toBeGreaterThan(before.length);
+  expect((await repair(false)).items).toMatchObject([{ action: "none" }]);
+  expect(await ctx.db.select().from(agentWakeupRequests)).toEqual(wakes);
+  const respond = () => ctx.request("POST", `/api/v1/agents/me/request-threads/${item.requestThreadId}/messages`, {
+    body: "I have the ledger totals.", subject: "Ledger reading", deliveryKey: newId(),
+  }, key);
+  expect((await respond()).status).toBe(201);
+  expect((await respond()).status).toBe(409);
+  // Old mismatch reports could ask again from an unbound agent observation.
+  await ctx.db.update(accessRequests).set({ lastCheck: { status: "mismatch", observed: "demo-bank", checkedAt: new Date().toISOString(),
+    connectionId: null, evidence: "Only the demo bank was seen" } }).where(eq(accessRequests.id, item.id));
+  await ctx.db.transaction(async tx => {
+    const message = await appendRequestMessage(tx, company.id, item.requestThreadId, { deliveryKey: original.currentAttemptId,
+      body: "Connect the bank", sender: { kind: "agent", id: agent.id, team: null, role: "Lead" } });
+    await appendRequestAttempt(tx, { threadId: item.requestThreadId, messageId: message.id, source: { kind: "access_request", id: item.id },
+      actions: [{ key: "connect", label: "Connect", capability: "tools:configure", mode: "source" }] });
+  });
+  expect((await repair(false)).items).toMatchObject([{ action: "repair_retry" }]);
+  expect((await (await ctx.request("GET", path)).json()).currentAttemptId).toBeNull();
+  expect((await repair(false)).items).toMatchObject([{ action: "none" }]);
 });
 
 it("recovers an agent-initiated verification and limits retries across worker restarts", async () => {
@@ -180,7 +209,22 @@ it("recovers an agent-initiated verification and limits retries across worker re
   }
   expect(history).toHaveLength(5);
   const thread = await (await ctx.request("GET", `/api/v1/companies/${company.id}/mailbox/conversations/${requestThreadId}`)).json();
-  expect(thread.actions).toMatchObject([{ key: "retry_access_check" }]);
+  expect(thread.actions).toEqual([]);
+  expect((await ctx.services.accessRequests.view(company.id, ctx.operator.id)).items.find(row => row.id === id)).toMatchObject({ verificationBlocked: true });
   await ctx.services.requestThreadMutations.retryDeliveries(later);
   expect(await wakes()).toEqual(history);
+  const reconcileBlocked = () => ctx.services.requestThreadMutations.reconcileAccessRequests(company.id, { blockedOnly: true, cursor: null });
+  expect((await reconcileBlocked()).items).toMatchObject([{ action: "none" }]);
+  vi.stubEnv("HOS_VERSION", "release-with-new-proof");
+  try {
+    expect((await reconcileBlocked()).items).toMatchObject([{ action: "verify" }]);
+    expect((await reconcileBlocked()).items).toEqual([]);
+    expect(await wakes()).toHaveLength(6);
+    const resumed = (await wakes()).find(wake => wake.status === "pending")!;
+    await ctx.db.update(agentWakeupRequests).set({ status: "refused" }).where(eq(agentWakeupRequests.id, resumed.id));
+    await ctx.services.requestThreadMutations.retryDeliveries(later);
+    expect(await wakes()).toHaveLength(7);
+  } finally {
+    vi.unstubAllEnvs();
+  }
 });

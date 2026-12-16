@@ -1,12 +1,13 @@
-import { agentWakeupRequests, newId, requestThreadAttempts, requestThreads, runs, type Database, type Tx } from "@hindsight-os/db";
-import { and, asc, eq, inArray, lte, sql } from "drizzle-orm";
+import { agentWakeupRequests, browserIdentities, companySecretBindings, companySecrets, connectionGrants, toolConnections, requestThreads, runs, type Database, type Tx } from "@hindsight-os/db";
+import { createHash } from "node:crypto";
+import { and, asc, eq, inArray, isNull, lte, or, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { DELIVERY_MAX_ATTEMPTS, DELIVERY_RETRY_AFTER_MS } from "./interactions";
 import { retryOnLockConflict } from "../db/errors";
 import { resolveRequestOwner } from "./request-thread-authorship";
 import type { WakeService } from "./wakes";
 import { lockAccessRequest, updateAccessRequest, type AccessRequestRow } from "../repos/access-requests";
-import { appendRequestAttempt, appendRequestMessage, getOpenRequestAttempt, requestContextForSource } from "../repos/request-threads";
+import { getOpenRequestAttempt, requestContextForSource } from "../repos/request-threads";
 import { findTask } from "../repos/tasks";
 
 type Thread = typeof requestThreads.$inferSelect;
@@ -21,17 +22,34 @@ export async function currentAccessDelivery(tx: Tx, thread: Thread, attemptId: s
   return row;
 }
 
-/** Retries carry the same binding. A fresh attempt prevents a late run settling the operator's new decision. */
-export async function requestAccessRetry(tx: Tx, thread: Thread, row: AccessRequestRow) {
-  const source = { kind: "access_request", id: row.id };
-  const message = await appendRequestMessage(tx, thread.companyId, thread.id, {
-    deliveryKey: newId(), sender: { kind: "system", id: null, team: null, role: "System" },
-    body: "The team could not complete the access check after several attempts. Retry when the verifier is available.",
-  });
-  const attempt = await appendRequestAttempt(tx, { source, threadId: thread.id, messageId: message.id,
-    actions: [{ key: "retry_access_check", label: "Retry access check", capability: "decisions:answer", mode: "source" }] });
-  await tx.update(requestThreadAttempts).set({ outcome: "retry_required" }).where(and(eq(requestThreadAttempts.threadId, thread.id), eq(requestThreadAttempts.id, attempt.id)));
-  if (row.handoff) await updateAccessRequest(tx, row.id, { handoff: { ...row.handoff, ready: false } });
+/** Only changes that can affect access should resume a previously exhausted verifier. */
+export async function accessVerificationGeneration(tx: Tx, thread: Thread, row: AccessRequestRow) {
+  const owner = await resolveRequestOwner(tx, row.companyId, thread.sourceTaskId, thread.ownerAgentId, thread);
+  const grants = await tx.select({ id: connectionGrants.id, connection: toolConnections.id, enabled: toolConnections.enabled,
+    status: toolConnections.status }).from(connectionGrants)
+    .innerJoin(toolConnections, eq(toolConnections.id, connectionGrants.connectionId))
+    .where(and(eq(connectionGrants.companyId, row.companyId), eq(connectionGrants.status, "active"),
+      or(isNull(connectionGrants.agentId), owner ? eq(connectionGrants.agentId, owner.id) : undefined))).orderBy(connectionGrants.id);
+  const applicable = grants.map(grant => grant.connection);
+  const bindings = await tx.select({ id: companySecretBindings.id, updated: companySecretBindings.updatedAt,
+    secret: companySecrets.id, version: companySecrets.latestVersion }).from(companySecretBindings)
+    .leftJoin(companySecrets, and(eq(companySecrets.companyId, row.companyId), eq(companySecrets.key, companySecretBindings.key),
+      eq(companySecrets.scope, companySecretBindings.scope)))
+    .where(and(eq(companySecretBindings.companyId, row.companyId), or(
+      owner ? and(eq(companySecretBindings.targetType, "agent"), eq(companySecretBindings.targetId, owner.id)) : undefined,
+      and(eq(companySecretBindings.targetType, "tool_connection"), inArray(companySecretBindings.targetId, applicable)))))
+    .orderBy(companySecretBindings.id, companySecrets.id);
+  const loginId = row.handoff?.identityId ?? row.target?.requiredAccount?.identityId ?? row.identityId;
+  const [login] = loginId ? await tx.select({ status: browserIdentities.status, saved: browserIdentities.lastSavedAt }).from(browserIdentities)
+    .where(and(eq(browserIdentities.companyId, row.companyId), eq(browserIdentities.id, loginId))) : [];
+  return createHash("sha256").update(JSON.stringify([process.env.HOS_VERSION ?? "development", owner?.id, grants, bindings,
+    login, row.identity, row.target, row.handoff])).digest("hex");
+}
+
+export async function blockAccessVerification(tx: Tx, thread: Thread, row: AccessRequestRow, attemptId: string,
+  reason: NonNullable<AccessRequestRow["verificationBlock"]>["reason"]) {
+  await updateAccessRequest(tx, row.id, { verificationBlock: { attemptId, reason,
+    generation: await accessVerificationGeneration(tx, thread, row) } });
 }
 
 /** Sign-in and explicit rechecks do not have a user reply command. The original wake owns their retry generation. */
@@ -47,7 +65,7 @@ export async function recoverStandaloneAccessChecks(db: Database, wakes: Pick<Wa
         sql`jsonb_typeof(${agentWakeupRequests.payload}->'accessVerifications') = 'array'`,
         sql`${agentWakeupRequests.payload}->'accessRetryHandled' is null`,
         sql`(${agentWakeupRequests.idempotencyKey} like '%:access-dispatch:%' or ${agentWakeupRequests.idempotencyKey} like '%:access-request:%'
-          or ${agentWakeupRequests.idempotencyKey} like '%:access-retry:%')`,
+          or ${agentWakeupRequests.idempotencyKey} like '%:access-recovery:%' or ${agentWakeupRequests.idempotencyKey} like '%:access-retry:%')`,
         sql`(${status} = 'refused' or (${status} in ('claimed','done') and ${runs.status} in ('failed','cancelled','completed'))
           or (${status} = 'done' and ${runs.id} is null))`))
       .orderBy(asc(agentWakeupRequests.createdAt), asc(agentWakeupRequests.id)).limit(40);
@@ -67,12 +85,13 @@ export async function recoverStandaloneAccessChecks(db: Database, wakes: Pick<Wa
         const generation = typeof wake.payload.accessRetryAttempt === "number" ? wake.payload.accessRetryAttempt : 1;
         const owner = await resolveRequestOwner(tx, wake.companyId, thread.sourceTaskId, thread.ownerAgentId, thread);
         if (generation >= DELIVERY_MAX_ATTEMPTS || !owner || owner.id !== wake.agentId) {
-          await requestAccessRetry(tx, thread, row);
+          await blockAccessVerification(tx, thread, row, context.attemptId, owner ? "check_incomplete" : "verifier_unavailable");
           continue;
         }
+        const cycle = typeof wake.payload.accessRecoveryCycle === "string" ? wake.payload.accessRecoveryCycle : null;
         await wakes.enqueue(tx, { companyId: wake.companyId, agentId: owner.id, taskId: null,
-          reason: "question_answered", requestedBy: null, detail: `access-retry:${row.id}:${check.handoffId}:${generation + 1}`,
-          payload: { accessRequestId: row.id, requestThread: context, accessVerifications: [check], accessRetryAttempt: generation + 1 } });
+          reason: "question_answered", requestedBy: null, detail: `access-retry:${row.id}:${check.handoffId}:${generation + 1}${cycle ? ":" + cycle : ""}`,
+          payload: { ...(cycle && { accessRecoveryCycle: cycle }), accessRequestId: row.id, requestThread: context, accessVerifications: [check], accessRetryAttempt: generation + 1 } });
       }
       await tx.update(agentWakeupRequests).set({ payload: { ...wake.payload, accessRetryHandled: true } }).where(eq(agentWakeupRequests.id, wake.id));
     }

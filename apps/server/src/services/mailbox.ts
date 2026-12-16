@@ -200,7 +200,7 @@ function sourceAliases(
       const key = `task:${sourceId.split(":")[0]}`;
       if (sourceId.includes(":")) preferredAliases[key] ??= threadId;
       else aliases[key] = threadId;
-    } else if (!["agent_message", "legacy_authoring", "login_resolved", "assignment_episode"].includes(sourceKind)) {
+    } else if (!["agent_message", "legacy_authoring", "login_resolved", "assignment_episode", "verified_access_alias"].includes(sourceKind)) {
       aliases[`${sourceKind}:${sourceId}`] = threadId;
       aliases[sourceId.split(":").at(-1)!] = threadId;
     }
@@ -257,19 +257,39 @@ export function createMailboxConversations(
         mail.list(actor.companyId, actor.userId), requests.list(actor), requests.sources(actor),
       ]);
       const aliases = sourceAliases(sources, legacy, requestThreads);
+      const byId = new Map(requestThreads.map(thread => [thread.id, thread]));
+      const duplicateOf = new Map<string, string>();
+      for (const source of sources) {
+        if (source.sourceKind !== "verified_access_alias" || !byId.has(source.threadId)) continue;
+        const [id, settledAt] = source.sourceId.split(":");
+        const duplicate = id && byId.get(id);
+        if (duplicate && duplicate.id !== source.threadId && !duplicate.needsAction && Date.parse(duplicate.updatedAt) <= Number(settledAt)) {
+          duplicateOf.set(duplicate.id, source.threadId);
+        }
+      }
+      function canonical(id: string) {
+        const seen = new Set<string>();
+        while (duplicateOf.has(id) && !seen.has(id)) {
+          seen.add(id);
+          id = duplicateOf.get(id)!;
+        }
+        return id;
+      }
+      const listed = requestThreads.filter(thread => !duplicateOf.has(thread.id));
       const privateIds = new Set(privateThreads.map(item => item.id));
-      const linked = new Map(requestThreads.flatMap(item => item.privateHomeId && privateIds.has(item.privateHomeId) ? [[item.id, item.privateHomeId] as const] : []));
-      for (const [key, target] of Object.entries(aliases)) aliases[key] = linked.get(target) ?? target;
+      const linked = new Map(listed.flatMap(item => item.privateHomeId && privateIds.has(item.privateHomeId) ? [[item.id, item.privateHomeId] as const] : []));
+      for (const id of duplicateOf.keys()) aliases[id] = canonical(id);
+      for (const [key, target] of Object.entries(aliases)) aliases[key] = linked.get(canonical(target)) ?? canonical(target);
       for (const [child, home] of linked) aliases[child] = home;
       return { ...(Object.keys(aliases).length ? { aliases } : {}), items: [
         ...privateThreads.map(item => {
-          const decisions = requestThreads.filter(request => linked.get(request.id) === item.id);
+          const decisions = listed.filter(request => linked.get(request.id) === item.id);
           const latest = decisions.find(request => request.updatedAt > item.updatedAt);
           return { ...item, kind: "private" as const, ...(decisions.length ? { decisions } : {}),
             updatedAt: latest?.updatedAt ?? item.updatedAt, preview: latest?.preview ?? item.preview,
             unread: item.unread || decisions.some(request => request.unread) };
         }),
-        ...requestThreads.filter(item => !linked.has(item.id)),
+        ...listed.filter(item => !linked.has(item.id)),
       ].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt) || a.id.localeCompare(b.id)) };
     },
     async detail(actor: RequestThreadActor, id: string) {

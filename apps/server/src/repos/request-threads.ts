@@ -562,7 +562,8 @@ export async function requestContextForSource(tx: Executor, companyId: string, s
   }).from(requestThreadAttempts)
     .innerJoin(requestThreadMessages, eq(requestThreadMessages.id, requestThreadAttempts.messageId))
     .innerJoin(requestThreads, eq(requestThreads.id, requestThreadMessages.threadId))
-    .where(and(eq(requestThreadMessages.companyId, companyId), eq(requestThreadAttempts.sourceKind, source.kind), eq(requestThreadAttempts.sourceId, source.id)))
+    .where(and(eq(requestThreadMessages.companyId, companyId), eq(requestThreadAttempts.sourceKind, source.kind), eq(requestThreadAttempts.sourceId, source.id),
+      sql`${requestThreadAttempts.outcome} is distinct from 'internal_retry_retired'`))
     .orderBy(desc(requestThreadMessages.sequence)).limit(1);
   return context;
 }

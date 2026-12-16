@@ -348,8 +348,9 @@ function RequestReadingPane({ thread, rows, returnTo, access, feedback, embedded
         <Button variant="outline" className="justify-self-start" disabled={busy || !canAnswer} onClick={() => dismiss.mutate()}>{t("dismiss")}</Button>
       )}
       {!workReview && !hasDocument && decisionError}
-      {access?.replyReceived && <p role="status" className="text-sm text-muted-foreground">{t("accessReplyReceived")}</p>}
-      {access?.verifying && <p className="text-sm text-muted-foreground">{t("verifyingAccess")}</p>}
+      {access?.verificationBlocked && <p role="status" className="text-sm text-muted-foreground">{t("verificationBlocked")}</p>}
+      {!access?.verificationBlocked && access?.replyReceived && <p role="status" className="text-sm text-muted-foreground">{t("accessReplyReceived")}</p>}
+      {!access?.verificationBlocked && access?.verifying && <p className="text-sm text-muted-foreground">{t("verifyingAccess")}</p>}
       {readerChanged && <div className="grid justify-items-start gap-2">
         <p role="status" className="text-sm text-muted-foreground">{t("documentChanged")}</p>
         {workReview && <Button type="button" variant="outline" size="sm" onClick={() => setReader(hasDocument ? activeKey : null)}>{t("reviewCurrentVersion")}</Button>}

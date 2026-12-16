@@ -109,6 +109,7 @@ export const AccessRequest = z
     verifying: z.boolean().optional(),
     replyReceived: z.boolean().optional(),
     retryRequired: z.boolean().optional(),
+    verificationBlocked: z.boolean().optional(),
     connectorPending: z.object({ identity: z.string(), provider: ConnectAggregator }).optional(),
     companyId: Id,
     account: Account,
@@ -146,9 +147,9 @@ export const AccessRequest = z
 export type AccessRequest = z.infer<typeof AccessRequest>;
 
 /** The next actor, derived from the same request snapshot on every surface. */
-export function accessRequestAttention(request: Pick<AccessRequest, "status" | "replyReceived" | "verifying">) {
+export function accessRequestAttention(request: Pick<AccessRequest, "status" | "replyReceived" | "verifying" | "verificationBlocked">) {
   if (request.status !== "pending") return "resolved";
-  return request.verifying || request.replyReceived ? "team" : "person";
+  return request.verificationBlocked || request.verifying || request.replyReceived ? "team" : "person";
 }
 
 export const AccessRequestCreate = z

@@ -58,7 +58,7 @@ export function AccessRequestsList({ companyId, slug, compact = false, connectio
     <h2 className="text-[14px] font-medium">{text("withTeam")}</h2>
     <ul className="grid gap-2">{team.map(request => <li key={request.id}>
       {request.requestThreadId ? <Link className="underline" href={`/c/${slug}/inbox?view=all&item=${request.requestThreadId}`}>{request.account}</Link> : request.account}
-      <p className="text-sm text-muted-foreground">{text(request.verifying ? "teamVerifying" : "teamReceivedReply")}</p>
+      <p className="text-sm text-muted-foreground">{text(request.verificationBlocked ? "teamCheckBlocked" : request.verifying ? "teamVerifying" : "teamReceivedReply")}</p>
       {canEdit && request.expectedAttemptId && <Button size="sm" variant="ghost" disabled={decline.isPending}
         onClick={() => decline.mutate({ id: request.id, expectedAttemptId: request.expectedAttemptId })}>{t("decline")}</Button>}
     </li>)}</ul>

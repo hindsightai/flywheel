@@ -1,6 +1,6 @@
 import { createRoute, OpenAPIHono, z } from "@hono/zod-openapi";
-import { and, eq, gt } from "drizzle-orm";
-import { requestThreads, toolActionRequests, toolInvocations, type Database, type Executor } from "@hindsight-os/db";
+import { and, desc, eq, gt, sql } from "drizzle-orm";
+import { accessRequests, requestThreadAttempts, requestThreadMessages, requestThreads, toolActionRequests, toolInvocations, type Database, type Executor } from "@hindsight-os/db";
 import {
   AgentHireByAgent,
   AgentRequestMessage,
@@ -212,7 +212,22 @@ export function agentGovernanceRoutes(deps: AgentGovernanceRouteDeps) {
     const result = await deps.db.transaction(async (tx) => {
       if (draft.authorAttemptId) return authorPendingNotice(tx, author, draft, draft.threadId, draft.authorAttemptId);
       const prior = await priorAuthoredRequest(tx, author, draft, null);
-      return prior ?? publishAuthoredRequest(tx, author, draft);
+      if (prior) return prior;
+      // A verifier can answer the owner's last message once. Further verification updates
+      // go through the source transition, which records the result and resumes the work.
+      const [turn] = await tx.select({ kind: requestThreadAttempts.sourceKind, decidedAt: accessRequests.decidedAt }).from(requestThreadAttempts)
+        .innerJoin(requestThreadMessages, eq(requestThreadMessages.id, requestThreadAttempts.messageId))
+        .leftJoin(accessRequests, and(eq(accessRequests.companyId, p.companyId), eq(requestThreadAttempts.sourceKind, "access_request"),
+          sql`${accessRequests.id}::text = ${requestThreadAttempts.sourceId}`))
+        .where(eq(requestThreadAttempts.threadId, draft.threadId)).orderBy(desc(requestThreadMessages.sequence)).limit(1);
+      if (turn?.kind === "access_request") {
+        const [latest] = await tx.select({ sender: requestThreadMessages.sender, at: requestThreadMessages.createdAt }).from(requestThreadMessages)
+          .where(and(eq(requestThreadMessages.threadId, draft.threadId), sql`${requestThreadMessages.sender}->>'kind' in ('agent','user')`))
+          .orderBy(desc(requestThreadMessages.sequence)).limit(1);
+        if (latest?.sender.kind !== "user" || (turn.decidedAt && latest.at <= turn.decidedAt))
+          throw new ConflictError("The access conversation already has a response. Record the access check through verify_access.");
+      }
+      return publishAuthoredRequest(tx, author, draft);
     });
     return c.json({ threadId: result.threadId, messageId: result.messageId }, 201);
   });
