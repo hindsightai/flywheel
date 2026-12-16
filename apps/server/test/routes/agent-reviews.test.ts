@@ -341,6 +341,9 @@ it("creates one new gate when an accepted plan changes the handoff destination a
   const first = await ask();
   expect(first.status, await first.clone().text()).toBe(200);
   const old = (await first.json()).requestThreadId;
+  const shown = await json<{ subject: string; interaction: { payload: { effect: { scope: { account: string; destination: string } } } } }>("GET", `/mailbox/conversations/${old}`);
+  expect(shown.subject).toBe("Send report");
+  expect(shown.interaction.payload.effect.scope).toMatchObject({ account: "Acme", destination: "Research desk" });
   const [original] = await ctx.db.select().from(requestReviewObligations).where(eq(requestReviewObligations.threadId, old));
   const path = `/interactions/${original!.interactionId}/document-review`;
   const { target } = await json<{ target: { attemptId: string; body: string } }>("GET", path);
