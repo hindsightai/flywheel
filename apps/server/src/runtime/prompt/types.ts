@@ -287,7 +287,7 @@ export interface AnsweredInteraction {
 /** One answered request for an account that a run of the task made with request_access. */
 export interface AnsweredAccount {
   account: string;
-  status: "connected" | "declined";
+  status: "connected" | "declined" | "answered";
   /** The name of the person who answered. Null when the server answered: a saved login signed in for the account. */
   answeredBy: string | null;
   answeredAt: string;

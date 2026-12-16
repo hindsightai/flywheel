@@ -6,7 +6,7 @@ import { Actor } from "./actors";
 import { ConnectAggregator, KindTools, ToolWays } from "./connectors";
 
 /** An ask for an account: `pending` until the operator connects it or says no. */
-export const AccessRequestStatus = z.enum(["pending", "connected", "declined"]);
+export const AccessRequestStatus = z.enum(["pending", "connected", "declined", "answered"]);
 export type AccessRequestStatus = z.infer<typeof AccessRequestStatus>;
 
 /** The account as the team names it: `youtube`, `stripe`, `ahrefs`. Not a credential, and never a value. */

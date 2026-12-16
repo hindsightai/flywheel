@@ -100,7 +100,7 @@ export interface AccessRequestRouteDeps {
   principal: PrincipalResolver;
   currentActor: CurrentActorResolver;
   trust: Pick<TrustService, "requireClaims"> & Partial<Pick<TrustService, "assertInsideBoundary">>;
-  accessRequests: Pick<AccessRequestService, "raise" | "list" | "view" | "decide" | "signIn" | "useSavedLogin" | "verify" | "classify" | "recheck">;
+  accessRequests: Pick<AccessRequestService, "acknowledge" | "dispatchCheck" | "raise" | "list" | "view" | "decide" | "signIn" | "useSavedLogin" | "verify" | "classify" | "recheck">;
 }
 
 /**
@@ -135,6 +135,35 @@ export function accessRequestRoutes(deps: AccessRequestRouteDeps) {
     await deps.trust.requireClaims(p, ["tools:request"]);
     if (p.taskId) await deps.trust.assertInsideBoundary?.(p, { taskId: p.taskId });
     return c.json(await deps.accessRequests.classify(p.companyId, c.req.valid("param").id, p.agentId, p.runId, c.req.valid("json")), 200);
+  });
+
+  app.openapi(createRoute({
+    method: "post", path: "/api/v1/agents/me/access-requests/{id}/recheck", tags: agentTags,
+    summary: "Dispatch an access check in the original request context",
+    request: { params: z.object({ id: z.uuid() }) },
+    responses: { 200: { description: "Request status", content: { "application/json": { schema: AccessRequest } } },
+      404: errorResponse("Request not found"), 409: errorResponse("Verification unavailable") },
+  }), async c => {
+    const p = await requireAgentPrincipal(deps.principal, c);
+    await deps.trust.requireClaims(p, ["tools:request"]);
+    if (p.taskId) await deps.trust.assertInsideBoundary?.(p, { taskId: p.taskId });
+    return c.json(await deps.accessRequests.dispatchCheck(p.companyId, c.req.valid("param").id, p), 200);
+  });
+
+  app.openapi(createRoute({
+    method: "post", path: "/api/v1/agents/me/access-requests/{id}/acknowledge", tags: agentTags,
+    summary: "Record the reply to an informational access question",
+    request: { params: z.object({ id: z.uuid() }), body: { required: true, content: { "application/json": {
+      schema: z.object({ attemptId: z.uuid(), message: z.string().trim().min(1).max(600) }),
+    } } } },
+    responses: { 200: { description: "Answer recorded", content: { "application/json": { schema: AccessRequest } } },
+      404: errorResponse("Request not found"), 409: errorResponse("Request requires verification") },
+  }), async c => {
+    const p = await requireAgentPrincipal(deps.principal, c);
+    await deps.trust.requireClaims(p, ["tools:request"]);
+    if (p.taskId) await deps.trust.assertInsideBoundary?.(p, { taskId: p.taskId });
+    const { attemptId, message } = c.req.valid("json");
+    return c.json(await deps.accessRequests.acknowledge(p.companyId, c.req.valid("param").id, p, attemptId, message), 200);
   });
 
   app.openapi(verifyRoute, async (c) => {

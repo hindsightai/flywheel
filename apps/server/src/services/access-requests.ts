@@ -47,7 +47,7 @@ import { functionIdOfTask } from "../repos/function-of-task";
 import { findCompanyById, lockCompany } from "../repos/companies";
 import { assertRequestAttemptOpenForSource, closeRequestAttemptForSource, findRequestThreadBySource, getOpenRequestAttempt, requestContextForSource } from "../repos/request-threads";
 import { withdrawBlockQuestion } from "../repos/interactions";
-import { accessRequestActions, priorAuthoredRequest, publishAuthoredRequest } from "./request-thread-authorship";
+import { activeRequestOwner, accessRequestActions, priorAuthoredRequest, publishAuthoredRequest } from "./request-thread-authorship";
 import { mailRecipient, mailVisibleTo } from "../repos/mail-recipient";
 import { findRun } from "../repos/runs";
 import { findTask } from "../repos/tasks";
@@ -76,7 +76,7 @@ export interface AnswersOf {
 /** One answered request for an account, as the run of the task that asked reads it. */
 export interface AccountAnswer {
   account: string;
-  status: "connected" | "declined";
+  status: "connected" | "declined" | "answered";
   /** Who answered. The kind `system` is the server: a saved login answered the request. */
   answeredBy: { kind: string; id: string } | null;
   answeredAt: string;
@@ -109,7 +109,7 @@ export async function accountAnswersOfTask(db: Executor, companyId: string, task
       (row.target ? row.handoff?.identityId === held.id : loginAnswers(held, row))) : undefined;
     return {
       account: repo.shownAccount(row),
-      status: row.status === "connected" ? "connected" : "declined",
+      status: row.status === "answered" ? "answered" : row.status === "connected" ? "connected" : "declined",
       answeredBy: row.decidedByKind && row.decidedById ? { kind: row.decidedByKind, id: row.decidedById } : null,
       answeredAt: (row.decidedAt ?? row.createdAt).toISOString(),
       connection: connections.find((connection) => connection.id === row.connectionId)?.name ?? null,
@@ -402,7 +402,7 @@ export function createAccessRequestService(deps: AccessRequestDeps) {
 
   function receivedReply(row: repo.AccessRequestRow, context: Awaited<ReturnType<typeof requestContextForSource>>) {
     return row.status === "pending" && context?.attemptStatus === "answered" &&
-      (context.attemptOutcome === "reply_received" || context.attemptOutcome === "answered");
+      (context.attemptOutcome === "reply_received" || context.attemptOutcome === "answered" || context.attemptOutcome === "recheck_requested");
   }
 
   async function existingRequest(tx: Executor, row: repo.AccessRequestRow, taskId: string | null) {
@@ -713,6 +713,9 @@ export function createAccessRequestService(deps: AccessRequestDeps) {
      * P2.5: the same ask, on the caller's transaction, named by the connect task it answers.
      *
      * Picking a solution writes the tasks and these asks on one transaction, so the slot's task and
+        if (input.target?.operation && taskId) {
+          await tx.insert(accessRequestDependents).values({ requestId: request.id, taskId }).onConflictDoNothing();
+        }
      * the ask that answers it either both exist or neither does. An account somebody is already waiting on
      * keeps the ask it has: the partial unique index allows one pending ask per account, and a second row for
      * the same account is the same question twice.
@@ -745,6 +748,58 @@ export function createAccessRequestService(deps: AccessRequestDeps) {
         return { ...repo.toAccessRequest(row), ...(thread ? { requestThreadId: thread.id } : {}),
           ...(receivedReply(row, context) ? { replyReceived: true } : {}) };
       }));
+    async acknowledge(companyId: string, id: string, caller: { agentId: string; taskId: string | null; runId: string | null },
+      attemptId: string, message: string) {
+      return db.transaction(async tx => {
+        const row = await repo.lockAccessRequest(tx, companyId, id);
+        const context = row && await requestContextForSource(tx, companyId, accessSource(id));
+        if (!row || !context) throw new NotFoundError("Access request not found");
+        await requireVerifier(tx, context, companyId, id, caller.agentId, caller.taskId, caller.runId, attemptId);
+        if (context.attemptId !== attemptId || row.target || row.taskId || row.handoff) {
+          throw new ConflictError("This request requires an access decision");
+        }
+        if (row.status === "answered") return repo.toAccessRequest(row);
+        if (!receivedReply(row, context) || context.attemptOutcome === "recheck_requested") throw new ConflictError("No owner reply to acknowledge");
+        const by = { kind: "agent" as const, id: caller.agentId };
+        const updated = await repo.decideAccessRequest(tx, id, "answered", by, null);
+        await publishAuthoredRequest(tx, { companyId, agentId: caller.agentId, taskId: caller.taskId }, {
+          threadId: context.threadId, subject: context.subject, deliveryKey: attemptId, body: message,
+        });
+        await notifyDependents(tx, updated!, by, true);
+        return repo.toAccessRequest(updated!);
+      });
+    },
+
+    async dispatchCheck(companyId: string, id: string, caller: { agentId: string; taskId: string | null }) {
+      return db.transaction(async tx => {
+        await lockCompany(tx, companyId);
+        const row = await repo.lockAccessRequest(tx, companyId, id);
+        const scope = await browserScopeOfCaller(tx, companyId, caller);
+        const thread = await findRequestThreadBySource(tx, companyId, accessSource(id));
+        const context = await requestContextForSource(tx, companyId, accessSource(id));
+        if (!row || !thread || !context || (row.teamId && row.teamId !== scope) ||
+          (thread.teamId && thread.teamId !== scope) || (thread.recipientUserId && thread.sourceTaskId !== caller.taskId)) {
+          throw new NotFoundError("Access request not found");
+        }
+        const owner = await activeRequestOwner(tx, companyId, context.ownerAgentId);
+        if (!owner || (thread.teamId && owner.teamId !== thread.teamId)) throw new ConflictError("The responsible agent is unavailable");
+        if (row.status !== "pending") return repo.toAccessRequest(row);
+        const task = thread.sourceTaskId ? await findTask(tx, companyId, thread.sourceTaskId) : null;
+        if (task?.status === "cancelled") throw new ConflictError("The work was withdrawn");
+        if (row.handoff?.ready || context.attemptOutcome === "recheck_requested") return { ...repo.toAccessRequest(row), verifying: true };
+        if (context.attemptStatus !== "open" && !receivedReply(row, context)) throw new ConflictError("This request has changed");
+        if (context.attemptStatus === "open") await closeRequestAttemptForSource(tx, companyId, accessSource(id), "answered", "recheck_requested");
+        const delivery = await deps.wakes.enqueue(tx, {
+          companyId, agentId: owner.id, taskId: null, requestedBy: { kind: "agent", id: caller.agentId },
+          reason: "question_answered", detail: "access-dispatch:" + context.attemptId,
+          payload: { accessVerifications: [{ requestId: id, threadId: thread.id, handoffId: context.attemptId,
+            attemptId: context.attemptId, target: row.target, service: row.identity }] },
+        });
+        if (delivery.kind === "refused" || delivery.kind === "ignored") throw new ConflictError("The responsible agent could not start the check");
+        return { ...repo.toAccessRequest(row), verifying: true };
+      });
+    },
+
       return visible.filter(row => row !== null);
     },
 
@@ -923,7 +978,7 @@ export function createAccessRequestService(deps: AccessRequestDeps) {
         await closeRequestAttemptForSource(tx, companyId, { kind: "access_request", id }, "accepted", "connected");
         if (row.taskId) await deps.setup.signInDecidedWithin(tx, companyId, row.taskId, `Connected ${repo.shownAccount(row)}.`, true, by);
         await wakeTheAskerWithin(tx, row, by);
-      await notifyDependents(tx, updated!, by);
+        await notifyDependents(tx, updated!, by);
         return repo.toAccessRequest(updated!);
       });
     },
@@ -931,11 +986,8 @@ export function createAccessRequestService(deps: AccessRequestDeps) {
     noteSignedIn,
     noteConnectorConnected,
 
-    async checkConnectorAction(companyId: string, userId: string, binding: AccessConnectBinding, identity: string, provider: AggregatorProvider) {
-      await db.transaction((tx) => connectorAction(tx, companyId, userId, binding, identity, provider));
-    },
-    async noteCustomConnection(companyId: string, userId: string, binding: AccessConnectBinding, connectionId: string) {
-      return db.transaction(async tx => {
+    async noteCustomConnection(companyId: string, userId: string, binding: AccessConnectBinding, connectionId: string, executor?: Executor) {
+      const handoff = async (tx: Executor) => {
         await lockCompany(tx, companyId);
         const row = await repo.lockAccessRequest(tx, companyId, binding.requestId);
         if (!row || row.status !== "pending" || !await visibleTo(tx, row, userId)) return false;
@@ -950,7 +1002,8 @@ export function createAccessRequestService(deps: AccessRequestDeps) {
         await readyForVerification(tx, row, { id: newId(), attemptId: binding.expectedAttemptId,
           connectionId, userId, ready: true }, { kind: "user", id: userId });
         return true;
-      });
+      };
+      return executor ? handoff(executor) : db.transaction(handoff);
     },
 
 
@@ -1082,7 +1135,7 @@ export function createAccessRequestService(deps: AccessRequestDeps) {
             threadId: context.threadId, deliveryKey: handoff.id, subject: context.subject,
             body: `I verified access to ${row.target.name} (${row.target.resourceId}). ${input.evidence}`,
           });
-          await notifyDependents(tx, updated!, by);
+          await notifyDependents(tx, updated!, by, true);
           await sharedReceipts.share(tx, updated!);
           return { ...repo.toAccessRequest(updated!), requestThreadId: context.threadId };
         }
@@ -1140,13 +1193,13 @@ export function createAccessRequestService(deps: AccessRequestDeps) {
     });
   }
 
-  async function notifyDependents(tx: Executor, row: repo.AccessRequestRow, by: Actor) {
+  async function notifyDependents(tx: Executor, row: repo.AccessRequestRow, by: Actor, includeOrigin = false) {
     const dependents = await tx.select({ task: tasks }).from(accessRequestDependents)
       .innerJoin(tasks, eq(tasks.id, accessRequestDependents.taskId))
       .where(and(eq(accessRequestDependents.requestId, row.id), eq(tasks.companyId, row.companyId)));
     const origin = row.sourceRunId ? await findRun(tx, row.companyId, row.sourceRunId) : null;
     for (const { task } of dependents) {
-      if (task.id === origin?.taskId || task.assigneeKind !== "agent" || !task.assigneeId ||
+      if ((!includeOrigin && task.id === origin?.taskId) || task.assigneeKind !== "agent" || !task.assigneeId ||
         task.status === "done" || task.status === "cancelled") continue;
       await deps.wakes.enqueue(tx, { companyId: row.companyId, agentId: task.assigneeId, taskId: task.id,
         reason: "question_answered", detail: `access-decision:${row.lastCheck?.observationRef ?? row.id}:${task.id}`, requestedBy: by,

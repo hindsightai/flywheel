@@ -797,6 +797,37 @@ async function targetedAsk(options: Record<string, unknown> = {}) {
   return { company, agent, task, run, target, request, thread, accessPath, result, verify };
 }
 
+it("can record an informational answer without claiming account access", async () => {
+  const { company, agent, token } = await anAgentWhoMayAsk();
+  const task = await createTask(ctx, company.id, { title: "Learn which system owns invoices", assignee: { kind: "agent", id: agent.id } });
+  const key = boundAgent(token, (await startRun(ctx, company.id, agent.id, task.id)).id);
+  const req = await (await ctx.request("POST", "/api/v1/agents/me/access-requests", {
+    account: "Invoice system", purpose: "Identify the system of record",
+    draft: { subject: "Which invoice system?", body: "Which service holds invoices?", deliveryKey: newId() },
+  }, key)).json();
+  const path = `/api/v1/companies/${company.id}/mailbox/conversations/${req.requestThreadId}`;
+  const attemptId = (await (await ctx.request("GET", path)).json()).currentAttemptId;
+  await ctx.request("POST", path + "/reply", { deliveryKey: newId(), expectedAttemptId: attemptId, body: "We use Ledger." });
+  const response = await ctx.request("POST", `/api/v1/agents/me/access-requests/${req.id}/acknowledge`, {
+    attemptId, message: "Thanks. Ledger is the system of record.", }, key);
+  expect(response.status).toBe(200);
+  expect(await response.json()).toMatchObject({ status: "answered", connectionId: null });
+  expect((await (await view(company.id)).json()).items[0].status).toBe("answered");
+});
+
+it("lets a separate assignment dispatch a check without taking over the request", async () => {
+  const { company, request, agent, thread, result } = await targetedAsk();
+  const task = await createTask(ctx, company.id, { title: "Follow up on the channel", assignee: { kind: "agent", id: agent.id } });
+  const key = boundAgent(agent.apiKey.token, (await startRun(ctx, company.id, agent.id, task.id)).id);
+  const path = `/api/v1/agents/me/access-requests/${request.id}/recheck`;
+  const attemptId = (await thread()).currentAttemptId;
+  for (let retry = 0; retry < 2; retry++) expect((await ctx.request("POST", path, {}, key)).status).toBe(200);
+  expect((await result()).status).toBe("pending");
+  expect((await thread()).currentAttemptId).toBeNull();
+  const checks = await ctx.db.select().from(agentWakeupRequests).where(eq(agentWakeupRequests.agentId, agent.id));
+  expect(checks.filter(w => w.idempotencyKey.includes("access-dispatch:" + attemptId))).toHaveLength(1);
+});
+
 it("binds a custom account to the selected attempt without granting the requested resource", async () => {
   const { company, request, thread, result } = await targetedAsk();
   const connectionId = await aConnectionNamed(company.id, "Custom research MCP", "https://archive.example/mcp");
@@ -823,7 +854,8 @@ it("separates reading a resource from changing it", async () => {
   const secondKey = boundAgent(token, (await startRun(ctx, company.id, agent.id, second.id)).id);
   const repeats = await Promise.all([send("read", secondKey), send("read", secondKey)]);
   for (const repeat of repeats) expect(await repeat.json()).toMatchObject({ id: read.id, requestThreadId: read.requestThreadId });
-  expect(await ctx.db.select().from(accessRequestDependents)).toMatchObject([{ requestId: read.id, taskId: second.id }]);
+  const dependents = await ctx.db.select().from(accessRequestDependents).where(eq(accessRequestDependents.requestId, read.id));
+  expect(dependents.map(link => link.taskId).sort()).toEqual([task.id, second.id].sort());
   expect((await (await view(company.id)).json()).items).toHaveLength(2);
 });
 

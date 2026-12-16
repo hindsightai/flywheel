@@ -189,7 +189,7 @@ export const routineOnMissed = hos.enum("routine_on_missed", ["skip", "catch_up"
 /** An assumption stays `open` until a finding confirms or refutes it; the row keeps which, so a refuted one is not quietly forgotten. */
 export const assumptionStatus = hos.enum("assumption_status", ["open", "confirmed", "refuted"]);
 /** An ask for an account: `pending` until the operator connects it or says no. */
-export const accessRequestStatus = hos.enum("access_request_status", ["pending", "connected", "declined"]);
+export const accessRequestStatus = hos.enum("access_request_status", ["pending", "connected", "declined", "answered"]);
 
 // ---- P2: teams, business functions, and what they promise ----
 /**

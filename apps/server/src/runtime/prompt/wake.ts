@@ -146,7 +146,7 @@ export function wakeSection(input: PromptInput): string[] {
     if (reply.sourceTaskId) lines.push(`Source task: ${String(reply.sourceTaskId)}`);
     if (reply.accessRequestId) {
       if (typeof reply.body === "string") lines.push(fence(reply.body));
-      lines.push(`Access request ${String(reply.accessRequestId)}, attempt ${String(reply.attemptId)}, is with you. If the exact target or operation is missing, use classify_access_request with this attempt, the original conversation and authorized account inventory. Answer a question in this thread. If the owner supplied access, check the requested operation on the exact resource using the authorized account. Use the verification handoff above when provided. If a detail is missing, renew the original request in this thread and ask only for that detail. Report a request as closed only after the server confirms it.`);
+      lines.push(`Access request ${String(reply.accessRequestId)}, attempt ${String(reply.attemptId)}, is with you. If the exact target or operation is missing, use classify_access_request with this attempt, the original conversation and authorized account inventory. For a purely informational request answered by the owner, call acknowledge_access_answer with the original attempt. If the owner asked you a question, answer in this thread. If the owner supplied access, check the requested operation on the exact resource using the authorized account. Use the verification handoff above when provided. If a detail is missing, renew the original request in this thread and ask only for that detail. Report a request as closed only after the server confirms it.`);
       continue;
     }
     if (reply.intent || reply.keepApprovalOpen) {

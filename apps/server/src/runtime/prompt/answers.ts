@@ -77,6 +77,7 @@ function renderAccount(a: AnsweredAccount): string[] {
   const account = JSON.stringify(a.account);
   const out: string[] = ["", `### The account ${account}: ${a.status} by ${a.answeredBy === null ? "the server" : JSON.stringify(a.answeredBy)} (${a.answeredAt})`, "", `You asked the boss for the account ${account}.`];
   if (a.status === "declined") out.push("The boss said no. The account is not connected.");
+  else if (a.status === "answered") out.push("The reply supplied the requested information. Account access is unverified.");
   else if (a.savedLogin && a.connection) out.push(`The account is connected through the browser. The saved login ${JSON.stringify(a.savedLogin.name)} on the connection ${JSON.stringify(a.connection)} signs in at ${a.savedLogin.sites.join(", ")}.`);
   else if (a.connection) out.push(`The account is connected through the connection ${JSON.stringify(a.connection)}.`);
   else out.push("The boss connected the account. The connection that answered is no longer in the organization.");

@@ -1,0 +1,1 @@
+ALTER TYPE "hindsight_os"."access_request_status" ADD VALUE 'answered';
