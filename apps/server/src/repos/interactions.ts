@@ -468,7 +468,7 @@ export async function authoredApprovals(db: Executor, companyId: string, taskId:
       eq(requestThreads.sourceTaskId, taskId), sql`${requestThreads.recipientUserId} is not distinct from ${mailRecipient}`,
       or(isNull(tasks.conversationAgentId), eq(tasks.conversationAgentId, agentId)), eq(agents.id, agentId), eq(agents.status, "active"),
       or(isNull(requestThreads.teamId), eq(requestThreads.teamId, agents.teamId)),
-      eq(taskInteractions.kind, "approve"), eq(taskInteractions.requestedByAgentId, agentId),
+      eq(taskInteractions.kind, "approve"), isNotNull(taskInteractions.requestedByAgentId),
       sql`${taskInteractions.payload}->'effect' is null and ${taskInteractions.payload}->'ruleId' is null and ${taskInteractions.payload}->'amendment' is null`))
     .orderBy(desc(taskInteractions.createdAt), desc(taskInteractions.id));
 }

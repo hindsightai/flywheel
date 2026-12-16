@@ -94,6 +94,22 @@ describe("agent-authored request conversations", () => {
     expect(await ask(buyer, buyerRun.id, "Ready to sign?", "quote")).toMatchObject({ id: first.id, status: "accepted", disposition: "already_closed", receiptId: expect.any(String), requestAttemptId: first.requestAttemptId });
   });
 
+  it("protects the default slot from an unrelated submitter and keeps it through reassignment", async () => {
+    const { companyId, agent, task } = await scene();
+    const next = await hireAgent(ctx, companyId, { role: "engineer", name: "Incoming assignee" }) as typeof agent;
+    const ask = (sender: typeof next) => ctx.request("POST", "/api/v1/agents/me/approvals", {
+      taskIds: [task.id], title: "Approve the quote?", draft: { subject: "Approve the quote?", body: "Terms are ready.", deliveryKey: newId() },
+    }, asAgent(sender.apiKey.token));
+    expect((await ask(next)).status).toBe(403);
+    const first = await (await ask(agent)).json();
+    expect((await ctx.request("PATCH", `/api/v1/companies/${companyId}/tasks/${task.id}`, { assignee: { kind: "agent", id: next.id } })).status).toBe(200);
+    const reused = await ask(next);
+    expect(reused.status, await reused.clone().text()).toBe(201);
+    expect(await reused.json()).toMatchObject({ requestThreadId: first.requestThreadId, id: first.id, disposition: "already_pending" });
+    const thread = await (await ctx.request("GET", `/api/v1/companies/${companyId}/mailbox/conversations/${first.requestThreadId}`)).json();
+    expect(thread.ownerAgentId).toBe(next.id);
+  });
+
   it("adopts an older unkeyed approval, replays its delivery, and returns the receipt after the verdict", async () => {
     const { companyId, agent, task } = await scene();
     const firstRun = await startRun(ctx, companyId, agent.id, task.id);

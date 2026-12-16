@@ -13,7 +13,7 @@ import type { RequestThreadActor } from "../repos/request-threads";
 import { requireAttachable, taskReviewDocuments } from "./attached-documents";
 import { refreshApprovalWorkMemoryWithin } from "./work-product-memory";
 import { isDeepStrictEqual } from "node:util";
-import { documents, artifacts, newId, tasks, taskInteractions, requestDecisionDeliveries, requestThreadSources, requestThreads, requestThreadCommands, requestThreadAttempts, requestThreadMessages, pipelineStages, workProducts, type Database, type Executor, type Tx } from "@hindsight-os/db";
+import { documents, artifacts, newId, tasks, teams, taskInteractions, requestDecisionDeliveries, requestThreadSources, requestThreads, requestThreadCommands, requestThreadAttempts, requestThreadMessages, pipelineStages, workProducts, type Database, type Executor, type Tx } from "@hindsight-os/db";
 import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import type {
   ApprovedMaterial,
@@ -1264,10 +1264,14 @@ export function createInteractionService(deps: InteractionServiceDeps) {
           if (task?.assigneeKind === "agent" && task.assigneeId && task.assigneeId !== agentId && !task.conversationAgentId) {
             const assignee = await findAgent(tx, companyId, task.assigneeId);
             const author = await findAgent(tx, companyId, agentId);
+            const [lead] = author?.teamId && author.teamId === assignee?.teamId ? await tx.select({ id: teams.leadAgentId }).from(teams)
+              .where(and(eq(teams.companyId, companyId), eq(teams.id, author.teamId))) : [];
             if (assignee?.status === "active" && author?.status === "active" && assignee.teamId === author.teamId &&
-                (assignee.reportsToAgentId === author.id || (task.createdByKind === "agent" && task.createdById === author.id))) {
+                (lead?.id === author.id || assignee.reportsToAgentId === author.id || (task.createdByKind === "agent" && task.createdById === author.id))) {
               input = { ...input, initiatingAgentId: author.id };
               agentId = assignee.id;
+            } else if (hooks.draft && !hooks.checkpoint) {
+              throw new ForbiddenError("Only the assignee or its supervisor can submit this task's decision.");
             }
           }
         }

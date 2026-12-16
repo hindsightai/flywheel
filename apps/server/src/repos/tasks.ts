@@ -1,7 +1,8 @@
 import { and, asc, count, desc, eq, ilike, inArray, isNotNull, isNull, lt, notInArray, or, sql, type SQL } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
-import { agents, documents, routineRuns, routines, runs, taskRelations, tasks, workProducts, type Executor } from "@hindsight-os/db";
+import { agents, requestThreadSources, requestThreads, documents, routineRuns, routines, runs, taskRelations, tasks, workProducts, type Executor } from "@hindsight-os/db";
 import type { Actor, ActorKind, BlockedReasonParams, Task, TaskStatus, TaskSummary } from "@hindsight-os/shared";
+import { mailRecipient } from "./mail-recipient";
 import { toActor } from "../db/actors";
 import { toBlockedReason } from "../db/blocked";
 
@@ -187,12 +188,22 @@ export async function insertTask(db: Executor, row: NewTaskRow): Promise<TaskRow
 }
 
 export async function updateTask(db: Executor, companyId: string, id: string, changes: TaskChanges): Promise<TaskRow | null> {
-  const [row] = await db
-    .update(tasks)
-    .set({ ...changes, updatedAt: sql`now()` })
-    .where(and(eq(tasks.companyId, companyId), eq(tasks.id, id)))
-    .returning();
-  return row ?? null;
+  const update = async (tx: Executor) => (await tx.update(tasks).set({ ...changes, updatedAt: sql`now()` })
+    .where(and(eq(tasks.companyId, companyId), eq(tasks.id, id))).returning())[0] ?? null;
+  if (changes.assigneeKind !== "agent" || !changes.assigneeId) return update(db);
+  return db.transaction(async tx => {
+    const row = await update(tx);
+    if (!row || !row.assigneeId || (row.conversationAgentId && row.assigneeId !== row.conversationAgentId)) return row;
+    // The immutable request sender remains in history. Only transfer a decision within its original visibility.
+    const slot = tx.select({ id: requestThreadSources.threadId }).from(requestThreadSources).where(and(
+      eq(requestThreadSources.companyId, companyId), eq(requestThreadSources.sourceKind, "task_decision")));
+    const [scope] = await tx.select({ recipient: mailRecipient, teamId: agents.teamId }).from(tasks)
+      .innerJoin(agents, and(eq(agents.id, row.assigneeId), eq(agents.companyId, companyId), eq(agents.status, "active"))).where(eq(tasks.id, id));
+    if (scope) await tx.update(requestThreads).set({ ownerAgentId: row.assigneeId }).where(and(
+      eq(requestThreads.companyId, companyId), eq(requestThreads.sourceTaskId, id), inArray(requestThreads.id, slot),
+      sql`${requestThreads.teamId} is not distinct from ${scope.teamId}::uuid and ${requestThreads.recipientUserId} is not distinct from ${scope.recipient}::uuid`));
+    return row;
+  });
 }
 
 export async function listChildren(db: Executor, companyId: string, parentTaskId: string): Promise<TaskRow[]> {
