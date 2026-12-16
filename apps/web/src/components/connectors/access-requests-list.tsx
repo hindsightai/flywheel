@@ -141,7 +141,6 @@ export function AccessRequestsList({ companyId, slug, compact = false, connectio
 export function RequestRow({ companyId, slug, request, readOnly = false, team }: { companyId: string; slug: string; request: AccessRequest; readOnly?: boolean; team?: { name: string; slug: string } | undefined }) {
   const text = useTranslations("connectors");
   const check = request.lastCheck;
-  const canRegister = useCan(companyId, "connections:configure");
   const recheck = useRecheckResource(companyId);
   const message = useApiErrorMessage();
   const [resourceId, setResourceId] = useState("");
@@ -170,13 +169,20 @@ export function RequestRow({ companyId, slug, request, readOnly = false, team }:
         </div>}
         {!check && request.seenInBrowser ? <p className="mt-1 text-[13px] leading-[19px] text-foreground">{t("seen", { seen: request.seenInBrowser })}</p> : null}
       </div>
-      {request.retryRequired ? <AccessCheckRetry key={request.expectedAttemptId} companyId={companyId} request={request} /> : readOnly ? null : request.replyReceived ? <p role="status">{mailbox("accessReplyReceived")}</p> : check && !request.verifying ? null : request.target
+      {request.retryRequired ? <AccessCheckRetry key={request.expectedAttemptId} companyId={companyId} request={request} /> : readOnly ? null : request.replyReceived ? <p role="status">{mailbox("accessReplyReceived")}</p> : check && !request.verifying ? <CustomRequestSetup companyId={companyId} request={request} /> : request.target
         ? <AccessRequestControls companyId={companyId} slug={slug} request={request} />
         : <CatalogAccessControls companyId={companyId} slug={slug} request={request} />}
-      {!request.retryRequired && !readOnly && canRegister && request.expectedAttemptId && !request.verifying && !request.replyReceived && !request.sameLogin && !request.ways &&
-        <CustomMcpSetup companyId={companyId} accessRequest={{ requestId: request.id, expectedAttemptId: request.expectedAttemptId }} />}
     </li>
   );
+}
+
+function CustomRequestSetup({ companyId, request }: { companyId: string; request: AccessRequest }) {
+  const canRegister = useCan(companyId, "connections:configure");
+  const ways = request.ways;
+  const hasWay = ways && ("tools" in ways ? ways.tools.some(tool => tool.ways.length > 0) : ways.ways.length > 0);
+  if (!canRegister || !request.expectedAttemptId || request.verifying || request.replyReceived || request.retryRequired ||
+    request.sameLogin || request.origins.length || hasWay) return null;
+  return <CustomMcpSetup companyId={companyId} accessRequest={{ requestId: request.id, expectedAttemptId: request.expectedAttemptId }} />;
 }
 
 export function AccessRequestControls({
@@ -248,6 +254,7 @@ export function AccessRequestControls({
         {!request.target && !browserUrls.length && !onResume && !visibleTools.length && !request.sameLogin ? (
           <Link href={`/c/${slug}/connectors?section=browse&q=${encodeURIComponent(request.account)}`}>{t("connectAccount")}</Link>
         ) : null}
+        <CustomRequestSetup companyId={companyId} request={request} />
         <Button variant="outline" disabled={busy} onClick={() => decline.mutate(action)}>{t("decline")}</Button>
       </div>
       {pending && <p role="status" className="text-sm text-muted-foreground">{t("waitingForConnection")}</p>}
@@ -320,6 +327,7 @@ function CatalogAccessControls({ companyId, slug, request }: { companyId: string
           <WaysList tool={ways} onConnect={onConnect(ways)} busy={connectWay.busy || signIn.isPending} />
         </div>
       )}
+      <CustomRequestSetup companyId={companyId} request={request} />
       {/* The same-login question has its own No. Every other request gets one Say no, which declines it. */}
       {request.sameLogin ? null : (
         <Button size="sm" variant="ghost" className="self-start" disabled={busy} onClick={() => decline.mutate({ id: request.id, expectedAttemptId: request.expectedAttemptId })}>

@@ -13,6 +13,7 @@ const request = (over: Partial<AccessRequest> = {}) => accessRequest(over);
 
 const renderList = (items: AccessRequest[], compact = false) => {
   const calls = mockFetch([
+    { path: api("/me"), body: me() },
     { path: `${base}/access-requests`, body: { items, browserConnectionId: null } },
     { method: "POST", path: `${base}/access-requests/${ids.accessRequest}/use-saved-login`, status: 200, body: { ...items[0], status: "connected" } },
     { method: "POST", path: `${base}/access-requests/${ids.accessRequest}/decide`, status: 200, body: { ...items[0], status: "declined" } },
@@ -30,6 +31,13 @@ describe("AccessRequestsList", () => {
     expect(await screen.findByText("Google Analytics")).toBeInTheDocument();
     expect(screen.getByText("Through Composio")).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "What your agents asked for" })).toBeInTheDocument();
+  });
+
+  it("offers custom setup for a requested service with no available catalog connection", async () => {
+    renderList([request({ account: "Supplier ledger", origins: [], expectedAttemptId: L1,
+      ways: { identity: "supplier-ledger", name: "Supplier ledger", logo: null, connected: false, ways: [] } })]);
+    await userEvent.click(await screen.findByRole("button", { name: "Add custom connection" }));
+    expect(await screen.findByRole("dialog")).toBeInTheDocument();
   });
 
   it("keeps answered and verifying needs visible without asking the person again", async () => {
