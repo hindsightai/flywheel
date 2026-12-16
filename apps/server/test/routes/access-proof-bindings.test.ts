@@ -83,7 +83,7 @@ it.each([
   const duplicateId = newId();
   await ctx.db.insert(accessRequests).values({ ...original!, id: duplicateId, account: "Legacy account name", origins: [origin] });
   const duplicate = await createRequestThread(ctx.db, { companyId: company.id, subject: "Historical login", ownerAgentId: agent.id,
-    teamId: original!.teamId, readCapability: "company:read", sourceTaskId: task.id,
+    teamId: original!.teamId, readCapability: "company:read", sourceTaskId: task!.id,
     source: { kind: "access_request", id: duplicateId }, attempt: { actions: [] },
     message: { deliveryKey: newId(), body: "Check the login", sender: { kind: "agent", id: agent.id, team: null, role: "Analyst" } } });
   const duplicatePath = `/api/v1/companies/${company.id}/mailbox/conversations/${duplicate.id}`;
