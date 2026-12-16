@@ -372,7 +372,7 @@ describe("interactions", () => {
     const NAME = { kind: "questions", title: "Which name?", payload: { questions: [{ id: "q1", prompt: "Which name?", options: [{ id: "a", label: "Northstar" }, { id: "b", label: "Lodestar" }] }] } };
     const taskOf = async (companyId: string, taskId: string) => (await (await ctx.request("GET", `/api/v1/companies/${companyId}/tasks/${taskId}`)).json()) as { status: string; blockedReason: { code: string } | null };
 
-    it("leaves the task workable, waits on the boss in Waiting on you and the inbox, and its answer wakes the agent on the task", async () => {
+    it("keeps optional questions out of required work and wakes the agent if the owner answers", async () => {
       const { companyId, agent, task } = await scene();
       const before = await taskOf(companyId, task.id);
       const asked = await ctx.request("POST", `/api/v1/agents/me/tasks/${task.id}/interactions`, NAME, asAgent(agent.apiKey.token));
@@ -383,7 +383,7 @@ describe("interactions", () => {
       expect(await taskOf(companyId, task.id)).toMatchObject({ status: before.status, blockedReason: null });
 
       const waiting = await ctx.services.waiting.list(companyId, new Date());
-      expect(waiting.groups.flatMap((group) => group.questions).map((question) => question.id)).toEqual([interaction.id]);
+      expect(waiting.groups.flatMap((group) => group.questions).map((question) => question.id)).not.toContain(interaction.id);
       const inbox = (await (await ctx.request("GET", `/api/v1/companies/${companyId}/inbox`)).json()) as { decisions: { kind: string; interaction?: { id: string } }[] };
       expect(inbox.decisions.filter((decision) => decision.kind === "question").map((decision) => decision.interaction?.id)).toEqual([interaction.id]);
 
