@@ -1,5 +1,6 @@
 import { assertFeedbackRevision, discoverDocumentReview, submitDocumentReview, type SubmittedDocumentReview } from "./document-review";
 import { toTaskInteraction } from "../repos/interactions";
+import type { ReuseAccessReceipt } from "./access-request-shared-receipts";
 import { createAccessRequestReconciler } from "./access-request-reconciliation";
 import { recoverReviewHandoffs } from "./recover-review-handoffs";
 import { isDeepStrictEqual } from "node:util";
@@ -29,7 +30,7 @@ type Input = ({ kind: "reply" } & RequestThreadReply) | ({ kind: "act" } & Reque
 export function createRequestThreadService(
   db: Database, wakes: Pick<WakeService, "enqueue">,
   interactions: Pick<InteractionService, "prepareApprovalForThread" | "lockSourceForThread" | "answerByThreadReplyWithin" | "actOnInteractionWithin" | "requestThreadChangesWithin">,
-  notes: Pick<NoteRouter, "route">,
+  notes: Pick<NoteRouter, "route">, reuseReceipt: ReuseAccessReceipt,
 ) {
   async function deliver(
     tx: Tx, thread: Thread, messageId: string, attemptId: string | null, body: string, by: Actor, generation: number, fallback = false, revisionId?: string, intent?: RequestThreadReply["intent"], documentReview?: SubmittedDocumentReview,
@@ -50,7 +51,7 @@ export function createRequestThreadService(
     const check = access?.lastCheck;
     let verification = access?.handoff;
     // A reply can return the existing account for another check. It never grants a different account.
-    if (access?.status === "pending" && access.target && check && attemptId && by.kind === "user" && !verification?.ready) {
+    if (access?.status === "pending" && access.target && check?.connectionId && attemptId && by.kind === "user" && !verification?.ready) {
       const current = await requestContextForSource(tx, thread.companyId, { kind: "access_request", id: access.id });
       if (current?.attemptId === attemptId && current.attemptOutcome === "reply_received") {
         verification = { id: messageId, attemptId, connectionId: check.connectionId, userId: by.id, ready: true,
@@ -276,7 +277,7 @@ export function createRequestThreadService(
   }
 
   return {
-    reconcileAccessRequests: createAccessRequestReconciler(db, deliver),
+    reconcileAccessRequests: createAccessRequestReconciler(db, deliver, reuseReceipt),
     replyToRequestWithin: (tx: Tx, afterCommit: Array<() => void | Promise<void>>, id: string, input: RequestThreadReply, actor: RequestThreadActor) =>
       mutate(id, { kind: "reply", ...input }, actor, { tx, afterCommit }),
     replyToRequest: (id: string, input: RequestThreadReply, actor: RequestThreadActor) => mutate(id, { kind: "reply", ...input }, actor),

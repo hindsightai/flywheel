@@ -1,3 +1,4 @@
+import { createAccessReceiptReuse } from "./access-request-shared-receipts";
 import { classifyAccessRequest } from "./access-request-classification";
 import catalogue from "@hindsight-os/shared/connectors/catalogue.json" with { type: "json" };
 import { createHash } from "node:crypto";
@@ -579,7 +580,22 @@ export function createAccessRequestService(deps: AccessRequestDeps) {
     return matched;
   }
 
+  const sharedReceipts = createAccessReceiptReuse(deps, async (tx, row, check, agentId, threadId, attemptId, sourceId) => {
+    const by = { kind: "agent" as const, id: agentId };
+    await repo.updateAccessRequest(tx, row.id, { lastCheck: { ...check, assignmentId: attemptId } });
+    const decided = await repo.decideAccessRequest(tx, row.id, "connected", by, check.connectionId);
+    if (row.taskId) await deps.setup.signInDecidedWithin(tx, row.companyId, row.taskId, `Connected ${repo.shownAccount(row)}.`, true, by);
+    await publishAuthoredRequest(tx, { companyId: row.companyId, agentId, taskId: null }, {
+      threadId, deliveryKey: attemptId, subject: repo.shownAccount(row),
+      body: `Access to ${row.target!.name} (${check.observed}) was verified at ${check.checkedAt} for the same request ${sourceId}. ${check.evidence}`,
+    });
+    const origin = row.sourceRunId && await findRun(tx, row.companyId, row.sourceRunId);
+    if (origin && origin.taskId) await tx.insert(accessRequestDependents).values({ requestId: row.id, taskId: origin.taskId }).onConflictDoNothing();
+    await notifyDependents(tx, decided!, by, true);
+  });
+
   return {
+    reuseVerifiedAccessWithin: sharedReceipts.reuse,
     classify: classifyAccessRequest(db),
     /**
      * The agent door. An ask to read the web is refused, because no account answers it. One open ask per account:
@@ -1067,6 +1083,7 @@ export function createAccessRequestService(deps: AccessRequestDeps) {
             body: `I verified access to ${row.target.name} (${row.target.resourceId}). ${input.evidence}`,
           });
           await notifyDependents(tx, updated!, by);
+          await sharedReceipts.share(tx, updated!);
           return { ...repo.toAccessRequest(updated!), requestThreadId: context.threadId };
         }
         const observed = `I reached ${input.observed}. ${input.evidence}`;
@@ -1132,7 +1149,7 @@ export function createAccessRequestService(deps: AccessRequestDeps) {
       if (task.id === origin?.taskId || task.assigneeKind !== "agent" || !task.assigneeId ||
         task.status === "done" || task.status === "cancelled") continue;
       await deps.wakes.enqueue(tx, { companyId: row.companyId, agentId: task.assigneeId, taskId: task.id,
-        reason: "question_answered", detail: `access-decision:${row.id}:${task.id}`, requestedBy: by,
+        reason: "question_answered", detail: `access-decision:${row.lastCheck?.observationRef ?? row.id}:${task.id}`, requestedBy: by,
         payload: { accessRequestId: row.id, accessStatus: row.status } });
     }
   }

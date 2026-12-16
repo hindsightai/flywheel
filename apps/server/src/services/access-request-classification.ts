@@ -24,8 +24,9 @@ export function classifyAccessRequest(db: Database) {
       const replies = wake?.payload.requestThreadReplies;
       const checks = wake?.payload.accessVerifications;
       if (!(Array.isArray(replies) && replies.some(r => r?.accessRequestId === id && r?.threadId === thread.id && r?.attemptId === input.attemptId)) &&
-        !(row.handoff?.ready && row.handoff.attemptId === input.attemptId && Array.isArray(checks) &&
-          checks.some(r => r?.requestId === id && r?.threadId === thread.id && r?.handoffId === row.handoff!.id))) {
+        !(Array.isArray(checks) && checks.some(r => r?.requestId === id && r?.threadId === thread.id &&
+          (row.handoff ? row.handoff.ready && row.handoff.attemptId === input.attemptId && r?.handoffId === row.handoff.id
+            : r?.handoffId === input.attemptId && r?.attemptId === input.attemptId)))) {
         throw new NotFoundError("Access assignment unavailable");
       }
       const context = await requestContextForSource(tx, companyId, source);

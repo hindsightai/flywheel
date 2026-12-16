@@ -1,20 +1,22 @@
 import { accessRequests, agentWakeupRequests, companies, requestThreadCommands, requestThreadMessages, requestThreads, tasks, type Database, type Tx } from "@hindsight-os/db";
 import { and, asc, eq, gt, sql } from "drizzle-orm";
+import { retryOnLockConflict } from "../db/errors";
+import type { ReuseAccessReceipt } from "./access-request-shared-receipts";
 import { lockAccessRequest } from "../repos/access-requests";
 import { findRequestThreadBySource, requestContextForSource, getOpenRequestAttempt } from "../repos/request-threads";
 import { DELIVERY_RETRY_AFTER_MS } from "./interactions";
 import { resolveRequestOwner } from "./request-thread-authorship";
 
 type Options = { dryRun?: boolean; cursor?: string | null; limit?: number };
-type Item = { id: string; reason: string; action: "none" | "classify" | "verify" };
+type Item = { id: string; reason: string; action: "none" | "classify" | "verify" | "reuse_receipt" };
 type Deliver = (tx: Tx, thread: typeof requestThreads.$inferSelect, messageId: string, attemptId: string,
   body: string, by: { kind: "user"; id: string }, generation: number, fallback: boolean) => Promise<string | null>;
 
-export function createAccessRequestReconciler(db: Database, deliver: Deliver) {
+export function createAccessRequestReconciler(db: Database, deliver: Deliver, reuseReceipt: ReuseAccessReceipt) {
   async function reconcileAccessRequests(companyId: string, options: Options = {}) {
     const limit = options.limit ?? 50;
     if (!Number.isSafeInteger(limit) || limit < 1 || limit > 500) throw new RangeError("Batch size must be between 1 and 500");
-    return db.transaction(async tx => {
+    return retryOnLockConflict(() => db.transaction(async tx => {
       const where = eq(companies.id, companyId);
       const settings = tx.select({ cursor: sql<string | null>`${companies.settings}->>'accessRequestRepairCursor'` }).from(companies).where(where);
       const [saved] = options.dryRun ? await settings : await settings.for("no key update");
@@ -33,7 +35,7 @@ export function createAccessRequestReconciler(db: Database, deliver: Deliver) {
           : sql`${companies.settings} - 'accessRequestRepairCursor'` }).where(where);
       }
       return { items, nextCursor };
-    });
+    }));
   }
 
   async function inspect(tx: Tx, companyId: string, id: string, dryRun: boolean): Promise<Item> {
@@ -52,6 +54,8 @@ export function createAccessRequestReconciler(db: Database, deliver: Deliver) {
       const [task] = await tx.select({ status: tasks.status }).from(tasks).where(and(eq(tasks.companyId, companyId), eq(tasks.id, thread.sourceTaskId)));
       if (!task || task.status === "cancelled") return skip("Source work was withdrawn");
     }
+    const exact = await reuseReceipt(tx, row, dryRun);
+    if (exact) return { id, action: "reuse_receipt", reason: `Revalidate and share the scoped observation from request ${exact}` };
     const [reply] = await tx.select({ command: requestThreadCommands, message: requestThreadMessages }).from(requestThreadCommands)
       .innerJoin(requestThreadMessages, and(eq(requestThreadMessages.companyId, companyId), eq(requestThreadMessages.threadId, thread.id),
         eq(requestThreadMessages.deliveryKey, requestThreadCommands.deliveryKey)))

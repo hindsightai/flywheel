@@ -1,7 +1,7 @@
 import { accessRequests, agents, agentWakeupRequests, companies, newId, requestThreadAttempts, requestThreadCommands, requestThreadMessages, runs } from "@hindsight-os/db";
 import { eq } from "drizzle-orm";
 import { createRequestThread } from "../../src/repos/request-threads";
-import { createCompany, createTeam, hireAgent, startRun } from "../support/fixtures";
+import { aGrantedCatalog, createCompany, createTeam, hireAgent, startRun } from "../support/fixtures";
 import { createTestContext, type TestContext } from "../support/harness";
 
 let ctx: TestContext;
@@ -64,4 +64,54 @@ it("resumes answered Analytics, bank and purchasing requests separately without 
   expect(await classify(ids[0]!)).toMatchObject({ status: "pending", identity: details.identity, target: details.target });
   await expect(classify(ids[0]!, { ...details, target: { ...details.target, resourceId: "bank-42" } })).rejects.toThrow();
   expect(await classify(ids[0]!)).toMatchObject({ target: details.target });
+});
+
+it("shares an authorized ledger receipt with an answered exact duplicate, preserving the bank and private requests", async () => {
+  const { company, agent, key } = await aGrantedCatalog(ctx, ["search_pages"], { include: "search_pages" });
+  await ctx.request("PATCH", `/api/v1/companies/${company.id}/agents/${agent.id}/trust`, {
+    extraClaims: ["tools:read", "tools:use", "tools:request"],
+  });
+  const target = { resourceId: "ledger-23", name: "Supplier ledger", operation: "read" };
+  const response = await ctx.request("POST", "/api/v1/agents/me/access-requests", { account: "Purchasing ledger",
+      identity: "notion", purpose: "Read supplier balances", target,
+      draft: { subject: "Read ledger", body: "Please connect the supplier ledger.", deliveryKey: newId() } }, key);
+  expect(response.status).toBe(201);
+  const primary = await response.json();
+  const threadPath = (id: string) => `/api/v1/companies/${company.id}/mailbox/conversations/${id}`;
+  const base = await (await ctx.request("GET", threadPath(primary.requestThreadId))).json();
+  const reply = async (threadId: string, attemptId: string) => {
+    expect((await ctx.request("POST", threadPath(threadId) + "/reply", {
+      deliveryKey: newId(), expectedAttemptId: attemptId, body: "Use the existing connection.",
+    })).status).toBe(200);
+  };
+  await reply(primary.requestThreadId, base.currentAttemptId);
+  const [row] = await ctx.db.select().from(accessRequests).where(eq(accessRequests.id, primary.id));
+  const other = [];
+  for (const [i, resource] of ["ledger-23", "bank-17", "ledger-23"].entries()) {
+    const id = newId();
+    await ctx.db.insert(accessRequests).values({ ...row!, account: "Historical request " + i, id, target: { ...target, resourceId: resource } });
+    const thread = await createRequestThread(ctx.db, { companyId: company.id, subject: "Access for " + resource, ownerAgentId: agent.id,
+      teamId: base.teamId, recipientUserId: i === 2 ? ctx.operator.id : null, readCapability: "company:read",
+      source: { kind: "access_request", id }, attempt: { actions: [] },
+      message: { deliveryKey: newId(), body: "Please check access.", sender: { kind: "agent", id: agent.id, team: null, role: "Analyst" } } });
+    const [attempt] = await ctx.db.select().from(requestThreadAttempts).where(eq(requestThreadAttempts.threadId, thread.id));
+    await reply(thread.id, attempt!.id);
+    other.push({ id, threadId: thread.id });
+  }
+  ctx.fakeMcp.answer("search_pages", { structuredContent: { rows: [] }, _meta: { "hindsight-os/access-observation": {
+    kind: "read", service: "notion", operation: "read", resourceId: target.resourceId,
+  } } });
+  const call = await ctx.request("POST", "/api/v1/agents/me/tools/notion__search_pages/call", { arguments: { resourceId: target.resourceId } }, key);
+  const { invocationId } = await call.json();
+  const result = await ctx.request("POST", `/api/v1/agents/me/access-requests/${primary.id}/verify`, {
+    handoffId: base.currentAttemptId, observationRef: invocationId, status: "verified", observed: target.resourceId, operation: "read", evidence: "Read the ledger",
+  }, key);
+  expect(await result.json()).toMatchObject({ status: "connected" });
+  for (const [i, { id, threadId }] of other.entries()) {
+    const [current] = await ctx.db.select().from(accessRequests).where(eq(accessRequests.id, id));
+    if (i === 0) {
+      expect(current).toMatchObject({ status: "connected", lastCheck: { observationRef: invocationId } });
+      expect((await ctx.db.select().from(requestThreadMessages).where(eq(requestThreadMessages.threadId, threadId))).length).toBe(3);
+    } else expect(current?.status).toBe("pending");
+  }
 });

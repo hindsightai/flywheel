@@ -131,6 +131,7 @@ const COMPANY: Record<string, string> = {
   request_approval: "Asked for approval",
   request_credential: "Asked for a credential",
   request_access: "Asked for access to an account",
+  classify_access_request: "Identified the resource an access request needs",
   verify_access: "Checked access to the requested account",
   list_connections: "Listed the connections",
   create_project: "Created a project",
