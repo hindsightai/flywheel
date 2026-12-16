@@ -1962,6 +1962,9 @@
       "connect": "Connect",
       "connecting": "Connecting…",
       "waiting": "Waiting…",
+      "openSignIn": "Open sign-in page",
+      "restartSignIn": "Restart sign-in",
+      "stopWaiting": "Cancel",
       "message": {
         "connected": "{service} is connected.",
         "authorization_required": "Finish signing in to {service} in the tab that just opened.",

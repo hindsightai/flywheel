@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { Loader2, RefreshCw, Search } from "lucide-react";
 import { useTranslations } from "next-intl";
-import { CONNECTOR_CATEGORIES, CONNECTOR_SOURCES, type AggregatorProvider, type ConnectorCategory, type ConnectorListItem, type ConnectorSource, type ConnectorRoute } from "@hindsight-os/shared";
+import { CONNECTOR_CATEGORIES, CONNECTOR_SOURCES, type AggregatorProvider, type ConnectorCategory, type ConnectorConnectResult, type ConnectorListItem, type ConnectorSource, type ConnectorRoute } from "@hindsight-os/shared";
 import { Badge, Button, Input } from "@hindsight-os/ui";
 import { DirectConnectDialog } from "@/components/connectors/direct-connect-dialog";
 import { SERVICE_GRID } from "@/components/connectors/service-cards";
@@ -118,6 +118,7 @@ function ConnectorCard({ connector, source, held, canConfigure }: { canConfigure
   const toastError = useErrorToast();
   const connect = useConnectConnector(company.id);
   const [awaiting, setAwaiting] = useState(false);
+  const [authorizationUrl, setAuthorizationUrl] = useState<string | null>(null);
   const [alias, setAlias] = useState<string | null>(null);
   const cache = useQueryClient();
 
@@ -126,19 +127,46 @@ function ConnectorCard({ connector, source, held, canConfigure }: { canConfigure
   const route: ConnectorRoute | null = source === "composio" || source === "arcade"
     ? source
     : direct ? "direct" : source ? null : providers.find((provider) => held.includes(provider)) ?? providers[0] ?? null;
+  const [directResult, setDirectResult] = useState<ConnectorConnectResult | null>(null);
   const [dialogOpen, setDialogOpen] = useState(false);
   const status = useConnectorStatus(company.id, connector.identity, route, awaiting);
-  const live = status.data?.status ?? (connect.data?.status ?? null);
+  const result = route === "direct" ? directResult : connect.data;
+  const live = status.data?.status ?? result?.status;
 
   useEffect(() => {
     // The authorization finishes in another tab, the way the aggregator sign-in does. Stop waiting when it lands.
     if (awaiting && live === "connected" && (!alias || status.data?.accounts.some(row => row.alias === alias && row.status === "ACTIVE"))) {
       setAwaiting(false);
+      setAuthorizationUrl(null);
       void cache.invalidateQueries({ queryKey: ["company", company.id, "connectors"] });
     }
   }, [awaiting, live, alias, status.data, cache, company.id]);
 
   const connected = connector.connected || live === "connected";
+
+  const openAuthorization = (url: string) => {
+    setDirectResult(null);
+    setAuthorizationUrl(url);
+    setAwaiting(true);
+    window.open(url, "_blank", "noopener,noreferrer");
+  };
+  const stopWaiting = () => {
+    setAwaiting(false);
+    setAuthorizationUrl(null);
+    connect.reset();
+  };
+  const startAggregatorSignIn = (accountAlias: string | null) => {
+    if (!route || route === "direct") return;
+    connect.mutate(
+      { identity: connector.identity, provider: route, ...(accountAlias ? { another: true, alias: accountAlias } : {}) },
+      {
+        onSuccess: result => {
+          if (result.status === "authorization_required" && result.authorizationUrl) openAuthorization(result.authorizationUrl);
+        },
+        onError: err => toastError(err),
+      },
+    );
+  };
 
   return (
     <li className="flex flex-col rounded-[10px] border border-border/60 bg-card">
@@ -148,7 +176,7 @@ function ConnectorCard({ connector, source, held, canConfigure }: { canConfigure
         <p className="text-[13px] font-medium text-foreground [overflow-wrap:anywhere]">{connector.name}</p>
         {/* Most of the catalogue has no description. An empty line is better than a filler one that says nothing. */}
         {connector.description ? <p className="line-clamp-2 text-[12px] leading-[17px] text-muted-foreground">{connector.description}</p> : null}
-        {connect.data && !connected ? <p className="mt-1 text-[11px] text-foreground">{tc(`message.${connect.data.messageCode}`, { ...connect.data.messageParams, service: connector.name })}</p> : null}
+        {result && !connected ? <p className="mt-1 text-[11px] text-foreground">{tc(`message.${result.messageCode}`, { ...result.messageParams, service: connector.name })}</p> : null}
       </div>
       </div>
       <div className="flex min-h-[46px] items-center justify-between gap-2 border-t border-border/60 px-3 py-2">
@@ -166,13 +194,8 @@ function ConnectorCard({ connector, source, held, canConfigure }: { canConfigure
             connector={connector}
             open={dialogOpen}
             onOpenChange={setDialogOpen}
-            onAuthorizationUrl={(url) => {
-              window.open(url, "_blank", "noopener,noreferrer");
-              setAwaiting(true);
-            }}
-            onConnected={(result) => {
-              if (result.status !== "connected") setAwaiting(true);
-            }}
+            onAuthorizationUrl={openAuthorization}
+            onConnected={setDirectResult}
           />
         </>
       ) : null}
@@ -184,24 +207,22 @@ function ConnectorCard({ connector, source, held, canConfigure }: { canConfigure
           onClick={() => {
             const newAlias = connected ? `account-${crypto.randomUUID()}` : null;
             setAlias(newAlias);
-            connect.mutate(
-              { identity: connector.identity, provider: route, ...(newAlias ? { another: true, alias: newAlias } : {}) },
-              {
-                onSuccess: (result) => {
-                  if (result.status !== "authorization_required" || !result.authorizationUrl) return;
-                  // Opened in this handler so the browser treats it as the operator's own doing.
-                  window.open(result.authorizationUrl, "_blank", "noopener,noreferrer");
-                  setAwaiting(true);
-                },
-                onError: (err) => toastError(err),
-              },
-            );
+            startAggregatorSignIn(newAlias);
           }}
         >
           {awaiting ? tc("waiting") : connect.isPending ? tc("connecting") : connected ? tc("another") : tc("connect")}
         </Button>
       ) : null}
       </div>
+      {canConfigure && awaiting && <div className="flex flex-wrap items-center gap-3 border-t border-border/60 px-3 py-2 text-sm">
+        {authorizationUrl && <a href={authorizationUrl} target="_blank" rel="noopener noreferrer" className="text-primary underline underline-offset-2">{tc("openSignIn")}</a>}
+        <Button variant="ghost" size="sm" onClick={() => {
+          stopWaiting();
+          if (route === "direct") setDialogOpen(true);
+          else startAggregatorSignIn(alias);
+        }}>{tc("restartSignIn")}</Button>
+        <Button variant="ghost" size="sm" onClick={stopWaiting}>{tc("stopWaiting")}</Button>
+      </div>}
     </li>
   );
 }

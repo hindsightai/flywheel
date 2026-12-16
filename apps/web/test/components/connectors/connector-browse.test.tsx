@@ -279,6 +279,13 @@ describe("connecting directly", () => {
       await waitFor(() => expect(opened).toEqual(["https://login.linear.app/authorize?state=abc"]));
       expect(calls.find((call) => call.url.endsWith("/connectors/linear/connect"))!.body).toEqual({ method: "sign_in", values: {} });
       expect(await screen.findByRole("button", { name: "Waiting…" })).toBeDisabled();
+      expect(screen.getByRole("link", { name: "Open sign-in page" })).toHaveAttribute("href", opened[0]);
+      await userEvent.click(screen.getByRole("button", { name: "Restart sign-in" }));
+      await userEvent.click(await screen.findByRole("button", { name: "Sign in" }));
+      await waitFor(() => expect(opened).toHaveLength(2));
+      await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
+      expect(screen.queryByRole("link", { name: "Open sign-in page" })).not.toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Connect" })).toBeEnabled();
     } finally {
       window.open = original;
     }
