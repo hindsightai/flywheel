@@ -461,6 +461,7 @@ export const CustomMcpProbeResult = z.object({
   status: z.enum(["discovered", "oauth_offered", "credentials_required", "unsupported", "failed"]),
   tools: z.array(z.object({ name: z.string(), description: z.string() })),
   accountLabel: z.string().optional(),
+  issuerOrigin: z.url().optional(),
   requiresPublicResourceConfirmation: z.boolean().optional(),
   scopes: z.array(z.string()).optional(),
 });

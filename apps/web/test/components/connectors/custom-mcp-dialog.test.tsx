@@ -49,3 +49,28 @@ it("keeps a header key out of the address and discards the draft on cancellation
   expect(calls.some(c => c.method === "DELETE" && c.url.endsWith(ids.connection))).toBe(true);
   expect(calls.some(c => c.url.includes("example-key"))).toBe(false);
 });
+
+it("identifies the sign-in provider and scopes before starting consent", async () => {
+  const base = api(`/companies/${ids.company}/connectors/custom-mcp/drafts`);
+  const draft = base + "/" + ids.connection;
+  const calls = mockFetch([
+    { method: "POST", path: base, body: { draftId: ids.connection, origin: "https://ledger.example", callbackUrl: "https://os.example/callback" } },
+    { method: "POST", path: draft + "/probe", body: { status: "oauth_offered", tools: [], issuerOrigin: "https://login.example", scopes: ["ledger.read"], requiresPublicResourceConfirmation: true } },
+    { method: "POST", path: draft + "/oauth", body: { authorizationUrl: "https://login.example/authorize" } },
+  ]);
+  const user = userEvent.setup();
+  renderWithProviders(<CustomMcpSetup companyId={ids.company} />, { company: company() });
+  await user.click(screen.getByRole("button", { name: "Add custom connection" }));
+  await user.type(screen.getByLabelText("MCP server URL"), "https://ledger.example/mcp");
+  await user.click(screen.getByRole("button", { name: "Check server" }));
+  expect(await screen.findByText(/ledger.read/)).toBeVisible();
+  const signIn = screen.getByRole("button", { name: "Sign in with login.example" });
+  expect(signIn).toBeDisabled();
+  await user.click(screen.getByText("Use a registered OAuth client"));
+  expect(screen.getByText(/https:\/\/os.example\/callback/)).toBeVisible();
+  await user.type(screen.getByLabelText("Client ID"), "ledger-client");
+  await user.click(screen.getByRole("checkbox", { name: /contains no secret/ }));
+  await user.click(signIn);
+  expect(await screen.findByRole("link", { name: "Open provider sign-in" })).toHaveAttribute("href", "https://login.example/authorize");
+  expect(calls.find(call => call.url.endsWith("/oauth"))?.body).toMatchObject({ clientId: "ledger-client", confirmPublicResource: true });
+});

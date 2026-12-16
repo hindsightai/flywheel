@@ -141,7 +141,7 @@ export function createCustomMcpService(deps: {
           if (tools.length > 1024 || tools.some(t => !/^[\w.-]{1,128}$/.test(t.name)) || new Set(tools.map(t => t.name)).size !== tools.length || JSON.stringify(tools).length > 4_000_000) return { status: "unsupported", tools: [] };
           if (!draft.tokens && draft.reconnect?.scope && draft.issuerOrigin && draft.publicResource) {
             draft.scope = draft.reconnect.scope;
-            return { status: "oauth_offered", tools: [], requiresPublicResourceConfirmation: new URL(draft.publicResource).pathname !== "/", scopes: draft.scope.split(/\s+/) };
+            return { status: "oauth_offered", tools: [], issuerOrigin: draft.issuerOrigin, requiresPublicResourceConfirmation: new URL(draft.publicResource).pathname !== "/", scopes: draft.scope.split(/\s+/) };
           }
           draft.tools = tools;
           return { status: "discovered", tools: tools.map(t => ({ name: t.name, description: t.description.slice(0, 2000) })) };
@@ -175,7 +175,7 @@ export function createCustomMcpService(deps: {
           if (resourceMetadataUrl) draft.metadataUrl = resourceMetadataUrl.href;
           const requestedScope = draft.reconnect?.scope ?? scope;
           if (requestedScope) draft.scope = requestedScope;
-          return { status: "oauth_offered", tools: [], requiresPublicResourceConfirmation: new URL(draft.publicResource).pathname !== "/", scopes: requestedScope?.split(/\s+/) ?? [] };
+          return { status: "oauth_offered", tools: [], issuerOrigin: draft.issuerOrigin, requiresPublicResourceConfirmation: new URL(draft.publicResource).pathname !== "/", scopes: requestedScope?.split(/\s+/) ?? [] };
         } catch { return { status: "credentials_required", tools: [] }; }
       });
     },

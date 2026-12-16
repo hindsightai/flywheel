@@ -64,6 +64,7 @@ function SetupDialog({ companyId, accessRequest, reconnect, close }: SetupProps 
     const response = await apiFetch(base + "/" + current.draftId + "/probe", { method: "POST", body: { credential }, schema: CustomMcpProbeResult });
     setPublicResource(false);
     setClearCredential(false);
+    setConsent("");
     setResult(response);
     setOperations(response.tools.map(tool => tool.name));
     setShare(false);
@@ -91,6 +92,7 @@ function SetupDialog({ companyId, accessRequest, reconnect, close }: SetupProps 
       </form>
       {result && result.status !== "discovered" && <p role="status">{t(result.status)}</p>}
       {result?.status === "oauth_offered" && draft && <div className="grid gap-3">
+        {Boolean(result.scopes?.length) && <p>{t("scopes", { scopes: result.scopes!.join(", ") })}</p>}
         <details><summary>{t("registeredClient")}</summary><p className="break-all">{t("callback", { url: draft.callbackUrl })}</p>
           <label>{t("clientId")}<Input value={clientId} onChange={event => setClientId(event.target.value)} /></label>
           <label>{t("clientSecret")}<Input type="password" autoComplete="off" value={clientSecret} onChange={event => setClientSecret(event.target.value)} /></label>
@@ -101,7 +103,7 @@ function SetupDialog({ companyId, accessRequest, reconnect, close }: SetupProps 
             const response = await apiFetch(base + "/" + draft.draftId + "/oauth", { method: "POST", body: {
               confirmPublicResource: publicResource, clientId: clientId || undefined, clientSecret: clientSecret || undefined }, schema: CustomMcpOAuthResult });
             setConsent(response.authorizationUrl); setClientSecret("");
-          })}>{t("signIn")}</Button>}
+          })}>{result.issuerOrigin ? t("signInWith", { provider: new URL(result.issuerOrigin).host }) : t("signIn")}</Button>}
       </div>}
       {result?.status === "discovered" && draft && <div className="grid gap-3">
         <label>{t("accountName")}<Input value={name} onChange={event => setName(event.target.value)} /></label>

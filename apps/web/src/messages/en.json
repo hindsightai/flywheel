@@ -1626,6 +1626,8 @@
       "failed": "Could not reach this MCP server. Check the address and try again.",
       "oauth_offered": "Sign in to discover this account’s tools. Then check the server again.",
       "registeredClient": "Use a registered OAuth client",
+      "scopes": "Requested permissions: {scopes}",
+      "signInWith": "Sign in with {provider}",
       "externalAccount": "External account: {account}",
       "callback": "Register this callback URL with the provider: {url}",
       "clientId": "Client ID",
