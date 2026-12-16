@@ -11,6 +11,8 @@ import {
 import { alias } from "drizzle-orm/pg-core";
 import { and, asc, desc, eq, inArray, isNull, or, sql } from "drizzle-orm";
 import { ConflictError, NotFoundError } from "../errors";
+import { findTask } from "./tasks";
+import { nextStageOf } from "../services/stage-graph";
 import { isRuleNoticeLive } from "../services/rule-holds";
 import { lockCompany } from "./companies";
 import { requestFeedbackState } from "./request-feedback";
@@ -427,6 +429,13 @@ export function createRequestThreadReads(db: Database) {
           .where(and(eq(artifacts.companyId, actor.companyId), inArray(artifacts.id, ids))) : [];
         const artifactsById = new Map(files.map((file) => [file.id, file]));
         const interaction = messages.find((message) => message.attempt?.id === result.currentAttemptId)?.interaction;
+        const activeReview = messages.find(m => m.attempt?.id === result.currentAttemptId)?.review;
+        const activeEffect = (interaction?.payload as ApprovePayload | undefined)?.effect;
+        const reviewTask = activeReview && /^Approve revision \d+$/.test(activeReview.authorizationLabel) &&
+          activeEffect?.kind === "send_out" && !activeEffect.scope && !activeEffect.move
+          ? await findTask(tx, actor.companyId, activeEffect.taskId) : null;
+        const activeDestination = reviewTask && activeReview && reviewTask.workProductId === activeReview.workProductId
+          ? await nextStageOf(tx, reviewTask, false) : null;
         return {
           ...result.summary, supportsReviewFeedback: true, source: result.source, interaction: interaction ? toTaskInteraction(interaction) : null, currentAttemptId: result.currentAttemptId, actions: result.actions,
           messages: messages.map(({ sharedDocument, reviewedDocument, review, markdown, documentTitle, interaction: source, ...message }, index) => {
@@ -437,7 +446,8 @@ export function createRequestThreadReads(db: Database) {
               const effect = payload?.effect;
               const destination = effect?.kind === "send_out" && effect.move && names.get(effect.move.toStageId);
               authorizationLabel = effect?.kind === "send_out" && effect.scope ? reviewDecisionLabel(payload!) ?? "Approve this version"
-                : destination ? `Approve for ${destination}` : "Approve this version";
+                : destination ? `Approve for ${destination}` : activeDestination && message.attempt?.id === result.currentAttemptId
+                  ? `Approve for ${activeDestination.name}` : "Approve this version";
             }
             const subject = source?.kind === "approve" && !review ? ApprovalSubject.safeParse(source.payload.subject).data : null;
             const document = message.receipt?.reviewSubmissionId ? receipts.get(message.receipt.reviewSubmissionId) : reviewedDocument && markdown !== null

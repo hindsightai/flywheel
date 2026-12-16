@@ -61,9 +61,9 @@ export async function graphOf(tx: Executor, type: DeliverableTypeRow): Promise<G
  * Where the work stands after a done task: the work product, its type and graph, and the forward stages of its stage.
  * Null when the task has no work product, the work product is out or has no stage, or another task of it is open.
  */
-export async function afterDone(tx: Executor, task: Pick<TaskRow, "id" | "companyId" | "workProductId"> & Partial<Pick<TaskRow, "workProductStageId">>): Promise<{ workProduct: repo.WorkProductRow; type: DeliverableTypeRow; graph: Graph; stage: repo.StageRow; forward: repo.StageRow[] } | null> {
+export async function afterDone(tx: Executor, task: Pick<TaskRow, "id" | "companyId" | "workProductId"> & Partial<Pick<TaskRow, "workProductStageId">>, lock = true): Promise<{ workProduct: repo.WorkProductRow; type: DeliverableTypeRow; graph: Graph; stage: repo.StageRow; forward: repo.StageRow[] } | null> {
   if (!task.workProductId) return null;
-  const workProduct = await repo.findWorkProduct(tx, task.companyId, task.workProductId, { lock: true });
+  const workProduct = await repo.findWorkProduct(tx, task.companyId, task.workProductId, { lock });
   if (!workProduct || isOut(workProduct) || !workProduct.stageId) return null;
   /*
    * A task of another stage does not move the work product. On 2026-11-25 the Producer sent Short 8 back from Script
@@ -80,8 +80,8 @@ export async function afterDone(tx: Executor, task: Pick<TaskRow, "id" | "compan
 }
 
 /** The one forward stage a done task moves the work product to, or null when the done moves nothing. */
-export async function nextAfterDone(tx: Executor, task: Pick<TaskRow, "id" | "companyId" | "workProductId"> & Partial<Pick<TaskRow, "workProductStageId">>): Promise<{ workProduct: repo.WorkProductRow; type: DeliverableTypeRow; graph: Graph; next: repo.StageRow } | null> {
-  const step = await afterDone(tx, task);
+export async function nextAfterDone(tx: Executor, task: Pick<TaskRow, "id" | "companyId" | "workProductId"> & Partial<Pick<TaskRow, "workProductStageId">>, lock = true): Promise<{ workProduct: repo.WorkProductRow; type: DeliverableTypeRow; graph: Graph; next: repo.StageRow } | null> {
+  const step = await afterDone(tx, task, lock);
   // Two or more forward transitions are a choice, and the stage owner makes it.
   if (!step || step.forward.length !== 1) return null;
   return { workProduct: step.workProduct, type: step.type, graph: step.graph, next: step.forward[0]! };
@@ -135,8 +135,8 @@ export async function choiceAfterDoneWithin(tx: Executor, task: Pick<TaskRow, "i
  * Where this task's done moves the work product: the next stage, its owner and its description. The approval that
  * holds the done says this, so the person knows what an approval starts. Null when the done moves nothing.
  */
-export async function nextStageOf(tx: Executor, task: Pick<TaskRow, "id" | "companyId" | "workProductId">): Promise<{ name: string; owner: string | null; description: string | null } | null> {
-  const step = await nextAfterDone(tx, task);
+export async function nextStageOf(tx: Executor, task: Pick<TaskRow, "id" | "companyId" | "workProductId"> & Partial<Pick<TaskRow, "workProductStageId">>, lock = true): Promise<{ name: string; owner: string | null; description: string | null } | null> {
+  const step = await nextAfterDone(tx, task, lock);
   if (!step) return null;
   const owner = step.next.ownerAgentId ? ((await findAgent(tx, task.companyId, step.next.ownerAgentId))?.name ?? null) : null;
   return { name: step.next.name, owner, description: step.next.description.trim() || null };
