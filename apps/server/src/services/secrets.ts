@@ -106,8 +106,8 @@ export function createSecretsService(deps: SecretsServiceDeps) {
     return row ?? null;
   }
   /** A pinned version. A revoked one is not a credential any more, so the resolver treats it as absent. */
-  async function findVersion(secretId: string, version: number) {
-    const [row] = await db
+  async function findVersion(secretId: string, version: number, tx: Executor = db) {
+    const [row] = await tx
       .select()
       .from(companySecretVersions)
       .where(and(eq(companySecretVersions.secretId, secretId), eq(companySecretVersions.version, version)))
@@ -489,11 +489,11 @@ export function createSecretsService(deps: SecretsServiceDeps) {
      * refused is recorded as `refused` rather than quietly dropped, because the operator's Secrets page shows the
      * trail. Nothing in the returned object is ever serialized to a response, a log line or a command line.
      */
-    async resolveForTool(input: { companyId: string; connectionId: string; agentId: string | null; runId: string | null; taskId: string | null }): Promise<ResolvedCredentials> {
-      const bindings = await listBindingsFor(db, input.companyId, "tool_connection", input.connectionId);
+    async resolveForTool(input: { companyId: string; connectionId: string; agentId: string | null; runId: string | null; taskId: string | null }, tx: Executor = db): Promise<ResolvedCredentials> {
+      const bindings = await listBindingsFor(tx, input.companyId, "tool_connection", input.connectionId);
       // The second gate. `null` means the caller is not a reviewed agent and no allowlist applies; an empty array
       // means a reviewed agent whose operator has named no keys, which is the default and refuses everything.
-      const allowed = input.agentId ? await deps.trust.boundarySecretKeys(input.companyId, input.agentId) : null;
+      const allowed = input.agentId ? await deps.trust.boundarySecretKeys(input.companyId, input.agentId, tx) : null;
       const actor: Actor | null = input.agentId ? { kind: "agent", id: input.agentId } : null;
       const resolved: ResolvedCredentials = { ok: true, values: {}, versions: {}, missing: [], refused: [] };
       const record = (key: string, version: number | null, outcome: SecretAccessOutcome, errorCode: string | null) =>
@@ -508,7 +508,7 @@ export function createSecretsService(deps: SecretsServiceDeps) {
           runId: input.runId,
           taskId: input.taskId,
           errorCode,
-        });
+        }, tx);
       for (const binding of bindings) {
         if (allowed && !allowed.includes(binding.key)) {
           await record(binding.key, null, "refused", "secret_not_bound");
@@ -520,7 +520,7 @@ export function createSecretsService(deps: SecretsServiceDeps) {
         }
         // A `user`-scoped binding has no reader at call time (real members arrive in P6), so there is no value to
         // find and saying so is more honest than reporting the company-scoped row that happens to share the key.
-        const secret = binding.scope === "company" ? await findSecret(db, input.companyId, binding.key) : null;
+        const secret = binding.scope === "company" ? await findSecret(tx, input.companyId, binding.key) : null;
         if (!secret || !deps.box) {
           const errorCode = binding.scope === "user" ? "not_bound" : deps.box ? "not_found" : "secrets_unavailable";
           await record(binding.key, null, binding.scope === "user" ? "not_bound" : "missing", errorCode);
@@ -531,7 +531,7 @@ export function createSecretsService(deps: SecretsServiceDeps) {
           continue;
         }
         const version = binding.versionSelector === "latest" ? secret.latestVersion : Number(binding.versionSelector);
-        const ciphertext = binding.versionSelector === "latest" ? secret.ciphertext : (await findVersion(secret.id, version))?.ciphertext ?? null;
+        const ciphertext = binding.versionSelector === "latest" ? secret.ciphertext : (await findVersion(secret.id, version, tx))?.ciphertext ?? null;
         if (ciphertext === null) {
           await record(binding.key, version, "missing", "version_not_found");
           if (binding.required) {

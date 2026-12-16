@@ -1,6 +1,7 @@
 import type { TaskService, TaskHoldSeam } from "./tasks";
 import { claimDeliveryCall, recordDeliveryBlocker, resolveDeliveryExecutionTask, verifyDeliveryResult } from "./delivery-calls";
-import { newId, type Database } from "@hindsight-os/db";
+import { and, eq } from "drizzle-orm";
+import { toolConnections, newId, type Database, type Executor } from "@hindsight-os/db";
 import type { AgentTool, PermissionSource, AgentToolResult, ToolAuditEvent, ToolInvocationDetail, ToolInvocationSummary, ToolEffect, ToolPermission, ToolPolicyDecision, ToolRiskLevel } from "@hindsight-os/shared";
 import { explainHoldInstruction, toolEffect } from "@hindsight-os/shared";
 import { canonicalArgumentsHash } from "../crypto/tool-hashes";
@@ -352,7 +353,8 @@ export function createToolInvocationsService(deps: ToolInvocationsDeps) {
     const readingEvidence = evidenceOf({ toolName: t.upstreamToolName, connectionName: t.connectionName, args, result });
     await finish({ status: "succeeded", resultBytes, latencyMs, readingEvidence });
     const observation = accessObservation(result, t.riskLevel, t.applicationKey);
-    await step("upstream_finished", { resultBytes, latencyMs, ...(observation && { accessObservation: observation }) });
+    await step("upstream_finished", { resultBytes, latencyMs, ...(observation && { accessObservation: observation }),
+      ...(session?.oauthGeneration && { oauthGeneration: session.oauthGeneration }) });
     await audit({ companyId: t.companyId, type: "call_completed", outcome: "success", ...actor, connectionId: t.connectionId, toolName: t.name, invocationId: t.invocationId, details: { latencyMs, resultBytes } });
     // One thread entry per call that changed something outside this company, so a person reading the task can see
     // what the agent actually did. A read writes none: the thread is a record of work, not a log of queries.
@@ -460,31 +462,38 @@ export function createToolInvocationsService(deps: ToolInvocationsDeps) {
   }
 
   const service = {
-    async canUseObservation(input: { companyId: string; agentId: string; taskId: string | null; runId: string | null; invocationId: string; unboundService: string | null }) {
-      const found = await findInvocation(db, input.companyId, input.invocationId);
+    async canUseObservation(input: { companyId: string; agentId: string; taskId: string | null; runId: string | null; invocationId: string; unboundService: string | null; verifiedProviderAccount?: boolean }, tx: Executor = db) {
+      const found = await findInvocation(tx, input.companyId, input.invocationId);
       const call = found?.row;
       if (!call?.catalogEntryId || !call.connectionId) return false;
-      const entry = await findEntryWithApplication(db, input.companyId, call.catalogEntryId);
+      const entry = await findEntryWithApplication(tx, input.companyId, call.catalogEntryId);
       if (!entry?.connectionEnabled || entry.row.status !== "active" || entry.row.versionHash !== call.catalogVersionHash) return false;
+      if (entry.applicationKey === "composio" && !input.verifiedProviderAccount) return false;
       if (input.unboundService && input.unboundService !== entry.applicationKey && input.unboundService !== entry.row.connectionId) return false;
       const allowed = await deps.toolProfiles.effectiveTools(input.companyId, input.agentId);
       if (!allowed.some(tool => tool.id === entry.row.id)) return false;
-      const scope = await scopeOfCall(db, input.companyId, input);
+      const scope = await scopeOfCall(tx, input.companyId, input);
       const args = call.argumentsSummary?.slugs ? { tools: call.argumentsSummary.slugs } : {};
       const { verdict } = await assess({ ...input, arguments: args }, entry, scope, new Date(), { kind: "preview" });
       if (verdict.decision !== "allow") return false;
       if ((await deps.toolConnections.missingCredentials(input.companyId, call.connectionId)).length) return false;
-      const events = await listCallEvents(db, input.companyId, call.id);
-      const observed = events.find(event => event.kind === "upstream_finished")?.data.accessObservation as
+      const events = await listCallEvents(tx, input.companyId, call.id);
+      const upstream = events.find(event => event.kind === "upstream_finished");
+      const [currentAccount] = await tx.select({ config: toolConnections.config, authKind: toolConnections.authKind }).from(toolConnections)
+        .where(and(eq(toolConnections.companyId, input.companyId), eq(toolConnections.id, call.connectionId), eq(toolConnections.enabled, true))).for("share");
+      if (!currentAccount) return false;
+      if (currentAccount.config.customMcp === true && currentAccount.authKind === "oauth" &&
+        (typeof currentAccount.config.oauthGeneration !== "string" || currentAccount.config.oauthGeneration !== upstream?.data.oauthGeneration)) return false;
+      const observed = upstream?.data.accessObservation as
         { kind?: string; permissionTool?: string } | undefined;
       if (observed?.kind === "permission") {
-        const action = observed.permissionTool && await findEntryByNameWithApplication(db, input.companyId, observed.permissionTool);
+        const action = observed.permissionTool && await findEntryByNameWithApplication(tx, input.companyId, observed.permissionTool);
         if (!action || action.row.connectionId !== call.connectionId || action.row.status !== "active" ||
           action.row.riskLevel === "read" || !allowed.some(tool => tool.id === action.row.id)) return false;
         const current = await assess({ ...input, arguments: {} }, action, scope, new Date(), { kind: "preview" });
         if (current.verdict.decision !== "allow") return false;
       }
-      const credentials = await deps.secrets.resolveForTool({ ...input, connectionId: call.connectionId });
+      const credentials = await deps.secrets.resolveForTool({ ...input, connectionId: call.connectionId }, tx);
       const original = events.find(event => event.kind === "credential_resolved");
       return credentials.ok && !!original && isDeepStrictEqual(credentials.versions, original.data.versions);
     },

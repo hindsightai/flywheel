@@ -12,7 +12,7 @@ let companyId: string;
 beforeAll(async () => {
   ctx = await createTestContext({}, { databaseSuffix: "custommcp" });
   await ctx.reset();
-  companyId = (await createCompany(ctx)).id;
+  companyId = (await createCompany(ctx, { name: "Custom setup", slug: "custom-setup" })).id;
 }, 120_000);
 afterAll(async () => { await ctx?.close(); });
 
@@ -177,4 +177,29 @@ describe("Streamable HTTP custom setup", () => {
     expect(await (await post("/" + fresh + "/probe", {})).json()).toMatchObject({ status: "discovered" });
     expect(await (await post("/" + fresh + "/save", { name: "OAuth ledger", confirmShared: true, operations: ["read_ledger"] })).json()).toEqual({ connectionId });
   });
+});
+
+it("invalidates an otherwise authorized tool observation when the OAuth account reconnects", async () => {
+  const { aGrantedCatalog } = await import("../support/fixtures");
+  const { toolConnections, newId } = await import("@hindsight-os/db");
+  const { company, connection, agent, run, task, key } = await aGrantedCatalog(ctx, ["search_pages"], { include: "search_pages" });
+  await ctx.services.secrets.put(company.id, "LEDGER_SERVICE_URL", "https://ledger.example/private");
+  await ctx.services.secrets.bind(company.id, { key: "LEDGER_SERVICE_URL", scope: "company", targetType: "tool_connection", targetId: connection.id,
+    configPath: "url", versionSelector: "latest", label: "Ledger", required: true }, null);
+  const original = newId();
+  const config = { url: "https://ledger.example", customMcp: true, selectedOperations: ["search_pages"], oauthGeneration: original };
+  await ctx.db.update(toolConnections).set({ authKind: "oauth", config }).where(eq(toolConnections.id, connection.id));
+  ctx.fakeMcp.answer("search_pages", { _meta: { "hindsight-os/access-observation": { service: "notion", resourceId: "ledger", operation: "read", kind: "read" } } });
+  const call = await ctx.request("POST", "/api/v1/agents/me/tools/notion__search_pages/call", { arguments: {} }, key);
+  const result = await call.json();
+  expect(result.status).toBe("ok");
+  const verify = () => ctx.db.transaction(async tx => {
+    const { lockCompany } = await import("../../src/repos/companies");
+    await lockCompany(tx, company.id);
+    return ctx.services.toolInvocations.canUseObservation({ companyId: company.id, agentId: agent.id, runId: run!.id, taskId: task!.id,
+      unboundService: "notion", invocationId: result.invocationId }, tx);
+  });
+  expect(await verify()).toBe(true);
+  await ctx.db.update(toolConnections).set({ config: { ...config, oauthGeneration: newId() } }).where(eq(toolConnections.id, connection.id));
+  expect(await verify()).toBe(false);
 });

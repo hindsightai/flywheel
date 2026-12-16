@@ -15,6 +15,8 @@ export interface McpToolDescriptor {
 
 /** What a connection can do, for exactly as long as one operation needs it. */
 export interface McpSession {
+  /** Set by the inventory service from the account used to open this session. */
+  oauthGeneration?: string;
   deliverRevision?(input: BrowserDelivery, lookup: boolean): Promise<unknown>;
   /** A built-in operation whose launcher enforces its own deadline and cleans up before returning. */
   ownsDeadline?(tool: string): boolean;

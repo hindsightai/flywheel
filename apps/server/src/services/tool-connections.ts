@@ -228,7 +228,7 @@ export function createToolConnectionsService(deps: ToolConnectionsDeps) {
     }
     if (deps.browserSessions?.matches(row)) return deps.browserSessions.open(row, credentials, caller);
     const authProvider = deps.oauthProvider?.(row) ?? undefined;
-    return deps.connector({
+    const session = await deps.connector({
       transport: row.transport as "mcp_http" | "local_stdio" | "rest_api",
       config: { ...row.config, __connectionId: row.id },
       credentials,
@@ -243,6 +243,10 @@ export function createToolConnectionsService(deps: ToolConnectionsDeps) {
       } : {}),
       signal: AbortSignal.timeout(SESSION_TIMEOUT_MS),
     });
+    if (row.config.customMcp === true && authProvider && typeof row.config.oauthGeneration === "string") {
+      session.oauthGeneration = row.config.oauthGeneration;
+    }
+    return session;
   }
 
   /**
