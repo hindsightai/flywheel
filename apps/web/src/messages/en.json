@@ -1594,6 +1594,7 @@
     "setupTasks": "Setup tasks and history",
     "setupCompleted": "Setup task completed {when}.",
     "via": "Via {provider}",
+    "accountCount": "{count, plural, one {# account} other {# accounts}}",
     "savedBrowser": "Saved browser login",
     "directMethod": "Direct connection",
     "auth": { "oauth": "OAuth", "api_key": "API key", "none": "No credentials" },
@@ -1605,6 +1606,7 @@
     "requestedDestination": "Requested destination",
     "recheck": "Check this destination again",
     "reviewResource": "Review access to {resource}",
+    "reviewButton": "Review access",
     "checkedAt": "Last checked {when}",
     "returnFromAccount": "Back to tools",
     "reconnect": "Reconnect account",
@@ -1922,6 +1924,8 @@
       }
     },
     "direct": {
+      "suggested": "Suggested",
+      "otherWays": "Other ways",
       "title": "Connect {service}",
       "method": "How to connect",
       "how": {

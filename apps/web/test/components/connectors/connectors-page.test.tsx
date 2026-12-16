@@ -1,4 +1,4 @@
-import { screen, waitFor } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import { connectionWorkTitle } from "@hindsight-os/shared";
 import { businessFunction, functionTasksPath, solution, workProduct } from "@/components/teams/test-fixtures";
 import { accessRequest, api, company, ids, me, toolConnection } from "@test/fixtures";
@@ -96,7 +96,7 @@ describe("the Connectors page", () => {
     open();
     const issue = await screen.findByText("Review access to Stripe");
     expect(issue.closest("details")).toHaveAttribute("open");
-    expect(await screen.findByText("Stripe")).toBeInTheDocument();
+    expect(within(await screen.findByTestId(`access-request-${ids.accessRequest}`)).getByText("Stripe")).toBeInTheDocument();
   });
 
   /** A connect task sent the person here with `?pending=`. The page opens that provider's setup on the tool. */

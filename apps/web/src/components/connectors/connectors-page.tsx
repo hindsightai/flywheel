@@ -2,7 +2,7 @@
 
 import { companyReturnPath } from "@/lib/company-return-path";
 
-import { useState } from "react";
+import { Fragment, useState } from "react";
 import { Bot, Compass, MessagesSquare, Plug } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { useSearchParams } from "next/navigation";
@@ -24,7 +24,8 @@ import { useCompany } from "@/components/company-context";
 import { useInstalledAccounts } from "@/lib/api/connectors";
 import { useCan } from "@/lib/api/me";
 import { browserProviderOf } from "./browser-settings-section";
-import { installedHref, SavedBrowserAccounts, ServiceAccountRow } from "./installed-accounts";
+import { installedHref, SavedBrowserAccounts } from "./installed-accounts";
+import { InstalledServiceCards, SERVICE_GRID } from "./service-cards";
 import { ErrorState } from "@/components/error-state";
 import { TableSkeleton } from "@/components/page-skeleton";
 
@@ -91,13 +92,13 @@ export function ConnectorsPage() {
                 <>
                   {installed.error && <ErrorState error={installed.error} onRetry={() => void installed.refetch()} />}
                   {connections.error && <ErrorState error={connections.error} onRetry={() => void connections.refetch()} />}
-                  <ul className="flex flex-col gap-2">
-                    {installed.data?.items.map(row => <ServiceAccountRow key={JSON.stringify([row.connectionId, row.identity, row.account?.id])} row={row} slug={company.slug} />)}
+                  <ul className={SERVICE_GRID}>
+                    {installed.data && <InstalledServiceCards items={installed.data.items} slug={company.slug} />}
                     {direct?.map(connection => (
-                      <li key={connection.id} className="list-none"><ul className="grid gap-2">
+                      <Fragment key={connection.id}>
                         <ConnectionCard connection={connection} slug={company.slug} />
                         {browserProviderOf(connection) === "self_hosted" && <SavedBrowserAccounts companyId={company.id} connectionId={connection.id} slug={company.slug} />}
-                      </ul></li>
+                      </Fragment>
                     ))}
                   </ul>
                   {connections.data && installed.data && !installed.data.items.length &&
