@@ -77,15 +77,16 @@ function DeliverableCard({ index, slug, companyId, item, children, cardLink }: {
   const workHref = workProductPath(slug, item.id);
   const heading = preview?.text.trimStart().match(/^#{1,6}[ \t]+([^\n]+)/)?.[1]?.trim();
   if (usesDocumentCard(item, cardLink) && !artifact?.asset?.contentType?.startsWith("video/")) {
+    const datedPublication = outcome?.status === "published" && outcome.completedAt;
     const reviewHref = review ? `/c/${slug}/inbox?view=all&item=${review.threadId}` : null;
     return (
       <li data-testid="deliverable-card" className="grid min-w-0">
         <SentOutCard slug={slug} item={item} fn={null} index={index} href={publicHref ?? reviewHref ?? workHref} coverTitle={item.title}>
-          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
+          {(review || !datedPublication || publicHref) && <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
             {reviewHref && !publicHref ? <Link href={reviewHref} className="relative z-10 text-primary hover:underline">{decision("openReview")}</Link> : null}
-            {review ? decision("awaitingVersion", { version: review.revisionNumber }) : <DeliveryStatus item={item} fallback={item.stage?.name} />}
+            {review ? decision("awaitingVersion", { version: review.revisionNumber }) : !datedPublication && <DeliveryStatus item={item} fallback={item.stage?.name} />}
             {publicHref && <Link href={workHref} className="relative z-10 hover:underline">{t("workDetails")}</Link>}
-          </div>
+          </div>}
           {children}
         </SentOutCard>
       </li>
