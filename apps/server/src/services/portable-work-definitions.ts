@@ -14,6 +14,7 @@ import {
 } from "@hindsight-os/db";
 import { and, asc, eq } from "drizzle-orm";
 import { FunctionTraits, type BundleWorkFunction, type DeliverableMedia, type EvidenceDefinition } from "@hindsight-os/shared";
+import { insertTeam } from "../repos/teams";
 import { terminalStagePredicate } from "../repos/work-products";
 import { ValidationError } from "../errors";
 import { installEvidencePolicy } from "./work-evidence";
@@ -128,7 +129,7 @@ export async function importWorkDefinitions(
           .from(teams)
           .where(and(eq(teams.companyId, companyId), eq(teams.slug, fn.team.slug)));
         const slug = existing ? `${fn.team.slug.slice(0, 54)}-${candidate.slice(-8)}` : fn.team.slug;
-        await tx.insert(teams).values({ id: candidate, companyId, name: fn.team.name, slug });
+        await insertTeam(tx, { id: candidate, companyId, name: fn.team.name, slug });
         teamId = candidate;
         teamIds.set(fn.team.slug, candidate);
       }

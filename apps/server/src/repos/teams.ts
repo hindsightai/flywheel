@@ -1,5 +1,7 @@
-import { and, asc, eq, inArray } from "drizzle-orm";
+import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import { agents, newId, teamPreviousSlugs, teams, type Executor } from "@hindsight-os/db";
+
+import { lockCompany } from "./companies";
 
 export type TeamRow = typeof teams.$inferSelect;
 export type NewTeamRow = typeof teams.$inferInsert;
@@ -73,8 +75,10 @@ export async function moveTeamSlug(db: Executor, companyId: string, teamId: stri
 }
 
 export async function insertTeam(db: Executor, row: NewTeamRow): Promise<TeamRow> {
+  await lockCompany(db, row.companyId);
   const [inserted] = await db.insert(teams).values(row).returning();
   if (!inserted) throw new Error("insert into teams returned no row");
+  await db.execute(sql`select hindsight_os.reserve_team_task_key(${row.companyId}, ${inserted.id})`);
   return inserted;
 }
 

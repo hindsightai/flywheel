@@ -520,6 +520,7 @@ export const tasks = hos.table(
     id: uuid("id").primaryKey(),
     companyId: companyId(),
     projectId: uuid("project_id").references(() => projects.id, { onDelete: "set null" }),
+    issuingNamespaceId: uuid("issuing_namespace_id").references((): AnyPgColumn => taskNamespaces.id),
     identifier: text("identifier").notNull(),
     title: text("title").notNull(),
     description: text("description").notNull().default(""),
@@ -4767,6 +4768,22 @@ export const teams = hos.table(
   },
   (t) => [uniqueIndex("teams_company_slug_uq").on(t.companyId, t.slug)],
 );
+
+/** A key remains reserved after its team is deleted so old task links keep their meaning. */
+export const taskNamespaces = hos.table("task_namespaces", {
+  id: uuid("id").defaultRandom().primaryKey(),
+  companyId: companyId(),
+  key: text("key").notNull(),
+  issuer: text("issuer").$type<"company" | "team" | "project" | "historical">().notNull(),
+  teamId: uuid("team_id").references(() => teams.id, { onDelete: "set null" }),
+  nextTaskNumber: integer("next_task_number").notNull().default(1),
+}, (t) => [
+  unique("task_namespaces_company_key_unique").on(t.companyId, t.key),
+  unique("task_namespaces_team_unique").on(t.teamId),
+  check("task_namespaces_key_format", sql`${t.key} ~ '^[A-Z]{2,6}$'`),
+  check("task_namespaces_issuer", sql`${t.issuer} in ('company','team','project','historical') and (${t.teamId} is null or ${t.issuer} = 'team')`),
+  check("task_namespaces_number_positive", sql`${t.nextTaskNumber} > 0`),
+]);
 
 /**
  * The slugs a team used before. A link to an old address of a team opens the team at its current slug.

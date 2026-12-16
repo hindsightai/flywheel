@@ -2312,3 +2312,30 @@ it("keeps the old gate for a channel with no publications until each terminal st
     await rm(releaseA, { recursive: true, force: true });
   }
 }, 120_000);
+
+it("reserves legacy task prefixes before teams can issue identifiers", async () => {
+  const dir = await migrationsThrough(214);
+  const old = await createTestDatabase({ fresh: true, suffix: "task_namespaces", dir });
+  try {
+    const org = newId(), task = newId();
+    await old.sql`insert into hindsight_os.companies(id,name,slug,task_key,settings) values (${org},'Example','example','ORG','{}')`;
+    await old.sql`insert into hindsight_os.projects(id,company_id,name,key) values (${newId()},${org},'Legacy','BUY')`;
+    await old.sql`insert into hindsight_os.tasks(id,company_id,identifier,title) values
+      (${task},${org},'ORG-17','Existing link'),(${newId()},${org},'PAST-4','Deleted project')`;
+    const firstTeam = newId(), secondTeam = newId();
+    await old.sql`insert into hindsight_os.teams(id,company_id,name,slug,created_at) values
+      (${firstTeam},${org},'Buy Team','buyers','2026-01-01'),(${secondTeam},${org},'Buy Team','buyers-two','2026-02-01')`;
+    await migrate(old.db);
+    expect(await old.sql`select key, issuer from hindsight_os.task_namespaces where company_id=${org} order by key`)
+      .toEqual([{ key: "BUY", issuer: "project" }, { key: "BUYA", issuer: "team" }, { key: "BUYB", issuer: "team" }, { key: "ORG", issuer: "company" }, { key: "PAST", issuer: "historical" }]);
+    await old.sql`delete from hindsight_os.teams where id=${firstTeam}`;
+    expect(await old.sql`select key,team_id from hindsight_os.task_namespaces where company_id=${org} and key='BUYA'`)
+      .toEqual([{ key: "BUYA", team_id: null }]);
+    expect(await old.sql`select key from hindsight_os.task_namespaces where team_id=${secondTeam}`).toEqual([{ key: "BUYB" }]);
+    expect(await old.sql`select next_task_number from hindsight_os.companies where id=${org}`).toEqual([{ next_task_number: 18 }]);
+    expect(await old.sql`select identifier from hindsight_os.tasks where id=${task}`).toEqual([{ identifier: "ORG-17" }]);
+  } finally {
+    await old.close();
+    await rm(dir, { recursive: true, force: true });
+  }
+});

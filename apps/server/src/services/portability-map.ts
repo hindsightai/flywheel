@@ -225,6 +225,7 @@ export const TABLE_PORTABILITY: Readonly<Record<string, Portability>> = {
   task_inbox_dismissals: "runtime",
   task_interactions: "runtime",
   task_labels: "exported",
+  task_namespaces: "runtime", // Reserved locally, including keys for deleted teams.
   task_read_states: "runtime",
   task_relations: "runtime",
   tasks: "exported",

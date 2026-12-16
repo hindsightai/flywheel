@@ -1,4 +1,5 @@
-import { newId, type Database, type Executor } from "@hindsight-os/db";
+import { eq } from "drizzle-orm";
+import { taskNamespaces, newId, type Database, type Executor } from "@hindsight-os/db";
 import type { Actor, Project, ProjectCreate, ProjectPatch, ProjectScheduleKind, ProjectStatus, TenancySlot } from "@hindsight-os/shared";
 import { actorPair } from "../db/actors";
 import { isUniqueViolation } from "../db/errors";
@@ -225,7 +226,8 @@ export function createProjectService(deps: ProjectServiceDeps) {
       return db.transaction(async (tx) => {
         const company = await lockCompany(tx, companyId);
         if (!company) throw new NotFoundError("Organization not found", { companyId });
-        const taken = new Set((await repo.listProjects(tx, companyId)).map((row) => row.key));
+        const reserved = await tx.select({ key: taskNamespaces.key }).from(taskNamespaces).where(eq(taskNamespaces.companyId, companyId));
+        const taken = new Set(reserved.map((row) => row.key));
         return createWithin(tx, companyId, {
           key: input.key ?? deriveProjectKey(input.name, taken, company.taskKey),
           name: input.name,
