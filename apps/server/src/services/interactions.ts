@@ -1016,7 +1016,7 @@ export function createInteractionService(deps: InteractionServiceDeps) {
 
   async function unpublishedTaskApproval(tx: Tx, companyId: string, taskId: string, agentId: string, input: ApprovePayload) {
     if (input.independentPurpose || input.reviewScope || input.amendment) return null;
-    const [latest, another] = await repo.unpublishedTaskApprovals(tx, companyId, taskId, agentId, input.checkpoint ?? null);
+    const [latest, another] = await repo.unpublishedTaskApprovals(tx, companyId, taskId, agentId, input.checkpoint ?? null, input.subject);
     if (another) throw new ConflictError("Several older approvals share this task. Supply an independent purpose.");
     return latest?.row ?? null;
   }
@@ -1380,7 +1380,7 @@ export function createInteractionService(deps: InteractionServiceDeps) {
           if (hooks.checkpoint) input = { ...input, checkpoint: hooks.checkpoint };
           const published = (await repo.authoredApprovals(tx, companyId, taskId, agentId)).filter(({ row }) =>
             row.payload.checkpoint === input.checkpoint && row.payload.independentPurpose === input.independentPurpose &&
-            isDeepStrictEqual(row.payload.reviewScope, input.reviewScope));
+            isDeepStrictEqual(row.payload.reviewScope, input.reviewScope) && isDeepStrictEqual(row.payload.subject, input.subject));
           if (new Set(published.map(item => item.threadId)).size > 1) {
             throw new ConflictError("Several existing decisions share this task. Name the conversation in a draft.");
           }

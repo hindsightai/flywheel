@@ -1,7 +1,7 @@
 import { mailRecipient, mailVisibleTo } from "./mail-recipient";
 import { and, asc, desc, eq, exists, getTableColumns, inArray, isNotNull, isNull, lt, ne, not, notExists, notInArray, or, sql } from "drizzle-orm";
 import { agents, requestThreads, artifacts, requestThreadAttempts, requestThreadSources, rules, runs, taskInteractions, tasks, type Executor, type Tx } from "@hindsight-os/db";
-import { interactionHoldsTask, type DeliveryScope, type DeliveryStatus, type InteractionKind, type InteractionStatus, type RequestEffect, type TaskInteraction } from "@hindsight-os/shared";
+import { interactionHoldsTask, type ApprovalSubject, type DeliveryScope, type DeliveryStatus, type InteractionKind, type InteractionStatus, type RequestEffect, type TaskInteraction } from "@hindsight-os/shared";
 import { closeRequestAttemptForSource } from "./request-threads";
 import { toActor } from "../db/actors";
 
@@ -285,7 +285,7 @@ export async function listUndelivered(db: Executor, before: Date, maxAttempts: n
 export const OPEN_APPROVE_STATUSES = ["pending", "change_requested"] as const satisfies readonly InteractionStatus[];
 
 /** Rows created by older clients before an authored conversation was published. */
-export async function unpublishedTaskApprovals(tx: Tx, companyId: string, taskId: string, agentId: string, checkpoint: string | null) {
+export async function unpublishedTaskApprovals(tx: Tx, companyId: string, taskId: string, agentId: string, checkpoint: string | null, subject: ApprovalSubject | undefined) {
   return tx.select({ row: taskInteractions }).from(taskInteractions)
     .where(and(eq(taskInteractions.companyId, companyId), eq(taskInteractions.taskId, taskId),
       eq(taskInteractions.kind, "approve"), eq(taskInteractions.requestedByAgentId, agentId),
@@ -293,6 +293,7 @@ export async function unpublishedTaskApprovals(tx: Tx, companyId: string, taskId
         .where(and(eq(requestThreadSources.companyId, companyId), eq(requestThreadSources.sourceKind, "interaction"),
           sql`${requestThreadSources.sourceId} = ${taskInteractions.id}::text`))),
       sql`${taskInteractions.payload}->>'checkpoint' is not distinct from ${checkpoint}::text`,
+      sql`${taskInteractions.payload}->'subject' is not distinct from ${subject ? JSON.stringify(subject) : null}::jsonb`,
       sql`${taskInteractions.payload}->'effect' is null and ${taskInteractions.payload}->'ruleId' is null
         and ${taskInteractions.payload}->'reviewScope' is null and ${taskInteractions.payload}->'independentPurpose' is null
         and ${taskInteractions.payload}->'amendment' is null`))

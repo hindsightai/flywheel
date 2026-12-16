@@ -1,55 +1,24 @@
-![Hindsight](apps/web/public/hindsight-wordmark.svg)
+<p align="center">
+  <img src="apps/web/public/hindsight-wordmark.svg" alt="Hindsight" width="420" />
+</p>
 
-# Hindsight OS
+<h1 align="center">Hindsight OS</h1>
 
-**A memory-first agentic operating system.**
+<p align="center"><strong>A memory-first agentic operating system.</strong></p>
 
-Build teams of long-running AI agents that own measurable outcomes, learn from their results, and improve how they work over time.
+<p align="center">Give an AI team a business outcome to own. Put its experience to work every time it decides what to do next.</p>
 
-**Set the outcome you want and let your agents figure out how to deliver it.**
-
-![MIT License](https://img.shields.io/badge/license-MIT-blue) ![Node 22.19 or newer](https://img.shields.io/badge/node-%3E%3D22.19-green) ![Memory by Hindsight](https://img.shields.io/badge/memory-Hindsight-0074d9)
-
-[Quick start](#quick-start) · [How it works](#how-it-works) · [Catalog](#the-catalog) · [Architecture](#under-the-hood) · [FAQ](#faq) · [Hindsight](https://github.com/vectorize-io/hindsight)
-
-
-
-| Runs on | ![Claude Code](apps/web/public/brands/anthropicadministrator.svg) Claude Code | ![Codex](apps/web/public/brands/openai.svg) Codex |
-| --- | --- | --- |
-
-Use the sign-in you already have, subject to your provider's usage limits. An API key is optional. Custom processes and HTTP endpoints can also be agents.
-
-## Quick start
-
-Requires Node 22.19 or newer. No separate Docker or database installation is required for the local setup.
-
-Run the published package with npm:
-
-```bash
-npx @vectorize-io/hindsight-os onboard
-```
-
-On supported platforms, new local installs use [pg0](https://github.com/hindsightai/pg0) for the Hindsight OS database. The first start downloads the pg0 binary. Onboarding starts Postgres and Hindsight, creates encryption keys, installs a background service that starts at login, and opens the web app at [localhost:3200](http://localhost:3200). The first Hindsight startup downloads a few gigabytes. An existing Hindsight instance at `http://localhost:8888` can be reused.
-
-Hindsight OS detects `claude` or `codex` on your `PATH`. You can also choose Hindsight Cloud or your own Hindsight server during onboarding.
-
-Prefer a disposable instance? After installing, run `hindsight-os test-drive` to create a separate instance without setup questions. To remove the installed program and service, run `hindsight-os uninstall` (add `--purge` to remove your data too).
-
-[Docker setup](docker/app/README.md) · [Kubernetes development deployment](deploy/kubernetes/control-plane/README.md)
+[Quick start](#quick-start) · [How it works](#how-it-works) · [Build your own team](#build-your-own-team)
 
 ## Outcomes over activities
 
-Most agent harnesses are built for activities. You tell an agent what to do, and it does it. Whether the work actually moves you toward your goal is up to you.
+An agent can do everything you ask and still leave you doing the hardest part. When the work falls short, who figures out what to try next? If you have to remember what failed last month, interpret this week's results, and write the next prompt, you're still running the function.
 
-Imagine you want to grow your company's LinkedIn reach. Publishing more posts might help. Or it might not. You try new topics, compare results, change your approach, and repeat. The hard part is sticking with that process across dozens of goals.
+Hindsight OS gives that responsibility to the team. We built it on **Hindsight**, our open-source agent memory platform, so a team can spend months working toward a goal and bring those months of experience to its next decision. [Explore Hindsight](https://github.com/vectorize-io/hindsight)
 
-With Hindsight OS, you give a team a measurable goal instead of managing every task yourself. The team creates a plan, does the work, records results, and tests new approaches. Its lead uses those results to revise the plan. Hindsight carries your feedback forward as rules for future runs.
-
-You approve what matters. The team handles the iteration.
+Say you want ten qualified sales meetings a week. One audience replies to almost every email but rarely books a meeting. Another barely replies, yet sends buyers who show up. Which audience gets next week's effort? A team that remembers who it contacted, why it chose them, and which replies became meetings has a reason to change course. Without that experience, the same model can make the same perfectly reasonable mistake every Monday.
 
 ## How it works
-
-Each business function gets a team of agents and one evolving plan.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset=".github/images/feedback-loop.svg">
@@ -57,195 +26,41 @@ Each business function gets a team of agents and one evolving plan.
   <img src=".github/images/feedback-loop-light.svg" width="510" alt="The team sets a goal, plans and executes, measures results, runs experiments, remembers what it learns, and adapts the plan.">
 </picture>
 
-1. **Set a goal.** Choose a business function, define its target and connect its tools.
-2. **Approve the plan.** The lead proposes measures, initial experiments and the team it needs. You approve the plan before the team is assembled.
-3. **Let the team work.** Agents collaborate on tasks and recurring routines.
-4. **Measure results.** Agents record metrics tied to the work that produced them. The server calculates performance statistics.
-5. **Experiment.** The lead tests one change at a time, compares results and reviews the experiment on a set date.
-6. **Learn and adapt.** The lead updates the plan and records why. Your corrections become persistent rules for later runs.
+When a team runs an experiment, the lead picks what to vary, the measure to watch, and a day to review the result. Hindsight OS brings the decision back to the lead on that day. The lead can keep a choice or extend the test if the evidence is thin. [Experiment review tests](apps/server/test/services/experiments.test.ts)
 
-The cycle continues as work is scheduled and results become available, subject to your approvals and budgets. Not every experiment succeeds, and reaching a target is not guaranteed.
+When the team reviews a finished piece of work, its lead can record what happened, what you corrected, and what another agent should know before attempting similar work. Hindsight lets a later lead find that account and open the exact review behind it. That gives the team a way to question an old lesson when the circumstances change. [Review and recall tests](apps/server/test/services/lookback-reports.test.ts)
 
-## Features
+## Build your own team
 
-| Capability | What it does |
-| --- | --- |
-| **Measurable goals** | Give each function a north star, dated targets and performance measures. |
-| **Adaptive planning** | The lead owns a versioned plan and revises it as results come in. |
-| **Autonomous experimentation** | Compare two values of one choice and review the results on a defined date. |
-| **Persistent memory** | Hindsight turns your feedback into rules that subsequent runs read. |
-| **Performance tracking** | Tie readings to work products. The server computes medians, sample sizes and changes. |
-| **Ready-made teams** | Install roles, skills, routines, measures and tools from the catalog. |
-| **Human oversight** | Approval rules hold sensitive work while other work continues. |
-| **Cost controls** | Track tokens and costs per run and stop work at budget limits. |
-| **Secrets management** | Keep connected tool credentials in the organization's vault. |
+Decide what work the team owns, which tools it can use, and which decisions need you. You can give agents your own skills and documents, schedule recurring work, and define the results you want to track. The team dashboard shows work in progress. Its inbox brings you the draft, question, or decision that needs your attention.
 
-## The catalog
+The catalog is a shortcut for a team someone has already designed. Inspect its roles, skills, and routines, adapt it to your organization, or package your own setup for others to install. [Browse catalog packages](packages/skills-catalog/entries/hindsight) · [Package authoring guide](packages/skills-catalog/entries/README.md)
 
-Start with a complete business function instead of assembling agents from scratch. Each package includes roles, a plan template, routines, skills, measures and tools.
+## Quick start
 
-| Function | Example outcome |
-| --- | --- |
-| Grow organic web traffic | Increase organic traffic |
-| Get cited by AI assistants | Increase visibility in AI answers |
-| Run your social accounts | Grow reach and engagement |
-| Book sales meetings | Increase qualified meetings |
-
-More available functions:
-
-| Content and growth | Operations | Other functions |
-| --- | --- | --- |
-| Run a YouTube channel | Answer support tickets | Automate competitive intelligence |
-| Share what you publish on social | Keep documentation current | Screen investment opportunities |
-| Publish a newsletter | Hire better employees | Turn visitors into customers |
-| Automate content marketing | Onboard new employees | Build your own |
-| | Pay vendor bills | |
-| | Turn orders into cash | |
-
-Review the components, execution environments, downloads, account permissions and paid resources in the install preview. Change your choices later in team settings.
-
-Each package is a starting point. The team can change its plan, charters and skills as it learns.
-
-**Build your own team:** define a new function or author a reusable package. See the [package structure and authoring guide](packages/skills-catalog/entries/README.md).
-
-## Memory that changes how agents work
-
-If you send a post back as "too salesy," that feedback should matter beyond the current conversation.
-
-Hindsight turns your note into a rule, identifies conflicting skill instructions, and makes the rule available to subsequent runs. The team's goals, plans, work products, experiments and results are retained in Postgres.
-
-This gives agents persistent context for future decisions rather than forcing you to repeat the same instructions every session.
-
-## Under the hood
-
-Hindsight OS is a control plane for long-running agent teams. The server maintains state, calculates metrics and schedules work. Agents execute through the tools the server provides.
-
-```mermaid
-flowchart TB
-    UI[Web app] --> OS[Hindsight OS server]
-    OS --> P[(Postgres: goals, plans, tasks, metrics, rules)]
-    OS --> M[Hindsight memory]
-    OS --> C[Claude Code]
-    OS --> X[Codex]
-    OS --> E[Custom process or HTTP endpoint]
-```
-
-- **Deterministic metrics:** the server calculates medians, sample sizes and changes rather than relying on model arithmetic.
-- **Event-driven execution:** assignments, comments, answers and scheduled routines wake agents. Events arriving during a run are grouped for the next run.
-- **Resumable sessions:** agents return to their tasks with prior conversation context and receive what changed.
-- **Supervision:** a supervisor alerts the lead when work stalls.
-- **Execution environments:** run locally, over SSH, or in [Kubernetes](docs/environments/kubernetes.md) or [Modal](docs/environments/modal.md) sandboxes.
-- **Local-first:** the default servers bind to loopback. Connected tools, model providers and optional remote memory services may receive data needed for their operation.
-
-## Setup and configuration
-
-### Let your assistant configure a team
-
-Open the catalog and select **Copy setup prompt**. Paste it into Claude Code or Codex. The assistant reads `http://localhost:4800/setup.md`, installs your selected function and guides you through setup. You connect accounts yourself.
-
-### CLI commands
-
-| Command | What it does |
-| --- | --- |
-| `onboard` | Set up this computer and open the web app. Safe to run again. |
-| `configure` | Change the memory service of this instance. |
-| `start` / `stop` | Run an instance in this terminal, or stop it. |
-| `service install \| uninstall \| start \| stop \| restart \| status \| logs` | The background service. |
-| `doctor` | Check this computer and this instance. Gives one fix for each fault. |
-| `update` | Install the newest version and restart the service. |
-| `rollback` | Go back to the version before the last update, with the data backup that update took. |
-| `access-token` | Make the web app ask for a token, and show the link to share. |
-| `test-drive` | A throwaway instance in its own directory, with no questions. |
-| `uninstall [--purge]` | Remove the service and the program. `--purge` also removes your data. |
-
-Each command takes `--instance <id>`, so two separate installs can run on one computer.
-
-### Use your own Postgres or your own Hindsight
-
-Set these in `~/.hindsight-os/<instance>/.env`. With either one set, Hindsight OS doesn't start its own.
+You’ll need Node.js 22.19 or newer. Hindsight OS can use Claude Code or Codex with your existing sign-in. It detects the corresponding CLI on your path.
 
 ```bash
-HOS_DATABASE_URL=postgresql://user:password@localhost:5432/hindsight_os
-HOS_HINDSIGHT_URL=http://localhost:8888
+npx @vectorize-io/hindsight-os onboard
 ```
 
-## FAQ
+Onboarding starts local Postgres and the Hindsight memory service, installs a background service, and opens the [web app](http://localhost:3200). The first local Hindsight startup downloads a few gigabytes. If you already run Hindsight or use Hindsight Cloud, you can select it during onboarding.
 
-**How is Hindsight OS different from Claude Code or Codex?**
+In the web app, create a team from scratch or install one from the catalog. For a catalog team, the install preview lists the accounts, downloads, and optional paid services it uses.
 
-Hindsight OS uses them. Each agent runs on the coding agent CLI you already have. Hindsight OS gives the agents a
-plan, a team, the numbers and your rules.
+## How it runs
 
-**What does it cost to run?**
+Hindsight OS coordinates the team. It keeps plans, tasks, work products, and approval history in Postgres. Agents wake for assignments, replies, and scheduled routines. Between runs, you can inspect what they produced, what they’re waiting on, and what each run cost.
 
-The software is free under the MIT license. Agents use your Claude or Codex sign-in, or an API key, subject to provider terms and usage limits. Each run records
-its tokens and its cost. The Costs page shows the total by agent and by model. Some catalog entries offer
-paid tools, such as a voice or an image model. Each one is an option, and a free local tool is the default.
+The default installation runs on your own computer. Model providers and connected tools receive the data needed for the work you assign. [Docker setup](docker/app/README.md) · [Kubernetes deployment](deploy/kubernetes/control-plane/README.md)
 
-**Do agents run all the time?**
-
-No. An agent wakes for an assignment, a comment, an answer or a routine. A supervisor wakes the lead when work stalls.
-
-**Does it remember across runs?**
-
-Yes. The goals, the tests, the results and the documents of the team are in Postgres. An agent reads them with its tools. Your notes become rules, and each run reads its rules.
-
-**Can I run more than one function?**
-
-Yes. One organization can run many functions, each with its own team and plan. One computer can also run separate
-instances with `--instance <id>`.
-
-## Develop
+## Run from source
 
 ```bash
 pnpm install
 pnpm dev
 ```
 
-`pnpm dev` runs the same supervisor as the installed product, with hot reload, under the instance `dev`. The web app
-is on `:3200` and the API on `:4800`, or the next free ports. `~/.hindsight-os/dev/config.json` records the ports.
+The development instance runs the web app on port 3200 and the API on port 4800, or the next available ports. Its configuration is in `~/.hindsight-os/dev/config.json`.
 
-```bash
-pnpm typecheck   # read the exit code. It prints nothing when it fails.
-pnpm test
-pnpm lint:words
-pnpm check       # every check, then the build
-```
-
-`docs/superpowers/README.md` lists the live plan and specs. Read it before you change behavior.
-
-### Repository layout
-
-```
-apps/
-  server/            Hono API, the scheduler, the agent runtime                        :4800
-  web/               Next.js web app                                                    :3200
-packages/
-  agent-mcp/         The tools agents call: record_reading, read_progress, write_plan, …
-  cli/               hindsight-os onboard, configure, start, doctor, service, …
-  db/                Drizzle schema and migrations
-  hindsight-client/  A typed wrapper over the Hindsight client
-  shared/            Zod schemas, package compiler and browser catalog projections
-  skills-catalog/    Versioned catalog packages, shared methods and the package reader
-  ui/                Shared React components
-```
-
-The OpenAPI document is at `http://localhost:4800/openapi.json`.
-
-## Contributing
-
-Contributions to the runtime, web app, documentation and catalog packages are welcome. Read the [live plan and specs](docs/superpowers/README.md) before changing behavior, and the [package authoring guide](packages/skills-catalog/entries/README.md) when building a team package.
-
-## Status
-
-Hindsight OS is in active development. These parts aren't built yet:
-
-- **Imports from connectors.** Today an agent reads the numbers, often in a browser. Nothing imports rows from a
-source on a schedule.
-- **Tests against the same days.** A test (`start_experiment`) compares two values of one choice and settles on its
-review date. Nothing yet compares it with the rest of the channel over the same days.
-- **A hosted version.** Hindsight OS runs on your own computer.
-
-## License
-
-MIT. See [LICENSE](LICENSE).
+Hindsight OS is open source under the [MIT license](LICENSE).
