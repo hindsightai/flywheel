@@ -6,7 +6,7 @@
  * runtime, secret or instance — so a table added later fails until somebody decides whether it travels.
  */
 export const EXPECTED_TABLES = [
- "access_requests", "act_samples", "agent_action_audit", "agent_api_keys", "agent_permission_changes", "agent_skills", "agent_task_sessions", "agent_wakeup_requests", "agents",
+ "access_request_dependents", "access_requests", "act_samples", "agent_action_audit", "agent_api_keys", "agent_permission_changes", "agent_skills", "agent_task_sessions", "agent_wakeup_requests", "agents",
  "aggregator_accounts", "announcement_dismissals", "announcements", "artifacts",
  "assets", "browser_capacity_waits", "browser_identities",
  "browser_instances", "browser_runs", "browser_sessions", "browser_settings", "budget_incidents", "budget_policies", "budget_reservations", "business_functions",
