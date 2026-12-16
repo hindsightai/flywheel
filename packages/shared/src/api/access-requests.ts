@@ -24,10 +24,9 @@ export const AccessOperationId = Operation.regex(/^[a-zA-Z][a-zA-Z0-9:._-]*$/, "
 const RequiredAccount = z.object({ connectionId: Id.optional(), accountId: z.string().trim().min(1).max(200).optional(), identityId: Id.optional() })
   .refine(value => !!(value.connectionId || value.accountId || value.identityId), "Identify the required account")
   .refine(value => !(value.accountId && value.identityId), "Choose one provider account or browser identity");
-const ServiceOrigin = z.url().refine(value => {
-  const url = URL.parse(value);
-  return !!url && ["https:", "http:"].includes(url.protocol) && !url.username && !url.password && url.pathname === "/" && !url.search && !url.hash;
-}, "Supply only the service origin").overwrite(value => new URL(value).origin);
+const ServiceOrigin = z.url({ protocol: /^https?$/, normalize: true })
+  .regex(/^https?:\/\/[^/?#@]+\/$/, "Supply only the service origin")
+  .overwrite(value => value.slice(0, -1));
 
 export const AccessNeed = z.object({
   serviceRef: z.string().trim().min(1).max(120), serviceOrigin: ServiceOrigin.optional(), operation: AccessOperationId,
