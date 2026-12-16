@@ -413,7 +413,7 @@ export function createInteractionService(deps: InteractionServiceDeps) {
     const [approvedCover] = approval && decisionScope && !payload.amendment && !attempt.review &&
       (!payload.subject || payload.subject.kind === "unrenderable")
       ? await tx.select({ body: requestThreadMessages.body }).from(requestThreadMessages)
-        .where(and(eq(requestThreadMessages.threadId, thread.id), eq(requestThreadMessages.id, attempt.messageId))) : [];
+        .where(and(eq(requestThreadMessages.threadId, thread.id), eq(requestThreadMessages.id, payload.decisionTermsMessageId ?? attempt.messageId))) : [];
     let material: ApprovedMaterial | undefined;
     if (approval && !payload.amendment && attempt.review?.decisionScope === "exact_material") {
       const evidence = attempt.review;
@@ -1120,7 +1120,19 @@ export function createInteractionService(deps: InteractionServiceDeps) {
     }
     const existing = addressed ?? (bound ? rows.find(({ threadId }) => threadId === bound.id) : legacy[0]);
     if (bound && !existing) throw new NotFoundError("Conversation not found");
+    if (existing && draft.expectedOwnerMessageId && draft.expectedAttemptId) {
+      const original = existing.row.payload as ApprovePayload;
+      if (!input.decisionScope) input = { ...input, decisionScope: original.decisionScope ?? (original.reviewedDocument ? "exact_material" : "direction") };
+      if (!original.subject || original.subject.kind === "unrenderable") {
+        const [attempt] = await tx.select({ messageId: requestThreadAttempts.messageId }).from(requestThreadAttempts)
+          .where(and(eq(requestThreadAttempts.threadId, existing.threadId), eq(requestThreadAttempts.id, draft.expectedAttemptId)));
+        if (attempt) input = { ...input, decisionTermsMessageId: original.decisionTermsMessageId ?? attempt.messageId };
+      }
+    }
     if (existing && existing.row.payload.decisionKey && typeof existing.row.payload.decisionKey === "string") {
+      if (draft.expectedOwnerMessageId && input.decisionKey && input.decisionKey !== existing.row.payload.decisionKey) {
+        throw new ConflictError("Return the original decision key. A different decision needs its own request.", { code: "inapplicable_review_return", reason: "decision_key", threadId: draft.threadId, attemptId: draft.expectedAttemptId });
+      }
       input = { ...input, decisionKey: existing.row.payload.decisionKey };
     }
     if (existing) {
@@ -1350,7 +1362,7 @@ export function createInteractionService(deps: InteractionServiceDeps) {
         if ((target?.handoff && (threadId !== targetThreadId || hooks.draft?.expectedAttemptId !== target.handoff.attemptId ||
           hooks.draft.expectedOwnerMessageId !== target.handoff.ownerMessageId)) ||
           (hooks.draft?.expectedOwnerMessageId && !target?.handoff)) {
-          throw new ConflictError("Read the latest owner message before returning this decision.");
+          throw new ConflictError("Read the latest owner message before returning this decision.", { code: "stale_review_return", threadId: targetThreadId, attemptId: hooks.draft?.expectedAttemptId });
         }
         if (isReview && hooks.command?.kind === "review" && !revision) {
           const attached = await taskReviewDocuments(tx, companyId, taskId);

@@ -1,7 +1,7 @@
 import { publishSystemRequest } from "../../src/services/request-thread-notices";
 import { eq } from "drizzle-orm";
 import { agents, artifacts, newId, rules, taskInteractions } from "@hindsight-os/db";
-import { ASK_AT_MOST_TWO, ASK_PROMPT_MAX, ASK_SHORT_PROMPT, ASK_WITH_OPTIONS, QuestionsPayload } from "@hindsight-os/shared";
+import { WATCH_COMPETITORS, ASK_AT_MOST_TWO, ASK_PROMPT_MAX, ASK_SHORT_PROMPT, ASK_WITH_OPTIONS, QuestionsPayload } from "@hindsight-os/shared";
 import { asAgent, boundAgent, createBusinessFunctionWithNoGuardrails, createCompany, createTask, createTeam, finishRun, hireAgent, startRun, wakesFor } from "../support/fixtures";
 import { createTestContext, type TestContext } from "../support/harness";
 
@@ -158,34 +158,63 @@ describe("agent-authored request conversations", () => {
     expect(fresh.id).toBe(legacy.id);
   });
 
-  it("recognizes legacy inline concept drafts and reissues an answered decision in its original thread", async () => {
+  it("keeps the owner's actual choice in a returned text-only approval and its receipt", async () => {
     const { companyId, agent, task } = await scene();
-    const ask = async (label: string, turn?: Record<string, string>, documentId?: string) => {
-      const response = await ctx.request("POST", "/api/v1/agents/me/approvals", {
-        title: "Concept: Floating farms", taskIds: [task.id],
-        subject: { kind: "document", documentType: "concept", title: label, body: label, documentId },
-        draft: { subject: label, body: label, ...turn, deliveryKey: newId() },
-      }, asAgent(agent.apiKey.token));
-      expect(response.status).toBe(201);
+    const terms = "Use the two-vendor purchasing model for the pilot.";
+    const ask = async (body: string, binding = {}) => {
+      const response = await ctx.request("POST", "/api/v1/agents/me/approvals", { taskIds: [task.id], title: "Choose the purchasing model", decisionKey: "supplier-model",
+        draft: { subject: "Choose the purchasing model", body, deliveryKey: newId(), ...binding } }, asAgent(agent.apiKey.token));
+      expect(response.status, await response.clone().text()).toBe(201);
       return response.json();
     };
-    const first = await ask("Floating farms");
-    expect(await ask("Concept: Floating farms")).toMatchObject({
-      id: first.id, requestThreadId: first.requestThreadId, disposition: "already_pending",
-    });
-    const path = `/api/v1/companies/${companyId}/mailbox/conversations/${first.requestThreadId}`;
-    const receipt = await ctx.request("POST", path + "/reply", { deliveryKey: newId(),
-      expectedAttemptId: first.requestAttemptId, body: "Which country?" });
-    expect(receipt.status).toBe(200);
-    const { messageId } = await receipt.json();
-    const answer = "Bangladesh. Can we proceed?";
-    const doc = await ctx.services.documents.create(companyId, { ownerKind: "task", ownerId: task.id,
-      key: "concept", title: "Floating farms", body: answer }, { kind: "agent", id: agent.id });
-    const followUp = await ask(answer, { threadId: first.requestThreadId, expectedAttemptId: first.requestAttemptId,
-      expectedOwnerMessageId: messageId, revisionId: doc.currentRevision.id }, doc.id);
-    expect(followUp.requestThreadId).toBe(first.requestThreadId);
-    expect(followUp.requestAttemptId).not.toBe(first.requestAttemptId);
-    expect((await (await ctx.request("GET", path)).json()).messages).toHaveLength(3);
+    const initial = await ask(terms);
+    const path = `/api/v1/companies/${companyId}/mailbox/conversations/${initial.requestThreadId}`;
+    const reply = await ctx.request("POST", path + "/reply", { deliveryKey: newId(), intent: "question", expectedAttemptId: initial.requestAttemptId, body: "Why two?" });
+    const returned = await ask("Both vendors can meet the delivery date.", { threadId: initial.requestThreadId, expectedAttemptId: initial.requestAttemptId, expectedOwnerMessageId: (await reply.json()).messageId });
+    expect(returned.payload.decisionTermsMessageId).toBeTruthy();
+    expect((await ctx.request("POST", path + "/act", { action: "approve", deliveryKey: newId(), attemptId: returned.requestAttemptId })).status).toBe(200);
+    const detail = await (await ctx.request("GET", path)).json();
+    expect(detail.messages.at(-1).receipt.baseline.approved).toBe(terms);
+  });
+
+  it.each(["catalog", "custom"])("keeps the original direction and refuses an explanatory replacement on a %s team", async kind => {
+    const { companyId, agent, task } = await scene();
+    const teamId = kind === "catalog" ? (await ctx.services.solutions.instantiate(companyId, WATCH_COMPETITORS.key,
+      { name: "Competitor research", variables: {}, answers: { "your-site": "https://example.com" }, harness: { kind: "fake", model: null } },
+      { kind: "user", id: ctx.operator.id })).teamId : (await createTeam(ctx, companyId, { name: "Purchasing", slug: "purchasing" })).id;
+    await ctx.db.update(agents).set({ teamId }).where(eq(agents.id, agent.id));
+    const original = kind === "catalog" ? "Compare the two research approaches." : "Source the order from the regional supplier.";
+    const owner = { kind: "agent" as const, id: agent.id };
+    const ask = (content: string, turn: Record<string, unknown> = {}, options: Record<string, unknown> = {}, documentId?: string, documentType = "direction") =>
+      ctx.request("POST", "/api/v1/agents/me/approvals", {
+        title: "Choose the direction", decisionKey: "direction-choice", taskIds: [task.id],
+        subject: { kind: "document", documentType, title: "Direction", body: content, documentId },
+        draft: { subject: "Choose the direction", body: "The team needs your decision.", ...turn, deliveryKey: newId() }, ...options,
+      }, asAgent(agent.apiKey.token));
+    const first = await (await ask(original)).json();
+    const independent = await ask("Approve the final work.", {}, { independentPurpose: "approve-final-work", decisionKey: "final-work" });
+    expect(independent.status).toBe(201);
+    const independentThread = (await independent.json()).requestThreadId;
+    const base = `/api/v1/companies/${companyId}/mailbox/conversations/`;
+    const path = base + first.requestThreadId;
+    const reply = await ctx.request("POST", path + "/reply", { deliveryKey: newId(), expectedAttemptId: first.requestAttemptId, body: "Why this direction?" });
+    expect(reply.status).toBe(200);
+    const turn = { threadId: first.requestThreadId, expectedAttemptId: first.requestAttemptId, expectedOwnerMessageId: (await reply.json()).messageId };
+    const note = await ctx.services.documents.create(companyId, { ownerKind: "task", ownerId: task.id, key: "notes", title: "Context", body: "The supplier replied on Tuesday." }, owner);
+    for (const documentType of ["note", "direction"]) {
+      const response = await ask(note.currentRevision.body, { ...turn, revisionId: note.currentRevision.id }, { decisionScope: "direction" }, note.id, documentType);
+      expect(response.status).toBe(409);
+      expect(await response.json()).toMatchObject({ error: { code: "inapplicable_review_return" } });
+    }
+    expect((await (await ctx.request("GET", path)).json()).currentAttemptId).toBeNull();
+    expect((await (await ctx.request("GET", base + independentThread)).json()).needsAction).toBe(true);
+    const canonical = await ctx.services.documents.create(companyId, { ownerKind: "task", ownerId: task.id, key: "direction", title: "Direction", body: original }, owner);
+    const correct = { ...turn, revisionId: canonical.currentRevision.id, document: { title: "Why this direction", body: "The team considered two alternatives." } };
+    expect((await ask(original, correct, { decisionScope: "exact_material" }, canonical.id)).status).toBe(409);
+    expect((await ask(original, correct, { decisionKey: "another-decision" }, canonical.id)).status).toBe(409);
+    const restored = await ask(original, correct, {}, canonical.id);
+    expect(restored.status, await restored.clone().text()).toBe(201);
+    expect(await restored.json()).toMatchObject({ requestThreadId: first.requestThreadId, payload: { decisionScope: "direction" } });
   });
 
   it("keeps an authored reply and a fresh decision on the same thread, and separates a second ask", async () => {

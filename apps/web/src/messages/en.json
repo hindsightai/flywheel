@@ -3519,6 +3519,8 @@
       "bad_argument": "the request was not valid",
       "not_found": "the thing it named does not exist",
       "conflict": "the request did not agree with the current state",
+      "stale_review_return": "a newer message or decision changed the review",
+      "inapplicable_review_return": "the proposed approval no longer matches the decision",
       "forbidden": "the agent may not do this",
       "missing_claim": "the agent does not have the permission for this",
       "outside_boundary": "the target is outside what the agent may touch",

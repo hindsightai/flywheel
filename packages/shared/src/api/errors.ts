@@ -4,6 +4,8 @@ export const ApiErrorCode = z.enum([
   "validation_failed",
   "not_found",
   "conflict",
+  "stale_review_return",
+  "inapplicable_review_return",
   "delivery_approval_required",
   "hindsight_unavailable",
   "internal",

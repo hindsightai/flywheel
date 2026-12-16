@@ -421,6 +421,8 @@ export const ReviewedDocumentRevision = z.object({ documentId: Id, revisionId: I
 export type ReviewedDocumentRevision = z.infer<typeof ReviewedDocumentRevision>;
 
 export const ApprovePayload = z.object({
+  /** Original owner-facing terms of a returned text-only approval. Set by the server. */
+  decisionTermsMessageId: Id.optional(),
   decisionScope: OwnerDecisionScope.optional(),
   amendment: OwnerAmendment.optional(),
   amendmentMaterial: ApprovedMaterial.optional(),

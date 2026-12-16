@@ -213,30 +213,57 @@ export async function publishAuthoredRequest(tx: Tx, author: RequestAuthor, draf
       if (request.systemNotice || draft.threadId !== thread.id || draft.expectedAttemptId !== handoff.attemptId ||
         draft.expectedOwnerMessageId !== handoff.ownerMessageId) {
         throw new ConflictError("Read the latest owner message and return the decision in this conversation.", {
-          threadId, expectedAttemptId: handoff.attemptId, expectedOwnerMessageId: handoff.ownerMessageId,
+          code: "stale_review_return", threadId, expectedAttemptId: handoff.attemptId, expectedOwnerMessageId: handoff.ownerMessageId,
         });
       }
       const [origin] = await tx.select().from(requestThreadAttempts).where(and(
         eq(requestThreadAttempts.threadId, threadId), eq(requestThreadAttempts.id, handoff.attemptId)));
       const returned = source.kind === "interaction" && await findInteraction(tx, companyId, source.id);
-      if (!origin || !returned || returned.kind !== "approve") throw new ConflictError("Return the outstanding approval in this conversation.");
-      const previous = handoff.payload;
+      const rejected = (message: string, reason: string) => new ConflictError(message, {
+        code: "inapplicable_review_return", reason, threadId, attemptId: handoff.attemptId, ownerMessageId: handoff.ownerMessageId,
+      });
+      if (!origin || !returned || returned.kind !== "approve") throw rejected("Return the outstanding approval in this conversation.", "missing_approval");
+      const original = origin.sourceKind === "interaction" && origin.sourceId ? await findInteraction(tx, companyId, origin.sourceId) : null;
+      if (!original || (original.id !== returned.id && ["accepted", "rejected", "withdrawn"].includes(original.status))) {
+        throw rejected("The original decision has ended. Answer or withdraw the handoff with reply_to_request.", "decision_ended");
+      }
+      const previous = handoff.payload ?? (original.id !== returned.id ? original.payload as ApprovePayload : undefined);
+      if (!previous) throw rejected("The original decision terms could not be verified. Answer or withdraw this handoff before opening an independent decision.", "missing_terms");
       const next = returned.payload as ApprovePayload;
       const document = previous?.subject?.kind === "document" ? previous.subject : null;
-      // A historical pasted document has no product scope. Its text must be identifiable in this
-      // task's canonical document history before a scoped checkpoint can replace the old request.
+      const discretionary = !previous.effect && !previous.reviewScope && !origin.review;
+      const originalScope = previous?.decisionScope ?? origin.review?.decisionScope ?? (origin.reviewedDocument || origin.review ? "exact_material" : "direction");
+      const rejectReturn = (reason: string) => rejected("Return the original outstanding decision and its material. To answer or withdraw it, use reply_to_request with the handoff disposition.", reason);
+      if (next.decisionScope && next.decisionScope !== originalScope && !request.review) throw rejectReturn("decision_scope");
+      if (previous?.independentPurpose !== next.independentPurpose || !isDeepStrictEqual(previous?.amendment, next.amendment)) throw rejectReturn("decision_identity");
+      if (!document && !origin.reviewedDocument && !origin.review && next.reviewedDocument && !request.review) throw rejectReturn("review_material");
+      if (discretionary || previous.effect?.kind === "complete_task" || previous.effect?.kind === "send_out") {
+        if (discretionary && original.taskId !== returned.taskId) throw rejectReturn("affected_task");
+        const [affected] = await tx.select({ status: tasks.status }).from(tasks).where(and(eq(tasks.companyId, companyId), eq(tasks.id, returned.taskId))).for("update");
+        if (!affected || ["done", "cancelled"].includes(affected.status)) throw rejectReturn("work_ended");
+      }
+      if (discretionary && !document && !origin.reviewedDocument && !request.review &&
+        (next.subject?.kind === "document" || (!previous.subject && (next.subject || next.title !== previous.title || next.detail !== previous.detail)))) throw rejectReturn("choice_changed");
+      // An unpinned historical document can be returned as a canonical review only when its original
+      // text belongs to that same document. A response attached to the task proves nothing about this.
       let linkedCheckpoint = false;
-      if (document && !previous?.effect && !previous?.reviewScope && !origin.reviewedDocument && request.review &&
-          next.reviewScope?.kind === "product_checkpoint" && author.taskId === thread.sourceTaskId) {
-        const [current] = await tx.select({ documentId: documentRevisions.documentId }).from(documentRevisions)
-          .where(and(eq(documentRevisions.companyId, companyId), eq(documentRevisions.id, request.review.revisionId)));
+      if (document && !previous?.effect && !previous?.reviewScope && !origin.reviewedDocument) {
+        const checkpoint = request.review && next.reviewScope?.kind === "product_checkpoint" && author.taskId === thread.sourceTaskId;
+        const revisionId = checkpoint ? request.review!.revisionId : next.reviewedDocument?.revisionId;
+        const [current] = revisionId ? await tx.select({ documentId: documentRevisions.documentId, number: documentRevisions.revisionNumber })
+          .from(documentRevisions).where(and(eq(documentRevisions.companyId, companyId), eq(documentRevisions.id, revisionId))) : [];
         if (current && (!document.documentId || document.documentId === current.documentId)) {
           const [baseline] = await tx.select({ id: documentRevisions.id }).from(documentRevisions).where(and(
             eq(documentRevisions.documentId, current.documentId), eq(documentRevisions.body, document.body),
-            handoff.intent === "request_changes" ? lt(documentRevisions.revisionNumber, request.review.revisionNumber) : undefined)).limit(1);
-          linkedCheckpoint = !!baseline;
-        }
+            handoff.intent === "request_changes" ? lt(documentRevisions.revisionNumber, current.number) : undefined)).limit(1);
+          if (!baseline) throw rejectReturn("unrelated_document");
+          linkedCheckpoint = !!checkpoint;
+        } else throw rejectReturn("unrelated_document");
       }
+      if (discretionary && !linkedCheckpoint && document && handoff.intent === "question" &&
+        (next.subject?.kind !== "document" || next.subject.body !== document.body)) throw rejectReturn("choice_changed");
+      if (document?.documentType && !linkedCheckpoint &&
+        (next.subject?.kind !== "document" || document.documentType !== next.subject.documentType)) throw rejectReturn("document_type");
       const sameCheckpoint = !previous?.reviewScope && next.reviewScope?.kind === "product_checkpoint" &&
         next.reviewScope.workProductId === origin.review?.workProductId;
       if ((!linkedCheckpoint && (!isDeepStrictEqual(previous?.effect, next.effect) || (!sameCheckpoint && !isDeepStrictEqual(previous?.reviewScope, next.reviewScope)))) ||
@@ -244,7 +271,7 @@ export async function publishAuthoredRequest(tx: Tx, author: RequestAuthor, draf
         (origin.reviewedDocument && origin.reviewedDocument.documentId !== next.reviewedDocument?.documentId) ||
         (!previous?.effect && previous?.subject && previous.subject.kind !== "document" && !isDeepStrictEqual(previous.subject, next.subject)) ||
         (document?.documentId && !linkedCheckpoint && document.documentId !== next.reviewedDocument?.documentId)) {
-        throw new ConflictError("The action or material belongs to a different decision.");
+        throw rejected("The action or material belongs to a different decision.", "consequence_or_material");
       }
       const originalRevision = origin.review?.revisionId ?? origin.reviewedDocument?.revisionId ?? previous?.artifactRevisionId ?? previous?.reviewedDocument?.revisionId ?? previous?.revisionId;
       const revision = request.review?.revisionId ?? next.reviewedDocument?.revisionId ?? next.artifactRevisionId;
@@ -256,7 +283,7 @@ export async function publishAuthoredRequest(tx: Tx, author: RequestAuthor, draf
       }
       await tx.update(requestThreads).set({ handoff: null }).where(eq(requestThreads.id, threadId));
     } else if (request && draft.expectedOwnerMessageId) {
-      throw new ConflictError("This owner handoff has already been returned.");
+      throw new ConflictError("This owner handoff has already been returned.", { code: "stale_review_return", threadId, attemptId: draft.expectedAttemptId });
     }
     if (request?.review && draft.expectedAttemptId) {
       const [last] = await tx.select({ id: requestThreadAttempts.id }).from(requestThreadAttempts)

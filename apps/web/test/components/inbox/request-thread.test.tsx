@@ -69,6 +69,23 @@ beforeEach(() => {
 });
 afterEach(() => { globalThis.__hosTestSearch = ""; });
 
+it("shows the original purchasing choice beside a returned approval", async () => {
+  globalThis.__hosTestSearch = `item=${uid(1)}`;
+  const terms = "Use two suppliers for the pilot.";
+  const answer = "Both vendors can deliver this month.";
+  const messages = [cut(1, false), cut(2, true)].map(({ review: _review, ...message }, index) => ({
+    ...message, body: index ? answer : terms, attachments: [],
+  }));
+  const thread = { ...review(), messages, interaction: interaction({ kind: "approve", payload: {
+    title: "Choose the purchasing model", decisionTermsMessageId: messages[0]!.id,
+  } }) };
+  mockFetch(routes(() => thread));
+  renderWithProviders(<MailboxPage />, { company: company() });
+  const heading = await screen.findByRole("heading", { name: /record agreement.*choose the purchasing model/i });
+  expect(heading.parentElement).toHaveTextContent(terms);
+  expect(screen.getByText(answer)).toBeVisible();
+});
+
 it("opens the document for the exact review linked from an alert", async () => {
   globalThis.__hosTestSearch = `item=${uid(1)}&attempt=${uid(32)}&revision=${uid(72)}`;
   mockFetch(routes(review));

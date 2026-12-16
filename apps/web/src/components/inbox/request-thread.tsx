@@ -255,7 +255,8 @@ function RequestReadingPane({ thread, rows, returnTo, access, feedback, embedded
   const destination = payload?.effect?.kind === "send_out" ? payload.effect.scope : null;
   const decisionSubject = activeMessage?.review?.title ?? payload?.reviewedDocument?.title ??
     (payload?.subject?.kind === "document" ? payload.subject.title : payload?.subject?.kind === "task_action" ? payload.subject.taskTitle : null);
-  const heading = decisionLabel ? [decisionLabel, decisionSubject, destination && `${destination.destination} (${destination.account})`].filter(Boolean).join(" · ") : thread.subject;
+  const returnedTerms = payload?.decisionTermsMessageId && thread.messages.find(message => message.id === payload.decisionTermsMessageId);
+  const heading = decisionLabel ? [decisionLabel, decisionSubject ?? (returnedTerms ? payload?.title : null), destination && `${destination.destination} (${destination.account})`].filter(Boolean).join(" · ") : thread.subject;
   const composer = thread.ownerAgentId && canReply ? (
     <form className="mt-1 grid gap-2 rounded-lg border border-border bg-background px-3 py-3 focus-within:border-ring" onSubmit={(event) => {
       event.preventDefault();
@@ -336,6 +337,7 @@ function RequestReadingPane({ thread, rows, returnTo, access, feedback, embedded
   const controls = (!messageId || messageId === (workReview ? activeMessage?.id : last)) && <>
       {thread.waitingReason && <p role="status" className="text-sm font-medium">{t(thread.waitingReason === "feedback" ? "feedbackDelivered" : thread.waitingReason === "request_changes" ? "waitingForChanges" : "waitingForReply", { role: recipient || t("agentSender") })}</p>}
       {!workReview && thread.currentAttemptId && !currentReview && !pinnedReview && (nested || decisionLabel) && <h3 className="font-medium">{heading}</h3>}
+      {thread.currentAttemptId && returnedTerms && <Markdown slug={company.slug}>{returnedTerms.body}</Markdown>}
       {!workReview && thread.currentAttemptId && !!live.length && (
         <div key={thread.currentAttemptId} className="grid gap-3">
           {sourceAction && ask && !ask.verifying && (!ask.expectedAttemptId || ask.expectedAttemptId === thread.currentAttemptId) && <BrowserRequest ask={{ ...ask, requestThreadId: thread.id, expectedAttemptId: thread.currentAttemptId }} returnTo={returnTo} />}
