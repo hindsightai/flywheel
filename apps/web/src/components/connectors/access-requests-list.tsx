@@ -7,6 +7,7 @@ import { useCan } from "@/lib/api/me";
 import { useApiErrorMessage } from "@/lib/api/errors";
 import { ErrorState } from "@/components/error-state";
 import { TableSkeleton } from "@/components/page-skeleton";
+import { AccessCheckRetry } from "./access-check-retry";
 import { CustomMcpSetup } from "./custom-mcp-dialog";
 import { installedHref } from "./installed-accounts";
 import { useQueryClient } from "@tanstack/react-query";
@@ -65,7 +66,7 @@ export function AccessRequestsList({ companyId, slug, compact = false, connectio
     const groups = new Map<string, AccessRequest[]>();
     for (const request of pending) {
       const check = request.lastCheck;
-      const key = request.target && check ? JSON.stringify([check.connectionId, check.accountId, check.identityId,
+      const key = !request.need && !request.retryRequired && request.target && check ? JSON.stringify([check.connectionId, check.accountId, check.identityId,
         check.service ?? request.identity, request.target.resourceId, request.target.operation ?? null]) : request.id;
       const group = groups.get(key) ?? [];
       group.push(request);
@@ -96,6 +97,9 @@ export function AccessRequestsList({ companyId, slug, compact = false, connectio
             ...(check?.service ? { service: check.service } : {}), ...(check?.accountId ? { account: check.accountId } : {}), request: first.id };
           const names = [...new Set(group.map(request => teams.data?.items.find(team => team.id === request.teamId)?.name).filter(Boolean))].join(", ");
           const returnTo = search?.get("returnTo");
+          if (first.retryRequired) return <li key={first.id} className={card}>
+            {head(resource, names)}<AccessCheckRetry key={first.expectedAttemptId} companyId={companyId} request={first} />
+          </li>;
           if (!connectionId && check?.connectionId && !group.some(request => request.id === selected)) return <li key={first.id} className={card}>
             {head(resource, names)}
             <div className="flex justify-end"><Button asChild size="sm">
@@ -150,7 +154,7 @@ export function RequestRow({ companyId, slug, request, readOnly = false, team }:
         <p className="text-[13px] leading-[19px] text-muted-foreground">{request.purpose}</p>
         {team && <Link className="text-sm underline" href={`/c/${slug}/teams/${team.slug}`}>{team.name}</Link>}
         {request.target && <p className="break-all text-sm">{request.target.name} · {request.target.resourceId}</p>}
-        {check && <div className="grid gap-1 text-sm">
+        {check && !request.retryRequired && <div className="grid gap-1 text-sm">
           <p>{check.accountId ?? check.identityId} · {text("checkedAt", { when: new Date(check.checkedAt).toLocaleString() })}</p>
           {check.operation && <p>{check.operation}</p>}
           <p>{check.observed} · {check.evidence}</p>
@@ -166,10 +170,10 @@ export function RequestRow({ companyId, slug, request, readOnly = false, team }:
         </div>}
         {!check && request.seenInBrowser ? <p className="mt-1 text-[13px] leading-[19px] text-foreground">{t("seen", { seen: request.seenInBrowser })}</p> : null}
       </div>
-      {readOnly ? null : request.replyReceived ? <p role="status">{mailbox("accessReplyReceived")}</p> : check && !request.verifying ? null : request.target
+      {request.retryRequired ? <AccessCheckRetry key={request.expectedAttemptId} companyId={companyId} request={request} /> : readOnly ? null : request.replyReceived ? <p role="status">{mailbox("accessReplyReceived")}</p> : check && !request.verifying ? null : request.target
         ? <AccessRequestControls companyId={companyId} slug={slug} request={request} />
         : <CatalogAccessControls companyId={companyId} slug={slug} request={request} />}
-      {!readOnly && canRegister && request.expectedAttemptId && !request.verifying && !request.replyReceived && !request.sameLogin && !request.ways &&
+      {!request.retryRequired && !readOnly && canRegister && request.expectedAttemptId && !request.verifying && !request.replyReceived && !request.sameLogin && !request.ways &&
         <CustomMcpSetup companyId={companyId} accessRequest={{ requestId: request.id, expectedAttemptId: request.expectedAttemptId }} />}
     </li>
   );
@@ -208,6 +212,7 @@ export function AccessRequestControls({
   const visibleTools = tools.map((tool) => ({ ...tool, ways: tool.ways.filter((way) => way.kind !== "browser") }))
     .filter((tool) => tool.ways.length);
   const busy = saved.isPending || decline.isPending || signIn.isPending || connectWay.busy;
+  if (request.retryRequired) return <AccessCheckRetry key={request.expectedAttemptId} companyId={companyId} request={request} />;
   if (request.verifying) return <p role="status">{t("verifyingAccess")}</p>;
   if (request.target && !expectedAttemptId) return null;
 

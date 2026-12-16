@@ -595,7 +595,27 @@ export function createAccessRequestService(deps: AccessRequestDeps) {
     return matched;
   }
 
-  const sharedReceipts = createAccessReceiptReuse(deps, async (tx, row, check, agentId, threadId, attemptId, sourceId) => {
+  const sharedReceipts = createAccessReceiptReuse(deps, async (tx, match) => {
+    const check = match.lastCheck!;
+    if (check.identityId) {
+      const login = (await savedLogins(tx, match.companyId)).find(row => row.id === check.identityId);
+      if (!login || login.connectionId !== check.connectionId || !login.allowedProfileIds?.includes(login.id) ||
+        !loginHolds(login) || !loginInScope(login, match.teamId)) return false;
+    }
+    const bound = match.handoff;
+    if (!bound?.connector?.accountId) return true;
+    const { accountId, identity, provider } = bound.connector;
+    if (accountId !== check.accountId || identity !== check.service || bound.connectionId !== check.connectionId) return false;
+    // A provider outage defers this duplicate to its own check without undoing the original verified read.
+    try {
+      const connection = await deps.connectorConnect.aggregatorConnection(match.companyId, provider);
+      if (connection?.id !== check.connectionId) return false;
+      const status = await deps.connectorConnect.status(match.companyId, bound.userId, identity, provider);
+      return status.accounts.some(account => account.id === accountId && account.status === "ACTIVE");
+    } catch {
+      return false;
+    }
+  }, async (tx, row, check, agentId, threadId, attemptId, sourceId) => {
     const by = { kind: "agent" as const, id: agentId };
     await repo.updateAccessRequest(tx, row.id, { lastCheck: { ...check, assignmentId: attemptId } });
     const decided = await repo.decideAccessRequest(tx, row.id, "connected", by, check.connectionId);
@@ -611,7 +631,7 @@ export function createAccessRequestService(deps: AccessRequestDeps) {
 
   return {
     reuseVerifiedAccessWithin: sharedReceipts.reuse,
-    classify: classifyAccessRequest(db),
+    classify: classifyAccessRequest(db, sharedReceipts.reuse),
     /**
      * The agent door. An ask to read the web is refused, because no account answers it. One open ask per account:
      * a second pending ask for the same account is the same question twice, and the sentence names the account so the model reads a refusal rather than a constraint violation.
@@ -796,7 +816,7 @@ export function createAccessRequestService(deps: AccessRequestDeps) {
           payload: { accessVerifications: [{ requestId: id, threadId: thread.id, handoffId: context.attemptId,
             attemptId: context.attemptId, target: row.target, service: row.identity }] },
         });
-        if (delivery.kind === "refused" || delivery.kind === "ignored") throw new ConflictError("The responsible agent could not start the check");
+        if (delivery.kind === "ignored" || (delivery.kind === "refused" && !delivery.wake)) throw new ConflictError("The responsible agent could not start the check");
         return { ...repo.toAccessRequest(row), verifying: true };
       });
     },

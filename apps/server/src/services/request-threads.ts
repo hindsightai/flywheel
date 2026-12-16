@@ -1,10 +1,11 @@
 import { assertFeedbackRevision, discoverDocumentReview, submitDocumentReview, type SubmittedDocumentReview } from "./document-review";
 import { toTaskInteraction } from "../repos/interactions";
+import { currentAccessDelivery, recoverStandaloneAccessChecks, requestAccessRetry } from "./access-check-retries";
 import type { ReuseAccessReceipt } from "./access-request-shared-receipts";
 import { createAccessRequestReconciler } from "./access-request-reconciliation";
 import { recoverReviewHandoffs } from "./recover-review-handoffs";
 import { isDeepStrictEqual } from "node:util";
-import { agentWakeupRequests, requestThreadAttempts, requestThreadCommands, requestThreads, type Database, type Tx } from "@hindsight-os/db";
+import { runs, agentWakeupRequests, requestThreadAttempts, requestThreadCommands, requestThreads, type Database, type Tx } from "@hindsight-os/db";
 import {
   can, InteractionAccept, InteractionReject, InteractionRespond, InteractionVerdicts,
   type ApprovePayload, type Actor, type RequestThreadAct, type RequestThreadMutationResult, type RequestThreadReply,
@@ -43,13 +44,18 @@ export function createRequestThreadService(
     const task = thread.sourceTaskId ? await findTask(tx, thread.companyId, thread.sourceTaskId) : null;
     const owned = !fallback && task?.assigneeKind === "agent" && task.assigneeId === owner.id && task.status !== "cancelled" &&
       task.status !== "scheduled" && !waitsForStage(task);
-    const [pending] = attemptId ? await tx.select({ review: requestThreadAttempts.review,
+    const [pending] = attemptId ? await tx.select({ actions: requestThreadAttempts.actions, review: requestThreadAttempts.review,
       document: requestThreadAttempts.reviewedDocument, sourceKind: requestThreadAttempts.sourceKind, sourceId: requestThreadAttempts.sourceId }).from(requestThreadAttempts)
       .where(and(eq(requestThreadAttempts.threadId, thread.id), eq(requestThreadAttempts.id, attemptId))) : [];
     const access = pending?.sourceKind === "access_request" && pending.sourceId
       ? await lockAccessRequest(tx, thread.companyId, pending.sourceId) : null;
     const check = access?.lastCheck;
     let verification = access?.handoff;
+    if (access?.status === "pending" && verification && !verification.ready && attemptId &&
+      pending?.actions.some(a => a.key === "retry_access_check")) {
+      verification = { ...verification, ready: true, attemptId, id: messageId };
+      await updateAccessRequest(tx, access.id, { handoff: verification });
+    }
     // A reply can return the existing account for another check. It never grants a different account.
     if (access?.status === "pending" && access.target && check?.connectionId && attemptId && by.kind === "user" && !verification?.ready) {
       const current = await requestContextForSource(tx, thread.companyId, { kind: "access_request", id: access.id });
@@ -284,6 +290,7 @@ export function createRequestThreadService(
     actOnRequest: (id: string, input: RequestThreadAct, actor: RequestThreadActor) => mutate(id, { kind: "act", ...input }, actor),
     async retryDeliveries(now: Date) {
       await recoverReviewHandoffs(db, wakes, now);
+      await recoverStandaloneAccessChecks(db, wakes, now);
       // Different runtime instances may see the same work. Lock and recheck each command before enqueue.
       const due = await db.select({ companyId: requestThreadCommands.companyId, key: requestThreadCommands.deliveryKey })
         .from(requestThreadCommands).where(lte(requestThreadCommands.nextWakeAt, now))
@@ -297,23 +304,40 @@ export function createRequestThreadService(
           const [thread] = await tx.select().from(requestThreads)
             .where(and(eq(requestThreads.companyId, companyId), eq(requestThreads.id, command.threadId)));
           if (!thread) return;
+          const [attempt] = command.result.attemptId ? await tx.select().from(requestThreadAttempts)
+            .where(and(eq(requestThreadAttempts.threadId, thread.id), eq(requestThreadAttempts.id, command.result.attemptId))) : [];
+          const access = attempt?.sourceKind === "access_request" && attempt.sourceId
+            ? await currentAccessDelivery(tx, thread, attempt.id, attempt.sourceId) : null;
+          if (attempt?.sourceKind === "access_request" && !access) {
+            await tx.update(requestThreadCommands).set({ nextWakeAt: null }).where(where);
+            return;
+          }
           let wakeId = command.wakeId;
           const nextWakeAt = new Date(now.getTime() + DELIVERY_RETRY_AFTER_MS);
           while (wakeId) {
-            const [wake] = await tx.select({ status: agentWakeupRequests.status, into: agentWakeupRequests.coalescedIntoId })
+            const [wake] = await tx.select({ status: agentWakeupRequests.status, into: agentWakeupRequests.coalescedIntoId, runId: agentWakeupRequests.runId })
               .from(agentWakeupRequests).where(and(eq(agentWakeupRequests.companyId, companyId), eq(agentWakeupRequests.id, wakeId)));
             if (wake?.status === "coalesced" && wake.into) {
               wakeId = wake.into;
               continue;
             }
             if (wake && wake.status !== "refused") {
-              const admitted = wake.status === "claimed" || wake.status === "done";
+              if (access && wake.runId && (wake.status === "claimed" || wake.status === "done")) {
+                const [run] = await tx.select({ status: runs.status }).from(runs).where(and(eq(runs.companyId, companyId), eq(runs.id, wake.runId)));
+                // The current answered attempt still owns this check. A finished run must leave a decision or a new thread turn.
+                if (run?.status === "failed" || run?.status === "cancelled" || run?.status === "completed") break;
+                await tx.update(requestThreadCommands).set({ wakeId, nextWakeAt }).where(where);
+                return;
+              }
+              if (access && wake.status === "done") break;
+              const admitted = !access && (wake.status === "claimed" || wake.status === "done");
               await tx.update(requestThreadCommands).set({ wakeId, nextWakeAt: admitted ? null : nextWakeAt }).where(where);
               return;
             }
             break;
           }
           if (command.wakeAttempts >= DELIVERY_MAX_ATTEMPTS) {
+            if (access) await requestAccessRetry(tx, thread, access);
             await tx.update(requestThreadCommands).set({ nextWakeAt: null }).where(where);
             return;
           }
@@ -321,15 +345,13 @@ export function createRequestThreadService(
           const wakeAttempts = command.wakeAttempts + 1;
           // A task-scoped wake can become inadmissible after reassignment, closure, or another blocker.
           // Retry outside that task while preserving the source and reply in the prompt.
-          const [attempt] = command.result.attemptId ? await tx.select({ review: requestThreadAttempts.review, document: requestThreadAttempts.reviewedDocument }).from(requestThreadAttempts)
-            .where(eq(requestThreadAttempts.id, command.result.attemptId)) : [];
-          if ((thread.handoff || attempt?.review || attempt?.document || input.keepApprovalOpen) &&
+          if ((thread.handoff || attempt?.review || attempt?.reviewedDocument || input.keepApprovalOpen) &&
             thread.handoff?.ownerMessageId !== command.result.messageId) {
             await tx.update(requestThreadCommands).set({ nextWakeAt: null }).where(where);
             return;
           }
           const replacement = await deliver(tx, thread, command.result.messageId, command.result.attemptId, input.body,
-            { kind: "user", id: command.actorUserId }, wakeAttempts, true, attempt?.review?.revisionId ?? attempt?.document?.revisionId ?? thread.handoff?.payload?.revisionId, thread.handoff?.intent ?? input.intent ?? (input.keepApprovalOpen ? "question" : undefined), thread.handoff?.documentReview);
+            { kind: "user", id: command.actorUserId }, wakeAttempts, true, attempt?.review?.revisionId ?? attempt?.reviewedDocument?.revisionId ?? thread.handoff?.payload?.revisionId, thread.handoff?.intent ?? input.intent ?? (input.keepApprovalOpen ? "question" : undefined), thread.handoff?.documentReview);
           await tx.update(requestThreadCommands).set({ wakeId: replacement, wakeAttempts, nextWakeAt }).where(where);
         });
       }

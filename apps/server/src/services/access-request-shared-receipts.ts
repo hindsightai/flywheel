@@ -11,7 +11,9 @@ function sameNeed(row: AccessRequestRow, status: "connected" | "pending") {
   return and(eq(accessRequests.companyId, row.companyId), eq(accessRequests.status, status), ne(accessRequests.id, row.id),
     eq(accessRequests.identity, row.identity!), row.teamId ? eq(accessRequests.teamId, row.teamId) : isNull(accessRequests.teamId),
     row.businessFunctionId ? eq(accessRequests.businessFunctionId, row.businessFunctionId) : isNull(accessRequests.businessFunctionId),
-    sql`${accessRequests.target}->>'resourceId' = ${row.target!.resourceId}`, sql`${accessRequests.target}->>'operation' = ${row.target!.operation}`);
+    sql`coalesce(${accessRequests.target}->>'scope', 'resource') = ${row.target!.scope ?? "resource"}`,
+    sql`(${accessRequests.target}->'requiredAccount') is not distinct from ${row.target!.requiredAccount ? JSON.stringify(row.target!.requiredAccount) : null}::jsonb`,
+    row.target!.scope === "account" ? undefined : sql`${accessRequests.target}->>'resourceId' = ${row.target!.resourceId}`, sql`${accessRequests.target}->>'operation' = ${row.target!.operation}`);
 }
 
 export type ReuseAccessReceipt = (tx: Tx, pending: AccessRequestRow, dryRun: boolean) => Promise<string | null>;
@@ -19,6 +21,7 @@ export type ReuseAccessReceipt = (tx: Tx, pending: AccessRequestRow, dryRun: boo
 /** Only a verifier-generated receipt may stand for another request. Recheck the recipient's own grant on apply. */
 export function createAccessReceiptReuse(
   deps: TeamMemoryAccess & { toolInvocations: Pick<ToolInvocationsService, "canUseObservation"> },
+  accountStillAuthorized: (tx: Tx, match: AccessRequestRow) => Promise<boolean>,
   apply: (tx: Tx, row: AccessRequestRow, check: NonNullable<AccessRequestRow["lastCheck"]>, agentId: string,
     threadId: string, attemptId: string, sourceId: string) => Promise<void>,
 ) {
@@ -43,23 +46,26 @@ export function createAccessReceiptReuse(
     if (!attempt?.closedAt) return null;
     for (const match of candidates) {
       const check = match.lastCheck;
+      const required = pending.target.requiredAccount;
       if (check?.status !== "verified" || !check.observationRef || check.service !== pending.identity ||
-        check.observed !== pending.target.resourceId || check.operation !== pending.target.operation ||
-        check.accountId || check.identityId || pending.lastCheck?.accountId || pending.lastCheck?.identityId ||
-        (pending.lastCheck && pending.lastCheck.connectionId !== check.connectionId)) continue;
+        (check.scope ?? "resource") !== (pending.target.scope ?? "resource") ||
+        (pending.target.scope !== "account" && check.observed !== pending.target.resourceId) || check.operation !== pending.target.operation ||
+        (required?.connectionId && required.connectionId !== check.connectionId) || (required?.accountId && required.accountId !== check.accountId) ||
+        (required?.identityId && required.identityId !== check.identityId)) continue;
       const original = await findRequestThreadBySource(tx, pending.companyId, { kind: "access_request", id: match.id });
       if (!original || original.recipientUserId !== thread.recipientUserId || original.teamId !== thread.teamId ||
         original.ownerAgentId !== agent.id || original.readCapability !== thread.readCapability) continue;
-      const [read] = await tx.select({ id: toolInvocations.id }).from(toolInvocations).where(and(eq(toolInvocations.companyId, pending.companyId),
+      const [read] = await tx.select({ id: toolInvocations.id, toolName: toolInvocations.toolName }).from(toolInvocations).where(and(eq(toolInvocations.companyId, pending.companyId),
         eq(toolInvocations.id, check.observationRef), eq(toolInvocations.agentId, agent.id), eq(toolInvocations.status, "succeeded"),
         check.connectionId ? eq(toolInvocations.connectionId, check.connectionId) : isNull(toolInvocations.connectionId), gte(toolInvocations.startedAt, attempt.closedAt)));
       if (!read) continue;
       if (dryRun) return match.id;
       if (check.connectionId) {
+        if (!await accountStillAuthorized(tx, match)) continue;
         if (!await deps.toolInvocations.canUseObservation({ companyId: pending.companyId, agentId: agent.id, taskId: thread.sourceTaskId,
-          runId: null, invocationId: read.id, unboundService: pending.identity })) continue;
+          runId: null, invocationId: read.id, verifiedProviderAccount: !!match.handoff?.connector?.accountId, unboundService: match.handoff ? null : pending.identity })) continue;
       } else {
-        if (!agent.teamId || (pending.teamId && pending.teamId !== agent.teamId) || check.service !== "hindsight" || check.operation !== "read" ||
+        if (read.toolName !== "team_memory.recall" || check.accountId || check.identityId || !agent.teamId || (pending.teamId && pending.teamId !== agent.teamId) || check.service !== "hindsight" || check.operation !== "read" ||
           await deps.trust.sourceTrustFor(tx, pending.companyId, agent.id, null)) continue;
         const [event] = await tx.select({ data: toolCallEvents.data }).from(toolCallEvents).where(and(
           eq(toolCallEvents.companyId, pending.companyId), eq(toolCallEvents.invocationId, read.id), eq(toolCallEvents.kind, "upstream_finished")));

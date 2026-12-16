@@ -66,6 +66,7 @@ export const AccessRequest = z
     businessFunctionId: Id.optional(),
     verifying: z.boolean().optional(),
     replyReceived: z.boolean().optional(),
+    retryRequired: z.boolean().optional(),
     connectorPending: z.object({ identity: z.string(), provider: ConnectAggregator }).optional(),
     companyId: Id,
     account: Account,

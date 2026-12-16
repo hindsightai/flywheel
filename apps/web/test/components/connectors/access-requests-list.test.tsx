@@ -2,7 +2,7 @@ import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { AccessRequest } from "@hindsight-os/shared";
 import { useRouter } from "@/i18n/navigation";
-import { accessRequest, api, company, ids } from "@test/fixtures";
+import { accessRequest, api, company, ids, me } from "@test/fixtures";
 import { mockFetch } from "@test/mock-fetch";
 import { renderWithProviders } from "@test/render";
 import { AccessRequestsList } from "../../../src/components/connectors/access-requests-list";
@@ -40,6 +40,21 @@ describe("AccessRequestsList", () => {
     expect(screen.getByRole("heading", { name: "With the team" })).toBeInTheDocument();
     expect(screen.queryByRole("heading", { name: /Needs attention/i })).toBeNull();
     expect(screen.queryByText("Review")).toBeNull();
+  });
+
+  it("offers one retry in the original conversation for an exhausted check", async () => {
+    const row = request({ retryRequired: true, requestThreadId: ids.task1, expectedAttemptId: L1 });
+    const calls = mockFetch([
+      { path: api("/me"), body: me() },
+      { path: `${base}/access-requests`, body: { items: [row], browserConnectionId: null } },
+      { method: "POST", path: `${base}/mailbox/conversations/${ids.task1}/reply`, body: { messageId: L1, attemptId: L1, status: "answered" } },
+    ]);
+    renderWithProviders(<AccessRequestsList companyId={ids.company} slug="acme" />, { company: company() });
+    await userEvent.click(await screen.findByRole("button", { name: "Retry access check" }));
+    await waitFor(() => expect(calls.find(call => call.url.endsWith("/reply"))?.body).toMatchObject({
+      expectedAttemptId: L1, deliveryKey: expect.any(String), body: "Retry the access check.",
+    }));
+    expect(screen.queryByRole("button", { name: "Say no" })).toBeNull();
   });
 
   it("lists every tool of the kind when the agent named a kind", async () => {

@@ -1,4 +1,4 @@
-import { accessRequests, agentWakeupRequests, companies, requestThreadCommands, requestThreadMessages, requestThreads, tasks, type Database, type Tx } from "@hindsight-os/db";
+import { accessRequests, agentWakeupRequests, companies, requestThreadCommands, requestThreadMessages, tasks, type requestThreads, type Database, type Tx } from "@hindsight-os/db";
 import { and, asc, eq, gt, sql } from "drizzle-orm";
 import { retryOnLockConflict } from "../db/errors";
 import type { ReuseAccessReceipt } from "./access-request-shared-receipts";

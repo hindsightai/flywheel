@@ -64,6 +64,10 @@ it("resumes answered Analytics, bank and purchasing requests separately without 
   expect(await classify(ids[0]!)).toMatchObject({ status: "pending", identity: details.identity, target: details.target });
   await expect(classify(ids[0]!, { ...details, target: { ...details.target, resourceId: "bank-42" } })).rejects.toThrow();
   expect(await classify(ids[0]!)).toMatchObject({ target: details.target });
+  await expect(ctx.services.accessRequests.classify(company.id, ids[0]!, assignment.agentId, ownerRun.id,
+    { ...details, target: { ...details.target, scope: "account" } })).rejects.toThrow();
+  await expect(ctx.services.accessRequests.classify(company.id, ids[0]!, assignment.agentId, ownerRun.id,
+    { ...details, target: { ...details.target, requiredAccount: { connectionId: newId() } } })).rejects.toThrow();
 });
 
 it("shares an authorized ledger receipt with an answered exact duplicate, preserving the bank and private requests", async () => {
@@ -87,15 +91,18 @@ it("shares an authorized ledger receipt with an answered exact duplicate, preser
   await reply(primary.requestThreadId, base.currentAttemptId);
   const [row] = await ctx.db.select().from(accessRequests).where(eq(accessRequests.id, primary.id));
   const other = [];
-  for (const [i, resource] of ["ledger-23", "bank-17", "ledger-23"].entries()) {
+  for (const [i, resource] of ["ledger-23", "bank-17", "ledger-23", "ledger-23", "ledger-23", "ledger-23"].entries()) {
     const id = newId();
-    await ctx.db.insert(accessRequests).values({ ...row!, account: "Historical request " + i, id, target: { ...target, resourceId: resource } });
+    await ctx.db.insert(accessRequests).values({ ...row!, account: "Historical request " + i, id, target: { ...target, resourceId: resource,
+      ...(i === 3 && { requiredAccount: { connectionId: newId() } }), ...(i === 4 && { scope: "account" as const }) } });
     const thread = await createRequestThread(ctx.db, { companyId: company.id, subject: "Access for " + resource, ownerAgentId: agent.id,
       teamId: base.teamId, recipientUserId: i === 2 ? ctx.operator.id : null, readCapability: "company:read",
       source: { kind: "access_request", id }, attempt: { actions: [] },
       message: { deliveryKey: newId(), body: "Please check access.", sender: { kind: "agent", id: agent.id, team: null, role: "Analyst" } } });
     const [attempt] = await ctx.db.select().from(requestThreadAttempts).where(eq(requestThreadAttempts.threadId, thread.id));
     await reply(thread.id, attempt!.id);
+    if (i === 5) await ctx.db.update(accessRequests).set({ lastCheck: { status: "mismatch", checkedAt: new Date().toISOString(),
+      observed: "other", connectionId: newId(), evidence: "A previous account could not reach the resource" } }).where(eq(accessRequests.id, id));
     other.push({ id, threadId: thread.id });
   }
   ctx.fakeMcp.answer("search_pages", { structuredContent: { rows: [] }, _meta: { "hindsight-os/access-observation": {
@@ -109,9 +116,68 @@ it("shares an authorized ledger receipt with an answered exact duplicate, preser
   expect(await result.json()).toMatchObject({ status: "connected" });
   for (const [i, { id, threadId }] of other.entries()) {
     const [current] = await ctx.db.select().from(accessRequests).where(eq(accessRequests.id, id));
-    if (i === 0) {
+    if (i === 0 || i === 5) {
       expect(current).toMatchObject({ status: "connected", lastCheck: { observationRef: invocationId } });
       expect((await ctx.db.select().from(requestThreadMessages).where(eq(requestThreadMessages.threadId, threadId))).length).toBe(3);
     } else expect(current?.status).toBe("pending");
   }
+});
+
+it("reopens one operator retry in the original thread and stops delivery after withdrawal", async () => {
+  const { company, agent, key } = await aGrantedCatalog(ctx, ["search_pages"], { include: "search_pages" });
+  await ctx.request("PATCH", `/api/v1/companies/${company.id}/agents/${agent.id}/trust`, { extraClaims: ["tools:request"] });
+  const res = await ctx.request("POST", "/api/v1/agents/me/access-requests", { account: "Supplier ledger",
+    identity: "notion", purpose: "Read the supplier ledger", draft: { subject: "Supplier ledger", body: "Check access", deliveryKey: newId() } }, key);
+  expect(res.status).toBe(201);
+  const item = await res.json(), path = `/api/v1/companies/${company.id}/mailbox/conversations/${item.requestThreadId}`;
+  const original = await (await ctx.request("GET", path)).json();
+  const deliveryKey = newId();
+  expect((await ctx.request("POST", path + "/reply", { body: "Use the existing account", expectedAttemptId: original.currentAttemptId, deliveryKey })).status).toBe(200);
+  const [command] = await ctx.db.select().from(requestThreadCommands).where(eq(requestThreadCommands.deliveryKey, deliveryKey));
+  await ctx.db.update(agentWakeupRequests).set({ status: "refused" }).where(eq(agentWakeupRequests.id, command!.wakeId!));
+  await ctx.db.update(requestThreadCommands).set({ wakeAttempts: 5, nextWakeAt: new Date(0) }).where(eq(requestThreadCommands.deliveryKey, deliveryKey));
+  await ctx.services.requestThreadMutations.retryDeliveries(new Date());
+  const retry = await (await ctx.request("GET", path)).json();
+  expect(retry).toMatchObject({ actions: [{ key: "retry_access_check" }], currentAttemptId: expect.any(String) });
+  expect(retry.messages).toHaveLength(3);
+  const view = await ctx.services.accessRequests.view(company.id, ctx.operator.id);
+  expect(view.items.find(row => row.id === item.id)).toMatchObject({ retryRequired: true, expectedAttemptId: retry.currentAttemptId });
+  await ctx.services.requestThreadMutations.retryDeliveries(new Date());
+  expect((await (await ctx.request("GET", path)).json()).messages).toHaveLength(3);
+  const nextKey = newId();
+  const retryReply = { body: "Retry the access check.", expectedAttemptId: retry.currentAttemptId, deliveryKey: nextKey };
+  for (let i = 0; i < 2; i++) expect((await ctx.request("POST", path + "/reply", retryReply)).status).toBe(200);
+  const [next] = await ctx.db.select().from(requestThreadCommands).where(eq(requestThreadCommands.deliveryKey, nextKey));
+  expect(next?.wakeId).toEqual(expect.any(String));
+  await ctx.db.update(accessRequests).set({ status: "declined" }).where(eq(accessRequests.id, item.id));
+  await ctx.db.update(agentWakeupRequests).set({ status: "refused" }).where(eq(agentWakeupRequests.id, next!.wakeId!));
+  await ctx.db.update(requestThreadCommands).set({ nextWakeAt: new Date(0) }).where(eq(requestThreadCommands.deliveryKey, nextKey));
+  const before = await ctx.db.select().from(agentWakeupRequests);
+  await ctx.services.requestThreadMutations.retryDeliveries(new Date());
+  expect(await ctx.db.select().from(agentWakeupRequests)).toEqual(before);
+});
+
+it("recovers an agent-initiated verification and limits retries across worker restarts", async () => {
+  const { company, agent, key, task } = await aGrantedCatalog(ctx, ["search_pages"], { include: "search_pages" });
+  await ctx.request("PATCH", `/api/v1/companies/${company.id}/agents/${agent.id}/trust`, { extraClaims: ["tools:request"] });
+  const res = await ctx.request("POST", "/api/v1/agents/me/access-requests", { account: "Supplier ledger",
+    identity: "notion", purpose: "Read the supplier ledger", target: { resourceId: "ledger-42", name: "Ledger", operation: "read" },
+    draft: { subject: "Supplier ledger", body: "Check access", deliveryKey: newId() } }, key);
+  const { id, requestThreadId } = await res.json();
+  await ctx.services.accessRequests.dispatchCheck(company.id, id, { agentId: agent.id, taskId: task!.id });
+  const wakes = async () => (await ctx.db.select().from(agentWakeupRequests)).filter(w => Array.isArray(w.payload.accessVerifications));
+  let history = await wakes();
+  const later = new Date(Date.now() + 600_000);
+  for (let i = 1; i <= 5; i++) {
+    expect(history).toHaveLength(i);
+    const current = history.find(w => w.status === "pending")!;
+    await ctx.db.update(agentWakeupRequests).set({ status: "refused" }).where(eq(agentWakeupRequests.id, current.id));
+    await ctx.services.requestThreadMutations.retryDeliveries(later);
+    history = await wakes();
+  }
+  expect(history).toHaveLength(5);
+  const thread = await (await ctx.request("GET", `/api/v1/companies/${company.id}/mailbox/conversations/${requestThreadId}`)).json();
+  expect(thread.actions).toMatchObject([{ key: "retry_access_check" }]);
+  await ctx.services.requestThreadMutations.retryDeliveries(later);
+  expect(await wakes()).toEqual(history);
 });

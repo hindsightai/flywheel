@@ -1,14 +1,18 @@
-import { agentWakeupRequests, runs, type Database } from "@hindsight-os/db";
+import { isDeepStrictEqual } from "node:util";
+import { agentWakeupRequests, toolConnections, runs, type Database } from "@hindsight-os/db";
 import type { ClassifyAccessRequest } from "@hindsight-os/shared";
 import { and, eq } from "drizzle-orm";
 import { ConflictError, NotFoundError } from "../errors";
+import { lockCompany } from "../repos/companies";
+import type { ReuseAccessReceipt } from "./access-request-shared-receipts";
 import { lockAccessRequest, toAccessRequest, updateAccessRequest } from "../repos/access-requests";
 import { findRequestThreadBySource, getOpenRequestAttempt, requestContextForSource } from "../repos/request-threads";
 import { activeRequestOwner } from "./request-thread-authorship";
 
-export function classifyAccessRequest(db: Database) {
+export function classifyAccessRequest(db: Database, reuse: ReuseAccessReceipt) {
   return async (companyId: string, id: string, agentId: string, runId: string | null | undefined, input: ClassifyAccessRequest) =>
     db.transaction(async tx => {
+      await lockCompany(tx, companyId, "no key update");
       const source = { kind: "access_request", id };
       const row = await lockAccessRequest(tx, companyId, id);
       const thread = await findRequestThreadBySource(tx, companyId, source);
@@ -34,8 +38,20 @@ export function classifyAccessRequest(db: Database) {
         context.attemptStatus !== "answered" || await getOpenRequestAttempt(tx, thread.id)) throw new ConflictError("Request changed");
       if ((row.identity && row.identity !== input.identity) || (row.target && row.target.resourceId !== input.target.resourceId) ||
         (row.target?.operation && row.target.operation !== input.target.operation)) throw new ConflictError("This request already identifies a different need");
+      if (row.target && ((row.target.scope ?? "resource") !== (input.target.scope ?? "resource") ||
+        !isDeepStrictEqual(row.target.requiredAccount ?? null, input.target.requiredAccount ?? null))) {
+        throw new ConflictError("This request already identifies a different scope or required account");
+      }
+      const connectionId = input.target.requiredAccount?.connectionId;
+      if (connectionId) {
+        const [account] = await tx.select({ id: toolConnections.id }).from(toolConnections)
+          .where(and(eq(toolConnections.companyId, companyId), eq(toolConnections.id, connectionId)));
+        if (!account) throw new NotFoundError("Connection not found");
+      }
       const target = { ...input.target, name: row.target?.name ?? input.target.name };
       const updated = await updateAccessRequest(tx, id, { identity: input.identity, target });
-      return { ...toAccessRequest(updated!), requestThreadId: thread.id };
+      const reused = updated && await reuse(tx, updated, false);
+      const result = reused ? await lockAccessRequest(tx, companyId, id) : updated;
+      return { ...toAccessRequest(result!), requestThreadId: thread.id };
     });
 }
