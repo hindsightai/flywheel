@@ -1,6 +1,7 @@
 import { auth } from "@modelcontextprotocol/sdk/client/auth.js";
 import type { ConnectorConnectResult, ConnectorListItem, ToolConnection } from "@hindsight-os/shared";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { connectionOAuthKeys } from "../../src/services/connector-direct";
 import { createCompany } from "../support/fixtures";
 import { createTestContext, type TestContext } from "../support/harness";
 
@@ -256,6 +257,18 @@ describe("connecting directly", () => {
     expect(after).not.toContain(before[0]);
     expect(after.some(key => key.endsWith("_TOKENS"))).toBe(false);
     expect((await connections())[0]).toMatchObject({ enabled: false, status: "draft" });
+  });
+
+  it("requires a fresh registered-client sign-in for a legacy Google draft even if it has a raw state and verifier", async () => {
+    const application = await ctx.services.toolConnections.createApplication(companyId, { key: "gmail", name: "Gmail", description: "", type: "mcp_http", status: "active" });
+    const staleState = "a".repeat(32);
+    const row = await ctx.services.toolConnections.createConnection(companyId, { applicationId: application.id, name: "Gmail", description: "", transport: "mcp_http", authKind: "oauth", credentialPolicy: "shared", config: { url: "https://gmailmcp.googleapis.com/mcp/v1", method: "sign_in", oauthState: staleState }, credentialKeys: [], stdioTemplateKey: null });
+    await ctx.services.secrets.put(companyId, connectionOAuthKeys(row.id).verifier, "legacy-verifier");
+    await expect(ctx.services.connectorDirect.completeOAuth(staleState, "one-time")).rejects.toThrow("No sign-in");
+    expect((await ctx.services.toolConnections.getConnection(companyId, row.id)).enabled).toBe(false);
+    await ctx.request("PUT", `/api/v1/companies/${companyId}/connectors/oauth-clients/google`, { clientId: "web-client", clientSecret: "private-google-secret" });
+    expect((await connect("gmail", { method: "sign_in" })).status).toBe(200);
+    expect((await connections()).map(connection => connection.id)).toEqual([row.id]);
   });
 
   it("keeps custom connections that share a Google application separate from the built-in sign-in", async () => {
