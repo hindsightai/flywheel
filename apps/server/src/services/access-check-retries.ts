@@ -65,9 +65,9 @@ export async function accessVerificationGeneration(tx: Tx, thread: Thread, row: 
 }
 
 export async function blockAccessVerification(tx: Tx, thread: Thread, row: AccessRequestRow, attemptId: string,
-  reason: BlockReason) {
+  reason: BlockReason, ownerGrantAttemptId?: string) {
   await updateAccessRequest(tx, row.id, { verificationBlock: { attemptId, reason,
-    generation: await accessVerificationGeneration(tx, thread, row, reason) } });
+    generation: await accessVerificationGeneration(tx, thread, row, reason), ...(ownerGrantAttemptId && { ownerGrantAttemptId }) } });
 }
 
 /** Sign-in and explicit rechecks do not have a user reply command. The original wake owns their retry generation. */

@@ -1381,6 +1381,19 @@ export function createAccessRequestService(deps: AccessRequestDeps) {
         await wakeTheAskerWithin(tx, row, by);
       }
       await notifyDependents(tx, updated!, by);
+      if (input.status === "declined" && context && row.teamId) {
+        const siblings = await tx.select().from(accessRequests).where(and(eq(accessRequests.companyId, companyId),
+          eq(accessRequests.teamId, row.teamId), eq(accessRequests.status, "pending"),
+          sql`${accessRequests.verificationBlock}->>'ownerGrantAttemptId' = ${context.attemptId}`)).orderBy(accessRequests.id).for("update");
+        for (const sibling of siblings) {
+          const assignment = await requestContextForSource(tx, companyId, accessSource(sibling.id));
+          if (assignment?.attemptStatus !== "answered" || assignment.attemptId !== sibling.verificationBlock?.attemptId) continue;
+          const declined = await repo.decideAccessRequest(tx, sibling.id, "declined", by, null);
+          if (sibling.taskId) await deps.setup.signInDecidedWithin(tx, companyId, sibling.taskId, resolution, false, by);
+          await wakeTheAskerWithin(tx, declined!, by, true);
+          await notifyDependents(tx, declined!, by);
+        }
+      }
       return repo.toAccessRequest(updated!);
     });
   }

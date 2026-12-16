@@ -1472,4 +1472,18 @@ it("turns two answered requests for an unbound saved bank key into one scoped ow
   const second = await (await ctx.request("GET", `/api/v1/companies/${company.id}/mailbox/conversations/${asks[1]!.requestThreadId}`)).json();
   expect(second.currentAttemptId).toBeNull();
   expect(await ctx.services.secrets.bindings(company.id, { key: "PURCHASING_API_KEY" })).toEqual([]);
+  expect((await decide(company.id, asks[0]!.id, { status: "declined", expectedAttemptId: first.currentAttemptId })).status).toBe(200);
+  const [sibling] = await ctx.db.select().from(accessRequests).where(eq(accessRequests.id, asks[1]!.id));
+  expect(sibling!.status).toBe("declined");
+  await ctx.services.secrets.put(company.id, "PURCHASING_API_KEY", "rotated-test-key");
+  const renewed = await (await ctx.request("POST", "/api/v1/agents/me/access-requests", {
+    identity: "hindsight", account: bank, purpose: "Find updated supplier decisions",
+    target: { resourceId: bank, name: "Supplier bank", operation: "read" },
+    draft: { subject: "Updated supplier decisions", body: "May I read the updated bank?", deliveryKey: newId() },
+  }, key)).json();
+  const path = `/api/v1/companies/${company.id}/mailbox/conversations/${renewed.requestThreadId}`;
+  const attempt = (await (await ctx.request("GET", path)).json()).currentAttemptId;
+  expect((await ctx.request("POST", path + "/reply", { deliveryKey: newId(), expectedAttemptId: attempt,
+    body: `Use ${bank} on https://supplier.example with PURCHASING_API_KEY.` })).status).toBe(200);
+  expect((await (await ctx.request("GET", path)).json()).actions[0].key).toBe("grant_bank_read");
 });
