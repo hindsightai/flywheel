@@ -6,7 +6,7 @@ import { deliveryAuthorization } from "./rule-holds";
 import { createHash, randomUUID } from "node:crypto";
 import { alias } from "drizzle-orm/pg-core";
 import { requireIndependentReviewTask, resolveReviewScope } from "./product-review-scope";
-import type { DirectionAccount, RequestEffect, RequestMessageDraft, ReviewScope } from "@hindsight-os/shared";
+import type { RequiredResearchSource, DirectionAccount, RequestEffect, RequestMessageDraft, ReviewScope } from "@hindsight-os/shared";
 import { tasks, taskComments, agentWakeupRequests, artifacts, assets, runs, deliverableTypes, documentWriteOperations, documentRevisions, newId, workProductCommissions, workProducts, type Database, type Executor } from "@hindsight-os/db";
 import { checkpointBeforeReview, checkpointOwedWithin } from "./getting-started";
 import { and, asc, eq, inArray, lte, notExists, sql } from "drizzle-orm";
@@ -148,7 +148,7 @@ export interface HandOverInput extends WritePreconditions {
 
 /** The `POST /agents/me/tasks` body as the route validates it (routes/agent-me.ts CreateTaskBody). */
 export interface CreateTaskInput {
-  requiredSource?: import("@hindsight-os/shared").RequiredResearchSource | undefined;
+  requiredSource?: RequiredResearchSource | undefined;
   title: string;
   description: string;
   assigneeAgentId?: string | undefined;

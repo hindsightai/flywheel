@@ -1,3 +1,4 @@
+import type { RequiredResearchSource } from "@hindsight-os/shared";
 import type { DirectionAccount, AccessRequestTarget, AccessResourceCheck, ApprovePayload, RequestReplyIntent, DeliveryScope, TaskInteraction, ReviewedDocumentRevision, SharedMessageDocument, EvidenceDefinition, MetricSourceDeclaration, MeasureMeaning, MetricCalculation, WorkMemoryPolicy, SubmitWorkMemory, FeedbackDecisionReport, StageReview, RequestReviewEvidence } from "@hindsight-os/shared";
 import type { PackageRelease, PackageSelection, EffectiveDefinition, DashboardDefinition, SolutionGettingStartedStep, SolutionInstantiated } from "@hindsight-os/shared";
 import type { VaultResourceRead } from "@hindsight-os/shared";
@@ -518,7 +519,7 @@ export const projects = hos.table(
 export const tasks = hos.table(
   "tasks",
   {
-    requiredSource: jsonb("required_source").$type<import("@hindsight-os/shared").RequiredResearchSource>(),
+    requiredSource: jsonb("required_source").$type<RequiredResearchSource>(),
     id: uuid("id").primaryKey(),
     companyId: companyId(),
     projectId: uuid("project_id").references(() => projects.id, { onDelete: "set null" }),

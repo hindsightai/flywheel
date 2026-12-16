@@ -1,3 +1,4 @@
+import type { ResearchPermissions } from "./services/task-research-source";
 import { customMcpRoutes } from "./routes/custom-mcp";
 import { createCustomMcpService } from "./services/custom-mcp";
 import type { MetricSourceFor } from "./services/catalog-source-reader";
@@ -478,7 +479,7 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   };
   // Each place where the person writes a note hands it to the router. The router is built later, so the seam is filled in late.
   const noteRouterRef: NoteRouter = { route: async () => {} };
-  const researchPermissions: { current?: import("./services/task-research-source").ResearchPermissions } = {};
+  const researchPermissions: { current?: ResearchPermissions } = {};
   const tasks = createTaskService({ researchPermissions, db: deps.db, log: deps.log, tenancy: slots.TENANCY, blockers, governance, wakes, channels: channelsRef, holds: holdsRef, setup: taskSetupRef, moves: stageMovesRef, plan, notes: noteRouterRef });
   // The decisions of a function, each with the move of the north star's measure after it.
   const decisions = createDecisionService({ db: deps.db });
@@ -606,7 +607,7 @@ export function createServices({ config, deps }: { config: Config; deps: AppDeps
   // exist" has one answer and the profile layer never asks a connector anything.
   const toolProfiles = createToolProfilesService({ db: deps.db, log: deps.log, toolConnections, trust });
   /** P5b close: the services that publish an endpoint of their own, connected directly by the method their definition declares. */
-  const customMcp = createCustomMcpService({ db: deps.db, box: instanceKey ? createSecretBox(instanceKey) : null, publicUrl: config.publicUrl, connector, secrets, connections: toolConnections, oauthAuth: deps.oauthAuth });
+  const customMcp = createCustomMcpService({ db: deps.db, box: instanceKey ? createSecretBox(instanceKey) : null, publicUrl: config.publicUrl, connector, secrets, profiles: toolProfiles, connections: toolConnections, oauthAuth: deps.oauthAuth });
   const connectorDirect = createConnectorDirectService({ db: deps.db, log: deps.log, toolConnections, secrets, toolProfiles, publicUrl: config.publicUrl, authFn: deps.oauthAuth });
   toolConnectionsOAuth.current = (row) => row.config.customMcp === true ? customMcp.oauthProviderFor(row) : connectorDirect.oauthProviderFor(row);
   const aggregators = createAggregatorsService({
