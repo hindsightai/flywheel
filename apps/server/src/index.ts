@@ -116,7 +116,10 @@ export async function main() {
       const task = work().catch((err) => log.error(label, { error: describeError(err) }));
       if (!background) await task;
     };
-    await bootstrap("could not repair answered access requests", () => reconcileAccessRequestsOnBoot(database, services.requestThreadMutations.reconcileAccessRequests));
+    await bootstrap("could not repair answered access requests", async () => {
+      const counts = await reconcileAccessRequestsOnBoot(database, services.requestThreadMutations.reconcileAccessRequests);
+      if (counts.inspected) log.info("Inspected pending access requests", counts);
+    });
     const reviewRepairs = await repairLegacyReviewReplies(database, services.interactions);
     if (reviewRepairs.repaired) log.info("Closed legacy approvals awaiting an agent response", { count: reviewRepairs.repaired });
     if (reviewRepairs.ambiguous.length) log.warn("Could not match historical replies to their decisions", { threadIds: reviewRepairs.ambiguous });

@@ -40,10 +40,8 @@ const identifierField = z.string().regex(/^[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][
 export const VaultResourceRead = z.object({
   serviceRef: z.string().trim().min(1).max(120),
   resourceId: z.string().trim().min(1).max(240),
-  url: z.url().max(2048).refine(raw => {
-    const url = URL.parse(raw);
-    return !!url && ["https:", "http:"].includes(url.protocol) && !url.username && !url.password && !url.search && !url.hash;
-  }, "Enter a public read endpoint without a query, fragment, or credential"),
+  url: z.url({ protocol: /^https?$/ }).max(2048).regex(
+    /^https?:\/\/[^/@?#\\\s]+(?:\/[^?#\\\s]*)?$/i, "Enter a read endpoint without a query, fragment, or credential"),
   resourceIdField: identifierField,
   accountId: z.string().trim().min(1).max(200).optional(),
   accountIdField: identifierField.optional(),

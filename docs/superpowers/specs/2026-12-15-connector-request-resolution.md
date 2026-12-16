@@ -52,6 +52,30 @@ For the coding bank, a reply naming the bank, the service address and an existin
 
 The receipt should describe the demonstrated capability accurately. Reading a bank once proves read access at that time. It does not authorize installing an organization-wide integration, storing a new shared credential, writing memories, or granting another team access.
 
+### Using an existing vault credential for a resource read
+
+An administrator who has already stored an organization credential can declare the read it authorizes for an agent. Submit a binding to `POST /api/v1/companies/{companyId}/secret-bindings`. For example, a purchasing team could verify access to its supplier ledger with this binding. Replace the example agent ID, secret key, endpoint and field names with the values for that service.
+
+```json
+{
+  "targetType": "agent",
+  "targetId": "<agent UUID>",
+  "key": "SUPPLIER_LEDGER_KEY",
+  "configPath": "supplier.ledger",
+  "resourceRead": {
+    "serviceRef": "purchasing",
+    "resourceId": "ledger-23",
+    "url": "https://purchasing.example/ledgers/ledger-23",
+    "resourceIdField": "ledger.id",
+    "accountId": "branch-west",
+    "accountIdField": "account.id",
+    "auth": "bearer"
+  }
+}
+```
+
+The verifier sends a GET to the declared endpoint and compares the identifiers in its JSON response. The ledger can have zero entries and still demonstrate access. If the response identifies another ledger or account, the request stays open. A reference mentioned in a message needs an authorized binding before the server can use the credential.
+
 ### Custom connections in Organization → Connectors
 
 Add “Add custom connection” alongside catalog browsing, and offer it from an unresolved request when there is no usable access path. The operator can link setup back to that request. Organization settings register the service and account. Team and agent tool views retain their existing permission roles.

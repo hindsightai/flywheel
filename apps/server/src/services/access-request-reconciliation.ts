@@ -1,4 +1,5 @@
 import { accessRequests, agentWakeupRequests, companies, requestThreadCommands, requestThreadMessages, tasks, type requestThreads, type Database, type Tx } from "@hindsight-os/db";
+import { declaredAccessNeed } from "@hindsight-os/shared";
 import { and, asc, eq, gt, sql } from "drizzle-orm";
 import { retryOnLockConflict } from "../db/errors";
 import type { ReuseAccessReceipt } from "./access-request-shared-receipts";
@@ -75,7 +76,7 @@ export function createAccessRequestReconciler(db: Database, deliver: Deliver, re
         r?.attemptId === context.attemptId)) return skip("Scoped verification already assigned");
     }
     if (!await resolveRequestOwner(tx, companyId, thread.sourceTaskId, thread.ownerAgentId, thread)) return skip("No active scoped verifier");
-    const identified = !!(row.identity && row.target?.resourceId && row.target.operation);
+    const identified = declaredAccessNeed(row.identity, row.target);
     const item: Item = { id, action: identified ? "verify" : "classify", reason: identified
       ? "Check the requested operation on the exact resource" : "Resolve missing identity from this conversation and authorized inventory" };
     if (!dryRun) {
@@ -91,8 +92,14 @@ export function createAccessRequestReconciler(db: Database, deliver: Deliver, re
 }
 
 export async function reconcileAccessRequestsOnBoot(db: Database, reconcile: ReturnType<typeof createAccessRequestReconciler>) {
+  const counts = { inspected: 0, classify: 0, verify: 0, reuse_receipt: 0 };
   for (const { id } of await db.select({ id: companies.id }).from(companies)) {
     let page;
-    do { page = await reconcile(id); } while (page.nextCursor);
+    do {
+      page = await reconcile(id);
+      counts.inspected += page.items.length;
+      for (const { action } of page.items) if (action !== "none") counts[action]++;
+    } while (page.nextCursor);
   }
+  return counts;
 }
