@@ -162,6 +162,7 @@ export const TABLE_PORTABILITY: Readonly<Record<string, Portability>> = {
   request_thread_attempts: "runtime",
   request_thread_readers: "runtime",
   request_thread_commands: "runtime",
+  request_decision_deliveries: "runtime",
   request_review_obligations: "runtime",
   inbox_feedback_receipts:"runtime",
   public_mcp_receipts: "runtime",
