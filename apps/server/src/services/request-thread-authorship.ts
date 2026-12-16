@@ -260,8 +260,10 @@ export async function publishAuthoredRequest(tx: Tx, author: RequestAuthor, draf
           linkedCheckpoint = !!checkpoint;
         } else throw rejectReturn("unrelated_document");
       }
-      if (discretionary && !linkedCheckpoint && document && handoff.intent === "question" &&
-        (next.subject?.kind !== "document" || next.subject.body !== document.body)) throw rejectReturn("choice_changed");
+      const revisionRequested = handoff.intent === "request_changes" || handoff.intent === "feedback";
+      if (discretionary && !linkedCheckpoint && !revisionRequested &&
+        ((document && (next.subject?.kind !== "document" || next.subject.body !== document.body)) ||
+        (origin.reviewedDocument && next.reviewedDocument?.revisionId !== origin.reviewedDocument.revisionId))) throw rejectReturn("choice_changed");
       if (document?.documentType && !linkedCheckpoint &&
         (next.subject?.kind !== "document" || document.documentType !== next.subject.documentType)) throw rejectReturn("document_type");
       const sameCheckpoint = !previous?.reviewScope && next.reviewScope?.kind === "product_checkpoint" &&

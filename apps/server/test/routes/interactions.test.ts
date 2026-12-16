@@ -214,7 +214,15 @@ describe("agent-authored request conversations", () => {
     expect((await ask(original, correct, { decisionKey: "another-decision" }, canonical.id)).status).toBe(409);
     const restored = await ask(original, correct, {}, canonical.id);
     expect(restored.status, await restored.clone().text()).toBe(201);
-    expect(await restored.json()).toMatchObject({ requestThreadId: first.requestThreadId, payload: { decisionScope: "direction" } });
+    const pinned = await restored.json();
+    expect(pinned).toMatchObject({ requestThreadId: first.requestThreadId, payload: { decisionScope: "direction" } });
+    const clarification = await ctx.request("POST", path + "/reply", { deliveryKey: newId(), expectedAttemptId: pinned.requestAttemptId, body: "Which evidence supports this choice?" });
+    expect(clarification.status).toBe(200);
+    const rewritten = await ctx.services.documents.revise(companyId, canonical.id, { baseRevisionId: canonical.currentRevision.id, body: "Use a different supplier." }, owner);
+    const replaced = await ask(rewritten.currentRevision.body, { threadId: first.requestThreadId, expectedAttemptId: pinned.requestAttemptId,
+      expectedOwnerMessageId: (await clarification.json()).messageId, revisionId: rewritten.currentRevision.id }, { decisionScope: "direction" }, canonical.id);
+    expect(replaced.status).toBe(409);
+    expect(await replaced.json()).toMatchObject({ error: { code: "inapplicable_review_return", details: { reason: "choice_changed" } } });
   });
 
   it("keeps an authored reply and a fresh decision on the same thread, and separates a second ask", async () => {
