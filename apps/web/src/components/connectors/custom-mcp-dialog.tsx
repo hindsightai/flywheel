@@ -57,7 +57,7 @@ function SetupDialog({ companyId, accessRequest, reconnect, close }: SetupProps 
         : await apiFetch(base, { method: "POST", body: { url, accessRequest }, schema: CustomMcpDraftResult });
       setDraft(current);
       setUrl("");
-      setName(reconnect?.name ?? new URL(current.origin).hostname);
+      setName("");
     }
     const credential = mode === "none" ? (clearCredential ? { kind: "none" } : undefined)
       : { kind: mode, value, ...(mode === "header" ? { headerName } : {}) };
@@ -106,7 +106,8 @@ function SetupDialog({ companyId, accessRequest, reconnect, close }: SetupProps 
           })}>{result.issuerOrigin ? t("signInWith", { provider: new URL(result.issuerOrigin).host }) : t("signIn")}</Button>}
       </div>}
       {result?.status === "discovered" && draft && <div className="grid gap-3">
-        <label>{t("accountName")}<Input value={name} onChange={event => setName(event.target.value)} /></label>
+        <label>{t("accountName")}<Input value={name} placeholder={reconnect?.name} aria-describedby="custom-account-name-hint" onChange={event => { setName(event.target.value); setShare(false); }} /></label>
+        <p id="custom-account-name-hint" className="text-sm text-muted-foreground">{t("accountNameHint")}</p>
         <fieldset><legend>{t("tools")}</legend>{result.tools.map(tool => <label key={tool.name} className="block break-words">
           <input type="checkbox" checked={operations.includes(tool.name)} onChange={event => setOperations(current =>
             event.target.checked ? [...current, tool.name] : current.filter(op => op !== tool.name))} /> {tool.name}

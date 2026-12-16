@@ -21,6 +21,9 @@ it("previews tools and requires explicit sharing before adding the account", asy
   const save = screen.getByRole("button", { name: "Add connection" });
   expect(save).toBeDisabled();
   await user.click(screen.getByRole("checkbox", { name: /share this account/i }));
+  expect(save).toBeDisabled();
+  await user.type(screen.getByLabelText("Account name"), "West branch purchasing");
+  await user.click(screen.getByRole("checkbox", { name: /share this account/i }));
   await user.click(save);
   expect(await screen.findByRole("status")).toHaveTextContent("Connection added");
   expect(calls.find(call => call.url.endsWith("/save"))?.body).toMatchObject({ operations: ["read_ledger"], confirmShared: true });

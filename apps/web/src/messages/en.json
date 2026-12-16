@@ -1636,6 +1636,7 @@
       "continueSignIn": "Open provider sign-in",
       "signIn": "Start sign-in",
       "accountName": "Account name",
+      "accountNameHint": "Enter the external account or workspace that agents will use. For public tools, enter the service name.",
       "tools": "Tools to make available",
       "owner": "Account added by {operator}. Agents with access will act as this account.",
       "you": "you",
