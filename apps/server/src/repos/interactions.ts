@@ -1,7 +1,7 @@
 import { mailRecipient, mailVisibleTo } from "./mail-recipient";
 import { and, asc, desc, eq, exists, getTableColumns, inArray, isNotNull, isNull, lt, ne, not, notInArray, or, sql } from "drizzle-orm";
 import { agents, requestThreads, artifacts, requestThreadAttempts, requestThreadSources, rules, runs, taskInteractions, tasks, type Executor, type Tx } from "@hindsight-os/db";
-import { interactionHoldsTask, type DeliveryScope, type ApprovePayload, type DeliveryStatus, type InteractionKind, type InteractionStatus, type RequestEffect, type TaskInteraction } from "@hindsight-os/shared";
+import { interactionHoldsTask, type DeliveryScope, type DeliveryStatus, type InteractionKind, type InteractionStatus, type RequestEffect, type TaskInteraction } from "@hindsight-os/shared";
 import { closeRequestAttemptForSource } from "./request-threads";
 import { toActor } from "../db/actors";
 

@@ -431,7 +431,7 @@ export function createRequestThreadReads(db: Database) {
         const interaction = messages.find((message) => message.attempt?.id === result.currentAttemptId)?.interaction;
         const activeReview = messages.find(m => m.attempt?.id === result.currentAttemptId)?.review;
         const activeEffect = (interaction?.payload as ApprovePayload | undefined)?.effect;
-        const reviewTask = activeReview && /^Approve revision \d+$/.test(activeReview.authorizationLabel) &&
+        const reviewTask = activeReview && /^Approve revision \d+$/.test(activeReview.authorizationLabel ?? "") &&
           activeEffect?.kind === "send_out" && !activeEffect.scope && !activeEffect.move
           ? await findTask(tx, actor.companyId, activeEffect.taskId) : null;
         const activeDestination = reviewTask && activeReview && reviewTask.workProductId === activeReview.workProductId
