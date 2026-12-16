@@ -119,19 +119,43 @@ test.describe.serial("tool permissions: a person allows a held tool once, and it
     await service.focus();
     await page.keyboard.press("Enter");
     const row = page.locator('[data-testid="permission-row"][data-tool="run_code"]');
-    const menu = row.getByRole("combobox");
-    await menu.focus();
-    await page.keyboard.press("Enter");
-    await page.getByRole("option", { name: "Ask me first" }).focus();
+    const allow = row.getByRole("radio", { name: "Allow" });
+    const ask = row.getByRole("radio", { name: "Ask me first" });
+    await allow.focus();
+    await page.keyboard.press("ArrowRight");
+    await expect(ask).toBeFocused();
     await page.keyboard.press("Enter");
     await expect(row).toContainText("This team");
     await expect(page.getByRole("status").filter({ hasText: "Run code saved" })).toHaveCount(1);
-    await expect(menu).toBeFocused();
+    await expect(ask).toHaveAttribute("aria-checked", "true");
+    await expect(ask).toBeFocused();
     await row.getByRole("button", { name: /Reset/ }).focus();
     await page.keyboard.press("Enter");
-    await expect(menu).toHaveText("Allow");
+    await expect(allow).toHaveAttribute("aria-checked", "true");
     await expect(row).toContainText("Organization default");
-    await expect(menu).toBeFocused();
+    await expect(allow).toBeFocused();
+  });
+
+  test("the person sets the risky action to Ask me first in one step, and Undo puts the organization default back", async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto(`/c/${company.slug}/teams/${team.slug}/settings/tools`);
+    await page.getByRole("button", { name: /Sandbox.*actions/i }).click();
+    const row = page.locator('[data-testid="permission-row"][data-tool="run_code"]');
+    await expect(row.getByText("Can delete", { exact: true })).toBeVisible();
+    await expect(page.getByTestId("tools-summary")).toContainText("action that can delete, spend or publish runs without asking");
+    await shotBothThemes(page, "team-tools", ["Run code", "Can delete"]);
+
+    const put = page.waitForResponse((res) => res.url().includes("/tool-permissions") && res.request().method() === "PUT");
+    await page.getByRole("button", { name: /risky action.* to Ask me first/ }).click();
+    expect((await put).ok()).toBe(true);
+    await expect(row.getByRole("radio", { name: "Ask me first" })).toHaveAttribute("aria-checked", "true");
+    await expect(row).toContainText("This team");
+
+    const removed = page.waitForResponse((res) => res.url().includes("/tool-permissions") && res.request().method() === "DELETE");
+    await page.getByRole("status").getByRole("button", { name: "Undo" }).click();
+    expect((await removed).ok()).toBe(true);
+    await expect(row.getByRole("radio", { name: "Allow" })).toHaveAttribute("aria-checked", "true");
+    await expect(row).toContainText("Organization default");
   });
 
   test("the person approves and allows a held tool, the next call runs with no card, and Off refuses the call after it", async ({ page, request }) => {
@@ -183,7 +207,7 @@ test.describe.serial("tool permissions: a person allows a held tool once, and it
     await test.step("the team's Tools page shows Allow and This team", async () => {
       await page.goto(toolsPage);
       await page.getByRole("button", { name: /Sandbox.*actions/i }).click();
-      await expect(row().getByRole("combobox", { name: "Permission of Run code on Sandbox" })).toHaveText("Allow");
+      await expect(row().getByRole("radiogroup", { name: "Permission of Run code on Sandbox" }).getByRole("radio", { name: "Allow" })).toHaveAttribute("aria-checked", "true");
       await expect(row().getByText("This team", { exact: true })).toBeVisible();
     });
 
@@ -197,15 +221,14 @@ test.describe.serial("tool permissions: a person allows a held tool once, and it
     await test.step("the person sets the tool to Off, and the agent's next call is refused", async () => {
       await page.goto(toolsPage);
       await page.getByRole("button", { name: /Sandbox.*actions/i }).click();
-      const menu = row().getByRole("combobox", { name: "Permission of Run code on Sandbox" });
-      await expect(menu).toHaveText("Allow");
+      const choice = row().getByRole("radiogroup", { name: "Permission of Run code on Sandbox" });
+      await expect(choice.getByRole("radio", { name: "Allow" })).toHaveAttribute("aria-checked", "true");
       const saved = page.waitForResponse((res) => res.url().includes("/tool-permissions") && res.request().method() === "PUT");
-      await menu.click();
-      await page.getByRole("option", { name: "Off", exact: true }).click();
+      await choice.getByRole("radio", { name: "Off", exact: true }).click();
       const put = await saved;
       expect(put.ok()).toBe(true);
       expect(put.request().postDataJSON()).toMatchObject({ connectionId, toolName: "run_code", permission: "off" });
-      await expect(menu).toHaveText("Off");
+      await expect(choice.getByRole("radio", { name: "Off", exact: true })).toHaveAttribute("aria-checked", "true");
       await expect(row().getByText("This team", { exact: true })).toBeVisible();
 
       const refused = await runCode(request, await asWriter(request), 'print("rows", 3)');

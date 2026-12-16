@@ -17,7 +17,7 @@ import { useCompany } from "@/components/company-context";
 type T = ReturnType<typeof useTranslations<"tools.permissions">>;
 
 export const TeamEditorScope = createContext<{
-  saved: (action: string) => void;
+  saved: (action: string, undo?: () => void) => void;
   organizationSetting: (connectionId: string, tool: ToolPermissionSetting) => string;
 } | null>(null);
 
@@ -26,6 +26,48 @@ const ROW = "grid gap-x-4 gap-y-2 border-t border-border px-4 py-2.5 sm:grid-col
 
 /** The first letter in upper case. A phrase is written in lower case, so it reads inside a sentence too. */
 const upperFirst = (words: string) => words.charAt(0).toUpperCase() + words.slice(1);
+
+/** The effects that a team page shows first and counts as risky. */
+export const RISKY_EFFECTS = new Set(["delete", "spend", "publish"]);
+
+/**
+ * The team page's control for one setting: one button for each choice, so the person sees the setting without a
+ * menu. It is a radio group. The arrow keys move between the buttons, and Enter or Space chooses one.
+ */
+export function PermissionChoice({ label, value, options, onChoose, disabled, groupRef }: {
+  label: string; value: string; disabled?: boolean; groupRef?: React.Ref<HTMLDivElement>;
+  options: { value: string; label: string; disabled?: boolean }[]; onChoose: (value: string) => void;
+}) {
+  const move = (event: React.KeyboardEvent<HTMLButtonElement>, at: number) => {
+    const step = event.key === "ArrowRight" || event.key === "ArrowDown" ? 1 : event.key === "ArrowLeft" || event.key === "ArrowUp" ? -1 : 0;
+    if (!step) return;
+    event.preventDefault();
+    const buttons = Array.from(event.currentTarget.parentElement?.querySelectorAll<HTMLButtonElement>("button:not(:disabled)") ?? []);
+    const here = buttons.indexOf(event.currentTarget);
+    buttons[(here + step + buttons.length) % buttons.length]?.focus();
+    void at;
+  };
+  return (
+    <div ref={groupRef} role="radiogroup" aria-label={label} className="inline-flex shrink-0 gap-0.5 rounded-lg border border-input bg-background p-0.5">
+      {options.map((option, at) => {
+        const on = option.value === value;
+        return (
+          <button key={option.value} type="button" role="radio" aria-checked={on} tabIndex={on || (!value && at === 0) ? 0 : -1}
+            disabled={disabled || option.disabled} onClick={() => { if (!on) onChoose(option.value); }} onKeyDown={(event) => move(event, at)}
+            className={cn("whitespace-nowrap rounded-md px-2.5 py-1 text-[12px] text-muted-foreground transition-colors hover:text-foreground disabled:opacity-50",
+              on && "bg-muted text-foreground shadow-[inset_0_0_0_1px_var(--color-border)]",
+              on && option.value === "ask" && "text-warning-text", on && option.value === "off" && "text-danger-text")}>
+            {option.label}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+/** Focus the chosen button of a choice group, or its first button. */
+const focusChoice = (group: HTMLDivElement | null) =>
+  (group?.querySelector<HTMLButtonElement>('[aria-checked="true"]') ?? group?.querySelector<HTMLButtonElement>("button"))?.focus();
 
 /**
  * Task C1: the table of the permission of each tool. One group per connection. Each row says what the tool does, the
@@ -113,18 +155,29 @@ export function WebToolRow({ tool, businessFunctionId, canChange }: { tool: WebT
   const busy = set.isPending || reset.isPending;
   const shown = set.isPending && set.variables ? set.variables.permission : tool.permission;
 
+  const choice = useRef<HTMLDivElement>(null);
+  const refocus = () => requestAnimationFrame(() => { trigger.current?.focus(); focusChoice(choice.current); });
+  // Undo puts back what the row held before: the team's own setting, or no team setting.
+  const undoTo = (): (() => void) => {
+    const before = tool.permission;
+    return tool.source === "person" && tool.scope === (businessFunctionId === null ? "everyTeam" : "team")
+      ? () => set.mutate({ ...key, permission: before })
+      : () => reset.mutate(key);
+  };
   const choose = (value: string) => {
     const permission = WEB_TOOL_PERMISSIONS.find((one) => one === value);
     if (!permission || permission === tool.permission) return;
     reset.reset();
-    set.mutate({ ...key, permission }, { onSuccess: () => editor?.saved(name), onSettled: () => requestAnimationFrame(() => trigger.current?.focus()) });
+    const undo = undoTo();
+    set.mutate({ ...key, permission }, { onSuccess: () => editor?.saved(name, undo), onSettled: refocus });
   };
 
   const resetValue = () => {
     set.reset();
+    const undo = undoTo();
     reset.mutate(key, {
-      onSuccess: () => editor?.saved(name),
-      onSettled: () => requestAnimationFrame(() => trigger.current?.focus()),
+      onSuccess: () => editor?.saved(name, undo),
+      onSettled: refocus,
     });
   };
 
@@ -135,7 +188,10 @@ export function WebToolRow({ tool, businessFunctionId, canChange }: { tool: WebT
         <p className="text-[12px] leading-[17px] text-muted-foreground">{t(`web.${tool.toolName}.does`)}</p>
       </div>
       <div className="flex flex-col items-start gap-x-3 gap-y-1 sm:flex-row sm:items-center sm:justify-end">
-        {canChange ? (
+        {canChange && editor ? (
+          <PermissionChoice groupRef={choice} label={t("menuLabel", { tool: name })} value={shown} disabled={busy} onChoose={choose}
+            options={WEB_TOOL_PERMISSIONS.map((permission) => ({ value: permission, label: t(`permission.${permission}`) }))} />
+        ) : canChange ? (
           <Select value={shown} onValueChange={choose} disabled={busy}>
             <SelectTrigger ref={trigger} aria-label={t("menuLabel", { tool: name })} className="h-8 w-[172px]">
               <SelectValue />
@@ -215,6 +271,7 @@ export function ActRow({ act, businessFunctionId, canChange, rulesHref }: { act:
   // A rule of the person on the same act also asks. The page never drops it, so Allow cannot take effect here.
   const ownRule = act.ownRuleIds[0];
   const trigger = useRef<HTMLButtonElement>(null);
+  const choice = useRef<HTMLDivElement>(null);
 
   // The menu shows the choice until the table reads the rules again, so the old value does not come back for a moment.
   const change = async (permission: "allow" | "ask") => {
@@ -237,7 +294,7 @@ export function ActRow({ act, businessFunctionId, canChange, rulesHref }: { act:
     change(permission)
       .then(() => editor?.saved(phrase))
       .catch(() => undefined)
-      .finally(() => { setChosen(null); requestAnimationFrame(() => trigger.current?.focus()); });
+      .finally(() => { setChosen(null); requestAnimationFrame(() => { trigger.current?.focus(); focusChoice(choice.current); }); });
   };
 
   return (
@@ -257,7 +314,10 @@ export function ActRow({ act, businessFunctionId, canChange, rulesHref }: { act:
           </p>
         ) : (
           <>
-            {canChange ? (
+            {canChange && editor ? (
+              <PermissionChoice groupRef={choice} label={t("menuLabel", { tool: phrase })} value={shown} disabled={busy} onChoose={choose}
+                options={ACT_PERMISSIONS.map((permission) => ({ value: permission, label: t(`permission.${permission}`), disabled: permission === "allow" && ownRule !== undefined }))} />
+            ) : canChange ? (
               <Select value={shown} onValueChange={choose} disabled={busy}>
                 <SelectTrigger ref={trigger} aria-label={t("menuLabel", { tool: phrase })} className="h-8 w-[172px]">
                   <SelectValue />
@@ -327,6 +387,9 @@ function ConnectionGroup({ connection, businessFunctionId, canChange }: { connec
   );
 }
 
+/** The value of the choice that keeps each tool's own default on a `*` row. */
+const EACH_TOOL = "each";
+
 /** The words of one permission. A `*` row with no choice of the person keeps the default of each tool. */
 function permissionWords(t: T, permission: ToolPermission | null): string {
   return permission === null ? t("eachTool") : t(`permission.${permission}`);
@@ -341,12 +404,16 @@ function permissionWords(t: T, permission: ToolPermission | null): string {
  */
 export function ToolRow({ connection, tool, businessFunctionId, canChange, accountLabel }: { accountLabel?: string; connection: ToolPermissionConnection; tool: ToolPermissionSetting; businessFunctionId: string | null; canChange: boolean }) {
   const t = useTranslations("tools.permissions");
+  const editor = useContext(TeamEditorScope);
   const phrase = upperFirst(tool.phrase);
   return (
     <div className={ROW} id={businessFunctionId === null ? `permission-${connection.connectionId}-${encodeURIComponent(tool.toolName)}` : undefined} data-testid="permission-row" data-tool={tool.toolName}>
       <div className="min-w-0">
-        <p className="text-[13px] font-medium leading-[19px] text-foreground">{phrase}</p>
-        {tool.toolName === "*" ? null : <details className="text-xs text-muted-foreground"><summary className="cursor-pointer">{t("details")}</summary><code className="break-all">{tool.toolName}</code></details>}
+        <p className="text-[13px] font-medium leading-[19px] text-foreground">
+          <span>{phrase}</span>
+          {editor && tool.effect && RISKY_EFFECTS.has(tool.effect) ? <Badge variant="warning" className="ml-2 align-[1px]">{t(`effect.${tool.effect}`)}</Badge> : null}
+        </p>
+        {tool.toolName === "*" || editor ? null : <details className="text-xs text-muted-foreground"><summary className="cursor-pointer">{t("details")}</summary><code className="break-all">{tool.toolName}</code></details>}
         {tool.toolName === "*" && <>
           <p className="text-xs text-muted-foreground">{t("blanket", { account: connection.name })}</p>
           {connection.tools.some(action => action.toolName !== "*") && <details className="text-xs text-muted-foreground">
@@ -386,18 +453,26 @@ export function PermissionControls({ connection, tool, businessFunctionId, canCh
   useEffect(() => {
     if (restoreFocus && !busy) {
       trigger.current?.focus();
+      focusChoice(choice.current);
       setRestoreFocus(false);
     }
   }, [busy, restoreFocus]);
 
+  const choice = useRef<HTMLDivElement>(null);
+  // Undo puts back what the row held before: the row of this table's level, or no row at that level.
+  const undoTo = (): (() => void) => {
+    const before = tool.permission;
+    return resettable && before ? () => set.mutate({ ...key, permission: before }) : () => reset.mutate(key);
+  };
   const write = (permission: ToolPermission) => {
     reset.reset();
     setChosen(permission);
     setOverridden([]);
+    const undo = undoTo();
     set.mutate(
       { ...key, permission },
       {
-        onSuccess: (result) => { setOverridden(result.overriddenBy); editor?.saved(phrase); },
+        onSuccess: (result) => { setOverridden(result.overriddenBy); editor?.saved(phrase, undo); },
         onSettled: () => { setChosen(null); setRestoreFocus(true); },
       },
     );
@@ -410,10 +485,11 @@ export function PermissionControls({ connection, tool, businessFunctionId, canCh
 
   const resetValue = () => {
     set.reset();
+    const undo = undoTo();
     reset.mutate(key, {
       onSuccess: () => {
         setOverridden([]);
-        editor?.saved(phrase);
+        editor?.saved(phrase, undo);
       },
       onSettled: () => setRestoreFocus(true),
     });
@@ -431,7 +507,15 @@ export function PermissionControls({ connection, tool, businessFunctionId, canCh
           </p>
         ) : (
           <>
-            {canChange ? (
+            {canChange && editor ? (
+              <PermissionChoice groupRef={choice} disabled={busy} value={shown ?? EACH_TOOL}
+                label={t("accountMenuLabel", { tool: phrase, account: accountLabel ?? connection.name })}
+                onChoose={(value) => (value === EACH_TOOL ? resetValue() : choose(value))}
+                options={[
+                  ...(tool.toolName === "*" ? [{ value: EACH_TOOL, label: t("eachTool"), disabled: !resettable && shown !== null }] : []),
+                  ...TOOL_PERMISSIONS.map((permission) => ({ value: permission, label: t(`permission.${permission}`) })),
+                ]} />
+            ) : canChange ? (
               <Select value={shown ?? ""} onValueChange={choose} disabled={busy}>
                 <SelectTrigger ref={trigger} aria-label={editor ? t("accountMenuLabel", { tool: phrase, account: accountLabel ?? connection.name }) : t("menuLabel", { tool: phrase })} className={cn("h-8 w-[172px]", shown === null && "text-muted-foreground")}>
                   <SelectValue placeholder={t("eachTool")} />

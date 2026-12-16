@@ -34,15 +34,18 @@ test("a mobile owner can inspect and reverse one agent's service switch using th
   await page.setViewportSize({ width: 400, height: 835 });
   await page.goto(`/c/${co.slug}/teams/${research.slug}/agents/${agent.id}/tools`);
   const section = page.getByRole("combobox", { name: "Agent section" });
-  const service = page.getByRole("button", { name: "Team browser Research login" });
+  const service = page.getByRole("button", { name: /^Team browser/ });
   const toggle = page.getByRole("switch", { name: "Use Team browser for Wren Ito" });
   await expect(section).toHaveValue("tools");
   await expect(service).toBeInViewport({ ratio: 1 });
   await section.focus();
+  // The introduction links to the team's Tools page before the list.
+  await page.keyboard.press("Tab");
+  await expect(page.getByRole("link", { name: "Tools page." })).toBeFocused();
   await page.keyboard.press("Tab");
   await expect(service).toBeFocused();
   await page.keyboard.press("Enter");
-  await expect(service).toHaveAttribute("aria-expanded", "true");
+  await expect(service).toHaveAttribute("aria-current", "true");
   await page.keyboard.press("Tab");
   await expect(toggle).toBeFocused();
   await page.keyboard.press("Space");
@@ -56,7 +59,7 @@ test("a mobile owner can inspect and reverse one agent's service switch using th
   await page.keyboard.press("Enter");
   await expect(page).toHaveURL(/settings\/tools\?function=/);
   await page.goBack();
-  await expect(service).toHaveAttribute("aria-expanded", "true");
+  await expect(service).toHaveAttribute("aria-current", "true");
   await expect(page.getByText("Ask me first")).toBeVisible();
   const actions = page.getByRole("button", { name: "Agent actions" });
   await actions.focus();
