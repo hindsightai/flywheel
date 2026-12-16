@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { MIGRATIONS_DIR, assets, artifacts, documentRevisions, evidenceTypes, evidenceTypeVersions, finalStagePolicies, workProductMemoryCases, pipelineStages, workProductLookbacks, businessFunctions, deliverableTypes, taskComments, workProductActivity, agentWakeupRequests, newId, requestThreads, requestReviewObligations, requestThreadAttempts, taskInteractions } from "@hindsight-os/db";
+import { MIGRATIONS_DIR, tasks, assets, artifacts, documentRevisions, evidenceTypes, evidenceTypeVersions, finalStagePolicies, workProductMemoryCases, pipelineStages, workProductLookbacks, businessFunctions, deliverableTypes, taskComments, workProductActivity, agentWakeupRequests, newId, requestThreads, requestReviewObligations, requestThreadAttempts, taskInteractions } from "@hindsight-os/db";
 import { readFileSync } from "node:fs";
 import { mkdtemp, mkdir, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -928,6 +928,37 @@ describe("the version shown in an inbox publishing review", () => {
     await ctx.runtime.supervisor.sweep(new Date(Date.now() + 16 * 60_000));
     expect(await recoveryWakes()).toHaveLength(3);
   }, 15_000);
+
+  it("resumes the original reviewer outside a different agent's completed revision task", async () => {
+    const short = await aShort({ rule: true });
+    const actor = { companyId, userId: ctx.operator.id, role: "owner" as const };
+    await short.final("proposal.mp4", "A proposal to review.");
+    await ctx.request("PATCH", `${base()}/tasks/${short.task.id}`, { status: "done" }, short.key);
+    const [item] = await ctx.services.requestThreadReads.list(actor);
+    const thread = (await ctx.services.requestThreadReads.detail(actor, item!.id))!;
+    const question = "Which assumptions did you check?";
+    await ctx.services.requestThreadMutations.replyToRequest(thread.id, {
+      deliveryKey: newId(), body: question, expectedAttemptId: thread.currentAttemptId,
+    }, actor);
+    await finishRun(ctx, short.runId);
+    const writer = await hireAgent(ctx, companyId, { role: "general", name: "Proposal writer" });
+    const revision = await createTask(ctx, companyId, { title: "Revise the proposal", assignee: { kind: "agent", id: writer.id } });
+    await ctx.db.update(tasks).set({ status: "done" }).where(eq(tasks.id, short.task.id));
+    await ctx.db.update(requestReviewObligations).set({ taskId: revision.id }).where(eq(requestReviewObligations.threadId, thread.id));
+    await ctx.db.update(agentWakeupRequests).set({ status: "done", resolvedAt: new Date() }).where(eq(agentWakeupRequests.companyId, companyId));
+    const recover = () => ctx.services.requestThreadMutations.retryDeliveries(new Date(Date.now() + 18 * 60_000));
+    const recoveryWakes = async () => (await wakesFor(ctx, companyId, short.editorId)).filter(w => w.idempotencyKey.includes(":review-handoff:"));
+    await recover();
+    expect(await recoveryWakes()).toHaveLength(0);
+    await ctx.db.update(tasks).set({ status: "done" }).where(eq(tasks.id, revision.id));
+    await recover();
+    expect(await recoveryWakes()).toMatchObject([{ taskId: null, status: "pending" }]);
+    ctx.fakeAdapter.behave({ noComment: true });
+    await ctx.runtime.tick();
+    await ctx.runtime.drain();
+    const [delivered] = await recoveryWakes();
+    expect(ctx.fakeAdapter.calls.find(call => call.runId === delivered?.runId)?.prompt).toContain(question);
+  });
 
   it.each(["revising", "stopped", "approved"] as const)("avoids duplicate recovery during rework and after closure for a %s review", async (state) => {
     const short = await aShort({ rule: true });

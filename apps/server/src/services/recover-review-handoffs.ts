@@ -22,8 +22,7 @@ export async function recoverReviewHandoffs(db: Database, wakes: Pick<WakeServic
         sql`greatest(${agentWakeupRequests.createdAt}, ${agentWakeupRequests.resolvedAt}) > ${before.toISOString()}::timestamptz`)));
       const busy = tx.select({ id: runs.id }).from(runs).where(and(eq(runs.agentId, requestThreads.ownerAgentId),
         inArray(runs.status, ["queued", "running", "scheduled_retry"])));
-      const waiting = await tx.select({ thread: requestThreads, message: requestThreadMessages, task: tasks, attempt: requestThreadAttempts,
-        reworkTask: requestReviewObligations.taskId }).from(requestThreads)
+      const waiting = await tx.select({ thread: requestThreads, message: requestThreadMessages, attempt: requestThreadAttempts }).from(requestThreads)
         .innerJoin(agents, and(eq(agents.id, requestThreads.ownerAgentId), eq(agents.status, "active"),
           or(isNull(requestThreads.teamId), eq(agents.teamId, requestThreads.teamId))))
         .innerJoin(requestThreadMessages, sql`${requestThreadMessages.threadId} = ${requestThreads.id} and ${requestThreadMessages.id}::text = ${requestThreads.handoff}->>'ownerMessageId'`)
@@ -42,10 +41,17 @@ export async function recoverReviewHandoffs(db: Database, wakes: Pick<WakeServic
           or(isNull(tasks.status), sql`${tasks.status} <> 'cancelled'`, isNotNull(requestReviewObligations.activeGate)),
           isNull(workProducts.closedAt), isNull(workProducts.sentOutAt)))
         .orderBy(requestThreadMessages.sequence).limit(40);
-      for (const { thread, task, attempt, message, reworkTask } of waiting) {
+      for (const { thread, attempt, message } of waiting) {
+        // Match the review writer's lock order. A revision task belongs to its worker;
+        // only the original reviewer's current, runnable source task can host this wake.
+        const [source] = thread.sourceTaskId ? await tx.select({
+          id: tasks.id, status: tasks.status, assigneeKind: tasks.assigneeKind, assigneeId: tasks.assigneeId, waitsForStage: tasks.waitsForStage,
+        }).from(tasks).where(and(eq(tasks.companyId, thread.companyId), eq(tasks.id, thread.sourceTaskId))).for("update", { skipLocked: true }) : [];
+        if (thread.sourceTaskId && !source) continue;
         const handoff = thread.handoff!;
         const [locked] = await tx.select({ id: requestThreads.id }).from(requestThreads).where(and(
           eq(requestThreads.id, thread.id), eq(requestThreads.ownerAgentId, thread.ownerAgentId!),
+          thread.sourceTaskId ? eq(requestThreads.sourceTaskId, thread.sourceTaskId) : isNull(requestThreads.sourceTaskId),
           sql`${requestThreads.handoff}->>'ownerMessageId' = ${message.id}`,
         )).for("update", { skipLocked: true });
         if (!locked) continue;
@@ -58,8 +64,8 @@ export async function recoverReviewHandoffs(db: Database, wakes: Pick<WakeServic
         if (!eligible) continue;
         const reserved = await reserveReviewRecovery(tx, thread, wakes, now);
         if (!reserved) continue;
-        const taskId = reworkTask && reworkTask !== task?.id ? reworkTask :
-          task && task.assigneeId === thread.ownerAgentId && !["cancelled", "done"].includes(task.status) ? task.id : null;
+        const taskId = source?.assigneeKind === "agent" && source.assigneeId === thread.ownerAgentId && !source.waitsForStage &&
+          !["cancelled", "done", "scheduled"].includes(source.status) ? source.id : null;
         await wakes.enqueue(tx, {
           companyId: thread.companyId, agentId: thread.ownerAgentId!, taskId, reason: "question_answered",
           detail: `review-handoff:${message.id}:${eligible.priorWakeId ?? "initial"}${reserved.generation ? ":" + reserved.generation : ""}`, requestedBy: null,
