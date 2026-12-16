@@ -112,7 +112,7 @@ export async function accountAnswersOfTask(db: Executor, companyId: string, task
       (row.target ? row.handoff?.identityId === held.id : loginAnswers(held, row))) : undefined;
     return {
       account: repo.shownAccount(row),
-      status: row.status === "answered" ? "answered" : row.status === "connected" ? "connected" : "declined",
+      status: row.informationAnswered ? "answered" : row.status === "connected" ? "connected" : "declined",
       answeredBy: row.decidedByKind && row.decidedById ? { kind: row.decidedByKind, id: row.decidedById } : null,
       answeredAt: (row.decidedAt ?? row.createdAt).toISOString(),
       connection: connections.find((connection) => connection.id === row.connectionId)?.name ?? null,
@@ -535,6 +535,7 @@ export function createAccessRequestService(deps: AccessRequestDeps) {
     const open = context?.attemptStatus === "open";
     const connector = row.handoff?.connector;
     return { ...request, ways,
+      ...(open && context.attemptOutcome === "retry_required" ? { retryRequired: true } : {}),
       ...(receivedReply(row, context) ? { replyReceived: true } : {}),
       ...(row.status === "pending" && connector && !row.handoff?.ready && open && context?.attemptId === row.handoff?.attemptId
         ? { connectorPending: { identity: connector.identity, provider: connector.provider } } : {}),
@@ -713,6 +714,9 @@ export function createAccessRequestService(deps: AccessRequestDeps) {
           throw new ConflictError(alreadyConnected(input.account, held, connection.name), { account: input.account, identityId: held.id, connectionId: held.connectionId });
         }
         const request = await insertWithin(tx, companyId, input, by, { runId }, asked, scoped);
+        if (input.target?.operation && taskId) {
+          await tx.insert(accessRequestDependents).values({ requestId: request.id, taskId }).onConflictDoNothing();
+        }
         if (author && taskId && await withdrawBlockQuestion(tx, companyId, taskId, author.agentId)) {
           await deps.governance.recompute(tx, companyId, taskId);
         }
@@ -727,9 +731,6 @@ export function createAccessRequestService(deps: AccessRequestDeps) {
      * P2.5: the same ask, on the caller's transaction, named by the connect task it answers.
      *
      * Picking a solution writes the tasks and these asks on one transaction, so the slot's task and
-        if (input.target?.operation && taskId) {
-          await tx.insert(accessRequestDependents).values({ requestId: request.id, taskId }).onConflictDoNothing();
-        }
      * the ask that answers it either both exist or neither does. An account somebody is already waiting on
      * keeps the ask it has: the partial unique index allows one pending ask per account, and a second row for
      * the same account is the same question twice.
@@ -748,20 +749,6 @@ export function createAccessRequestService(deps: AccessRequestDeps) {
       return insertWithin(tx, companyId, input, by, answers, asked, scoped);
     },
 
-    async list(companyId: string, caller: { agentId: string; taskId: string | null }): Promise<AccessRequest[]> {
-      await requireCompany(companyId);
-      const scope = await browserScopeOfCaller(db, companyId, caller);
-      const requests = (await repo.listAccessRequests(db, companyId)).filter(row => !row.teamId || row.teamId === scope);
-      const visible = await Promise.all(requests.map(async row => {
-        const thread = await findRequestThreadBySource(db, companyId, accessSource(row.id));
-        const source = thread?.sourceTaskId ?? row.taskId ?? (row.sourceRunId ? (await findRun(db, companyId, row.sourceRunId))?.taskId : null);
-        const [task] = source ? await db.select({ recipient: mailRecipient }).from(tasks)
-          .where(and(eq(tasks.companyId, companyId), eq(tasks.id, source))) : [];
-        if ((thread?.recipientUserId || task?.recipient) && (!source || source !== caller.taskId)) return null;
-        const context = row.status === "pending" ? await requestContextForSource(db, companyId, accessSource(row.id)) : undefined;
-        return { ...repo.toAccessRequest(row), ...(thread ? { requestThreadId: thread.id } : {}),
-          ...(receivedReply(row, context) ? { replyReceived: true } : {}) };
-      }));
     async acknowledge(companyId: string, id: string, caller: { agentId: string; taskId: string | null; runId: string | null },
       attemptId: string, message: string) {
       return db.transaction(async tx => {
@@ -772,10 +759,10 @@ export function createAccessRequestService(deps: AccessRequestDeps) {
         if (context.attemptId !== attemptId || row.target || row.taskId || row.handoff) {
           throw new ConflictError("This request requires an access decision");
         }
-        if (row.status === "answered") return repo.toAccessRequest(row);
+        if (row.informationAnswered) return repo.toAccessRequest(row);
         if (!receivedReply(row, context) || context.attemptOutcome === "recheck_requested") throw new ConflictError("No owner reply to acknowledge");
         const by = { kind: "agent" as const, id: caller.agentId };
-        const updated = await repo.decideAccessRequest(tx, id, "answered", by, null);
+        const updated = await repo.updateAccessRequest(tx, id, { status: "declined", informationAnswered: true, decidedAt: new Date(), decidedByKind: by.kind, decidedById: by.id });
         await publishAuthoredRequest(tx, { companyId, agentId: caller.agentId, taskId: caller.taskId }, {
           threadId: context.threadId, subject: context.subject, deliveryKey: attemptId, body: message,
         });
@@ -814,6 +801,20 @@ export function createAccessRequestService(deps: AccessRequestDeps) {
       });
     },
 
+    async list(companyId: string, caller: { agentId: string; taskId: string | null }): Promise<AccessRequest[]> {
+      await requireCompany(companyId);
+      const scope = await browserScopeOfCaller(db, companyId, caller);
+      const requests = (await repo.listAccessRequests(db, companyId)).filter(row => !row.teamId || row.teamId === scope);
+      const visible = await Promise.all(requests.map(async row => {
+        const thread = await findRequestThreadBySource(db, companyId, accessSource(row.id));
+        const source = thread?.sourceTaskId ?? row.taskId ?? (row.sourceRunId ? (await findRun(db, companyId, row.sourceRunId))?.taskId : null);
+        const [task] = source ? await db.select({ recipient: mailRecipient }).from(tasks)
+          .where(and(eq(tasks.companyId, companyId), eq(tasks.id, source))) : [];
+        if ((thread?.recipientUserId || task?.recipient) && (!source || source !== caller.taskId)) return null;
+        const context = row.status === "pending" ? await requestContextForSource(db, companyId, accessSource(row.id)) : undefined;
+        return { ...repo.toAccessRequest(row), ...(thread ? { requestThreadId: thread.id } : {}),
+          ...(receivedReply(row, context) ? { replyReceived: true } : {}) };
+      }));
       return visible.filter(row => row !== null);
     },
 
@@ -1020,6 +1021,9 @@ export function createAccessRequestService(deps: AccessRequestDeps) {
       return executor ? handoff(executor) : db.transaction(handoff);
     },
 
+    async checkConnectorAction(companyId: string, userId: string, binding: AccessConnectBinding, identity: string, provider: AggregatorProvider) {
+      await db.transaction((tx) => connectorAction(tx, companyId, userId, binding, identity, provider));
+    },
 
     async beginConnector(companyId: string, userId: string, binding: AccessConnectBinding, identity: string, provider: AggregatorProvider): Promise<ConnectorConnectResult> {
       const row = await db.transaction((tx) => connectorAction(tx, companyId, userId, binding, identity, provider));

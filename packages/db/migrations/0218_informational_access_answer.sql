@@ -1,1 +1,1 @@
-ALTER TYPE "hindsight_os"."access_request_status" ADD VALUE 'answered';
+ALTER TABLE "hindsight_os"."access_requests" ADD COLUMN "information_answered" boolean DEFAULT false NOT NULL;

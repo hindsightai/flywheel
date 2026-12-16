@@ -225,6 +225,13 @@
           "primaryKey": false,
           "notNull": true,
           "default": "now()"
+        },
+        "information_answered": {
+          "name": "information_answered",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
         }
       },
       "indexes": {
@@ -34109,8 +34116,7 @@
       "values": [
         "pending",
         "connected",
-        "declined",
-        "answered"
+        "declined"
       ]
     },
     "hindsight_os.act_kind": {

@@ -189,7 +189,7 @@ export const routineOnMissed = hos.enum("routine_on_missed", ["skip", "catch_up"
 /** An assumption stays `open` until a finding confirms or refutes it; the row keeps which, so a refuted one is not quietly forgotten. */
 export const assumptionStatus = hos.enum("assumption_status", ["open", "confirmed", "refuted"]);
 /** An ask for an account: `pending` until the operator connects it or says no. */
-export const accessRequestStatus = hos.enum("access_request_status", ["pending", "connected", "declined", "answered"]);
+export const accessRequestStatus = hos.enum("access_request_status", ["pending", "connected", "declined"]);
 
 // ---- P2: teams, business functions, and what they promise ----
 /**
@@ -4692,6 +4692,8 @@ export const accessRequests = hos.table(
     requestedByKind: actorKind("requested_by_kind"),
     requestedById: uuid("requested_by_id"),
     status: accessRequestStatus("status").notNull().default("pending"),
+    // A declined access grant can still have answered the agent's informational question.
+    informationAnswered: boolean("information_answered").notNull().default(false),
     connectionId: uuid("connection_id").references(() => toolConnections.id, { onDelete: "set null" }),
     /**
      * P2.5: the saved login this ask signs in on. Null until somebody presses "Sign in once".

@@ -178,6 +178,9 @@
     "connectToolWithProvider": "Connect {tool} with {provider, select, composio {Composio} arcade {Arcade} other {the provider}}",
     "useSavedAccessLogin": "Use {name}",
     "dismissedFeedback": "Dismissed the invitation to give feedback.",
+    "accessCheckFailed": "The team could not complete the access check.",
+    "retryAccessCheck": "Retry access check",
+    "retryAccessReply": "Retry the access check.",
     "accessReplyReceived": "Reply received. The connection is still pending.",
     "verifyingAccess": "The team is checking access to the requested account.",
     "openConnectionSignIn": "Open sign-in",
@@ -3308,6 +3311,18 @@
       "replyToRequest": {
         "done": "{agent} replied in the request thread",
         "tried": "{agent} tried to reply in the request thread"
+      },
+      "recheckAccess": {
+        "done": "{agent} requested another access check",
+        "tried": "{agent} tried to request another access check"
+      },
+      "acknowledgeAccess": {
+        "done": "{agent} acknowledged the answer",
+        "tried": "{agent} tried to acknowledge the answer"
+      },
+      "classifyAccess": {
+        "done": "{agent} identified the requested resource",
+        "tried": "{agent} tried to identify the requested resource"
       },
       "reportAccountAccess": {
         "done": "{agent} reported which account it could access",

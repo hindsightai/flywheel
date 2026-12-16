@@ -21,7 +21,7 @@ export function toAccessRequest(row: AccessRequestRow): AccessRequest {
     ...(row.target ? { target: row.target, verifying: row.status === "pending" && row.handoff?.ready === true } : {}),
     origins: row.origins,
     requestedBy: toActor(row.requestedByKind, row.requestedById),
-    status: row.status,
+    status: row.informationAnswered ? "answered" : row.status,
     connectionId: row.connectionId,
     taskId: row.taskId,
     identity: row.identity,
