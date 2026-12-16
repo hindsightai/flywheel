@@ -17,9 +17,8 @@ type CardLink = Extract<DashboardWidget, { kind: "inventory" }>["cardLink"];
 
 function usesDocumentCard(item: WorkProductListItem, cardLink: CardLink) {
   const format = item.type.deliverableMedia;
-  if (format) return format === "file";
-  if (cardLink === "published_work") return true;
-  return !item.flags.waitingOnYou && !item.preview?.mediaArtifactId && Boolean(item.preview?.text);
+  // A text preview can also be the script of a work product awaiting its final media.
+  return format === "file" || (format === null && cardLink === "published_work");
 }
 
 function publishedHref(item: WorkProductListItem, cardLink: CardLink) {
