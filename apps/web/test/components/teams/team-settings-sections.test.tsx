@@ -83,13 +83,12 @@ describe("TeamTools", () => {
     ]);
     renderWithProviders(<TeamTools team={{ slug: "video-production" }} functions={[businessFunction(), businessFunction({ id: functionIds.sre, name: "SRE" })]} />, { company: company() });
     const user = userEvent.setup();
-    expect(await screen.findByRole("button", { name: /Notion of shorts/ })).toHaveAttribute("aria-expanded", "false");
+    expect(await screen.findByRole("button", { name: /Notion of shorts/ })).toHaveAttribute("aria-current", "true");
     expect(screen.queryByText("Notion of SRE")).toBeNull();
     await user.selectOptions(screen.getByRole("combobox", { name: "Business function" }), functionIds.sre);
     expect(new URLSearchParams(location.search).get("function")).toBe(functionIds.sre);
-    const service = await screen.findByRole("button", { name: /Notion of SRE/ });
+    expect(await screen.findByRole("button", { name: /Notion of SRE/ })).toHaveAttribute("aria-current", "true");
     await user.type(screen.getByRole("searchbox"), "update_page");
-    expect(service).toHaveAttribute("aria-expanded", "true");
     expect(screen.getByText("Update page")).toBeVisible();
     await user.click(screen.getByRole("checkbox", { name: "Team overrides only" }));
     expect(screen.queryByText("Update page")).toBeNull();
@@ -111,7 +110,8 @@ describe("TeamTools", () => {
     const research = await screen.findByRole("button", { name: /Notion.*Research/ });
     expect(screen.getByRole("button", { name: /Notion.*Publishing/ })).toBeVisible();
     await userEvent.click(research);
-    expect(screen.getByText("Permission changes apply to both accounts on Shared connector.")).toBeVisible();
+    expect(research).toHaveAttribute("aria-current", "true");
+    expect(screen.getByText("Changes here also apply to the other Notion account: Publishing.")).toBeVisible();
   });
 
   it("reviews the checked account and login from the selected action on a custom function", async () => {
@@ -151,12 +151,11 @@ describe("TeamTools", () => {
     const user = userEvent.setup();
     await user.click(await screen.findByRole("button", { name: /Research account/ }));
     const row = screen.getByTestId("permission-row");
-    const menu = within(row).getByRole("combobox");
-    await user.click(menu);
-    await user.click(screen.getByRole("option", { name: "Off" }));
+    await user.click(within(row).getByRole("radio", { name: "Off" }));
     expect(await within(row).findByRole("alert")).toHaveTextContent("The permission could not be saved");
-    expect(menu).toHaveTextContent("Allow");
-    await waitFor(() => expect(menu).toHaveFocus());
+    const allow = within(row).getByRole("radio", { name: "Allow" });
+    expect(allow).toHaveAttribute("aria-checked", "true");
+    await waitFor(() => expect(allow).toHaveFocus());
   });
 
   it("opens the governing organization row and carries a return path to the locked team action", async () => {
@@ -176,6 +175,40 @@ describe("TeamTools", () => {
     const back = new URL(org.searchParams.get("returnTo")!, location.origin);
     expect(back.pathname).toBe("/c/acme/teams/custom-team/settings/tools");
     expect(Object.fromEntries(back.searchParams)).toMatchObject({ action: "update_page", function: functionIds.shorts, connection: functionIds.invoices });
+  });
+
+  it("shows the risky action first, counts it, sets it to Ask me first for the team, and undoes the change", async () => {
+    const data = list(functionIds.shorts, "Sandbox");
+    const written = (permission: string | null) => ({ businessFunctionId: functionIds.shorts, connectionId: data.items[0]!.connectionId, toolName: "delete_page", scope: "team", permission, previous: "allow", released: 0, overriddenBy: [] });
+    const items = data.items.map(c => ({ ...c, tools: [
+      { ...c.tools[0]!, toolName: "delete_page", phrase: "delete page", effect: "delete" },
+      ...c.tools,
+    ] }));
+    const calls = mockFetch([
+      { path: api("/me"), body: me() },
+      { path: `${permissions}?businessFunctionId=${functionIds.shorts}`, body: { ...data, items } },
+      { method: "PUT", path: permissions, body: written("ask") },
+      { method: "DELETE", path: new RegExp(`${permissions.replace(/[/.]/g, "\\$&")}\\?`), status: 200, body: written(null) },
+      { path: api(`/companies/${ids.company}/access-requests`), body: { items: [], browserConnectionId: null } },
+    ]);
+    renderWithProviders(<TeamTools team={{ slug: "custom-team" }} functions={[businessFunction()]} />, { company: company() });
+    const user = userEvent.setup();
+    expect(await screen.findByTestId("tools-summary")).toHaveTextContent("1 action that can delete, spend or publish runs without asking");
+    expect(screen.getByRole("button", { name: /Sandbox/ })).toHaveTextContent("1 risky");
+    const rows = screen.getAllByTestId("permission-row");
+    expect(rows[0]).toHaveAttribute("data-tool", "delete_page");
+    expect(within(rows[0]!).getByText("Can delete")).toBeVisible();
+    expect(screen.getByRole("heading", { name: "Can delete, spend or publish" })).toBeVisible();
+
+    await user.click(screen.getByRole("button", { name: "Set the risky action to Ask me first" }));
+    await waitFor(() => expect(calls.filter(call => call.method === "PUT")).toHaveLength(1));
+    expect(calls.find(call => call.method === "PUT")!.body).toMatchObject({ businessFunctionId: functionIds.shorts, toolName: "delete_page", permission: "ask" });
+    const status = screen.getByRole("status");
+    await waitFor(() => expect(status).toHaveTextContent("1 risky action on Sandbox saved for Example channel."));
+
+    await user.click(within(status).getByRole("button", { name: "Undo" }));
+    await waitFor(() => expect(calls.filter(call => call.method === "DELETE")).toHaveLength(1));
+    expect(calls.find(call => call.method === "DELETE")!.url).toContain("toolName=delete_page");
   });
 
   it("with one function, shows no function heading", async () => {
