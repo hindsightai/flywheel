@@ -1,6 +1,6 @@
-import { documentRevisions, documents, facts, measures, teams, workProductActivity, workProductLookbacks, workProductMemoryCases as cases, type Executor } from "@hindsight-os/db";
+import { documentRevisions, documents, facts, measures, teams, workProductActivity, allWorkProductLookbacks as workProductLookbacks, workProductMemoryCases as cases, type Executor } from "@hindsight-os/db";
 import { TerminalWorkAccount, WORK_PRODUCT_DELIVERABLE_KEY } from "@hindsight-os/shared";
-import { and, desc, eq, isNull, sql } from "drizzle-orm";
+import { getViewSelectedFields, and, desc, eq, isNull, sql } from "drizzle-orm";
 import { lookbackEvidence } from "./lookback-evidence";
 import { accountSource, currentDocument, publicAuthoringTask, type memoryContext } from "./work-product-memory-evidence";
 
@@ -49,7 +49,7 @@ const sourceLabels: Record<string, string> = {
 export async function terminalDescription(tx: Executor, ctx: Context) {
   const policy = ctx.type.workMemoryPolicy;
   if (policy && policy.mode !== "all") return null;
-  const [saved] = await tx.select({ receipt: workProductLookbacks, doc: documents, rev: documentRevisions })
+  const [saved] = await tx.select({ receipt: getViewSelectedFields(workProductLookbacks), doc: documents, rev: documentRevisions })
     .from(workProductLookbacks)
     .innerJoin(documentRevisions, eq(documentRevisions.id, workProductLookbacks.accountRevisionId))
     .innerJoin(documents, eq(documents.currentRevisionId, documentRevisions.id))

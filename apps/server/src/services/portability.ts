@@ -16,7 +16,7 @@ import {
   taskInteractions,
   taskAttachments,
   toolConnections,
-  workProductLookbacks,
+  allWorkProductLookbacks as workProductLookbacks,
   type Database,
 } from "@hindsight-os/db";
 import {

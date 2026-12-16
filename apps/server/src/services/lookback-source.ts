@@ -2,10 +2,10 @@ import { memoryContext } from "./work-product-memory-evidence";
 import { accountCitations, terminalReadings, currentAccount } from "./terminal-work-account";
 import {
   documentAnnotationComments, documentAnnotations, documentReviewSubmissions, documentRevisions, requestThreadMessages, skillFiles, skillVersions, taskActivity, taskComments, taskInteractions, tasks,
-  workProducts, type Database,
+  workProducts, workProductEvidence, workProductActivity, type Database,
 } from "@hindsight-os/db";
 import type { LookbackSource } from "@hindsight-os/shared";
-import { and, eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import type { AgentPrincipal } from "../auth/current-actor";
 import { ConflictError, NotFoundError } from "../errors";
 import { assignedLookback } from "./lookback-reports";
@@ -49,6 +49,18 @@ export function readLookbackSource(db: Database, principal: AgentPrincipal & { r
             readings: ctx ? await terminalReadings(tx, ctx) : [], shareableSources,
             outcome: receipt.terminalOutcome, stagesAtClosure: receipt.stages, sourceRefs };
         }
+        break;
+      case "observation":
+        [content] = await tx.select({ id: workProductEvidence.id, policyId: workProductEvidence.policyId, revisionId: workProductEvidence.revisionId,
+          reporter: workProductEvidence.reporter, actorId: workProductEvidence.actorId, recordedAt: workProductEvidence.recordedAt,
+          observedAt: workProductEvidence.observedAt, publicationTimePrecision: sql<string | null>`${workProductEvidence.sourceRecord}->>'publicationTimePrecision'`,
+          sourceDocumentRevisionId: workProductEvidence.sourceDocumentRevisionId })
+          .from(workProductEvidence).where(and(eq(workProductEvidence.companyId, companyId),
+            eq(workProductEvidence.workProductId, receipt.workProductId), eq(workProductEvidence.id, id)));
+        break;
+      case "activity":
+        [content] = await tx.select().from(workProductActivity).where(and(eq(workProductActivity.companyId, companyId),
+          eq(workProductActivity.workProductId, receipt.workProductId), eq(workProductActivity.id, id)));
         break;
       case "failure":
         content = await readFailureSequence(tx, companyId, id);

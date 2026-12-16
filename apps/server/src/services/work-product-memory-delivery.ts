@@ -1,7 +1,7 @@
 import { terminalReadings } from "./terminal-work-account";
 import { memoryContext } from "./work-product-memory-evidence";
 import { reconcileLegacyLookbacks } from "./legacy-lookback-reconciliation";
-import { workProductMemoryCases as cases, workProductLookbacks, documentRevisions, type Executor, type Database } from "@hindsight-os/db";
+import { workProductMemoryCases as cases, workProducts, allWorkProductLookbacks, workProductLookbackHistory, workProductLookbacks, documentRevisions, type Executor, type Database } from "@hindsight-os/db";
 import type { RetainDocumentInput } from "@hindsight-os/hindsight-client";
 import { and, eq, gt, lte, sql } from "drizzle-orm";
 import type { Logger } from "../log";
@@ -19,14 +19,14 @@ async function documentOf(tx: Executor, row: Case): Promise<RetainDocumentInput>
   const timestamp = row.sourceDate.toISOString();
   const [finding] = row.lookbackRevisionId
     ? await tx
-        .select({ revision: documentRevisions, findings: workProductLookbacks.findings })
-        .from(workProductLookbacks)
-        .innerJoin(documentRevisions, eq(documentRevisions.id, workProductLookbacks.reportRevisionId))
+        .select({ revision: documentRevisions, findings: allWorkProductLookbacks.findings })
+        .from(allWorkProductLookbacks)
+        .innerJoin(documentRevisions, eq(documentRevisions.id, allWorkProductLookbacks.reportRevisionId))
         .where(
           and(
-            eq(workProductLookbacks.workProductId, row.workProductId),
-            eq(workProductLookbacks.teamId, row.teamId),
-            eq(workProductLookbacks.businessFunctionId, row.businessFunctionId),
+            eq(allWorkProductLookbacks.workProductId, row.workProductId),
+            eq(allWorkProductLookbacks.teamId, row.teamId),
+            eq(allWorkProductLookbacks.businessFunctionId, row.businessFunctionId),
             eq(documentRevisions.companyId, row.companyId),
             eq(documentRevisions.id, row.lookbackRevisionId),
           ),
@@ -158,6 +158,7 @@ export function createWorkProductMemoryDelivery(
           }
           if (retaining) await target.hindsight.retainDocument(await documentOf(tx, row), shutdown.signal);
           else await target.hindsight.removeDocument({ bankId: row.bankId, documentId }, shutdown.signal);
+          await tx.select({ id: workProducts.id }).from(workProducts).where(eq(workProducts.id, row.workProductId)).for("update");
           // Authorization can change during the call, including through a source update outside the workflow.
           if (row.desiredOperation === "retain" && !(await isWorkMemoryCurrent(tx, row)))
             await refreshWorkMemoryWithin(tx, row.workProductId);
@@ -173,15 +174,16 @@ export function createWorkProductMemoryDelivery(
             })
             .where(eq(cases.id, id));
           if (retaining && row.lookbackRevisionId) {
-            await tx
-              .update(workProductLookbacks)
-              .set({ retentionStatus: "delivered", retainedRevisionId: row.lookbackRevisionId, lastDeliveryError: null })
-              .where(
-                and(
-                  eq(workProductLookbacks.workProductId, row.workProductId),
-                  eq(workProductLookbacks.reportRevisionId, row.lookbackRevisionId),
-                ),
-              );
+            for (const reviews of [workProductLookbacks, workProductLookbackHistory]) {
+              const delivered = await tx.update(reviews)
+                .set({ retentionStatus: "delivered", retainedRevisionId: row.lookbackRevisionId, lastDeliveryError: null })
+                .where(and(eq(reviews.workProductId, row.workProductId), eq(reviews.reportRevisionId, row.lookbackRevisionId),
+                  eq(reviews.retentionStatus, "pending"))).returning({ generation: reviews.generation });
+              if (delivered.length) {
+                await refreshWorkMemoryWithin(tx, row.workProductId);
+                break;
+              }
+            }
           }
           return 1;
         });

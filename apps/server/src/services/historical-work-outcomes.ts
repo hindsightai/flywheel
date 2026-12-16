@@ -8,6 +8,7 @@ import { findDeliveryApproval } from "../repos/interactions";
 import { completedOutcome, workOutcomeSql } from "../repos/work-outcomes";
 import { currentDeliverableRevisionId } from "../repos/work-product-reads";
 import { insertWorkProductActivity } from "../repos/work-products";
+import { captureLookbackWithin } from "./work-product-lookbacks";
 import { refreshWorkMemoryWithin } from "./work-product-memory";
 
 type Scope = { companyId: string; functionId?: string; workId?: string; after?: string; limit?: number };
@@ -87,22 +88,17 @@ export async function reconcileHistoricalWork(db: Database, scope: Scope, apply:
         note = `Publication date corrected from the handoff date to ${outcome.completedAt} using accepted evidence for revision ${outcome.revisionId}.`;
       const [correction] = note ? await tx.select({ id: workProductActivity.id }).from(workProductActivity)
         .where(and(eventScope, eq(workProductActivity.kind, "outcome_corrected"), eq(workProductActivity.note, note))).limit(1) : [];
-      const [receipt] = await tx.select().from(workProductLookbacks).where(eq(workProductLookbacks.workProductId, workId));
+      const [receipt] = await tx.select().from(workProductLookbacks)
+        .where(and(eq(workProductLookbacks.workProductId, workId), eq(workProductLookbacks.companyId, scope.companyId)));
       const expected = work.stopReason ? "stopped" : completedOutcome(outcome);
-      const date = work.stopReason ? work.closedAt : outcome.completedAt ? new Date(outcome.completedAt) : null;
-      const fixReceipt = !!receipt && (!receipt.retiredReason || receipt.retiredReason === "outcome_unverified") &&
-        (expected ? receipt.retiredReason !== null || expected !== receipt.terminalOutcome || date?.getTime() !== receipt.closedAt.getTime()
-          : receipt.retiredReason !== "outcome_unverified");
+      const fixReceipt = !!receipt && (expected ? await captureLookbackWithin(tx, work, false) : !receipt.retiredReason);
       const needsCorrection = !!restore || (!!note && !correction) || fixReceipt;
-      rows.push({ workProductId: workId, functionId: work.businessFunctionId, wasInPublishedGallery, classification, outcome, approvalId: approval?.id ?? null, restoredApprovalId: restore?.id ?? null, handoffEventId: handoff?.id ?? null, needsCorrection });
+      rows.push({ workProductId: workId, functionId: work.businessFunctionId, wasInPublishedGallery, classification, outcome, approvalId: approval?.id ?? null, restoredApprovalId: restore?.id ?? null, handoffEventId: handoff?.id ?? null, lookbackCorrection: fixReceipt, needsCorrection });
       if (!apply || !needsCorrection) continue;
       if (note && !correction) await insertWorkProductActivity(tx, { companyId: work.companyId, workProductId: work.id, kind: "outcome_corrected", actor: null, note });
       if (fixReceipt) {
-        if (expected && date) {
-          await tx.update(workProductLookbacks).set({ terminalOutcome: expected, closedAt: date, retiredReason: null })
-            .where(eq(workProductLookbacks.workProductId, workId));
-        }
-        else await tx.update(workProductLookbacks).set({ retiredReason: "outcome_unverified" }).where(eq(workProductLookbacks.workProductId, workId));
+        if (expected) await captureLookbackWithin(tx, work);
+        else await tx.update(workProductLookbacks).set({ retiredReason: "outcome_unverified" }).where(and(eq(workProductLookbacks.workProductId, workId), eq(workProductLookbacks.generation, receipt!.generation)));
       }
       await refreshWorkMemoryWithin(tx, workId);
       corrections++;

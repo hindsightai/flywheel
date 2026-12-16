@@ -5,9 +5,11 @@ import { requireWorkMemoryBank } from "./work-product-memory-bank";
 import { isWorkMemoryCurrent, refreshWorkMemoryWithin } from "./work-product-memory";
 import { feedbackCitation } from "./feedback-decisions";
 import { createPersonNotes } from "./person-notes";
-import { and, eq, inArray } from "drizzle-orm";
+import { getViewSelectedFields, and, eq, inArray } from "drizzle-orm";
 import {
   businessFunctions,
+  allWorkProductLookbacks,
+  legacyLookbackDocuments,
   documentRevisions,
   tasks,
   workProducts,
@@ -30,7 +32,7 @@ import { lookbackEvidence } from "./work-product-lookbacks";
 type Receipt = typeof workProductLookbacks.$inferSelect;
 type Reviewer = AgentPrincipal & { runId: string };
 const receipts = workProductLookbacks;
-const receiptKey = (r: Receipt) => and(eq(receipts.workProductId, r.workProductId), eq(receipts.companyId, r.companyId));
+const receiptKey = (r: Receipt) => and(eq(receipts.companyId, r.companyId), eq(receipts.workProductId, r.workProductId), eq(receipts.generation, r.generation));
 const distinct = (values: string[]) => [...new Set(values)].sort();
 
 function tags(receipt: Receipt, stageIds: string[]) {
@@ -201,24 +203,25 @@ export function createLookbackReports(deps: {
     const unavailable = { answer: "No verified earlier lookbacks were found in this scope.", references: [] };
     if (!ids.length) return unavailable;
     const sources = await deps.db
-      .select({ receipt: receipts, doc: documentRevisions.documentId, number: documentRevisions.revisionNumber, account: cases })
-      .from(receipts)
-      .innerJoin(documentRevisions, eq(documentRevisions.id, receipts.reportRevisionId))
-      .leftJoin(cases, and(eq(cases.workProductId, receipts.workProductId), eq(cases.bankId, target.bankId)))
+      .select({ receipt: getViewSelectedFields(allWorkProductLookbacks), doc: documentRevisions.documentId, number: documentRevisions.revisionNumber, account: cases, legacyRevision: legacyLookbackDocuments.reportRevisionId })
+      .from(allWorkProductLookbacks)
+      .innerJoin(documentRevisions, eq(documentRevisions.id, allWorkProductLookbacks.reportRevisionId))
+      .leftJoin(legacyLookbackDocuments, and(eq(legacyLookbackDocuments.companyId, allWorkProductLookbacks.companyId), eq(legacyLookbackDocuments.workProductId, allWorkProductLookbacks.workProductId)))
+      .leftJoin(cases, and(eq(cases.workProductId, allWorkProductLookbacks.workProductId), eq(cases.bankId, target.bankId)))
       .where(
         and(
-          eq(receipts.companyId, receipt.companyId),
-          eq(receipts.teamId, receipt.teamId),
-          eq(receipts.businessFunctionId, receipt.businessFunctionId),
-          eq(receipts.disposition, "finding"),
-          inArray(receipts.workProductId, ids),
+          eq(allWorkProductLookbacks.companyId, receipt.companyId),
+          eq(allWorkProductLookbacks.teamId, receipt.teamId),
+          eq(allWorkProductLookbacks.businessFunctionId, receipt.businessFunctionId),
+          eq(allWorkProductLookbacks.disposition, "finding"),
+          inArray(allWorkProductLookbacks.workProductId, ids),
         ),
       );
-    const byId = new Map(sources.map((row) => [row.receipt.workProductId, row]));
     const references = [];
     for (const source of result.sources) {
       const match = /^(work_product|lookback):(.+)$/.exec(source.documentId);
-      const row = match && byId.get(match[2]!);
+      const row = match && sources.find(r => r.receipt.workProductId === match[2] && r.receipt.reportRevisionId ===
+        (match[1] === "lookback" ? r.legacyRevision : r.account?.lookbackRevisionId));
       if (
         !row ||
         !row.receipt.reportRevisionId ||

@@ -22,7 +22,7 @@ export async function isVerifiedLegacyLookback(db: Executor, scope: ReportScope,
 /** Only upgrade candidates require proof of their original audience before copying the report to work history. */
 export async function canAttachLookback(db: Executor, scope: ReportScope, bankId: string | null) {
   const [row] = await db.select().from(legacy).where(legacyKey(scope));
-  if (!row) return true;
+  if (!row || (row.status === "retired" && row.reportRevisionId !== scope.reportRevisionId)) return true;
   if (!bankId || row.status === "verify_original" || row.status === "review") return false;
   const [binding] = await db.select().from(bindings).where(and(eq(bindings.companyId, scope.companyId), eq(bindings.bankId, bankId)));
   return !!binding && sameReport(row, scope, bankId, binding.providerFingerprint);

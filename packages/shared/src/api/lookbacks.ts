@@ -54,6 +54,6 @@ export const LookbackThread = z.object({
 });
 export type LookbackThread = z.infer<typeof LookbackThread>;
 
-export const LookbackSourceRef = z.string().regex(/^(work_product|task|failure|interaction|decision|thread|inbox|comment|annotation|revision|skill_version):[0-9a-f-]{36}$/i);
+export const LookbackSourceRef = z.string().regex(/^(work_product|activity|observation|task|failure|interaction|decision|thread|inbox|comment|annotation|revision|skill_version):[0-9a-f-]{36}$/i);
 export const LookbackSource = z.object({ sourceRef: LookbackSourceRef, content: z.record(z.string(), z.unknown()) });
 export type LookbackSource = z.infer<typeof LookbackSource>;

@@ -1,7 +1,7 @@
 import { and, eq, inArray, isNull, lte } from "drizzle-orm";
 import {
   businessFunctions, documentRevisions, documents, legacyLookbackDocuments as legacy,
-  workProductLookbacks as reports, workProductMemoryCases as cases, type Database, type Executor,
+  allWorkProductLookbacks as reports, workProductMemoryCases as cases, type Database, type Executor,
 } from "@hindsight-os/db";
 import type { HindsightDocumentProof } from "@hindsight-os/hindsight-client";
 import { findCompanyById } from "../repos/companies";

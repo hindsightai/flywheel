@@ -2,6 +2,7 @@ import { terminalDescription, terminalReadings, shareableStopReason } from "./te
 import { canAttachLookback } from "./legacy-lookback-identity";
 import { isDeepStrictEqual } from "node:util";
 import {
+  legacyLookbackDocuments,
   deliverableTypes,
   documentRevisions,
   documents,
@@ -9,11 +10,11 @@ import {
   tasks,
   workProductMemoryCases as cases,
   workProducts,
-  workProductLookbacks,
+  allWorkProductLookbacks as workProductLookbacks,
   type Executor,
 } from "@hindsight-os/db";
 import { ApprovePayload, SubmitWorkMemory, WorkMemoryPolicy, WORK_PRODUCT_DELIVERABLE_KEY } from "@hindsight-os/shared";
-import { and, eq, inArray, or, sql } from "drizzle-orm";
+import { getViewSelectedFields, and, asc, desc, eq, inArray, isNull, or, sql } from "drizzle-orm";
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from "../errors";
 import { lookbackEvidence } from "./lookback-evidence";
 import { feedbackCitation } from "./feedback-decisions";
@@ -137,26 +138,37 @@ async function terminalAccount(tx: Executor, ctx: Context) {
 }
 
 async function findingRevision(tx: Executor, ctx: Context) {
-  const [receipt] = await tx
-    .select()
+  const reports = await tx
+    .select({ receipt: getViewSelectedFields(workProductLookbacks) })
     .from(workProductLookbacks)
+    .leftJoin(legacyLookbackDocuments, eq(legacyLookbackDocuments.workProductId, workProductLookbacks.workProductId))
     .where(
       and(
         eq(workProductLookbacks.companyId, ctx.work.companyId),
         eq(workProductLookbacks.workProductId, ctx.work.id),
         eq(workProductLookbacks.businessFunctionId, ctx.work.businessFunctionId),
         eq(workProductLookbacks.teamId, ctx.team.id),
+        isNull(workProductLookbacks.retiredReason),
         eq(workProductLookbacks.disposition, "finding"),
       ),
+    ).orderBy(
+      desc(sql`coalesce(${legacyLookbackDocuments.status} <> 'retired' and ${legacyLookbackDocuments.reportRevisionId} = ${workProductLookbacks.reportRevisionId}, false)`),
+      desc(sql`${workProductLookbacks.retentionStatus} = 'pending'`),
+      asc(sql`case when ${workProductLookbacks.retentionStatus} = 'pending' then ${workProductLookbacks.generation} end`),
+      desc(workProductLookbacks.generation),
     );
-  if (!receipt?.reportRevisionId || receipt.retiredReason) return null;
-  if (!(await canAttachLookback(tx, { ...receipt, reportRevisionId: receipt.reportRevisionId }, ctx.team.hindsightBankId))) return null;
-  const evidence = await lookbackEvidence(tx, receipt);
-  const allowed = new Set(evidence.sourceRefs);
-  for (const ref of new Set(receipt.findings.flatMap((f) => f.sourceRefs))) {
-    if (!allowed.has(ref) && !(await feedbackCitation(tx, createPersonNotes({ db: tx }), receipt, ref))) return null;
+  // Deliver earlier pending findings first. A revoked citation cannot block a later verifiable report.
+  for (const { receipt } of reports) {
+    if (!receipt.reportRevisionId || !(await canAttachLookback(tx, { ...receipt, reportRevisionId: receipt.reportRevisionId }, ctx.team.hindsightBankId))) continue;
+    const evidence = await lookbackEvidence(tx, receipt);
+    const allowed = new Set(evidence.sourceRefs);
+    const refs = new Set(receipt.findings.flatMap(f => f.sourceRefs));
+    for (const ref of refs) {
+      if (!allowed.has(ref) && await feedbackCitation(tx, createPersonNotes({ db: tx }), receipt, ref)) allowed.add(ref);
+    }
+    if ([...refs].every(ref => allowed.has(ref))) return receipt.reportRevisionId;
   }
-  return receipt.reportRevisionId;
+  return null;
 }
 
 export async function isWorkMemoryCurrent(tx: Executor, row: MemoryRow): Promise<boolean> {

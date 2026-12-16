@@ -5148,29 +5148,33 @@ export const workProductMemoryCases = hos.table("work_product_memory_cases", {
 ]);
 
 /** One prospective review of a terminal product. Task creation and report delivery claim this row independently. */
+const lookbackColumns = (archived = false) => ({
+  generation: integer("generation").notNull().default(1),
+  evidenceKey: text("evidence_key"),
+  companyId: companyId(),
+  workProductId: uuid("work_product_id").notNull().references(() => workProducts.id, { onDelete: "cascade" }),
+  teamId: uuid("team_id").notNull().references(() => teams.id, { onDelete: "cascade" }),
+  businessFunctionId: uuid("business_function_id").notNull().references(() => businessFunctions.id, { onDelete: "cascade" }),
+  terminalOutcome: text("terminal_outcome").$type<"sent_out" | "closed" | "stopped" | "handed_over" | "published" | "completed">().notNull(),
+  closedAt: tz("closed_at").notNull(),
+  stages: jsonb("stages").$type<{ id: string; name: string }[]>().notNull(),
+  leadTaskId: uuid("lead_task_id").references(() => tasks.id, { onDelete: archived ? "set null" : "no action" }),
+  nextDispatchAt: tz("next_dispatch_at").notNull().defaultNow(),
+  lastDispatchError: text("last_dispatch_error"),
+  retiredReason: text("retired_reason").$type<"team_transferred" | "task_cancelled" | "task_closed" | "superseded" | "outcome_unverified">(),
+  disposition: text("disposition").$type<"finding" | "no_finding">(),
+  accountRevisionId: uuid("account_revision_id").references(() => documentRevisions.id, { onDelete: archived ? "set null" : "no action" }),
+  reportRevisionId: uuid("report_revision_id").references(() => documentRevisions.id, { onDelete: archived ? "set null" : "no action" }),
+  findings: jsonb("findings").$type<{ stageIds: string[]; sourceRefs: string[]; sourceLinks?: string[] }[]>().notNull().default([]),
+  retentionStatus: text("retention_status").$type<"none" | "pending" | "delivered">().notNull().default("none"),
+  retainedRevisionId: uuid("retained_revision_id").references(() => documentRevisions.id, { onDelete: archived ? "set null" : "no action" }),
+  nextDeliveryAt: tz("next_delivery_at").notNull().defaultNow(),
+  lastDeliveryError: text("last_delivery_error"),
+});
+
 export const workProductLookbacks = hos.table(
   "work_product_lookbacks",
-  {
-    companyId: companyId(),
-    workProductId: uuid("work_product_id").notNull().references(() => workProducts.id, { onDelete: "cascade" }),
-    teamId: uuid("team_id").notNull().references(() => teams.id, { onDelete: "cascade" }),
-    businessFunctionId: uuid("business_function_id").notNull().references(() => businessFunctions.id, { onDelete: "cascade" }),
-    terminalOutcome: text("terminal_outcome").$type<"sent_out" | "closed" | "stopped" | "handed_over" | "published" | "completed">().notNull(),
-    closedAt: tz("closed_at").notNull(),
-    stages: jsonb("stages").$type<{ id: string; name: string }[]>().notNull(),
-    leadTaskId: uuid("lead_task_id").references(() => tasks.id),
-    nextDispatchAt: tz("next_dispatch_at").notNull().defaultNow(),
-    lastDispatchError: text("last_dispatch_error"),
-    retiredReason: text("retired_reason").$type<"team_transferred" | "task_cancelled" | "task_closed" | "outcome_unverified">(),
-    disposition: text("disposition").$type<"finding" | "no_finding">(),
-    accountRevisionId: uuid("account_revision_id").references(() => documentRevisions.id),
-    reportRevisionId: uuid("report_revision_id").references(() => documentRevisions.id),
-    findings: jsonb("findings").$type<{ stageIds: string[]; sourceRefs: string[]; sourceLinks?: string[] }[]>().notNull().default([]),
-    retentionStatus: text("retention_status").$type<"none" | "pending" | "delivered">().notNull().default("none"),
-    retainedRevisionId: uuid("retained_revision_id").references(() => documentRevisions.id),
-    nextDeliveryAt: tz("next_delivery_at").notNull().defaultNow(),
-    lastDeliveryError: text("last_delivery_error"),
-  },
+  lookbackColumns(),
   (t) => [
     primaryKey({ columns: [t.companyId, t.workProductId] }),
     uniqueIndex("work_product_lookbacks_lead_task_idx").on(t.leadTaskId),
@@ -5182,6 +5186,15 @@ export const workProductLookbacks = hos.table(
     check("work_product_lookbacks_retention", sql`${t.retentionStatus} in ('none', 'pending', 'delivered')`),
   ],
 );
+
+/** Earlier reviews keep their task, citations, and independent retention acknowledgement. */
+export const workProductLookbackHistory = hos.table("work_product_lookback_history", lookbackColumns(true), t => [
+  primaryKey({ columns: [t.companyId, t.workProductId, t.generation] }),
+  uniqueIndex("lookback_history_task_idx").on(t.leadTaskId),
+]);
+
+export const allWorkProductLookbacks = hos.view("all_work_product_lookbacks").as(q =>
+  q.select().from(workProductLookbacks).unionAll(q.select().from(workProductLookbackHistory)));
 
 /**
  * What happened to a work product: created, moved, sent back, sent out, closed, fields changed.

@@ -58,6 +58,7 @@ const manifestTables = [
   "skills",
   "work_product_memory_cases",
   "work_product_lookbacks",
+  "work_product_lookback_history",
   "work_product_evidence",
   "work_evidence_targets",
   "evidence_type_versions",

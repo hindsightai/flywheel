@@ -1,3 +1,4 @@
+import { readWorkOutcome } from "../repos/work-outcomes";
 import { productBaselines } from "../repos/owner-decision-baselines";
 import {
   businessFunctions,
@@ -22,11 +23,14 @@ import {
   taskInteractions,
   tasks,
   workProductActivity,
+  workEvidenceTargets,
+  workProductEvidence,
+  workProductLookbackHistory as earlier,
   type workProductLookbacks,
   workProducts,
   type Executor,
 } from "@hindsight-os/db";
-import { and, desc, eq, inArray, isNotNull, isNull, ne, notInArray, or, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, isNotNull, isNull, lt, ne, notInArray, or, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { mailRecipient } from "../repos/mail-recipient";
 import { lookbackThreadScope } from "./lookback-thread-scope";
@@ -44,7 +48,7 @@ export async function lookbackEvidence(
 ): Promise<{ facts: Fact[]; sourceRefs: string[]; sourceLinks: Record<string, string> }> {
   const { companyId, workProductId, businessFunctionId } = receipt;
   const [work] = await tx
-    .select({ title: workProducts.title, stopReason: workProducts.stopReason })
+    .select({ title: workProducts.title, stopReason: workProducts.stopReason, policyId: workProducts.finalPolicyId, approved: workProducts.approvedRevisionId })
     .from(workProducts)
     .where(and(eq(workProducts.companyId, companyId), eq(workProducts.id, workProductId)));
   if (!work) throw new Error("Lookback work product is missing");
@@ -229,7 +233,7 @@ export async function lookbackEvidence(
       documentId: documents.id,
       previousId: previousDocument.id,
       directionAccounts: documentRevisions.directionAccounts,
-      title: documents.title,
+      title: documents.title, key: documents.key, createdAt: documentRevisions.createdAt,
       authorKind: documentRevisions.authorKind, authorId: documentRevisions.authorId,
       number: documentRevisions.revisionNumber,
       taskId: documentRevisions.taskId,
@@ -353,12 +357,57 @@ export async function lookbackEvidence(
     if (shown.length < lines.length) shown.push(`${lines.length - shown.length} more. Read the work-product source for the full index.`);
     if (shown.length) facts.push([label, shown]);
   }
+  if (receipt.generation > 1) {
+    const previous = await tx.select({ closedAt: earlier.closedAt, outcome: earlier.terminalOutcome, disposition: earlier.disposition,
+      revision: documentRevisions.id, doc: documentRevisions.documentId, number: documentRevisions.revisionNumber }).from(earlier)
+      .leftJoin(documentRevisions, and(eq(documentRevisions.id, earlier.reportRevisionId), eq(documentRevisions.companyId, companyId)))
+      .where(and(eq(earlier.companyId, companyId), eq(earlier.teamId, receipt.teamId), eq(earlier.businessFunctionId, businessFunctionId),
+        eq(earlier.workProductId, workProductId), lt(earlier.generation, receipt.generation))).orderBy(desc(earlier.generation));
+    list("Earlier reviews of this work", previous.map(r => `${r.outcome} at ${r.closedAt.toISOString()} · ${r.disposition ?? "unfinished"} ${r.revision ? ref("revision", r.revision, `documents/${r.doc}/revisions/${r.number}`) : ""}`));
+  }
+  const terminalEvents = await tx.select({ id: workProductActivity.id, note: workProductActivity.note,
+    kind: workProductActivity.kind, createdAt: workProductActivity.createdAt }).from(workProductActivity)
+    .where(and(eq(workProductActivity.companyId, companyId), eq(workProductActivity.workProductId, workProductId),
+      inArray(workProductActivity.kind, ["outcome_confirmed", "outcome_corrected"])))
+    .orderBy(desc(workProductActivity.createdAt), desc(workProductActivity.id));
+  list("Outcome confirmations and corrections", terminalEvents.map(event =>
+    `${ref("activity", event.id, `work-products/${workProductId}`)} ${event.createdAt.toISOString()} ${event.kind}: ${summary(event.note)}`));
+  const observations = await tx.select({ id: workProductEvidence.id, policyId: workProductEvidence.policyId,
+    actorId: workProductEvidence.actorId, reporter: workProductEvidence.reporter, observedAt: workProductEvidence.observedAt,
+    recordedAt: workProductEvidence.recordedAt, sourceDocumentRevisionId: workProductEvidence.sourceDocumentRevisionId,
+    precision: sql<string | null>`${workProductEvidence.sourceRecord}->>'publicationTimePrecision'`,
+    recordedBy: sql<string | null>`case when ${workProductEvidence.sourceRecord}->>'kind' = 'owner_publication_report' then ${workProductEvidence.sourceRecord}->>'recordedBy' end`,
+    reportedAt: sql<string | null>`case when ${workProductEvidence.sourceRecord}->>'kind' = 'owner_publication_report' then ${workProductEvidence.sourceRecord}->>'reportedAt' end`,
+    current: workEvidenceTargets.observationId }).from(workProductEvidence)
+    .leftJoin(workEvidenceTargets, and(eq(workEvidenceTargets.observationId, workProductEvidence.id),
+      eq(workEvidenceTargets.workProductId, workProductId), eq(workEvidenceTargets.companyId, companyId)))
+    .where(and(eq(workProductEvidence.companyId, companyId), eq(workProductEvidence.workProductId, workProductId)))
+    .orderBy(desc(workProductEvidence.recordedAt), desc(workProductEvidence.id));
+  const revisionLink = (id: string | null) => {
+    const r = id && revisions.find(revision => revision.id === id);
+    return r ? ref("revision", r.id, `documents/${r.documentId}/revisions/${r.number}`) : null;
+  };
+  const outcome = await readWorkOutcome(tx, companyId, workProductId);
+  if (outcome?.handedOverAt) facts.push(["Handoff", outcome.handedOverAt]);
+  const legacyReceipt = !work.policyId && outcome?.confirmedAt
+    ? revisions.find(r => r.key === "publication-receipt" && r.authorKind === "user" && r.createdAt.toISOString() === outcome.confirmedAt)
+    : undefined;
+  const observation = observations.find(item => item.current && item.policyId === work.policyId);
+  const datedOutcome = (at: Date, precision?: string | null) => precision === "day" ? "on " + at.toISOString().slice(0, 10)
+    : precision === "observed_by" ? "by " + at.toISOString() + " (exact time unknown)" : "at " + at.toISOString();
+  const observationText = (item: typeof observations[number]) =>
+    `${ref("observation", item.id, `work-products/${workProductId}`)} · ${item.reporter} ${item.actorId} · observed ${datedOutcome(item.observedAt, item.precision)} · recorded ${item.recordedAt.toISOString()}${item.recordedBy ? " by agent " + item.recordedBy : ""}${item.reportedAt ? " · owner reported " + item.reportedAt : ""}`;
+  if (observation) facts.push(["Terminal observation", observationText(observation)]);
+  else if (legacyReceipt) facts.push(["Terminal observation", `person ${legacyReceipt.authorId} · observed ${outcome?.completedAt} · recorded ${outcome?.confirmedAt}`]);
+  list("Earlier observations", observations.filter(item => item.id !== observation?.id).map(observationText));
+  const supporting = [revisionLink(work.approved), revisionLink(observation?.sourceDocumentRevisionId ?? legacyReceipt?.id ?? null)].filter(Boolean);
+  if (supporting.length) facts.push(["Delivered revision and supporting receipt", supporting.join(" · ")]);
   const baselines = await productBaselines(tx, companyId, workProductId);
   list("Accepted owner decisions", baselines.map(item =>
     `${ref("inbox", item.id, "mailbox/conversations/" + item.threadId)} ${item.scope}: ${summary(item.approved)}${item.supersedes ? " (amends " + item.supersedes + ")" : ""}`));
   facts.push(
     ["Work product", `${work.title} (${ref("work_product", workProductId, `work-products/${workProductId}`)})`],
-    ["Outcome", `${receipt.terminalOutcome} at ${receipt.closedAt.toISOString()} ${summary(work.stopReason)}`.trim()],
+    ["Outcome", `${receipt.terminalOutcome} ${datedOutcome(receipt.closedAt, receipt.terminalOutcome === "published" ? observation?.precision : null)} ${summary(work.stopReason)}`.trim()],
   );
   list(
     "Pipeline stages at closure",

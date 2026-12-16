@@ -4,11 +4,15 @@ import {
   agents,
   businessFunctions,
   deliverableTypes,
+  documents,
+  documentRevisions,
+  workEvidenceTargets,
   pipelineStages,
   tasks,
   teams,
   workProductActivity,
   workProductLookbacks,
+  workProductLookbackHistory,
   workProducts,
   type Database,
   type Executor,
@@ -18,6 +22,7 @@ import { and, eq, inArray, isNull, lte, ne, or, sql } from "drizzle-orm";
 import { lookbacksEnabledFor } from "../repos/business-functions";
 import type { WorkProductRow } from "../repos/work-products";
 import { ensureLookbackSkills, lookbackSkillSlug, type LookbackSkills } from "./lookback-skills";
+import { factOf } from "./triggered-tasks";
 import type { TaskService } from "./tasks";
 import { lookbackEvidence } from "./lookback-evidence";
 
@@ -25,19 +30,71 @@ export { lookbackEvidence } from "./lookback-evidence";
 
 type Receipt = typeof workProductLookbacks.$inferSelect;
 
-/** Called only from a terminal transition, inside the transaction that writes the terminal activity. */
-export async function captureLookbackWithin(tx: Executor, work: WorkProductRow) {
-  const [row] = await tx.select({ outcome: workOutcomeSql() }).from(workProducts).where(eq(workProducts.id, work.id));
+/** Before receipts were versioned the outcome could be overwritten even after dispatch.
+ * Recover only a closure recorded by this product's own report or assigned review brief. */
+async function reviewedClosure(tx: Executor, receipt: Receipt) {
+  if (!receipt.leadTaskId || receipt.evidenceKey !== null) return null;
+  let closure: string | undefined;
+  let reviewedAt: Date | undefined;
+  if (receipt.reportRevisionId) {
+    const [report] = await tx.select({ body: documentRevisions.body, at: documentRevisions.createdAt }).from(documentRevisions)
+      .innerJoin(documents, eq(documents.id, documentRevisions.documentId))
+      .where(and(eq(documentRevisions.id, receipt.reportRevisionId), eq(documents.companyId, receipt.companyId),
+        eq(documents.ownerKind, "task"), eq(documents.ownerId, receipt.leadTaskId), eq(documents.key, "lookback")));
+    reviewedAt = report?.at;
+    const prefix = `[Work product](/api/v1/companies/${receipt.companyId}/work-products/${receipt.workProductId}) · `;
+    if (report?.body.startsWith(prefix)) closure = report.body.slice(prefix.length).split("\n", 1)[0]?.replace(" · ", " at ");
+  } else {
+    const [task] = await tx.select({ brief: tasks.description, completed: tasks.completedAt, created: tasks.createdAt }).from(tasks)
+      .where(and(eq(tasks.companyId, receipt.companyId), eq(tasks.id, receipt.leadTaskId)));
+    reviewedAt = task?.completed ?? task?.created;
+    closure = factOf(task?.brief ?? "", "Outcome") ?? undefined;
+  }
+  const match = /^(sent_out|closed|stopped|handed_over|published|completed) at (\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z)(?: |$)/.exec(closure ?? "");
+  if (!match || !Number.isFinite(Date.parse(match[2]!))) return null;
+  return { reviewedAt, closure: { terminalOutcome: match[1] as Receipt["terminalOutcome"], closedAt: new Date(match[2]!) } };
+}
+
+/** Serialize capture with report completion and derive the outcome from the locked product. */
+export async function captureLookbackWithin(tx: Executor, product: Pick<WorkProductRow, "companyId" | "id">, apply = true) {
+  const query = tx.select().from(workProducts).where(and(eq(workProducts.id, product.id), eq(workProducts.companyId, product.companyId)));
+  const [work] = apply ? await query.for("update") : await query;
+  if (!work) return false;
+  const [row] = await tx.select({ outcome: workOutcomeSql(), observationId: workEvidenceTargets.observationId }).from(workProducts)
+    .leftJoin(workEvidenceTargets, and(eq(workEvidenceTargets.workProductId, workProducts.id), eq(workEvidenceTargets.policyId, workProducts.finalPolicyId)))
+    .where(eq(workProducts.id, work.id));
   const result = row?.outcome;
   const closedAt = work.stopReason ? work.closedAt : result?.completedAt ? new Date(result.completedAt) : null;
-  if (!result || !closedAt) return;
+  if (!result || !closedAt) return false;
   const terminalOutcome = work.stopReason ? "stopped" : completedOutcome(result);
-  if (!terminalOutcome) return;
-  const [fn] = await tx
-    .select({ teamId: businessFunctions.teamId, lookbacksEnabled: businessFunctions.lookbacksEnabled })
-    .from(businessFunctions)
-    .where(and(eq(businessFunctions.companyId, work.companyId), eq(businessFunctions.id, work.businessFunctionId)));
-  if (!fn || !lookbacksEnabledFor(fn)) return;
+  if (!terminalOutcome) return false;
+  const [fn] = await tx.select({ teamId: businessFunctions.teamId, lookbacksEnabled: businessFunctions.lookbacksEnabled })
+    .from(businessFunctions).where(and(eq(businessFunctions.companyId, work.companyId), eq(businessFunctions.id, work.businessFunctionId)));
+  if (!fn || !lookbacksEnabledFor(fn)) return false;
+  const priorQuery = tx.select().from(workProductLookbacks).where(and(eq(workProductLookbacks.workProductId, work.id), eq(workProductLookbacks.companyId, work.companyId)));
+  const [prior] = apply ? await priorQuery.for("update") : await priorQuery;
+  const evidenceKey = JSON.stringify([terminalOutcome, closedAt.toISOString(), result.revisionId, row.observationId, result.confirmedAt]);
+  if (prior) {
+    if (prior.teamId !== fn.teamId || prior.businessFunctionId !== work.businessFunctionId || prior.retiredReason === "team_transferred") return false;
+    const reviewed = await reviewedClosure(tx, prior);
+    const previous = reviewed?.closure ?? prior;
+    const previousOutcome = previous.terminalOutcome === "sent_out" ? "handed_over"
+      : previous.terminalOutcome === "closed" ? "completed" : previous.terminalOutcome;
+    const laterConfirmation = !!reviewed?.reviewedAt && !!result.confirmedAt && Date.parse(result.confirmedAt) > reviewed.reviewedAt.getTime();
+    if (previousOutcome === terminalOutcome && previous.closedAt.getTime() === closedAt.getTime() && !laterConfirmation
+      && (prior.evidenceKey === null || prior.evidenceKey === evidenceKey)) {
+      const changed = prior.retiredReason === "outcome_unverified" || prior.closedAt.getTime() !== closedAt.getTime() || prior.terminalOutcome !== terminalOutcome;
+      if (apply && (prior.evidenceKey === null || changed)) {
+        await tx.update(workProductLookbacks).set({ terminalOutcome, closedAt, evidenceKey,
+          retiredReason: prior.retiredReason === "outcome_unverified" ? null : prior.retiredReason }).where(receiptKey(prior));
+      }
+      return changed;
+    }
+    if (!apply) return true;
+    await tx.insert(workProductLookbackHistory).values({ ...prior, ...reviewed?.closure });
+    await tx.delete(workProductLookbacks).where(receiptKey(prior));
+  }
+  if (!apply) return true;
   const stages = await tx
     .select({ id: pipelineStages.id, name: pipelineStages.name })
     .from(pipelineStages)
@@ -62,22 +119,18 @@ export async function captureLookbackWithin(tx: Executor, work: WorkProductRow) 
       businessFunctionId: work.businessFunctionId,
       teamId: fn.teamId,
       stages,
+      evidenceKey,
+      generation: (prior?.generation ?? 0) + 1,
       closedAt,
       terminalOutcome,
-    })
-    .onConflictDoUpdate({
-      target: [workProductLookbacks.companyId, workProductLookbacks.workProductId],
-      set: { closedAt, terminalOutcome, retiredReason: null },
-      setWhere: and(eq(workProductLookbacks.teamId, fn.teamId),
-        or(isNull(workProductLookbacks.retiredReason), eq(workProductLookbacks.retiredReason, "outcome_unverified")),
-        sql`(${workProductLookbacks.terminalOutcome}, ${workProductLookbacks.closedAt}, ${workProductLookbacks.retiredReason})
-          is distinct from (${terminalOutcome}::text, ${closedAt.toISOString()}::timestamptz, null::text)`)!,
     });
+  return true;
 }
 
 type DispatchTasks = Pick<TaskService, "openTriggered" | "reassignWithin" | "cancelWithin">;
 
-const receiptKey = (r: Receipt) => and(eq(workProductLookbacks.companyId, r.companyId), eq(workProductLookbacks.workProductId, r.workProductId));
+const receiptKey = (r: Receipt) => and(eq(workProductLookbacks.companyId, r.companyId),
+  eq(workProductLookbacks.workProductId, r.workProductId), eq(workProductLookbacks.generation, r.generation));
 
 /** Historical evidence stays with its closure team even if the function moves and later returns. */
 export async function retireTransferredLookbacks(
@@ -143,6 +196,26 @@ function dispatchCandidates(tx: Executor) {
 
 /** The receipt is the only row held for this claim. A failed task, skill or wake rolls back to the savepoint. */
 export async function dispatchPendingLookbacks(db: Database, service: DispatchTasks, skills: LookbackSkills): Promise<number> {
+  // The capture transaction archives the old assignment before a stale lead can complete it.
+  // Close outstanding tasks through the task service on the next dispatch, even for paused teams.
+  await db.transaction(async tx => {
+    const history = workProductLookbackHistory;
+    const stale = await tx.select().from(history).where(and(isNull(history.disposition), lte(history.nextDispatchAt, sql`now()`),
+      or(isNull(history.retiredReason), eq(history.retiredReason, "outcome_unverified"))))
+      .orderBy(history.nextDispatchAt, history.closedAt).limit(20).for("update", { skipLocked: true });
+    for (const row of stale) {
+      const key = and(eq(history.companyId, row.companyId), eq(history.workProductId, row.workProductId), eq(history.generation, row.generation));
+      try {
+        await tx.transaction(async savepoint => {
+          if (row.leadTaskId) await service.cancelWithin(savepoint, row.companyId, row.leadTaskId, SYSTEM_ACTOR, "A newer terminal outcome is ready for review.");
+          await savepoint.update(history).set({ retiredReason: "superseded", lastDispatchError: null }).where(key);
+        });
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        await tx.update(history).set({ nextDispatchAt: sql`now() + interval '1 minute'`, lastDispatchError: message.slice(0, 500) }).where(key);
+      }
+    }
+  });
   let dispatched = 0;
   for (let attempt = 0; attempt < 20; attempt++) {
     const result = await db.transaction(async (tx) => {
