@@ -357,7 +357,11 @@ test("requesting a cut hands the script back until its revised document is attac
         subject: { kind: "document", title: "Baby carrots", documentType: "script", body, documentId },
         draft: { subject, body: handback ? "Removed the closing paragraph." : "Review the words before recording.", deliveryKey: crypto.randomUUID(), ...handback } },
     });
-    const { requestThreadId, id: sourceId } = await successful<{ requestThreadId: string; id: string }>(ask(shortened + "\n\nThe ending to remove."));
+    const originalBody = shortened + "\n\nThe ending to remove.";
+    const doc = await successful<{ id: string; currentRevision: { id: string } }>(request.post(base + "/documents", { data: {
+      ownerKind: "task", ownerId: taskId, title: "Baby carrots", body: originalBody,
+    } }));
+    const { requestThreadId, id: sourceId } = await successful<{ requestThreadId: string; id: string }>(ask(originalBody));
     const path = base + "/mailbox/conversations/" + requestThreadId;
     const detail = () => successful<{ needsAction: boolean; currentAttemptId: string | null }>(request.get(path));
     await page.goto(`/c/${slug}/inbox?view=all&item=${requestThreadId}`);
@@ -375,16 +379,16 @@ test("requesting a cut hands the script back until its revised document is attac
       headers, data: { subject, body: "Done.", deliveryKey: crypto.randomUUID() },
     }));
     expect((await detail()).needsAction).toBe(false);
-    const doc = await successful<{ id: string; currentRevision: { id: string } }>(request.post(base + "/documents", { data: {
-      ownerKind: "task", ownerId: taskId, title: "Baby carrots", body: shortened,
+    const revised = await successful<{ currentRevision: { id: string } }>(request.put(base + "/documents/" + doc.id, { data: {
+      baseRevisionId: doc.currentRevision.id, body: shortened,
     } }));
     const returned = await successful<{ requestThreadId: string }>(ask(shortened, doc.id, {
-      threadId: requestThreadId, expectedAttemptId: attemptId, expectedOwnerMessageId: messageId, revisionId: doc.currentRevision.id,
+      threadId: requestThreadId, expectedAttemptId: attemptId, expectedOwnerMessageId: messageId, revisionId: revised.currentRevision.id,
     }));
     expect(returned.requestThreadId).toBe(requestThreadId);
     expect((await detail()).needsAction).toBe(true);
     await page.reload();
-    await pane.getByRole("article").filter({ hasText: "Removed the closing paragraph." }).getByRole("button", { name: "Review version 1", exact: true }).click();
+    await pane.getByRole("article").filter({ hasText: "Removed the closing paragraph." }).getByRole("button", { name: "Review version 2", exact: true }).click();
     const reader = page.getByRole("dialog", { name: "Baby carrots" });
     await expect(reader.getByText(shortened, { exact: true }).filter({ visible: true })).toBeVisible();
     await expect(reader.getByText("The ending to remove.", { exact: true })).toHaveCount(0);
