@@ -19,6 +19,7 @@ import { ChatChannels } from "@/components/connectors/chat-channels";
 import { ConnectionCard } from "@/components/connectors/connection-card";
 import { ConnectorBrowse } from "@/components/connectors/connector-browse";
 
+import { CustomMcpSetup } from "./custom-mcp-dialog";
 import { RequestedConnections } from "./requested-connections";
 import { useCompany } from "@/components/company-context";
 import { useInstalledAccounts } from "@/lib/api/connectors";
@@ -93,7 +94,7 @@ export function ConnectorsPage() {
                   {installed.error && <ErrorState error={installed.error} onRetry={() => void installed.refetch()} />}
                   {connections.error && <ErrorState error={connections.error} onRetry={() => void connections.refetch()} />}
                   <ul className={SERVICE_GRID}>
-                    {installed.data && <InstalledServiceCards items={installed.data.items} slug={company.slug} />}
+                    {installed.data && <InstalledServiceCards items={installed.data.items.filter(item => item.provider !== "direct" || !direct?.some(row => row.id === item.connectionId))} slug={company.slug} />}
                     {direct?.map(connection => (
                       <Fragment key={connection.id}>
                         <ConnectionCard connection={connection} slug={company.slug} />
@@ -110,6 +111,7 @@ export function ConnectorsPage() {
           ) : null}
           {/* Keyed on the query: this page stays mounted across a client navigation, and a new `q` must reach the box. */}
           {section === "browse" ? <>
+            {canConfigure && <CustomMcpSetup companyId={company.id} />}
             <ConnectorBrowse key={query} companyId={company.id} initialQuery={query} />
             {canConfigure && (aggregators.error ? <ErrorState error={aggregators.error} onRetry={() => void aggregators.refetch()} /> : aggregators.data && <AggregatorAccounts companyId={company.id} accounts={aggregators.data} onSigningInChange={setSigningIn} pending={pending} />)}
             <RequestedConnections companyId={company.id} slug={company.slug} />

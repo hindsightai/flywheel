@@ -7,6 +7,7 @@ import { useCan } from "@/lib/api/me";
 import { useApiErrorMessage } from "@/lib/api/errors";
 import { ErrorState } from "@/components/error-state";
 import { TableSkeleton } from "@/components/page-skeleton";
+import { CustomMcpSetup } from "./custom-mcp-dialog";
 import { installedHref } from "./installed-accounts";
 import { useQueryClient } from "@tanstack/react-query";
 import { useConnectorStatus } from "@/lib/api/connectors";
@@ -65,7 +66,7 @@ export function AccessRequestsList({ companyId, slug, compact = false, connectio
     for (const request of pending) {
       const check = request.lastCheck;
       const key = request.target && check ? JSON.stringify([check.connectionId, check.accountId, check.identityId,
-        check.service ?? request.identity, request.target.resourceId]) : request.id;
+        check.service ?? request.identity, request.target.resourceId, request.target.operation ?? null]) : request.id;
       const group = groups.get(key) ?? [];
       group.push(request);
       groups.set(key, group);
@@ -95,7 +96,7 @@ export function AccessRequestsList({ companyId, slug, compact = false, connectio
             ...(check?.service ? { service: check.service } : {}), ...(check?.accountId ? { account: check.accountId } : {}), request: first.id };
           const names = [...new Set(group.map(request => teams.data?.items.find(team => team.id === request.teamId)?.name).filter(Boolean))].join(", ");
           const returnTo = search?.get("returnTo");
-          if (!connectionId && check && !group.some(request => request.id === selected)) return <li key={first.id} className={card}>
+          if (!connectionId && check?.connectionId && !group.some(request => request.id === selected)) return <li key={first.id} className={card}>
             {head(resource, names)}
             <div className="flex justify-end"><Button asChild size="sm">
               <Link href={installedHref(slug, check.connectionId, { ...params, ...(returnTo ? { returnTo } : {}) })} aria-label={`${first.account} · ${review}${names ? ` · ${names}` : ""}`}>{text("reviewButton")}</Link>
@@ -136,6 +137,7 @@ export function AccessRequestsList({ companyId, slug, compact = false, connectio
 export function RequestRow({ companyId, slug, request, readOnly = false, team }: { companyId: string; slug: string; request: AccessRequest; readOnly?: boolean; team?: { name: string; slug: string } | undefined }) {
   const text = useTranslations("connectors");
   const check = request.lastCheck;
+  const canRegister = useCan(companyId, "connections:configure");
   const recheck = useRecheckResource(companyId);
   const message = useApiErrorMessage();
   const [resourceId, setResourceId] = useState("");
@@ -167,6 +169,8 @@ export function RequestRow({ companyId, slug, request, readOnly = false, team }:
       {readOnly ? null : request.replyReceived ? <p role="status">{mailbox("accessReplyReceived")}</p> : check && !request.verifying ? null : request.target
         ? <AccessRequestControls companyId={companyId} slug={slug} request={request} />
         : <CatalogAccessControls companyId={companyId} slug={slug} request={request} />}
+      {!readOnly && canRegister && request.expectedAttemptId && !request.verifying && !request.replyReceived && !request.sameLogin && !request.ways &&
+        <CustomMcpSetup companyId={companyId} accessRequest={{ requestId: request.id, expectedAttemptId: request.expectedAttemptId }} />}
     </li>
   );
 }

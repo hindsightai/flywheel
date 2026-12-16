@@ -6,6 +6,8 @@ import { Badge } from "@hindsight-os/ui";
 import { Link } from "@/i18n/navigation";
 import { browserProviderOf } from "@/components/connectors/browser-settings-section";
 import { companyHref } from "@/components/nav-items";
+import { useCan } from "@/lib/api/me";
+import { CustomMcpSetup } from "./custom-mcp-dialog";
 import { ServiceCard } from "@/components/connectors/service-cards";
 
 const HEALTH_TONE = { healthy: "success", degraded: "warning", failed: "destructive", missing_secret: "warning", unchecked: "neutral" } as const;
@@ -17,6 +19,7 @@ const HEALTH_TONE = { healthy: "success", degraded: "warning", failed: "destruct
  */
 export function ConnectionCard({ connection, slug }: { connection: ToolConnection; slug: string }) {
   const t = useTranslations("connectors");
+  const canConfigure = useCan(connection.companyId, "connections:configure");
   const missingKey = connection.health === "missing_secret" ? connection.credentialKeys[0] : undefined;
   // The company's browser has its own page; everything else opens the connection. `apps/{id}` was a 404: no such route.
   const href = companyHref(slug, browserProviderOf(connection) ? "browser" : `connectors/${connection.id}`);
@@ -29,6 +32,8 @@ export function ConnectionCard({ connection, slug }: { connection: ToolConnectio
       <p className="text-[11.5px] text-muted-foreground">
         {t("directMethod")} · {t(`auth.${connection.authKind}`)} · <span>{connection.toolCount === 1 ? t("toolCountOne") : t("toolCount", { count: connection.toolCount })}</span>
       </p>
+      {canConfigure && connection.config.customMcp === true && connection.authKind === "oauth" &&
+        <CustomMcpSetup companyId={connection.companyId} reconnect={{ id: connection.id, name: connection.name }} />}
       {missingKey ? (
         <p className="flex flex-wrap items-center gap-1.5 text-[12px] leading-[17px] text-muted-foreground">
           <span className="text-danger-text">{t("missingSecret", { key: missingKey })}</span>
