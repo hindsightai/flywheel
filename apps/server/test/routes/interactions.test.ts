@@ -172,6 +172,17 @@ describe("agent-authored request conversations", () => {
     const reply = await ctx.request("POST", path + "/reply", { deliveryKey: newId(), intent: "question", expectedAttemptId: initial.requestAttemptId, body: "Why two?" });
     const returned = await ask("Both vendors can meet the delivery date.", { threadId: initial.requestThreadId, expectedAttemptId: initial.requestAttemptId, expectedOwnerMessageId: (await reply.json()).messageId });
     expect(returned.payload.decisionTermsMessageId).toBeTruthy();
+    expect(returned.id).not.toBe(initial.id);
+    const withdraw = () => ctx.request("POST", `/api/v1/agents/me/interactions/${returned.id}/withdraw`, { message: "Ignore this decision." }, asAgent(agent.apiKey.token));
+    const [row] = await ctx.db.select().from(taskInteractions).where(eq(taskInteractions.id, returned.id));
+    expect(row!.payload.returnedFromReviewHandoff).toMatchObject({ threadId: initial.requestThreadId, attemptId: initial.requestAttemptId });
+    expect((await withdraw()).status).toBe(409);
+    // Previously persisted returns have no explicit handoff reference.
+    const { returnedFromReviewHandoff: _link, decisionTermsMessageId: _terms, ...olderPayload } = row!.payload;
+    await ctx.db.update(taskInteractions).set({ payload: olderPayload }).where(eq(taskInteractions.id, returned.id));
+    expect((await withdraw()).status).toBe(409);
+    await ctx.db.update(taskInteractions).set({ payload: row!.payload }).where(eq(taskInteractions.id, returned.id));
+    expect((await (await ctx.request("GET", path)).json()).currentAttemptId).toBe(returned.requestAttemptId);
     expect((await ctx.request("POST", path + "/act", { action: "approve", deliveryKey: newId(), attemptId: returned.requestAttemptId })).status).toBe(200);
     const detail = await (await ctx.request("GET", path)).json();
     expect(detail.messages.at(-1).receipt.baseline.approved).toBe(terms);

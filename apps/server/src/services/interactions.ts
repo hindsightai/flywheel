@@ -14,7 +14,7 @@ import { requireAttachable, taskReviewDocuments } from "./attached-documents";
 import { refreshApprovalWorkMemoryWithin } from "./work-product-memory";
 import { isDeepStrictEqual } from "node:util";
 import { documents, artifacts, newId, tasks, teams, taskInteractions, requestDecisionDeliveries, requestThreadSources, requestThreads, requestThreadCommands, requestThreadAttempts, requestThreadMessages, pipelineStages, workProducts, type Database, type Executor, type Tx } from "@hindsight-os/db";
-import { and, desc, eq, inArray, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, or, sql } from "drizzle-orm";
 import type {
   ApprovedMaterial,
   AnswerOutcome,
@@ -990,7 +990,11 @@ export function createInteractionService(deps: InteractionServiceDeps) {
     if (made.kind !== "approve") return { ...made, requestThreadId: threadId };
     const attempt = await getOpenRequestAttempt(tx, threadId);
     if (!attempt || attempt.sourceId !== made.id) throw new ConflictError("The review request was not opened");
-    const payload = { ...made.payload, requestAttemptId: attempt.id };
+    const payload = { ...made.payload, requestAttemptId: attempt.id,
+      ...(draft.expectedAttemptId && draft.expectedOwnerMessageId && { returnedFromReviewHandoff: {
+        threadId, attemptId: draft.expectedAttemptId, ownerMessageId: draft.expectedOwnerMessageId,
+      } }),
+    };
     await repo.updateInteraction(tx, made.id, { payload }, "pending");
     if (!review) return { ...made, payload, requestThreadId: threadId };
     const gate = await reviewGate(tx, companyId, review.workProductId, made.taskId, review.effectKind, decision);
@@ -1682,10 +1686,19 @@ export function createInteractionService(deps: InteractionServiceDeps) {
               (review && (review.status === "ready" || review.status === "revising"))) {
             throw new ConflictError("This review is required by the work. It cannot be withdrawn by the agent.");
           }
-          const [answered] = thread ? await tx.select({ id: requestThreadAttempts.id }).from(requestThreadAttempts).where(and(
-            eq(requestThreadAttempts.threadId, thread.id), eq(requestThreadAttempts.sourceKind, "interaction"),
-            eq(requestThreadAttempts.sourceId, id), inArray(requestThreadAttempts.status, ["answered", "superseded"]))).limit(1) : [];
-          if (row.changesRequested > 0 || answered) throw new ConflictError("This decision was already returned to its owner. Read the latest review.");
+          // Older returns could acquire a new interaction id. Match their anchored terms or the same
+          // declared choice on the same work, purpose and thread, independently of the caller's text.
+          const [answered] = thread ? await tx.select({ id: requestThreadAttempts.id }).from(requestThreadAttempts)
+            .innerJoin(taskInteractions, and(eq(taskInteractions.companyId, companyId), eq(taskInteractions.kind, "approve"),
+              sql`${taskInteractions.id}::text = ${requestThreadAttempts.sourceId}`))
+            .where(and(eq(requestThreadAttempts.threadId, thread.id), eq(requestThreadAttempts.sourceKind, "interaction"),
+              inArray(requestThreadAttempts.status, ["answered", "superseded"]), or(eq(taskInteractions.id, id),
+                payload.decisionTermsMessageId ? eq(requestThreadAttempts.messageId, payload.decisionTermsMessageId) : undefined,
+                payload.decisionKey ? and(eq(taskInteractions.taskId, row.taskId),
+                  sql`${taskInteractions.payload}->>'decisionKey' = ${payload.decisionKey}`,
+                  sql`${taskInteractions.payload}->>'independentPurpose' is not distinct from ${payload.independentPurpose ?? null}::text`) : undefined)))
+            .limit(1) : [];
+          if (row.payload.returnedFromReviewHandoff || row.changesRequested > 0 || answered) throw new ConflictError("This decision was already returned to its owner. Read the latest review.");
         }
         if (message) {
           const draft = { subject: thread?.subject ?? row.title, body: message, deliveryKey: newId(), threadId: thread?.id };
