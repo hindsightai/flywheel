@@ -81,6 +81,7 @@ const unset = <T extends z.ZodType>(schema: T) => schema.nullish().transform((va
 const unsetOr = <T extends z.ZodType>(schema: T, fallback: z.output<T>) => schema.nullish().transform((value): z.output<T> => value ?? fallback);
 
 const CreateTaskBody = z.object({
+  delegateResearch: unset(z.boolean()),
   requiredSource: unset(RequiredResearchSource),
   title: z.string().trim().min(1).max(200),
   description: unsetOr(z.string().max(50000), ""),

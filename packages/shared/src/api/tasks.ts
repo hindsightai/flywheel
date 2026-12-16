@@ -168,6 +168,7 @@ export type TaskChild = z.infer<typeof TaskChild>;
 /** `created_by` is the resolved current user, never part of the body. The identifier is allocated by the server. */
 export const TaskCreate = z
   .object({
+    delegateResearch: z.boolean().optional(),
     requiredSource: RequiredResearchSource.optional(),
     title: TaskTitle,
     description: TaskDescription.default(""),

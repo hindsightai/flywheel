@@ -16,7 +16,7 @@ import { dispatchPendingLookbacks } from "./services/work-product-lookbacks";
 import { readLookbackSource } from "./services/lookback-source";
 import { agentLookbackRoutes } from "./routes/agent-lookbacks";
 import { createRequestThreadService } from "./services/request-threads";
-import { createRequestThreadReads } from "./repos/request-threads";
+import { createRequestThreadReads, findRequestThreadBySource } from "./repos/request-threads";
 import {privateMailGuard} from "./auth/private-mail";
 import { createRequestThreadReconciler } from "./services/reconcile-request-threads";
 import { createMailboxConversations, createMailboxCounts, createMailboxService } from "./services/mailbox";
@@ -1175,7 +1175,19 @@ export function createApp({ config, deps, services = createServices({ config, de
   // Last, and the comment on `chatUnknownProviderRoute` says why: every provider's door names itself in its own
   // path pattern so none can shadow another, and this catches what none of them claimed.
   app.route("/", chatUnknownProviderRoute());
-  app.route("/", customMcpRoutes(customMcp, { db: deps.db, principal, tenancy: slots.TENANCY }, (companyId, userId, binding, connectionId, tx) => accessRequests.noteCustomConnection(companyId, userId, binding, connectionId, tx)));
+  app.route("/", customMcpRoutes(customMcp, { db: deps.db, principal, tenancy: slots.TENANCY }, async (companyId, userId, binding, connectionId, tx, researchQuestion) => {
+    if (!await accessRequests.noteCustomConnection(companyId, userId, binding, connectionId, tx)) return false;
+    if (researchQuestion) {
+      const thread = await findRequestThreadBySource(tx, companyId, { kind: "access_request", id: binding.requestId });
+      if (!thread?.teamId || !thread.ownerAgentId) throw new ConflictError("Assign the access request to a team agent before starting research.");
+      const assignee = { kind: "agent" as const, id: thread.ownerAgentId };
+      await trust.assertCanAssign(tx, companyId, assignee);
+      await tasks.createWithin(tx, companyId, TaskCreate.parse({ title: researchQuestion.slice(0, 200), description: researchQuestion,
+        assignee, teamId: thread.teamId, requiredSource: { requestId: binding.requestId, question: researchQuestion } }),
+        { kind: "user", id: userId }, { silentAssign: true, fromPerson: true });
+    }
+    return true;
+  }));
   app.route("/", connectorRoutes({ db: deps.db, connectors, connectorConnect, accessRequests, connectorDirect, connectorApps, connectTasks, currentUser: deps.currentUser }));
   app.route("/", connectorWaysRoutes({ waysToConnect, connectTasks, pendingConnects, currentUser: deps.currentUser }));
   app.route("/", connectionReachRoutes({ connectionReach, inspect: createAgentToolInspection({ db: deps.db, connectionReach, toolInvocations, toolPermissions: toolPermissionSettings }) }));

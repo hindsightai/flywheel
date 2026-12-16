@@ -14,7 +14,7 @@ const params = CompanyIdParam.extend({ draftId: z.uuid() });
 const body = <T extends z.ZodType>(schema: T) => ({ required: true, content: { "application/json": { schema } } });
 const ok = <T extends z.ZodType>(schema: T) => ({ 200: { description: "Setup result", content: { "application/json": { schema } } } });
 
-export function customMcpRoutes(service: CustomMcpService, caps: CapabilityDeps, handoff: (companyId: string, userId: string, binding: AccessConnectBinding, connectionId: string, tx: Tx) => Promise<unknown>) {
+export function customMcpRoutes(service: CustomMcpService, caps: CapabilityDeps, handoff: (companyId: string, userId: string, binding: AccessConnectBinding, connectionId: string, tx: Tx, researchQuestion?: string) => Promise<unknown>) {
   const app = new OpenAPIHono<AppEnv>();
   const admin = async (c: Context<AppEnv>, companyId: string) => (await requireCapability(caps, c, companyId, "connections:configure")).user.id;
   app.openapi(createRoute({ method: "post", path: "/api/v1/companies/{companyId}/connectors/custom-mcp/connections/{connectionId}/reconnect", tags, request: { params: CompanyIdParam.extend({ connectionId: z.uuid() }) }, responses: ok(CustomMcpDraftResult) }), async c => {
@@ -39,7 +39,7 @@ export function customMcpRoutes(service: CustomMcpService, caps: CapabilityDeps,
   app.openapi(createRoute({ method: "post", path: draft + "/save", tags, request: { params, body: body(CustomMcpSave) }, responses: ok(CustomMcpSaveResult) }), async c => {
     const { companyId, draftId } = c.req.valid("param");
     const userId = await admin(c, companyId);
-    const saved = await service.save(companyId, userId, draftId, c.req.valid("json"), (binding, connectionId, tx) => handoff(companyId, userId, binding, connectionId, tx));
+    const saved = await service.save(companyId, userId, draftId, c.req.valid("json"), (binding, connectionId, tx) => handoff(companyId, userId, binding, connectionId, tx, c.req.valid("json").researchQuestion));
     return c.json(saved, 200);
   });
   app.openapi(createRoute({ method: "delete", path: draft, tags, request: { params }, responses: { 204: { description: "Draft removed" } } }), async c => {

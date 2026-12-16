@@ -1,7 +1,8 @@
+import { acceptsResearchQuestion } from "./task-research-source";
 import { createHash } from "node:crypto";
 import { and, eq, gt, lte } from "drizzle-orm";
 import { accessRequests, customMcpDrafts, toolConnections, newId, type Database, type SecretBox, type Tx } from "@hindsight-os/db";
-import { type AccessConnectBinding, type CustomMcpDraftCreate, type CustomMcpCredential, type CustomMcpOAuth, type CustomMcpProbeResult, type CustomMcpSave } from "@hindsight-os/shared";
+import { classifyRisk, type AccessConnectBinding, type CustomMcpDraftCreate, type CustomMcpCredential, type CustomMcpOAuth, type CustomMcpProbeResult, type CustomMcpSave } from "@hindsight-os/shared";
 import type { z } from "zod";
 import { auth, discoverAuthorizationServerMetadata, discoverOAuthProtectedResourceMetadata, extractWWWAuthenticateParams } from "@modelcontextprotocol/sdk/client/auth.js";
 import type { OAuthClientInformationMixed, OAuthTokens } from "@modelcontextprotocol/sdk/shared/auth.js";
@@ -256,6 +257,9 @@ export function createCustomMcpService(deps: {
         const selected = new Set(input.operations);
         const tools = draft.tools?.filter(tool => selected.has(tool.name));
         if (!tools || !tools.length || tools.length !== selected.size) throw new ConflictError("Check and select the operations this account offers");
+        if (input.researchQuestion && (!draft.binding || !tools.some(tool => classifyRisk(tool) === "read" && acceptsResearchQuestion(tool.inputSchema)))) {
+          throw new ValidationError("Start from the team's access request and select a read tool that accepts the research question as query.");
+        }
         const credentials = { url: draft.url, ...headers(draft.credential) };
         const savedKey = draft.credential?.kind === "saved_bearer" ? draft.credential.key : undefined;
         const bindings = Object.entries(credentials).map(([path, value], i) => ({ path, value, key: "MCP_" + id.replaceAll("-", "").toUpperCase() + "_" + i }));

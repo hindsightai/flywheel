@@ -1626,6 +1626,7 @@
       "savedBearer": "Use a saved bearer token",
       "savedKey": "Organization secret",
       "selectKey": "Select a secret",
+      "researchQuestion": "Question for the team to research once access is verified (optional)",
       "shareTeam": "Allow the requesting team to read this bank",
       "saved": "Connection added",
       "url": "MCP server URL",

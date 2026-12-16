@@ -4,7 +4,7 @@ import { classifyAccessRequest } from "./access-request-classification";
 import catalogue from "@hindsight-os/shared/connectors/catalogue.json" with { type: "json" };
 import { createHash } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
-import { and, eq, isNull } from "drizzle-orm";
+import { and, eq, inArray, isNull, or, sql } from "drizzle-orm";
 import {
   accessRequests, accessRequestDependents, agentWakeupRequests, requestThreadSources, runs,
   connectorAppSnapshots,
@@ -1399,9 +1399,10 @@ export function createAccessRequestService(deps: AccessRequestDeps) {
   }
 
   async function notifyDependents(tx: Executor, row: repo.AccessRequestRow, by: Actor, includeOrigin = false) {
-    const dependents = await tx.select({ task: tasks }).from(accessRequestDependents)
-      .innerJoin(tasks, eq(tasks.id, accessRequestDependents.taskId))
-      .where(and(eq(accessRequestDependents.requestId, row.id), eq(tasks.companyId, row.companyId)));
+    const waiting = tx.select({ id: accessRequestDependents.taskId }).from(accessRequestDependents)
+      .where(eq(accessRequestDependents.requestId, row.id));
+    const dependents = await tx.select({ task: tasks }).from(tasks).where(and(eq(tasks.companyId, row.companyId),
+      or(inArray(tasks.id, waiting), sql`${tasks.requiredSource}->>'requestId' = ${row.id}`)));
     const origin = row.sourceRunId ? await findRun(tx, row.companyId, row.sourceRunId) : null;
     for (const { task } of dependents) {
       if ((!includeOrigin && task.id === origin?.taskId) || task.assigneeKind !== "agent" || !task.assigneeId ||

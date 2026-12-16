@@ -1,4 +1,4 @@
-import { agents, customMcpDrafts, newId } from "@hindsight-os/db";
+import { agents, customMcpDrafts, newId, tasks } from "@hindsight-os/db";
 import { eq } from "drizzle-orm";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";

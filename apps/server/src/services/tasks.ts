@@ -1,4 +1,4 @@
-import { requireResearchRead, subscribeResearchTask, type ResearchPermissions } from "./task-research-source";
+import { researchSourceInstructions, requireResearchRead, validateResearchSource, type ResearchPermissions } from "./task-research-source";
 import { createHash } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import { taskRequiresReview, withdrawReviewsForTask } from "../repos/request-reviews";
@@ -1079,6 +1079,11 @@ export function createTaskService(deps: TaskServiceDeps) {
     const linkedFunctionId = joined?.businessFunctionId ?? null;
     // A child names no function of its own, so it works for its parent's function. A work product names its own function.
     const parent = input.parentTaskId ? await repo.findTask(tx, companyId, input.parentTaskId) : null;
+    if (input.delegateResearch) {
+      if (!parent?.requiredSource || (input.requiredSource && !isDeepStrictEqual(parent.requiredSource, input.requiredSource)))
+        throw new ValidationError("Delegate research from a parent with a required source and keep its question.");
+      input = { ...input, requiredSource: parent.requiredSource };
+    }
     const declaredFunctionId = input.businessFunctionId ?? linkedFunctionId ?? parent?.businessFunctionId ?? null;
     const assigneeAgentId = input.assignee?.kind === "agent" ? input.assignee.id : null;
     const assigneeFunctionId = !declaredFunctionId && !linked && !parent && !input.teamId && !extra.mailSubject && assigneeAgentId
@@ -1143,7 +1148,7 @@ export function createTaskService(deps: TaskServiceDeps) {
       // Part E: an agent wrote this task for the next stage of its work product. It waits for that stage.
       ...(extra.waitsForStage ? { waitsForStage: true } : {}),
     });
-    if (input.requiredSource) await subscribeResearchTask(tx, companyId, ownerTeam, id, input.requiredSource);
+    if (input.requiredSource) await validateResearchSource(tx, companyId, ownerTeam, id, input.requiredSource, deps.researchPermissions?.current);
     // A routine attaches the documents of its own list, so no agent and no person attached them.
     if (input.documentIds && input.documentIds.length > 0) await attachDocumentsWithin(tx, companyId, id, input.documentIds, extra.routineRunId ? null : toActor(actor?.kind ?? null, actor?.id ?? null));
     await record(tx, companyId, id, actor, {
@@ -1190,6 +1195,9 @@ export function createTaskService(deps: TaskServiceDeps) {
     },
 
     createWithin,
+    researchInstructions(companyId: string, teamId: string | null, agentId: string, taskId: string, source: NonNullable<Task["requiredSource"]>) {
+      return researchSourceInstructions(deps.db, companyId, teamId, agentId, taskId, source, deps.researchPermissions?.current);
+    },
     /** Opens a task that the server starts. Its description holds facts, and the slug of the skill with the method. */
     openTriggered: (tx: Executor, input: TriggeredTask): Promise<Task> => openTriggeredTask(tx, { tasks: { createWithin }, wakes: deps.wakes }, input),
     startScheduledWithin,
@@ -1241,14 +1249,15 @@ export function createTaskService(deps: TaskServiceDeps) {
         if (patch.parentTaskId !== undefined && !(await lockCompany(tx, companyId))) throw new NotFoundError("Organization not found", { companyId });
         const asked = options.transaction || patch.status === "done" || patch.requiredSource !== undefined ? await repo.lockTask(tx, companyId, id) : await load(tx, companyId, id);
         if (!asked) throw new NotFoundError("Task not found", { companyId, taskId: id });
-        if (patch.requiredSource !== undefined) {
-          if (actor.kind !== "user" && (!patch.requiredSource || (asked.requiredSource && !isDeepStrictEqual(asked.requiredSource, patch.requiredSource))))
+        if (patch.requiredSource !== undefined || (patch.assignee !== undefined && asked.requiredSource)) {
+          if (patch.requiredSource !== undefined && actor.kind !== "user" && (!patch.requiredSource || (asked.requiredSource && !isDeepStrictEqual(asked.requiredSource, patch.requiredSource))))
             throw new ForbiddenError("Only the owner can replace or waive a required research source.");
           if (isClosed(asked.status)) throw new ConflictError("Reopen the task before changing its research source.");
-          if (patch.requiredSource) {
+          const source = patch.requiredSource === undefined ? asked.requiredSource : patch.requiredSource;
+          if (source) {
             const [namespace] = asked.issuingNamespaceId ? await tx.select({ teamId: taskNamespaces.teamId }).from(taskNamespaces)
               .where(and(eq(taskNamespaces.companyId, companyId), eq(taskNamespaces.id, asked.issuingNamespaceId))) : [];
-            await subscribeResearchTask(tx, companyId, namespace?.teamId ?? null, id, patch.requiredSource);
+            await validateResearchSource(tx, companyId, namespace?.teamId ?? null, id, source, deps.researchPermissions?.current, patch.assignee === undefined ? undefined : patch.assignee?.kind === "agent" ? patch.assignee.id : null);
           }
         }
         if (actor.kind === "agent" && patch.fields !== undefined) patch = { ...patch, fields: await agentFieldsOf(tx, companyId, asked, patch.fields, actor.id) };

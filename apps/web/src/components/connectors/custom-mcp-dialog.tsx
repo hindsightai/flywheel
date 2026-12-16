@@ -41,6 +41,7 @@ function SetupDialog({ companyId, accessRequest, initialBank, requestingTeamId, 
   const [value, setValue] = useState(bankSetup?.secretKey ?? "");
   const [headerName, setHeaderName] = useState("");
   const [name, setName] = useState("");
+  const [researchQuestion, setResearchQuestion] = useState("");
   const [share, setShare] = useState(false);
   const [operations, setOperations] = useState<string[]>([]);
   const [clientId, setClientId] = useState("");
@@ -125,9 +126,10 @@ function SetupDialog({ companyId, accessRequest, initialBank, requestingTeamId, 
         </label>)}</fieldset>
         {result.accountLabel && <p>{t("externalAccount", { account: result.accountLabel })}</p>}
         <p>{t("owner", { operator: operator ?? t("you") })}</p>
+        {accessRequest && <label>{t("researchQuestion")}<Input value={researchQuestion} maxLength={1500} onChange={event => setResearchQuestion(event.target.value)} /></label>}
         <label><input type="checkbox" checked={share} onChange={event => setShare(event.target.checked)} /> {t(requestingTeamId && protocol !== "generic" ? "shareTeam" : "share")}</label>
         <Button disabled={busy || !share || !name.trim() || !operations.length} onClick={() => void submit(async () => {
-          await apiFetch(base + "/" + draft.draftId + "/save", { method: "POST", body: { name: name.trim(), operations, confirmShared: true, ...(requestingTeamId && protocol !== "generic" && { requestingTeamId }) }, schema: CustomMcpSaveResult });
+          await apiFetch(base + "/" + draft.draftId + "/save", { method: "POST", body: { name: name.trim(), operations, confirmShared: true, ...(researchQuestion.trim() && { researchQuestion: researchQuestion.trim() }), ...(requestingTeamId && protocol !== "generic" && { requestingTeamId }) }, schema: CustomMcpSaveResult });
           void cache.invalidateQueries({ queryKey: ["company", companyId] });
           close(true);
         })}>{t("save")}</Button>

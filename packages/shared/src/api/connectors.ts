@@ -470,7 +470,7 @@ export const CustomMcpProbeResult = z.object({
 });
 export const CustomMcpOAuth = z.object({ confirmPublicResource: z.boolean().optional(), clientId: z.string().min(1).max(1024).optional(), clientSecret: z.string().min(1).max(4096).optional() });
 export const CustomMcpOAuthResult = z.object({ authorizationUrl: z.string() });
-export const CustomMcpSave = z.object({ requestingTeamId: Id.optional(), name: z.string().trim().min(1).max(120), operations: z.array(z.string().min(1).max(128)).min(1).max(1024), confirmShared: z.literal(true) });
+export const CustomMcpSave = z.object({ researchQuestion: z.string().trim().min(1).max(1500).optional(), requestingTeamId: Id.optional(), name: z.string().trim().min(1).max(120), operations: z.array(z.string().min(1).max(128)).min(1).max(1024), confirmShared: z.literal(true) });
 export const CustomMcpSaveResult = z.object({ connectionId: Id });
 export type CustomMcpDraftResult = z.infer<typeof CustomMcpDraftResult>;
 export type CustomMcpProbeResult = z.infer<typeof CustomMcpProbeResult>;

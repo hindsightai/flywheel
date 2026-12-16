@@ -1,4 +1,3 @@
-import { researchSourceInstructions } from "../services/task-research-source";
 import { join } from "node:path";
 import { asCurrentOwner, bindRunCredential, launchAsCurrentOwner } from "./run-leases";
 import { createHash } from "node:crypto";
@@ -90,7 +89,7 @@ export interface ExecutorDeps {
    * never throws, so a teardown that fails cannot turn a completed run into a failed one.
    */
   environments: Pick<EnvironmentService, "resolveEnvironment" | "acquireForRun" | "releaseForRun">;
-  tasks: Pick<TaskService, "activityForRun" | "documentRevisionsForRun" | "countTasksCreatedByRun" | "countContinuationRunsForTask" | "addComment">;
+  tasks: Pick<TaskService, "activityForRun" | "documentRevisionsForRun" | "countTasksCreatedByRun" | "countContinuationRunsForTask" | "addComment" | "researchInstructions">;
   /** The prompt is the agent's largest read, so another reviewed agent's unpublished words are replaced here too. */
   trust: Pick<TrustService, "bodyForAgent" | "noteForAgent" | "hiddenFromAgent">;
   /** P6b W12: the skills an agent has been given, rendered into its prompt. Absent in a few older tests. */
@@ -700,7 +699,7 @@ export function createExecutor(deps: ExecutorDeps) {
             identifier: task.identifier,
             title: task.title,
             description: task.requiredSource
-              ? task.description + "\n" + await researchSourceInstructions(db, run.companyId, agent.teamId, task.requiredSource)
+              ? task.description + "\n" + await deps.tasks.researchInstructions(run.companyId, agent.teamId, agent.id, task.id, task.requiredSource)
               : task.description,
             status: task.status,
             priority: task.priority,
