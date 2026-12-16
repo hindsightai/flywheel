@@ -320,7 +320,11 @@ it("resumes a review handoff after an acknowledgment and task completion without
   await recoverReviewHandoffs(ctx.db, ctx.services.wakes, exhaustedAt);
   expect(await recoveryWakes()).toHaveLength(3);
   expect((await check()).deliveries).toBe(1);
-  await ctx.services.interactions.withdraw(company.id, request.id, agent.id, "This proposal was withdrawn.");
+  const withdrawn = await ctx.request("POST", `/api/v1/agents/me/request-threads/${threadId}/messages`, {
+    subject: "Review the proposal", body: "This proposal was withdrawn.", deliveryKey: newId(),
+    disposition: "withdrawn", expectedAttemptId: attemptId, expectedOwnerMessageId: messageId,
+  }, { Authorization: `Bearer ${agent.apiKey.token}` });
+  expect(withdrawn.status, await withdrawn.clone().text()).toBe(201);
   const closed = await detail();
   expect(closed.waitingReason).toBeFalsy();
   expect(closed.messages.at(-1)?.body).toBe("This proposal was withdrawn.");

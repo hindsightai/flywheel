@@ -1663,7 +1663,7 @@ export function createInteractionService(deps: InteractionServiceDeps) {
     /** The asking agent takes its own question back; nobody else can, and the operator cannot cancel it at all. */
     async withdraw(companyId: string, id: string, agentId: string, message?: string): Promise<TaskInteraction> {
       return retryOnLockConflict(() => db.transaction(async (tx) => {
-        if (message) await lockCompany(tx, companyId);
+        await lockCompany(tx, companyId);
         const row = await repo.lockInteraction(tx, companyId, id);
         if (!row) throw new NotFoundError("Interaction not found", { interactionId: id });
         if (row.requestedByAgentId !== agentId) {
@@ -1673,20 +1673,24 @@ export function createInteractionService(deps: InteractionServiceDeps) {
         if (message && row.status === "withdrawn" && row.result?.withdrawalMessage === message) return repo.toTaskInteraction(row);
         const source = { kind: "interaction" as const, id };
         const thread = await findRequestThreadBySource(tx, companyId, source);
-        const [handoff] = thread?.handoff && thread.ownerAgentId === agentId ? await tx.select({ id: requestThreadAttempts.id })
-          .from(requestThreadAttempts).where(and(eq(requestThreadAttempts.threadId, thread.id), eq(requestThreadAttempts.id, thread.handoff.attemptId),
-            eq(requestThreadAttempts.sourceKind, "interaction"), eq(requestThreadAttempts.sourceId, id))) : [];
-        // Issue #9: an agent withdraws a question it thinks is still open. Say what happened to it instead.
-        if (row.status !== "pending" && !handoff) throw new ConflictError(sentences.notOpenAnyMore(row.status), { status: row.status, code: "not_open" });
+        if (thread?.handoff) throw new ConflictError("The owner has replied. Use reply_to_request for the current handoff with expectedAttemptId and expectedOwnerMessageId.");
+        if (row.status !== "pending") throw new ConflictError(sentences.notOpenAnyMore(row.status), { status: row.status, code: "not_open" });
+        if (row.kind === "approve") {
+          const payload = row.payload as ApprovePayload;
+          const review = await reviewForInteraction(tx, companyId, id);
+          if (payload.reviewScope || payload.checkpoint || payload.effect?.kind === "complete_task" || payload.effect?.kind === "send_out" ||
+              (review && (review.status === "ready" || review.status === "revising"))) {
+            throw new ConflictError("This review is required by the work. It cannot be withdrawn by the agent.");
+          }
+          const [answered] = thread ? await tx.select({ id: requestThreadAttempts.id }).from(requestThreadAttempts).where(and(
+            eq(requestThreadAttempts.threadId, thread.id), eq(requestThreadAttempts.sourceKind, "interaction"),
+            eq(requestThreadAttempts.sourceId, id), inArray(requestThreadAttempts.status, ["answered", "superseded"]))).limit(1) : [];
+          if (row.changesRequested > 0 || answered) throw new ConflictError("This decision was already returned to its owner. Read the latest review.");
+        }
         if (message) {
           const draft = { subject: thread?.subject ?? row.title, body: message, deliveryKey: newId(), threadId: thread?.id };
           await publishAuthoredRequest(tx, { companyId, agentId, taskId: row.taskId }, draft,
             thread ? undefined : { source, actions: [], input: { withdrawal: id } });
-        }
-        if (handoff && thread?.handoff) {
-          const [cleared] = await tx.update(requestThreads).set({ handoff: null }).where(and(eq(requestThreads.id, thread.id),
-            eq(requestThreads.handoff, thread.handoff))).returning({ id: requestThreads.id });
-          if (!cleared) throw new ConflictError("The owner handoff has changed.");
         }
         const updated = (await repo.updateInteraction(tx, id, { status: "withdrawn", ...(message ? { result: { withdrawalMessage: message } } : {}), resolvedByKind: "agent", resolvedById: agentId, resolvedAt: new Date(), delivery: "not_applicable" }))!;
         await closeRequestAttemptForSource(tx, companyId, { kind: "interaction", id }, "cancelled", "withdrawn");

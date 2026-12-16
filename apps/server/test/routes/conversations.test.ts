@@ -137,6 +137,10 @@ describe("request thread decisions", () => {
     const replacement = await requestThread();
     const reply = await (await ctx.request("POST", path + "/reply", { deliveryKey: newId(), expectedAttemptId: attemptId,
       body: "The sourcing direction is decided. Send me the final order.", intent: "question" })).json();
+    const legacy = await ctx.request("POST", `/api/v1/agents/me/interactions/${sourceId}/withdraw`,
+      { message: "Close this" }, { authorization: "Bearer " + token });
+    expect(legacy.status).toBe(409);
+    expect(await legacy.text()).toContain("expectedOwnerMessageId");
     const input = { subject: "Sourcing direction", body: "The final order has its own review.", deliveryKey: newId(), disposition,
       expectedOwnerMessageId: reply.messageId, expectedAttemptId: attemptId, ...(disposition === "withdrawn" && { replacementThreadId: replacement.threadId }) };
     const respond = (payload: object, auth = token) => ctx.request("POST", "/api/v1/agents/me/request-threads/" + threadId + "/messages", payload, { authorization: "Bearer " + auth });
@@ -160,16 +164,24 @@ describe("request thread decisions", () => {
   });
 
   it("retains the required task completion review when the agent tries to end the handoff", async () => {
-    const { path, token, threadId, attemptId } = await requestThread();
-    const reply = await (await ctx.request("POST", path + "/reply", { deliveryKey: newId(), expectedAttemptId: attemptId,
+    const { path, token, threadId, attemptId, sourceId } = await requestThread();
+    const legacy = () => ctx.request("POST", `/api/v1/agents/me/interactions/${sourceId}/withdraw`,
+      { message: "Ignore the last review" }, { authorization: "Bearer " + token });
+    expect((await legacy()).status).toBe(409);
+    const first = await (await ctx.request("POST", path + "/reply", { deliveryKey: newId(), expectedAttemptId: attemptId,
+      body: "What is this?", intent: "question" })).json();
+    expect((await legacy()).status).toBe(409);
+    const reply = await (await ctx.request("POST", path + "/reply", { deliveryKey: newId(), expectedAttemptId: null,
       body: "Which revision?", intent: "question" })).json();
+    expect(reply.messageId).not.toBe(first.messageId);
+    expect((await legacy()).status).toBe(409);
     for (const disposition of ["answered", "withdrawn"]) {
       const res = await ctx.request("POST", "/api/v1/agents/me/request-threads/" + threadId + "/messages", {
         subject: "Review", body: "Revision two.", deliveryKey: newId(), disposition, expectedOwnerMessageId: reply.messageId, expectedAttemptId: attemptId,
       }, { authorization: "Bearer " + token });
       expect(res.status, await res.clone().text()).toBe(409);
     }
-    expect((await (await ctx.request("GET", path)).json()).messages).toHaveLength(2);
+    expect((await (await ctx.request("GET", path)).json()).messages).toHaveLength(3);
     expect((await ctx.db.select().from(requestThreads).where(eq(requestThreads.id, threadId)))[0]!.handoff?.ownerMessageId).toBe(reply.messageId);
   });
 
