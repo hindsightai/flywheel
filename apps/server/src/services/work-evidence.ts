@@ -198,8 +198,16 @@ export async function recordWorkProductEvidence(
     const policy = await currentCompletionEvidence(tx, companyId, wp);
     if (!policy || policy.evidenceType !== input.evidenceType || !wp.stageId)
       throw new ConflictError("This stage does not accept this evidence type.");
+    if (policy.definition.reporter === "person") {
+      throw new ForbiddenError(verifiesAfterHandoff(policy.definition)
+        ? "This handoff requires a publication receipt. Record the owner's confirmation of the delivered revision."
+        : "This stage requires evidence from a person.");
+    }
+    if (policy.definition.reporter === "connector") {
+      throw new ForbiddenError("This stage requires a receipt from the configured connection.");
+    }
     const [stage] = await tx.select().from(pipelineStages).where(eq(pipelineStages.id, wp.stageId));
-    if (policy.definition.reporter !== "stage_owner" || stage?.ownerAgentId !== agentId)
+    if (stage?.ownerAgentId !== agentId)
       throw new ForbiddenError("Only the current stage owner can report this evidence.");
     const target = validateEvidenceValues(policy.definition, input);
     const [prior] = await tx
