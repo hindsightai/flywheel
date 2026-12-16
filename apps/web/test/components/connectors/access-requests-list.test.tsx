@@ -50,6 +50,14 @@ describe("AccessRequestsList", () => {
     expect(screen.queryByText("Review")).toBeNull();
   });
 
+  it("lets the owner withdraw the exact attempt while the team checks access", async () => {
+    const { calls } = renderList([request({ replyReceived: true, expectedAttemptId: L1 })], true);
+    await userEvent.click(await screen.findByRole("button", { name: "Say no" }));
+    await waitFor(() => expect(calls.find(call => call.url.endsWith("/decide"))?.body)
+      .toEqual({ status: "declined", expectedAttemptId: L1 }));
+    expect(screen.queryByRole("heading", { name: /Needs attention/i })).toBeNull();
+  });
+
   it("offers one retry in the original conversation for an exhausted check", async () => {
     const row = request({ retryRequired: true, requestThreadId: ids.task1, expectedAttemptId: L1 });
     const calls = mockFetch([

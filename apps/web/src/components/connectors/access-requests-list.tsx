@@ -40,6 +40,7 @@ export function AccessRequestsList({ companyId, slug, compact = false, connectio
   const selected = search?.get("request");
   const teams = useTeams(companyId, { enabled: compact });
   const canEdit = useCan(companyId, "tools:configure");
+  const decline = useDeclineAccessRequest(companyId);
   const unavailable = requests.isPending ? <TableSkeleton rows={1} /> : requests.error ? <ErrorState error={requests.error} onRetry={() => void requests.refetch()} /> : null;
   if (unavailable && !accountIssues.length) return unavailable;
   const scoped = (requests.data?.items ?? []).filter(request => {
@@ -58,6 +59,8 @@ export function AccessRequestsList({ companyId, slug, compact = false, connectio
     <ul className="grid gap-2">{team.map(request => <li key={request.id}>
       {request.requestThreadId ? <Link className="underline" href={`/c/${slug}/inbox?view=all&item=${request.requestThreadId}`}>{request.account}</Link> : request.account}
       <p className="text-sm text-muted-foreground">{text(request.verifying ? "teamVerifying" : "teamReceivedReply")}</p>
+      {canEdit && request.expectedAttemptId && <Button size="sm" variant="ghost" disabled={decline.isPending}
+        onClick={() => decline.mutate({ id: request.id, expectedAttemptId: request.expectedAttemptId })}>{t("decline")}</Button>}
     </li>)}</ul>
   </section>;
   if (team.length === 0 && pending.length === 0 && accountIssues.length === 0) return null;
@@ -219,7 +222,7 @@ export function AccessRequestControls({
     .filter((tool) => tool.ways.length);
   const busy = saved.isPending || decline.isPending || signIn.isPending || connectWay.busy;
   if (request.retryRequired) return <AccessCheckRetry key={request.expectedAttemptId} companyId={companyId} request={request} />;
-  if (request.verifying) return <p role="status">{t("verifyingAccess")}</p>;
+  if (request.verifying || request.replyReceived) return <p role="status">{t("verifyingAccess")}</p>;
   if (request.target && !expectedAttemptId) return null;
 
   const openBrowser = (url?: string) => {

@@ -797,6 +797,58 @@ async function targetedAsk(options: Record<string, unknown> = {}) {
   return { company, agent, task, run, target, request, thread, accessPath, result, verify };
 }
 
+it("lets the owner withdraw the current check and refuses its late verification", async () => {
+  const { company, request, agent, thread, result, target, verify } = await targetedAsk();
+  const { currentAttemptId } = await thread();
+  const path = `/api/v1/companies/${company.id}/mailbox/conversations/${request.requestThreadId}`;
+  const reply = await ctx.request("POST", path + "/reply", { expectedAttemptId: currentAttemptId, deliveryKey: newId(), body: "Try now." });
+  expect(reply.ok).toBe(true);
+  const withdraw = (expectedAttemptId: string) => decide(company.id, request.id, {
+    expectedAttemptId, status: "declined", note: "We no longer need this account.",
+  });
+  expect((await withdraw(newId())).status).toBe(409);
+  expect((await withdraw(currentAttemptId)).status).toBe(200);
+  expect((await verify(currentAttemptId, "verified", target.resourceId)).status).toBe(409);
+  expect(await result()).toMatchObject({ status: "declined", lastCheck: null });
+  expect(JSON.stringify(await thread())).toContain("We no longer need this account.");
+  const wakes = await ctx.db.select().from(agentWakeupRequests).where(eq(agentWakeupRequests.agentId, agent.id));
+  expect(wakes.filter(wake => wake.payload.accessRequestId === request.id && wake.payload.accessStatus === "declined")).toHaveLength(1);
+});
+
+it("records exactly one decision when a verified read races an owner's withdrawal", async () => {
+  const { company, agent, key } = await aGrantedCatalog(ctx, ["search_pages"], { include: "search_pages" });
+  await ctx.request("PATCH", `/api/v1/companies/${company.id}/agents/${agent.id}/trust`, {
+    extraClaims: ["tools:request", "tools:read", "tools:use"],
+  });
+  const created = await ctx.request("POST", "/api/v1/agents/me/access-requests", {
+    account: "Purchasing ledger", purpose: "Read supplier balances", identity: "notion",
+    target: { resourceId: "ledger", name: "Ledger", operation: "read" },
+    draft: { subject: "Supplier balances", body: "Please provide ledger access.", deliveryKey: newId() },
+  }, key);
+  expect(created.status).toBe(201);
+  const request = await created.json();
+  const path = `/api/v1/companies/${company.id}/mailbox/conversations/${request.requestThreadId}`;
+  const { currentAttemptId } = await (await ctx.request("GET", path)).json();
+  await ctx.request("POST", path + "/reply", { expectedAttemptId: currentAttemptId, deliveryKey: newId(), body: "Try now." });
+  ctx.fakeMcp.answer("search_pages", { _meta: { "hindsight-os/access-observation": {
+    kind: "read", operation: "read", resourceId: "ledger", service: "notion",
+  } } });
+  const call = await (await ctx.request("POST", "/api/v1/agents/me/tools/notion__search_pages/call", { arguments: {} }, key)).json();
+  expect(call.status).toBe("ok");
+  const [verified, declined] = await Promise.all([
+    ctx.request("POST", `/api/v1/agents/me/access-requests/${request.id}/verify`, {
+      handoffId: currentAttemptId, status: "verified", observationRef: call.invocationId, operation: "read", observed: "ledger", evidence: "Read the ledger.",
+    }, key),
+    decide(company.id, request.id, { expectedAttemptId: currentAttemptId, status: "declined" }),
+  ]);
+  expect([verified.status, declined.status].sort()).toEqual([200, 409]);
+  const [stored] = await ctx.db.select().from(accessRequests).where(eq(accessRequests.id, request.id));
+  expect(stored?.status).toBe(verified.ok ? "connected" : "declined");
+  const transcript = JSON.stringify(await (await ctx.request("GET", path)).json());
+  expect(transcript.includes("I verified access to")).toBe(verified.ok);
+  expect(transcript.includes("Access request declined.")).toBe(declined.ok);
+});
+
 it("can record an informational answer without claiming account access", async () => {
   const { company, agent, token } = await anAgentWhoMayAsk();
   const task = await createTask(ctx, company.id, { title: "Learn which system owns invoices", assignee: { kind: "agent", id: agent.id } });

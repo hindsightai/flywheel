@@ -48,7 +48,7 @@ import * as repo from "../repos/access-requests";
 import { browserScopeOfCaller, entryInstalledBefore, loginInScope } from "../repos/browser-scope";
 import { functionIdOfTask } from "../repos/function-of-task";
 import { findCompanyById, lockCompany } from "../repos/companies";
-import { assertRequestAttemptOpenForSource, closeRequestAttemptForSource, findRequestThreadBySource, getOpenRequestAttempt, requestContextForSource } from "../repos/request-threads";
+import { appendRequestMessage, assertRequestAttemptOpenForSource, closeRequestAttemptForSource, findRequestThreadBySource, getOpenRequestAttempt, requestContextForSource } from "../repos/request-threads";
 import { withdrawBlockQuestion } from "../repos/interactions";
 import { activeRequestOwner, accessRequestActions, priorAuthoredRequest, publishAuthoredRequest } from "./request-thread-authorship";
 import { mailRecipient, mailVisibleTo } from "../repos/mail-recipient";
@@ -434,11 +434,18 @@ export function createAccessRequestService(deps: AccessRequestDeps) {
     return !!visible && (allowStopped || row.status !== "pending" || visible.status !== "cancelled");
   }
 
-  async function actionContext(tx: Executor, row: repo.AccessRequestRow, expectedAttemptId?: string, userId?: string, allowStopped = false) {
-    if (userId && !await visibleTo(tx, row, userId, allowStopped)) throw new NotFoundError("Access request not found");
+  function checkingAttempt(row: repo.AccessRequestRow, context: Awaited<ReturnType<typeof requestContextForSource>>) {
+    return row.status === "pending" && context?.attemptStatus === "answered" &&
+      (receivedReply(row, context) || (row.handoff?.ready && row.handoff.attemptId === context.attemptId));
+  }
+
+  async function actionContext(tx: Executor, row: repo.AccessRequestRow, expectedAttemptId?: string, userId?: string, decline = false) {
+    if (userId && !await visibleTo(tx, row, userId, decline)) throw new NotFoundError("Access request not found");
     if (row.status !== "pending") throw new ConflictError(`This ask was already ${row.status}`);
-    await assertRequestAttemptOpenForSource(tx, row.companyId, accessSource(row.id));
     const context = await requestContextForSource(tx, row.companyId, accessSource(row.id));
+    if (!(decline && expectedAttemptId && expectedAttemptId === context?.attemptId && checkingAttempt(row, context))) {
+      await assertRequestAttemptOpenForSource(tx, row.companyId, accessSource(row.id));
+    }
     if (((row.target || expectedAttemptId) && context?.attemptId !== expectedAttemptId) ||
       (row.target && !expectedAttemptId)) {
       throw new ConflictError("This access request has moved to another turn");
@@ -540,7 +547,7 @@ export function createAccessRequestService(deps: AccessRequestDeps) {
       ...(row.status === "pending" && connector && !row.handoff?.ready && open && context?.attemptId === row.handoff?.attemptId
         ? { connectorPending: { identity: connector.identity, provider: connector.provider } } : {}),
       sameLogin: same ? { identityId: same.id, name: same.name } : null,
-      ...(context ? { requestThreadId: context.threadId, ...(open ? { expectedAttemptId: context.attemptId } : {}) } : {}) };
+      ...(context ? { requestThreadId: context.threadId, ...(open || checkingAttempt(row, context) ? { expectedAttemptId: context.attemptId } : {}) } : {}) };
   }
 
   function savedChoice(row: repo.AccessRequestRow, logins: readonly SavedLogin[]) {
@@ -1238,7 +1245,7 @@ export function createAccessRequestService(deps: AccessRequestDeps) {
         throw new ConflictError(`This ask was already ${row.status}`, {
           status: row.status,
         });
-      await actionContext(tx, row, input.expectedAttemptId, by.kind === "user" ? by.id : undefined, input.status === "declined");
+      const context = await actionContext(tx, row, input.expectedAttemptId, by.kind === "user" ? by.id : undefined, input.status === "declined");
       if (row.target && input.status === "connected") throw new ConflictError("The requesting agent must verify the target");
       const connection =
         input.status === "connected" && input.connectionId
@@ -1255,7 +1262,15 @@ export function createAccessRequestService(deps: AccessRequestDeps) {
        */
       const resolution = input.status === "connected" ? `Connected ${repo.shownAccount(row)}.` : skippedResolution(`${repo.shownAccount(row)} is not connected.`);
       if (row.taskId) await deps.setup.signInDecidedWithin(tx, companyId, row.taskId, resolution, input.status === "connected", by);
-      await wakeTheAskerWithin(tx, row, by);
+      if (context && input.status === "declined" && checkingAttempt(row, context)) {
+        await appendRequestMessage(tx, companyId, context.threadId, {
+          deliveryKey: newId(), sender: { kind: "system", id: null, team: null, role: "System" },
+          body: `Access request declined.${input.note ? " " + input.note : ""}`,
+        });
+        await wakeTheAskerWithin(tx, updated!, by, true);
+      } else {
+        await wakeTheAskerWithin(tx, row, by);
+      }
       await notifyDependents(tx, updated!, by);
       return repo.toAccessRequest(updated!);
     });
@@ -1281,7 +1296,7 @@ export function createAccessRequestService(deps: AccessRequestDeps) {
    *
    * On 2026-11-30 a lead asked for YouTube from its task. A saved login answered the request, and the lead was not told.
    */
-  async function wakeTheAskerWithin(tx: Executor, row: repo.AccessRequestRow, by: Actor): Promise<void> {
+  async function wakeTheAskerWithin(tx: Executor, row: repo.AccessRequestRow, by: Actor, withdrawn = false): Promise<void> {
     const requestThread = await requestContextForSource(tx, row.companyId, { kind: "access_request", id: row.id });
     const agentId = requestThread?.ownerAgentId ?? (row.requestedByKind === "agent" ? row.requestedById : null);
     if (!agentId) return;
@@ -1295,11 +1310,12 @@ export function createAccessRequestService(deps: AccessRequestDeps) {
       agentId,
       taskId: taskContext,
       reason: "question_answered",
-      detail: `access-request:${row.id}${row.handoff?.ready ? `:${row.handoff.id}` : ""}`,
+      detail: withdrawn ? `access-decision:${row.id}:declined` : `access-request:${row.id}${row.handoff?.ready ? `:${row.handoff.id}` : ""}`,
       requestedBy: by,
       payload: {
         accessRequestId: row.id,
-        ...(row.handoff?.ready ? { accessVerifications: [{
+        ...(withdrawn ? { accessStatus: "declined" } : {}),
+        ...(!withdrawn && row.handoff?.ready ? { accessVerifications: [{
           requestId: row.id,
           threadId: requestThread?.threadId,
           handoffId: row.handoff.id, target: row.target, ...(row.handoff.selectedResource ? { selectedResource: row.handoff.selectedResource } : {}), connectionId: row.handoff.connectionId,
