@@ -1,5 +1,5 @@
 import { and, eq, sql } from "drizzle-orm";
-import { connectorScopes, connectorScopeTeams, toolConnections, newId, type Database, type Tx } from "@hindsight-os/db";
+import { connectorScopes, connectorScopeTeams, toolConnections, newId, type Database, type Executor, type Tx } from "@hindsight-os/db";
 import { connectorIdentity, classifyRisk, type Actor, type ConnectionGrant, type ConnectionGrantCreate, type ConnectionGrantDelegationCreate, type ToolApplication, type ToolApplicationCreate, type ToolCatalogEntry, type ToolCatalogEntryStatus, type ToolCatalogRefresh, type ToolConnection, type ToolConnectionCreate, type ToolConnectionPatch, type ToolRiskLevel } from "@hindsight-os/shared";
 import { toolVersionHash } from "../crypto/tool-hashes";
 import { ConflictError, DomainError, NotFoundError, ValidationError } from "../errors";
@@ -265,7 +265,116 @@ export function createToolConnectionsService(deps: ToolConnectionsDeps) {
     };
   }
 
+  async function persistCatalog(executor: Executor, companyId: string, connection: connections.ToolConnectionView, tools: McpToolDescriptor[]): Promise<ToolCatalogRefresh> {
+    const connectionId = connection.row.id;
+    const existing = await catalog.listEntries(executor, companyId, { connectionId, status: "all" });
+    const byToolName = new Map(existing.map((row) => [row.toolName, row]));
+    const now = new Date();
+    let added = 0;
+    let changed = 0;
+    const seenAgain: string[] = [];
+    for (const tool of tools) {
+      const described = describe(connection.applicationKey, tool);
+      const row = byToolName.get(tool.name);
+      // A new label can make a policy with a `riskLevel` selector stop matching. The event lets Part C show it.
+      if (row && row.riskLevel !== described.riskLevel) {
+        await insertAuditEvent(executor, { id: newId(), companyId, type: "label_changed", outcome: "success", connectionId, toolName: tool.name, details: { catalogEntryId: row.id, from: row.riskLevel, to: described.riskLevel } });
+      }
+      if (!row) {
+        await catalog.insertEntry(executor, {
+          id: newId(),
+          companyId,
+          connectionId,
+          name: described.name,
+          toolName: described.toolName,
+          title: tool.name,
+          description: described.description,
+          inputSchema: described.inputSchema,
+          riskLevel: described.riskLevel,
+          annotations: described.annotations,
+          status: "active",
+          versionHash: described.versionHash,
+          lastSeenAt: now,
+        });
+        added += 1;
+        continue;
+      }
+      const reviewedCustom = connection.row.config.customMcp === true;
+      const changedEffect = row.riskLevel !== described.riskLevel || !sameAnnotations(row.annotations ?? null, described.annotations);
+      if (row.versionHash !== described.versionHash || row.status === "removed" || (reviewedCustom && changedEffect)) {
+        // A changed tool is sent back through the review. Its label is derived again, as on every pass.
+        await catalog.updateEntry(executor, companyId, row.id, {
+          name: described.name,
+          description: described.description,
+          inputSchema: described.inputSchema,
+          riskLevel: described.riskLevel,
+          annotations: described.annotations,
+          status: reviewedCustom ? "quarantined" : "active",
+          ...(reviewedCustom ? { quarantineReason: "This operation changed after the account was reviewed." } : {}),
+          versionHash: described.versionHash,
+          lastSeenAt: now,
+          reviewedAt: null,
+        });
+        changed += 1;
+        continue;
+      }
+      // Unchanged: `lastSeenAt` moves and `updatedAt` does not, so the new-tools review (Task 7) can tell a row
+      // that is new or has changed shape from one that was merely seen again.
+      seenAgain.push(row.id);
+      // The label is derived on every pass, so a corrected annotation or verb list reaches a row with the same hash.
+      // The hash does not read the annotations. The refresh writes no permission row (decision 4 of the plan).
+      if (row.riskLevel !== described.riskLevel || !sameAnnotations(row.annotations ?? null, described.annotations)) {
+        await catalog.rederiveEffect(executor, companyId, row.id, { riskLevel: described.riskLevel, annotations: described.annotations });
+      }
+    }
+    await catalog.touchLastSeen(executor, companyId, seenAgain, now);
+    const removed = await catalog.markRemoved(
+      executor,
+      companyId,
+      connectionId,
+      tools.map((t) => t.name),
+    );
+    await connections.updateConnection(executor, companyId, connectionId, { health: "healthy", healthMessage: null, healthCheckedAt: now, catalogRefreshedAt: now });
+    const total = await catalog.countActiveEntries(executor, companyId, connectionId);
+    await insertAuditEvent(executor, { id: newId(), companyId, type: "catalog_refreshed", outcome: "success", connectionId, details: { added, changed, removed, total } });
+    deps.log.info("tool catalog refreshed", { companyId, connectionId, added, changed, removed, total });
+    return { added, changed, removed, total };
+  }
+
   const service = {
+    /** Read the new grant before it replaces the working grant, then publish its catalog and credential together. */
+    async activateDirectOAuth(companyId: string, connectionId: string, generation: string, serverUrl: string, method: string) {
+      const connection = await requireConnection(companyId, connectionId);
+      const current = connection.row;
+      if (current.config.url !== serverUrl || current.config.method !== method || current.authKind !== "oauth" ||
+          current.transport !== "mcp_http" || current.config.customMcp === true || current.config.oauthExchange !== generation) {
+        throw new ConflictError("The connection changed during sign-in");
+      }
+      const candidate = { ...current, config: { ...current.config, googleOAuthGrant: generation } };
+      let session: McpSession | undefined;
+      let tools: McpToolDescriptor[];
+      try {
+        session = await openSession(candidate, {});
+        tools = await session.listTools();
+      } catch {
+        throw new ConflictError("Google Workspace did not allow this account to list tools", { code: "connector_oauth_service_unavailable" });
+      } finally {
+        await session?.close().catch(() => undefined);
+      }
+      return db.transaction(async tx => {
+        const [locked] = await tx.select().from(toolConnections).where(and(eq(toolConnections.id, connectionId), eq(toolConnections.companyId, companyId))).for("update");
+        if (!locked || locked.config.oauthExchange !== generation || locked.config.url !== serverUrl || locked.config.method !== method ||
+            locked.transport !== "mcp_http" || locked.authKind !== "oauth" || locked.config.customMcp === true) {
+          throw new ConflictError("The connection changed during sign-in");
+        }
+        const config = { ...locked.config };
+        delete config.oauthExchange;
+        await connections.updateConnection(tx, companyId, connectionId, { config: { ...config, googleOAuthGrant: generation }, credentialKeys: [], enabled: true, status: "active" });
+        await persistCatalog(tx, companyId, connection, tools);
+        return locked.config.googleOAuthGrant;
+      });
+    },
+
     /** Publish exactly the previewed account and operations in the same transaction as its vault bindings. */
     async installCustomMcp(tx: Tx, companyId: string, input: {
       teamId?: string | undefined; bank?: { id: string; protocol: "mcp" | "rest" } | undefined; id: string; generation: string; previousGeneration?: string | undefined; name: string; origin: string; issuerOrigin?: string | undefined; oauthResource?: string | undefined; userId: string;
@@ -539,78 +648,7 @@ export function createToolConnectionsService(deps: ToolConnectionsDeps) {
       } finally {
         if (session) await session.close().catch(() => undefined);
       }
-      const existing = await catalog.listEntries(db, companyId, { connectionId, status: "all" });
-      const byToolName = new Map(existing.map((row) => [row.toolName, row]));
-      const now = new Date();
-      let added = 0;
-      let changed = 0;
-      const seenAgain: string[] = [];
-      for (const tool of tools) {
-        const described = describe(connection.applicationKey, tool);
-        const row = byToolName.get(tool.name);
-        // A new label can make a policy with a `riskLevel` selector stop matching. The event lets Part C show it.
-        if (row && row.riskLevel !== described.riskLevel) {
-          await insertAuditEvent(db, { id: newId(), companyId, type: "label_changed", outcome: "success", connectionId, toolName: tool.name, details: { catalogEntryId: row.id, from: row.riskLevel, to: described.riskLevel } });
-        }
-        if (!row) {
-          await catalog.insertEntry(db, {
-            id: newId(),
-            companyId,
-            connectionId,
-            name: described.name,
-            toolName: described.toolName,
-            title: tool.name,
-            description: described.description,
-            inputSchema: described.inputSchema,
-            riskLevel: described.riskLevel,
-            annotations: described.annotations,
-            status: "active",
-            versionHash: described.versionHash,
-            lastSeenAt: now,
-          });
-          added += 1;
-          continue;
-        }
-        const reviewedCustom = connection.row.config.customMcp === true;
-        const changedEffect = row.riskLevel !== described.riskLevel || !sameAnnotations(row.annotations ?? null, described.annotations);
-        if (row.versionHash !== described.versionHash || row.status === "removed" || (reviewedCustom && changedEffect)) {
-          // A changed tool is sent back through the review. Its label is derived again, as on every pass.
-          await catalog.updateEntry(db, companyId, row.id, {
-            name: described.name,
-            description: described.description,
-            inputSchema: described.inputSchema,
-            riskLevel: described.riskLevel,
-            annotations: described.annotations,
-            status: reviewedCustom ? "quarantined" : "active",
-            ...(reviewedCustom ? { quarantineReason: "This operation changed after the account was reviewed." } : {}),
-            versionHash: described.versionHash,
-            lastSeenAt: now,
-            reviewedAt: null,
-          });
-          changed += 1;
-          continue;
-        }
-        // Unchanged: `lastSeenAt` moves and `updatedAt` does not, so the new-tools review (Task 7) can tell a row
-        // that is new or has changed shape from one that was merely seen again.
-        seenAgain.push(row.id);
-        // The label is derived on every pass, so a corrected annotation or verb list reaches a row with the same hash.
-        // The hash does not read the annotations. The refresh writes no permission row (decision 4 of the plan).
-        if (row.riskLevel !== described.riskLevel || !sameAnnotations(row.annotations ?? null, described.annotations)) {
-          await catalog.rederiveEffect(db, companyId, row.id, { riskLevel: described.riskLevel, annotations: described.annotations });
-        }
-      }
-      await catalog.touchLastSeen(db, companyId, seenAgain, now);
-      const removed = await catalog.markRemoved(
-        db,
-        companyId,
-        connectionId,
-        tools.map((t) => t.name),
-      );
-      await connections.updateConnection(db, companyId, connectionId, { health: "healthy", healthMessage: null, healthCheckedAt: now, catalogRefreshedAt: now });
-      const total = await catalog.countActiveEntries(db, companyId, connectionId);
-      await insertAuditEvent(db, { id: newId(), companyId, type: "catalog_refreshed", outcome: "success", connectionId, details: { added, changed, removed, total } });
-      deps.log.info("tool catalog refreshed", { companyId, connectionId, added, changed, removed, total });
-      return { added, changed, removed, total };
+      return persistCatalog(db, companyId, connection, tools);
     },
 
     /**

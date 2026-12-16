@@ -1,7 +1,7 @@
 import { createRoute, OpenAPIHono, z } from "@hono/zod-openapi";
 import { AggregatorAccount, AggregatorAccountConnect, AggregatorAccountList, AggregatorOAuthStart, AggregatorOAuthStarted, AggregatorProvider } from "@hindsight-os/shared";
 import type { AppEnv } from "../env";
-import { NotFoundError } from "../errors";
+import { ConflictError, NotFoundError } from "../errors";
 import type { ConnectorDirectService } from "../services/connector-direct";
 import type { AggregatorsService } from "../services/aggregators";
 import type { PendingConnectsService } from "../services/pending-connects";
@@ -136,7 +136,13 @@ export function aggregatorRoutes(deps: { aggregators: AggregatorsService; connec
         const { name } = await deps.connectorDirect.completeOAuth(state, code);
         return c.html(callbackPage("Signed in", `${name} is connected. You can close this tab.`));
       }
-    } catch {
+    } catch (error) {
+      if (error instanceof ConflictError && error.code === "connector_oauth_offline_required") {
+        return c.html(callbackPage("Offline access is required", "Start sign-in again and grant Google access while you are away. The team needs it to keep working after your session expires."), 400);
+      }
+      if (error instanceof ConflictError && error.code === "connector_oauth_service_unavailable") {
+        return c.html(callbackPage("Google Workspace tools are unavailable", "Check that your Google Cloud project enables this Workspace API and its MCP service, and that your Workspace administrator allows agent access. Then reconnect."), 400);
+      }
       // The provider's own words are not repeated here: this page is reached by a browser that followed a link
       // from somewhere we do not control, and it is rendering next to a freshly minted token.
       return c.html(callbackPage("Sign-in did not finish", "Close this tab and try again from the Connectors page."), 400);

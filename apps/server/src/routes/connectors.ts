@@ -1,3 +1,5 @@
+import { requireCapability, type CapabilityDeps } from "../auth/capabilities";
+import { ConnectorOAuthClientPut, ConnectorOAuthClientStatus } from "@hindsight-os/shared";
 import type { AccessRequestService } from "../services/access-requests";
 import { createRoute, OpenAPIHono, z } from "@hono/zod-openapi";
 import { AggregatorProvider, ConnectorAppSyncState, ConnectorCategory, InstalledServiceAccounts, ConnectorConnectRequest, ConnectorConnectResult, ConnectorPage, ConnectorRoute, ConnectorSource } from "@hindsight-os/shared";
@@ -105,7 +107,7 @@ const appsSyncRoute = createRoute({
   responses: { 202: { description: "The check has started, or one was already current", content: { "application/json": { schema: ConnectorAppSyncState } } }, 404: errorResponse("Organization not found") },
 });
 
-export function connectorRoutes(deps: { db: Executor; connectTasks: Pick<ConnectTasksService, "connectedWithin">; connectors: ConnectorsService; connectorConnect: ConnectorConnectService; accessRequests?: Pick<AccessRequestService, "beginConnector" | "noteConnectorConnected">; connectorDirect: ConnectorDirectService; connectorApps: ConnectorAppsService; currentUser: CurrentUserResolver }) {
+export function connectorRoutes(deps: { capabilities: CapabilityDeps; db: Executor; connectTasks: Pick<ConnectTasksService, "connectedWithin">; connectors: ConnectorsService; connectorConnect: ConnectorConnectService; accessRequests?: Pick<AccessRequestService, "beginConnector" | "noteConnectorConnected">; connectorDirect: ConnectorDirectService; connectorApps: ConnectorAppsService; currentUser: CurrentUserResolver }) {
   const app = new OpenAPIHono<AppEnv>();
   app.openapi(createRoute({
     method: "get", path: "/api/v1/companies/{companyId}/connectors/accounts", tags,
@@ -116,6 +118,16 @@ export function connectorRoutes(deps: { db: Executor; connectTasks: Pick<Connect
     const user = await deps.currentUser(c);
     return c.json({ items: await deps.connectorApps.accounts(c.req.valid("param").companyId, user.id) }, 200);
   });
+  const clientPath = "/api/v1/companies/{companyId}/connectors/oauth-clients/google";
+  const clientStatus = { 200: { description: "Organization OAuth client configuration", content: { "application/json": { schema: ConnectorOAuthClientStatus } } } };
+  app.openapi(createRoute({ method: "get", path: clientPath, tags, request: { params: CompanyIdParam }, responses: clientStatus }), async c => {
+    const { companyId } = c.req.valid("param");
+    await requireCapability(deps.capabilities, c, companyId, "connections:configure");
+    return c.json(await deps.connectorDirect.googleRegistration(companyId), 200);
+  });
+  app.openapi(createRoute({ method: "put", path: clientPath, tags, request: { params: CompanyIdParam,
+    body: { required: true, content: { "application/json": { schema: ConnectorOAuthClientPut } } } }, responses: clientStatus }), async c =>
+    c.json(await deps.connectorDirect.configureGoogle(c.req.valid("param").companyId, c.req.valid("json")), 200));
   app.openapi(listRoute, async (c) => {
     const user = await deps.currentUser(c);
     return c.json(await deps.connectors.list(c.req.valid("param").companyId, user.id, c.req.valid("query")), 200);

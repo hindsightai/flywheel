@@ -59,11 +59,16 @@ export type ConnectorField = z.infer<typeof ConnectorField>;
  * One way to connect a service. A connector can have several — Slack by OAuth or by a bot token — and the method
  * the operator picks is what decides the dialog: `oauth` is a sign-in, `api_key` renders these fields.
  */
+export const ConnectorOAuthClientPut = z.object({ clientId: z.string().trim().min(1).max(2048), clientSecret: z.string().trim().min(1).max(4096) });
+export const ConnectorOAuthClientStatus = z.object({ configured: z.boolean(), redirectUri: z.url() });
+
 export const ConnectorMethod = z
   .object({
     key: z.string().min(1).max(64),
     label: z.string().min(1).max(120),
     auth: ConnectorAuthKind,
+    oauthClient: z.literal("google").optional(),
+    oauthScopes: z.array(z.string()).optional(),
     transport: z.enum(["mcp_http", "local_stdio", "rest_api", "plugin"]),
     riskTier: ConnectorRiskTier.default("S2"),
     /** Where the service lives, when it is the same address for everybody. Null where the operator supplies it. */

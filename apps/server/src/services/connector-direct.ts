@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { auth } from "@modelcontextprotocol/sdk/client/auth.js";
 import type { OAuthClientProvider } from "@modelcontextprotocol/sdk/client/auth.js";
 import type { OAuthClientInformationMixed, OAuthTokens } from "@modelcontextprotocol/sdk/shared/auth.js";
@@ -32,7 +33,7 @@ import type { ToolProfilesService } from "./tool-profiles";
 export interface ConnectorDirectDeps {
   db: Database;
   log: Logger;
-  toolConnections: Pick<ToolConnectionsService, "listApplications" | "createApplication" | "listConnections" | "createConnection" | "patchConnection" | "refreshCatalog" | "healthCheck">;
+  toolConnections: Pick<ToolConnectionsService, "listApplications" | "createApplication" | "listConnections" | "activateDirectOAuth" | "createConnection" | "patchConnection" | "refreshCatalog" | "healthCheck">;
   secrets: Pick<SecretsService, "put" | "bind" | "bindings" | "remove" | "readValue">;
   toolProfiles: Pick<ToolProfilesService, "ensureDefault">;
   publicUrl: string;
@@ -40,6 +41,9 @@ export interface ConnectorDirectDeps {
   authFn?: typeof auth | undefined;
 }
 
+const GOOGLE_CLIENT = "HOS_GOOGLE_WORKSPACE_OAUTH_CLIENT";
+const digest = (value: string) => createHash("sha256").update(value).digest("hex");
+const googleGrant = (rowId: string, generation: string) => digest(rowId + ":" + generation).slice(0, 32);
 const ALL = (catalogue as { connectors: ConnectorDefinition[] }).connectors;
 
 /** A vault key is `^[A-Z][A-Z0-9_]{1,63}$`; an identity is lower-case letters and digits, so this always fits. */
@@ -83,7 +87,11 @@ export function createConnectorDirectService(deps: ConnectorDirectDeps) {
     return method;
   }
   async function connectionOf(companyId: string, definition: ConnectorDefinition): Promise<ToolConnection | null> {
-    return (await deps.toolConnections.listConnections(companyId)).find((row) => row.applicationKey === applicationKeyOf(definition)) ?? null;
+    const registered = definition.methods.find(method => method.oauthClient);
+    return (await deps.toolConnections.listConnections(companyId)).find(row =>
+      row.applicationKey === applicationKeyOf(definition) && (!registered ||
+        (row.transport === "mcp_http" && row.authKind === "oauth" && row.config.customMcp !== true &&
+          row.config.url === registered.serverUrl && row.config.method === registered.key))) ?? null;
   }
   /** The first half of every tool name the harness sees; the slug with dashes folded, under the key's limit. */
   const applicationKeyOf = (definition: ConnectorDefinition) => definition.slug.replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "").slice(0, 40);
@@ -95,6 +103,7 @@ export function createConnectorDirectService(deps: ConnectorDirectDeps) {
     const existing = await connectionOf(companyId, definition);
     const config = { url: serverUrl, method: method.key };
     if (existing) {
+      if (method.oauthClient && existing.config.method === method.key && existing.config.url === serverUrl) return existing;
       return deps.toolConnections.patchConnection(companyId, existing.id, { config: { ...existing.config, ...config }, enabled: false, status: "draft" });
     }
     return deps.toolConnections.createConnection(companyId, { applicationId: application.id, name: definition.name, description: "", transport: method.transport === "rest_api" ? "rest_api" : "mcp_http", authKind, credentialPolicy: "shared", config, credentialKeys: [], stdioTemplateKey: null });
@@ -125,7 +134,46 @@ export function createConnectorDirectService(deps: ConnectorDirectDeps) {
     messageParams: { service: definition.name },
   });
 
+  const redirectUri = oauthRedirectUri(deps.publicUrl);
+  const googleMethods = ALL.flatMap(definition => definition.methods.filter(m => m.oauthClient === "google"));
+  function scopeFor(method: ConnectorMethod) {
+    if (!method.oauthScopes?.length) throw new ConflictError("The connector must declare the permissions it requests from Google");
+    return { scope: method.oauthScopes.join(" ") };
+  }
+  function registeredProvider(companyId: string, grant: string, state: string, authorize?: (url: URL) => void): OAuthClientProvider {
+    const store = connectionOAuthStore(deps.secrets, companyId, grant);
+    const provider = createAggregatorOAuthProvider({ store, redirectUri, state });
+    // Only the fixed Google token endpoint receives the client secret. Never dynamically register this client.
+    delete provider.saveClientInformation;
+    provider.addClientAuthentication = async (_headers, params, url) => {
+      if (new URL(url).href !== "https://oauth2.googleapis.com/token") throw new ConflictError("Unexpected Google token endpoint");
+      const client = await store.readClient();
+      if (!client?.client_secret) throw new ConflictError("The Google OAuth registration for this sign-in is unavailable");
+      params.set("client_id", client.client_id);
+      params.set("client_secret", client.client_secret);
+    };
+    provider.redirectToAuthorization = url => {
+      if (url.origin !== "https://accounts.google.com") throw new ConflictError("Unexpected Google sign-in destination");
+      url.searchParams.set("access_type", "offline");
+      url.searchParams.set("prompt", "consent");
+      authorize?.(url);
+    };
+    return provider;
+  }
+
+  async function removeGrant(companyId: string, grant: string) {
+    for (const key of Object.values(connectionOAuthKeys(grant))) await deps.secrets.remove(companyId, key).catch(() => undefined);
+  }
+
   const service = {
+    async googleRegistration(companyId: string) {
+      return { configured: !!await deps.secrets.readValue(companyId, GOOGLE_CLIENT), redirectUri };
+    },
+    async configureGoogle(companyId: string, input: {clientId: string; clientSecret: string}) {
+      await deps.secrets.put(companyId, GOOGLE_CLIENT, JSON.stringify({ client_id: input.clientId, client_secret: input.clientSecret,
+        token_endpoint_auth_method: "client_secret_post", issuer: "https://accounts.google.com/" }));
+      return { configured: true, redirectUri };
+    },
     /** Connect by one of the definition's own methods. The answer says connected, or hands back the URL to sign in at. */
     async connect(companyId: string, identity: string, input: ConnectorConnectDirect): Promise<ConnectorConnectResult> {
       const definition = definitionOf(identity);
@@ -164,6 +212,40 @@ export function createConnectorDirectService(deps: ConnectorDirectDeps) {
         return result(definition, done, done.health === "healthy" ? "connected" : "not_connected", null, done.health === "healthy" ? "connected" : done.health === "failed" ? "key_rejected" : "unreachable");
       }
 
+      if (method.oauthClient === "google") {
+        const registration = await deps.secrets.readValue(companyId, GOOGLE_CLIENT);
+        if (!registration) throw new ConflictError("Register the Google OAuth client for this organization before signing in.", {
+          code: "connector_oauth_client_required", provider: "google", redirectUri,
+        });
+        const row = await ensureRow(companyId, definition, method, serverUrl, "oauth");
+        const state = newOAuthState();
+        const generation = digest(state);
+        const grant = googleGrant(row.id, generation);
+        const secretStore = connectionOAuthStore(deps.secrets, companyId, grant);
+        await secretStore.writeClient(JSON.parse(registration));
+        let url: URL | undefined;
+        const provider = registeredProvider(companyId, grant, state, location => { url = location; });
+        try {
+          await authFn(provider, { serverUrl, ...scopeFor(method) });
+          if (!url) throw new ConflictError("Google did not provide a sign-in URL");
+          const previous = await db.transaction(async tx => {
+            const filter = and(eq(toolConnections.companyId, companyId), eq(toolConnections.id, row.id));
+            const [current] = await tx.select({ config: toolConnections.config }).from(toolConnections).where(filter).for("update");
+            if (!current) throw new NotFoundError("Connection no longer exists");
+            const config = { ...current.config };
+            delete config.oauthExchange;
+            await tx.update(toolConnections).set({ config: { ...config, oauthState: generation }, updatedAt: new Date() }).where(filter);
+            return current.config.oauthState;
+          });
+          if (typeof previous === "string" && /^[a-f0-9]{64}$/.test(previous)) await removeGrant(companyId, googleGrant(row.id, previous));
+          return result(definition, row, "authorization_required", url.toString(), "authorization_required");
+        } catch (error) {
+          await removeGrant(companyId, grant);
+          log.warn("Google OAuth discovery failed", { companyId, identity, errorType: error instanceof Error ? error.name : "unknown" });
+          throw new ConflictError("Google sign-in could not start. Check the OAuth client and Google Workspace MCP service configuration.");
+        }
+      }
+
       // oauth: the row first, with the state, so the bare callback can find its way back.
       const row = await ensureRow(companyId, definition, method, serverUrl, "oauth");
       const state = newOAuthState();
@@ -183,9 +265,37 @@ export function createConnectorDirectService(deps: ConnectorDirectDeps) {
 
     /** The browser came back. The state is the only thing that identifies the connection, so an unknown one is refused, never guessed. */
     async completeOAuth(state: string, code: string): Promise<{ companyId: string; name: string }> {
-      const [row] = await db.select().from(toolConnections).where(sql`${toolConnections.config}->>'oauthState' = ${state}`).limit(1);
+      const [row] = await db.select().from(toolConnections).where(sql`${toolConnections.config}->>'oauthState' in (${state}, ${digest(state)})`).limit(1);
       if (!row) throw new NotFoundError("No sign-in is in progress", {});
       const serverUrl = String(row.config.url ?? "");
+      const method = googleMethods.find(m => m.serverUrl === serverUrl);
+      if (method) {
+        if (row.config.oauthState !== digest(state)) throw new NotFoundError("No sign-in is in progress");
+        const generation = digest(state);
+        const grant = googleGrant(row.id, generation);
+        const provider = registeredProvider(row.companyId, grant, state);
+        const filter = and(eq(toolConnections.id, row.id), eq(toolConnections.companyId, row.companyId));
+        const claimed = await db.update(toolConnections).set({ config: sql`(${toolConnections.config} - 'oauthState') || ${JSON.stringify({ oauthExchange: generation })}::jsonb` })
+          .where(and(filter, sql`${toolConnections.config}->>'oauthState' = ${generation}`)).returning({ id: toolConnections.id });
+        if (!claimed.length) throw new NotFoundError("No sign-in is in progress");
+        let previous: unknown;
+        try {
+          const outcome = await authFn(provider, { serverUrl, authorizationCode: code, ...scopeFor(method) });
+          const tokens = await provider.tokens();
+          if (outcome !== "AUTHORIZED" || !tokens?.access_token) throw new ConflictError("Google did not authorize this connection");
+          if (!tokens.refresh_token) throw new ConflictError("Google did not grant offline access", { code: "connector_oauth_offline_required" });
+          await deps.toolProfiles.ensureDefault(row.companyId);
+          previous = await deps.toolConnections.activateDirectOAuth(row.companyId, row.id, generation, serverUrl, method.key);
+        } catch (error) {
+          await db.update(toolConnections).set({ config: sql`${toolConnections.config} - 'oauthExchange'` }).where(and(filter, sql`${toolConnections.config}->>'oauthExchange' = ${generation}`));
+          await removeGrant(row.companyId, grant);
+          throw error;
+        }
+        await deps.secrets.remove(row.companyId, connectionOAuthKeys(grant).verifier).catch(() => undefined);
+        if (typeof previous === "string") await removeGrant(row.companyId, googleGrant(row.id, previous));
+        return { companyId: row.companyId, name: row.name };
+      }
+      if (row.config.oauthState !== state) throw new NotFoundError("No sign-in is in progress");
       const provider = createAggregatorOAuthProvider({ store: connectionOAuthStore(deps.secrets, row.companyId, row.id), redirectUri: oauthRedirectUri(deps.publicUrl), state });
       await authFn(provider, { serverUrl, authorizationCode: code });
       await deps.secrets.remove(row.companyId, connectionOAuthKeys(row.id).verifier).catch(() => undefined);
@@ -207,8 +317,12 @@ export function createConnectorDirectService(deps: ConnectorDirectDeps) {
     },
 
     /** The provider a session on an `oauth` connection is opened with. Null for every other kind. */
-    oauthProviderFor(row: { id: string; companyId: string; authKind: string }): OAuthClientProvider | null {
+    oauthProviderFor(row: { id: string; companyId: string; authKind: string; config: Record<string, unknown> }): OAuthClientProvider | null {
       if (row.authKind !== "oauth") return null;
+      if (typeof row.config.googleOAuthGrant === "string") {
+        if (!googleMethods.some(method => method.serverUrl === row.config.url)) return null;
+        return registeredProvider(row.companyId, googleGrant(row.id, row.config.googleOAuthGrant), "");
+      }
       return createAggregatorOAuthProvider({ store: connectionOAuthStore(deps.secrets, row.companyId, row.id), redirectUri: oauthRedirectUri(deps.publicUrl), state: "" });
     },
   };

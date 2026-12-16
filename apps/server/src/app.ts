@@ -1190,7 +1190,7 @@ export function createApp({ config, deps, services = createServices({ config, de
     }
     return true;
   }));
-  app.route("/", connectorRoutes({ db: deps.db, connectors, connectorConnect, accessRequests, connectorDirect, connectorApps, connectTasks, currentUser: deps.currentUser }));
+  app.route("/", connectorRoutes({ capabilities: { db: deps.db, principal, tenancy: slots.TENANCY }, db: deps.db, connectors, connectorConnect, accessRequests, connectorDirect, connectorApps, connectTasks, currentUser: deps.currentUser }));
   app.route("/", connectorWaysRoutes({ waysToConnect, connectTasks, pendingConnects, currentUser: deps.currentUser }));
   app.route("/", connectionReachRoutes({ connectionReach, inspect: createAgentToolInspection({ db: deps.db, connectionReach, toolInvocations, toolPermissions: toolPermissionSettings }) }));
   app.route("/", secretProposalRoutes({ secretProposals, currentActor }));

@@ -14990,8 +14990,12 @@
           "transport": "mcp_http",
           "riskTier": "S3",
           "serverUrl": "https://gmailmcp.googleapis.com/mcp/v1",
+          "oauthClient": "google",
+          "oauthScopes": [
+            "https://www.googleapis.com/auth/gmail.modify"
+          ],
           "fields": [],
-          "whenToUse": "Sign in to Gmail in your browser; no key is made and nothing is pasted."
+          "whenToUse": "Sign in to Gmail with your organization’s Google OAuth client."
         }
       ],
       "docsUrl": null,
@@ -15285,8 +15289,13 @@
           "transport": "mcp_http",
           "riskTier": "S3",
           "serverUrl": "https://calendarmcp.googleapis.com/mcp/v1",
+          "oauthClient": "google",
+          "oauthScopes": [
+            "https://www.googleapis.com/auth/calendar.events",
+            "https://www.googleapis.com/auth/calendar.readonly"
+          ],
           "fields": [],
-          "whenToUse": "Sign in to Google Calendar in your browser; no key is made and nothing is pasted."
+          "whenToUse": "Sign in to Google Calendar with your organization’s Google OAuth client."
         }
       ],
       "docsUrl": null,
@@ -15464,8 +15473,12 @@
           "transport": "mcp_http",
           "riskTier": "S3",
           "serverUrl": "https://docsmcp.googleapis.com/mcp/v1",
+          "oauthClient": "google",
+          "oauthScopes": [
+            "https://www.googleapis.com/auth/documents"
+          ],
           "fields": [],
-          "whenToUse": "Sign in to Google Docs in your browser; no key is made and nothing is pasted."
+          "whenToUse": "Sign in to Google Docs with your organization’s Google OAuth client."
         }
       ],
       "docsUrl": null,
@@ -15503,8 +15516,12 @@
           "transport": "mcp_http",
           "riskTier": "S3",
           "serverUrl": "https://drivemcp.googleapis.com/mcp/v1",
+          "oauthClient": "google",
+          "oauthScopes": [
+            "https://www.googleapis.com/auth/drive"
+          ],
           "fields": [],
-          "whenToUse": "Sign in to Google Drive in your browser; no key is made and nothing is pasted."
+          "whenToUse": "Sign in to Google Drive with your organization’s Google OAuth client."
         }
       ],
       "docsUrl": null,
@@ -15638,8 +15655,12 @@
           "transport": "mcp_http",
           "riskTier": "S3",
           "serverUrl": "https://sheetsmcp.googleapis.com/mcp/v1",
+          "oauthClient": "google",
+          "oauthScopes": [
+            "https://www.googleapis.com/auth/spreadsheets"
+          ],
           "fields": [],
-          "whenToUse": "Sign in to Google Sheets in your browser; no key is made and nothing is pasted."
+          "whenToUse": "Sign in to Google Sheets with your organization’s Google OAuth client."
         }
       ],
       "docsUrl": null,
