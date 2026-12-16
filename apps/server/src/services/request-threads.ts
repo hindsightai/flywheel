@@ -1,3 +1,4 @@
+import { applicationKeyOf } from "./connection-reach";
 import { assertFeedbackRevision, discoverDocumentReview, submitDocumentReview, type SubmittedDocumentReview } from "./document-review";
 import { toTaskInteraction } from "../repos/interactions";
 import { currentAccessDelivery, recoverStandaloneAccessChecks, requestAccessRetry } from "./access-check-retries";
@@ -62,7 +63,9 @@ export function createRequestThreadService(
       if (current?.attemptId === attemptId && current.attemptOutcome === "reply_received") {
         verification = { id: messageId, attemptId, connectionId: check.connectionId, userId: by.id, ready: true,
           ...(check.identityId ? { identityId: check.identityId } : {}),
-          ...(check.accountId && check.service ? { connector: { identity: check.service, provider: "composio", accountId: check.accountId, alias: "" } } : {}) };
+          ...(check.registeredService && { registeredService: check.registeredService }),
+          ...(check.accountId && check.service && (check.provider === "composio" ||
+            await applicationKeyOf(tx, thread.companyId, check.connectionId) === "composio") ? { connector: { identity: check.service, provider: "composio", accountId: check.accountId, alias: "" } } : {}) };
         await updateAccessRequest(tx, access.id, { handoff: verification });
       }
     }

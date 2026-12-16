@@ -1,5 +1,6 @@
+import { declaredAccessNeed, type AccessNeed } from "@hindsight-os/shared";
 import { and, asc, eq, inArray, isNull, ne, sql } from "drizzle-orm";
-import { accessRequests, agentWakeupRequests, runs, tasks, type Executor } from "@hindsight-os/db";
+import { accessRequests, agentWakeupRequests, requestThreadSources, requestThreads, runs, tasks, type Executor } from "@hindsight-os/db";
 import type { AccessRequest, Actor } from "@hindsight-os/shared";
 import { actorPair, toActor } from "../db/actors";
 
@@ -10,15 +11,18 @@ export type NewAccessRequestRow = typeof accessRequests.$inferInsert;
 export const shownAccount = (row: Pick<AccessRequestRow, "account" | "shownAs">): string => row.shownAs ?? row.account;
 
 export function toAccessRequest(row: AccessRequestRow): AccessRequest {
+  const need = declaredAccessNeed(row.identity, row.target);
   return {
     id: row.id,
     companyId: row.companyId,
     account: shownAccount(row),
+    ...(need && { need }),
     ...(row.teamId ? { teamId: row.teamId } : {}),
     ...(row.businessFunctionId ? { businessFunctionId: row.businessFunctionId } : {}),
     ...(row.lastCheck ? { lastCheck: row.lastCheck } : {}),
     purpose: row.purpose,
-    ...(row.target ? { target: row.target, verifying: row.status === "pending" && row.handoff?.ready === true } : {}),
+    ...(row.target ? { target: row.target } : {}),
+    ...(row.target || row.handoff?.ready ? { verifying: row.status === "pending" && row.handoff?.ready === true } : {}),
     origins: row.origins,
     requestedBy: toActor(row.requestedByKind, row.requestedById),
     status: row.informationAnswered ? "answered" : row.status,
@@ -81,6 +85,25 @@ export async function findAccessRequest(db: Executor, companyId: string, id: str
 export async function lockAccessRequest(db: Executor, companyId: string, id: string): Promise<AccessRequestRow | null> {
   const [row] = await db.select().from(accessRequests).where(and(eq(accessRequests.companyId, companyId), eq(accessRequests.id, id))).limit(1).for("update");
   return row ?? null;
+}
+
+/** The thread owns visibility even when two teams share the same browser login scope. */
+export async function findPendingAccessNeed(tx: Executor, companyId: string, teamId: string | null, recipient: string | null,
+  need: AccessNeed, storageKey: string): Promise<AccessRequestRow | undefined> {
+  const [match] = await tx.select({ row: accessRequests }).from(accessRequests)
+    .leftJoin(requestThreadSources, and(eq(requestThreadSources.companyId, companyId), eq(requestThreadSources.sourceKind, "access_request"),
+      sql`${requestThreadSources.sourceId} = ${accessRequests.id}::text`))
+    .leftJoin(requestThreads, and(eq(requestThreads.companyId, companyId), eq(requestThreads.id, requestThreadSources.threadId)))
+    .where(and(eq(accessRequests.companyId, companyId), eq(accessRequests.status, "pending"), eq(accessRequests.identity, need.serviceRef),
+      sql`${accessRequests.target}->>'operation' = ${need.operation}`,
+      sql`coalesce(${accessRequests.target}->>'scope', 'resource') = ${need.resource.kind}`,
+      need.resource.kind === "resource" ? sql`${accessRequests.target}->>'resourceId' = ${need.resource.id}` : undefined,
+      sql`(${accessRequests.target}->'requiredAccount') is not distinct from ${need.requiredAccount ? JSON.stringify(need.requiredAccount) : null}::jsonb`,
+      sql`((${requestThreads.id} is not null and ${requestThreads.teamId} is not distinct from ${teamId}::uuid
+        and ${requestThreads.recipientUserId} is not distinct from ${recipient}::uuid)
+        or (${requestThreads.id} is null and ${accessRequests.account} = ${storageKey}))`))
+    .orderBy(asc(accessRequests.createdAt), asc(accessRequests.id)).limit(1);
+  return match?.row;
 }
 
 export async function listPendingInScope(db: Executor, companyId: string, teamId: string | null) {

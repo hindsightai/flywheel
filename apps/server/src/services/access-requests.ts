@@ -18,7 +18,7 @@ import {
   type Executor,
 } from "@hindsight-os/db";
 import {
-  accessRequestAttention,
+  accessNeedKey, declaredAccessNeed, matchesRequiredAccount, accessRequestAttention,
   LOCAL_BROWSER_IDENTITY,
   LOCAL_BROWSER_METHOD,
   asksToReadTheWeb,
@@ -39,6 +39,7 @@ import {
   type AccessRequestUseSavedLogin,
   type Actor,
 } from "@hindsight-os/shared";
+import { readAgentVaultResource, type VaultResourceAccess } from "./access-vault-resource";
 import { readAssignedTeamBank, type TeamMemoryAccess } from "./access-team-memory";
 import { observationForCheck } from "./access-observations";
 import type { ToolInvocationsService } from "./tool-invocations";
@@ -55,7 +56,8 @@ import { mailRecipient, mailVisibleTo } from "../repos/mail-recipient";
 import { findRun } from "../repos/runs";
 import { findTask } from "../repos/tasks";
 import type { BrowserService } from "./browsers";
-import { providerOf } from "./browsers";
+import { providerOf, providerOfConnection } from "./browsers";
+import { applicationKeyOf } from "./connection-reach";
 import type { ConnectorConnectService } from "./connector-connect";
 import type { ConnectorDirectService } from "./connector-direct";
 import { loginAnswers, loginHolds, originOf } from "./saved-login-answers";
@@ -108,8 +110,11 @@ export async function accountAnswersOfTask(db: Executor, companyId: string, task
       .where(and(eq(browserIdentities.companyId, companyId), eq(toolConnections.enabled, true))),
   ]);
   return rows.map((row) => {
+    const verified = row.lastCheck?.status === "verified" ? row.lastCheck : null;
+    const identityId = verified?.identityId ?? row.handoff?.identityId;
+    const accountId = verified?.accountId ?? row.handoff?.connector?.accountId;
     const login = row.connectionId ? logins.find((held) => held.connectionId === row.connectionId && loginInScope(held, row.teamId) &&
-      (row.target ? row.handoff?.identityId === held.id : loginAnswers(held, row))) : undefined;
+      (row.target ? identityId === held.id : loginAnswers(held, row))) : undefined;
     return {
       account: repo.shownAccount(row),
       status: row.informationAnswered ? "answered" : row.status === "connected" ? "connected" : "declined",
@@ -118,16 +123,17 @@ export async function accountAnswersOfTask(db: Executor, companyId: string, task
       connection: connections.find((connection) => connection.id === row.connectionId)?.name ?? null,
       savedLogin: login ? { name: login.name, sites: login.origins } : null,
       seenInBrowser: row.seenInBrowser,
-      ...(row.status === "connected" && row.target && row.handoff?.ready ? { verifiedResource: {
+      ...(row.status === "connected" && row.target && (verified || row.handoff?.ready) ? { verifiedResource: {
         ...row.target,
-        ...(row.handoff.identityId ? { identityId: row.handoff.identityId } : {}),
-        ...(row.handoff.connector?.accountId ? { accountId: row.handoff.connector.accountId } : {}),
+        resourceId: verified?.observed ?? row.target.resourceId,
+        ...(identityId && { identityId }),
+        ...(accountId && { accountId }),
       } } : {}),
     };
   });
 }
 
-export interface AccessRequestDeps extends TeamMemoryAccess {
+export interface AccessRequestDeps extends TeamMemoryAccess, VaultResourceAccess {
   toolInvocations: Pick<ToolInvocationsService, "canUseObservation">;
   db: Database;
   governance: Pick<GovernanceBlockers, "recompute">;
@@ -158,10 +164,31 @@ interface Asked {
   shownAs: string | null;
   scope: string | null;
   recipient?: string | null;
+  requesterTeamId?: string | null;
 }
 
 /** An ask as a caller writes it. A solution's ask names no tool and no kind. */
 type AskInput = Omit<AccessRequestCreate, "identity" | "kind" | "seenInBrowser"> & Partial<Pick<AccessRequestCreate, "identity" | "kind" | "seenInBrowser">>;
+
+/** The legacy target remains readable by older clients. The scope distinguishes an account from any individual resource. */
+function normalizeNeed(input: AskInput): AskInput {
+  const need = input.need;
+  if (!need) {
+    if ((input.target?.requiredAccount || input.target?.scope === "account") && !declaredAccessNeed(input.identity, input.target))
+      throw new ValidationError("Declare a service and operation for the requested scope");
+    if (input.target?.scope === "account" && input.target.resourceId !== input.identity)
+      throw new ValidationError("An account-wide target uses its service reference");
+    return input;
+  }
+  const resourceId = need.resource.kind === "resource" ? need.resource.id : need.serviceRef;
+  const target = input.target;
+  if ((input.identity && input.identity !== need.serviceRef) || (target && (target.resourceId !== resourceId ||
+    (target.operation && target.operation !== need.operation) || (target.scope && target.scope !== need.resource.kind) ||
+    (target.requiredAccount && !isDeepStrictEqual(target.requiredAccount, need.requiredAccount)))))
+    throw new ValidationError("The supplied target and access need disagree");
+  return { ...input, identity: need.serviceRef, target: { name: target?.name ?? input.account, resourceId, operation: need.operation,
+    scope: need.resource.kind, ...(need.requiredAccount && { requiredAccount: need.requiredAccount }) } };
+}
 
 /**
  * What an agent reads when it asks for an account that a saved login already signs in, and it does not say what the
@@ -266,7 +293,8 @@ export function createAccessRequestService(deps: AccessRequestDeps) {
 
   // Keep the existing unique storage key bounded even for long service URLs. shownAs holds the human label.
   function resourceKey(asked: Asked, input: AskInput) {
-    const key = [asked.scope, ...(asked.recipient ? [asked.recipient] : []), input.identity ?? null, input.identity ? null : originOf(input.origins[0]),
+    const need = declaredAccessNeed(input.identity, input.target);
+    const key = need ? [asked.requesterTeamId ?? asked.scope, asked.recipient ?? null, accessNeedKey(need)] : [asked.scope, ...(asked.recipient ? [asked.recipient] : []), input.identity ?? null, input.identity ? null : originOf(input.origins[0]),
       input.target ? ["target", input.target.resourceId, input.kind ?? null, ...(input.target.operation ? [input.target.operation] : []), ...(input.checked ? [input.checked.connectionId, input.checked.accountId, input.checked.identityId] : [])] : ["account", input.account]];
     return "access-request-resource:" + createHash("sha256").update(JSON.stringify(key)).digest("hex");
   }
@@ -298,7 +326,8 @@ export function createAccessRequestService(deps: AccessRequestDeps) {
         const toolkit = definition?.toolkits[connection.provider];
         const observations = toolkit ? await executor.select({ accounts: connectorAppSnapshots.accounts }).from(connectorAppSnapshots)
           .where(and(eq(connectorAppSnapshots.companyId, companyId), eq(connectorAppSnapshots.connectionId, connection.id), eq(connectorAppSnapshots.toolkit, toolkit))) : [];
-        if (!observations.some(row => row.accounts.some(account => account.id === checked.accountId))) {
+        if ((toolkit || !declaredAccessNeed(input.identity, input.target) || connection.provider === "composio") &&
+          !observations.some(row => row.accounts.some(account => account.id === checked.accountId))) {
           throw new ValidationError("Name a provider account observed on this connection and service");
         }
       }
@@ -388,6 +417,9 @@ export function createAccessRequestService(deps: AccessRequestDeps) {
 
   // The first origin is the service. Remaining origins can be identity providers shared by several services.
   function sameAccount(row: repo.AccessRequestRow, input: AskInput, asked: Asked) {
+    const requested = declaredAccessNeed(input.identity, input.target);
+    const existing = declaredAccessNeed(row.identity, row.target);
+    if (requested || existing) return !!requested && !!existing && accessNeedKey(requested) === accessNeedKey(existing);
     const site = originOf(input.origins[0]);
     const priorSite = originOf(row.origins[0]);
     const provider = row.identity && input.identity ? row.identity === input.identity :
@@ -409,18 +441,21 @@ export function createAccessRequestService(deps: AccessRequestDeps) {
       (context.attemptOutcome === "reply_received" || context.attemptOutcome === "answered" || context.attemptOutcome === "recheck_requested");
   }
 
+  async function taskRecipient(tx: Executor, companyId: string, taskId: string | null) {
+    if (!taskId) return null;
+    const [task] = await tx.select({ recipient: mailRecipient }).from(tasks).where(and(eq(tasks.companyId, companyId), eq(tasks.id, taskId)));
+    return task?.recipient ?? null;
+  }
+
+  async function audienceOfRequest(tx: Executor, row: repo.AccessRequestRow) {
+    const thread = await findRequestThreadBySource(tx, row.companyId, accessSource(row.id));
+    const source = thread?.sourceTaskId ?? row.taskId ?? (row.sourceRunId ? (await findRun(tx, row.companyId, row.sourceRunId))?.taskId : null);
+    return { thread, recipient: thread?.recipientUserId ?? await taskRecipient(tx, row.companyId, source ?? null) };
+  }
+
   async function existingRequest(tx: Executor, row: repo.AccessRequestRow, taskId: string | null) {
-    const companyId = row.companyId;
-    const thread = await findRequestThreadBySource(tx, companyId, accessSource(row.id));
-    const recipientOf = async (id: string | null) => {
-      if (!id) return null;
-      const [task] = await tx.select({ recipient: mailRecipient }).from(tasks)
-        .where(and(eq(tasks.companyId, companyId), eq(tasks.id, id)));
-      return task?.recipient ?? null;
-    };
-    const source = thread?.sourceTaskId ?? row.taskId ?? (row.sourceRunId ? (await findRun(tx, companyId, row.sourceRunId))?.taskId : null);
-    const recipient = thread?.recipientUserId ?? await recipientOf(source ?? null);
-    if (recipient && recipient !== await recipientOf(taskId)) throw new ConflictError("An access request is already pending");
+    const { thread, recipient } = await audienceOfRequest(tx, row);
+    if (recipient !== await taskRecipient(tx, row.companyId, taskId)) throw new ConflictError("An access request is already pending");
     return { accessRequestId: row.id, ...(thread ? { requestThreadId: thread.id } : {}) };
   }
 
@@ -658,6 +693,7 @@ export function createAccessRequestService(deps: AccessRequestDeps) {
       runId: string | null,
     ): Promise<AccessRequest> {
       await requireCompany(companyId);
+      input = normalizeNeed(input);
       if (asksToReadTheWeb(input)) throw new ConflictError(WEB_IS_A_TOOL, { account: input.account });
       return db.transaction(async (tx) => {
         await lockCompany(tx, companyId);
@@ -680,12 +716,18 @@ export function createAccessRequestService(deps: AccessRequestDeps) {
         const scoped = await repo.listPendingInScope(tx, companyId, asked.scope);
         const [audience] = taskId ? await tx.select({ recipient: mailRecipient }).from(tasks).where(eq(tasks.id, taskId)) : [];
         asked.recipient = audience?.recipient ?? null;
-        let existing: repo.AccessRequestRow | undefined;
-        for (const row of scoped.filter(row => sameAccount(row, input, asked))) {
-          const thread = await findRequestThreadBySource(tx, companyId, accessSource(row.id));
-          if ((thread?.recipientUserId ?? null) === asked.recipient) {
-            existing = row;
-            break;
+        const typed = declaredAccessNeed(input.identity, input.target);
+        if (typed && author) asked.requesterTeamId = (await activeRequestOwner(tx, companyId, author.agentId))?.teamId ?? null;
+        if (typed?.requiredAccount?.connectionId) await requireConnection(tx, companyId, typed.requiredAccount.connectionId);
+        let existing = typed ? await repo.findPendingAccessNeed(tx, companyId, asked.requesterTeamId ?? null, asked.recipient,
+          typed, resourceKey(asked, input)) : undefined;
+        if (!typed) {
+          for (const row of scoped.filter(row => sameAccount(row, input, asked))) {
+            const { recipient } = await audienceOfRequest(tx, row);
+            if (recipient === asked.recipient) {
+              existing = row;
+              break;
+            }
           }
         }
         if (existing && author && draft?.threadId) {
@@ -693,7 +735,7 @@ export function createAccessRequestService(deps: AccessRequestDeps) {
           if (mapped?.id === draft.threadId && mapped.ownerAgentId === author.agentId) {
             const pending = await repo.lockAccessRequest(tx, companyId, existing.id);
             if (pending?.status !== "pending" || pending.handoff?.ready || await getOpenRequestAttempt(tx, mapped.id) ||
-              !isDeepStrictEqual(pending.target, input.target ?? null) ||
+              (!typed && !isDeepStrictEqual(pending.target, input.target ?? null)) ||
               pending.identity !== (input.identity ?? null) || pending.kind !== (input.kind ?? null) || !isDeepStrictEqual(pending.origins, input.origins)) {
               throw new ConflictError("This access request is already open or names different connection methods");
             }
@@ -720,6 +762,7 @@ export function createAccessRequestService(deps: AccessRequestDeps) {
         const reply = !input.target ? await repo.accessReplyOfRun(tx, companyId, runId) : null;
         for (const pending of scoped) {
           if (input.target || pending.target || (pending.identity && input.identity && pending.identity !== input.identity)) continue;
+          if ((await audienceOfRequest(tx, pending)).recipient !== asked.recipient) continue;
           if (site && site === originOf(pending.origins[0])) {
             const link = await existingRequest(tx, pending, taskId);
             const task = pending.taskId ? await findTask(tx, companyId, pending.taskId) : null;
@@ -769,6 +812,7 @@ export function createAccessRequestService(deps: AccessRequestDeps) {
       by: Actor | null,
       answers: AnswersOf,
     ): Promise<AccessRequest | null> {
+      input = normalizeNeed(input);
       const asked = await askedOf(tx, companyId, input.account, answers);
       await lockCompany(tx, companyId);
       const scoped = await repo.listPendingInScope(tx, companyId, asked.scope);
@@ -832,14 +876,20 @@ export function createAccessRequestService(deps: AccessRequestDeps) {
       await requireCompany(companyId);
       const scope = await browserScopeOfCaller(db, companyId, caller);
       const requests = (await repo.listAccessRequests(db, companyId)).filter(row => !row.teamId || row.teamId === scope);
+      const bindings = await deps.secrets.listAgentResourceReads(companyId, caller.agentId);
       const visible = await Promise.all(requests.map(async row => {
         const thread = await findRequestThreadBySource(db, companyId, accessSource(row.id));
+        if (thread?.teamId && thread.teamId !== scope) return null;
         const source = thread?.sourceTaskId ?? row.taskId ?? (row.sourceRunId ? (await findRun(db, companyId, row.sourceRunId))?.taskId : null);
         const [task] = source ? await db.select({ recipient: mailRecipient }).from(tasks)
           .where(and(eq(tasks.companyId, companyId), eq(tasks.id, source))) : [];
         if ((thread?.recipientUserId || task?.recipient) && (!source || source !== caller.taskId)) return null;
         const context = row.status === "pending" ? await requestContextForSource(db, companyId, accessSource(row.id)) : undefined;
-        return { ...repo.toAccessRequest(row), ...(thread ? { requestThreadId: thread.id } : {}),
+        const vaultBindings = row.status === "pending" && row.target?.scope !== "account" && row.target?.operation === "read"
+          ? bindings.filter(b => b.serviceRef === row.identity && b.resourceId === row.target?.resourceId &&
+            matchesRequiredAccount(row.target.requiredAccount, { accountId: b.accountId, connectionId: null }))
+            .map(({ bindingId, accountId }) => ({ bindingId, accountId })) : [];
+        return { ...repo.toAccessRequest(row), ...(thread ? { requestThreadId: thread.id } : {}), ...(vaultBindings.length && { vaultBindings }),
           ...(receivedReply(row, context) ? { replyReceived: true } : {}) };
       }));
       return visible.filter(row => row !== null);
@@ -1042,7 +1092,7 @@ export function createAccessRequestService(deps: AccessRequestDeps) {
         const connection = await requireConnection(tx, companyId, connectionId);
         if (!connection.enabled) return false;
         await readyForVerification(tx, row, { id: newId(), attemptId: binding.expectedAttemptId,
-          connectionId, userId, ready: true }, { kind: "user", id: userId });
+          connectionId, userId, ready: true, ...(row.identity && { registeredService: row.identity }) }, { kind: "user", id: userId });
         return true;
       };
       return executor ? handoff(executor) : db.transaction(handoff);
@@ -1095,8 +1145,9 @@ export function createAccessRequestService(deps: AccessRequestDeps) {
       const handoff: NonNullable<typeof row.handoff> = {
         id: newId(), userId, connectionId: check.connectionId, attemptId: input.expectedAttemptId, ready: true,
         ...(selectedResource ? { selectedResource } : {}),
+        ...(check.registeredService && { registeredService: check.registeredService }),
       };
-      if (check.service && check.accountId) {
+      if (check.service && check.accountId && (check.provider === "composio" || await applicationKeyOf(db, companyId, check.connectionId) === "composio")) {
         const connection = await deps.connectorConnect.aggregatorConnection(companyId, "composio");
         if (connection?.id !== check.connectionId) throw new ConflictError("The checked connection has changed");
         const status = await deps.connectorConnect.status(companyId, userId, check.service, "composio");
@@ -1124,72 +1175,100 @@ export function createAccessRequestService(deps: AccessRequestDeps) {
     },
 
     async verify(companyId: string, id: string, agentId: string, taskId: string | null, input: AccessRequestVerification, runId?: string | null) {
-      if (input.status === "verified") {
-        const current = await repo.findAccessRequest(db, companyId, id);
-        const handoff = current?.handoff;
-        if (handoff?.connector && handoff.ready && handoff.id === input.handoffId && current?.status === "pending") {
-          const context = await requestContextForSource(db, companyId, accessSource(id));
-          await requireVerifier(db, context, companyId, id, agentId, taskId, runId, input.handoffId);
-          const { provider, identity, accountId } = handoff.connector;
-          const connection = await deps.connectorConnect.aggregatorConnection(companyId, provider);
-          if (connection?.id !== handoff.connectionId) throw new ConflictError("The checked connection has changed");
-          const status = await deps.connectorConnect.status(companyId, handoff.userId, identity, provider);
-          if (!status.accounts.some(account => account.id === accountId && account.status === "ACTIVE")) {
-            throw new ConflictError("The checked account is no longer authorized");
-          }
-        }
-      }
       return db.transaction(async (tx) => {
-        await lockCompany(tx, companyId);
+        await lockCompany(tx, companyId, "no key update");
         const row = await repo.lockAccessRequest(tx, companyId, id);
         const context = row && await requestContextForSource(tx, companyId, accessSource(id));
         if (!row?.target || !context) throw new NotFoundError("Access request not found");
         await requireVerifier(tx, context, companyId, id, agentId, taskId, runId, input.handoffId);
-        const bound = row.handoff;
-        const replyAssignment = !bound && context.attemptId === input.handoffId && receivedReply(row, context);
+        const assignment = row.handoff;
+        const replyAssignment = !assignment && context.attemptId === input.handoffId && receivedReply(row, context);
         if (row.status === "connected" && row.lastCheck?.assignmentId === input.handoffId && input.status === "verified" &&
           row.lastCheck?.status === "verified" && row.lastCheck.observationRef &&
           (!input.observationRef || input.observationRef === row.lastCheck.observationRef) && input.observed === row.lastCheck.observed) {
           return { ...repo.toAccessRequest(row), requestThreadId: context.threadId };
         }
-        if (row.status !== "pending" || (!replyAssignment && (!bound?.ready || bound.id !== input.handoffId ||
-          bound.attemptId !== context.attemptId)) || await getOpenRequestAttempt(tx, context.threadId)) {
+        if (row.status !== "pending" || (!replyAssignment && (!assignment?.ready || assignment.id !== input.handoffId ||
+          assignment.attemptId !== context.attemptId)) || await getOpenRequestAttempt(tx, context.threadId)) {
           throw new ConflictError("There is no matching sign-in to verify");
         }
         if (input.status === "verified" && row.target.operation && row.target.operation !== input.operation) {
           throw new ValidationError("Verify the operation the request requires");
         }
-        if ((input.status === "verified") !== (input.observed === row.target.resourceId)) {
+        const scope = row.target.scope ?? "resource";
+        const requiredAccount = row.target.requiredAccount;
+        const checkDifferentAccount = input.status === "mismatch" && !!requiredAccount && !!input.observationRef;
+        if (scope === "resource" && !checkDifferentAccount && (input.status === "verified") !== (input.observed === row.target.resourceId)) {
           throw new ValidationError("Report whether the observed resource matches the requested resource");
         }
-        const teamRead = input.source === "team_memory";
-        if (teamRead && (!replyAssignment || input.status !== "verified" || input.observationRef || row.identity !== "hindsight" ||
-          row.target.operation !== "read" || input.operation !== "read"))
+        const currentReply = receivedReply(row, context);
+        // A reported credential is a hint. A completed sign-in is a specific handoff to verify.
+        const allowAlternative = currentReply && !!row.identity && !!row.target.operation && !!(input.observationRef || input.source);
+        const bound = allowAlternative ? null : assignment;
+        if ((input.source === "vault") !== !!input.bindingId) throw new ValidationError("Name the approved binding for a vault read");
+        if (input.source && (scope !== "resource" || !currentReply || input.status !== "verified" || input.observationRef ||
+          row.target.operation !== "read" || input.operation !== "read" || !row.identity))
           throw new ConflictError("This request needs a different resource check");
-        const observation = teamRead ? await readAssignedTeamBank(tx, deps, { companyId, agentId, runId, taskId,
-          teamId: row.teamId, resourceId: row.target.resourceId }) : input.status === "verified" || input.observationRef ? await observationForCheck(tx, {
-          companyId, agentId, runId, attemptId: context.attemptId, observationRef: input.observationRef,
-          connectionId: bound?.connectionId, identityId: bound?.identityId, accountId: bound?.connector?.accountId,
-          origins: row.origins, service: row.identity, operation: row.target.operation ?? input.operation ?? "read", resourceId: input.observed,
-        }) : null;
+        let observation;
+        if (input.source === "vault" && input.bindingId && row.identity) {
+          observation = await readAgentVaultResource(tx, deps, { companyId, agentId, runId, taskId, teamId: row.teamId,
+            service: row.identity, resourceId: row.target.resourceId, bindingId: input.bindingId, requiredAccount });
+        } else if (input.source === "team_memory") {
+          if (requiredAccount || row.identity !== "hindsight") throw new ConflictError("This request needs a different resource check");
+          observation = await readAssignedTeamBank(tx, deps, { companyId, agentId, runId, taskId, teamId: row.teamId, resourceId: row.target.resourceId });
+        } else if (input.status === "verified" || input.observationRef) {
+          observation = await observationForCheck(tx, {
+            companyId, agentId, runId, attemptId: context.attemptId, observationRef: input.observationRef,
+            connectionId: bound?.connectionId, identityId: bound?.identityId, accountId: bound?.connector?.accountId,
+            ...(input.status === "verified" && { scope, requiredAccount }), registeredService: bound?.registeredService, origins: row.origins, service: row.identity,
+            operation: row.target.operation ?? input.operation ?? "read", resourceId: input.observed,
+          });
+        }
+        const sameConnection = !!assignment && !!observation && observation.connectionId === assignment.connectionId;
         const handoff = bound ?? {
-          id: input.handoffId, connectionId: observation?.connectionId ?? null, identityId: observation?.proof.identityId, connector: undefined,
+          id: input.handoffId, connectionId: observation?.connectionId ?? null, identityId: observation?.proof.identityId,
+          connector: sameConnection && assignment.connector && observation?.proof.accountId
+            ? { ...assignment.connector, accountId: observation.proof.accountId } : undefined,
         };
-        if (!bound && input.status === "verified" && (!row.identity || observation?.proof.accountId)) {
+        if (input.status === "verified" && handoff.connector && assignment) {
+          const { provider, identity, accountId } = handoff.connector;
+          const connection = await deps.connectorConnect.aggregatorConnection(companyId, provider);
+          if (connection?.id !== handoff.connectionId) throw new ConflictError("The checked connection has changed");
+          const status = await deps.connectorConnect.status(companyId, assignment.userId, identity, provider);
+          if (!status.accounts.some(account => account.id === accountId && account.status === "ACTIVE"))
+            throw new ConflictError("The checked account is no longer authorized");
+        }
+        if (checkDifferentAccount && observation && input.observed === row.target.resourceId &&
+          matchesRequiredAccount(requiredAccount, { ...observation.proof, connectionId: observation.connectionId }))
+          throw new ValidationError("The observed resource and account match the requested need");
+        if (!bound && input.status === "verified" && !row.identity) {
           throw new ConflictError("Check the declared service using an authorized account");
         }
-        if (!teamRead && observation && !await deps.toolInvocations.canUseObservation({
-          companyId, agentId, taskId: context.sourceTaskId, runId: runId ?? null, invocationId: observation.invocation.id, unboundService: bound ? null : row.identity,
-        })) throw new ConflictError("The tool or credential used for this check is no longer authorized");
+        const observedService = observation?.proof.service;
+        const nativeBrowserRead = !!observation?.connectionId && !!observation.proof.identityId &&
+          row.origins.some(origin => URL.parse(origin)?.origin === observation.proof.service) &&
+          observation.invocation.toolName.endsWith("__browser_read") &&
+          await providerOfConnection(tx, companyId, observation.connectionId) === "self_hosted";
+        if (!input.source && observation && !await deps.toolInvocations.canUseObservation({
+          companyId, agentId, taskId: context.sourceTaskId, runId: runId ?? null, invocationId: observation.invocation.id, unboundService: bound || sameConnection || nativeBrowserRead ? null : row.identity,
+          verifiedProviderAccount: !!handoff.connector,
+        }, tx)) throw new ConflictError("The tool or credential used for this check is no longer authorized");
         const evidence = observation ? `The ${observation.invocation.toolName} call demonstrated ${observation.proof.operation} access.` : input.evidence;
         const by: Actor = { kind: "agent", id: agentId };
         await repo.updateAccessRequest(tx, id, { lastCheck: {
           ...(input.operation ? { operation: input.operation } : {}),
           checkedAt: (observation?.checkedAt ?? new Date()).toISOString(), status: input.status, observed: input.observed, evidence,
-          ...(observation && { assignmentId: input.handoffId, operation: observation.proof.operation, observationRef: observation.invocation.id, service: observation.proof.service }),
+          ...(bound?.registeredService && { registeredService: bound.registeredService }),
+          ...(observation && { assignmentId: input.handoffId, operation: observation.proof.operation, observationRef: observation.invocation.id,
+            scope: "scope" in observation.proof ? observation.proof.scope ?? "resource" : "resource",
+            service: bound?.registeredService ?? (nativeBrowserRead ? row.identity ?? observation.proof.service : observation.proof.service),
+            ...(bound?.registeredService && { observedService: observation.proof.service }),
+            ...("bindingVersion" in observation && { bindingId: observation.bindingId, bindingVersion: observation.bindingVersion }),
+            ...(observation.proof.accountId && { accountId: observation.proof.accountId }),
+            ...(observation.proof.identityId && { identityId: observation.proof.identityId }) }),
           connectionId: handoff.connectionId,
           ...(handoff.identityId ? { identityId: handoff.identityId } : {}),
-          ...(handoff.connector ? { service: handoff.connector.identity, accountId: handoff.connector.accountId } : {}),
+          ...(handoff.connector ? { service: handoff.connector.identity, provider: "composio", accountId: handoff.connector.accountId } : {}),
           ...(input.resources ? { resources: input.resources } : {}),
         } });
         if (input.status === "verified") {
@@ -1200,7 +1279,8 @@ export function createAccessRequestService(deps: AccessRequestDeps) {
           }
           if (handoff.identityId) {
             const login = (await savedLogins(tx, companyId)).find((one) => one.id === handoff.identityId && one.connectionId === handoff.connectionId);
-            if (!login || !login.allowedProfileIds?.includes(login.id) || !loginHolds(login) || !loginInScope(login, row.teamId)) {
+            if (!login || !login.allowedProfileIds?.includes(login.id) || !loginHolds(login) || !loginInScope(login, row.teamId) ||
+              (nativeBrowserRead && !login.origins.some(origin => originOf(origin) === observedService))) {
               throw new ConflictError("The saved sign-in is no longer available");
             }
           }
@@ -1208,7 +1288,7 @@ export function createAccessRequestService(deps: AccessRequestDeps) {
           if (row.taskId) await deps.setup.signInDecidedWithin(tx, companyId, row.taskId, `Connected ${repo.shownAccount(row)}.`, true, by);
           await publishAuthoredRequest(tx, { companyId, agentId, taskId }, {
             threadId: context.threadId, deliveryKey: handoff.id, subject: context.subject,
-            body: `I verified access to ${row.target.name} (${row.target.resourceId}). ${evidence}`,
+            body: `I verified access to ${row.target.name} (${input.observed}). ${evidence}`,
           });
           await notifyDependents(tx, updated!, by, true);
           await sharedReceipts.share(tx, updated!);

@@ -32,7 +32,7 @@ it("ties a browser resource read to the saved identity and the canonical page on
 it("records an embedded MCP resource read including empty content, and ignores a discovery link", () => {
   const resource = { uri: "ledger://purchasing/one", text: "" };
   expect(accessObservation({ content: [{ type: "resource", resource }] }, "read", "supplier")).toEqual({
-    resourceId: resource.uri, service: "supplier", operation: "read", kind: "read",
+    resourceId: resource.uri, service: "supplier", operation: "read", kind: "read", embeddedResource: true,
   });
   expect(accessObservation({ content: [{ type: "resource_link", uri: resource.uri }] }, "read", "supplier")).toBeNull();
 });

@@ -19,25 +19,62 @@ const Origins = z.array(z.url().max(2048)).max(10);
 const SeenInBrowser = z.string().trim().min(1).max(600);
 
 const TargetResourceId = z.string().trim().min(1).max(240);
-export const AccessRequestTarget = z.object({ resourceId: TargetResourceId, name: z.string().trim().min(1).max(120), operation: z.string().trim().min(1).max(200).optional() });
+const Operation = z.string().trim().min(1).max(200);
+const RequiredAccount = z.object({ connectionId: Id.optional(), accountId: z.string().trim().min(1).max(200).optional(), identityId: Id.optional() })
+  .refine(value => !!(value.connectionId || value.accountId || value.identityId), "Identify the required account")
+  .refine(value => !(value.accountId && value.identityId), "Choose one provider account or browser identity");
+export const AccessNeed = z.object({
+  serviceRef: z.string().trim().min(1).max(120), operation: Operation,
+  resource: z.discriminatedUnion("kind", [z.object({ kind: z.literal("account") }), z.object({ kind: z.literal("resource"), id: TargetResourceId })]),
+  requiredAccount: RequiredAccount.optional(),
+});
+export type AccessNeed = z.infer<typeof AccessNeed>;
+export const AccessRequestTarget = z.object({
+  resourceId: TargetResourceId, name: z.string().trim().min(1).max(120), operation: Operation.optional(),
+  scope: z.enum(["account", "resource"]).optional(), requiredAccount: RequiredAccount.optional(),
+});
+export type AccessRequestTarget = z.infer<typeof AccessRequestTarget>;
+
+/** Older fully identified targets name one exact resource. A missing identifier cannot stand for an entire account. */
+export function declaredAccessNeed(service: string | null | undefined, target: AccessRequestTarget | null | undefined): AccessNeed | null {
+  if (!service || !target?.operation) return null;
+  return { serviceRef: service, operation: target.operation,
+    resource: target.scope === "account" ? { kind: "account" } : { kind: "resource", id: target.resourceId },
+    ...(target.requiredAccount && { requiredAccount: target.requiredAccount }) };
+}
+
+export function accessNeedKey(need: AccessNeed): string {
+  const account = need.requiredAccount;
+  return JSON.stringify([need.serviceRef, need.operation, need.resource.kind, need.resource.kind === "resource" ? need.resource.id : null,
+    account?.connectionId ?? null, account?.accountId ?? null, account?.identityId ?? null]);
+}
+
+export function matchesRequiredAccount(required: AccessNeed["requiredAccount"], actual: {
+  connectionId: string | null; accountId?: string | undefined; identityId?: string | undefined;
+}): boolean {
+  return !required || ((!required.connectionId || required.connectionId === actual.connectionId) &&
+    (!required.identityId || required.identityId === actual.identityId) && (!required.accountId || required.accountId === actual.accountId));
+}
+
 export const ClassifyAccessRequest = z.object({
   attemptId: Id, identity: z.string().trim().min(1).max(120),
   target: AccessRequestTarget.required({ operation: true }),
 });
 export type ClassifyAccessRequest = z.infer<typeof ClassifyAccessRequest>;
 export const AccessResourceCheck = z.object({
-  observationRef: Id.optional(), assignmentId: Id.optional(),
+  observationRef: Id.optional(), assignmentId: Id.optional(), bindingId: Id.optional(), bindingVersion: z.int().positive().optional(), scope: z.enum(["account", "resource"]).optional(),
   operation: z.string().trim().min(1).max(200).optional(),
   checkedAt: z.iso.datetime(), connectionId: Id.nullable(), identityId: Id.optional(),
+  provider: z.literal("composio").optional(), registeredService: z.string().optional(), observedService: z.string().optional(),
   accountId: z.string().max(200).optional(), service: z.string().optional(),
   observed: TargetResourceId, evidence: SeenInBrowser, status: z.enum(["verified", "mismatch"]),
   resources: z.array(AccessRequestTarget).max(100).optional(),
 });
 export type AccessResourceCheck = z.infer<typeof AccessResourceCheck>;
 
-export const AccessCheckReport = AccessResourceCheck.omit({ observationRef: true, assignmentId: true, checkedAt: true, status: true, service: true }).extend({ connectionId: Id });
+export const AccessCheckReport = AccessResourceCheck.omit({ observationRef: true, assignmentId: true, bindingId: true, bindingVersion: true, scope: true, provider: true, registeredService: true, observedService: true, checkedAt: true, status: true, service: true }).extend({ connectionId: Id });
 export const AccessRequestVerification = z.object({
-  handoffId: Id, observationRef: Id.optional(), source: z.literal("team_memory").optional(),
+  handoffId: Id, observationRef: Id.optional(), source: z.enum(["team_memory", "vault"]).optional(), bindingId: Id.optional(),
   operation: z.string().trim().min(1).max(200).optional(),
   status: z.enum(["verified", "mismatch"]),
   observed: TargetResourceId,
@@ -61,7 +98,9 @@ export const AccessRequest = z
     requestThreadId: Id.optional(),
     expectedAttemptId: Id.optional(),
     target: AccessRequestTarget.optional(),
+    need: AccessNeed.optional(),
     lastCheck: AccessResourceCheck.optional(),
+    vaultBindings: z.array(z.object({ bindingId: Id, accountId: z.string() })).optional(),
     teamId: Id.optional(),
     businessFunctionId: Id.optional(),
     verifying: z.boolean().optional(),
@@ -114,6 +153,7 @@ export const AccessRequestCreate = z
     draft: RequestMessageDraft.optional(),
     checked: AccessCheckReport.optional(),
     target: AccessRequestTarget.optional(),
+    need: AccessNeed.optional(),
     account: Account,
     purpose: Purpose,
     origins: Origins.default([]),

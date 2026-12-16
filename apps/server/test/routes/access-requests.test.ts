@@ -1256,12 +1256,14 @@ it("marks a renewed login lapse unread with one fresh action in the original con
   expect((await detail()).messages).toHaveLength(3);
 });
 
-it("settles an empty authorized resource read once and rejects an unrelated read or revoked grant", async () => {
+it.each([false, true])("settles an empty authorized resource read once and rejects an unrelated read or revoked grant (earlier connection %s)", async earlierConnection => {
   const { company, agent, key, connection } = await aGrantedCatalog(ctx, ["search_pages"], { include: "search_pages" });
   await ctx.request("PATCH", `/api/v1/companies/${company.id}/agents/${agent.id}/trust`, {
     extraClaims: ["tools:read", "tools:use", "tools:request"],
   });
+  const prior = earlierConnection && await aConnectionNamed(company.id, "Earlier", "https://prior.example");
   const ask = await ctx.request("POST", "/api/v1/agents/me/access-requests", {
+    ...(prior && { checked: { connectionId: prior, observed: "Missing", evidence: "The first account lacks access" } }),
     account: "Purchasing ledger", identity: "notion", purpose: "Read supplier balances",
     target: { resourceId: "ledger-23", name: "Purchasing ledger", operation: "read" },
     draft: { subject: "Read the ledger", body: "Please grant ledger access.", deliveryKey: newId() },
@@ -1273,6 +1275,7 @@ it("settles an empty authorized resource read once and rejects an unrelated read
   expect((await ctx.request("POST", path + "/reply", {
     deliveryKey: newId(), expectedAttemptId: currentAttemptId, body: "You should have access now.",
   })).status).toBe(200);
+  const [current] = await ctx.db.select().from(accessRequests).where(eq(accessRequests.id, request.id));
   const read = async (resourceId: string) => {
     ctx.fakeMcp.answer("search_pages", { structuredContent: { rows: [] }, _meta: {
       "hindsight-os/access-observation": { kind: "read", service: "notion", operation: "read", resourceId },
@@ -1283,7 +1286,7 @@ it("settles an empty authorized resource read once and rejects an unrelated read
     return result.invocationId;
   };
   const verify = (observationRef: string) => ctx.request("POST", `/api/v1/agents/me/access-requests/${request.id}/verify`, {
-    handoffId: currentAttemptId, observationRef, status: "verified", observed: "ledger-23", operation: "read", evidence: "Read the ledger",
+    handoffId: current?.handoff?.id ?? currentAttemptId, observationRef, status: "verified", observed: "ledger-23", operation: "read", evidence: "Read the ledger",
   }, key);
   expect((await verify(await read("analytics-13"))).status).toBe(409);
   const receipt = await read("ledger-23");
@@ -1365,4 +1368,55 @@ it("requires the team's current write grant as well as the service's read-only p
   await ctx.request("POST", `/api/v1/companies/${company.id}/tool-profiles/${profile.id}/entries`, { effect: "include", selector: { toolName: "create_page" } });
   expect((await verify()).status).toBe(200);
   expect(ctx.fakeMcp.calls.filter(call => call.name === "create_page")).toHaveLength(0);
+});
+
+it("deduplicates a declared need across incidental credentials and distinguishes required accounts and account-wide scope", async () => {
+  const { company, agent, token } = await anAgentWhoMayAsk();
+  const task = await createTask(ctx, company.id, { title: "Reconcile purchasing", assignee: { kind: "agent", id: agent.id } });
+  const key = boundAgent(token, (await startRun(ctx, company.id, agent.id, task.id)).id);
+  const first = await aConnectionNamed(company.id, "Purchasing A", "https://a.example");
+  const second = await aConnectionNamed(company.id, "Purchasing B", "https://b.example");
+  const exact = { serviceRef: "purchasing", resource: { kind: "resource", id: "supplier-23" }, operation: "read" };
+  const send = async (need: unknown, connectionId: string, accountId = "supplier-a") => {
+    const response = await ctx.request("POST", "/api/v1/agents/me/access-requests", {
+      need, account: "Purchasing", purpose: "Reconcile balances", checked: { connectionId, accountId, observed: "denied", evidence: "Missing read access" },
+      draft: { subject: "Purchasing access", body: "Please check this account.", deliveryKey: newId() },
+    }, key);
+    expect(response.status, await response.clone().text()).toBe(201);
+    return response.json();
+  };
+  const [one, two] = await Promise.all([send(exact, first, "supplier-a"), send(exact, second, "supplier-b")]);
+  expect(two).toMatchObject({ id: one.id, need: exact, requestThreadId: one.requestThreadId });
+  expect((await send(exact, first, "supplier-c")).id).toBe(one.id);
+  const pinned = await send({ ...exact, requiredAccount: { connectionId: first } }, second);
+  const otherPinned = await send({ ...exact, requiredAccount: { connectionId: second } }, first);
+  const wide = await send({ ...exact, resource: { kind: "account" } }, first);
+  expect(new Set([one.id, pinned.id, otherPinned.id, wide.id]).size).toBe(4);
+  expect(wide.need.resource).toEqual({ kind: "account" });
+});
+
+it("needs an account-wide observation to fulfill an explicitly account-wide request", async () => {
+  const { company, agent, key } = await aGrantedCatalog(ctx, ["search_pages"], { include: "search_pages" });
+  await ctx.request("PATCH", `/api/v1/companies/${company.id}/agents/${agent.id}/trust`, { extraClaims: ["tools:request", "tools:read", "tools:use"] });
+  const need = { serviceRef: "notion", operation: "read", resource: { kind: "account" }, requiredAccount: { accountId: "purchasing" } };
+  const request = await (await ctx.request("POST", "/api/v1/agents/me/access-requests", {
+    account: "Purchasing", need, purpose: "Review all ledgers", draft: { subject: "Read all ledgers", body: "Check account-wide access", deliveryKey: newId() },
+  }, key)).json();
+  const path = `/api/v1/companies/${company.id}/mailbox/conversations/${request.requestThreadId}`;
+  const { currentAttemptId } = await (await ctx.request("GET", path)).json();
+  await ctx.request("POST", path + "/reply", { deliveryKey: newId(), expectedAttemptId: currentAttemptId, body: "Access is ready" });
+  const verify = async (scope: string, accountId: string) => {
+    ctx.fakeMcp.answer("search_pages", { _meta: { "hindsight-os/access-observation": {
+      kind: "read", resourceId: accountId, accountId, service: "notion", operation: "read", scope,
+    } } });
+    const result = await (await ctx.request("POST", "/api/v1/agents/me/tools/notion__search_pages/call", { arguments: {} }, key)).json();
+    return ctx.request("POST", `/api/v1/agents/me/access-requests/${request.id}/verify`, {
+      handoffId: currentAttemptId, status: "verified", observationRef: result.invocationId, observed: accountId,
+      operation: "read", evidence: "Reviewed permission",
+    }, key);
+  };
+  expect((await verify("resource", "purchasing")).status).toBe(409);
+  expect((await verify("account", "marketing")).status).toBe(409);
+  const result = await verify("account", "purchasing");
+  expect(await result.json()).toMatchObject({ status: "connected", need, lastCheck: { scope: "account", observed: "purchasing" } });
 });
