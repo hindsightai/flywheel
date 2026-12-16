@@ -18,6 +18,7 @@ export const outsideAgentCapacityWait = sql`(${tasks.blockedReasonCode} is disti
 export function toTask(row: TaskRow): Task {
   return {
     id: row.id,
+    defaultDecisionSlotId: row.id,
     companyId: row.companyId,
     projectId: row.projectId,
     identifier: row.identifier,

@@ -1,3 +1,4 @@
+import { OwnerDecisionScope, OwnerAmendment } from "./owner-decision";
 import { DeliveryScope } from "./work-evidence";
 import { ReviewScope, RequestMessageDraft } from "./request-message";
 import {MilestoneKey} from "./business-functions";
@@ -420,11 +421,14 @@ export const ReviewedDocumentRevision = z.object({ documentId: Id, revisionId: I
 export type ReviewedDocumentRevision = z.infer<typeof ReviewedDocumentRevision>;
 
 export const ApprovePayload = z.object({
+  decisionScope: OwnerDecisionScope.optional(),
+  amendment: OwnerAmendment.optional(),
   reviewScope: ReviewScope.optional(),
   artifactRevisionId: Id.optional(),
   initiatingTaskId: Id.optional(),
   initiatingAgentId: Id.optional(),
   decisionKey: Slug.optional(),
+  independentPurpose: Slug.optional(),
   checkpoint: Slug.optional(),
   title: Label,
   detail: z.string().max(20000).optional(),
@@ -476,9 +480,12 @@ export function reviewDecisionLabel(payload: ApprovePayload): string | null {
  */
 export const ApproveRequestCreate = z
   .object({
+    decisionScope: OwnerDecisionScope.extract(["investigation", "direction", "exact_material"]).optional(),
+    amendment: OwnerAmendment.optional(),
     draft: RequestMessageDraft.optional(),
     kind: z.literal("generic").optional(),
     decisionKey: Slug.optional(),
+    independentPurpose: Slug.optional(),
     replacesAttemptId: Id.optional(),
     title: Label,
     rationale: z.string().trim().max(2000).default(""),
@@ -491,7 +498,8 @@ export const ApproveRequestCreate = z
     /** Part 3: the key of the getting-started step whose checkpoint this decision is. */
     checkpoint: Slug.optional(),
   })
-  .refine((request) => !request.decisionKey || request.draft, { message: "A decision key requires an inbox message", path: ["draft"] })
+  .refine((request) => !(request.decisionKey || request.independentPurpose) || request.draft, { message: "A decision key requires an inbox message", path: ["draft"] })
+  .refine((request) => !request.amendment || request.draft?.threadId, { message: "Name the accepted decision conversation", path: ["draft", "threadId"] })
   .refine((request) => !request.replacesAttemptId || request.draft?.threadId, { message: "Name the thread of the approval to replace", path: ["draft", "threadId"] })
   .meta({ id: "ApproveRequestCreate" });
 export type ApproveRequestCreate = z.infer<typeof ApproveRequestCreate>;
@@ -570,6 +578,7 @@ export const TaskInteraction = z
     result: z.record(z.string(), z.unknown()).nullable(),
     requestThreadId: Id.optional(),
     requestAttemptId: Id.optional(),
+    receiptId: Id.optional(),
     disposition: z.enum(["already_pending", "already_closed"]).optional(),
     requestedByAgentId: Id.nullable(),
     sourceRunId: Id.nullable(),

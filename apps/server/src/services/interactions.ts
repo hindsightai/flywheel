@@ -1,3 +1,8 @@
+import { amendedBaseline, assertAmendmentSource } from "../repos/owner-decision-baselines";
+import { nextStageOf } from "./stage-graph";
+import { findRevisionById } from "../repos/documents";
+import { ownerReviewView, matchesReviewField, selectedSections } from "./owner-review-view";
+import { mailRecipient } from "../repos/mail-recipient";
 import { requireIndependentReviewTask } from "./product-review-scope";
 import { assertDeliveryMaterial, deliveryScopeForProduct } from "./delivery-scope";
 import { findWorkProduct } from "../repos/work-products";
@@ -8,8 +13,8 @@ import type { RequestThreadActor } from "../repos/request-threads";
 import { requireAttachable, taskReviewDocuments } from "./attached-documents";
 import { refreshApprovalWorkMemoryWithin } from "./work-product-memory";
 import { isDeepStrictEqual } from "node:util";
-import { documents, artifacts, newId, tasks, requestThreads, requestThreadCommands, requestThreadAttempts, requestThreadMessages, pipelineStages, workProducts, type Database, type Executor, type Tx } from "@hindsight-os/db";
-import { and, eq, inArray, sql } from "drizzle-orm";
+import { documents, artifacts, newId, tasks, taskInteractions, requestDecisionDeliveries, requestThreadSources, requestThreads, requestThreadCommands, requestThreadAttempts, requestThreadMessages, pipelineStages, workProducts, type Database, type Executor, type Tx } from "@hindsight-os/db";
+import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import type {
   AnswerOutcome,
   Actor,
@@ -55,7 +60,7 @@ import { answerOutcomeOf } from "./answer-outcome";
 import type { RecordAnswer } from "./answers-document";
 import type { NoteRouter } from "./feedback-router";
 import { assertChangedFile, assertSignOffMediaWithin, assertVersionMediaWithin } from "./version-media";
-import { authorPendingNotice, resolveRequestOwner, interactionRequestActions, priorAuthoredRequest, publishAuthoredRequest } from "./request-thread-authorship";
+import { amendmentConversation, fingerprint, authorPendingNotice, resolveRequestOwner, interactionRequestActions, priorAuthoredRequest, publishAuthoredRequest } from "./request-thread-authorship";
 import { assertRequestFilesWithin, fileIdsOfRequest } from "./request-files";
 
 export interface InteractionServiceDeps {
@@ -395,9 +400,27 @@ export function createInteractionService(deps: InteractionServiceDeps) {
       body = answerInWords(row, status, result).split("\n").slice(1).join("\n");
     } else return;
     if (["approve", "confirmation", "checkbox_confirmation"].includes(row.kind) && note && body !== note) body += `\n\n${note}`;
+    const payload = row.payload as ApprovePayload;
+    const view = attempt.review?.ownerView;
+    const decisionScope = payload.amendment ? undefined : payload.effect?.kind === "send_out" && payload.effect.scope ? "execution"
+      : payload.decisionScope ?? (attempt.review || attempt.reviewedDocument ? "exact_material" : payload.effect ? undefined : "direction");
+    const task = approval && decisionScope ? await findTask(tx, row.companyId, row.taskId) : null;
+    const editedRevision = approval && review?.reviewerRevisionId
+      ? await findRevisionById(tx, row.companyId, review.reviewerRevisionId) : null;
+    const approvedSections = editedRevision && view?.sections?.length
+      ? selectedSections(editedRevision.body, view.sections.map(section => section.heading)) : view?.sections;
+    const baseline = approval && row.kind === "approve" ? payload.amendment
+      ? amendedBaseline(await assertAmendmentSource(tx, row.companyId, thread.id, payload.amendment.baselineId), payload.amendment)
+      : decisionScope ? {
+        workProductId: attempt.review?.workProductId ?? task?.workProductId ?? null, scope: decisionScope,
+        approved: payload.subject?.kind === "document" || payload.subject?.kind === "post" ? editedRevision?.body ?? payload.subject.body :
+          payload.subject?.kind === "task_action" ? payload.subject.action : payload.title,
+        sections: approvedSections?.map(section => ({ name: section.heading, value: section.markdown })) ?? [],
+        fields: view?.fields ?? [],
+      } : undefined : undefined;
     const message = await appendRequestMessage(tx, row.companyId, thread.id, {
       deliveryKey: newId(), body, sender: { kind: "user", id: by.id, role: "Boss", team: null },
-      receipt: { attemptId: attempt.id, kind: status === "change_requested" ? "revision_request" : selections.length || status === "answered" ? "selection" : approval ? "approval" : "refusal",
+      receipt: { ...(baseline && { baseline }), attemptId: attempt.id, kind: status === "change_requested" ? "revision_request" : selections.length || status === "answered" ? "selection" : approval ? "approval" : "refusal",
         subject: attempt.review?.title ?? row.title, ...(attempt.review?.authorizationLabel && !(review && /^Approve revision \d+$/.test(attempt.review.authorizationLabel)) ? { actionLabel: attempt.review.authorizationLabel } : {}),
         ...(review ? { reviewSubmissionId: review.submissionId } : {}),
         revisionId: review?.reviewerRevisionId ?? attempt.review?.revisionId ?? null, selections: selections.map(({ prompt, answer }) => ({ question: prompt, answer })) },
@@ -725,6 +748,14 @@ export function createInteractionService(deps: InteractionServiceDeps) {
         payload.effect.taskId !== review.taskId || (options.shownRevision && options.shownRevision !== review.revisionId))) {
         throw new ConflictError(DELIVERABLE_CHANGED, { code: "deliverable_changed", interactionId: id, revisionId: review.revisionId });
       }
+      const shownFields = attempt?.review?.ownerView?.fields;
+      if (next === "approved" && attempt?.review && shownFields?.length) {
+        const [work] = await tx.select({ fields: workProducts.fields }).from(workProducts)
+          .where(and(eq(workProducts.companyId, companyId), eq(workProducts.id, attempt.review.workProductId))).for("update");
+        if (!work || shownFields.some(field => !matchesReviewField(work.fields, field))) {
+          throw new ConflictError("A reviewed field changed. Request approval for its current value.", { code: "deliverable_changed" });
+        }
+      }
       if (review && next === "approved" && by.kind === "user" && !options.shownRevision) {
         throw new ConflictError(DELIVERABLE_CHANGED, { code: "deliverable_changed", interactionId: id, revisionId: review.revisionId });
       }
@@ -896,7 +927,7 @@ export function createInteractionService(deps: InteractionServiceDeps) {
       throw new ConflictError("The deliverable changed before the review was sent");
     }
     if (draft.revisionId && draft.revisionId !== (revision?.revisionId ?? (made.payload as ApprovePayload).reviewedDocument?.revisionId ?? (made.payload as ApprovePayload).artifactRevisionId)) throw new ConflictError("The review material belongs to another revision.");
-    const [stage] = revision ? await tx.select({ title: workProducts.title, review: pipelineStages.review }).from(workProducts)
+    const [stage] = revision ? await tx.select({ title: workProducts.title, fields: workProducts.fields, review: pipelineStages.review }).from(workProducts)
       .leftJoin(pipelineStages, eq(pipelineStages.id, workProducts.stageId))
       .where(and(eq(workProducts.companyId, companyId), eq(workProducts.id, revision.workProductId))) : [];
     if (stage?.review?.material === "preview" && (!draft.previewUrl || draft.revisionId !== revision?.revisionId)) {
@@ -904,8 +935,13 @@ export function createInteractionService(deps: InteractionServiceDeps) {
     }
     const scope = effect?.kind === "send_out" ? effect.scope : null;
     const operationLabel = scope && reviewDecisionLabel(made.payload as ApprovePayload);
-    const review = evidence && (effectKind === "complete_task" || effectKind === "send_out")
-      ? { ...evidence, effectKind, ...(stage?.title ? { title: stage.title } : {}), ...(stage?.review ? { material: stage.review.material } : {}), authorizationLabel: operationLabel ?? stage?.review?.authorizationLabel ?? `Approve revision ${evidence.revisionNumber}`, previewUrl: draft.previewUrl ?? null } : undefined;
+    const selectedRevision = evidence && stage?.review?.ownerView?.primary === "selection"
+      ? await findRevisionById(tx, companyId, evidence.revisionId) : null;
+    const ownerView = evidence && ownerReviewView(stage?.review, evidence.assetId, stage?.fields ?? {}, selectedRevision?.body ?? "");
+    const nextStage = evidence && effectKind === "send_out" && !scope && !stage?.review?.authorizationLabel
+      ? await nextStageOf(tx, { companyId, id: made.taskId, workProductId: evidence.workProductId }) : null;
+    const review = evidence && ownerView && (effectKind === "complete_task" || effectKind === "send_out")
+      ? { ...evidence, ownerView, effectKind, ...(stage?.title ? { title: stage.title } : {}), ...(stage?.review ? { material: stage.review.material } : {}), authorizationLabel: operationLabel ?? stage?.review?.authorizationLabel ?? (nextStage ? `Approve for ${nextStage.name}` : "Approve this version"), previewUrl: draft.previewUrl ?? null } : undefined;
     const ids = fileIdsOfRequest(made.payload);
     const attachments = ids.length ? await tx.select({ id: artifacts.assetId }).from(artifacts)
       .where(and(eq(artifacts.companyId, companyId), inArray(artifacts.id, ids))) : [];
@@ -917,8 +953,19 @@ export function createInteractionService(deps: InteractionServiceDeps) {
     const subject = scope && label ? `${label} · ${stage?.title} · ${scope.destination} (${scope.account})`
       : approvalPayload.reviewScope?.kind === "task_artifact" ? approvalPayload.title
       : null;
+    if (approvalPayload.amendment) {
+      if (!draft.threadId) throw new ConflictError("Propose the amendment in the accepted decision's thread.");
+      const proposal = approvalPayload.amendment;
+      const prior = await assertAmendmentSource(tx, companyId, draft.threadId, proposal.baselineId);
+      amendedBaseline(prior, proposal);
+      const changeLines = (old: typeof prior.fields, updates: typeof proposal.fields) =>
+        (updates ?? []).map(change => `${change.name}: ${old.find(item => item.name === change.name)?.value} → ${change.value}`);
+      draft = { ...draft, body: [`Previously approved: ${prior.approved}`, `Proposed change: ${proposal.proposed}`,
+        ...changeLines(prior.fields, proposal.fields), ...changeLines(prior.sections, proposal.sections),
+        `Evidence: ${proposal.evidence}`, `If declined: ${proposal.ifDeclined}`].join("\n\n") };
+    }
     const { threadId } = await publishAuthoredRequest(tx as Tx, { companyId, agentId, taskId: made.taskId, initiatingAgentId: approvalPayload.initiatingAgentId }, draft, {
-      ...(subject ? { subject: subject.slice(0, 200) } : {}),
+      ...(subject ? { subject: subject.slice(0, 200) } : {}), amendmentBaselineId: approvalPayload.amendment?.baselineId,
       source: { kind: "interaction", id: made.id }, actions: interactionRequestActions(made).map(action => review && action.key === "approve" ? { ...action, label: review.authorizationLabel } : action), input, review, systemNotice,
       decision, threadId: draft.threadId ?? (prior ? prior.id : existingThreadId),
       attachments: [...attachments.flatMap(({ id }) => id ?? []), ...(review?.assetId ? [review.assetId] : [])],
@@ -939,45 +986,100 @@ export function createInteractionService(deps: InteractionServiceDeps) {
     return { ...made, payload, requestThreadId: threadId };
   }
 
-  function sameDecision(a: ApprovePayload, b: ApprovePayload): boolean {
-    if (!isDeepStrictEqual(a.reviewScope, b.reviewScope) || a.artifactRevisionId !== b.artifactRevisionId) return false;
-    if (a.checkpoint !== b.checkpoint) return false;
-    const first = a.subject;
-    const second = b.subject;
-    const firstDocument = first?.kind === "document" ? first.documentId ?? null : null;
-    const secondDocument = second?.kind === "document" ? second.documentId ?? null : null;
-    if (firstDocument !== secondDocument) return false;
-    if (a.decisionKey && b.decisionKey) return a.decisionKey === b.decisionKey;
-    if (first?.kind !== second?.kind || !isDeepStrictEqual(fileIdsOfRequest(a).sort(), fileIdsOfRequest(b).sort())) return false;
-    if (first?.kind === "document" && second?.kind === "document") {
-      if (first.documentType !== second.documentType) return false;
-      if (first.documentId) return true;
-      const nameOf = (subject: typeof first) => {
-        const title = subject.title.trim().toLowerCase();
-        const prefix = subject.documentType && subject.documentType.trim().toLowerCase() + ":";
-        return prefix && title.startsWith(prefix) ? title.slice(prefix.length).trim() : title;
-      };
-      if (nameOf(first) !== nameOf(second)) return false;
-    } else if (!isDeepStrictEqual(first, second)) return false;
-    // A legacy inline concept has no document ID. Both production runs supplied the same decision title.
-    return a.title.trim() === b.title.trim();
-  }
-
   async function authoredApproval(tx: Tx, companyId: string, agentId: string, taskId: string, runId: string | null,
     input: ApprovePayload, draft: RequestMessageDraft, hooks: RequestHooks, command: unknown) {
     if (hooks.checkpoint) input = { ...input, checkpoint: hooks.checkpoint };
-    // priorAuthoredRequest has locked the company. A parallel first send sees the committed decision here.
+    await lockCompany(tx, companyId);
+    const [task] = await tx.select({ recipient: mailRecipient, privateAgent: tasks.conversationAgentId }).from(tasks)
+      .where(and(eq(tasks.companyId, companyId), eq(tasks.id, taskId)));
+    const owner = await findAgent(tx, companyId, agentId);
+    if (!task || !owner || owner.status !== "active" || (task.privateAgent && task.privateAgent !== agentId)) throw new NotFoundError("Source task not found");
+    const slotOf = (payload: ApprovePayload) => [taskId, owner.teamId, task.recipient, payload.checkpoint,
+      payload.reviewScope?.kind === "task_artifact" ? payload.reviewScope.artifactId : null,
+      payload.independentPurpose, payload.decisionScope ?? "direction"].join(":");
+    const slot = slotOf(input);
+    const amendment = input.amendment;
+    if (amendment && !draft.threadId) throw new ConflictError("Propose the amendment in the accepted decision's conversation.");
+    const amendmentThread = amendment && draft.threadId ? await amendmentConversation(tx,
+      { companyId, agentId, taskId }, draft.threadId, amendment.baselineId) : null;
+    const binding = { kind: "task_decision", id: slot };
+    const bound = await findRequestThreadBySource(tx, companyId, binding);
     const rows = await repo.authoredApprovals(tx, companyId, taskId, agentId);
-    const match = rows.find(({ row }) => sameDecision(row.payload as ApprovePayload, input));
-    const addressed = draft.threadId && rows.find(({ threadId }) => threadId === draft.threadId);
-    if (match && draft.threadId && match.threadId !== draft.threadId) throw new ConflictError("This decision belongs to another conversation");
-    if (addressed && !input.decisionKey && typeof addressed.row.payload.decisionKey === "string") {
-      input = { ...input, decisionKey: addressed.row.payload.decisionKey };
+    const sender = input.initiatingAgentId ?? agentId;
+    const submissionHash = fingerprint({ draft, command });
+    async function withReceipt(result: TaskInteraction) {
+      if (!result.requestThreadId || (result.status !== "accepted" && result.status !== "rejected")) return result;
+      const [receipt] = await tx.select({ receiptId: requestThreadMessages.id, requestAttemptId: requestThreadAttempts.id })
+        .from(requestThreadMessages).innerJoin(requestThreadAttempts, and(eq(requestThreadAttempts.threadId, result.requestThreadId),
+          eq(requestThreadAttempts.sourceKind, "interaction"), eq(requestThreadAttempts.sourceId, result.id),
+          sql`${requestThreadMessages.receipt}->>'attemptId' = ${requestThreadAttempts.id}::text`))
+        .where(and(eq(requestThreadMessages.companyId, companyId), eq(requestThreadMessages.threadId, result.requestThreadId),
+          sql`${requestThreadMessages.receipt}->>'kind' in ('approval', 'refusal')`)).orderBy(desc(requestThreadMessages.sequence)).limit(1);
+      return { ...result, ...receipt };
     }
-    if (addressed && !draft.expectedOwnerMessageId && input.decisionKey && addressed.row.payload.decisionKey && !sameDecision(addressed.row.payload as ApprovePayload, input)) {
-      throw new ConflictError("The conversation belongs to a different decision");
+    const [delivered] = await tx.select().from(requestDecisionDeliveries).where(and(
+      eq(requestDecisionDeliveries.companyId, companyId), eq(requestDecisionDeliveries.deliveryKey, draft.deliveryKey)));
+    if (delivered) {
+      const prior = amendmentThread?.id === delivered.threadId
+        ? await repo.findInteraction(tx, companyId, delivered.interactionId)
+        : rows.find(({ row, threadId }) => threadId === delivered.threadId && row.id === delivered.interactionId)?.row;
+      if (!prior || sender !== delivered.agentId) throw new NotFoundError("Conversation not found");
+      if (delivered.fingerprint !== submissionHash) throw new ConflictError("Message delivery key already used");
+      return withReceipt({ ...repo.toTaskInteraction(prior), requestThreadId: delivered.threadId,
+        ...(delivered.attemptId ? { requestAttemptId: delivered.attemptId } : {}),
+        disposition: prior.status === "pending" ? "already_pending" : "already_closed" });
     }
-    const existing = addressed || match;
+    const replay = await priorInteraction(tx, companyId, agentId, taskId, draft, command, input.initiatingAgentId);
+    if (replay) return replay;
+    async function record(result: TaskInteraction, coverEdit?: typeof requestDecisionDeliveries.$inferInsert.coverEdit) {
+      result = await withReceipt(result);
+      if (result.requestThreadId) await tx.insert(requestDecisionDeliveries).values({
+        companyId, deliveryKey: draft.deliveryKey, agentId: sender, threadId: result.requestThreadId,
+        interactionId: result.id, attemptId: result.requestAttemptId ?? null, fingerprint: submissionHash, coverEdit: coverEdit ?? null,
+      });
+      return result;
+    }
+    if (amendment && amendmentThread) {
+      const history = await tx.select({ row: taskInteractions, attempt: requestThreadAttempts }).from(requestThreadAttempts)
+        .innerJoin(taskInteractions, and(eq(taskInteractions.companyId, companyId), eq(requestThreadAttempts.sourceKind, "interaction"),
+          sql`${requestThreadAttempts.sourceId} = ${taskInteractions.id}::text`))
+        .innerJoin(requestThreadMessages, eq(requestThreadMessages.id, requestThreadAttempts.messageId))
+        .where(and(eq(requestThreadAttempts.threadId, amendmentThread.id),
+          sql`${taskInteractions.payload} #>> '{amendment,baselineId}' = ${amendment.baselineId}`))
+        .orderBy(desc(requestThreadMessages.sequence));
+      const previous = history.find(({ row }) => isDeepStrictEqual(row.payload.amendment, amendment));
+      if (previous && !draft.expectedOwnerMessageId) {
+        return record({ ...repo.toTaskInteraction(previous.row), requestThreadId: amendmentThread.id, requestAttemptId: previous.attempt.id,
+          disposition: previous.row.status === "pending" ? "already_pending" : "already_closed" });
+      }
+      const baseline = await assertAmendmentSource(tx, companyId, amendmentThread.id, amendment.baselineId);
+      amendedBaseline(baseline, amendment);
+      const open = await getOpenRequestAttempt(tx, amendmentThread.id);
+      if (open || hooks.replacesAttemptId) {
+        if (open?.id !== hooks.replacesAttemptId || !open?.sourceId || !history.some(item => item.attempt.id === open.id)) {
+          throw new ConflictError("Read the open amendment before replacing it.");
+        }
+        await closeRequestAttemptForSource(tx, companyId, { kind: "interaction", id: open.sourceId }, "superseded", "replaced");
+        await repo.updateInteraction(tx, open.sourceId, { status: "withdrawn", resolvedAt: new Date() }, "pending");
+      }
+      const made = await requestApprovalWithin(tx, companyId, taskId, input, { kind: "agent", id: agentId }, runId);
+      await hooks.after?.(tx, made);
+      const published = await publishInteraction(tx, companyId, agentId, made, draft, command);
+      const attempt = await getOpenRequestAttempt(tx, amendmentThread.id);
+      return record({ ...published, ...(attempt && { requestAttemptId: attempt.id }) });
+    }
+    const addressed = draft.threadId ? rows.find(({ threadId }) => threadId === draft.threadId) : undefined;
+    if (draft.threadId && !addressed) throw new NotFoundError("Conversation not found");
+    if (bound && draft.threadId && draft.threadId !== bound.id) throw new ConflictError("This decision belongs to another conversation");
+    const legacy = !bound && !addressed ? rows.filter(({ row }) => slotOf(row.payload as ApprovePayload) === slot) : [];
+    if (new Set(legacy.map(row => row.threadId)).size > 1) {
+      throw new ConflictError("Several existing decisions share this task. Name the conversation or supply an independent purpose.");
+    }
+    const existing = addressed ?? (bound ? rows.find(({ threadId }) => threadId === bound.id) : legacy[0]);
+    if (bound && !existing) throw new NotFoundError("Conversation not found");
+    if (existing && existing.row.payload.decisionKey && typeof existing.row.payload.decisionKey === "string") {
+      input = { ...input, decisionKey: existing.row.payload.decisionKey };
+    }
     if (existing) {
       const locked = await repo.lockInteraction(tx, companyId, existing.row.id);
       if (!locked) throw new ConflictError("The approval no longer exists");
@@ -987,16 +1089,30 @@ export function createInteractionService(deps: InteractionServiceDeps) {
     if (hooks.replacesAttemptId && (!draft.threadId || open?.id !== hooks.replacesAttemptId || open.sourceId !== existing?.row.id || existing?.row.status !== "pending")) {
       throw new ConflictError("The approval you are replacing is no longer open");
     }
+    if (hooks.replacesAttemptId && existing && open) {
+      const previous = existing.row.payload as ApprovePayload;
+      const [message] = await tx.select().from(requestThreadMessages).where(eq(requestThreadMessages.id, open.messageId));
+      const structured = !!(input.subject || input.reviewedDocument || draft.document || input.attachments?.length);
+      const material = (v: ApprovePayload) => [v.subject, v.reviewedDocument, v.artifactRevisionId, v.attachments, v.reviewScope, v.decisionScope, v.amendment, v.detail];
+      if (bound && message && isDeepStrictEqual(material(previous), material(input)) &&
+          isDeepStrictEqual(message.sharedDocument, draft.document ?? null) && (structured || message.body === draft.body)) {
+        const coverEdit = { previousSubject: bound.subject, previousBody: message.body, subject: draft.subject, body: draft.body };
+        await tx.update(requestThreads).set({ subject: draft.subject }).where(eq(requestThreads.id, existing.threadId));
+        await tx.update(requestThreadMessages).set({ body: draft.body }).where(eq(requestThreadMessages.id, open.messageId));
+        return record({ ...repo.toTaskInteraction(existing.row), requestThreadId: existing.threadId, requestAttemptId: open.id,
+          disposition: "already_pending" }, coverEdit);
+      }
+    }
     if (existing && !hooks.replacesAttemptId) {
       if (existing.row.status === "pending" && open?.sourceId === existing.row.id) {
         let interaction = repo.toTaskInteraction(existing.row);
-        if (!existing.row.idempotencyKey && input.decisionKey) interaction = await repo.claimApprovalDecision(tx, interaction, agentId, input.decisionKey);
-        return { ...interaction, requestThreadId: existing.threadId, requestAttemptId: open.id, disposition: "already_pending" as const };
+        if (!existing.row.payload.decisionKey && input.decisionKey) interaction = await repo.claimApprovalDecision(tx, interaction, slot, input.decisionKey);
+        return record({ ...interaction, requestThreadId: existing.threadId, requestAttemptId: open.id, disposition: "already_pending" });
       }
       const run = runId && existing.row.resolvedAt ? await findRun(tx, companyId, runId) : null;
       const beforeAnswer = run && existing.row.resolvedAt && (run.startedAt ?? run.createdAt) < existing.row.resolvedAt;
-      if ((beforeAnswer && !draft.expectedOwnerMessageId) || (!draft.threadId && existing.row.status !== "pending")) {
-        return { ...repo.toTaskInteraction(existing.row), requestThreadId: existing.threadId, disposition: "already_closed" as const };
+      if (existing.row.status === "accepted" || (beforeAnswer && !draft.expectedOwnerMessageId) || (!draft.threadId && existing.row.status !== "pending")) {
+        return record({ ...repo.toTaskInteraction(existing.row), requestThreadId: existing.threadId, disposition: "already_closed" });
       }
     }
     if (hooks.replacesAttemptId && existing) {
@@ -1007,11 +1123,14 @@ export function createInteractionService(deps: InteractionServiceDeps) {
     const made = existing?.row.status === "change_requested" && draft.threadId
       ? await reopenWithin(tx, companyId, existing.row.id, { title: input.title, payload: input })
       : await requestApprovalWithin(tx, companyId, taskId, input, { kind: "agent", id: agentId }, runId);
-    const claimed = input.decisionKey ? await repo.claimApprovalDecision(tx, made, agentId, input.decisionKey) : made;
+    const claimed = await repo.claimApprovalDecision(tx, made, slot, input.decisionKey);
     await hooks.after?.(tx, claimed);
     const published = await publishInteraction(tx, companyId, agentId, claimed, draft, command);
+    if (published.requestThreadId && !bound) {
+      await tx.insert(requestThreadSources).values({ companyId, threadId: published.requestThreadId, sourceKind: binding.kind, sourceId: binding.id });
+    }
     const attempt = published.requestThreadId && await getOpenRequestAttempt(tx, published.requestThreadId);
-    return attempt ? { ...published, requestAttemptId: attempt.id } : published;
+    return record(attempt ? { ...published, requestAttemptId: attempt.id } : published);
   }
 
   return {
@@ -1095,12 +1214,28 @@ export function createInteractionService(deps: InteractionServiceDeps) {
      * note, so its ask leaves the request with the agent (2026-11-21, MYORGA-646). Repeated authored asks
      * reuse the pending decision. A replacement names the attempt whose material the boss previously saw.
      */
-    async requestFromAgent(companyId: string, agentId: string, taskId: string, runId: string | null, submitted: ApproveRequestInput, hooks: RequestHooks = {}): Promise<TaskInteraction> {
+    async requestFromAgent(companyId: string, submittingAgentId: string, taskId: string, runId: string | null, submitted: ApproveRequestInput, hooks: RequestHooks = {}): Promise<TaskInteraction> {
       // A request that finishes or sends out the work shows its file. The file must be the one it names (MYORGA-801).
       const kind = submitted.effect?.kind;
       const command = hooks.command ?? { input: submitted, checkpoint: hooks.checkpoint, replacesAttemptId: hooks.replacesAttemptId };
       return retryOnLockConflict(() => db.transaction(async (tx) => {
         let input = submitted;
+        let agentId = submittingAgentId;
+        if (input.amendment && (!hooks.draft?.threadId || input.effect)) throw new ConflictError("Propose an amendment in the accepted decision's conversation.");
+        if (!input.effect) {
+          // Legacy submissions without a message share the assignment lock with authored sends.
+          await lockCompany(tx, companyId);
+          const task = await lockTask(tx, companyId, taskId);
+          if (task?.assigneeKind === "agent" && task.assigneeId && task.assigneeId !== agentId && !task.conversationAgentId) {
+            const assignee = await findAgent(tx, companyId, task.assigneeId);
+            const author = await findAgent(tx, companyId, agentId);
+            if (assignee?.status === "active" && author?.status === "active" && assignee.teamId === author.teamId &&
+                (assignee.reportsToAgentId === author.id || (task.createdByKind === "agent" && task.createdById === author.id))) {
+              input = { ...input, initiatingAgentId: author.id };
+              agentId = assignee.id;
+            }
+          }
+        }
         await hooks.validateScope?.(tx);
         if (!input.effect && input.subject?.kind === "document") {
           await requireIndependentReviewTask(tx, companyId, await findTask(tx, companyId, taskId));
@@ -1149,7 +1284,7 @@ export function createInteractionService(deps: InteractionServiceDeps) {
             .where(and(eq(tasks.companyId, companyId), eq(tasks.id, taskId)));
           if (stage?.review?.material === "preview") throw new ConflictError("Prepare the preview for the current revision and send an authored review with its URL.", { code: "review_material_required" });
         }
-        const prior = await priorInteraction(tx, companyId, agentId, taskId, hooks.draft, command, input.initiatingAgentId);
+        const prior = input.effect && await priorInteraction(tx, companyId, agentId, taskId, hooks.draft, command, input.initiatingAgentId);
         if (prior) return prior;
         const targetThreadId = threadId ?? (isReview && revision && kind
           ? await existingReviewThread(tx, companyId, revision.workProductId, taskId, kind, input.checkpoint ?? input.decisionKey) : undefined);
@@ -1173,13 +1308,13 @@ export function createInteractionService(deps: InteractionServiceDeps) {
         }
         if (kind === "complete_task") await assertVersionMediaWithin(tx, companyId, taskId);
         if (kind === "send_out") await assertSignOffMediaWithin(tx, companyId, taskId);
-        await assertRequestFilesWithin(tx, companyId, taskId, agentId, input);
+        await assertRequestFilesWithin(tx, companyId, taskId, submittingAgentId, input);
         await hooks.before?.(tx);
         if (!input.effect && hooks.draft) {
           const source = await pinApprovalSubject(tx, companyId, taskId, input);
           if (source) {
             if (!source.attached) throw new ConflictError("Use request_review with a product_checkpoint scope for this deliverable.");
-            await requireAttachable(tx, companyId, [source.pin.documentId], { kind: "agent", id: agentId });
+            await requireAttachable(tx, companyId, [source.pin.documentId], { kind: "agent", id: submittingAgentId });
             input = { ...input, reviewedDocument: source.pin };
           }
           return authoredApproval(tx, companyId, agentId, taskId, runId, input, hooks.draft, hooks, command);
@@ -1195,6 +1330,19 @@ export function createInteractionService(deps: InteractionServiceDeps) {
                 .where(eq(requestThreadMessages.threadId, attempt.threadId)).limit(2);
               if (!later && opening?.sender.kind === "system" && (!input.initiatingAgentId || input.initiatingAgentId === agentId)) {
                 await authorPendingNotice(tx, { companyId, agentId, taskId }, hooks.draft, attempt.threadId, attempt.id, { input: command });
+              } else if (threadId && hooks.draft.expectedAttemptId === attempt.id && !hooks.draft.expectedOwnerMessageId) {
+                const [message] = await tx.select().from(requestThreadMessages).where(eq(requestThreadMessages.id, attempt.messageId));
+                if (!message || !mapping || !isDeepStrictEqual(message.sharedDocument, hooks.draft.document ?? null)) {
+                  throw new ConflictError("Changing the review material requires a replacement attempt.");
+                }
+                // A delivery scope has an authoritative subject which discloses its destination and account.
+                const subject = input.effect?.kind === "send_out" && input.effect.scope ? mapping.subject : hooks.draft.subject;
+                const coverEdit = { previousSubject: mapping.subject, previousBody: message.body, subject, body: hooks.draft.body };
+                await tx.update(requestThreads).set({ subject }).where(eq(requestThreads.id, attempt.threadId));
+                await tx.update(requestThreadMessages).set({ body: hooks.draft.body }).where(eq(requestThreadMessages.id, attempt.messageId));
+                await tx.insert(requestDecisionDeliveries).values({ companyId, deliveryKey: hooks.draft.deliveryKey, threadId: attempt.threadId,
+                  agentId: input.initiatingAgentId ?? agentId, interactionId: existing.id, attemptId: attempt.id, coverEdit,
+                  fingerprint: fingerprint({ draft: hooks.draft, command }) });
               }
               return { ...repo.toTaskInteraction(existing), requestThreadId: attempt.threadId, requestAttemptId: attempt.id, disposition: "already_pending" };
             }

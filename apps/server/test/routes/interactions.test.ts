@@ -38,7 +38,7 @@ describe("agent-authored request conversations", () => {
       expect(sent.status, await sent.clone().text()).toBe(201);
       return sent.json();
     };
-    const [a, b] = await Promise.all([ask(0, "concept"), ask(1, "concept")]);
+    const [a, b] = await Promise.all([ask(0, "concept"), ask(1, "floating-farms")]);
     expect(a.id).toBe(b.id);
     expect([a.disposition, b.disposition]).toContain("already_pending");
     expect(a.requestThreadId).toBe(b.requestThreadId);
@@ -51,7 +51,7 @@ describe("agent-authored request conversations", () => {
     await expect(ctx.db.insert(taskInteractions).values({ ...source!, id: newId() })).rejects.toMatchObject({
       cause: expect.objectContaining({ code: "23505", constraint_name: "task_interactions_idempotency_unique" }),
     });
-    const script = await ask(0, "script");
+    const script = await ask(0, "script", { independentPurpose: "approve-final-script" });
     expect(script.requestThreadId).not.toBe(a.requestThreadId);
     const updated = await ask(1, "concept", { replacesAttemptId: thread.currentAttemptId,
       draft: { threadId: a.requestThreadId, subject: "Updated concept", body: "The ending has changed.", deliveryKey: newId() } });
@@ -68,7 +68,33 @@ describe("agent-authored request conversations", () => {
     expect((await wakesFor(ctx, companyId, agent.id)).filter(wake => wake.reason === "question_answered")).toHaveLength(1);
   });
 
-  it("adopts an older unkeyed approval, replays its delivery, and can ask again after the verdict", async () => {
+  it("shares a delegated task's decision between its creator and assignee, including after acceptance", async () => {
+    const { companyId, agent: supervisor, task: parent } = await scene();
+    const buyer = await hireAgent(ctx, companyId, { role: "engineer", name: "Buyer" }) as typeof supervisor;
+    const supervisorRun = await startRun(ctx, companyId, supervisor.id, parent.id);
+    const created = await ctx.request("POST", "/api/v1/agents/me/tasks", { title: "Select a supplier", assigneeAgentId: buyer.id },
+      boundAgent(supervisor.apiKey.token, supervisorRun.id));
+    expect(created.status, await created.clone().text()).toBe(201);
+    const child = await created.json();
+    expect(child.defaultDecisionSlotId).toBe(child.id);
+    const buyerRun = await startRun(ctx, companyId, buyer.id, child.id);
+    const ask = async (agent: typeof buyer, run: string, subject: string, key: string) => {
+      const sent = await ctx.request("POST", "/api/v1/agents/me/approvals", { taskIds: [child.id], decisionKey: key, title: subject,
+        draft: { subject, body: subject, deliveryKey: newId() } }, boundAgent(agent.apiKey.token, run));
+      expect(sent.status, await sent.clone().text()).toBe(201);
+      return sent.json();
+    };
+    const first = await ask(supervisor, supervisorRun.id, "Approve the offer?", "supplier-quote");
+    const duplicate = await ask(buyer, buyerRun.id, "May I proceed?", "offer");
+    expect(duplicate).toMatchObject({ id: first.id, requestThreadId: first.requestThreadId, disposition: "already_pending" });
+    const path = `/api/v1/companies/${companyId}/mailbox/conversations/${first.requestThreadId}`;
+    expect(await (await ctx.request("GET", path)).json()).toMatchObject({ ownerAgentId: buyer.id,
+      messages: [{ sender: { id: supervisor.id } }] });
+    expect((await ctx.request("POST", path + "/act", { action: "approve", attemptId: first.requestAttemptId, deliveryKey: newId() })).status).toBe(200);
+    expect(await ask(buyer, buyerRun.id, "Ready to sign?", "quote")).toMatchObject({ id: first.id, status: "accepted", disposition: "already_closed", receiptId: expect.any(String), requestAttemptId: first.requestAttemptId });
+  });
+
+  it("adopts an older unkeyed approval, replays its delivery, and returns the receipt after the verdict", async () => {
     const { companyId, agent, task } = await scene();
     const firstRun = await startRun(ctx, companyId, agent.id, task.id);
     const draft = { subject: "Pick a name", body: "Should we use Northstar?", deliveryKey: newId() };
@@ -92,9 +118,8 @@ describe("agent-authored request conversations", () => {
     expect(accepted.status).toBe(200);
     const followUpRun = await startRun(ctx, companyId, agent.id, task.id);
     const fresh = await send(followUpRun.id, { ...draft, threadId: legacy.requestThreadId, deliveryKey: newId() }, true);
-    expect(fresh).toMatchObject({ requestThreadId: legacy.requestThreadId, status: "pending" });
-    expect(fresh.id).not.toBe(legacy.id);
-    expect(fresh.requestAttemptId).not.toBe(adopted.requestAttemptId);
+    expect(fresh).toMatchObject({ requestThreadId: legacy.requestThreadId, status: "accepted", disposition: "already_closed" });
+    expect(fresh.id).toBe(legacy.id);
   });
 
   it("recognizes legacy inline concept drafts and reissues an answered decision in its original thread", async () => {

@@ -234,6 +234,9 @@ export function agentGovernanceRoutes(deps: AgentGovernanceRouteDeps) {
       p.runId,
       {
         title: body.title,
+        ...(body.decisionScope && { decisionScope: body.decisionScope }),
+        ...(body.amendment && { amendment: body.amendment }),
+        ...(body.independentPurpose ? { independentPurpose: body.independentPurpose } : {}),
         ...(body.decisionKey ? { decisionKey: body.decisionKey } : {}),
         ...(body.rationale ? { detail: body.rationale } : {}),
         ...(body.subject.kind !== "unrenderable" ? { subject: body.subject } : {}),

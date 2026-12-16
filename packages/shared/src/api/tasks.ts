@@ -31,6 +31,8 @@ export const TaskDescription = z.string().max(50000);
 
 const taskShape = {
   id: Id,
+  /** Server-assigned default owner decision slot for this task. */
+  defaultDecisionSlotId: Id.optional(),
   companyId: Id,
   projectId: Id.nullable(),
   identifier: TaskIdentifier,

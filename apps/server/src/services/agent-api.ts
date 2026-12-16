@@ -23,7 +23,7 @@ import { functionOfTask, functionsOfItsTeam, leadOfFunction, scopeOfCall, teamsL
 import { priorAuthoredRequest } from "./request-thread-authorship";
 import { findAgentAccessRequestForTask } from "../repos/access-requests";
 import { findOpenApproveForTaskEffect, findPendingForTask, lastReviewAcceptedAt } from "../repos/interactions";
-import { reviewForThread } from "../repos/request-reviews";
+import { acceptedCheckpoint, reviewForThread } from "../repos/request-reviews";
 import { deleteCheckout, findCheckout, isStaleCheckout, lockCheckout, toTaskCheckout, tryInsertCheckout, updateCheckoutRun } from "../repos/checkouts";
 import { discardQueued, insertQueuedComment, listQueuedForTask, markDelivered, nextPosition, queuedForDelivery, setPositions, toQueuedComment } from "../repos/queued-comments";
 import { CODEX_UID_MAP_ERROR } from "../runtime/runtime-faults";
@@ -1122,7 +1122,7 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
      * review it. Their yes marks the task done. A change asked wakes the agent with the note. A second request
      * after a change puts the same request in front of the person again.
      */
-    async requestReview(p: BoundAgent, taskId: string, summary: string, draft?: RequestMessageDraft, scope?: ReviewScope): Promise<Task & { requestThreadId?: string }> {
+    async requestReview(p: BoundAgent, taskId: string, summary: string, draft?: RequestMessageDraft, scope?: ReviewScope): Promise<Task & { requestThreadId?: string; requestAttemptId?: string; receiptId?: string; disposition?: "already_closed" }> {
       const actor: RequestActor = { kind: "agent", id: p.agentId, runId: p.runId };
       /*
        * Run six: the stale card sweep ran on day one with no card, and asked the person to review an empty report.
@@ -1131,6 +1131,10 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
        */
       const sourceId = taskId;
       if (scope && !draft) throw new ValidationError("Include the inbox draft for this scoped review.");
+      if (scope?.kind === "product_checkpoint" && draft?.revisionId) {
+        const accepted = await acceptedCheckpoint(db, p.companyId, p.agentId, sourceId, scope, draft.revisionId, draft.threadId);
+        if (accepted) return { ...await deps.tasks.getPlain(p.companyId, sourceId), ...accepted, disposition: "already_closed" };
+      }
       const bound = scope ? await resolveReviewScope(db, p.companyId, p.agentId, sourceId, scope) : null;
       const verifyScope = async (tx: Executor, expectedEffect?: "complete_task" | "send_out") => {
         if (!scope || !bound) return;

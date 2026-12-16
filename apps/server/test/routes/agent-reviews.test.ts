@@ -309,6 +309,15 @@ it("resolves one editable product checkpoint for the stage owner and the chart t
   await expect(ctx.services.interactions.requestFromAgent(companyId, writer.id, support.id, null, {
     title: "Approve the report", subject: { kind: "document", title: card.title, documentId: card.deliverable!.documentId, body: card.deliverable!.body, previousBody: null },
   }, { draft: { subject: "Review the report", body: "Please review.", deliveryKey: crypto.randomUUID() } })).rejects.toThrow(/product_checkpoint/);
+  const accepted = await ctx.request("POST", `${base()}/mailbox/conversations/${first.requestThreadId}/act`, {
+    action: "approve", attemptId: (await json<{ currentAttemptId: string }>("GET", `/mailbox/conversations/${first.requestThreadId}`)).currentAttemptId,
+    deliveryKey: crypto.randomUUID(),
+  });
+  expect(accepted.status, await accepted.clone().text()).toBe(200);
+  const late = await ask(review.id, key, scope);
+  expect(late.status, await late.clone().text()).toBe(200);
+  expect(await late.json()).toMatchObject({ requestThreadId: first.requestThreadId, disposition: "already_closed" });
+
 });
 
 it("creates one new gate when an accepted plan changes the handoff destination and rejects the old tab", async () => {

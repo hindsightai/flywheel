@@ -129,7 +129,7 @@ const UpsertDocumentBody = z.object({ ownerKind: DocumentOwnerKind.default("task
 /** `deliverable`: the file at `path` is the file of the deliverable. `text` and `note` describe the new version. */
 const HandOverBody = DeliverableWritePreconditions.extend({ title: z.string().trim().min(1).max(200), path: z.string().trim().min(1).max(1024).optional(), documentId: Id.optional(), body: z.string().max(50000).optional(), taskId: Id.optional(), workProductId: Id.optional(), deliverable: z.boolean().optional(), text: z.string().max(500000).optional(), note: z.string().trim().max(500).optional() });
 const ReviewBody = z.object({ scope: ReviewScope.optional(), summary: z.string().trim().min(1).max(20000), draft: RequestMessageDraft.optional() });
-const ReviewResult = Task.extend({ requestThreadId: Id.optional() });
+const ReviewResult = Task.extend({ requestThreadId: Id.optional(), requestAttemptId: Id.optional(), receiptId: Id.optional(), disposition: z.literal("already_closed").optional() });
 /** `needsPerson`: only the person can unblock it. The reason becomes a request to answer in Waiting on you. */
 const BlockBody = z.object({ draft: RequestMessageDraft.optional(), reason: z.string().trim().min(1).max(2000), blockedByTaskIds: z.array(Id).max(200).default([]), needsPerson: z.boolean().default(false) });
 const DependenciesBody = z.object({ blockedByTaskIds: z.array(Id).max(200) });

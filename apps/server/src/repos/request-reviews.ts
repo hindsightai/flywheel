@@ -1,8 +1,41 @@
+import type { ReviewScope } from "@hindsight-os/shared";
 import { deliveryScopeForProduct } from "../services/delivery-scope";
 import { closeRequestAttemptForSource, requestThreadVisibleTo, type RequestThreadActor } from "./request-threads";
 import { mailRecipient } from "./mail-recipient";
-import { agentWakeupRequests, documentReviewSubmissions, requestThreadMessages, runs, tasks, workProducts, requestThreads, requestReviewObligations, requestThreadAttempts, taskInteractions, type Executor } from "@hindsight-os/db";
+import { agents, agentWakeupRequests, documentReviewSubmissions, requestThreadMessages, runs, tasks, workProducts, requestThreads, requestReviewObligations, requestThreadAttempts, taskInteractions, type Executor } from "@hindsight-os/db";
 import { and, eq, exists, inArray, ne, or, sql, type SQL } from "drizzle-orm";
+
+/** A late submission from the stage task or its assigned child can read the owner's exact receipt. */
+export async function acceptedCheckpoint(db: Executor, companyId: string, agentId: string, sourceId: string,
+  scope: Extract<ReviewScope, { kind: "product_checkpoint" }>, revisionId: string, threadId?: string) {
+  const taskOf = async (id: string) => (await db.select({ task: tasks, recipient: mailRecipient }).from(tasks)
+    .where(and(eq(tasks.companyId, companyId), eq(tasks.id, id))))[0];
+  const source = await taskOf(sourceId);
+  if (source?.task.assigneeKind !== "agent" || source.task.assigneeId !== agentId) return;
+  const ancestors = new Set<string>();
+  let at: Awaited<ReturnType<typeof taskOf>> = source;
+  while (at && at.recipient === source.recipient && !ancestors.has(at.task.id)) {
+    ancestors.add(at.task.id);
+    if (!at.task.parentTaskId) break;
+    at = await taskOf(at.task.parentTaskId);
+  }
+  const rows = await db.select({ requestThreadId: requestThreads.id, receiptId: requestThreadMessages.id,
+    requestAttemptId: requestThreadAttempts.id }).from(requestReviewObligations)
+    .innerJoin(requestThreads, eq(requestThreads.id, requestReviewObligations.threadId))
+    .innerJoin(taskInteractions, eq(taskInteractions.id, requestReviewObligations.interactionId))
+    .innerJoin(tasks, eq(tasks.id, taskInteractions.taskId))
+    .innerJoin(agents, and(eq(agents.id, agentId), eq(agents.companyId, companyId), eq(agents.status, "active")))
+    .innerJoin(requestThreadAttempts, and(eq(requestThreadAttempts.threadId, requestThreads.id),
+      eq(requestThreadAttempts.sourceKind, "interaction"), sql`${requestThreadAttempts.sourceId} = ${taskInteractions.id}::text`))
+    .innerJoin(requestThreadMessages, and(eq(requestThreadMessages.threadId, requestThreads.id),
+      sql`${requestThreadMessages.receipt}->>'attemptId' = ${requestThreadAttempts.id}::text and ${requestThreadMessages.receipt}->>'kind' = 'approval'`))
+    .where(and(eq(requestReviewObligations.companyId, companyId), eq(requestReviewObligations.status, "approved"),
+      eq(requestReviewObligations.workProductId, scope.workProductId), inArray(tasks.id, [...ancestors]), eq(tasks.status, "done"),
+      sql`${requestThreads.teamId} is not distinct from ${agents.teamId} and ${requestThreads.recipientUserId} is not distinct from ${source.recipient}::uuid`,
+      sql`${tasks.workProductStageId} is not distinct from ${scope.stageId}::uuid and ${requestThreadAttempts.review}->>'revisionId' = ${revisionId}`,
+      threadId ? eq(requestThreads.id, threadId) : undefined)).limit(2);
+  if (rows.length === 1) return rows[0];
+}
 
 /** A visible open review of the exact deliverable, including one on a dependency-blocked task. */
 export async function visibleDocumentReview(db: Executor, viewer: RequestThreadActor, workId: string, documentId: string, revisionId: string) {

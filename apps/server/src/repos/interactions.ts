@@ -1,4 +1,4 @@
-import { mailVisibleTo } from "./mail-recipient";
+import { mailRecipient, mailVisibleTo } from "./mail-recipient";
 import { and, asc, desc, eq, exists, getTableColumns, inArray, isNotNull, isNull, lt, ne, not, notInArray, or, sql } from "drizzle-orm";
 import { agents, requestThreads, artifacts, requestThreadAttempts, requestThreadSources, rules, runs, taskInteractions, tasks, type Executor, type Tx } from "@hindsight-os/db";
 import { interactionHoldsTask, type DeliveryScope, type ApprovePayload, type DeliveryStatus, type InteractionKind, type InteractionStatus, type RequestEffect, type TaskInteraction } from "@hindsight-os/shared";
@@ -443,17 +443,14 @@ export async function findOpenSkillWrite(db: Executor, companyId: string, teamId
 }
 
 /** Claim a pending decision on the same transaction that publishes or reuses it. */
-export async function claimApprovalDecision(tx: Tx, row: TaskInteraction, agentId: string, decisionKey: string): Promise<TaskInteraction> {
-  const payload = row.payload as ApprovePayload;
-  const documentId = payload.subject?.kind === "document" ? payload.subject.documentId : null;
-  // The index already scopes keys by company and task. The remaining parts are slugs or UUIDs.
-  const key = ["approval", agentId, decisionKey, payload.checkpoint ?? "", documentId ?? ""].join(":");
+export async function claimApprovalDecision(tx: Tx, row: TaskInteraction, slot: string, decisionKey?: string): Promise<TaskInteraction> {
+  const key = "approval:" + slot;
   // An older server may have handled the previous verdict. Release its claim before binding the next one.
   await tx.update(taskInteractions).set({ idempotencyKey: null }).where(and(
     eq(taskInteractions.companyId, row.companyId), eq(taskInteractions.taskId, row.taskId),
     eq(taskInteractions.idempotencyKey, key), ne(taskInteractions.status, "pending"),
   ));
-  const [claimed] = await tx.update(taskInteractions).set({ idempotencyKey: key, payload: { ...row.payload, decisionKey } })
+  const [claimed] = await tx.update(taskInteractions).set({ idempotencyKey: key, payload: { ...row.payload, ...(decisionKey ? { decisionKey } : {}) } })
     .where(and(eq(taskInteractions.id, row.id), eq(taskInteractions.status, "pending"))).returning();
   if (!claimed) throw new Error("The pending approval could not be claimed");
   return toTaskInteraction(claimed);
@@ -466,8 +463,10 @@ export async function authoredApprovals(db: Executor, companyId: string, taskId:
       eq(requestThreadSources.sourceKind, "interaction"), sql`${requestThreadSources.sourceId} = ${taskInteractions.id}::text`))
     .innerJoin(requestThreads, eq(requestThreads.id, requestThreadSources.threadId))
     .innerJoin(agents, eq(agents.id, requestThreads.ownerAgentId))
+    .innerJoin(tasks, eq(tasks.id, taskInteractions.taskId))
     .where(and(eq(taskInteractions.companyId, companyId), eq(taskInteractions.taskId, taskId),
-      eq(requestThreads.sourceTaskId, taskId), eq(agents.id, agentId), eq(agents.status, "active"),
+      eq(requestThreads.sourceTaskId, taskId), sql`${requestThreads.recipientUserId} is not distinct from ${mailRecipient}`,
+      or(isNull(tasks.conversationAgentId), eq(tasks.conversationAgentId, agentId)), eq(agents.id, agentId), eq(agents.status, "active"),
       or(isNull(requestThreads.teamId), eq(requestThreads.teamId, agents.teamId)),
       eq(taskInteractions.kind, "approve"), eq(taskInteractions.requestedByAgentId, agentId),
       sql`${taskInteractions.payload}->'effect' is null and ${taskInteractions.payload}->'ruleId' is null`))

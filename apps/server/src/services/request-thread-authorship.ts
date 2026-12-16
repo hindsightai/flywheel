@@ -1,9 +1,9 @@
 import { reviewDecisionLabel } from "@hindsight-os/shared";
 import { isDeepStrictEqual } from "node:util";
 import { createHash } from "node:crypto";
-import { agents, documentRevisions, requestThreadAttachments, requestThreadAttempts, requestThreadMessages, requestThreadSources, requestThreads, tasks, teams, type Executor, type Tx } from "@hindsight-os/db";
+import { agents, documentRevisions, requestDecisionDeliveries, requestThreadAttachments, requestThreadAttempts, requestThreadMessages, requestThreadSources, requestThreads, tasks, teams, type Executor, type Tx } from "@hindsight-os/db";
 import type { ApprovePayload, AccessRequest, RequestMessageDraft, RequestMessageSender, RequestReviewEvidence, RequestThreadAction, TaskInteraction } from "@hindsight-os/shared";
-import { and, desc, eq, lt } from "drizzle-orm";
+import { and, asc, desc, eq, isNotNull, lt } from "drizzle-orm";
 import { ConflictError, NotFoundError } from "../errors";
 import { lockCompany } from "../repos/companies";
 import { leadOfFunction } from "../repos/function-of-task";
@@ -32,6 +32,25 @@ async function sourceTask(tx: Executor, companyId: string, taskId: string | null
   }).from(tasks).where(and(eq(tasks.companyId, companyId), eq(tasks.id, taskId)));
   if (!task) throw new NotFoundError("Source task not found");
   return task;
+}
+
+/** Amendments may be prepared on a later assignment. The accepted receipt supplies the product scope. */
+export async function amendmentConversation(tx: Tx, author: RequestAuthor, threadId: string, baselineId: string) {
+  const [thread] = await tx.select().from(requestThreads)
+    .where(and(eq(requestThreads.companyId, author.companyId), eq(requestThreads.id, threadId))).for("update");
+  const task = await sourceTask(tx, author.companyId, author.taskId);
+  const owner = await activeRequestOwner(tx, author.companyId, author.agentId);
+  if (!thread || !task || !owner || thread.teamId !== owner.teamId || thread.recipientUserId !== task.recipientUserId ||
+      task.assigneeKind !== "agent" || task.assigneeId !== owner.id ||
+      (task.conversationAgentId && task.conversationAgentId !== owner.id)) throw new NotFoundError("Conversation not found");
+  const [receipt] = await tx.select({ receipt: requestThreadMessages.receipt }).from(requestThreadMessages)
+    .where(and(eq(requestThreadMessages.companyId, author.companyId), eq(requestThreadMessages.threadId, threadId), eq(requestThreadMessages.id, baselineId)));
+  const baseline = receipt?.receipt?.baseline;
+  if (!baseline || receipt?.receipt?.kind !== "approval" ||
+      (thread.sourceTaskId !== author.taskId && (!baseline.workProductId || baseline.workProductId !== task.workProductId))) {
+    throw new NotFoundError("Accepted decision not found on this work");
+  }
+  return thread;
 }
 
 async function ownedThread(tx: Tx, author: RequestAuthor, threadId: string, review?: RequestReviewEvidence | undefined, decision?: string) {
@@ -72,13 +91,33 @@ export async function priorAuthoredRequest(tx: Tx, author: RequestAuthor, draft:
     .innerJoin(requestThreads, eq(requestThreads.id, requestThreadMessages.threadId))
     .leftJoin(requestThreadAttempts, eq(requestThreadAttempts.messageId, requestThreadMessages.id))
     .where(and(eq(requestThreadMessages.companyId, author.companyId), eq(requestThreadMessages.deliveryKey, draft.deliveryKey)));
-  if (!prior) return null;
+  if (!prior) {
+    const [seen] = await tx.select({ delivery: requestDecisionDeliveries, thread: requestThreads, messageId: requestThreadAttempts.messageId }).from(requestDecisionDeliveries)
+      .innerJoin(requestThreadAttempts, eq(requestThreadAttempts.id, requestDecisionDeliveries.attemptId))
+      .innerJoin(requestThreads, eq(requestThreads.id, requestDecisionDeliveries.threadId))
+      .where(and(eq(requestDecisionDeliveries.companyId, author.companyId), eq(requestDecisionDeliveries.deliveryKey, draft.deliveryKey)));
+    if (!seen) return null;
+    const owner = await activeRequestOwner(tx, author.companyId, author.agentId);
+    const task = await sourceTask(tx, author.companyId, author.taskId);
+    if (!owner || seen.thread.ownerAgentId !== owner.id || seen.thread.teamId !== owner.teamId ||
+        seen.thread.sourceTaskId !== author.taskId || seen.thread.recipientUserId !== (task?.recipientUserId ?? null) ||
+        seen.delivery.agentId !== (author.initiatingAgentId ?? author.agentId)) throw new NotFoundError("Conversation not found");
+    if (sourceKind !== "interaction" || seen.delivery.fingerprint !== fingerprint({ draft, command: requestInput })) throw new ConflictError("Message delivery key already used");
+    return { threadId: seen.thread.id, messageId: seen.messageId, sourceId: seen.delivery.interactionId };
+  }
+  let originalBody = prior.message.body;
+  if (draft.body !== originalBody && prior.attempt) {
+    const [edit] = await tx.select({ edit: requestDecisionDeliveries.coverEdit }).from(requestDecisionDeliveries)
+      .where(and(eq(requestDecisionDeliveries.attemptId, prior.attempt.id), isNotNull(requestDecisionDeliveries.coverEdit)))
+      .orderBy(asc(requestDecisionDeliveries.createdAt)).limit(1);
+    originalBody = edit?.edit?.previousBody ?? originalBody;
+  }
   const owner = await activeRequestOwner(tx, author.companyId, author.agentId);
   if (!owner || (prior.thread.teamId && owner.teamId !== prior.thread.teamId)) throw new NotFoundError("Conversation not found");
   if (prior.thread.ownerAgentId !== author.agentId || prior.message.sender.kind !== "agent" ||
     prior.message.sender.id !== (author.initiatingAgentId ?? author.agentId) || (author.taskId && prior.thread.sourceTaskId !== author.taskId) ||
     (draft.threadId && prior.thread.id !== draft.threadId) ||
-    draft.body !== prior.message.body || sourceKind !== (prior.attempt?.sourceKind ?? null) ||
+    draft.body !== originalBody || sourceKind !== (prior.attempt?.sourceKind ?? null) ||
     prior.message.requestFingerprint !== draftFingerprint(draft, requestInput)) {
     throw new ConflictError("Message delivery key already used");
   }
@@ -90,7 +129,7 @@ function draftFingerprint(draft: RequestMessageDraft, input: unknown) {
     revisionId: draft.revisionId, expectedAttemptId: draft.expectedAttemptId, expectedOwnerMessageId: draft.expectedOwnerMessageId, input });
 }
 
-function fingerprint(input: unknown): string {
+export function fingerprint(input: unknown): string {
   const canonical = JSON.stringify(input, (_key, value) => {
     if (!value || typeof value !== "object" || Array.isArray(value)) return value;
     return Object.fromEntries(Object.keys(value).sort().map((key) => [key, value[key]]));
@@ -136,7 +175,7 @@ export async function authorPendingNotice(tx: Tx, author: RequestAuthor, draft: 
 }
 
 export async function publishAuthoredRequest(tx: Tx, author: RequestAuthor, draft: RequestMessageDraft, request?: {
-  source: NewRequestThread["source"]; actions: RequestThreadAction[]; input: unknown; decision?: string | undefined; attachments?: string[]; review?: RequestReviewEvidence | undefined; threadId?: string | undefined; systemNotice?: boolean; subject?: string;
+  source: NewRequestThread["source"]; actions: RequestThreadAction[]; input: unknown; decision?: string | undefined; attachments?: string[]; review?: RequestReviewEvidence | undefined; threadId?: string | undefined; systemNotice?: boolean; subject?: string; amendmentBaselineId?: string | undefined;
 }) {
   const { companyId, agentId } = author;
   const owner = await activeRequestOwner(tx, companyId, agentId);
@@ -163,7 +202,11 @@ export async function publishAuthoredRequest(tx: Tx, author: RequestAuthor, draf
     });
     threadId = thread.id;
   } else {
-    const thread = await ownedThread(tx, author, threadId, request?.review, request?.decision);
+    const thread = request?.amendmentBaselineId ? await amendmentConversation(tx, author, threadId, request.amendmentBaselineId)
+      : await ownedThread(tx, author, threadId, request?.review, request?.decision);
+    if (request?.amendmentBaselineId && (thread.ownerAgentId !== agentId || thread.sourceTaskId !== author.taskId)) {
+      await tx.update(requestThreads).set({ ownerAgentId: agentId, sourceTaskId: author.taskId }).where(eq(requestThreads.id, threadId));
+    }
     if (request && thread.handoff) {
       const { handoff } = thread;
       if (thread.ownerAgentId !== writer.id || (thread.teamId && thread.teamId !== writer.teamId)) throw new NotFoundError("Conversation not found");
@@ -224,7 +267,7 @@ export async function publishAuthoredRequest(tx: Tx, author: RequestAuthor, draf
     if (thread.teamId && thread.teamId !== owner.teamId) throw new NotFoundError("Conversation not found");
     if (thread.subject !== subject) await tx.update(requestThreads).set({ subject }).where(eq(requestThreads.id, thread.id));
     if (request) {
-      if (!request.review && await reviewForThread(tx, companyId, threadId)) throw new ConflictError("This conversation belongs to a deliverable review");
+      if (!request.review && !request.amendmentBaselineId && await reviewForThread(tx, companyId, threadId)) throw new ConflictError("This conversation belongs to a deliverable review");
       const open = await getOpenRequestAttempt(tx, threadId);
       if (open) {
         if (open.sourceKind !== source.kind || open.sourceId !== source.id) {

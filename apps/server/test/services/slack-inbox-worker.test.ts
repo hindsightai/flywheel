@@ -38,6 +38,29 @@ async function setup() {
   return { company, agent, enable, thread, follow, destination, review, worker };
 }
 
+it("alerts once per actionable decision and keeps cover corrections on the original attempt", async () => {
+  const f = await setup();
+  const task = await createTask(ctx, f.company.id, { title: "Select a supplier", assignee: { kind: "agent", id: f.agent.id } }) as { id: string };
+  await f.enable();
+  const ask = (subject: string, body: string, replacement?: { threadId: string; attemptId: string }) =>
+    ctx.services.interactions.requestFromAgent(f.company.id, f.agent.id, task.id, null, { title: subject }, {
+      draft: { deliveryKey: newId(), subject, body, threadId: replacement?.threadId }, replacesAttemptId: replacement?.attemptId,
+    });
+  const first = await ask("Supplier quoet?", "Accept the supplier's quote for $120?");
+  const target = { threadId: first.requestThreadId!, attemptId: first.requestAttemptId! };
+  expect((await ask("Approve the quote?", "The supplier is ready.")).requestAttemptId).toBe(target.attemptId);
+  expect((await ask("Supplier quote?", "Accept the supplier's quote for $120?", target)).requestAttemptId).toBe(target.attemptId);
+  await f.worker().tick();
+  expect(ctx.fakeSlack.posted).toHaveLength(1);
+  expect(ctx.fakeSlack.posted[0]!.text).toContain("Supplier quote?");
+  const changed = await ask("Revised quote", "The supplier now charges $150.", target);
+  expect(changed.requestThreadId).toBe(target.threadId);
+  expect(changed.requestAttemptId).not.toBe(target.attemptId);
+  await f.worker().tick();
+  expect(ctx.fakeSlack.posted).toHaveLength(2);
+  expect(ctx.fakeSlack.posted[1]!.threadTs).toBeTruthy();
+});
+
 it("starts at opt-in, serializes concurrent deliveries, preserves distinct messages and updates the exact decision", async () => {
   const f = await setup();
   await f.thread("Historical");
