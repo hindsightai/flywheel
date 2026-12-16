@@ -1,326 +1,149 @@
-<p align="center">
-  <img src="apps/web/public/hindsight-wordmark.svg" alt="Hindsight" width="420" />
-</p>
+![Hindsight](apps/web/public/hindsight-wordmark.svg)
 
-<h1 align="center">Hindsight OS</h1>
+# Hindsight OS
 
-<p align="center"><strong>A memory-first agentic operating system.</strong></p>
+**A memory-first agentic operating system.**
 
-<p align="center">Agents that own a business function, run it for months, and get better at it every week.</p>
+Build teams of long-running AI agents that own measurable outcomes, learn from their results, and improve how they work over time.
 
-<p align="center">
-  <a href="#quick-start"><strong>Quick start</strong></a> &middot;
-  <a href="#how-it-works"><strong>How it works</strong></a> &middot;
-  <a href="#the-catalog"><strong>Catalog</strong></a> &middot;
-  <a href="#faq"><strong>FAQ</strong></a> &middot;
-  <a href="https://github.com/vectorize-io/hindsight"><strong>Hindsight</strong></a>
-</p>
+**Set the outcome you want and let your agents figure out how to deliver it.**
 
-<p align="center">
-  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue" alt="MIT License" /></a>
-  <img src="https://img.shields.io/badge/node-%3E%3D22.19-green" alt="Node 22.19 or newer" />
-  <a href="https://github.com/vectorize-io/hindsight"><img src="https://img.shields.io/badge/memory-Hindsight-0074d9" alt="Memory by Hindsight" /></a>
-</p>
+![MIT License](https://img.shields.io/badge/license-MIT-blue) ![Node 22.19 or newer](https://img.shields.io/badge/node-%3E%3D22.19-green) ![Memory by Hindsight](https://img.shields.io/badge/memory-Hindsight-0074d9)
 
-<br/>
+[Quick start](#quick-start) · [How it works](#how-it-works) · [Catalog](#the-catalog) · [Architecture](#under-the-hood) · [FAQ](#faq) · [Hindsight](https://github.com/vectorize-io/hindsight)
 
-<div align="center">
 
-```bash
-npx @vectorize-io/hindsight-os onboard
-```
 
-</div>
+| Runs on | ![Claude Code](apps/web/public/brands/anthropicadministrator.svg) Claude Code | ![Codex](apps/web/public/brands/openai.svg) Codex |
+| --- | --- | --- |
 
-<br/>
-
-Hindsight OS is an opinionated agentic operating system built on two ideas:
-
-1. Agents should own business outcomes, not just perform tasks.
-2. Agents should measure their progress and change what they do until the outcome is met.
-
-## Outcomes over activities
-
-Most agent harnesses are built for activities. You tell them what to do, and they do it.
-
-Hindsight OS is built for outcomes, and most outcomes take a lot of experimentation to reach.
-
-Say you want to grow your company's LinkedIn page. You write a post. It gets one like and a few dozen views.
-
-Maybe the answer is to post more. You have an agent publish five posts a day. Engagement doesn't budge.
-
-So you look at what competitors post about and try those topics. It does a little better.
-
-You keep researching, trying new approaches and checking the numbers. If you stick with it long enough, you find something that works.
-
-The problem is, sticking with it when things aren't working is a grind and when you have dozens or hundreds of objectives like this that you'd like to achieve, you simply don't have the time or energy to grind it out until they all start working.
-
-Hindsight OS takes on the tedious process of trying things, seeing what works, and improving on it until you have a repeatable process to deliver the measurable outcomes you want to achieve.
-
-**Set the outcome. The team finds the way.**
-
-|        | Step | Example |
-| ------ | --- | --- |
-| **01** | Pick the outcome | _"Grow the channel to 100,000 views a day."_ |
-| **02** | Approve the plan | The lead names the measures, the first tests and the team it needs. |
-| **03** | Watch it learn | The team publishes, reads the numbers, keeps what works and drops what does not. |
-
-<br/>
-
-<div align="center">
-<table>
-  <tr>
-    <td align="center"><strong>Runs<br/>on</strong></td>
-    <td align="center" valign="top"><img src="apps/web/public/brands/anthropicadministrator.svg" width="32" height="32" alt="Claude Code" /><br/><sub>Claude Code</sub></td>
-    <td align="center" valign="top"><img src="apps/web/public/brands/openai.svg" width="32" height="32" alt="Codex" /><br/><sub>Codex</sub></td>
-  </tr>
-</table>
-
-<em>Your agents use the sign-in you already have. An API key is optional.</em><br/>
-<sub>A custom process or an HTTP endpoint can also be an agent.</sub>
-
-</div>
-
-<br/>
-
-## Hindsight OS is right for you if
-
-- ✅ You have **more goals than time** to try things until they work
-- ✅ You want agents to **own a number**, such as views, signups or replies, and report on it
-- ✅ You want a team that **tests one change at a time** and keeps the winner
-- ✅ You want agents that **remember your corrections**, so you say a thing once
-- ✅ You want to **approve what matters** and let the rest run
-- ✅ You already pay for **Claude Code or Codex** and want that sign-in to do the work
-- ✅ You want it on **your own computer**, with your data in your own Postgres
-
-<br/>
-
-## Features
-
-<table>
-<tr>
-<td align="center" width="33%">
-<h3>🎯 Outcomes with a number</h3>
-Each function has a north star and goals with a date. The team answers for the number.
-</td>
-<td align="center" width="33%">
-<h3>📋 A plan the lead owns</h3>
-The lead writes the plan, you approve it, and the lead revises it with a reason each time the numbers move.
-</td>
-<td align="center" width="33%">
-<h3>🧪 Tests that settle</h3>
-A test compares two values of one choice and has a review date. The lead keeps the winner and drops the rest.
-</td>
-</tr>
-<tr>
-<td align="center">
-<h3>🧠 Notes that become rules</h3>
-A note from you becomes a rule. Hindsight writes the rule from your words, and each later run reads it.
-</td>
-<td align="center">
-<h3>📊 Readings tied to work</h3>
-Each number is tied to the work that produced it. The server does the math, so an agent never guesses a median.
-</td>
-<td align="center">
-<h3>📦 Teams from the catalog</h3>
-Install a function with its roles, skills, routines and tools. Then the team makes it its own.
-</td>
-</tr>
-<tr>
-<td align="center">
-<h3>🛡️ Rules and approvals</h3>
-Rules decide what waits for you. Everything that waits is in one list, and the other work keeps going.
-</td>
-<td align="center">
-<h3>💰 Costs you can see</h3>
-Each run records its tokens and its cost. Budgets can stop the work at a limit.
-</td>
-<td align="center">
-<h3>🔐 A vault for secrets</h3>
-Connected tools and keys stay in the organization's vault. No agent sees the value.
-</td>
-</tr>
-</table>
-
-<br/>
-
-## Problems Hindsight OS solves
-
-| Without Hindsight OS | With Hindsight OS |
-| --- | --- |
-| ❌ An agent does what you asked. Whether it worked is your problem. | ✅ Each piece of work is tied to the numbers it produced. The lead reads them and changes the plan. |
-| ❌ You correct the same mistake in every new session. | ✅ A correction that holds for later work becomes a rule. Each later run reads the rule. |
-| ❌ You try five ideas at once and cannot tell which one helped. | ✅ A test changes one choice, such as the topic or the posting time, and the lead reviews it on a set date. |
-| ❌ You must remember to start the weekly work. | ✅ Routines start recurring work on a schedule. |
-| ❌ An agent waits on a question while you are away, and nothing moves. | ✅ Questions and approvals wait in one list. The work that does not need you keeps going. |
-| ❌ Runs use tokens and you find out at the end of the month. | ✅ Each run records its tokens and its cost. A budget can stop the work at a limit. |
-
-<br/>
-
-## How it works
-
-Each business function gets a team of agents and one plan.
-
-1. **Pick a function.** Choose one from the catalog or describe your own. Set the goal and connect your tools.
-2. **The lead writes the plan.** It names the target, the measures that add up to it, and what the team doesn't know yet. You approve it before anyone else is hired.
-3. **The team does the work.** Agents hand work to each other, and recurring work runs on a schedule.
-4. **Agents record the numbers.** Each reading is tied to the piece of work that produced it.
-5. **The lead runs tests.** It changes one thing at a time, such as post topic or posting time, and compares the results.
-6. **The plan changes.** When a test settles, the lead updates the plan and writes down why.
-
-You stay in charge. Anything your rules say needs approval waits for you in one list, and the rest of the work keeps going.
-
-<br/>
-
-## The catalog
-
-Each catalog entry is a business function, ready to install. It brings the roles, the plan template, the routines,
-the skills, the measures and the tools the team needs. In the install preview, choose the components you want and where they run. Review their downloads, account permissions and paid resources before building the team. You can change those choices in team settings. [Package structure and authoring guide](packages/skills-catalog/entries/README.md)
-
-<table>
-<tr>
-<td align="center" width="33%">📺 Run a YouTube channel</td>
-<td align="center" width="33%">🔎 Grow organic web traffic</td>
-<td align="center" width="33%">🤖 Get cited by AI assistants</td>
-</tr>
-<tr>
-<td align="center" width="33%">📣 Run your social accounts</td>
-<td align="center" width="33%">🔁 Share what you publish on social</td>
-<td align="center" width="33%">📰 Publish a newsletter</td>
-</tr>
-<tr>
-<td align="center" width="33%">✍️ Automate content marketing</td>
-<td align="center" width="33%">🕵️ Automate competitive intelligence</td>
-<td align="center" width="33%">🛒 Turn visitors into customers</td>
-</tr>
-<tr>
-<td align="center" width="33%">📅 Book sales meetings</td>
-<td align="center" width="33%">💬 Answer support tickets</td>
-<td align="center" width="33%">📚 Keep documentation current</td>
-</tr>
-<tr>
-<td align="center" width="33%">🧑‍💼 Hire better employees</td>
-<td align="center" width="33%">👋 Onboard new employees</td>
-<td align="center" width="33%">💼 Screen investment opportunities</td>
-</tr>
-<tr>
-<td align="center" width="33%">🧾 Pay vendor bills</td>
-<td align="center" width="33%">💵 Turn orders into cash</td>
-<td align="center" width="33%">🛠️ Build your own</td>
-</tr>
-</table>
-
-Each entry is a starting point. The team changes its own plan, charters and skills as it learns.
-
-<br/>
-
-## Under the hood
-
-Hindsight OS is a full control plane. The server keeps the facts, does the arithmetic and wakes the agents. The
-agents do the work through the tools the server gives them.
-
-```
-┌──────────────────────────────────────────────────────────────┐
-│                     HINDSIGHT OS SERVER                      │
-│                                                              │
-│  ┌───────────┐  ┌───────────┐  ┌───────────┐  ┌───────────┐  │
-│  │  Plans &  │  │  Tasks &  │  │ Readings &│  │  Tests &  │  │
-│  │   Goals   │  │  Routines │  │  Progress │  │ Decisions │  │
-│  └───────────┘  └───────────┘  └───────────┘  └───────────┘  │
-│                                                              │
-│  ┌───────────┐  ┌───────────┐  ┌───────────┐  ┌───────────┐  │
-│  │  Rules &  │  │  Wakes &  │  │ Secrets & │  │  Costs &  │  │
-│  │ Approvals │  │    Runs   │  │   Tools   │  │  Budgets  │  │
-│  └───────────┘  └───────────┘  └───────────┘  └───────────┘  │
-└──────────────────────────────────────────────────────────────┘
-         ▲              ▲              ▲              ▲
-   ┌─────┴─────┐  ┌─────┴─────┐  ┌─────┴─────┐  ┌─────┴─────┐
-   │  Postgres │  │ Hindsight │  │Claude Code│  │   Codex   │
-   │   facts   │  │   rules   │  │ agent CLI │  │ agent CLI │
-   └───────────┘  └───────────┘  └───────────┘  └───────────┘
-```
-
-### Architecture
-
-Hindsight OS keeps three kinds of information, each in its own place:
-
-| What | Where it lives |
-| --- | --- |
-| **Facts:** tasks, work products, readings, every version of the plan | Postgres |
-| **Arithmetic:** medians, sample sizes, change over time | Server code. Agents never do the math. |
-| **Rules:** what you told the team to do and what you forbade | Postgres. Hindsight writes each rule from your note. |
-
-A note from you becomes a rule, and each later run reads the rule. Hindsight writes the rule from your words and finds each skill line that conflicts with it. If you send a post back as "too salesy," you won't have to say it again.
-
-### Where agents run
-
-- **Harness.** Each agent runs on a coding agent CLI: Claude Code or Codex. The agent page shows which one, and
-  **Test setup** checks it.
-- **Environment.** Every organization starts with `Local`, this computer. Add `ssh` for a machine you own, or a
-  `sandbox` from Kubernetes ([docs](docs/environments/kubernetes.md)) or Modal ([docs](docs/environments/modal.md)).
-- **Secrets.** Connected tools and keys stay in the organization's vault. The server gives them to the provider. No
-  agent sees the value.
-- **Network.** Both servers listen on loopback only. Nothing on your network can reach them.
-
-### The details that keep a team running
-
-| | |
-| --- | --- |
-| **The server does the math.** | Agents record readings. The server computes the medians, the sample sizes and the change. An agent never reports a number it worked out in its head. |
-| **One wake, one run.** | A comment or an answer that arrives during a run waits. When the run ends, the waiting wakes become one run. |
-| **Sessions resume.** | An agent comes back to its task with the conversation it had. The prompt sends only what changed. |
-| **Rules hold the work.** | A rule can hold a plan or a deliverable for your approval. A rule can also let a tool run without asking. |
-| **A supervisor watches for stalls.** | Work that stops moving pages the team lead with the reason. |
-| **Secrets stay in the vault.** | The server gives a key to the provider. No agent sees the value. |
-
-<br/>
-
-## What Hindsight OS is not
-
-| | |
-| --- | --- |
-| **A chatbot.** | You set an outcome and approve a plan. The team works without a chat window open. |
-| **An agent framework.** | You do not write agent code. Agents run on Claude Code or Codex. |
-| **A workflow builder.** | The steps are not fixed. The team changes the plan when the numbers say so. |
-| **A task runner.** | A task is one step. The team answers for the number the tasks move. |
-
-<br/>
+Use the sign-in you already have, subject to your provider's usage limits. An API key is optional. Custom processes and HTTP endpoints can also be agents.
 
 ## Quick start
 
+Requires Node 22.19 or newer. No separate Docker or database installation is required for the local setup.
+
+Run the published package with npm:
+
 ```bash
 npx @vectorize-io/hindsight-os onboard
 ```
 
-You need Node 22.19 or newer. You don't need Docker or a database.
+On supported platforms, new local installs use [pg0](https://github.com/hindsightai/pg0) for the Hindsight OS database. The first start downloads the pg0 binary. Onboarding starts Postgres and Hindsight, creates encryption keys, installs a background service that starts at login, and opens the web app at [localhost:3200](http://localhost:3200). The first Hindsight startup downloads a few gigabytes. An existing Hindsight instance at `http://localhost:8888` can be reused.
 
-The package is on GitHub Packages. Before the first install, add the two `~/.npmrc` lines from section 4 of
-[deploy/gce/README.md](deploy/gce/README.md). The token needs `read:packages`.
+Hindsight OS detects `claude` or `codex` on your `PATH`. You can also choose Hindsight Cloud or your own Hindsight server during onboarding.
 
-The command:
+Prefer a disposable instance? After installing, run `hindsight-os test-drive` to create a separate instance without setup questions. To remove the installed program and service, run `hindsight-os uninstall` (add `--purge` to remove your data too).
 
-1. Starts its own Postgres under `~/.hindsight-os/default/`.
-2. Starts Hindsight. The first start downloads a few gigabytes. If Hindsight already runs on
-   `http://localhost:8888`, Hindsight OS uses it.
-3. Creates the keys that encrypt the tools you connect. They stay on this computer.
-4. Installs a background service that starts Hindsight OS at login.
-5. Opens the web app on `http://localhost:3200`.
+[Docker setup](docker/app/README.md) · [Kubernetes development deployment](deploy/kubernetes/control-plane/README.md)
 
-You can also build a single Docker image that keeps the instance on a named volume, or deploy separate web, API, scheduler and worker processes on Kubernetes. The Kubernetes chart is for development deployments with an external database, memory service and shared storage. [Docker setup](docker/app/README.md) · [Kubernetes setup](deploy/kubernetes/control-plane/README.md)
+## Outcomes over activities
 
-To keep memory in Hindsight Cloud or on a Hindsight server you run elsewhere, choose it when `onboard` asks. To
-change it later, run `hindsight-os configure`.
+Most agent harnesses are built for activities. You tell an agent what to do, and it does it. Whether the work actually moves you toward your goal is up to you.
 
-Agents run on the coding agent you already use. Hindsight OS finds `claude` or `codex` on your `PATH` and uses its
-sign-in. An API key is optional.
+Imagine you want to grow your company's LinkedIn reach. Publishing more posts might help. Or it might not. You try new topics, compare results, change your approach, and repeat. The hard part is sticking with that process across dozens of goals.
 
-### Or let your assistant set it up
+With Hindsight OS, you give a team a measurable goal instead of managing every task yourself. The team creates a plan, does the work, records results, and tests new approaches. Its lead uses those results to revise the plan. Hindsight carries your feedback forward as rules for future runs.
 
-Open the catalog and press **Copy setup prompt**. Paste it into Claude Code or Codex. The assistant reads
-`http://localhost:4800/setup.md`, installs the function you pick, asks you each setup question, and sends your
-answers. You connect each tool yourself. The assistant never types a password.
+You approve what matters. The team handles the iteration.
 
-### Commands
+## How it works
+
+Each business function gets a team of agents and one evolving plan.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset=".github/images/feedback-loop.svg">
+  <source media="(prefers-color-scheme: light)" srcset=".github/images/feedback-loop-light.svg">
+  <img src=".github/images/feedback-loop-light.svg" width="510" alt="The team sets a goal, plans and executes, measures results, runs experiments, remembers what it learns, and adapts the plan.">
+</picture>
+
+1. **Set a goal.** Choose a business function, define its target and connect its tools.
+2. **Approve the plan.** The lead proposes measures, initial experiments and the team it needs. You approve the plan before the team is assembled.
+3. **Let the team work.** Agents collaborate on tasks and recurring routines.
+4. **Measure results.** Agents record metrics tied to the work that produced them. The server calculates performance statistics.
+5. **Experiment.** The lead tests one change at a time, compares results and reviews the experiment on a set date.
+6. **Learn and adapt.** The lead updates the plan and records why. Your corrections become persistent rules for later runs.
+
+The cycle continues as work is scheduled and results become available, subject to your approvals and budgets. Not every experiment succeeds, and reaching a target is not guaranteed.
+
+## Features
+
+| Capability | What it does |
+| --- | --- |
+| **Measurable goals** | Give each function a north star, dated targets and performance measures. |
+| **Adaptive planning** | The lead owns a versioned plan and revises it as results come in. |
+| **Autonomous experimentation** | Compare two values of one choice and review the results on a defined date. |
+| **Persistent memory** | Hindsight turns your feedback into rules that subsequent runs read. |
+| **Performance tracking** | Tie readings to work products. The server computes medians, sample sizes and changes. |
+| **Ready-made teams** | Install roles, skills, routines, measures and tools from the catalog. |
+| **Human oversight** | Approval rules hold sensitive work while other work continues. |
+| **Cost controls** | Track tokens and costs per run and stop work at budget limits. |
+| **Secrets management** | Keep connected tool credentials in the organization's vault. |
+
+## The catalog
+
+Start with a complete business function instead of assembling agents from scratch. Each package includes roles, a plan template, routines, skills, measures and tools.
+
+| Function | Example outcome |
+| --- | --- |
+| Grow organic web traffic | Increase organic traffic |
+| Get cited by AI assistants | Increase visibility in AI answers |
+| Run your social accounts | Grow reach and engagement |
+| Book sales meetings | Increase qualified meetings |
+
+More available functions:
+
+| Content and growth | Operations | Other functions |
+| --- | --- | --- |
+| Run a YouTube channel | Answer support tickets | Automate competitive intelligence |
+| Share what you publish on social | Keep documentation current | Screen investment opportunities |
+| Publish a newsletter | Hire better employees | Turn visitors into customers |
+| Automate content marketing | Onboard new employees | Build your own |
+| | Pay vendor bills | |
+| | Turn orders into cash | |
+
+Review the components, execution environments, downloads, account permissions and paid resources in the install preview. Change your choices later in team settings.
+
+Each package is a starting point. The team can change its plan, charters and skills as it learns.
+
+**Build your own team:** define a new function or author a reusable package. See the [package structure and authoring guide](packages/skills-catalog/entries/README.md).
+
+## Memory that changes how agents work
+
+If you send a post back as "too salesy," that feedback should matter beyond the current conversation.
+
+Hindsight turns your note into a rule, identifies conflicting skill instructions, and makes the rule available to subsequent runs. The team's goals, plans, work products, experiments and results are retained in Postgres.
+
+This gives agents persistent context for future decisions rather than forcing you to repeat the same instructions every session.
+
+## Under the hood
+
+Hindsight OS is a control plane for long-running agent teams. The server maintains state, calculates metrics and schedules work. Agents execute through the tools the server provides.
+
+```mermaid
+flowchart TB
+    UI[Web app] --> OS[Hindsight OS server]
+    OS --> P[(Postgres: goals, plans, tasks, metrics, rules)]
+    OS --> M[Hindsight memory]
+    OS --> C[Claude Code]
+    OS --> X[Codex]
+    OS --> E[Custom process or HTTP endpoint]
+```
+
+- **Deterministic metrics:** the server calculates medians, sample sizes and changes rather than relying on model arithmetic.
+- **Event-driven execution:** assignments, comments, answers and scheduled routines wake agents. Events arriving during a run are grouped for the next run.
+- **Resumable sessions:** agents return to their tasks with prior conversation context and receive what changed.
+- **Supervision:** a supervisor alerts the lead when work stalls.
+- **Execution environments:** run locally, over SSH, or in [Kubernetes](docs/environments/kubernetes.md) or [Modal](docs/environments/modal.md) sandboxes.
+- **Local-first:** the default servers bind to loopback. Connected tools, model providers and optional remote memory services may receive data needed for their operation.
+
+## Setup and configuration
+
+### Let your assistant configure a team
+
+Open the catalog and select **Copy setup prompt**. Paste it into Claude Code or Codex. The assistant reads `http://localhost:4800/setup.md`, installs your selected function and guides you through setup. You connect accounts yourself.
+
+### CLI commands
 
 | Command | What it does |
 | --- | --- |
@@ -346,8 +169,6 @@ HOS_DATABASE_URL=postgresql://user:password@localhost:5432/hindsight_os
 HOS_HINDSIGHT_URL=http://localhost:8888
 ```
 
-<br/>
-
 ## FAQ
 
 **How is Hindsight OS different from Claude Code or Codex?**
@@ -357,7 +178,7 @@ plan, a team, the numbers and your rules.
 
 **What does it cost to run?**
 
-The software is free under the MIT license. Agents use your Claude or Codex sign-in, or an API key. Each run records
+The software is free under the MIT license. Agents use your Claude or Codex sign-in, or an API key, subject to provider terms and usage limits. Each run records
 its tokens and its cost. The Costs page shows the total by agent and by model. Some catalog entries offer
 paid tools, such as a voice or an image model. Each one is an option, and a free local tool is the default.
 
@@ -373,8 +194,6 @@ Yes. The goals, the tests, the results and the documents of the team are in Post
 
 Yes. One organization can run many functions, each with its own team and plan. One computer can also run separate
 instances with `--instance <id>`.
-
-<br/>
 
 ## Develop
 
@@ -413,26 +232,20 @@ packages/
 
 The OpenAPI document is at `http://localhost:4800/openapi.json`.
 
-<br/>
+## Contributing
+
+Contributions to the runtime, web app, documentation and catalog packages are welcome. Read the [live plan and specs](docs/superpowers/README.md) before changing behavior, and the [package authoring guide](packages/skills-catalog/entries/README.md) when building a team package.
 
 ## Status
 
 Hindsight OS is in active development. These parts aren't built yet:
 
 - **Imports from connectors.** Today an agent reads the numbers, often in a browser. Nothing imports rows from a
-  source on a schedule.
+source on a schedule.
 - **Tests against the same days.** A test (`start_experiment`) compares two values of one choice and settles on its
-  review date. Nothing yet compares it with the rest of the channel over the same days.
+review date. Nothing yet compares it with the rest of the channel over the same days.
 - **A hosted version.** Hindsight OS runs on your own computer.
-
-<br/>
 
 ## License
 
 MIT. See [LICENSE](LICENSE).
-
----
-
-<p align="center">
-  <sub>Open source under MIT. Built for people who want outcomes, and have more goals than time.</sub>
-</p>
