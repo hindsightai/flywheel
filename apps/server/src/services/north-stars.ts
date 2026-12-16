@@ -1,6 +1,7 @@
 import { and, asc, eq } from "drizzle-orm";
 import { newId, northStarMeasures, northStars, type Database, type Executor } from "@hindsight-os/db";
 import { pacingOf, type Actor, type NorthStar, type NorthStarRead, type NorthStarSet, type NorthStarValues } from "@hindsight-os/shared";
+import { retryOnLockConflict } from "../db/errors";
 import { ForbiddenError, NotFoundError, ValidationError } from "../errors";
 import type { Logger } from "../log";
 import { findFunction, findFunctionForUpdate, type BusinessFunctionRow, type FunctionLock } from "../repos/business-functions";
@@ -186,11 +187,11 @@ export function createNorthStarService(deps: NorthStarServiceDeps) {
     /** The person sets the north star. It takes effect at once, and the person is who confirmed it. */
     async set(companyId: string, businessFunctionId: string, input: NorthStarSet, by: Actor): Promise<NorthStar> {
       await requireFunction(companyId, businessFunctionId);
-      const set = await db.transaction(async (tx) => {
+      const set = await retryOnLockConflict(() => db.transaction(async (tx) => {
         const written = await setNorthStarWithin(tx, companyId, businessFunctionId, input, by);
         if (written) await deps.gettingStarted?.northStarConfirmedWithin(tx, companyId, businessFunctionId, by);
         return written;
-      });
+      }));
       if (!set) throw new NotFoundError("Business function not found", { companyId, businessFunctionId });
       log.info("the person set the north star", { companyId, businessFunctionId, northStarId: set.id, measureKeys: set.measureKeys });
       return set;
