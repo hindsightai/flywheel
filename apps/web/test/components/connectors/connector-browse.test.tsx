@@ -150,6 +150,49 @@ describe("connecting directly", () => {
   const signIn = { key: "sign_in", label: "Sign in to Linear", auth: "oauth" as const, transport: "mcp_http" as const, riskTier: "S2" as const, serverUrl: "https://mcp.linear.app/mcp", fields: [] };
   const result = (status: "connected" | "authorization_required", authorizationUrl: string | null = null) => ({ identity: "linear", provider: "direct", toolkit: "Linear", status, authorizationUrl, accounts: [], messageCode: status, messageParams: { service: "Linear" } });
 
+  const googleService = (identity: string, name: string) => direct([{ ...signIn, oauthClient: "google", serverUrl: "https://example.com/mcp" }], { identity, slug: identity, name });
+  const registrationPath = api(`/companies/${ids.company}/connectors/oauth-clients/google`);
+  const redirectUri = "https://organization.example.com/oauth/google/callback";
+
+  it("saves one Google client for the organization before offering Gmail sign-in", async () => {
+    const calls = mockFetch([
+      ...routes({ items: [googleService("gmail", "Gmail")], composio: false }),
+      { path: registrationPath, body: { configured: false, redirectUri } },
+      { method: "PUT", path: registrationPath, body: { configured: true, redirectUri } },
+    ]);
+    renderWithProviders(<ConnectorBrowse companyId={ids.company} />, { company: co });
+    await userEvent.click(await screen.findByRole("button", { name: "Connect" }));
+    const uri = await screen.findByLabelText("Authorized redirect URI");
+    expect(uri).toHaveValue(redirectUri);
+    expect(uri).toHaveAttribute("readonly");
+    expect(screen.getByRole("link", { name: "Google setup guide" })).toHaveAttribute("href", "https://developers.google.com/workspace/guides/configure-mcp-servers");
+    const id = screen.getByLabelText("Client ID");
+    const secret = screen.getByLabelText("Client secret");
+    expect(id).toHaveAttribute("type", "text");
+    expect(secret).toHaveAttribute("type", "password");
+    await userEvent.type(id, "company-app");
+    await userEvent.type(secret, "private-registration");
+    await userEvent.click(screen.getByRole("button", { name: "Save Google app" }));
+    expect(await screen.findByRole("button", { name: "Sign in with Google" })).toBeEnabled();
+    expect(screen.queryByLabelText("Client secret")).not.toBeInTheDocument();
+    expect(calls.find(call => call.method === "PUT")?.body).toEqual({ clientId: "company-app", clientSecret: "private-registration" });
+    expect(calls.some(call => call.url.endsWith("/gmail/connect"))).toBe(false);
+  });
+
+  it("uses the existing Google app to connect Calendar without asking for client credentials", async () => {
+    const calls = mockFetch([
+      ...routes({ items: [googleService("googlecalendar", "Google Calendar")], composio: false }),
+      { path: registrationPath, body: { configured: true, redirectUri } },
+      { method: "POST", path: /\/connectors\/googlecalendar\/connect$/u, body: { ...result("connected"), identity: "googlecalendar", toolkit: "Google Calendar" } },
+    ]);
+    renderWithProviders(<ConnectorBrowse companyId={ids.company} />, { company: co });
+    await userEvent.click(await screen.findByRole("button", { name: "Connect" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Sign in with Google" }));
+    await waitFor(() => expect(calls.find(call => call.url.endsWith("/googlecalendar/connect"))?.body).toEqual({ method: "sign_in", values: {} }));
+    expect(calls.some(call => call.method === "PUT")).toBe(false);
+    expect(screen.queryByLabelText("Client secret")).not.toBeInTheDocument();
+  });
+
   it("keeps the selected route on a service offered directly and by both providers", async () => {
     const service = direct([apiKey], { sources: ["builtin", "composio", "arcade"] });
     const calls = mockFetch([

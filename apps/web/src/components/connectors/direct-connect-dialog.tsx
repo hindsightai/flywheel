@@ -1,13 +1,15 @@
 "use client";
 
+import { useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { useTranslations } from "next-intl";
 import type { ConnectorConnectResult, ConnectorListItem, ConnectorMethod } from "@hindsight-os/shared";
 import { Button, Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, Input } from "@hindsight-os/ui";
-import { fieldErrors } from "@/lib/api/client";
+import { ApiClientError, fieldErrors } from "@/lib/api/client";
 import { useErrorToast } from "@/lib/api/errors";
 import { useConnectConnector } from "@/lib/api/connectors";
 import { useToolWays } from "@/lib/api/connector-ways";
+import { GoogleWorkspaceSignIn, googleOAuthClientKey } from "./google-workspace-sign-in";
 import { WaysList } from "@/components/connectors/ways-list";
 import { Field, fieldControlProps } from "@/components/field";
 import { useCompany } from "@/components/company-context";
@@ -23,6 +25,7 @@ import { useConnectWay } from "@/components/connectors/use-connect-way";
  */
 export function DirectConnectDialog({ companyId, connector, open, onOpenChange, onAuthorizationUrl, onConnected }: { companyId: string; connector: ConnectorListItem; open: boolean; onOpenChange: (open: boolean) => void; onAuthorizationUrl: (url: string) => void; onConnected: (result: ConnectorConnectResult) => void }) {
   const t = useTranslations("connectors.direct");
+  const client = useQueryClient();
   const toastError = useErrorToast();
   const connect = useConnectConnector(companyId);
   const methods = connector.methods;
@@ -37,6 +40,7 @@ export function DirectConnectDialog({ companyId, connector, open, onOpenChange, 
   const company = useCompany();
   const other = useConnectWay(companyId, company.slug, `/c/${company.slug}/connectors?section=browse`, { onAuthorization: () => onOpenChange(false) });
   if (!method) return null;
+  const google = method.oauthClient === "google";
   const needsAddress = !method.serverUrl;
   const canSubmit = !connect.isPending && (!needsAddress || serverUrl.trim().length > 0) && method.fields.every((field) => !field.required || (values[field.key] ?? "").trim().length > 0);
 
@@ -63,7 +67,12 @@ export function DirectConnectDialog({ companyId, connector, open, onOpenChange, 
           onConnected(result);
           close(false);
         },
-        onError: (err) => toastError(err),
+        onError: (err) => {
+          if (google && err instanceof ApiClientError && err.code === "connector_oauth_client_required") {
+            void client.invalidateQueries({ queryKey: googleOAuthClientKey(companyId) });
+          }
+          toastError(err);
+        },
       },
     );
   };
@@ -73,25 +82,21 @@ export function DirectConnectDialog({ companyId, connector, open, onOpenChange, 
       <DialogContent>
         <DialogHeader>
           <DialogTitle>{t("title", { service: connector.name })}</DialogTitle>
-          <DialogDescription>{method.whenToUse ?? t(`how.${method.auth}`, { service: connector.name })}</DialogDescription>
+          <DialogDescription>{google ? t("google.description", { service: connector.name }) : method.whenToUse ?? t(`how.${method.auth}`, { service: connector.name })}</DialogDescription>
         </DialogHeader>
-        <p className="text-[11.5px] font-semibold text-muted-foreground">{t("suggested")}</p>
-        <form
+        {!google && <p className="text-[11.5px] font-semibold text-muted-foreground">{t("suggested")}</p>}
+        {methods.length > 1 && (
+          <div className="flex flex-wrap gap-2" role="radiogroup" aria-label={t("method")}>
+            {methods.map(candidate => <Button key={candidate.key} type="button" role="radio" aria-checked={candidate.key === method.key} variant={candidate.key === method.key ? "default" : "outline"} size="sm" onClick={() => { setValues({}); setServerUrl(""); setMethodKey(candidate.key); }}>{candidate.label}</Button>)}
+          </div>
+        )}
+        {google ? open && <GoogleWorkspaceSignIn companyId={companyId} connecting={connect.isPending} onSignIn={submit} /> : <form
           className="flex flex-col gap-3"
           onSubmit={(event) => {
             event.preventDefault();
             submit();
           }}
         >
-          {methods.length > 1 ? (
-            <div className="flex flex-wrap gap-2" role="radiogroup" aria-label={t("method")}>
-              {methods.map((candidate) => (
-                <Button key={candidate.key} type="button" role="radio" aria-checked={candidate.key === method.key} variant={candidate.key === method.key ? "default" : "outline"} size="sm" onClick={() => setMethodKey(candidate.key)}>
-                  {candidate.label}
-                </Button>
-              ))}
-            </div>
-          ) : null}
           {needsAddress ? (
             <Field id="direct-server-url" label={t("address")} error={serverErrors.serverUrl} hint={t("addressHint")}>
               <Input id="direct-server-url" {...fieldControlProps("direct-server-url", { error: serverErrors.serverUrl })} type="url" value={serverUrl} placeholder={method.serverUrlPlaceholder ?? "https://"} onChange={(event) => setServerUrl(event.target.value)} />
@@ -109,7 +114,7 @@ export function DirectConnectDialog({ companyId, connector, open, onOpenChange, 
               {connect.isPending ? t("connecting") : method.auth === "oauth" ? t("signIn") : t("connect")}
             </Button>
           </div>
-        </form>
+        </form>}
         {otherWays && otherWays.ways.length > 0 ? (
           <div className="flex flex-col gap-2 border-t border-border/60 pt-3">
             <p className="text-[11.5px] font-semibold text-muted-foreground">{t("otherWays")}</p>

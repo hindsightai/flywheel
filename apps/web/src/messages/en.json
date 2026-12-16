@@ -1986,6 +1986,23 @@
       }
     },
     "direct": {
+      "google": {
+        "description": "Sign in with the Google account you want to use for {service}.",
+        "checking": "Checking your organization’s Google app…",
+        "loadError": "Couldn’t load the Google app settings.",
+        "retry": "Try again",
+        "heading": "Set up Google Workspace sign-in",
+        "instructions": "Create a Web application OAuth client in Google Cloud and add the redirect URI below. Your organization can use this client for all its built-in Google Workspace connectors.",
+        "guide": "Google setup guide",
+        "uri": "Authorized redirect URI",
+        "clientId": "Client ID",
+        "secret": "Client secret",
+        "save": "Save Google app",
+        "saving": "Saving…",
+        "saveError": "Couldn’t save the Google app. Check the client details and try again.",
+        "signIn": "Sign in with Google",
+        "connecting": "Opening Google…"
+      },
       "suggested": "Suggested",
       "otherWays": "Other ways",
       "title": "Connect {service}",
