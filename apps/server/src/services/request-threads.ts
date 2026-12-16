@@ -1,5 +1,6 @@
 import { assertFeedbackRevision, discoverDocumentReview, submitDocumentReview, type SubmittedDocumentReview } from "./document-review";
 import { toTaskInteraction } from "../repos/interactions";
+import { createAccessRequestReconciler } from "./access-request-reconciliation";
 import { recoverReviewHandoffs } from "./recover-review-handoffs";
 import { isDeepStrictEqual } from "node:util";
 import { agentWakeupRequests, requestThreadAttempts, requestThreadCommands, requestThreads, type Database, type Tx } from "@hindsight-os/db";
@@ -77,6 +78,8 @@ export function createRequestThreadService(
         return wake.wake.id;
       case "coalesced":
         return wake.into.id;
+      case "refused":
+        return wake.wake?.id ?? null;
       default:
         return null;
     }
@@ -273,6 +276,7 @@ export function createRequestThreadService(
   }
 
   return {
+    reconcileAccessRequests: createAccessRequestReconciler(db, deliver),
     replyToRequestWithin: (tx: Tx, afterCommit: Array<() => void | Promise<void>>, id: string, input: RequestThreadReply, actor: RequestThreadActor) =>
       mutate(id, { kind: "reply", ...input }, actor, { tx, afterCommit }),
     replyToRequest: (id: string, input: RequestThreadReply, actor: RequestThreadActor) => mutate(id, { kind: "reply", ...input }, actor),

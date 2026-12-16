@@ -13,6 +13,7 @@ import { createDb } from "./db/client";
 import { migrateOnBoot } from "./db/migrate-on-boot";
 import { createLogger } from "./log";
 import { hindsightPing } from "./routes/health";
+import { reconcileAccessRequestsOnBoot } from "./services/access-request-reconciliation";
 import { repairLegacyReviewReplies } from "./services/legacy-review-replies";
 import { ensureDefaultRulesOfEveryOrganization } from "./services/guardrail-rules";
 import { defaultSlots } from "./slots/defaults";
@@ -115,6 +116,7 @@ export async function main() {
       const task = work().catch((err) => log.error(label, { error: describeError(err) }));
       if (!background) await task;
     };
+    await bootstrap("could not repair answered access requests", () => reconcileAccessRequestsOnBoot(database, services.requestThreadMutations.reconcileAccessRequests));
     const reviewRepairs = await repairLegacyReviewReplies(database, services.interactions);
     if (reviewRepairs.repaired) log.info("Closed legacy approvals awaiting an agent response", { count: reviewRepairs.repaired });
     if (reviewRepairs.ambiguous.length) log.warn("Could not match historical replies to their decisions", { threadIds: reviewRepairs.ambiguous });

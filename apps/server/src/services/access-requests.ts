@@ -1,3 +1,4 @@
+import { classifyAccessRequest } from "./access-request-classification";
 import catalogue from "@hindsight-os/shared/connectors/catalogue.json" with { type: "json" };
 import { createHash } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
@@ -579,6 +580,7 @@ export function createAccessRequestService(deps: AccessRequestDeps) {
   }
 
   return {
+    classify: classifyAccessRequest(db),
     /**
      * The agent door. An ask to read the web is refused, because no account answers it. One open ask per account:
      * a second pending ask for the same account is the same question twice, and the sentence names the account so the model reads a refusal rather than a constraint violation.

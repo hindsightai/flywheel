@@ -1,5 +1,5 @@
 import { createRoute, OpenAPIHono, z } from "@hono/zod-openapi";
-import { AccessRequest, RecheckAccessResource, AccessRequestCreate, AccessRequestDecide, AccessRequestList, AccessRequestSignIn, AccessRequestSignInResult, AccessRequestUseSavedLogin, AccessRequestVerification, AccessRequestView } from "@hindsight-os/shared";
+import { AccessRequest, ClassifyAccessRequest, RecheckAccessResource, AccessRequestCreate, AccessRequestDecide, AccessRequestList, AccessRequestSignIn, AccessRequestSignInResult, AccessRequestUseSavedLogin, AccessRequestVerification, AccessRequestView } from "@hindsight-os/shared";
 import type { CurrentActorResolver } from "../auth/current-actor";
 import { requireAgentPrincipal, requireUser, type PrincipalResolver } from "../auth/current-actor";
 import type { AppEnv } from "../env";
@@ -100,7 +100,7 @@ export interface AccessRequestRouteDeps {
   principal: PrincipalResolver;
   currentActor: CurrentActorResolver;
   trust: Pick<TrustService, "requireClaims"> & Partial<Pick<TrustService, "assertInsideBoundary">>;
-  accessRequests: Pick<AccessRequestService, "raise" | "list" | "view" | "decide" | "signIn" | "useSavedLogin" | "verify" | "recheck">;
+  accessRequests: Pick<AccessRequestService, "raise" | "list" | "view" | "decide" | "signIn" | "useSavedLogin" | "verify" | "classify" | "recheck">;
 }
 
 /**
@@ -122,6 +122,19 @@ export function accessRequestRoutes(deps: AccessRequestRouteDeps) {
     await deps.trust.requireClaims(p, ["tools:request"]);
     if (c.req.valid("json").draft && p.taskId) await deps.trust.assertInsideBoundary?.(p, { taskId: p.taskId });
     return c.json(await deps.accessRequests.raise(p.companyId, c.req.valid("json"), { kind: "agent", id: p.agentId }, p.runId), 201);
+  });
+
+  app.openapi(createRoute({
+    method: "post", path: "/api/v1/agents/me/access-requests/{id}/classify", tags: agentTags,
+    summary: "Identify the service, resource and operation for an assigned request",
+    request: { params: z.object({ id: z.uuid() }), body: { required: true, content: { "application/json": { schema: ClassifyAccessRequest } } } },
+    responses: { 200: { description: "Resource identified", content: { "application/json": { schema: AccessRequest } } },
+      404: errorResponse("Assignment unavailable"), 409: errorResponse("Request changed") },
+  }), async c => {
+    const p = await requireAgentPrincipal(deps.principal, c);
+    await deps.trust.requireClaims(p, ["tools:request"]);
+    if (p.taskId) await deps.trust.assertInsideBoundary?.(p, { taskId: p.taskId });
+    return c.json(await deps.accessRequests.classify(p.companyId, c.req.valid("param").id, p.agentId, p.runId, c.req.valid("json")), 200);
   });
 
   app.openapi(verifyRoute, async (c) => {

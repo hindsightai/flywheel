@@ -20,6 +20,11 @@ const SeenInBrowser = z.string().trim().min(1).max(600);
 
 const TargetResourceId = z.string().trim().min(1).max(240);
 export const AccessRequestTarget = z.object({ resourceId: TargetResourceId, name: z.string().trim().min(1).max(120), operation: z.string().trim().min(1).max(200).optional() });
+export const ClassifyAccessRequest = z.object({
+  attemptId: Id, identity: z.string().trim().min(1).max(120),
+  target: AccessRequestTarget.required({ operation: true }),
+});
+export type ClassifyAccessRequest = z.infer<typeof ClassifyAccessRequest>;
 export const AccessResourceCheck = z.object({
   operation: z.string().trim().min(1).max(200).optional(),
   checkedAt: z.iso.datetime(), connectionId: Id, identityId: Id.optional(),
