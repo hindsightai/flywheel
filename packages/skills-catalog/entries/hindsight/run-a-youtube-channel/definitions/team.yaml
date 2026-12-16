@@ -237,12 +237,6 @@ steps:
     next:
       - upload
     skill: designing-and-animating-a-video
-    review:
-      material: revision
-      decisionScope: exact_material
-      authorizationLabel: Approve cut for upload
-      ownerView:
-        primary: asset
   - key: upload
     name: Upload
     description: The Publisher uploads it to YouTube as Private and makes it public when the plan says.
