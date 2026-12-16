@@ -658,14 +658,14 @@ describe("TeamDashboard with a gallery in the saved layout", () => {
     ["report", "published", "javascript:alert(1)", false],
     ["report", "published", null, false],
   ] as const)("links a %s card for %s with reference %s to its available destination", (type, status, reference, external) => {
-    const item = workProductItem({ title: "Issue one", type: { ...openLego().type, key: type, label: type },
+    const item = workProductItem({ title: "Issue one", type: { ...openLego().type, key: type, label: type, deliverableMedia: null },
       outcome: { ...sentFord().outcome!, status, externalReference: reference },
       preview: { title: "Read issue one", text: "", mediaArtifactId: null, by: null } });
     renderWithProviders(<TeamDeliverables cardLink="published_work" companyId={ids.company} slug="acme" items={[item]} allHref="/all" />, { company: company() });
     const card = within(screen.getByTestId("deliverable-card"));
     const internal = `/c/acme/work/${item.id}`;
     expect(card.getByRole("link", { name: "Issue one" })).toHaveAttribute("href", external ? reference : internal);
-    expect(card.getByRole("link", { name: /Read issue one/i })).toHaveAttribute("href", external ? reference : internal);
+    expect(card.getByTestId("deliverable-sheet-title")).toHaveTextContent("Issue one");
     if (external) expect(card.getByRole("link", { name: "Work details" })).toHaveAttribute("href", internal);
   });
 
@@ -674,7 +674,9 @@ describe("TeamDashboard with a gallery in the saved layout", () => {
       type: { ...openLego().type, key: "report", label: "Report", deliverableMedia: "file" },
       preview: { title: "Forecast draft", text: "These are the opening words of the forecast.", mediaArtifactId: null, by: null } });
     renderWithProviders(<TeamDeliverables companyId={ids.company} slug="acme" items={[item]} allHref="/all" />, { company: company() });
-    expect(screen.getByRole("link", { name: /Working Forecast draft/ })).toHaveAttribute("href", `/c/acme/work/${item.id}`);
+    expect(screen.getByTestId("deliverable-sheet")).toBeVisible();
+    expect(screen.getByTestId("deliverable-summary")).toHaveTextContent("opening words");
+    expect(screen.getByRole("link", { name: "Quarterly report" })).toHaveAttribute("href", `/c/acme/work/${item.id}`);
     expect(screen.queryByText("Review this version")).toBeNull();
   });
 

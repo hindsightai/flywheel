@@ -36,7 +36,7 @@ const TINTS = ["bg-primary/10", "bg-success/10", "bg-warning/10"];
  * A card of a function that reads a platform carries a platform chip, so a view count and an impression count sit in
  * one grid without reading as one number.
  */
-export function SentOutCard({ slug, item, fn, index = 0 }: { slug: string; item: WorkProductListItem; fn: BusinessFunction | null; index?: number }) {
+export function SentOutCard({ slug, item, fn, index = 0, href, children, coverTitle }: { href?: string; children?: React.ReactNode; coverTitle?: string; slug: string; item: WorkProductListItem; fn: BusinessFunction | null; index?: number }) {
   const t = useTranslations("publishedWork");
   const company = useCompany();
   const platform = usePlatform(company.id, fn);
@@ -58,7 +58,7 @@ export function SentOutCard({ slug, item, fn, index = 0 }: { slug: string; item:
           <div data-testid="deliverable-sheet" className="absolute inset-x-6 -bottom-2 top-4 -rotate-2 rounded-md border border-border bg-card px-3.5 pt-3 shadow-sm">
             <div className="truncate text-[9px] font-semibold uppercase tracking-[0.12em] text-primary">{item.type.label}</div>
             <div data-testid="deliverable-sheet-title" className="mt-1 line-clamp-2 text-[13px] font-semibold leading-tight text-foreground">
-              {preview?.title ?? item.title}
+              {coverTitle ?? preview?.title ?? item.title}
             </div>
             <div className="mt-2 flex flex-col gap-1.5">
               <span className="h-1.5 w-full rounded-full bg-muted" />
@@ -82,7 +82,7 @@ export function SentOutCard({ slug, item, fn, index = 0 }: { slug: string; item:
           })}</span> : null}
         </div>
         <h3 className="line-clamp-2 min-w-0 break-words text-[14px] font-medium leading-snug text-foreground">
-          <Link href={workProductPath(slug, item.id)} className="after:absolute after:inset-0 hover:underline">
+          <Link href={href ?? workProductPath(slug, item.id)} className="after:absolute after:inset-0 hover:underline">
             {item.title}
           </Link>
         </h3>
@@ -106,6 +106,7 @@ export function SentOutCard({ slug, item, fn, index = 0 }: { slug: string; item:
             ))}
           </dl>
         ) : null}
+        {children}
         {preview?.by ? (
           <div data-testid="deliverable-agent" className="mt-auto flex items-center gap-2 border-t border-border pt-2.5 text-[12px] text-muted-foreground">
             {byAgent ? <AgentAvatar id={byAgent.id} name={preview.by} size="xs" /> : null}

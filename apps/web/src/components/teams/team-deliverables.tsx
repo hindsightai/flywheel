@@ -9,11 +9,18 @@ import { cn, RelativeTime, SectionLabel } from "@hindsight-os/ui";
 import { Link } from "@/i18n/navigation";
 import { formatCalendarDay, formatDay } from "@/lib/format";
 import { DeliveryStatus } from "@/components/work-products/delivery-status";
-import { usePreviewMedia } from "@/components/work-products/sent-out-card";
+import { SentOutCard, usePreviewMedia } from "@/components/work-products/sent-out-card";
 import { DeliverableMedia } from "@/components/teams/deliverable-media";
 import { workProductPath } from "@/components/work-products/part-of-chip";
 
 type CardLink = Extract<DashboardWidget, { kind: "inventory" }>["cardLink"];
+
+function usesDocumentCard(item: WorkProductListItem, cardLink: CardLink) {
+  const format = item.type.deliverableMedia;
+  if (format) return format === "file";
+  if (cardLink === "published_work") return true;
+  return !item.flags.waitingOnYou && !item.preview?.mediaArtifactId && Boolean(item.preview?.text);
+}
 
 function publishedHref(item: WorkProductListItem, cardLink: CardLink) {
   const outcome = item.outcome;
@@ -47,9 +54,9 @@ export function TeamDeliverables({ slug, companyId, items, allHref, title, field
           {t("all")}
         </Link>
       </div>
-      <ul className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4">
-        {items.map((item) => (
-          <DeliverableCard key={item.id} slug={slug} companyId={companyId} item={item} cardLink={cardLink}>{fields?.(item)}</DeliverableCard>
+      <ul className={cn("grid gap-4", items.every(item => usesDocumentCard(item, cardLink)) ? "grid-cols-1 sm:grid-cols-2 lg:grid-cols-3" : "grid-cols-2 sm:grid-cols-3 lg:grid-cols-4")}>
+        {items.map((item, index) => (
+          <DeliverableCard key={item.id} index={index} slug={slug} companyId={companyId} item={item} cardLink={cardLink}>{fields?.(item)}</DeliverableCard>
         ))}
       </ul>
     </section>
@@ -57,7 +64,7 @@ export function TeamDeliverables({ slug, companyId, items, allHref, title, field
 }
 
 /** One card: the file the work product's newest version names, its title, and where it is. */
-function DeliverableCard({ slug, companyId, item, children, cardLink }: { cardLink?: CardLink; slug: string; companyId: string; item: WorkProductListItem; children?: React.ReactNode }) {
+function DeliverableCard({ index, slug, companyId, item, children, cardLink }: { index: number; cardLink?: CardLink; slug: string; companyId: string; item: WorkProductListItem; children?: React.ReactNode }) {
   const t = useTranslations("teams.deliverables");
   const outcome = item.outcome;
   const artifact = usePreviewMedia(companyId, item.preview);
@@ -69,6 +76,21 @@ function DeliverableCard({ slug, companyId, item, children, cardLink }: { cardLi
   const decision = useTranslations("workProduct.decision");
   const workHref = workProductPath(slug, item.id);
   const heading = preview?.text.trimStart().match(/^#{1,6}[ \t]+([^\n]+)/)?.[1]?.trim();
+  if (usesDocumentCard(item, cardLink) && !artifact?.asset?.contentType?.startsWith("video/")) {
+    const reviewHref = review ? `/c/${slug}/inbox?view=all&item=${review.threadId}` : null;
+    return (
+      <li data-testid="deliverable-card" className="grid min-w-0">
+        <SentOutCard slug={slug} item={item} fn={null} index={index} href={publicHref ?? reviewHref ?? workHref} coverTitle={item.title}>
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
+            {reviewHref && !publicHref ? <Link href={reviewHref} className="relative z-10 text-primary hover:underline">{decision("openReview")}</Link> : null}
+            {review ? decision("awaitingVersion", { version: review.revisionNumber }) : <DeliveryStatus item={item} fallback={item.stage?.name} />}
+            {publicHref && <Link href={workHref} className="relative z-10 hover:underline">{t("workDetails")}</Link>}
+          </div>
+          {children}
+        </SentOutCard>
+      </li>
+    );
+  }
   return (
     <li data-testid="deliverable-card" className="flex min-w-0 flex-col gap-2">
       {publicHref && artifact?.asset?.contentType?.startsWith("image/") ? (
