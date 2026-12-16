@@ -1,0 +1,1 @@
+ALTER TABLE "hindsight_os"."document_revisions" ADD COLUMN "direction_accounts" jsonb;

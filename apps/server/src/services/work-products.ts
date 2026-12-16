@@ -264,6 +264,7 @@ export function createWorkProductService(deps: WorkProductServiceDeps) {
                 author: named(revision.authorKind, revision.authorId),
                 taskId: revision.taskId,
                 note: revision.summary,
+                ...(revision.directionAccounts && { directionAccounts: revision.directionAccounts }),
                 mediaArtifactId: revision.mediaArtifactId,
                 sameFileAs: sameFileAs.get(revision.id) ?? null,
               })),

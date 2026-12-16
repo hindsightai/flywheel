@@ -51,7 +51,7 @@ export function workProductSection(input: PromptInput): string[] {
   const note = version?.note ? oneLine(version.note) : "";
   lines.push(version ? `- Deliverable: version ${version.version}, written ${version.writer ? `by ${oneLine(version.writer)} ` : ""}on ${version.writtenOn}${note ? `. Its note: ${JSON.stringify(note)}` : ""}.` : "- Deliverable: nobody has written it yet.");
   if (wp.ownerDecisions?.length) {
-    lines.push("Owner decisions in force. Work within the approved scope. In your revision note identify how the changed passages preserve the owner's direction. If the direction must change, propose an amendment with its baselineId in the same thread before releasing dependent work.");
+    lines.push("Owner decisions in force. read_deliverable includes the full shared decisions and protected values. Work within the approved scope. When changing prose, pass directionAccounts to write_deliverable or hand_over. Give each direction baselineId, disposition preserved, your explanation and exact affected passages from the previous or revised text. If the direction must change, propose an amendment with its baselineId in the same thread before releasing dependent work.");
     for (const decision of wp.ownerDecisions) lines.push(`- ${decision.scope}: ${JSON.stringify(oneLine(decision.approved).slice(0, 600))} (baselineId ${decision.id}, threadId ${decision.threadId}).`);
   }
   if (wp.approved) lines.push(`- Approved by the boss: version ${wp.approved.version}, on ${wp.approved.on}.`);

@@ -1,3 +1,4 @@
+import { OwnerDecisionBaseline } from "./owner-decision";
 import { z } from "zod";
 import { Id } from "../domain/slug";
 import { ActorKind } from "./actors";
@@ -220,6 +221,15 @@ export type WorkProductArtifact = z.infer<typeof WorkProductArtifact>;
 /** The key of the one document a work product owns: its deliverable. */
 export const WORK_PRODUCT_DELIVERABLE_KEY = "deliverable";
 
+export const DirectionAccount = z.object({
+  baselineId: Id,
+  disposition: z.enum(["preserved", "departure"]),
+  explanation: z.string().trim().min(1).max(2000),
+  passages: z.array(z.string().min(1).max(2000)).min(1).max(12),
+});
+export type DirectionAccount = z.infer<typeof DirectionAccount>;
+export const DirectionAccounts = z.array(DirectionAccount).max(100);
+
 /**
  * One version of the deliverable. `note` says what changed. The body comes from the document revision route.
  * `mediaArtifactId` is the one picture or video of the version. Only the server sets it, from a hand-over with
@@ -228,6 +238,7 @@ export const WORK_PRODUCT_DELIVERABLE_KEY = "deliverable";
 export const WorkProductDeliverableRevision = z
   .object({ id: Id, number: z.number().int().min(1), createdAt: z.iso.datetime(), author: NamedActor.nullable(), taskId: Id.nullable(), note: z.string().nullable(),
     mediaArtifactId: Id.nullable(),
+    directionAccounts: DirectionAccounts.optional(),
     /** The number of the version the person sent back, when this version says it keeps that version's file. Null otherwise. */
     sameFileAs: z.number().int().min(1).nullable(),
   })
@@ -244,11 +255,13 @@ export const WorkProductDeliverable = z
 export type WorkProductDeliverable = z.infer<typeof WorkProductDeliverable>;
 
 export const DeliverableWritePreconditions = z.object({
+  directionAccounts: DirectionAccounts.optional(),
   baseRevisionId: Id.nullable().optional(),
   operationId: Id.optional(),
 });
 
 export const AgentDeliverableRead = z.object({
+  ownerDecisions: z.array(OwnerDecisionBaseline.extend({ id: Id, threadId: Id })).optional(),
   workProductId: Id,
   workProductTitle: z.string(),
   currentRevisionId: Id.nullable(),

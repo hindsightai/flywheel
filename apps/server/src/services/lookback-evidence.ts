@@ -228,6 +228,7 @@ export async function lookbackEvidence(
       id: documentRevisions.id,
       documentId: documents.id,
       previousId: previousDocument.id,
+      directionAccounts: documentRevisions.directionAccounts,
       title: documents.title,
       authorKind: documentRevisions.authorKind, authorId: documentRevisions.authorId,
       number: documentRevisions.revisionNumber,
@@ -431,6 +432,9 @@ export async function lookbackEvidence(
       (t) => `${ref("task", t.id, `tasks/${t.id}`)} ${t.identifier} ${summary(t.title)} [${t.status}, owner ${t.owner ?? "unassigned"}]`,
     ),
   );
+  list("How revised passages followed owner direction", revisions.flatMap(revision =>
+    (revision.directionAccounts ?? []).map(account =>
+      `${ref("revision", revision.id, `documents/${revision.documentId}/revisions/${revision.number}`)} · baseline ${account.baselineId}: ${summary(account.explanation)} · ${account.passages.map(summary).join(" / ")}`)));
   list(
     "Document revisions",
     revisions.map(

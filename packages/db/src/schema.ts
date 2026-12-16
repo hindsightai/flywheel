@@ -1,4 +1,4 @@
-import type { AccessResourceCheck, ApprovePayload, RequestReplyIntent, DeliveryScope, TaskInteraction, ReviewedDocumentRevision, SharedMessageDocument, EvidenceDefinition, MetricSourceDeclaration, MeasureMeaning, MetricCalculation, WorkMemoryPolicy, SubmitWorkMemory, FeedbackDecisionReport, StageReview, RequestReviewEvidence } from "@hindsight-os/shared";
+import type { DirectionAccount, AccessResourceCheck, ApprovePayload, RequestReplyIntent, DeliveryScope, TaskInteraction, ReviewedDocumentRevision, SharedMessageDocument, EvidenceDefinition, MetricSourceDeclaration, MeasureMeaning, MetricCalculation, WorkMemoryPolicy, SubmitWorkMemory, FeedbackDecisionReport, StageReview, RequestReviewEvidence } from "@hindsight-os/shared";
 import type { PackageRelease, PackageSelection, EffectiveDefinition, DashboardDefinition, SolutionGettingStartedStep, SolutionInstantiated } from "@hindsight-os/shared";
 import { sql } from "drizzle-orm";
 import {
@@ -440,6 +440,7 @@ export const documentRevisions = hos.table(
     authorKind: actorKind("author_kind"),
     authorId: uuid("author_id"),
     summary: text("summary"),
+    directionAccounts: jsonb("direction_accounts").$type<DirectionAccount[]>(),
     /** The run that wrote the revision, when an agent did. */
     runId: uuid("run_id"),
     /** The task the revision was written for. A work product's deliverable names the task of each version. */

@@ -1,3 +1,4 @@
+import { productBaselines } from "../repos/owner-decision-baselines";
 import { findDocumentByOwnerKey, findRevisionById } from "../repos/documents";
 import { unverifiedLegacyHandoff } from "../repos/unverified-handoffs";
 import { pinCurrentEvidencePolicy } from "./work-evidence";
@@ -5,7 +6,7 @@ import { deliveryAuthorization } from "./rule-holds";
 import { createHash, randomUUID } from "node:crypto";
 import { alias } from "drizzle-orm/pg-core";
 import { requireIndependentReviewTask, resolveReviewScope } from "./product-review-scope";
-import type { RequestEffect, RequestMessageDraft, ReviewScope } from "@hindsight-os/shared";
+import type { DirectionAccount, RequestEffect, RequestMessageDraft, ReviewScope } from "@hindsight-os/shared";
 import { tasks, taskComments, agentWakeupRequests, artifacts, assets, runs, deliverableTypes, documentWriteOperations, documentRevisions, newId, workProductCommissions, workProducts, type Database, type Executor } from "@hindsight-os/db";
 import { checkpointBeforeReview, checkpointOwedWithin } from "./getting-started";
 import { and, asc, eq, inArray, lte, notExists, sql } from "drizzle-orm";
@@ -193,6 +194,7 @@ export interface ListWorkProductsInput {
 type DeliverableRead = AgentDeliverableRead;
 
 interface WritePreconditions {
+  directionAccounts?: DirectionAccount[] | undefined;
   operationId?: string | undefined;
   baseRevisionId?: string | null | undefined;
 }
@@ -365,7 +367,9 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
     const detail = await deps.workProducts.get(p.companyId, workProductId);
     const deliverable = detail.deliverable;
     const currentRevisionId = deliverable?.revisions[0]?.id ?? null;
-    const result = { workProductId, workProductTitle: detail.title, currentRevisionId, bodyRevisionId: currentRevisionId, deliverable };
+    const sameTeam = (await functionsOfItsTeam(db, p.companyId, p.agentId)).includes(detail.function.id);
+    const decisions = sameTeam ? await productBaselines(db, p.companyId, workProductId) : [];
+    const result = { ...(decisions.length > 0 && { ownerDecisions: decisions }), workProductId, workProductTitle: detail.title, currentRevisionId, bodyRevisionId: currentRevisionId, deliverable };
     if (!deliverable || revision === undefined || revision === deliverable.revisions[0]?.number) return result;
     const old = await deps.documents.revision(p.companyId, deliverable.documentId, revision);
     return { ...result, bodyRevisionId: old.id, deliverable: { ...deliverable, body: old.body } };
@@ -392,6 +396,7 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
     const fingerprint = createHash("sha256").update(JSON.stringify([
       input.baseRevisionId, input.title, input.body, input.note, input.sameFile ?? false,
       handover?.title, handover?.taskId, handover?.documentId, file?.path, file?.sha256,
+      ...(input.directionAccounts ? [input.directionAccounts] : []),
     ])).digest("hex");
     const [previous] = doc ? await tx.select().from(documentWriteOperations).where(and(eq(documentWriteOperations.documentId, doc.id),
       eq(documentWriteOperations.agentId, p.agentId), eq(documentWriteOperations.operationId, input.operationId))) : [];
@@ -419,7 +424,7 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
     const { row } = await deps.documents.upsertWithin(tx, p.companyId,
       { ownerKind: "work_product", ownerId: locked.id, key: WORK_PRODUCT_DELIVERABLE_KEY, title: input.title?.trim() || locked.title, body, summary: input.note.trim() },
       { kind: "agent", id: p.agentId, runId: p.runId },
-      { taskId: p.taskId, baseRevisionId: input.baseRevisionId, sourceTrust: stamp ?? undefined, ...(file && artifact ? { mediaArtifactId: artifact.id } : {}), sameFile: input.sameFile });
+      { taskId: p.taskId, baseRevisionId: input.baseRevisionId, directionAccounts: input.directionAccounts, sourceTrust: stamp ?? undefined, ...(file && artifact ? { mediaArtifactId: artifact.id } : {}), sameFile: input.sameFile });
     if (artifact && !file) await tx.insert(artifacts).values({ ...artifact, kind: "document", documentId: row.id });
     const receipt = { documentId: row.id, revisionId: row.currentRevisionId!, agentId: p.agentId, operationId: input.operationId, fingerprint, artifactId };
     await tx.insert(documentWriteOperations).values(receipt);
@@ -514,7 +519,7 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
     const staged = await deps.attachments.stageUpload(p.companyId, { filename, contentType, bytes, by: { kind: "agent", id: p.agentId }, as: "deliverable", deliverableTypeId: workProduct.typeId });
     try {
       const receipt = await db.transaction(tx => writeDeliverableWithin(tx, p, workProduct,
-        { baseRevisionId: input.baseRevisionId, operationId: input.operationId, body: input.text, note: input.note?.trim() || `Handed over the file ${filename}` },
+        { baseRevisionId: input.baseRevisionId, operationId: input.operationId, directionAccounts: input.directionAccounts, body: input.text, note: input.note?.trim() || `Handed over the file ${filename}` },
         { title: input.title, taskId, file: { path: input.path!, kind, sha256: staged.sha256, commit: staged.commit,
           namesHash: (type?.fields ?? []).some(field => field.name === "sha256") } }));
       return await deps.artifacts.get(p.companyId, receipt.artifactId!);
@@ -802,7 +807,7 @@ export function createAgentApiService(deps: AgentApiServiceDeps) {
       const workProduct = workProductId && text !== null ? await findWorkProduct(db, p.companyId, workProductId) : null;
       if (workProduct && text !== null && (input.operationId || input.baseRevisionId !== undefined || (await mayChange(p, workProduct)).allowed)) {
         const receipt = await db.transaction(tx => writeDeliverableWithin(tx, p, workProduct,
-          { title: input.title, body: text, note: `Handed over: ${input.title}`, baseRevisionId: input.baseRevisionId, operationId: input.operationId },
+          { title: input.title, body: text, note: `Handed over: ${input.title}`, directionAccounts: input.directionAccounts, baseRevisionId: input.baseRevisionId, operationId: input.operationId },
           { title: input.title, taskId, documentId: input.documentId }));
         return deps.artifacts.get(p.companyId, receipt.artifactId!);
       }

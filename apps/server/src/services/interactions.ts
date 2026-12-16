@@ -435,6 +435,7 @@ export function createInteractionService(deps: InteractionServiceDeps) {
         if (task && !["done", "cancelled"].includes(task.status) && reworkerId &&
           (await findAgent(tx, row.companyId, reworkerId))?.status === "active") return;
       }
+    if (baseline?.workProductId) await findWorkProduct(tx, row.companyId, baseline.workProductId, { lock: true });
       if (!owner) throw new ConflictError("This conversation has no active agent who can receive a change request");
       const handoff = { attemptId: attempt.id, ownerMessageId: message.id, intent: "request_changes" as const, payload: row.payload as ApprovePayload };
       await recordReviewHandoff(tx, { companyId: row.companyId, threadId: thread.id, sourceId: row.id, ownerAgentId: owner.id, handoff });

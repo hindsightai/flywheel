@@ -1,3 +1,4 @@
+import { directionAccountsForWrite } from "./direction-accounts";
 import { refreshWorkMemoryWithin } from "../services/work-product-memory";
 import { WORK_PRODUCT_DELIVERABLE_KEY } from "@hindsight-os/shared";
 import { supersedeReviewsForRevision } from "./request-reviews";
@@ -166,7 +167,8 @@ export async function insertRevision(db: Executor, row: NewRevisionRow): Promise
       .limit(1);
     row = { ...row, mediaArtifactId: before?.mediaArtifactId ?? null };
   }
-  const [inserted] = await db.insert(documentRevisions).values(row).returning();
+  const directionAccounts = await directionAccountsForWrite(db, row);
+  const [inserted] = await db.insert(documentRevisions).values({ ...row, directionAccounts }).returning();
   if (!inserted) throw new Error("insert into document_revisions returned no row");
   return inserted;
 }
