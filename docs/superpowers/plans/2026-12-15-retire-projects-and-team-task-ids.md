@@ -10,6 +10,13 @@
 
 **Spec** — [Retire projects and give teams recognizable task IDs](../specs/2026-12-15-retire-projects-and-team-task-ids.md).
 
+## Implementation progress
+
+- The additive migration reserves existing prefixes and assigns keys to existing teams. The PostgreSQL migration test checks stored identifiers and the organization counter across the upgrade.
+- Catalog, custom and imported team creation use the shared reservation path. Concurrent creation, a conflicting explicit key and a rename have regression coverage.
+- Team task allocation is in progress. Route coverage includes a custom purchasing function with a collaborator from another team, simultaneous children of an explicitly team-owned task, unscoped organization work and a private chat with a team agent.
+- The legacy project allocator is still active. Preflight, bundle compatibility, project retirement and the upgrade rehearsal are pending.
+
 ## Global constraints
 
 Keep UUIDs and all issued task identifiers immutable. Maintain the existing `^[A-Z]{2,6}-[1-9][0-9]*$` grammar. Use shared organization and team models for catalog and custom teams alike. Prefixes convey issuance history only; never use one to authorize a read or infer current ownership. Use a disposable database for migration tests.
@@ -27,7 +34,7 @@ Keep UUIDs and all issued task identifiers immutable. Maintain the existing `^[A
 **Files** — `packages/db/src/schema.ts`, a new numbered migration under `packages/db/migrations/`, `apps/server/src/repos/companies.ts`, `apps/server/src/services/projects.ts`, and a new `apps/server/src/repos/task-namespaces.ts`. Add migration and concurrency coverage under `packages/db/test/` and `apps/server/test/repos/`.
 
 - [ ] Build a pre-upgrade fixture with organization `MYORGA`, used and unused project keys, an orphan historical prefix, two similarly named teams, and existing task URLs. Snapshot task UUID/identifier pairs and organization counter.
-- [ ] Add an organization-scoped reservation keyed by `(company_id, key)`, with issuer kind, nullable team reference and team counter. Enforce one active reservation per team. Deletion detaches the team but retains its key. Add a nullable issuing-namespace reference on tasks. Leave previously issued identifiers untouched.
+- [x] Add an organization-scoped reservation keyed by `(company_id, key)`, with issuer kind, nullable team reference and team counter. Enforce one active reservation per team. Deletion detaches the team but retains its key. Add a nullable issuing-namespace reference on tasks. Leave previously issued identifiers untouched.
 - [ ] Reserve company keys, project keys and distinct stored task prefixes first. Raise the company counter to at least its existing value and one above its largest issued suffix. Seed teams in stable creation order with ID as a tie-breaker. Re-running the seed must preserve all bindings and counters.
 - [ ] Route company creation and still-supported project key allocation through the same reservation and company lock during the transition. Document the lock order as company, namespace, then dependent records. Verify identical keys in separate organizations are allowed.
 - [ ] Run `pnpm --filter @hindsight-os/db test` and the new repository suite against PostgreSQL. Require identical before/after task lookup results and a clean second seed. Commit only additive schema, allocator primitives and tests.
@@ -37,7 +44,7 @@ Keep UUIDs and all issued task identifiers immutable. Maintain the existing `^[A
 **Files** — `packages/shared/src/domain/slug.ts`, `packages/shared/src/api/teams.ts`, `apps/server/src/repos/teams.ts`, `apps/server/src/services/teams.ts`, `apps/server/src/services/held-acts.ts` and `apps/server/src/services/portable-work-definitions.ts`. Follow callers of the team-create API into the catalog and custom team creation forms.
 
 - [ ] Add a pure suggestion function and reuse the deterministic project letter-suffix algorithm before retiring that service. Test Video Team → VIDEO, a name with no usable letters → TM, long names, collisions and a six-letter base requiring truncation for the suffix.
-- [ ] Accept optional `taskKey` at creation and return the assigned key on team reads. Reserve suggested keys transactionally, retrying collisions under lock. An explicitly taken key returns a field conflict; it must never silently select another key. Rename operations cannot mutate the existing key.
+- [x] Accept optional `taskKey` at creation and return the assigned key on team reads. Reserve suggested keys transactionally, retrying collisions under lock. An explicitly taken key returns a field conflict; it must never silently select another key. Rename operations cannot mutate the existing key.
 - [ ] Centralize reservation and team insert so catalog, scratch, agent-requested and import paths all participate. In particular, replace the direct team insert in `portable-work-definitions.ts`. Show the suggested first ID and allow an override before the creation form submits. If a race changes a suggestion, show the actual assigned key on success.
 - [ ] Run shared key tests, server `test/routes/teams.test.ts` and creation-form tests. Race two team creations and verify two distinct keys. Create a team, rename it, delete it and recreate the name; verify the old key stays reserved. Commit the team creation contract and UI.
 

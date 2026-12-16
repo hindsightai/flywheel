@@ -33,6 +33,22 @@ async function activity(taskId: string) {
   return rows.map((row) => [row.kind, row.data]);
 }
 
+it("allocates identifiers by owning team, inherits a parent's team and preserves the organization sequence", async () => {
+  const purchasing = await createTeam(ctx, companyId, { name: "Purchasing", slug: "purchasing", taskKey: "BUY" });
+  const media = await createTeam(ctx, companyId, { name: "Video Team", slug: "video" });
+  const fn = await createBusinessFunction(ctx, companyId, { name: "Procurement", slug: "procurement", teamId: purchasing.id, traits: {}, deliverableTypes: [] });
+  const collaborator = await hireAgent(ctx, companyId, { role: "engineer", name: "Reviewer", teamId: media.id });
+  const first = await createTask(ctx, companyId, { title: "Review quote", businessFunctionId: fn.id, assignee: { kind: "agent", id: collaborator.id } });
+  expect(first.identifier).toBe("BUY-1");
+  const explicit = await createTask(ctx, companyId, { title: "Plan the next cut", teamId: media.id });
+  expect(explicit.identifier).toBe("VIDEO-1");
+  const children = await Promise.all(["Draft", "Review"].map(title => createTask(ctx, companyId, { title, parentTaskId: explicit.id })));
+  expect(children.map(child => child.identifier).sort()).toEqual(["VIDEO-2", "VIDEO-3"]);
+  expect((await post({ title: "Contradictory ownership", businessFunctionId: fn.id, teamId: media.id })).res.status).toBe(400);
+  const orgTask = await createTask(ctx, companyId, { title: "Organization work" });
+  expect(orgTask.identifier).toBe("ACME-1");
+});
+
 const identifiers = (body: { items: { identifier: string }[] }) => body.items.map((t) => t.identifier);
 
 describe("POST .../tasks", () => {

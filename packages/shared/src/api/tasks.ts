@@ -167,6 +167,7 @@ export const TaskCreate = z
     status: TaskStatus.default("todo"),
     priority: TaskPriority.default(0),
     assignee: Actor.nullable().default(null),
+    teamId: Id.optional(),
     projectId: Id.nullable().default(null),
     parentTaskId: Id.nullable().default(null),
     dueDate: CalendarDate.nullable().default(null),

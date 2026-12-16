@@ -1,6 +1,6 @@
 import { isDeepStrictEqual } from "node:util";
 import { taskRequiresReview, withdrawReviewsForTask } from "../repos/request-reviews";
-import { agentWakeupRequests, decisions, workProductLookbacks, newId, runs, taskActivity, taskComments, tasks as taskRows, type Database, type Executor, type Tx } from "@hindsight-os/db";
+import { agentWakeupRequests, decisions, taskNamespaces, workProductLookbacks, newId, runs, taskActivity, taskComments, tasks as taskRows, type Database, type Executor, type Tx } from "@hindsight-os/db";
 import { and, desc, eq, gte, isNull, inArray, notExists, notInArray, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import type {
@@ -41,6 +41,7 @@ import type { Logger } from "../log";
 import { closeRequestAttemptForSource } from "../repos/request-threads";
 import { decideAccessRequest, lockPendingByTask, lockPendingRunAsksForTask } from "../repos/access-requests";
 import { findAgent, findAgentBySlug } from "../repos/agents";
+import { findTeam } from "../repos/teams";
 import { findFunction } from "../repos/business-functions";
 import { functionOfAssignee, functionsOfItsTeam, solutionOfTask } from "../repos/function-of-task";
 import { findMeasure } from "../repos/facts";
@@ -248,26 +249,33 @@ export function createTaskService(deps: TaskServiceDeps) {
   }
 
   /**
-   * Spec §5 identifier allocation: `SELECT ... FOR UPDATE` on the project row (or the company row
-   * for project-less tasks), read and increment `next_task_number`, inside the caller's insert
-   * transaction. Project keys never equal the company task key, so the two sequences cannot collide.
+   * Lock the organization before incrementing the project, team, or organization counter. Prefixes
+   * are reserved per organization and the number is allocated in the same transaction as the task.
    *
    * Lock order is always company → project → document. Every per-company write takes the company
    * row first, so a create (project row FOR UPDATE, then KEY SHARE on the company row through the
    * task's company_id FK) and a patch (company row FOR UPDATE, then KEY SHARE on the project row
    * through project_id) can never wait on each other in opposite order.
    */
-  async function allocateIdentifier(tx: Executor, companyId: string, projectId: string | null): Promise<string> {
+  async function allocateIdentifier(tx: Executor, companyId: string, projectId: string | null, teamId: string | null) {
     const company = await lockCompany(tx, companyId);
     if (!company) throw new NotFoundError("Organization not found", { companyId });
     if (projectId) {
       const project = await lockProject(tx, companyId, projectId);
       if (!project) throw new NotFoundError("Project not found in this organization", { field: "projectId", projectId });
       await setProjectNextTaskNumber(tx, project.id, project.nextTaskNumber + 1);
-      return `${project.key}-${project.nextTaskNumber}`;
+      return { identifier: `${project.key}-${project.nextTaskNumber}`, issuingNamespaceId: null };
+    }
+    if (teamId) {
+      const [issued] = await tx.update(taskNamespaces)
+        .set({ nextTaskNumber: sql`${taskNamespaces.nextTaskNumber} + 1` })
+        .where(and(eq(taskNamespaces.companyId, companyId), eq(taskNamespaces.teamId, teamId)))
+        .returning({ id: taskNamespaces.id, key: taskNamespaces.key, number: sql<number>`${taskNamespaces.nextTaskNumber} - 1` });
+      if (!issued) throw new ConflictError("The team has no task abbreviation", { teamId });
+      return { identifier: `${issued.key}-${issued.number}`, issuingNamespaceId: issued.id };
     }
     await setCompanyNextTaskNumber(tx, company.id, company.nextTaskNumber + 1);
-    return `${company.taskKey}-${company.nextTaskNumber}`;
+    return { identifier: `${company.taskKey}-${company.nextTaskNumber}`, issuingNamespaceId: null };
   }
 
   async function requireProject(tx: Executor, companyId: string, projectId: string): Promise<void> {
@@ -977,13 +985,14 @@ export function createTaskService(deps: TaskServiceDeps) {
    *
    * Spec 2026-11-03: a task has no type. The work product carries the type and checks its fields.
    */
-  async function workOf(tx: Executor, companyId: string, input: WorkInput): Promise<WorkInput> {
+  async function workOf(tx: Executor, companyId: string, input: WorkInput) {
     const businessFunctionId = input.businessFunctionId;
-    if (businessFunctionId && !(await findFunction(tx, companyId, businessFunctionId))) {
+    const fn = businessFunctionId ? await findFunction(tx, companyId, businessFunctionId) : null;
+    if (businessFunctionId && !fn) {
       throw new NotFoundError("Business function not found in this organization", { field: "businessFunctionId", businessFunctionId });
     }
     validateTaskFields([], input.fields, false);
-    return { businessFunctionId, fields: input.fields };
+    return { businessFunctionId, teamId: fn?.teamId ?? null, fields: input.fields };
   }
 
   /**
@@ -1051,7 +1060,7 @@ export function createTaskService(deps: TaskServiceDeps) {
    *
    * `extra.waitsForStage` marks a task that an agent wrote for the next stage of its work product.
    */
-  async function createWithin(tx: Executor, companyId: string, input: TaskCreateArgs, actor: RequestActor | null, extra: { blockedByTaskIds?: string[]; mailSubject?:boolean; routineRunId?: string; plannedRoutineId?: string; silentAssign?: boolean; createdBy?: Actor; movesMeasureId?: string; setupSlotKey?: string; setupSlot?: SolutionConnection; setupOptional?: boolean; workProduct?: { id: string; stageId: string | null };   startsAt?: Date; goalId?: string | null; resultOfWorkProductId?: string; resultOffsetHours?: number; openedWith?: WakeReason; fromPerson?: boolean; noteSourceId?: string; ruleId?: string; waitsForStage?: boolean } = {}): Promise<Task & { reused?: true }> {
+  async function createWithin(tx: Executor, companyId: string, input: TaskCreateArgs, actor: RequestActor | null, extra: { blockedByTaskIds?: string[]; mailSubject?: boolean; routineRunId?: string; plannedRoutineId?: string; silentAssign?: boolean; createdBy?: Actor; movesMeasureId?: string; setupSlotKey?: string; setupSlot?: SolutionConnection; setupOptional?: boolean; workProduct?: { id: string; stageId: string | null };   startsAt?: Date; goalId?: string | null; resultOfWorkProductId?: string; resultOffsetHours?: number; openedWith?: WakeReason; fromPerson?: boolean; noteSourceId?: string; ruleId?: string; waitsForStage?: boolean } = {}): Promise<Task & { reused?: true }> {
     // Spec 2026-11-03: a task has no type. The work product carries the type, the fields and the stage.
     if (input.deliverableTypeId) {
       throw new ValidationError("A task has no deliverable type. Create the deliverable with create_work_product.", { field: "deliverableTypeId" });
@@ -1064,14 +1073,27 @@ export function createTaskService(deps: TaskServiceDeps) {
     const linked = extra.workProduct ?? joined;
     const linkedFunctionId = joined?.businessFunctionId ?? null;
     // A child names no function of its own, so it works for its parent's function. A work product names its own function.
-    const parentFunctionId = !input.businessFunctionId && !linkedFunctionId && input.parentTaskId ? ((await repo.findTask(tx, companyId, input.parentTaskId))?.businessFunctionId ?? null) : null;
-    // Issue #7: a task that names no function, work product or parent takes the function of the agent it is assigned to.
-    const assigneeFunctionId =
-      !extra.mailSubject && !input.businessFunctionId && !linked && !input.parentTaskId && input.assignee?.kind === "agent" ? await functionOfAssignee(tx, companyId, input.assignee.id) : null;
-    const work = await workOf(tx, companyId, { businessFunctionId: input.businessFunctionId ?? linkedFunctionId ?? parentFunctionId ?? assigneeFunctionId, fields: input.fields ?? {} });
+    const parent = input.parentTaskId ? await repo.findTask(tx, companyId, input.parentTaskId) : null;
+    const declaredFunctionId = input.businessFunctionId ?? linkedFunctionId ?? parent?.businessFunctionId ?? null;
+    const assigneeAgentId = input.assignee?.kind === "agent" ? input.assignee.id : null;
+    const assigneeFunctionId = !declaredFunctionId && !linked && !parent && !input.teamId && !extra.mailSubject && assigneeAgentId
+      ? await functionOfAssignee(tx, companyId, assigneeAgentId) : null;
+    const work = await workOf(tx, companyId, { businessFunctionId: declaredFunctionId ?? assigneeFunctionId, fields: input.fields ?? {} });
     const parentTaskId = input.parentTaskId ?? null;
     const assigneeActor: Actor | null = input.assignee;
-    const identifier = await allocateIdentifier(tx, companyId, input.projectId);
+    let ownerTeam = work.teamId;
+    if (!ownerTeam && parent?.issuingNamespaceId) {
+      const [origin] = await tx.select({ teamId: taskNamespaces.teamId }).from(taskNamespaces)
+        .where(and(eq(taskNamespaces.companyId, companyId), eq(taskNamespaces.id, parent.issuingNamespaceId)));
+      ownerTeam = origin?.teamId ?? null;
+    }
+    if (input.teamId) {
+      if (ownerTeam && ownerTeam !== input.teamId) throw new ValidationError("The task belongs to another team", { field: "teamId" });
+      if (!(await findTeam(tx, companyId, input.teamId))) throw new NotFoundError("Team not found in this organization", { field: "teamId" });
+      ownerTeam = input.teamId;
+    }
+    if (!ownerTeam && assigneeAgentId && !extra.mailSubject) ownerTeam = (await findAgent(tx, companyId, assigneeAgentId))?.teamId ?? null;
+    const { identifier, issuingNamespaceId } = await allocateIdentifier(tx, companyId, input.projectId, ownerTeam ?? null);
     const id = newId();
     const assignee = actorPair(assigneeActor);
     const inserted = await repo.insertTask(tx, {
@@ -1079,6 +1101,7 @@ export function createTaskService(deps: TaskServiceDeps) {
       companyId,
       projectId: input.projectId,
       identifier,
+      issuingNamespaceId,
       // An agent's title names a tool in words: the person reads it on every list.
       title: actor?.kind === "agent" ? toolNamesInWords(input.title) : input.title,
       description: input.description,
@@ -1166,7 +1189,7 @@ export function createTaskService(deps: TaskServiceDeps) {
      * `fromPerson` is true only when the person wrote the task. A task that the server writes for the person, such as
      * a chat, a sign-in or an import, leaves it unset.
      */
-    async create(companyId: string, input: TaskCreateArgs, actor: RequestActor, options: { blockedByTaskIds?: string[]; movesMeasureId?: string; fromPerson?: boolean } = {}): Promise<Task & { reused?: true }> {
+    async create(companyId: string, input: TaskCreateArgs, actor: RequestActor, options: { blockedByTaskIds?: string[]; movesMeasureId?: string; fromPerson?: boolean; mailSubject?: boolean } = {}): Promise<Task & { reused?: true }> {
       await requireCompany(companyId);
       const { fromPerson, ...rest } = options;
       const write = (tx: Tx) => createWithin(tx, companyId, input, actor, { ...rest, ...(fromPerson && actor.kind === "user" ? { fromPerson: true } : {}) });

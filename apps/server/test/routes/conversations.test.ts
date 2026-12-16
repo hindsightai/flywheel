@@ -2,7 +2,7 @@ import { appendRequestMessage, appendRequestAttempt, createRequestThread } from 
 import { beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { eq } from "drizzle-orm";
 import { agentWakeupRequests, newId, requestThreadAttempts, requestThreads, tasks, taskInteractions } from "@hindsight-os/db";
-import { createCompany, createTask, hireAgent, wakesFor } from "../support/fixtures";
+import { createCompany, createTask, createTeam, hireAgent, wakesFor } from "../support/fixtures";
 import { createTestContext, type TestContext } from "../support/harness";
 
 let ctx: TestContext;
@@ -30,9 +30,10 @@ describe("a conversation with one agent", () => {
 
   it("is a task, so it has a thread, a status and an assignee from the start", async () => {
     await enable();
-    const agent = (await hireAgent(ctx, companyId, { role: "engineer", name: "Nora" })) as { id: string; slug: string };
+    const team = await createTeam(ctx, companyId);
+    const agent = await hireAgent(ctx, companyId, { role: "engineer", name: "Nora", teamId: team.id });
     const chat = await (await ctx.request("POST", `${base()}/chats/${agent.slug}`)).json();
-    expect(chat).toMatchObject({ title: "Chat with Nora", status: "in_review", assignee: { kind: "agent", id: agent.id } });
+    expect(chat).toMatchObject({ identifier: "ACME-1", title: "Chat with Nora", status: "in_review", assignee: { kind: "agent", id: agent.id } });
     // The thread the conversation needs is the task's own, already there.
     expect((await ctx.request("GET", `${base()}/tasks/${chat.id}/thread`)).status).toBe(200);
     expect((await ctx.request("POST", `${base()}/tasks/${chat.id}/comments`, { body: "Hello" })).status).toBe(201);
