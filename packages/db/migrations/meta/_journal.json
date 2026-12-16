@@ -1562,6 +1562,13 @@
       "when": 1797401205246,
       "tag": "0222_task_required_research_source",
       "breakpoints": true
+    },
+    {
+      "idx": 223,
+      "version": "7",
+      "when": 1797404623385,
+      "tag": "0223_assigned_browser_verification",
+      "breakpoints": true
     }
   ]
 }

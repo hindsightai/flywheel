@@ -1,19 +1,7 @@
+import { reportGrid as table } from "../support/report-grid";
 import { findReportResources, googleAnalyticsReport, type ReportGridDeclaration } from "../../src/services/browser-report-evidence";
-import type { AxNode } from "../../src/services/browser-local";
 
 const url = "https://analytics.google.com/analytics/web/#/a123p456/reports/explorer?params=_u.date00%3D20261209&r=all-pages-and-screens";
-function table(headers: string[], rows: string[][], name = "Report data."): AxNode[] {
-  const nodes: AxNode[] = [];
-  function item(role: string, value: string, children: AxNode[] = []) {
-    const node = { nodeId: String(nodes.length), role: { value: role }, name: { value }, childIds: children.map(n => n.nodeId) };
-    nodes.push(node);
-    return node;
-  }
-  const header = item("row", "", headers.map(cell => item("columnheader", cell)));
-  const body = rows.map(row => item("row", "", row.map(cell => item("gridcell", cell))));
-  item("RootWebArea", "", [item("grid", name, [item("rowgroup", "", [item("generic", "", [header]), ...body])])]);
-  return nodes;
-}
 const headers = ["Index", "Page path and screen class", "Hostname", "Views", "Active users"];
 const data = table(headers, [["1", "/p/first", "articles.example", "11 (55%)", "6 (75%)"], ["2", "/p/next", "other.example", "2 (10%)", "1 (12.5%)"]]);
 

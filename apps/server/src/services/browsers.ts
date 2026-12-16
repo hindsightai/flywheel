@@ -1,3 +1,4 @@
+import { browserVerificationScope } from "./browser-verification-scope";
 import { browserDelivery } from "./browser-delivery";
 import { findAgent } from "../repos/agents";
 import { browserReadObservation } from "./access-observations";
@@ -917,14 +918,14 @@ export function createBrowserService(deps: BrowserServiceDeps) {
     throw err;
   }
 
-  async function openLocal(connection: ToolConnectionRow, input: { taskId: string; agentId: string | null; identity: IdentityRow | null; scope: string | null; url?: string | undefined; runId?: string | null | undefined }): Promise<{ session: SessionRow; handle: LocalBrowserSession; page: PageSnapshot }> {
+  async function openLocal(connection: ToolConnectionRow, input: { taskId: string; agentId: string | null; identity: IdentityRow | null; scope: string | null; url?: string | undefined; runId?: string | null | undefined; verificationRunId?: string | null | undefined }): Promise<{ session: SessionRow; handle: LocalBrowserSession; page: PageSnapshot }> {
     for (;;) {
       try {
         return await openLocalOnce(connection, input);
       } catch (err) {
         if (!(err instanceof AtTheLimit)) throw err;
         if (await closeAnIdleBrowser(connection.companyId)) continue;
-        if (!input.agentId || !input.runId) throw new ConflictError(err.message);
+        if (!input.agentId || !input.runId || input.verificationRunId) throw new ConflictError(err.message);
         const waitId = await registerBrowserWait(db, { companyId: connection.companyId, connectionId: connection.id,
           taskId: input.taskId, agentId: input.agentId, runId: input.runId, scope: input.scope, identityId: input.identity?.id ?? null, profileId: err.profileId });
         throw new BrowserCapacityWait(waitId);
@@ -932,7 +933,7 @@ export function createBrowserService(deps: BrowserServiceDeps) {
     }
   }
 
-  async function openLocalOnce(connection: ToolConnectionRow, input: { taskId: string; agentId: string | null; identity: IdentityRow | null; scope: string | null; url?: string | undefined; runId?: string | null | undefined }): Promise<{ session: SessionRow; handle: LocalBrowserSession; page: PageSnapshot }> {
+  async function openLocalOnce(connection: ToolConnectionRow, input: { taskId: string; agentId: string | null; identity: IdentityRow | null; scope: string | null; url?: string | undefined; runId?: string | null | undefined; verificationRunId?: string | null | undefined }): Promise<{ session: SessionRow; handle: LocalBrowserSession; page: PageSnapshot }> {
     const local = requireLocal();
     const id = newId();
     const now = new Date();
@@ -950,7 +951,7 @@ export function createBrowserService(deps: BrowserServiceDeps) {
       const profile = live.filter((row) => row.processProfileId === profileId);
       const changing = profile.find(row => row.status === "starting" || row.status === "stopping");
       if (changing) return { kind: "pending", row: changing } as const;
-      const sameTask = input.agentId && profile.find((row) => row.connectionId === connection.id && row.agentId === input.agentId && row.taskId === input.taskId && row.identityId === (input.identity?.id ?? null));
+      const sameTask = input.agentId && profile.find((row) => row.connectionId === connection.id && row.agentId === input.agentId && row.taskId === input.taskId && row.verificationRunId === (input.verificationRunId ?? null) && row.identityId === (input.identity?.id ?? null));
       if (sameTask) return { kind: "resume", row: sameTask } as const;
       const probes = await probeBrowserProfiles(tx, company.id);
       if (probes.has(profileId) && !profile.length) throw new AtTheLimit(profileId, "A sign-in check is using this browser profile.");
@@ -970,7 +971,7 @@ export function createBrowserService(deps: BrowserServiceDeps) {
        * or when the sweep finds the process gone.
        */
       const idleDeadline = input.agentId ? new Date(now.getTime() + BROWSER_IDLE_MS) : null;
-      const [row] = await tx.insert(browserSessions).values({ id, companyId: connection.companyId, taskId: input.taskId, agentId: input.agentId, connectionId: connection.id, identityId: input.identity?.id ?? null, teamId: input.scope, processProfileId: profileId, processHost: owner?.processHost ?? hostname(), environmentLeaseId: owner?.environmentLeaseId, provider: "self_hosted", providerSessionId: null, status: "starting", idleDeadline, nextPollAt: new Date(now.getTime() + STARTING_GRACE_MS) }).returning();
+      const [row] = await tx.insert(browserSessions).values({ id, companyId: connection.companyId, taskId: input.taskId, verificationRunId: input.verificationRunId ?? null, agentId: input.agentId, connectionId: connection.id, identityId: input.identity?.id ?? null, teamId: input.scope, processProfileId: profileId, processHost: owner?.processHost ?? hostname(), environmentLeaseId: owner?.environmentLeaseId, provider: "self_hosted", providerSessionId: null, status: "starting", idleDeadline, nextPollAt: new Date(now.getTime() + STARTING_GRACE_MS) }).returning();
       if (!row) throw new ConflictError("The browser session could not be recorded");
       return { kind: "open", row, egress, owner } as const;
     });
@@ -1206,7 +1207,7 @@ export function createBrowserService(deps: BrowserServiceDeps) {
 
   async function owned(caller: SlotCaller, connection: ToolConnectionRow, sessionId: string): Promise<SessionRow> {
     const [s] = await db.select().from(browserSessions).where(and(eq(browserSessions.companyId, connection.companyId), eq(browserSessions.id, sessionId), eq(browserSessions.connectionId, connection.id))).limit(1);
-    if (!s || (s.provider === "self_hosted" && !loginInScope(s, await browserScopeOfCaller(db, connection.companyId, caller))) || s.agentId !== caller.agentId || s.taskId !== caller.taskId) throw new NotFoundError("No browser session of yours has that id on this task", { sessionId });
+    if (!s || (s.verificationRunId && s.verificationRunId !== caller.runId) || (s.provider === "self_hosted" && !loginInScope(s, await browserScopeOfCaller(db, connection.companyId, caller))) || s.agentId !== caller.agentId || s.taskId !== caller.taskId) throw new NotFoundError("No browser session of yours has that id on this task", { sessionId });
     return s;
   }
 
@@ -1575,7 +1576,16 @@ export function createBrowserService(deps: BrowserServiceDeps) {
 
     async executeLocal(caller: SlotCaller, connection: ToolConnectionRow, name: string, raw: Record<string, unknown>): Promise<unknown> {
       requireLocal();
+      const verification = !caller.taskId && !["browser_profiles", "browser_sessions"].includes(name)
+        ? await browserVerificationScope(db, connection.companyId, connection.id, caller, name, raw) : null;
+      if (verification) caller = { ...caller, taskId: verification.taskId };
+      const checkLocation = (url: string) => {
+        if (verification && url !== "about:blank" && !verification.origins.includes(URL.parse(url)?.origin ?? "")) {
+          throw new ConflictError("The browser left the service assigned for verification.");
+        }
+      };
       const pageOf = async (s: SessionRow, snapshot: PageSnapshot, requestedUrl?: string, lapsedLogin?: string) => {
+        checkLocation(snapshot.url);
         const location = URL.parse(snapshot.url);
         const atLogin = location && SIGN_IN_URL_PATTERNS.some((pattern) => pattern.test(location.origin + location.pathname));
         const site = requestedUrl && URL.parse(requestedUrl);
@@ -1607,6 +1617,7 @@ export function createBrowserService(deps: BrowserServiceDeps) {
           }
           throw new ConflictError("That browser is closed; start a new one with browser_start", { sessionId });
         }
+        if (verification && name !== "browser_navigate") checkLocation((await handle.snapshot()).url);
         if (["browser_click", "browser_type", "browser_press", "browser_upload"].includes(name)) {
           const routes = await db.selectDistinctOn([finalStagePolicies.typeId, finalStagePolicies.stageId], {
             definition: evidenceTypeVersions.definition,
@@ -1637,8 +1648,11 @@ export function createBrowserService(deps: BrowserServiceDeps) {
       };
       switch (name) {
         case "browser_sessions": {
-          if (!caller.agentId || !caller.taskId) return { sessions: [] };
-          const rows = await db.select().from(browserSessions).where(and(eq(browserSessions.companyId, connection.companyId), eq(browserSessions.connectionId, connection.id), eq(browserSessions.agentId, caller.agentId), eq(browserSessions.taskId, caller.taskId))).orderBy(desc(browserSessions.createdAt));
+          if (!caller.agentId || (!caller.taskId && !caller.runId)) return { sessions: [] };
+          const rows = await db.select().from(browserSessions).where(and(eq(browserSessions.companyId, connection.companyId),
+            eq(browserSessions.connectionId, connection.id), eq(browserSessions.agentId, caller.agentId),
+            caller.taskId ? and(eq(browserSessions.taskId, caller.taskId), isNull(browserSessions.verificationRunId)) :
+              eq(browserSessions.verificationRunId, caller.runId!))).orderBy(desc(browserSessions.createdAt));
           const memo: SettingsMemo = new Map();
           const scope = await browserScopeOfCaller(db, connection.companyId, caller);
           return { sessions: await Promise.all(rows.filter(row => loginInScope(row, scope)).map((row) => snapshot(row, memo))) };
@@ -1654,7 +1668,7 @@ export function createBrowserService(deps: BrowserServiceDeps) {
           if (!caller.agentId || !caller.runId || !caller.taskId) throw new ConflictError("A browser is driven from a run on a task; this call has none");
           const [task] = await db.select({ id: tasks.id }).from(tasks).where(and(eq(tasks.companyId, connection.companyId), eq(tasks.id, caller.taskId))).limit(1);
           if (!task) throw new NotFoundError("Task not found", { taskId: caller.taskId });
-          const identityId = args.identityId ?? args.profileId;
+          const identityId = verification?.identityId ?? args.identityId ?? args.profileId;
           // The browser runs in the profile of the run's function: its own, for a later install of an entry.
           const scope = await browserScopeOfCaller(db, connection.companyId, caller);
           let identity: IdentityRow | null = null;
@@ -1668,7 +1682,7 @@ export function createBrowserService(deps: BrowserServiceDeps) {
           // may have signed in since in a browser of this connection. The page decides.
           const lapsed = identity !== null && identity.status !== "signed_in";
           const url = args.url ?? (lapsed ? identity!.checkUrl : undefined);
-          const { session, handle, page } = await openLocal(connection, { taskId: caller.taskId, agentId: caller.agentId, identity, scope, url, runId: caller.runId });
+          const { session, handle, page } = await openLocal(connection, { taskId: caller.taskId, agentId: caller.agentId, identity, scope, url, runId: caller.runId, verificationRunId: verification ? caller.runId : null });
           if (!lapsed || !page.url || page.url === "about:blank") return pageOf(session, page, url);
           if (judge(page.url, page.tree).status === "signed_in") {
             await noteSignedInSeen(session, handle, page.url);
@@ -1763,6 +1777,7 @@ export function createBrowserService(deps: BrowserServiceDeps) {
           const { s, handle } = await liveHandle(sessionId);
           if (!s.identityId || !handle.readResource) return { sessionId: s.id, text: await handle.text() };
           const page = await handle.readResource();
+          checkLocation(page.url);
           const [login] = await db.select({ id: browserIdentities.id, origins: browserIdentities.origins, status: browserIdentities.status, hasState: browserIdentities.hasState }).from(browserIdentities)
             .where(and(eq(browserIdentities.companyId, connection.companyId), eq(browserIdentities.connectionId, connection.id), eq(browserIdentities.id, s.identityId)));
           const observation = login && !asksToSignInFor(page.url, page.text, login.origins) && browserReadObservation(login, page, resourceId);

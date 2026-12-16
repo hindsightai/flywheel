@@ -4523,6 +4523,8 @@ export const browserSessions = hos.table(
     taskId: uuid("task_id")
       .notNull()
       .references(() => tasks.id, { onDelete: "cascade" }),
+    /** A taskless access verifier owns its own tab even when the source task has other open sessions. */
+    verificationRunId: uuid("verification_run_id"),
     /** Null for a browser a person opened to sign an identity in; an agent's session always names its agent. */
     agentId: uuid("agent_id").references(() => agents.id, { onDelete: "cascade" }),
     connectionId: uuid("connection_id")

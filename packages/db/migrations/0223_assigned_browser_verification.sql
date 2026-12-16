@@ -1,0 +1,1 @@
+ALTER TABLE "hindsight_os"."browser_sessions" ADD COLUMN "verification_run_id" uuid;

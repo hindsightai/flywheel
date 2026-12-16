@@ -1,3 +1,4 @@
+import { reportGrid } from "../support/report-grid";
 import { createHash } from "node:crypto";
 import { installEvidencePolicy } from "../../src/services/work-evidence";
 import { createPublishFileGuard, type ApprovedUpload } from "../../src/services/publish-file";
@@ -112,9 +113,15 @@ function fakeChromium() {
           case "Target.createTarget": return answer({ targetId: "t1" });
           case "Target.getTargets": return answer({ targetInfos: [{ targetId: "t1", type: "page", url: state.url }] });
           case "Target.attachToTarget": return answer({ sessionId: params.targetId === "t1" ? "s1" : `s-${String(params.targetId)}` });
-          case "Accessibility.getFullAXTree": return answer({ nodes: pageNodes() });
+          case "Accessibility.getFullAXTree": return answer({ nodes: state.url.includes("/reports/explorer?")
+            ? reportGrid(["Hostname", "Views"], [["articles.example", "27"]]) : pageNodes() });
+          case "Page.getFrameTree": {
+            const url = new URL(state.url);
+            return answer({ frameTree: { frame: { id: "f1", loaderId: "loader1", url: url.origin + url.pathname, urlFragment: url.hash } } });
+          }
           case "Runtime.evaluate": {
             const expression = String(params.expression);
+            if (expression.includes("responseStatus")) return answer({ result: { value: { text: "Supplier report", canonical: state.url, url: state.url, status: 200 } } });
             if (expression.includes("location.href")) return answer({ result: { value: JSON.stringify({ url: state.url, title: state.title }) } });
             if (expression === "location.origin") return answer({ result: { value: new URL(state.url).origin } });
             if (expression.startsWith("(() => { try { for (const [k, v] of")) return answer({ result: { value: undefined } });
@@ -2252,4 +2259,42 @@ it("guards a configured delivery form in a conversation browser while allowing r
     expect((await call("browser_click", { sessionId, ref: "e1" })).status).toBe("ok");
     await call("browser_end", { sessionId });
   }
+});
+
+it.each([
+  ["supplier", "https://example.com", "https://example.com/ledger", "https://example.com/ledger"],
+  ["googleanalytics", "https://analytics.google.com", "articles.example", "https://analytics.google.com/analytics/web/#/a123p456/reports/explorer?r=all-pages-and-screens"],
+])("lets a taskless access verifier inspect %s after the source task finishes", async (service, origin, resourceId, reportUrl) => {
+  const identity = await (await ctx.request("POST", `/api/v1/companies/${companyId}/tool-connections/${connection.id}/browser-identities`,
+    { name: "Supplier ledger", origins: [origin] })).json();
+  await ctx.db.insert(browserSettings).values({ companyId, connectionId: connection.id, allowedProfileIds: [identity.id] })
+    .onConflictDoUpdate({ target: browserSettings.connectionId, set: { allowedProfileIds: [identity.id] } });
+  await ctx.db.update(browserIdentities).set({ status: service === "googleanalytics" ? "unknown" : "signed_in", hasState: true }).where(eq(browserIdentities.id, identity.id));
+  await ctx.request("PATCH", `/api/v1/companies/${companyId}/agents/${agent.id}/trust`, { extraClaims: ["tools:read", "tools:use", "tools:request"] });
+  const ask = await (await ctx.request("POST", "/api/v1/agents/me/access-requests", { identity: service, account: "Supplier ledger",
+    origins: [], purpose: "Read balances", target: { ...(service === "supplier" && { serviceOrigin: origin }), name: "Ledger", resourceId, operation: "read", requiredAccount: { identityId: identity.id } },
+    draft: { subject: "Ledger access", body: "Can I read balances?", deliveryKey: newId() } }, key)).json();
+  const path = `/api/v1/companies/${companyId}/mailbox/conversations/${ask.requestThreadId}`;
+  const { currentAttemptId } = await (await ctx.request("GET", path)).json();
+  await ctx.db.update(tasks).set({ status: "done" }).where(eq(tasks.id, task.id));
+  expect((await ctx.request("POST", path + "/reply", { expectedAttemptId: currentAttemptId, deliveryKey: newId(), body: "Use the existing login" })).status).toBe(200);
+  const [wake] = await ctx.db.select().from(agentWakeupRequests).where(and(eq(agentWakeupRequests.agentId, agent.id), eq(agentWakeupRequests.reason, "question_answered")));
+  const check = await startRun(ctx, companyId, agent.id, null);
+  const verifier = boundAgent(agent.apiKey.token, check.id);
+  expect((await call("browser_start", { identityId: identity.id, url: origin }, verifier)).status).toBe("failed");
+  await ctx.db.update(runs).set({ wakeId: wake!.id }).where(eq(runs.id, check.id));
+  expect((await call("browser_start", { identityId: newId(), url: origin }, verifier)).status).toBe("failed");
+  const opened = await call("browser_start", { url: origin }, verifier);
+  expect(opened.status, opened.message).toBe("ok");
+  const sessionId = opened.result!.sessionId;
+  expect((await call("browser_status", { sessionId })).status).toBe("failed");
+  expect((await call("browser_navigate", { sessionId, url: "https://other.example/" }, verifier)).status).toBe("failed");
+  expect((await call("browser_upload", { sessionId, paths: ["/other"] }, verifier)).status).toBe("failed");
+  expect((await call("browser_navigate", { sessionId, url: reportUrl }, verifier)).status).toBe("ok");
+  const read = await call("browser_read", { sessionId, resourceId }, verifier);
+  expect(read.status, read.message).toBe("ok");
+  const [settled] = await ctx.db.select().from(accessRequests).where(eq(accessRequests.id, ask.id));
+  expect(settled).toMatchObject({ status: "connected", lastCheck: { identityId: identity.id, observed: resourceId } });
+  expect((await call("browser_end", { sessionId }, verifier)).status).toBe("ok");
+  expect((await ctx.db.select().from(tasks).where(eq(tasks.id, task.id)))[0]!.status).toBe("done");
 });
