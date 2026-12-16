@@ -81,7 +81,7 @@ function SetupDialog({ companyId, accessRequest, reconnect, close }: SetupProps 
       <DialogHeader><DialogTitle>{t(reconnect ? "reconnect" : "add")}</DialogTitle><DialogDescription>{t("description")}</DialogDescription></DialogHeader>
       <form className="grid gap-4" onSubmit={event => { event.preventDefault(); void submit(check); }}>
         {draft || reconnect ? <p className="break-all font-medium">{draft?.origin ?? reconnect?.name}</p> :
-          <label>{t("url")}<Input autoFocus type="password" inputMode="url" autoComplete="off" value={url} onChange={event => setUrl(event.target.value)} required /></label>}
+          <label>{t("url")}<Input autoFocus type="url" spellCheck={false} autoCapitalize="none" autoComplete="off" value={url} onChange={event => setUrl(event.target.value)} required /></label>}
         {draft && <label>{t("credentials")}<select className="block w-full rounded border bg-background p-2" value={mode}
           onChange={event => { setMode(event.target.value as typeof mode); setClearCredential(event.target.value === "none"); setConsent(""); setValue(""); setResult(undefined); setShare(false); }}>
           <option value="none">{t("serverAuth")}</option><option value="bearer">{t("bearer")}</option><option value="header">{t("header")}</option>

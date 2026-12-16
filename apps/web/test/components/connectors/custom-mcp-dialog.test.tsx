@@ -15,7 +15,7 @@ it("previews tools and requires explicit sharing before adding the account", asy
   const user = userEvent.setup();
   renderWithProviders(<CustomMcpSetup companyId={ids.company} />, { company: company() });
   await user.click(screen.getByRole("button", { name: "Add custom connection" }));
-  await user.type(screen.getByLabelText("MCP server URL"), "https://ledger.example/mcp");
+  await user.type(screen.getByRole("textbox", { name: "MCP server URL" }), "https://ledger.example/mcp");
   await user.click(screen.getByRole("button", { name: "Check server" }));
   expect(await screen.findByRole("checkbox", { name: /read_ledger/ })).toBeChecked();
   const save = screen.getByRole("button", { name: "Add connection" });
