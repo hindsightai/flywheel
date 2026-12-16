@@ -1,5 +1,5 @@
 import { agentWakeupRequests, newId, requestReviewObligations, requestThreadAttempts, requestThreadMessages, requestThreads, runs, supervisorActions, tasks, teams, workProducts, type Database, type Tx } from "@hindsight-os/db";
-import { and, desc, eq, inArray, or, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, notInArray, or, sql } from "drizzle-orm";
 import type { WakeService } from "./wakes";
 
 const quietMs = 15 * 60_000;
@@ -44,10 +44,13 @@ export async function reserveReviewRecovery(tx: Tx, expected: Pick<Thread, "comp
     lastAt: sql<string | null>`max(greatest(${agentWakeupRequests.createdAt}, ${agentWakeupRequests.resolvedAt}))`,
     outstanding: sql<boolean>`coalesce(bool_or(${agentWakeupRequests.status} in ('pending','deferred')), false)`,
   }).from(agentWakeupRequests).where(matches);
+  // A coalesced carrier keeps the reply in its payload under the recipient wake's own key.
+  const ownsReply = or(matches,
+    sql`${agentWakeupRequests.payload}->'requestThreadReplies' @> ${JSON.stringify([{ threadId: thread.id, messageId: ownerMessageId }])}::jsonb`,
+    sql`${agentWakeupRequests.payload}->'reviewRecovery' @> ${JSON.stringify({ threadId: thread.id, expectedOwnerMessageId: ownerMessageId, expectedAttemptId: attemptId })}::jsonb`);
   const [lastRun] = await tx.select({ id: runs.id, finishedAt: runs.finishedAt }).from(runs)
     .innerJoin(agentWakeupRequests, eq(agentWakeupRequests.id, runs.wakeId))
-    .where(and(eq(runs.companyId, thread.companyId), eq(runs.agentId, agentId), or(matches,
-      sql`${agentWakeupRequests.payload}->'requestThreadReplies' @> ${JSON.stringify([{ threadId: thread.id, messageId: ownerMessageId }])}::jsonb`)))
+    .where(and(eq(runs.companyId, thread.companyId), eq(runs.agentId, agentId), ownsReply))
     .orderBy(desc(runs.createdAt), desc(runs.id)).limit(1);
   const reassigned = saved?.ownerMessageId === ownerMessageId && saved.attemptId === attemptId && saved.agentId !== agentId;
   const generation = previous?.generation ?? (reassigned ? newId() : undefined);
@@ -56,8 +59,12 @@ export async function reserveReviewRecovery(tx: Tx, expected: Pick<Thread, "comp
   // A refused transport never started a worker. Preserve its one-minute delivery fallback
   // while charging the replacement against the same assignment budget.
   if (history?.outstanding || (!undelivered && now.getTime() - lastAt < quietMs)) return null;
-  const [worker] = await tx.select({ id: runs.id }).from(runs).where(and(eq(runs.companyId, thread.companyId),
-    eq(runs.agentId, agentId), inArray(runs.status, ["running", "queued", "scheduled_retry"]))).limit(1);
+  const workIds = [thread.sourceTaskId, review?.taskId].filter((id): id is string => !!id);
+  const ownedTasks = tx.select({ id: tasks.id }).from(tasks).where(and(eq(tasks.companyId, thread.companyId),
+    inArray(tasks.id, workIds), eq(tasks.assigneeKind, "agent"), eq(tasks.assigneeId, agentId), notInArray(tasks.status, ["done", "cancelled"])));
+  const [worker] = await tx.select({ id: runs.id }).from(runs).leftJoin(agentWakeupRequests, eq(agentWakeupRequests.id, runs.wakeId))
+    .where(and(eq(runs.companyId, thread.companyId), eq(runs.agentId, agentId), inArray(runs.status, ["running", "queued", "scheduled_retry"]),
+      or(ownsReply, inArray(runs.taskId, ownedTasks)))).limit(1);
   if (worker) return null;
   const recovery = { attemptId, ownerMessageId, agentId, deliveries, lastAt: now.toISOString(), ...(generation && { generation }) };
   if (deliveries >= maxDeliveries) {

@@ -9,10 +9,11 @@ import { outsideAgentCapacityWait } from "./tasks";
 const SCAN_SIZE = 100;
 
 export function stalledReviews(db: Executor, retryBefore: Date, filter: { threadId?: string; afterThreadId?: string } = {}) {
-  const replyPayload = sql`${agentWakeupRequests.payload}->'requestThreadReplies' @> jsonb_build_array(jsonb_build_object('threadId', ${reviews.threadId}::text))`;
+  const assignment = sql`jsonb_strip_nulls(jsonb_build_object('threadId', ${reviews.threadId}::text, 'messageId', ${requestThreads.handoff}->>'ownerMessageId'))`;
+  const replyPayload = sql`${agentWakeupRequests.payload}->'requestThreadReplies' @> jsonb_build_array(${assignment})`;
   const activeRuns = db.select({ id: runs.id }).from(runs)
     .leftJoin(agentWakeupRequests, eq(agentWakeupRequests.id, runs.wakeId)).where(and(
-      eq(runs.companyId, reviews.companyId), or(eq(runs.taskId, reviews.taskId), replyPayload),
+      eq(runs.companyId, reviews.companyId), eq(runs.agentId, reviews.ownerAgentId), or(eq(runs.taskId, reviews.taskId), replyPayload),
       inArray(runs.status, ["queued", "running", "scheduled_retry"]),
     ));
   // A claimed wake stays claimed after its run finishes. Active runs cover claims still being handled.

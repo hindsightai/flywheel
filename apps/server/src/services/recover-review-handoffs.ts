@@ -1,5 +1,5 @@
 import { reserveReviewRecovery } from "./review-handoff-recovery-budget";
-import { agents, agentWakeupRequests, requestReviewObligations, requestThreadAttempts, requestThreadMessages, requestThreads, runs, tasks, workProducts, type Database } from "@hindsight-os/db";
+import { agents, agentWakeupRequests, requestReviewObligations, requestThreadAttempts, requestThreadMessages, requestThreads, tasks, workProducts, type Database } from "@hindsight-os/db";
 import { and, desc, eq, gt, inArray, isNotNull, isNull, notExists, or, sql } from "drizzle-orm";
 import type { WakeService } from "./wakes";
 
@@ -20,8 +20,6 @@ export async function recoverReviewHandoffs(db: Database, wakes: Pick<WakeServic
       const recent = tx.select({ id: agentWakeupRequests.id }).from(agentWakeupRequests).where(and(matchingWake, or(
         inArray(agentWakeupRequests.status, ["pending", "deferred"]),
         sql`greatest(${agentWakeupRequests.createdAt}, ${agentWakeupRequests.resolvedAt}) > ${before.toISOString()}::timestamptz`)));
-      const busy = tx.select({ id: runs.id }).from(runs).where(and(eq(runs.agentId, requestThreads.ownerAgentId),
-        inArray(runs.status, ["queued", "running", "scheduled_retry"])));
       const waiting = await tx.select({ thread: requestThreads, message: requestThreadMessages, attempt: requestThreadAttempts }).from(requestThreads)
         .innerJoin(agents, and(eq(agents.id, requestThreads.ownerAgentId), eq(agents.status, "active"),
           or(isNull(requestThreads.teamId), eq(agents.teamId, requestThreads.teamId))))
@@ -33,7 +31,7 @@ export async function recoverReviewHandoffs(db: Database, wakes: Pick<WakeServic
         .where(and(after !== undefined ? gt(requestThreadMessages.sequence, after) : undefined, isNotNull(requestThreads.handoff), sql`not coalesce((${requestThreads.handoff}->'recovery'->'blocked' is not null
             and ${requestThreads.handoff}->'recovery'->>'agentId' = ${requestThreads.ownerAgentId}::text
             and ${requestThreads.handoff}->'recovery'->>'ownerMessageId' = ${requestThreads.handoff}->>'ownerMessageId'
-            and ${requestThreads.handoff}->'recovery'->>'attemptId' = ${requestThreads.handoff}->>'attemptId'), false)`, notExists(recent), notExists(busy),
+            and ${requestThreads.handoff}->'recovery'->>'attemptId' = ${requestThreads.handoff}->>'attemptId'), false)`, notExists(recent),
           sql`${requestThreadMessages.createdAt} <= ${before.toISOString()}::timestamptz`,
           // The supervisor recovers product reviews on live stage tasks, including escalation.
           or(isNull(requestReviewObligations.status), and(eq(requestReviewObligations.status, "revising"),
@@ -60,7 +58,7 @@ export async function recoverReviewHandoffs(db: Database, wakes: Pick<WakeServic
         const lastWake = tx.select({ id: agentWakeupRequests.id }).from(agentWakeupRequests)
           .where(matchingWake).orderBy(desc(agentWakeupRequests.createdAt), desc(agentWakeupRequests.id)).limit(1);
         const [eligible] = await tx.select({ priorWakeId: sql<string | null>`(${lastWake})` }).from(requestThreads)
-          .where(and(eq(requestThreads.id, thread.id), notExists(recent), notExists(busy)));
+          .where(and(eq(requestThreads.id, thread.id), notExists(recent)));
         if (!eligible) continue;
         const reserved = await reserveReviewRecovery(tx, thread, wakes, now);
         if (!reserved) continue;

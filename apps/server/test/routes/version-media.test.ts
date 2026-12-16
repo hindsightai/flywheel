@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { MIGRATIONS_DIR, tasks, assets, artifacts, documentRevisions, evidenceTypes, evidenceTypeVersions, finalStagePolicies, workProductMemoryCases, pipelineStages, workProductLookbacks, businessFunctions, deliverableTypes, taskComments, workProductActivity, agentWakeupRequests, newId, requestThreads, requestReviewObligations, requestThreadAttempts, taskInteractions } from "@hindsight-os/db";
+import { MIGRATIONS_DIR, runs, tasks, assets, artifacts, documentRevisions, evidenceTypes, evidenceTypeVersions, finalStagePolicies, workProductMemoryCases, pipelineStages, workProductLookbacks, businessFunctions, deliverableTypes, taskComments, workProductActivity, agentWakeupRequests, newId, requestThreads, requestReviewObligations, requestThreadAttempts, taskInteractions } from "@hindsight-os/db";
 import { readFileSync } from "node:fs";
 import { mkdtemp, mkdir, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -937,7 +937,7 @@ describe("the version shown in an inbox publishing review", () => {
     const [item] = await ctx.services.requestThreadReads.list(actor);
     const thread = (await ctx.services.requestThreadReads.detail(actor, item!.id))!;
     const question = "Which assumptions did you check?";
-    await ctx.services.requestThreadMutations.replyToRequest(thread.id, {
+    const reply = await ctx.services.requestThreadMutations.replyToRequest(thread.id, {
       deliveryKey: newId(), body: question, expectedAttemptId: thread.currentAttemptId,
     }, actor);
     await finishRun(ctx, short.runId);
@@ -951,6 +951,18 @@ describe("the version shown in an inbox publishing review", () => {
     await recover();
     expect(await recoveryWakes()).toHaveLength(0);
     await ctx.db.update(tasks).set({ status: "done" }).where(eq(tasks.id, revision.id));
+    // A folded reply may run under a different wake key with no task attached.
+    const carrier = newId();
+    await ctx.db.insert(agentWakeupRequests).values({ id: carrier, companyId, agentId: short.editorId, taskId: null, reason: "manual",
+      status: "claimed", idempotencyKey: newId(), payload: { requestThreadReplies: [{ threadId: thread.id, attemptId: thread.currentAttemptId, messageId: reply.messageId }] } });
+    const handling = await ctx.runtime.runs.create(null, { companyId, agentId: short.editorId, taskId: null, wakeId: carrier, invocationSource: "manual", harness: "fake" });
+    await recover();
+    expect(await recoveryWakes()).toHaveLength(0);
+    await ctx.db.update(runs).set({ status: "completed", finishedAt: new Date() }).where(eq(runs.id, handling.id));
+    // Backoff for a different task of the same agent must not hold this decision.
+    const unrelated = await createTask(ctx, companyId, { title: "Prepare next month's outline" });
+    const backoff = await ctx.runtime.runs.create(null, { companyId, agentId: short.editorId, taskId: unrelated.id, wakeId: null, invocationSource: "manual", harness: "fake" });
+    await ctx.db.update(runs).set({ status: "scheduled_retry", retryAt: new Date(Date.now() + 86400000) }).where(eq(runs.id, backoff.id));
     await recover();
     expect(await recoveryWakes()).toMatchObject([{ taskId: null, status: "pending" }]);
     ctx.fakeAdapter.behave({ noComment: true });
