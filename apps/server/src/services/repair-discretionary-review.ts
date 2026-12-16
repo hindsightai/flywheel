@@ -1,5 +1,5 @@
 import { and, desc, eq, inArray, sql } from "drizzle-orm";
-import { agentWakeupRequests, requestReviewObligations, requestThreadAttempts, requestThreadMessages, requestThreads, runs, tasks, type Database } from "@hindsight-os/db";
+import { agentWakeupRequests, documents, requestReviewObligations, requestThreadAttempts, requestThreadMessages, requestThreads, runs, tasks, workProducts, type Database } from "@hindsight-os/db";
 import { ApprovePayload } from "@hindsight-os/shared";
 import { ConflictError } from "../errors";
 import { retryOnLockConflict } from "../db/errors";
@@ -33,7 +33,7 @@ export function repairDiscretionaryReview(db: Database, input: ObsoleteReviewRep
         source.result?.reason === "obsolete_review_withdrawn" && source.result.retainedAttempt === retainedAttempt &&
         source.result.ownerMessage === ownerMessage) return "already_withdrawn";
     const payload = ApprovePayload.safeParse(source?.payload).data;
-    if (!source?.sourceRunId || source.kind !== "approve" || source.status !== "pending" || current?.status !== "pending" ||
+    if (!source?.sourceRunId || source.kind !== "approve" || source.status !== "pending" || current?.status !== "pending" || current.kind !== "approve" ||
         !old.thread.teamId || old.thread.teamId !== keep.thread.teamId || old.thread.ownerAgentId !== keep.thread.ownerAgentId ||
         old.thread.recipientUserId !== keep.thread.recipientUserId || old.thread.readCapability !== keep.thread.readCapability ||
         old.thread.handoff || keep.thread.handoff ||
@@ -50,6 +50,15 @@ export function repairDiscretionaryReview(db: Database, input: ObsoleteReviewRep
     if (!task.businessFunctionId || task.businessFunctionId !== retainedTask?.businessFunctionId ||
         retainedTask.workProductId !== keep.attempt.review.workProductId || (task.workProductId && task.workProductId !== retainedTask.workProductId))
       throw new ConflictError("These reviews do not concern work in the same function");
+    const review = keep.attempt.review;
+    const [product] = await tx.select().from(workProducts).where(and(eq(workProducts.companyId, companyId),
+      eq(workProducts.id, review.workProductId))).for("update");
+    const [material] = await tx.select({ revisionId: documents.currentRevisionId }).from(documents)
+      .where(and(eq(documents.companyId, companyId), eq(documents.ownerKind, "work_product"),
+        eq(documents.ownerId, review.workProductId), eq(documents.key, "deliverable"))).for("update");
+    if (!product || product.closedAt || product.sentOutAt || material?.revisionId !== review.revisionId ||
+        current.payload.revisionId !== review.revisionId || ["cancelled", "done"].includes(retainedTask.status))
+      throw new ConflictError("The retained review no longer covers the current work or revision");
     const obligations = await tx.select().from(requestReviewObligations).where(and(eq(requestReviewObligations.companyId, companyId),
       inArray(requestReviewObligations.threadId, [old.thread.id, keep.thread.id]))).for("update");
     if (obligations.length !== 1 || obligations[0]!.threadId !== keep.thread.id || obligations[0]!.interactionId !== current.id ||

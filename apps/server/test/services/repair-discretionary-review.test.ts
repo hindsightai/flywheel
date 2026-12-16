@@ -1,6 +1,6 @@
 import { eq } from "drizzle-orm";
 import { agentWakeupRequests, deliverableTypes, newId, requestReviewObligations, requestThreadAttempts, requestThreadMessages, requestThreads, requestThreadSources, runs, taskInteractions, tasks, workProducts } from "@hindsight-os/db";
-import { createBusinessFunction, createCompany, createTask, createTeam, hireAgent, startRun } from "../support/fixtures";
+import { createBusinessFunction, createCompany, createTask, createTeam, hireAgent, startRun, writeTestDeliverable } from "../support/fixtures";
 import { createTestContext, type TestContext } from "../support/harness";
 import { repairDiscretionaryReview } from "../../src/services/repair-discretionary-review";
 
@@ -31,7 +31,8 @@ it("repairs a historical purchasing note once and preserves the separate order r
   const reviewedDocument = { documentId: newId(), revisionId: newId(), revisionNumber: 1, title: "Explanation" };
   const subject = { kind: "document", documentType: "sourcing brief", title: "Scope", body: "Choose suppliers", previousBody: null };
   const decision = { decisionScope: "direction", decisionKey: "supplier-choice", subject, title: "Scope" };
-  const review = { workProductId: product, revisionId: newId(), revisionNumber: 3, mediaArtifactId: null, assetId: null, previewUrl: null, effectKind: "complete_task" as const };
+  const material = await writeTestDeliverable(ctx, companyId, product);
+  const review = { workProductId: product, revisionId: material.currentRevision.id, revisionNumber: 1, mediaArtifactId: null, assetId: null, previewUrl: null, effectKind: "complete_task" as const };
   const run = await startRun(ctx, companyId, agent.id, null);
   await ctx.db.transaction(async tx => {
     const wakeId = newId();
@@ -52,7 +53,7 @@ it("repairs a historical purchasing note once and preserves the separate order r
       { id: previousSource, companyId, taskId: task.id, kind: "approve", status: "answered", title: "Scope", requestedByAgentId: agent.id, payload: decision },
       { id: obsoleteSource, companyId, taskId: task.id, kind: "approve", title: "Explanation", requestedByAgentId: agent.id, sourceRunId: run.id,
         payload: { ...decision, subject: { ...subject, documentType: "note", documentId: reviewedDocument.documentId }, reviewedDocument } },
-      { id: retainedSource, companyId, taskId: retainedTask.id, kind: "approve", title: "Order", payload: {} },
+      { id: retainedSource, companyId, taskId: retainedTask.id, kind: "approve", title: "Order", payload: { revisionId: review.revisionId } },
     ]);
     await tx.insert(requestThreadAttempts).values([
       { id: previousAttempt, threadId, messageId: priorOpening, sourceKind: "interaction", sourceId: previousSource, actions: [], status: "answered" },
@@ -64,6 +65,9 @@ it("repairs a historical purchasing note once and preserves the separate order r
   });
   const scope = { companyId, obsoleteAttempt, retainedAttempt, ownerMessage };
   await expect(repairDiscretionaryReview(ctx.db, { ...scope, ownerMessage: newId() }, true)).rejects.toThrow(/owner/);
+  await ctx.db.update(workProducts).set({ closedAt: new Date() }).where(eq(workProducts.id, product));
+  await expect(repairDiscretionaryReview(ctx.db, scope, true)).rejects.toThrow(/retained review/i);
+  await ctx.db.update(workProducts).set({ closedAt: null }).where(eq(workProducts.id, product));
   expect(await repairDiscretionaryReview(ctx.db, scope, false)).toBe("would_withdraw");
   expect(await repairDiscretionaryReview(ctx.db, scope, true)).toBe("withdrawn");
   expect(await repairDiscretionaryReview(ctx.db, scope, true)).toBe("already_withdrawn");
