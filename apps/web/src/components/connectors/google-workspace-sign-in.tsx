@@ -21,6 +21,7 @@ export function GoogleWorkspaceSignIn({ companyId, connecting, onSignIn }: {
   const registration = useQuery({ queryKey, queryFn: ({ signal }) => apiFetch(path, { schema: ConnectorOAuthClientStatus, signal }) });
   const [clientId, setClientId] = useState("");
   const [secret, setSecret] = useState("");
+  const [editing, setEditing] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<unknown>(null);
   const fields = fieldErrors(error);
@@ -31,7 +32,14 @@ export function GoogleWorkspaceSignIn({ companyId, connecting, onSignIn }: {
     </div>;
     return <p role="status" className="text-sm text-muted-foreground">{t("checking")}</p>;
   }
-  if (registration.data.configured) return <div className="flex justify-end">
+  const finishEditing = () => {
+    setClientId("");
+    setSecret("");
+    setError(null);
+    setEditing(false);
+  };
+  if (registration.data.configured && !editing) return <div className="flex flex-wrap justify-end gap-2">
+    <Button type="button" variant="ghost" disabled={connecting} onClick={() => setEditing(true)}>{t("edit")}</Button>
     <Button type="button" disabled={connecting} onClick={onSignIn}>{t(connecting ? "connecting" : "signIn")}</Button>
   </div>;
 
@@ -41,8 +49,7 @@ export function GoogleWorkspaceSignIn({ companyId, connecting, onSignIn }: {
     setSaving(true);
     try {
       const status = await apiFetch(path, { method: "PUT", schema: ConnectorOAuthClientStatus, body: { clientId: clientId.trim(), clientSecret: secret.trim() } });
-      setClientId("");
-      setSecret("");
+      finishEditing();
       client.setQueryData(queryKey, status);
     } catch (cause) {
       setError(cause);
@@ -53,8 +60,8 @@ export function GoogleWorkspaceSignIn({ companyId, connecting, onSignIn }: {
 
   return <form onSubmit={event => { event.preventDefault(); void save(); }} className="flex flex-col gap-4">
     <section className="flex flex-col gap-1">
-      <h3 className="text-sm font-semibold">{t("heading")}</h3>
-      <p className="text-sm text-muted-foreground">{t("instructions")}{" "}
+      <h3 className="text-sm font-semibold">{t(editing ? "replaceHeading" : "heading")}</h3>
+      <p className="text-sm text-muted-foreground">{t(editing ? "replaceInstructions" : "instructions")}{" "}
         <a href="https://developers.google.com/workspace/guides/configure-mcp-servers" target="_blank" rel="noreferrer" className="text-foreground underline underline-offset-2">{t("guide")}</a>
       </p>
     </section>
@@ -68,6 +75,8 @@ export function GoogleWorkspaceSignIn({ companyId, connecting, onSignIn }: {
       <Input id={id + "-secret"} {...fieldControlProps(id + "-secret", { error: fields.clientSecret })} type="password" autoComplete="new-password" required value={secret} onChange={event => setSecret(event.target.value)} />
     </Field>
     {error && !Object.keys(fields).length ? <p role="alert" className="text-sm text-danger-text">{t("saveError")}</p> : null}
-    <div className="flex justify-end"><Button type="submit" disabled={saving || !clientId.trim() || !secret.trim()}>{t(saving ? "saving" : "save")}</Button></div>
+    <div className="flex flex-wrap justify-end gap-2">
+      {editing && <Button type="button" variant="ghost" disabled={saving} onClick={finishEditing}>{t("cancelEdit")}</Button>}
+      <Button type="submit" disabled={saving || !clientId.trim() || !secret.trim()}>{t(saving ? "saving" : "save")}</Button></div>
   </form>;
 }

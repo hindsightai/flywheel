@@ -179,6 +179,29 @@ describe("connecting directly", () => {
     expect(calls.some(call => call.url.endsWith("/gmail/connect"))).toBe(false);
   });
 
+  it("can discard or replace a saved Google client without exposing its previous secret", async () => {
+    const calls = mockFetch([
+      ...routes({ items: [googleService("gmail", "Gmail")], composio: false }),
+      { path: registrationPath, body: { configured: true, redirectUri } },
+      { method: "PUT", path: registrationPath, body: { configured: true, redirectUri } },
+    ]);
+    renderWithProviders(<ConnectorBrowse companyId={ids.company} />, { company: co });
+    await userEvent.click(await screen.findByRole("button", { name: "Connect" }));
+    const edit = () => screen.findByRole("button", { name: "Edit Google app" });
+    await userEvent.click(await edit());
+    expect(screen.getByLabelText("Authorized redirect URI")).toHaveValue(redirectUri);
+    await userEvent.type(screen.getByLabelText("Client secret"), "discarded");
+    await userEvent.click(screen.getByRole("button", { name: "Cancel editing" }));
+    expect(calls.some(call => call.method === "PUT")).toBe(false);
+    await userEvent.click(await edit());
+    expect(screen.getByLabelText("Client secret")).toHaveValue("");
+    await userEvent.type(screen.getByLabelText("Client ID"), "replacement");
+    await userEvent.type(screen.getByLabelText("Client secret"), "new-secret");
+    await userEvent.click(screen.getByRole("button", { name: "Save Google app" }));
+    expect(await screen.findByRole("button", { name: "Sign in with Google" })).toBeEnabled();
+    expect(calls.find(call => call.method === "PUT")?.body).toEqual({ clientId: "replacement", clientSecret: "new-secret" });
+  });
+
   it("uses the existing Google app to connect Calendar without asking for client credentials", async () => {
     const calls = mockFetch([
       ...routes({ items: [googleService("googlecalendar", "Google Calendar")], composio: false }),
